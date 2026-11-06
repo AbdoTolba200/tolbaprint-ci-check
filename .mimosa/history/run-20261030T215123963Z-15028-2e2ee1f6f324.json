@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261030T215123963Z-15028-2e2ee1f6f324",
+  "runStatus": "inconclusive",
+  "errors": [
+    "scan:app/src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/service/PrinterEventNotifications.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/model/Models.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/flutter/FlutterUiBridgeMapper.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/printing/UnsupportedOfficeFormat.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/test/java/com/mtolba/printerhubpro/printing/UnsupportedOfficeFormatTest.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "6d932ca87321eb28625fd3d8f25dbc84630600ef4e4287d95937ab7d2db8c1fc",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-10-30T21:51:23.963Z",
+  "timing": {
+    "startedAt": "2026-10-30T21:51:20.765Z",
+    "completedAt": "2026-10-30T21:51:23.963Z",
+    "durationMs": 3198
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "scanner_failed": 7,
+      "project_check_failed": 7
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7-20261030T215123963Z-15028-2e2ee1f6f324.json"
+}

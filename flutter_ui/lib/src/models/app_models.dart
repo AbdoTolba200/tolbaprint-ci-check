@@ -1,0 +1,1460 @@
+﻿import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+class PrinterSummaryVm {
+  const PrinterSummaryVm({
+    required this.id,
+    required this.displayName,
+    required this.vendor,
+    required this.model,
+    required this.family,
+    required this.imageUrl,
+    required this.imageAssetKey,
+    required this.onlineState,
+    required this.readinessState,
+    required this.confidenceLabel,
+    required this.confidenceScore,
+    required this.connectionKind,
+    required this.primaryProtocol,
+    required this.ipAddress,
+    required this.lastSeenText,
+    required this.hasConsumables,
+    required this.hasTrayData,
+    required this.hasLiveStatus,
+    required this.catalogMatchType,
+    required this.catalogMatchConfidence,
+    required this.catalogDisplayLabel,
+    required this.visualRepresentative,
+    this.statusHint = '',
+    this.tonerSummary = '',
+    this.paperSummary = '',
+    this.liveMessage = '',
+    this.recommendedAction = '',
+    this.isDefault = false,
+    this.isFavorite = false,
+    this.inkLevelsJson = '',
+    this.trayStatusJson = '',
+    this.tonerStatus = '',
+    this.paperStatus = '',
+    this.serialHint = '',
+    this.macHint = '',
+    this.hostName = '',
+    this.lastStatusDetails = '',
+    this.hotspots = const [],
+  });
+
+  final String id;
+  final String displayName;
+  final String vendor;
+  final String model;
+  final String family;
+  final String imageUrl;
+  final String imageAssetKey;
+  final String onlineState;
+  final String readinessState;
+  final String confidenceLabel;
+  final double confidenceScore;
+  final String connectionKind;
+  final String primaryProtocol;
+  final String ipAddress;
+  final String lastSeenText;
+  final bool hasConsumables;
+  final bool hasTrayData;
+  final bool hasLiveStatus;
+  final String catalogMatchType;
+  final double catalogMatchConfidence;
+  final String catalogDisplayLabel;
+  final bool visualRepresentative;
+  final String statusHint;
+  final String tonerSummary;
+  final String paperSummary;
+  final String liveMessage;
+  final String recommendedAction;
+  final bool isDefault;
+  final bool isFavorite;
+  // Screen 06/08 — truthful supplies payloads (values -1 = NOT REPORTED).
+  final String inkLevelsJson;
+  final String trayStatusJson;
+  final String tonerStatus;
+  final String paperStatus;
+  final String serialHint;
+  final String macHint;
+  final String hostName;
+  final String lastStatusDetails;
+  // Printer Visual Intelligence (spec §3) — catalog-provided component hotspots.
+  final List<ComponentHotspotVm> hotspots;
+
+  factory PrinterSummaryVm.fromMap(Map<dynamic, dynamic> map) => PrinterSummaryVm(
+        id: map['id']?.toString() ?? '',
+        displayName: map['displayName']?.toString() ?? 'Printer',
+        vendor: map['vendor']?.toString() ?? '',
+        model: map['model']?.toString() ?? '',
+        family: map['family']?.toString() ?? '',
+        imageUrl: map['imageUrl']?.toString() ?? '',
+        imageAssetKey: map['imageAssetKey']?.toString() ?? '',
+        onlineState: map['onlineState']?.toString() ?? 'unknown',
+        readinessState: map['readinessState']?.toString() ?? 'unknown',
+        confidenceLabel: map['confidenceLabel']?.toString() ?? 'unavailable',
+        confidenceScore: (map['confidenceScore'] as num?)?.toDouble() ?? 0,
+        connectionKind: map['connectionKind']?.toString() ?? 'network',
+        primaryProtocol: map['primaryProtocol']?.toString() ?? 'auto',
+        ipAddress: map['ipAddress']?.toString() ?? '',
+        lastSeenText: map['lastSeenText']?.toString() ?? '',
+        hasConsumables: map['hasConsumables'] == true,
+        hasTrayData: map['hasTrayData'] == true,
+        hasLiveStatus: map['hasLiveStatus'] == true,
+        catalogMatchType: map['catalogMatchType']?.toString() ?? 'generic_fallback',
+        catalogMatchConfidence: (map['catalogMatchConfidence'] as num?)?.toDouble() ?? 0.55,
+        catalogDisplayLabel: map['catalogDisplayLabel']?.toString() ?? '',
+        visualRepresentative: map['visualRepresentative'] == true,
+        statusHint: map['statusHint']?.toString() ?? '',
+        tonerSummary: map['tonerSummary']?.toString() ?? '',
+        paperSummary: map['paperSummary']?.toString() ?? '',
+        liveMessage: map['liveMessage']?.toString() ?? '',
+        recommendedAction: map['recommendedAction']?.toString() ?? '',
+        isDefault: map['isDefault'] == true,
+        isFavorite: map['isFavorite'] == true,
+        inkLevelsJson: map['inkLevelsJson']?.toString() ?? '',
+        trayStatusJson: map['trayStatusJson']?.toString() ?? '',
+        tonerStatus: map['tonerStatus']?.toString() ?? '',
+        paperStatus: map['paperStatus']?.toString() ?? '',
+        serialHint: map['serialHint']?.toString() ?? '',
+        macHint: map['macHint']?.toString() ?? '',
+        hostName: map['hostName']?.toString() ?? '',
+        lastStatusDetails: map['lastStatusDetails']?.toString() ?? '',
+        hotspots: ComponentHotspotVm.listFrom(map['hotspots']),
+      );
+}
+
+/// Printer Visual Intelligence (spec §3) — one interactive marker on the model
+/// image. [dataKey] links it to live data: "ink:K|C|M|Y", "ink:ALL",
+/// "tray:<index>" or "comp:<id>" (informational only). Positions come from the
+/// per-model catalog entry; an empty list means "no verified positions" and the
+/// UI must fall back to the plain component list — never guessed dots.
+class ComponentHotspotVm {
+  const ComponentHotspotVm({
+    required this.id,
+    required this.component,
+    required this.label,
+    required this.dataKey,
+    required this.x,
+    required this.y,
+  });
+
+  final String id;
+  final String component;
+  final String label;
+  final String dataKey;
+  final double x;
+  final double y;
+
+  static List<ComponentHotspotVm> listFrom(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => ComponentHotspotVm(
+              id: item['id']?.toString() ?? '',
+              component: item['component']?.toString() ?? '',
+              label: item['label']?.toString() ?? '',
+              dataKey: item['dataKey']?.toString() ?? '',
+              x: (item['x'] as num?)?.toDouble() ?? -1,
+              y: (item['y'] as num?)?.toDouble() ?? -1,
+            ))
+        .where((h) => h.x >= 0 && h.x <= 1 && h.y >= 0 && h.y <= 1)
+        .toList(growable: false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Printer Visual Intelligence (PVI_DESIGN.md §2) — fused visual profile.
+// The profile contributes identity/position/color/part-number facts; levels
+// and statuses come ONLY from the live telemetry block. Sentinel handling:
+// live.level values outside 0..100 (-1/-2/-3 NOT-REPORTED / sensor states)
+// parse as null — never rendered as 0% or 100%.
+// ---------------------------------------------------------------------------
+
+/// Top-level `getPrinterVisualProfile` response (PVI_DESIGN.md §2 /
+/// BRIDGE_CONTRACT_V2.md §3). Keys parse exactly the fused payload:
+/// `ok, printerId, generatedAt, image{...}, modelProfile{...}, components[...], live{...}`.
+class VisualProfileVm {
+  const VisualProfileVm({
+    required this.ok,
+    required this.printerId,
+    this.generatedAt,
+    this.image,
+    this.modelProfile,
+    this.components = const [],
+    this.error,
+  });
+
+  final bool ok;
+  final String printerId;
+  final int? generatedAt; // epoch ms of fusion
+  final PviImageVm? image;
+  final PviModelProfileVm? modelProfile;
+  final List<PviComponentVm> components;
+  final String? error;
+
+  bool get isUnavailable => !ok;
+
+  factory VisualProfileVm.fromMap(Map<dynamic, dynamic> map) => VisualProfileVm(
+        ok: map['ok'] == true,
+        printerId: map['printerId']?.toString() ?? '',
+        generatedAt: (map['generatedAt'] as num?)?.toInt(),
+        image: map['image'] is Map ? PviImageVm.fromMap(map['image']) : null,
+        modelProfile: map['modelProfile'] is Map ? PviModelProfileVm.fromMap(map['modelProfile']) : null,
+        components: ((map['components'] as List?) ?? const [])
+            .whereType<Map>()
+            .map(PviComponentVm.fromMap)
+            .toList(growable: false),
+        error: map['error']?.toString(),
+      );
+
+  /// Structured result when the native bridge cannot answer (older host app,
+  /// probe failure). The UI degrades to the supplies_panel telemetry path —
+  /// never blank, never a crash.
+  factory VisualProfileVm.unavailable(String printerId, String error) =>
+      VisualProfileVm(ok: false, printerId: printerId, error: error);
+
+  List<PviComponentVm> get positionedComponents =>
+      components.where((c) => c.isPositioned).toList(growable: false);
+
+  List<PviComponentVm> get listOnlyComponents =>
+      components.where((c) => !c.isPositioned).toList(growable: false);
+}
+
+class PviImageVm {
+  const PviImageVm({
+    required this.localPath,
+    required this.remoteUrl,
+    required this.source,
+    required this.matchConfidence,
+    required this.isVerifiedModel,
+    required this.isRepresentative,
+    required this.label,
+  });
+
+  final String? localPath;
+  final String? remoteUrl;
+  final String source; // official|trusted|user|representative|none
+  final double? matchConfidence;
+  final bool isVerifiedModel;
+  final bool isRepresentative;
+  final String label;
+
+  factory PviImageVm.fromMap(Map<dynamic, dynamic> map) => PviImageVm(
+        localPath: map['localPath']?.toString(),
+        remoteUrl: map['remoteUrl']?.toString(),
+        source: map['source']?.toString() ?? 'none',
+        matchConfidence: (map['matchConfidence'] as num?)?.toDouble(),
+        isVerifiedModel: map['isVerifiedModel'] == true,
+        isRepresentative: map['isRepresentative'] == true,
+        label: map['label']?.toString() ?? '',
+      );
+
+  bool get hasRenderableImage =>
+      !isRepresentative && ((localPath?.isNotEmpty ?? false) || (remoteUrl?.isNotEmpty ?? false));
+}
+
+class PviModelProfileVm {
+  const PviModelProfileVm({
+    required this.id,
+    required this.matched,
+    required this.matchMethod,
+    required this.layoutQuality,
+    required this.dataQuality,
+  });
+
+  final String id;
+  final bool matched;
+  final String matchMethod; // alias|catalog|family
+  final String layoutQuality; // approximate|none
+  final String dataQuality; // documented|regional|generic
+
+  factory PviModelProfileVm.fromMap(Map<dynamic, dynamic> map) => PviModelProfileVm(
+        id: map['id']?.toString() ?? '',
+        matched: map['matched'] == true,
+        matchMethod: map['matchMethod']?.toString() ?? '',
+        layoutQuality: map['layoutQuality']?.toString() ?? 'none',
+        dataQuality: map['dataQuality']?.toString() ?? 'generic',
+      );
+}
+
+class PviComponentLiveVm {
+  const PviComponentLiveVm({
+    required this.status,
+    required this.level,
+    required this.capacitySheets,
+    required this.source,
+    required this.lastUpdated,
+    this.rawJson = '',
+  });
+
+  final String status; // OK|LOW|EMPTY|UNKNOWN|NOT_REPORTED|UNSUPPORTED
+  /// Percent only when the printer reported it; sentinel/out-of-range → null.
+  final int? level;
+  final int? capacitySheets;
+  final String source; // SNMP|IPP|PJL
+  final int? lastUpdated; // epoch ms
+  /// Raw live payload (advanced mode) — exactly what the bridge sent.
+  final String rawJson;
+
+  factory PviComponentLiveVm.fromMap(Map<dynamic, dynamic> map) => PviComponentLiveVm(
+        status: map['status']?.toString() ?? 'NOT_REPORTED',
+        level: _levelFrom(map['level']),
+        capacitySheets: (map['capacitySheets'] as num?)?.toInt(),
+        source: map['source']?.toString() ?? '',
+        lastUpdated: (map['lastUpdated'] as num?)?.toInt(),
+        rawJson: jsonEncode(map),
+      );
+
+  /// -1/-2/-3 sentinels and out-of-range values → null (Unknown), with the
+  /// companion [status] passed through untouched.
+  static int? _levelFrom(Object? raw) {
+    final value = raw is num ? raw.toInt() : int.tryParse('$raw');
+    if (value == null || value < 0 || value > 100) return null;
+    return value;
+  }
+}
+
+class PviComponentVm {
+  const PviComponentVm({
+    required this.id,
+    required this.type,
+    required this.name,
+    required this.colorChannel,
+    required this.colorHex,
+    required this.partNumber,
+    required this.hotspotX,
+    required this.hotspotY,
+    required this.dataQuality,
+    required this.notes,
+    required this.profileCapacitySheets,
+    required this.profileCapacityPages,
+    required this.live,
+  });
+
+  final String id;
+  final String type; // toner|ink|inkTank|tray|... (PVI_DESIGN.md §2 enum)
+  final String name;
+  final String colorChannel; // black|cyan|...|none
+  final String colorHex;
+  final String partNumber;
+  /// Normalized 0..1 position; null → component LIST only (no fake dot).
+  final double? hotspotX;
+  final double? hotspotY;
+  final String dataQuality; // documented|regional|generic
+  final String? notes;
+  /// Static spec-sheet facts from the model profile (clearly labeled in UI).
+  final int? profileCapacitySheets;
+  final int? profileCapacityPages;
+  final PviComponentLiveVm? live; // ABSENT when nothing was probed
+
+  factory PviComponentVm.fromMap(Map<dynamic, dynamic> map) {
+    final hotspot = map['hotspot'];
+    final double? hx = hotspot is Map ? (hotspot['x'] as num?)?.toDouble() : null;
+    final double? hy = hotspot is Map ? (hotspot['y'] as num?)?.toDouble() : null;
+    bool inRange(double? v) => v != null && v >= 0 && v <= 1;
+    return PviComponentVm(
+      id: map['id']?.toString() ?? '',
+      type: map['type']?.toString() ?? '',
+      name: map['name']?.toString() ?? '',
+      colorChannel: map['colorChannel']?.toString() ?? 'none',
+      colorHex: map['colorHex']?.toString() ?? '',
+      partNumber: map['partNumber']?.toString() ?? '',
+      // Malformed/out-of-range positions degrade to list-only, never a fake dot.
+      hotspotX: inRange(hx) ? hx : null,
+      hotspotY: inRange(hy) ? hy : null,
+      dataQuality: map['dataQuality']?.toString() ?? 'generic',
+      notes: map['notes']?.toString(),
+      profileCapacitySheets: (map['capacitySheets'] as num?)?.toInt(),
+      profileCapacityPages: (map['capacityPages'] as num?)?.toInt(),
+      live: map['live'] is Map ? PviComponentLiveVm.fromMap(map['live']) : null,
+    );
+  }
+
+  bool get isPositioned => hotspotX != null && hotspotY != null;
+
+  /// Live capacity wins over the profile spec-sheet capacity.
+  int? get effectiveCapacitySheets =>
+      live?.capacitySheets ?? profileCapacitySheets;
+
+  bool get isConsumableChannel =>
+      type == 'toner' || type == 'ink' || type == 'inkTank' || type == 'ribbon';
+
+  bool get isTray =>
+      type == 'tray' || type == 'multipurposeTray' || type == 'manualFeed';
+}
+
+/// Parses `#RRGGBB` / `#AARRGGBB` / `RRGGBB` profile color facts; anything
+/// malformed → null (UI falls back to the neutral swatch).
+Color? pviColorFromHex(String? hex) {
+  if (hex == null) return null;
+  final body = hex.trim().startsWith('#') ? hex.trim().substring(1) : hex.trim();
+  if (body.length != 6 && body.length != 8) return null;
+  final value = int.tryParse(body, radix: 16);
+  if (value == null) return null;
+  return body.length == 6 ? Color(0xFF000000 | value) : Color(value);
+}
+
+class DiscoveryProgressVm {
+  const DiscoveryProgressVm({
+    required this.phase,
+    required this.scannedCount,
+    required this.candidateCount,
+    required this.confirmedCount,
+    required this.currentTarget,
+    required this.message,
+    this.timeline = const [],
+    this.stages,
+  });
+
+  final String phase;
+  final int scannedCount;
+  final int candidateCount;
+  final int confirmedCount;
+  final String currentTarget;
+  final String message;
+  final List<String> timeline;
+  /// Per-stage pipeline state (W4 backend). Null when the host payload does
+  /// not carry `stages` — the UI then renders no stage tracker at all.
+  final List<DiscoveryStageVm>? stages;
+
+  factory DiscoveryProgressVm.fromMap(Map<dynamic, dynamic> map) => DiscoveryProgressVm(
+        phase: map['phase']?.toString() ?? 'idle',
+        scannedCount: (map['scannedCount'] as num?)?.toInt() ?? 0,
+        candidateCount: (map['candidateCount'] as num?)?.toInt() ?? 0,
+        confirmedCount: (map['confirmedCount'] as num?)?.toInt() ?? 0,
+        currentTarget: map['currentTarget']?.toString() ?? '',
+        message: map['message']?.toString() ?? '',
+        timeline: ((map['timeline'] as List?) ?? const []).map((e) => e.toString()).toList(),
+        stages: DiscoveryStageVm.listFrom(map['stages']),
+      );
+}
+
+/// One discovery pipeline stage per BRIDGE_CONTRACT_V2.md §1 (M3):
+/// `stages: [ {id, label, state, detail, deviceCount} ]`.
+/// Stages reflect the REAL scanNow pipeline (subnet scan, mDNS, wifi-direct,
+/// bluetooth, usb, adaptive hardening, identity enrichment).
+/// [state] ∈ pending | running | completed | failed | skipped.
+/// A synchronous scan never fabricates "running" ticks — trust the payload.
+class DiscoveryStageVm {
+  const DiscoveryStageVm({
+    required this.id,
+    required this.label,
+    required this.state,
+    this.detail = '',
+    this.deviceCount = 0,
+  });
+
+  final String id;
+  final String label;
+  final String state;
+  final String detail;
+  final int deviceCount;
+
+  bool get isRunning => state == 'running';
+  bool get isCompleted => state == 'completed' || state == 'failed' || state == 'skipped';
+
+  static List<DiscoveryStageVm>? listFrom(Object? raw) {
+    if (raw is! List) return null;
+    final stages = <DiscoveryStageVm>[];
+    for (final item in raw) {
+      if (item is Map) {
+        // Tolerant parse: the V2 contract sends id/state; pre-V2 hosts sent
+        // key/status — both map onto the same fields, never fabricated.
+        final id = item['id']?.toString() ?? item['key']?.toString() ?? '';
+        final state = item['state']?.toString() ?? item['status']?.toString() ?? 'pending';
+        if (id.isNotEmpty) {
+          stages.add(DiscoveryStageVm(
+            id: id,
+            label: item['label']?.toString() ?? id,
+            state: state,
+            detail: item['detail']?.toString() ?? '',
+            deviceCount: (item['deviceCount'] as num?)?.toInt() ?? 0,
+          ));
+        }
+      }
+    }
+    return stages;
+  }
+}
+
+class JobVm {
+  const JobVm({
+    required this.id,
+    required this.traceId,
+    required this.documentName,
+    required this.printerName,
+    required this.status,
+    required this.protocol,
+    required this.createdAtText,
+    required this.fileType,
+    required this.pagesPrinted,
+    required this.totalPages,
+    required this.progress,
+    required this.explanation,
+    required this.failureReason,
+    this.canRetry = false,
+    this.canCancel = false,
+    this.truthfulEstimate = false,
+    this.statusSource = '',
+  });
+
+  final String id;
+  final String traceId;
+  final String documentName;
+  final String printerName;
+  final String status;
+  final String protocol;
+  final String createdAtText;
+  final String fileType;
+  final int pagesPrinted;
+  final int totalPages;
+  final double progress;
+  final String explanation;
+  final String failureReason;
+  final bool canRetry;
+  final bool canCancel;
+  final bool truthfulEstimate;
+  final String statusSource;
+
+  factory JobVm.fromMap(Map<dynamic, dynamic> map) => JobVm(
+        id: map['id']?.toString() ?? '',
+        traceId: map['traceId']?.toString() ?? '',
+        documentName: map['documentName']?.toString() ?? 'Document',
+        printerName: map['printerName']?.toString() ?? 'Printer',
+        status: map['status']?.toString() ?? 'queued',
+        protocol: map['protocol']?.toString() ?? 'auto',
+        createdAtText: map['createdAtText']?.toString() ?? '',
+        fileType: map['fileType']?.toString() ?? '',
+        pagesPrinted: (map['pagesPrinted'] as num?)?.toInt() ?? 0,
+        totalPages: (map['totalPages'] as num?)?.toInt() ?? 1,
+        progress: (map['progress'] as num?)?.toDouble() ?? 0,
+        explanation: map['explanation']?.toString() ?? '',
+        failureReason: map['failureReason']?.toString() ?? '',
+        canRetry: map['canRetry'] == true,
+        canCancel: map['canCancel'] == true,
+        truthfulEstimate: map['truthfulEstimate'] == true,
+        statusSource: map['statusSource']?.toString() ?? '',
+      );
+}
+
+class AlertVm {
+  const AlertVm({
+    required this.id,
+    required this.title,
+    required this.summary,
+    required this.severity,
+    required this.technicalDetails,
+    required this.actions,
+    this.targetSection = '',
+  });
+
+  final String id;
+  final String title;
+  final String summary;
+  final String severity;
+  final String technicalDetails;
+  final List<String> actions;
+  /// AppSection name this alert can navigate to (e.g. 'printerDetails').
+  /// Empty means the alert carries no navigation target — the UI must not
+  /// invent one.
+  final String targetSection;
+}
+
+/// Parses [lastSeenText] as epoch-milliseconds (the native mapper sends the
+/// raw `lastSeen` Long). Returns null when missing/not numeric — callers must
+/// treat null as "unknown" and sort it last, never as 0.
+int? parseLastSeenMillis(String lastSeenText) {
+  final text = lastSeenText.trim();
+  if (text.isEmpty) return null;
+  return int.tryParse(text);
+}
+
+/// Newest first. Printers with unknown/missing lastSeen sort last, preserving
+/// their relative order (stable comparison).
+int comparePrintersByLastSeenDesc(PrinterSummaryVm a, PrinterSummaryVm b) {
+  final aMs = parseLastSeenMillis(a.lastSeenText);
+  final bMs = parseLastSeenMillis(b.lastSeenText);
+  if (aMs == null && bMs == null) return 0;
+  if (aMs == null) return 1;
+  if (bMs == null) return -1;
+  return bMs.compareTo(aMs);
+}
+
+class DiagnosticVm {
+  const DiagnosticVm({
+    required this.title,
+    required this.summary,
+    required this.technicalValue,
+    required this.status,
+  });
+
+  final String title;
+  final String summary;
+  final String technicalValue;
+  final String status;
+}
+
+class PrinterDetailsVm {
+  const PrinterDetailsVm({
+    required this.printer,
+    required this.summaryRows,
+    required this.capabilities,
+    required this.trays,
+    required this.consumables,
+    required this.diagnostics,
+    required this.history,
+    required this.networkRows,
+  });
+
+  final PrinterSummaryVm printer;
+  final List<DiagnosticVm> summaryRows;
+  final List<DiagnosticVm> capabilities;
+  final List<DiagnosticVm> trays;
+  final List<DiagnosticVm> consumables;
+  final List<DiagnosticVm> diagnostics;
+  final List<JobVm> history;
+  final List<DiagnosticVm> networkRows;
+}
+
+class OptionItemVm {
+  const OptionItemVm({
+    required this.id,
+    required this.label,
+  });
+
+  final String id;
+  final String label;
+
+  factory OptionItemVm.fromMap(Map<dynamic, dynamic> map) => OptionItemVm(
+        id: map['id']?.toString() ?? '',
+        label: map['label']?.toString() ?? '',
+      );
+}
+
+class PreviewStateVm {
+  const PreviewStateVm({
+    required this.hasSource,
+    required this.previewKind,
+    required this.fileName,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.pageSelectionSupported,
+    required this.totalPages,
+    required this.selectedPages,
+    required this.pageRange,
+    required this.canSubmit,
+    required this.previewAvailable,
+    required this.userMessage,
+    required this.technicalMessage,
+    this.error,
+  });
+
+  final bool hasSource;
+  final String previewKind;
+  final String fileName;
+  final String mimeType;
+  final int sizeBytes;
+  final bool pageSelectionSupported;
+  final int totalPages;
+  final List<int> selectedPages;
+  final String pageRange;
+  final bool canSubmit;
+  final bool previewAvailable;
+  final String userMessage;
+  final String technicalMessage;
+  final String? error;
+
+  factory PreviewStateVm.fromMap(Map<dynamic, dynamic> map) => PreviewStateVm(
+        hasSource: map['hasSource'] == true,
+        previewKind: map['previewKind']?.toString() ?? 'none',
+        fileName: map['fileName']?.toString() ?? '',
+        mimeType: map['mimeType']?.toString() ?? '',
+        sizeBytes: (map['sizeBytes'] as num?)?.toInt() ?? -1,
+        pageSelectionSupported: map['pageSelectionSupported'] == true,
+        totalPages: (map['totalPages'] as num?)?.toInt() ?? 0,
+        selectedPages: ((map['selectedPages'] as List?) ?? const [])
+            .map((e) => (e as num).toInt())
+            .toList(growable: false),
+        pageRange: map['pageRange']?.toString() ?? 'All',
+        canSubmit: map['canSubmit'] == true,
+        previewAvailable: map['previewAvailable'] == true,
+        userMessage: map['userMessage']?.toString() ?? '',
+        technicalMessage: map['technicalMessage']?.toString() ?? '',
+        error: map['error']?.toString(),
+      );
+}
+
+class PrintSetupVm {
+  const PrintSetupVm({
+    required this.fileName,
+    required this.mimeType,
+    required this.pageCount,
+    required this.pageRange,
+    required this.selectedPages,
+    required this.supportsPageSelection,
+    required this.protocolOptions,
+    required this.paperSizes,
+    required this.colorModes,
+    required this.duplexModes,
+    required this.qualities,
+    required this.inputTrays,
+    required this.orientations,
+    required this.mediaTypes,
+    required this.support,
+    required this.defaults,
+    required this.warnings,
+    required this.canSubmit,
+    required this.catalogMatchType,
+    required this.catalogDisplayLabel,
+    required this.catalogImageAssetKey,
+    required this.catalogImageUrl,
+    required this.capabilityTruth,
+    required this.capabilitySource,
+  });
+
+  final String fileName;
+  final String mimeType;
+  final int pageCount;
+  final String pageRange;
+  final List<int> selectedPages;
+  final bool supportsPageSelection;
+  final List<OptionItemVm> protocolOptions;
+  final List<OptionItemVm> paperSizes;
+  final List<OptionItemVm> colorModes;
+  final List<OptionItemVm> duplexModes;
+  final List<OptionItemVm> qualities;
+  final List<OptionItemVm> inputTrays;
+  final List<OptionItemVm> orientations;
+  final List<OptionItemVm> mediaTypes;
+  final Map<String, String> support;
+  final Map<String, dynamic> defaults;
+  final List<String> warnings;
+  final bool canSubmit;
+  final String catalogMatchType;
+  final String catalogDisplayLabel;
+  final String catalogImageAssetKey;
+  final String catalogImageUrl;
+  final String capabilityTruth;
+  final String capabilitySource;
+
+  factory PrintSetupVm.fromMap(Map<dynamic, dynamic> map) {
+    List<OptionItemVm> optionList(dynamic raw) {
+      return ((raw as List?) ?? const [])
+          .map((e) => OptionItemVm.fromMap(e as Map))
+          .toList(growable: false);
+    }
+
+    final supportRaw = (map['support'] as Map?)?.cast<dynamic, dynamic>() ?? const {};
+    final defaultsRaw = (map['defaults'] as Map?)?.cast<dynamic, dynamic>() ?? const {};
+    final catalogRaw = (map['catalog'] as Map?)?.cast<dynamic, dynamic>() ?? const {};
+    return PrintSetupVm(
+      fileName: map['fileName']?.toString() ?? '',
+      mimeType: map['mimeType']?.toString() ?? '',
+      pageCount: (map['pageCount'] as num?)?.toInt() ?? 0,
+      pageRange: map['pageRange']?.toString() ?? 'All',
+      selectedPages: ((map['selectedPages'] as List?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(growable: false),
+      supportsPageSelection: map['supportsPageSelection'] == true,
+      protocolOptions: optionList(map['protocolOptions']),
+      paperSizes: optionList(map['paperSizes']),
+      colorModes: optionList(map['colorModes']),
+      duplexModes: optionList(map['duplexModes']),
+      qualities: optionList(map['qualities']),
+      inputTrays: optionList(map['inputTrays']),
+      orientations: optionList(map['orientations']),
+      mediaTypes: optionList(map['mediaTypes']),
+      support: supportRaw.map((key, value) => MapEntry(key.toString(), value.toString())),
+      defaults: defaultsRaw.map((key, value) => MapEntry(key.toString(), value)),
+      warnings: ((map['warnings'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(growable: false),
+      canSubmit: map['canSubmit'] == true,
+      catalogMatchType: catalogRaw['matchType']?.toString() ?? 'generic_fallback',
+      catalogDisplayLabel: catalogRaw['displayLabel']?.toString() ?? 'Printer',
+      catalogImageAssetKey: catalogRaw['imageAssetKey']?.toString() ?? 'generic',
+      catalogImageUrl: catalogRaw['imageUrl']?.toString() ?? '',
+      capabilityTruth: map['capabilityTruth']?.toString() ?? 'UNKNOWN',
+      capabilitySource: map['capabilitySource']?.toString() ?? '',
+    );
+  }
+}
+
+/// Local web service state. Native payloads (BRIDGE_CONTRACT_V2.md §1 M6)
+/// carry `{enabled, running, url, port}`; the pairing/client fields come from
+/// the web backend state endpoint. [port] is null when the host predates the
+/// field — never guessed from the URL.
+class WebServiceVm {
+  const WebServiceVm({
+    required this.running,
+    required this.url,
+    required this.pairingRequired,
+    required this.connectedClients,
+    required this.lastInboundFile,
+    this.enabled = true,
+    this.port,
+  });
+
+  final bool running;
+  final String url;
+  final bool pairingRequired;
+  final int connectedClients;
+  final String lastInboundFile;
+  /// User-facing toggle (backend `localWebServiceEnabled` setting).
+  final bool enabled;
+  /// Listening port as reported by the backend; null = not reported.
+  final int? port;
+
+  factory WebServiceVm.fromMap(Map<dynamic, dynamic> map) => WebServiceVm(
+        enabled: map['enabled'] != false,
+        running: map['running'] == true,
+        url: map['url']?.toString() ?? '',
+        port: (map['port'] as num?)?.toInt(),
+        pairingRequired: map['pairingRequired'] == true,
+        connectedClients: (map['connectedClients'] as num?)?.toInt() ?? 0,
+        lastInboundFile: map['lastInboundFile']?.toString() ?? '',
+      );
+}
+
+class AppSettingsVm {
+  const AppSettingsVm({
+    required this.themeMode,
+    required this.simpleMode,
+    required this.languageCode,
+    required this.discoveryProfile,
+    required this.preferredProtocol,
+    required this.aiProvider,
+    this.webService,
+    this.ippJobPollingEnabled = true,
+    this.eventNotificationsEnabled = true,
+    this.ippAllowSelfSignedTls = false,
+    this.snmpEnabled = false,
+    this.snmpCommunity = 'public',
+    this.lanDiscoveryEnabled = true,
+    this.mdnsEnabled = true,
+    this.wifiDirectEnabled = true,
+    this.bluetoothDiscoveryEnabled = true,
+    this.nfcDiscoveryEnabled = true,
+    this.usbDiscoveryEnabled = true,
+    this.vendorFallbackEnabled = true,
+    this.askBeforePrinting = false,
+    this.useLastSettings = true,
+    this.saveRecentFiles = true,
+    this.privacyLogEnabled = true,
+    this.securityLockEnabled = false,
+    this.foregroundFriendlyTasks = true,
+    this.quickTextTemplate = 'اختبار طباعة TolbaPrint',
+  });
+
+  final ThemeMode themeMode;
+  final bool simpleMode;
+  final String languageCode;
+  final String discoveryProfile;
+  final String preferredProtocol;
+  final String aiProvider;
+  /// Hydrated from `settings.webService` (BRIDGE_CONTRACT_V2.md §1 M6) in both
+  /// native and bootstrap payloads. Null when the host predates the key.
+  final WebServiceVm? webService;
+  final bool ippJobPollingEnabled;
+  final bool eventNotificationsEnabled;
+  final bool ippAllowSelfSignedTls;
+  final bool snmpEnabled;
+  final String snmpCommunity;
+  final bool lanDiscoveryEnabled;
+  final bool mdnsEnabled;
+  /// Optional discovery channels (rescue fix: were invisible to the UI and
+  /// disabled in the core by default — the app silently never scanned them).
+  final bool wifiDirectEnabled;
+  final bool bluetoothDiscoveryEnabled;
+  final bool nfcDiscoveryEnabled;
+  final bool usbDiscoveryEnabled;
+  final bool vendorFallbackEnabled;
+  final bool askBeforePrinting;
+  final bool useLastSettings;
+  final bool saveRecentFiles;
+  final bool privacyLogEnabled;
+  final bool securityLockEnabled;
+  final bool foregroundFriendlyTasks;
+  final String quickTextTemplate;
+
+  /// [previous] carries the last in-memory settings so an absent
+  /// `languageCode`/`webService` key NEVER resets them (M1: keep last value;
+  /// 'ar' only when there is no previous value at all).
+  factory AppSettingsVm.fromMap(Map<dynamic, dynamic> map, {AppSettingsVm? previous}) {
+    final languageRaw = map['languageCode']?.toString() ?? '';
+    final webRaw = map['webService'];
+    return AppSettingsVm(
+      themeMode: map['darkMode'] == true ? ThemeMode.dark : ThemeMode.light,
+      simpleMode: true,
+      languageCode: languageRaw.isNotEmpty
+          ? languageRaw
+          : (previous?.languageCode ?? 'ar'),
+      discoveryProfile: 'balanced',
+      preferredProtocol: 'auto',
+      aiProvider: map['aiProviderId']?.toString() ?? 'gemini',
+      webService: webRaw is Map
+          ? WebServiceVm.fromMap(webRaw)
+          : previous?.webService,
+      eventNotificationsEnabled: map['eventNotificationsEnabled'] != false,
+      ippJobPollingEnabled: map['ippJobPollingEnabled'] != false,
+      ippAllowSelfSignedTls: map['ippAllowSelfSignedTls'] == true,
+      snmpEnabled: map['snmpEnabled'] == true,
+      snmpCommunity: map['snmpCommunity']?.toString().isNotEmpty == true
+          ? map['snmpCommunity'].toString()
+          : 'public',
+      lanDiscoveryEnabled: map['lanDiscoveryEnabled'] != false,
+      mdnsEnabled: map['mdnsEnabled'] != false,
+      wifiDirectEnabled: map['wifiDirectEnabled'] != false,
+      bluetoothDiscoveryEnabled: map['bluetoothDiscoveryEnabled'] != false,
+      nfcDiscoveryEnabled: map['nfcDiscoveryEnabled'] != false,
+      usbDiscoveryEnabled: map['usbDiscoveryEnabled'] != false,
+      vendorFallbackEnabled: map['vendorFallbackEnabled'] != false,
+      askBeforePrinting: map['askBeforePrinting'] == true,
+      useLastSettings: map['useLastSettings'] != false,
+      saveRecentFiles: map['saveRecentFiles'] != false,
+      privacyLogEnabled: map['privacyLogEnabled'] != false,
+      securityLockEnabled: map['securityLockEnabled'] == true,
+      foregroundFriendlyTasks: map['foregroundFriendlyTasks'] != false,
+      quickTextTemplate: map['quickTextTemplate']?.toString() ?? 'اختبار طباعة TolbaPrint',
+    );
+  }
+
+  AppSettingsVm copyWith({
+    ThemeMode? themeMode,
+    bool? simpleMode,
+    String? languageCode,
+    String? discoveryProfile,
+    String? preferredProtocol,
+    String? aiProvider,
+    WebServiceVm? webService,
+    bool? ippJobPollingEnabled,
+    bool? eventNotificationsEnabled,
+    bool? ippAllowSelfSignedTls,
+    bool? snmpEnabled,
+    String? snmpCommunity,
+    bool? lanDiscoveryEnabled,
+    bool? mdnsEnabled,
+    bool? wifiDirectEnabled,
+    bool? bluetoothDiscoveryEnabled,
+    bool? nfcDiscoveryEnabled,
+    bool? usbDiscoveryEnabled,
+    bool? vendorFallbackEnabled,
+    bool? askBeforePrinting,
+    bool? useLastSettings,
+    bool? saveRecentFiles,
+    bool? privacyLogEnabled,
+    bool? securityLockEnabled,
+    bool? foregroundFriendlyTasks,
+    String? quickTextTemplate,
+  }) {
+    return AppSettingsVm(
+      themeMode: themeMode ?? this.themeMode,
+      simpleMode: simpleMode ?? this.simpleMode,
+      languageCode: languageCode ?? this.languageCode,
+      discoveryProfile: discoveryProfile ?? this.discoveryProfile,
+      preferredProtocol: preferredProtocol ?? this.preferredProtocol,
+      aiProvider: aiProvider ?? this.aiProvider,
+      webService: webService ?? this.webService,
+      ippJobPollingEnabled: ippJobPollingEnabled ?? this.ippJobPollingEnabled,
+      eventNotificationsEnabled: eventNotificationsEnabled ?? this.eventNotificationsEnabled,
+      ippAllowSelfSignedTls: ippAllowSelfSignedTls ?? this.ippAllowSelfSignedTls,
+      snmpEnabled: snmpEnabled ?? this.snmpEnabled,
+      snmpCommunity: snmpCommunity ?? this.snmpCommunity,
+      lanDiscoveryEnabled: lanDiscoveryEnabled ?? this.lanDiscoveryEnabled,
+      mdnsEnabled: mdnsEnabled ?? this.mdnsEnabled,
+      wifiDirectEnabled: wifiDirectEnabled ?? this.wifiDirectEnabled,
+      bluetoothDiscoveryEnabled: bluetoothDiscoveryEnabled ?? this.bluetoothDiscoveryEnabled,
+      nfcDiscoveryEnabled: nfcDiscoveryEnabled ?? this.nfcDiscoveryEnabled,
+      usbDiscoveryEnabled: usbDiscoveryEnabled ?? this.usbDiscoveryEnabled,
+      vendorFallbackEnabled: vendorFallbackEnabled ?? this.vendorFallbackEnabled,
+      askBeforePrinting: askBeforePrinting ?? this.askBeforePrinting,
+      useLastSettings: useLastSettings ?? this.useLastSettings,
+      saveRecentFiles: saveRecentFiles ?? this.saveRecentFiles,
+      privacyLogEnabled: privacyLogEnabled ?? this.privacyLogEnabled,
+      securityLockEnabled: securityLockEnabled ?? this.securityLockEnabled,
+      foregroundFriendlyTasks: foregroundFriendlyTasks ?? this.foregroundFriendlyTasks,
+      quickTextTemplate: quickTextTemplate ?? this.quickTextTemplate,
+    );
+  }
+}
+
+/// One onboarding page. Strings live in the arb files (single source for
+/// ar/en) keyed by [id]; [icon] feeds the fallback/secondary uses.
+class OnboardingPageVm {
+  const OnboardingPageVm({
+    required this.id,
+    required this.icon,
+  });
+
+  final String id; // discover | understand | supplies | settings | jobs
+  final IconData icon;
+}
+
+/// Exactly five pages per the spec — titles/bodies resolved from
+/// AppLocalizations by [OnboardingPageVm.id].
+const onboardingPages = [
+  OnboardingPageVm(id: 'discover', icon: Icons.radar),
+  OnboardingPageVm(id: 'understand', icon: Icons.memory_outlined),
+  OnboardingPageVm(id: 'supplies', icon: Icons.water_drop_outlined),
+  OnboardingPageVm(id: 'settings', icon: Icons.tune_rounded),
+  OnboardingPageVm(id: 'jobs', icon: Icons.local_printshop_outlined),
+];
+
+class AiHealthVm {
+  const AiHealthVm({
+    required this.enabled,
+    required this.optedIn,
+    required this.providerId,
+    required this.hasApiKey,
+    required this.healthy,
+    required this.available,
+    required this.reason,
+  });
+
+  final bool enabled;
+  final bool optedIn;
+  final String providerId;
+  final bool hasApiKey;
+  final bool healthy;
+  final bool available;
+  final String reason;
+
+  factory AiHealthVm.fromMap(Map<dynamic, dynamic> map) => AiHealthVm(
+        enabled: map['enabled'] == true,
+        optedIn: map['optedIn'] == true,
+        providerId: map['providerId']?.toString() ?? '',
+        hasApiKey: map['hasApiKey'] == true,
+        healthy: map['healthy'] == true,
+        available: map['available'] == true,
+        reason: map['reason']?.toString() ?? '',
+      );
+}
+
+class AiFactVm {
+  const AiFactVm({
+    required this.key,
+    required this.value,
+    required this.classification,
+    required this.source,
+  });
+
+  final String key;
+  final String value;
+  final String classification;
+  final String source;
+
+  factory AiFactVm.fromMap(Map<dynamic, dynamic> map) => AiFactVm(
+        key: map['key']?.toString() ?? '',
+        value: map['value']?.toString() ?? '',
+        classification: map['classification']?.toString() ?? 'UNKNOWN',
+        source: map['source']?.toString() ?? '',
+      );
+}
+
+class AiExplanationVm {
+  const AiExplanationVm({
+    required this.summary,
+    required this.confirmedFacts,
+    required this.inferredPossibilities,
+    required this.unknowns,
+    required this.recommendations,
+    required this.caution,
+    required this.providerId,
+    required this.latencyMs,
+  });
+
+  final String summary;
+  final List<AiFactVm> confirmedFacts;
+  final List<AiFactVm> inferredPossibilities;
+  final List<String> unknowns;
+  final List<String> recommendations;
+  final String caution;
+  final String providerId;
+  final int latencyMs;
+
+  factory AiExplanationVm.fromMap(Map<dynamic, dynamic> map) => AiExplanationVm(
+        summary: map['summary']?.toString() ?? '',
+        confirmedFacts: _factListFrom(map['confirmedFacts']),
+        inferredPossibilities: _factListFrom(map['inferredPossibilities']),
+        unknowns: _stringListFrom(map['unknowns']),
+        recommendations: _stringListFrom(map['recommendations']),
+        caution: map['caution']?.toString() ?? '',
+        providerId: map['providerId']?.toString() ?? '',
+        latencyMs: _aiLatencyMs(map['latencyMs']),
+      );
+
+  /// Defensive fact-list parse: a non-List payload (malformed provider output
+  /// — a Map, a bare string, null) and null entries collapse to an empty list
+  /// instead of a thrown cast.
+  static List<AiFactVm> _factListFrom(Object? raw) {
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map(AiFactVm.fromMap).toList(growable: false);
+  }
+
+  /// Defensive string-list parse: skips null entries, stringifies the rest,
+  /// never throws on wrong container types.
+  static List<String> _stringListFrom(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .where((e) => e != null)
+        .map((e) => e.toString())
+        .toList(growable: false);
+  }
+}
+
+class AiChatReplyVm {
+  const AiChatReplyVm({
+    required this.answer,
+    required this.providerId,
+    required this.traceId,
+    required this.latencyMs,
+  });
+
+  final String answer;
+  final String providerId;
+  final String traceId;
+  final int latencyMs;
+
+  factory AiChatReplyVm.fromMap(Map<dynamic, dynamic> map) => AiChatReplyVm(
+        answer: map['answer']?.toString() ?? '',
+        providerId: map['providerId']?.toString() ?? '',
+        traceId: map['traceId']?.toString() ?? '',
+        latencyMs: _aiLatencyMs(map['latencyMs']),
+      );
+}
+
+/// Tolerant latency parse (same idiom as PviComponentLiveVm._levelFrom):
+/// accepts num or a numeric string, defaults to 0 for null/wrong types —
+/// a malformed AI payload must never throw in the parser.
+int _aiLatencyMs(Object? raw) =>
+    raw is num ? raw.toInt() : (int.tryParse('$raw') ?? 0);
+
+// ---------------------------------------------------------------------------
+// Structured results for the V2 bridge methods (BRIDGE_CONTRACT_V2.md §2).
+// Every result is honest about three failure layers:
+//  * [available] == false → the installed host predates the method
+//    (MissingPluginException); the UI shows the "update the app" path.
+//  * [available] && !ok → the backend answered ok:false with a stable
+//    English [error] code (e.g. "PRINTER_NOT_FOUND").
+//  * PlatformException maps onto available:true / ok:false with the
+//    platform code in [error] and the human text in [message].
+// ---------------------------------------------------------------------------
+
+/// Minimal result for methods whose payload is only `{ok}`:
+/// deletePrinter, setDefaultPrinter, deleteJob, saveAiApiKey,
+/// clearAiApiKey, stopDiscovery.
+class BridgeOpResult {
+  const BridgeOpResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+
+  factory BridgeOpResult.fromMap(Map<dynamic, dynamic>? map) => BridgeOpResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+      );
+}
+
+/// `{ok, printer}` — saveManualPrinter, rescanPrinter.
+class PrinterMutationResult {
+  const PrinterMutationResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.printer,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final PrinterSummaryVm? printer;
+
+  factory PrinterMutationResult.fromMap(Map<dynamic, dynamic>? map) =>
+      PrinterMutationResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        printer: map?['printer'] is Map
+            ? PrinterSummaryVm.fromMap(map!['printer'])
+            : null,
+      );
+}
+
+/// `{ok, isFavorite}` — toggleFavorite.
+class ToggleFavoriteResult {
+  const ToggleFavoriteResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.isFavorite = false,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final bool isFavorite;
+
+  factory ToggleFavoriteResult.fromMap(Map<dynamic, dynamic>? map) =>
+      ToggleFavoriteResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        isFavorite: map?['isFavorite'] == true,
+      );
+}
+
+/// `{ok, jobId?, message}` — printTestPage.
+class TestPageResult {
+  const TestPageResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.jobId,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final String? jobId;
+
+  factory TestPageResult.fromMap(Map<dynamic, dynamic>? map) => TestPageResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        jobId: map?['jobId']?.toString(),
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Branded Test Page (TolbaPrint Intelligent Printer Test & Diagnostic Report).
+// Additive V2-style VMs for generateTestPagePreview / printBrandedTestPage.
+// `bytes` is the PdfRenderer-rasterized page-1 PNG from the native side.
+// `imageSource` ∈ official|trusted|user|representative|none — displayed as-is.
+// ---------------------------------------------------------------------------
+
+/// `generateTestPagePreview` → `{ok, bytes, pageCount, filePath, printerName,
+/// isColor, imageSource, variant}`.
+class TestPagePreviewVm {
+  const TestPagePreviewVm({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.bytes,
+    this.pageCount = 0,
+    this.filePath = '',
+    this.printerName = '',
+    this.isColor = false,
+    this.imageSource = 'none',
+    this.variant = 'full',
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final Uint8List? bytes;
+  final int pageCount;
+  final String filePath;
+  final String printerName;
+
+  /// Native render decision: false ⇒ the screen shows the grayscale-filtered
+  /// preview so preview == print for mono printers / unconfirmed color.
+  final bool isColor;
+  final String imageSource;
+  final String variant;
+
+  factory TestPagePreviewVm.fromMap(Map<dynamic, dynamic>? map) =>
+      TestPagePreviewVm(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        bytes: map?['bytes'] is Uint8List
+            ? map!['bytes'] as Uint8List
+            : (map?['bytes'] is List
+                ? Uint8List.fromList(
+                    (map!['bytes'] as List).whereType<int>().toList())
+                : null),
+        pageCount: (map?['pageCount'] as num?)?.toInt() ?? 0,
+        filePath: map?['filePath']?.toString() ?? '',
+        printerName: map?['printerName']?.toString() ?? '',
+        isColor: map?['isColor'] == true,
+        imageSource: map?['imageSource']?.toString() ?? 'none',
+        variant: map?['variant']?.toString() ?? 'full',
+      );
+}
+
+/// `printBrandedTestPage` → `{ok, jobId, requestId, filePath, message}`.
+class BrandedTestPageResult {
+  const BrandedTestPageResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.jobId = '',
+    this.requestId = '',
+    this.filePath = '',
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final String jobId;
+  final String requestId;
+  final String filePath;
+
+  factory BrandedTestPageResult.fromMap(Map<dynamic, dynamic>? map) =>
+      BrandedTestPageResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        jobId: map?['jobId']?.toString() ?? '',
+        requestId: map?['requestId']?.toString() ?? '',
+        filePath: map?['filePath']?.toString() ?? '',
+      );
+}
+
+/// `{ok, deleted}` — clearJobs.
+class ClearJobsResult {
+  const ClearJobsResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.deleted = 0,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final int deleted;
+
+  factory ClearJobsResult.fromMap(Map<dynamic, dynamic>? map) =>
+      ClearJobsResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        deleted: (map?['deleted'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// exportData → `{ok, path}`; importData → `{ok, importedPrinters,
+/// importedJobs?}`. Both share this shape; only the relevant fields are set.
+class FileTransferResult {
+  const FileTransferResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.path = '',
+    this.importedPrinters = 0,
+    this.importedJobs,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final String path;
+  final int importedPrinters;
+  final int? importedJobs;
+
+  factory FileTransferResult.fromMap(Map<dynamic, dynamic>? map) =>
+      FileTransferResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        path: map?['path']?.toString() ?? '',
+        importedPrinters: (map?['importedPrinters'] as num?)?.toInt() ?? 0,
+        importedJobs: (map?['importedJobs'] as num?)?.toInt(),
+      );
+}
+
+/// `{ok, hasKey, maskedPreview?, providerId}` — getAiKeyStatus.
+class AiKeyStatusResult {
+  const AiKeyStatusResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.hasKey = false,
+    this.maskedPreview = '',
+    this.providerId = '',
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final bool hasKey;
+  final String maskedPreview;
+  final String providerId;
+
+  factory AiKeyStatusResult.fromMap(Map<dynamic, dynamic>? map) =>
+      AiKeyStatusResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        hasKey: map?['hasKey'] == true,
+        maskedPreview: map?['maskedPreview']?.toString() ?? '',
+        providerId: map?['providerId']?.toString() ?? '',
+      );
+}
+
+/// `{ok, webService}` — setWebServiceEnabled, getWebServiceState.
+class WebServiceOpResult {
+  const WebServiceOpResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.message = '',
+    this.webService,
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String message;
+  final WebServiceVm? webService;
+
+  factory WebServiceOpResult.fromMap(Map<dynamic, dynamic>? map) =>
+      WebServiceOpResult(
+        available: true,
+        ok: map?['ok'] == true,
+        error: map?['error']?.toString() ?? '',
+        message: map?['message']?.toString() ?? '',
+        webService: map?['webService'] is Map
+            ? WebServiceVm.fromMap(map!['webService'])
+            : null,
+      );
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TolbaPrint Bridge Contract V2: paths served by the FileProvider for the
+     exportData ACTION_SEND share sheet. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="printer_images"
+        path="printer_images/" />
+    <external-files-path
+        name="exports"
+        path="exports/" />
+    <cache-path
+        name="cache_exports"
+        path="exports/" />
+</paths>

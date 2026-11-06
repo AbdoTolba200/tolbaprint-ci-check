@@ -1,0 +1,75 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+
+/// probeHostAddress contract tests. The Kotlin side adds `probeHostAddress`
+/// incrementally, so the Dart side must degrade to a structured result on a
+/// missing method (MissingPluginException) instead of crashing.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  test('parses a successful probe payload', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'probeHostAddress');
+      expect(call.arguments['host'], '192.168.1.50');
+      expect(call.arguments['port'], 631);
+      return <String, dynamic>{
+        'reachable': true,
+        'classification': 'printer',
+        'protocol': 'IPP',
+        'confidence': 0.86,
+      };
+    });
+
+    final bridge = TolbaBridge();
+    final result = await bridge.probeHostAddress('192.168.1.50', 631);
+    expect(result.available, isTrue);
+    expect(result.reachable, isTrue);
+    expect(result.classification, 'printer');
+    expect(result.protocol, 'IPP');
+    expect(result.confidence, '86%');
+    expect(result.hasClassification, isTrue);
+  });
+
+  test('missing bridge method returns a structured unavailable result', () async {
+    // No mock handler registered → MissingPluginException from the messenger.
+    final bridge = TolbaBridge();
+    final result = await bridge.probeHostAddress('braille.local', null);
+    expect(result.available, isFalse);
+    expect(result.reachable, isFalse);
+    expect(result.message, isNotEmpty);
+  });
+
+  test('PlatformException degrades to an honest failure message', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(code: 'PROBE_TIMEOUT', message: 'no answer');
+    });
+
+    final bridge = TolbaBridge();
+    final result = await bridge.probeHostAddress('10.0.0.9', 9100);
+    expect(result.available, isTrue);
+    expect(result.reachable, isFalse);
+    expect(result.classification, isEmpty);
+    // The bridge surfaces the human-readable message when present.
+    expect(result.message, contains('no answer'));
+  });
+
+  test('updateLanguageCode normalizes and only accepts supported codes', () async {
+    final bridge = TolbaBridge();
+    bridge.updateLanguageCode('en');
+    expect(bridge.settings.languageCode, 'en');
+    bridge.updateLanguageCode('fr');
+    expect(bridge.settings.languageCode, 'ar');
+    bridge.updateLanguageCode('ar');
+    expect(bridge.settings.languageCode, 'ar');
+  });
+}

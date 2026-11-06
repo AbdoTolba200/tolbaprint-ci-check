@@ -1,0 +1,138 @@
+package com.mtolba.printerhubpro.flutter
+
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import java.util.Locale
+
+/**
+ * Pure (Android-free) logic behind the `probeHostAddress` bridge method
+ * (Manual Add Printer "test connection" button).
+ *
+ * The handler in FlutterFrontendActivity injects the two Rust calls as lambdas
+ * so this object stays unit-testable without the native runtime or Android
+ * framework: every field in the produced map is derived from what
+ * [RustNetBridge.probeHost] / [RustNetBridge.adaptiveProbeMany] actually
+ * returned, never invented.
+ *
+ * Probe strategy (mirrors PrinterRepository.scanNow's adaptive-discovery flow):
+ *  - a host-level probe via `RustNetBridge.probeHost(host, "balanced", timeoutMs)`
+ *    (the same default profile used by the discovery engine), and
+ *  - behavioral adaptive probes over the candidate ports: the user-specified
+ *    endpoint port first (when > 0), then the printer defaults 631/9100/515.
+ */
+object ProbeHostAddressSupport {
+    /** Default per-probe timeout for the manual "test connection" flow. */
+    const val DEFAULT_TIMEOUT_MS = 1500
+
+    /** Same default port-scan profile the discovery flow uses. */
+    const val HOST_PROBE_PROFILE = "balanced"
+
+    /** Adaptive-probe protocol labels that mean "nothing answered" (port closed / host unreachable). */
+    private val NO_SERVICE_LABELS = setOf("closed", "unreachable", "unknown")
+
+    /**
+     * Ports guaranteed to be behaviorally probed: the requested endpoint port
+     * first (when > 0), then the standard printer ports 631/9100/515, de-duplicated,
+     * capped at 4 entries — the same candidate list PrinterRepository.scanNow uses.
+     */
+    fun candidatePorts(requestedPort: Int): List<Int> = buildList {
+        add(requestedPort.takeIf { it > 0 })
+        add(631)
+        add(9100)
+        add(515)
+    }.filterNotNull().distinct().take(4)
+
+    /**
+     * True only when the adaptive probe actually spoke to a service on the port.
+     * `closed`/`unreachable`/`unknown` are the Rust side's labels for "nothing
+     * answered"; anything else is a real behavioral classification.
+     */
+    fun isAdaptivePortOpen(report: RustNetBridge.AdaptiveProbeResult): Boolean =
+        report.ok && report.protocol.trim().lowercase(Locale.US) !in NO_SERVICE_LABELS
+
+    /**
+     * Same adoption rule as PrinterRepository.scanNow: only evidence-backed
+     * printer findings (ok + isPrinterRelated + confidence >= 60) qualify, and
+     * the highest-confidence one wins.
+     */
+    fun bestPrinterReport(
+        reports: List<RustNetBridge.AdaptiveProbeResult>
+    ): RustNetBridge.AdaptiveProbeResult? =
+        reports
+            .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
+            .maxByOrNull { it.confidence }
+
+    /**
+     * Builds the probeHostAddress response map from the two Rust results.
+     *
+     * Response keys: ok, host, requestedPort, probedPorts, reachable,
+     * isPrinterRelated, confidence, protocols, classification, evidence,
+     * openPorts, probeErrors. Probe infrastructure failures (e.g. missing Rust
+     * runtime) are reported in `probeErrors` and never silently swallowed;
+     * evidence strings are passed through from Rust verbatim.
+     *
+     * @param probeHost  lambda invoking RustNetBridge.probeHost
+     * @param probePorts lambda invoking RustNetBridge.adaptiveProbeMany over the candidate ports
+     */
+    fun buildResponse(
+        host: String,
+        requestedPort: Int,
+        probeHost: () -> RustNetBridge.HostProbeResult,
+        probePorts: (List<Int>) -> List<RustNetBridge.AdaptiveProbeResult>
+    ): Map<String, Any?> {
+        val probedPorts = candidatePorts(requestedPort)
+        val probeErrors = mutableListOf<String>()
+        val hostResult = runCatching { probeHost() }
+            .onFailure { error -> probeErrors.add("hostProbe: ${error.message ?: error.javaClass.simpleName}") }
+            .getOrNull()
+        val reports = runCatching { probePorts(probedPorts) }
+            .onFailure { error -> probeErrors.add("adaptiveProbe: ${error.message ?: error.javaClass.simpleName}") }
+            .getOrDefault(emptyList())
+
+        val evidence = buildList {
+            hostResult?.whyClassified?.let { addAll(it) }
+            reports.forEach { report -> addAll(report.evidence) }
+        }
+        val protocols = buildList {
+            hostResult?.detectedProtocols?.filter { it.detected }?.forEach { add(it.protocol) }
+            reports.filter { isAdaptivePortOpen(it) }.forEach { add(it.protocol) }
+        }.map { it.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.distinct()
+
+        val best = bestPrinterReport(reports)
+        val reachable = (hostResult?.openPorts?.any { it.open } ?: false) ||
+            reports.any { isAdaptivePortOpen(it) }
+
+        return linkedMapOf(
+            // ok = the host-level probe ran and returned a verdict (Rust executed).
+            // A closed/unreachable host still yields ok=true with reachable=false.
+            "ok" to (hostResult?.ok == true),
+            "host" to host,
+            "requestedPort" to requestedPort,
+            "probedPorts" to probedPorts,
+            "reachable" to reachable,
+            "isPrinterRelated" to ((hostResult?.isLikelyPrinter ?: false) || reports.any { it.isPrinterRelated }),
+            "confidence" to maxOf(
+                hostResult?.confidenceScore ?: 0,
+                reports.maxOfOrNull { it.confidence } ?: 0
+            ),
+            "protocols" to protocols,
+            // scanNow adoption rule: an evidence-backed printer finding on the probed
+            // ports wins; otherwise the host-level classification passes through.
+            "classification" to (
+                best?.protocol?.uppercase(Locale.US)
+                    ?: hostResult?.classification?.takeIf { it.isNotBlank() }
+                    ?: "Unknown"
+                ),
+            "evidence" to evidence,
+            // Rust's PortProber only reports ports where the TCP connect succeeded.
+            "openPorts" to (hostResult?.openPorts?.map { port ->
+                linkedMapOf(
+                    "port" to port.port,
+                    "open" to port.open,
+                    "responseTimeMs" to port.responseTimeMs,
+                    "serviceHint" to (port.serviceHint ?: "")
+                )
+            } ?: emptyList<Map<String, Any?>>()),
+            "probeErrors" to probeErrors.toList()
+        )
+    }
+}

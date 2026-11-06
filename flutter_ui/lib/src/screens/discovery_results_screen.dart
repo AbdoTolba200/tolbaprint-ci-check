@@ -1,0 +1,608 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/pill_selector.dart';
+import '../widgets/printer_card.dart';
+import '../widgets/section_header.dart';
+import 's1_strings.dart';
+
+/// Discovery results — search (debounced), sort, real predicate filters
+/// (including favorites/default which now read the REAL isFavorite/isDefault
+/// flags from the V2 bridge), manufacturer + connection facet filters built
+/// from the printers actually present, and per-card actions wired to the
+/// real bridge mutators (favorite, default, rescan, test page, delete).
+class DiscoveryResultsScreen extends StatefulWidget {
+  const DiscoveryResultsScreen({
+    super.key,
+    required this.bridge,
+    required this.setSection,
+  });
+
+  final TolbaBridge bridge;
+  final void Function(AppSection) setSection;
+
+  @override
+  State<DiscoveryResultsScreen> createState() => _DiscoveryResultsScreenState();
+}
+
+class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
+  // Screen 05 — functional filters/search/sort, applied on real bridge data.
+  static const String _anyFacet = ''; // sentinel: "no manufacturer/connection filter"
+
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+
+  String _query = '';
+  String _statusFilter = 'all'; // all | connected | offline | favorites | default
+  String _manufacturer = _anyFacet;
+  String _connection = _anyFacet;
+  String _sort = 'recent'; // recent | name | status
+
+  // Optimistic favorite flips (printerId → temporary flag) reconciled with
+  // bridge truth by [PrinterCardActions.toggleFavorite].
+  final Map<String, bool> _favoriteOverrides = <String, bool>{};
+  // Cards with an in-flight rescan / test-page call.
+  final Set<String> _busyPrinterIds = <String>{};
+
+  /// Double-tap guard for the refresh-search control: the bridge sets the
+  /// scanning phase on its next notify, so taps inside that window must not
+  /// stack two `startDiscovery` channel calls.
+  bool _scanStarting = false;
+  static const Duration _opTimeout = Duration(seconds: 20);
+
+  PrinterCardActions? _cardActions;
+
+  PrinterCardActions _makeActions() => PrinterCardActions(
+        bridge: widget.bridge,
+        onOpenDetails: _openDetails,
+        onBusy: _onCardBusy,
+        onFavoriteOverride: _applyFavoriteOverride,
+      );
+
+  Future<void> _startScan() async {
+    if (_scanStarting) return;
+    setState(() => _scanStarting = true);
+    final lang = AppLocalizations.of(context).localeName;
+    try {
+      await widget.bridge
+          .startDiscovery()
+          .timeout(_opTimeout, onTimeout: () => throw TimeoutException('startDiscovery timed out'));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s1(lang, 'opTimeout'))),
+        );
+      }
+    }
+    if (mounted) setState(() => _scanStarting = false);
+  }
+
+  void _onCardBusy(String printerId, bool busy) {
+    if (!mounted) return;
+    setState(() {
+      if (busy) {
+        _busyPrinterIds.add(printerId);
+      } else {
+        _busyPrinterIds.remove(printerId);
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.bridge.addListener(_onBridgeChanged);
+    _cardActions = _makeActions();
+  }
+
+  @override
+  void didUpdateWidget(covariant DiscoveryResultsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bridge != widget.bridge) {
+      oldWidget.bridge.removeListener(_onBridgeChanged);
+      widget.bridge.addListener(_onBridgeChanged);
+      _cardActions = _makeActions();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.bridge.removeListener(_onBridgeChanged);
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onBridgeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _openDetails(PrinterSummaryVm printer) {
+    widget.bridge.selectPrinter(printer.id);
+    widget.setSection(AppSection.printerDetails);
+  }
+
+  /// Optimistic favorite flip: store the override while it differs from the
+  /// bridge truth, drop it once the re-ticked bridge state agrees.
+  void _applyFavoriteOverride(String printerId, bool isFavorite) {
+    if (!mounted) return;
+    setState(() {
+      final truth = widget.bridge.printerById(printerId)?.isFavorite;
+      if (truth == null || truth == isFavorite) {
+        _favoriteOverrides.remove(printerId);
+      } else {
+        _favoriteOverrides[printerId] = isFavorite;
+      }
+    });
+  }
+
+  /// Printers as displayed (favorite overrides applied on top of bridge truth).
+  List<PrinterSummaryVm> get _displayPrinters => widget.bridge.printers
+      .map((p) => applyPrinterFlags(p, isFavorite: _favoriteOverrides[p.id]))
+      .toList(growable: false);
+
+  List<String> _facetValues(List<PrinterSummaryVm> printers, String Function(PrinterSummaryVm) pick) {
+    final values = printers.map(pick).where((v) => v.trim().isNotEmpty).toSet().toList();
+    values.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return values;
+  }
+
+  String _filterLabel(AppLocalizations l10n, String key) {
+    switch (key) {
+      case 'connected':
+        return l10n.filterConnected;
+      case 'offline':
+        return l10n.filterOffline;
+      case 'favorites':
+        return l10n.filterFavorites;
+      case 'default':
+        return l10n.filterDefault;
+      default:
+        return l10n.filterAll;
+    }
+  }
+
+  String _sortLabel(AppLocalizations l10n, String key) {
+    switch (key) {
+      case 'name':
+        return l10n.sortName;
+      case 'status':
+        return l10n.sortStatus;
+      default:
+        return l10n.sortRecent;
+    }
+  }
+
+  List<PrinterSummaryVm> _applyFilters(List<PrinterSummaryVm> printers) {
+    final list = printers.where((p) {
+      switch (_statusFilter) {
+        case 'connected':
+          if (p.onlineState.toUpperCase() != 'ONLINE') return false;
+          break;
+        case 'offline':
+          if (p.onlineState.toUpperCase() == 'ONLINE') return false;
+          break;
+        case 'favorites':
+          // REAL favorite flag from the V2 bridge (previously dead).
+          if (!p.isFavorite) return false;
+          break;
+        case 'default':
+          // REAL default flag from the V2 bridge (previously dead).
+          if (!p.isDefault) return false;
+          break;
+      }
+      if (_manufacturer != _anyFacet && p.vendor.trim() != _manufacturer) return false;
+      if (_connection != _anyFacet && p.connectionKind.trim() != _connection) return false;
+      if (_query.trim().isEmpty) return true;
+      final q = _query.trim().toLowerCase();
+      return p.displayName.toLowerCase().contains(q) ||
+          p.model.toLowerCase().contains(q) ||
+          p.vendor.toLowerCase().contains(q) ||
+          p.ipAddress.toLowerCase().contains(q);
+    }).toList(growable: false);
+
+    switch (_sort) {
+      case 'name':
+        list.sort((a, b) => a.displayName.compareTo(b.displayName));
+        break;
+      case 'status':
+        int rank(String s) => s.toUpperCase() == 'ONLINE' ? 0 : 1;
+        list.sort((a, b) => rank(a.onlineState).compareTo(rank(b.onlineState)));
+        break;
+      case 'recent':
+      default:
+        // Newest lastSeen first; printers with unknown lastSeen sort last.
+        list.sort(comparePrintersByLastSeenDesc);
+        break;
+    }
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final selectedId = widget.bridge.selectedPrinterId;
+    final canContinue = widget.bridge.preview.hasSource &&
+        selectedId != null &&
+        selectedId.isNotEmpty;
+    final printers = _displayPrinters;
+    final manufacturers = _facetValues(printers, (p) => p.vendor.trim());
+    final connections = _facetValues(printers, (p) => p.connectionKind.trim());
+    final filtered = _applyFilters(printers);
+    final hasSource = widget.bridge.preview.hasSource;
+    final printersEmpty = widget.bridge.printers.isEmpty;
+
+    // Lazy card list: the header block is fixed, but the card tail grows with
+    // the printers list — cards are built on demand (ListView.builder) instead
+    // of eagerly constructing every PrinterCard on each rebuild.
+    var idx = 7;
+    final int mfgBase = manufacturers.isNotEmpty ? idx : -1;
+    if (mfgBase >= 0) idx += 4;
+    final int connBase = connections.isNotEmpty ? idx : -1;
+    if (connBase >= 0) idx += 4;
+    final int sortSpacerIdx = idx++;
+    final int sortRowIdx = idx++;
+    final int countSpacerIdx = idx++;
+    final int countIdx = idx++;
+    final int tailSpacerIdx = idx++;
+    final int tailStart = idx;
+    final int tailCount = printersEmpty || filtered.isEmpty ? 1 : filtered.length;
+    final int chooseFileIdx = hasSource ? -1 : tailStart + tailCount;
+    final int itemCount = tailStart + tailCount + (chooseFileIdx >= 0 ? 1 : 0) + 1;
+
+    Widget item(BuildContext context, int index) {
+      switch (index) {
+        case 0:
+          return SectionHeader(
+            title: l10n.discoveryTitle,
+            subtitle: l10n.discoverySubtitle,
+          );
+        case 1:
+          return const SizedBox(height: 24);
+        case 2:
+          return Row(
+            children: [
+              Expanded(
+                child: _GlassActionButton(
+                  label: l10n.refreshSearch,
+                  icon: Icons.refresh_rounded,
+                  onTap: _scanStarting ? null : _startScan,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _HeroContinueButton(
+                  onTap: canContinue ? () => widget.setSection(AppSection.printSetup) : null,
+                  label: l10n.continueLabel,
+                ),
+              ),
+            ],
+          );
+        case 3:
+          return const SizedBox(height: 24);
+        case 4:
+          return TextField(
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            decoration: InputDecoration(
+              hintText: l10n.searchHint,
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _searchDebounce?.cancel();
+                        _searchController.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+            ),
+          );
+        case 5:
+          return const SizedBox(height: 12);
+        case 6:
+          return PillSelector<String>(
+            scrollable: true,
+            value: _statusFilter,
+            onSelected: (key) => setState(() => _statusFilter = key),
+            items: const ['all', 'connected', 'offline', 'favorites', 'default']
+                .map((key) => PillSelectorItem(
+                      value: key,
+                      label: _filterLabel(l10n, key),
+                      icon: switch (key) {
+                        'connected' => Icons.wifi_rounded,
+                        'offline' => Icons.wifi_off_rounded,
+                        'favorites' => Icons.star_rounded,
+                        'default' => Icons.push_pin_rounded,
+                        _ => Icons.apps_rounded,
+                      },
+                    ))
+                .toList(growable: false),
+          );
+      }
+      if (mfgBase >= 0 && index >= mfgBase && index < mfgBase + 4) {
+        switch (index - mfgBase) {
+          case 0:
+            return const SizedBox(height: 10);
+          case 1:
+            return _FacetLabel(label: PrintersClusterStrings.of(context, 'filterManufacturer'));
+          case 2:
+            return const SizedBox(height: 4);
+          case 3:
+            return PillSelector<String>(
+              scrollable: true,
+              value: _manufacturer,
+              onSelected: (value) => setState(() => _manufacturer = value),
+              items: [
+                PillSelectorItem(value: _anyFacet, label: _filterLabel(l10n, 'all')),
+                ...manufacturers.map((m) => PillSelectorItem(value: m, label: m)),
+              ],
+            );
+        }
+      }
+      if (connBase >= 0 && index >= connBase && index < connBase + 4) {
+        switch (index - connBase) {
+          case 0:
+            return const SizedBox(height: 10);
+          case 1:
+            return _FacetLabel(label: PrintersClusterStrings.of(context, 'filterConnection'));
+          case 2:
+            return const SizedBox(height: 4);
+          case 3:
+            return PillSelector<String>(
+              scrollable: true,
+              value: _connection,
+              onSelected: (value) => setState(() => _connection = value),
+              items: [
+                PillSelectorItem(value: _anyFacet, label: _filterLabel(l10n, 'all')),
+                ...connections.map((c) => PillSelectorItem(value: c, label: c)),
+              ],
+            );
+        }
+      }
+      if (index == sortSpacerIdx) return const SizedBox(height: 8);
+      if (index == sortRowIdx) {
+        return Row(
+          children: [
+            Text(l10n.sortLabel, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButton<String>(
+                value: _sort,
+                isDense: true,
+                underline: const SizedBox(),
+                items: const ['recent', 'name', 'status']
+                    .map((key) => DropdownMenuItem(value: key, child: Text(_sortLabel(l10n, key), style: const TextStyle(fontSize: 13))))
+                    .toList(growable: false),
+                onChanged: (value) => setState(() => _sort = value ?? 'recent'),
+              ),
+            ),
+          ],
+        );
+      }
+      if (index == countSpacerIdx) return const SizedBox(height: 20);
+      if (index == countIdx) {
+        return Text(
+          l10n.discoveredCount(filtered.length, widget.bridge.printers.length),
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.5,
+              ),
+        );
+      }
+      if (index == tailSpacerIdx) return const SizedBox(height: 16);
+      if (index >= tailStart && index < tailStart + tailCount) {
+        if (printersEmpty) {
+          return EmptyState(
+            icon: Icons.print_disabled_rounded,
+            title: l10n.emptyDiscoveryTitle,
+            message: l10n.emptyDiscoveryHint,
+            actionLabel: l10n.retryAction,
+            onAction: _scanStarting ? null : _startScan,
+          );
+        }
+        if (filtered.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: InlineBanner(
+              variant: InlineBannerVariant.info,
+              icon: Icons.filter_alt_off_outlined,
+              message: l10n.noFilterMatches,
+            ),
+          );
+        }
+        final printer = filtered[index - tailStart];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: PrinterCard(
+            key: ValueKey('printer-${printer.id}'),
+            printer: printer,
+            simple: true,
+            onTap: () => widget.bridge.selectPrinter(printer.id),
+            actions: _cardActions,
+            busy: _busyPrinterIds.contains(printer.id),
+          ),
+        );
+      }
+      if (index == chooseFileIdx) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: InlineBanner(
+            variant: InlineBannerVariant.info,
+            message: l10n.chooseFileFirst,
+          ),
+        );
+      }
+      return const SizedBox(height: 100);
+    }
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          // Background Glows
+          Positioned(
+            top: 200,
+            left: -100,
+            child: _GlowCircle(color: TolbaColors.primary.withValues(alpha: 0.1), size: 300),
+          ),
+
+          SafeArea(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              itemCount: itemCount,
+              itemBuilder: item,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _query = value);
+    });
+  }
+}
+
+/// Small facet caption above a pill row.
+class _FacetLabel extends StatelessWidget {
+  const _FacetLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+    );
+  }
+}
+
+class _GlowCircle extends StatelessWidget {
+  const _GlowCircle({required this.color, required this.size});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: color,
+            blurRadius: size / 2,
+            spreadRadius: size / 4,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlassActionButton extends StatelessWidget {
+  const _GlassActionButton({required this.label, required this.icon, required this.onTap});
+  final String label;
+  final IconData icon;
+
+  /// Null while a scan request is in flight (double-tap protection).
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Frosted look without the GPU cost: the former BackdropFilter (blur
+    // σ=10 per press) is the same perf trap GlassCard had — a translucent
+    // fill + hairline reads the same at a fraction of the frame cost.
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        decoration: BoxDecoration(
+          color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.12),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: TolbaSizes.iconMd),
+            const SizedBox(width: 10),
+            // Long Arabic labels must ellipsize, never overflow the row.
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroContinueButton extends StatelessWidget {
+  const _HeroContinueButton({this.onTap, required this.label});
+  final VoidCallback? onTap;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final isEnabled = onTap != null;
+    return Opacity(
+      opacity: isEnabled ? 1.0 : 0.5,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: isEnabled ? const LinearGradient(colors: TolbaColors.geminiGradient) : null,
+          color: isEnabled ? null : Colors.grey.withValues(alpha: 0.2),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: isEnabled ? [
+            BoxShadow(
+              color: TolbaColors.primary.withValues(alpha: 0.3),
+              blurRadius: 15,
+              offset: const Offset(0, 8),
+            )
+          ] : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(24),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text(
+                  label,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

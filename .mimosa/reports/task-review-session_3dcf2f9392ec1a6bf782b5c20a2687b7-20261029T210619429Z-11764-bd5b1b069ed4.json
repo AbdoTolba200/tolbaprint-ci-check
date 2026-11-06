@@ -1,0 +1,152 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20261029T210619429Z-11764-bd5b1b069ed4",
+  "run_status": "completed",
+  "errors": [],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "complete",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 176,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 2
+    },
+    "change_tracking": {
+      "touched_observed": 2,
+      "touched_retained": 2,
+      "truncated": false,
+      "bash_mutation": false,
+      "bash_discovered": 0,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 2,
+      "selected_files": 2,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 2,
+      "scanned_files": 2,
+      "skipped_files": 0,
+      "failed_files": 0,
+      "project_checks_required": 0,
+      "project_checks_completed": 0
+    },
+    "notification": {
+      "eligible_findings": 0,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": false
+    },
+    "reason_counts": {},
+    "reasons": [],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-10-29T21:06:19.429Z",
+  "session_id": "session_3dcf2f9392ec1a6bf782b5c20a2687b7",
+  "target": ".",
+  "revision": null,
+  "rules_version": "unavailable",
+  "diff_hash": "9eb6df39f48360d6f0fdb62bdd0790cab39f8a9fbed3dd6174d981c2747d33a2",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 2,
+    "changed_files": [
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/flutter/FlutterUiBridgeMapper.kt",
+        "ranges": [
+          {
+            "start": 86,
+            "end": 86
+          },
+          {
+            "start": 99,
+            "end": 105
+          }
+        ],
+        "before_hash": "ac0c599155e2451a4bb490675b812ea3ae0fc28a0c550ca8b126b9b89a4729e6",
+        "after_hash": "c1442d38ee802b83521a067adb2db0875c7cacce9f18f1fc8d308e87a70ae8b5"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt",
+        "ranges": [
+          {
+            "start": 1059,
+            "end": 1060
+          },
+          {
+            "start": 1064,
+            "end": 1069
+          },
+          {
+            "start": 1122,
+            "end": 1147
+          },
+          {
+            "start": 1154,
+            "end": 1155
+          }
+        ],
+        "before_hash": "cfadf3faed66450060b13c2d34027e115dffc176f4f8339b86e2e31b7ed086d7",
+        "after_hash": "0cb19f52d801241d332aa565df8965a7709aa03d0763d08ad237c3be34be3863"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-10-29T21:06:16.416Z",
+    "completed_at": "2026-10-29T21:06:19.429Z",
+    "duration_ms": 3013,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "complete",
+    "latencyMs": 3013,
+    "peakMemoryBytes": 116961280,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 2,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 0,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [],
+  "findings": [],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7-20261029T210619429Z-11764-bd5b1b069ed4.json",
+    "latest_report": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7.json",
+    "history_summary": ".mimosa/history/run-20261029T210619429Z-11764-bd5b1b069ed4.json"
+  }
+}

@@ -1,0 +1,306 @@
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../theme/app_theme.dart';
+
+/// Print-flow cluster-local bilingual strings (S4 screens: print source,
+/// preview, print setup, confirm, live job, job history).
+///
+/// The ARB files are owned by the design agent, so keys no screen needed
+/// before live here as a small const map keyed by language code ('ar'
+/// primary, 'en' coherent). Never put user data in these — UI copy only.
+const Map<String, Map<String, String>> _pfs = {
+  // Stepper.
+  'stepOf': {
+    'ar': 'الخطوة {n} من {total}',
+    'en': 'Step {n} of {total}',
+  },
+  'stepSource': {'ar': 'المصدر', 'en': 'Source'},
+  'stepPreview': {'ar': 'المعاينة', 'en': 'Preview'},
+  'stepSetup': {'ar': 'الإعدادات', 'en': 'Setup'},
+  'stepConfirm': {'ar': 'التأكيد', 'en': 'Confirm'},
+  'stepLive': {'ar': 'التنفيذ', 'en': 'Print'},
+  // Print source.
+  'sourceDocCardTitle': {
+    'ar': 'المستند المحدد',
+    'en': 'Selected document',
+  },
+  'sourceBrowseTitle': {
+    'ar': 'تصفح الملفات واختر مستندًا للطباعة',
+    'en': 'Browse files and pick a document to print',
+  },
+  'sourcePickCta': {'ar': 'اختيار ملف', 'en': 'Pick a file'},
+  'sourceRecentEmpty': {
+    'ar': 'لا يوجد مستند محدد بعد — ابدأ باختيار ملف.',
+    'en': 'No document selected yet — start by picking a file.',
+  },
+  // Preview.
+  'previewSelectionUnsupportedNote': {
+    'ar': 'هذا المستند لا يدعم تحديد صفحات — ستُطبع كل الصفحات كما هي.',
+    'en': "This document doesn't support page selection — all pages will print as-is.",
+  },
+  'previewZoomHint': {
+    'ar': 'قرّب بإصبعين أو بنقرة مزدوجة لرؤية التفاصيل',
+    'en': 'Pinch or double-tap to see details',
+  },
+  'previewThumbUnavailable': {
+    'ar': 'لا تتوفر صورة مصغرة',
+    'en': 'No thumbnail available',
+  },
+  // Print setup.
+  'setupOptionUnsupported': {
+    'ar': 'غير مدعوم من هذه الطابعة',
+    'en': 'Not supported by this printer',
+  },
+  'setupOptionUnknown': {
+    'ar': 'دعم غير مؤكد',
+    'en': 'Support unknown',
+  },
+  'setupOptionUnavailable': {
+    'ar': 'غير متاح لهذه الطابعة',
+    'en': 'Unavailable for this printer',
+  },
+  'setupSectionBasics': {
+    'ar': 'الإعدادات الأساسية',
+    'en': 'Basic settings',
+  },
+  'setupSectionAdvanced': {
+    'ar': 'خيارات المتقدمين',
+    'en': 'Advanced options',
+  },
+  'setupRefreshTooltip': {
+    'ar': 'تحديث الإعدادات من النواة',
+    'en': 'Refresh settings from the core',
+  },
+  'setupQualityLegacy': {'ar': 'الجودة', 'en': 'Quality'},
+  'setupProtocolLegacy': {'ar': 'البروتوكول', 'en': 'Protocol'},
+  'setupMediaTypeLegacy': {'ar': 'نوع الوسائط', 'en': 'Media type'},
+  'setupScalingLegacy': {'ar': 'التحجيم', 'en': 'Scaling'},
+  // Confirm.
+  'confirmEstimatedSheets': {
+    'ar': 'الأوراق التقديرية',
+    'en': 'Estimated sheets',
+  },
+  'confirmEstimateNote': {
+    'ar': 'تقدير = عدد النسخ × الصفحات المحددة. قد يختلف حسب الطابعة والطباعة على الوجهين.',
+    'en': 'Estimate = copies × selected pages. Actual output may differ (duplex, printer behavior).',
+  },
+  'confirmSheetsUnknown': {
+    'ar': 'غير معروف — لا يمكن حساب الصفحات الحقيقية',
+    'en': 'Unknown — real page count not available',
+  },
+  'confirmSelectPrinterCta': {
+    'ar': 'اختيار طابعة',
+    'en': 'Choose a printer',
+  },
+  'confirmSheetsSuffix': {'ar': 'ورقة', 'en': 'sheets'},
+  // Live job.
+  'liveStatusSourceLabel': {
+    'ar': 'مصدر الحالة',
+    'en': 'Status source',
+  },
+  'liveTimelineTitle': {
+    'ar': 'مسار المهمة',
+    'en': 'Job timeline',
+  },
+  'liveBackToJobs': {
+    'ar': 'العودة إلى الوظائف',
+    'en': 'Back to jobs',
+  },
+  'liveCancelConfirmTitle': {
+    'ar': 'إلغاء هذه المهمة؟',
+    'en': 'Cancel this job?',
+  },
+  'liveCancelConfirmBody': {
+    'ar': 'سيُرسل طلب إلغاء حقيقي إلى النواة ولا يمكن التراجع عنه.',
+    'en': 'A real cancel request will be sent to the core and cannot be undone.',
+  },
+  // Job history.
+  'historyFilterAll': {'ar': 'الكل', 'en': 'All'},
+  'historyFilterActive': {'ar': 'النشطة', 'en': 'Active'},
+  'historyFilterCompleted': {'ar': 'المكتملة', 'en': 'Completed'},
+  'historyFilterFailed': {'ar': 'الفاشلة', 'en': 'Failed'},
+  'historyFilterCancelled': {'ar': 'الملغاة', 'en': 'Cancelled'},
+  'historySortRecent': {'ar': 'الأحدث', 'en': 'Newest'},
+  'historySortStatus': {'ar': 'حسب الحالة', 'en': 'By status'},
+  'historySearchHint': {
+    'ar': 'ابحث باسم المستند أو الطابعة',
+    'en': 'Search by document or printer',
+  },
+  'historyEmptyForFilter': {
+    'ar': 'لا توجد مهام ضمن هذا التصنيف بعد.',
+    'en': 'No jobs in this category yet.',
+  },
+  'historyEmptyForSearch': {
+    'ar': 'لا نتائج مطابقة لبحثك — جرّب كلمات أخرى.',
+    'en': 'No results match your search — try other words.',
+  },
+  'historyOpenTooltip': {'ar': 'فتح المراقبة الحية', 'en': 'Open live monitor'},
+  'historyDeleteTooltip': {'ar': 'حذف من السجل', 'en': 'Delete from history'},
+  'historyClearTooltip': {'ar': 'مسح كل السجل', 'en': 'Clear all history'},
+};
+
+/// Lookup a cluster-local string for [localeName] ('ar' fallback).
+String pfs(String localeName, String key) {
+  final table = _pfs[key];
+  if (table == null) return key;
+  return table[localeName] ?? table['en'] ?? table['ar'] ?? key;
+}
+
+/// Lookup + simple `{placeholder}` substitution from [values].
+String pfsFmt(
+  String localeName,
+  String key, {
+  Map<String, String> values = const {},
+}) {
+  var text = pfs(localeName, key);
+  values.forEach((name, value) {
+    text = text.replaceAll('{$name}', value);
+  });
+  return text;
+}
+
+/// The five steps of the print journey, in order.
+enum PrintFlowStep { source, preview, setup, confirm, live }
+
+/// Subtle horizontal step indicator for the print flow.
+///
+/// Completed steps show a check, the current step is filled and bold,
+/// upcoming steps stay muted. Labels come from the cluster-local map so the
+/// indicator follows the app language without touching the ARBs.
+class PrintFlowStepper extends StatelessWidget {
+  const PrintFlowStepper({super.key, required this.current});
+
+  final PrintFlowStep current;
+
+  static const List<PrintFlowStep> _order = PrintFlowStep.values;
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = AppLocalizations.of(context).localeName;
+    final scheme = Theme.of(context).colorScheme;
+    final currentIndex = _order.indexOf(current);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(TolbaRadius.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            pfsFmt(locale, 'stepOf', values: {
+              'n': '${currentIndex + 1}',
+              'total': '${_order.length}',
+            }),
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < _order.length; i++) ...[
+                if (i > 0)
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      color: i <= currentIndex
+                          ? TolbaColors.primary.withValues(alpha: 0.7)
+                          : scheme.outline.withValues(alpha: 0.25),
+                    ),
+                  ),
+                _StepNode(
+                  index: i,
+                  state: i < currentIndex
+                      ? _StepState.done
+                      : (i == currentIndex ? _StepState.current : _StepState.upcoming),
+                  label: pfs(locale, _stepKey(_order[i])),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _stepKey(PrintFlowStep step) => switch (step) {
+        PrintFlowStep.source => 'stepSource',
+        PrintFlowStep.preview => 'stepPreview',
+        PrintFlowStep.setup => 'stepSetup',
+        PrintFlowStep.confirm => 'stepConfirm',
+        PrintFlowStep.live => 'stepLive',
+      };
+}
+
+enum _StepState { done, current, upcoming }
+
+class _StepNode extends StatelessWidget {
+  const _StepNode({
+    required this.index,
+    required this.state,
+    required this.label,
+  });
+
+  final int index;
+  final _StepState state;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCurrent = state == _StepState.current;
+    final isDone = state == _StepState.done;
+    final color = isCurrent || isDone
+        ? TolbaColors.primary
+        : Theme.of(context).colorScheme.outline.withValues(alpha: 0.6);
+
+    return AnimatedContainer(
+      duration: TolbaMotion.medium,
+      curve: TolbaMotion.decelerate,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: TolbaMotion.medium,
+            curve: TolbaMotion.spring,
+            width: isCurrent ? 26 : 22,
+            height: isCurrent ? 26 : 22,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isCurrent
+                  ? TolbaColors.primary
+                  : (isDone
+                      ? TolbaColors.primary.withValues(alpha: 0.15)
+                      : Colors.transparent),
+              border: Border.all(color: color, width: isCurrent ? 0 : 1.5),
+            ),
+            child: Icon(
+              isDone
+                  ? Icons.check_rounded
+                  : (isCurrent ? Icons.edit_rounded : Icons.radio_button_unchecked_rounded),
+              size: isDone ? 14 : (isCurrent ? 13 : 8),
+              color: isCurrent
+                  ? Colors.white
+                  : (isDone ? TolbaColors.primary : color),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+              color: isCurrent
+                  ? TolbaColors.primary
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

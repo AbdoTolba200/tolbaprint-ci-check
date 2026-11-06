@@ -1,0 +1,808 @@
+package com.mtolba.printerhubpro.printing
+
+import android.net.Uri
+import com.mtolba.printerhubpro.model.CapabilityAvailability
+import com.mtolba.printerhubpro.model.ColorMode
+import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PageOrientation
+import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PaperSource
+import com.mtolba.printerhubpro.model.PrintPayload
+import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.model.parseCapabilityAvailability
+import com.mtolba.printerhubpro.model.parseColorModes
+import com.mtolba.printerhubpro.model.parseDuplexModes
+import com.mtolba.printerhubpro.model.parsePaperSizes
+import com.mtolba.printerhubpro.model.parsePaperSources
+import com.mtolba.printerhubpro.model.parseQualities
+import com.mtolba.printerhubpro.model.resolveRequestedProtocol
+import com.mtolba.printerhubpro.model.supportedProtocolsOrdered
+import com.mtolba.printerhubpro.util.PrintDocumentHelper.PreparedPrintFile
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class OptionAvailability {
+    AVAILABLE,
+    LIMITED,
+    UNKNOWN,
+    UNSUPPORTED
+}
+
+fun OptionAvailability.isSelectable(): Boolean {
+    return this == OptionAvailability.AVAILABLE || this == OptionAvailability.LIMITED
+}
+
+data class PrintOptionSupport(
+    val copies: OptionAvailability,
+    val paperSize: OptionAvailability,
+    val tray: OptionAvailability,
+    val duplex: OptionAvailability,
+    val color: OptionAvailability,
+    val quality: OptionAvailability,
+    val scaling: OptionAvailability,
+    val margins: OptionAvailability,
+    val pageRange: OptionAvailability
+) {
+    fun unsupportedReasons(): List<String> {
+        val reasons = mutableListOf<String>()
+        when (copies) {
+            OptionAvailability.LIMITED -> reasons += "عدد النسخ يُدار من التطبيق في هذا المسار وقد يكون أبطأ."
+            OptionAvailability.UNKNOWN -> reasons += "دعم عدد النسخ غير مؤكد في هذا المسار."
+            OptionAvailability.UNSUPPORTED -> reasons += "عدد النسخ غير متاح في هذا المسار."
+            else -> Unit
+        }
+        if (paperSize != OptionAvailability.AVAILABLE) reasons += "مقاس الورق غير متحكم فيه بالكامل عبر هذا البروتوكول."
+        if (tray != OptionAvailability.AVAILABLE) reasons += "اختيار الدرج غير متحكم فيه بالكامل عبر هذا البروتوكول."
+        if (duplex != OptionAvailability.AVAILABLE) reasons += "الطباعة على الوجهين غير متحكم فيها بالكامل عبر هذا البروتوكول."
+        if (color != OptionAvailability.AVAILABLE) reasons += "وضع الألوان غير متحكم فيه بالكامل عبر هذا البروتوكول."
+        if (quality != OptionAvailability.AVAILABLE) reasons += "الجودة غير متحكم فيها بالكامل عبر هذا البروتوكول."
+        if (scaling != OptionAvailability.AVAILABLE) reasons += "التحجيم غير متحكم فيه بالكامل عبر هذا البروتوكول."
+        if (margins != OptionAvailability.AVAILABLE) reasons += "خيارات الهوامش متاحة للتشخيص فقط حاليًا."
+        if (pageRange == OptionAvailability.UNSUPPORTED) reasons += "نطاق الصفحات غير متاح للمصدر المحدد."
+        return reasons
+    }
+}
+
+data class PrintDocumentInputState(
+    val uris: List<Uri> = emptyList(),
+    val isSinglePdf: Boolean = false,
+    val totalPages: Int = 0,
+    val selectedPages: Set<Int> = emptySet()
+) {
+    val hasDocuments: Boolean get() = uris.isNotEmpty()
+}
+
+data class PrintPreviewState(
+    val firstPageReady: Boolean,
+    val totalPages: Int,
+    val lazyRenderingEnabled: Boolean,
+    val error: String? = null
+)
+
+enum class PreviewKind {
+    NONE,
+    PDF_SINGLE,
+    FILE_SUMMARY,
+    UNSUPPORTED
+}
+
+data class DocumentPreviewState(
+    val kind: PreviewKind = PreviewKind.NONE,
+    val loading: Boolean = false,
+    val totalPages: Int = 0,
+    val message: String = "لم يتم اختيار مستند",
+    val fileNames: List<String> = emptyList()
+)
+
+data class PageSelectionState(
+    val totalPages: Int = 0,
+    val selectedPages: Set<Int> = emptySet(),
+    val pageRangeText: String = "All",
+    val error: String? = null
+) {
+    val hasPageSelection: Boolean get() = totalPages > 0
+    val canSubmit: Boolean get() = error == null && (totalPages <= 0 || selectedPages.isNotEmpty())
+}
+
+data class CapabilityState(
+    val truth: CapabilityAvailability,
+    val protocolOptions: List<PrinterProtocol>,
+    val paperSources: List<PaperSource>,
+    val paperSizes: List<PaperSize>,
+    val qualities: List<PrintQuality>,
+    val colorModes: List<ColorMode>,
+    val duplexModes: List<DuplexMode>,
+    val mediaTypes: List<String>,
+    val support: PrintOptionSupport,
+    val hintPaperSources: List<PaperSource> = emptyList(),
+    val hintPaperSizes: List<PaperSize> = emptyList(),
+    val hintQualities: List<PrintQuality> = emptyList(),
+    val hintColorModes: List<ColorMode> = emptyList(),
+    val hintDuplexModes: List<DuplexMode> = emptyList(),
+    val hintMediaTypes: List<String> = emptyList(),
+    val source: String
+) {
+    val hasConfirmedOptions: Boolean
+        get() = truth == CapabilityAvailability.AVAILABLE || truth == CapabilityAvailability.LIMITED
+    val hasAnyHints: Boolean
+        get() = hintPaperSources.isNotEmpty() ||
+            hintPaperSizes.isNotEmpty() ||
+            hintQualities.isNotEmpty() ||
+            hintColorModes.isNotEmpty() ||
+            hintDuplexModes.isNotEmpty() ||
+            hintMediaTypes.isNotEmpty()
+}
+
+data class SubmissionState(
+    val busy: Boolean = false,
+    val lastRequestId: String = "",
+    val lastError: String? = null
+)
+
+enum class PrintExecutionPath {
+    DIRECT_BACKEND,
+    ANDROID_FRAMEWORK,
+    ANDROID_PRINT_SERVICE
+}
+
+data class CanonicalOptionHonoring(
+    val copies: Boolean,
+    val paperSize: Boolean,
+    val tray: Boolean,
+    val duplex: Boolean,
+    val color: Boolean,
+    val quality: Boolean,
+    val scaling: Boolean,
+    val pageRange: Boolean
+)
+
+data class CanonicalPreparedDocument(
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val sourceUri: Uri? = null,
+    val tempFile: File? = null,
+    val pageCount: Int? = null,
+    val fromPageFiltering: Boolean = false
+) {
+    fun toPreparedFile(): PreparedPrintFile {
+        return PreparedPrintFile(
+            displayName = displayName,
+            mimeType = mimeType,
+            sizeBytes = sizeBytes,
+            sourceUri = sourceUri,
+            tempFile = tempFile,
+            pageCount = pageCount
+        )
+    }
+
+    companion object {
+        fun fromPreparedFile(file: PreparedPrintFile, fromPageFiltering: Boolean = false): CanonicalPreparedDocument {
+            return CanonicalPreparedDocument(
+                displayName = file.displayName,
+                mimeType = file.mimeType,
+                sizeBytes = file.sizeBytes,
+                sourceUri = file.sourceUri,
+                tempFile = file.tempFile,
+                pageCount = file.pageCount,
+                fromPageFiltering = fromPageFiltering
+            )
+        }
+    }
+}
+
+data class CanonicalPrintPlan(
+    val requestId: String,
+    val printerId: String,
+    val executionPath: PrintExecutionPath,
+    val selectedProtocol: PrinterProtocol,
+    val sourceUris: List<Uri>,
+    val preparedDocuments: List<CanonicalPreparedDocument>,
+    val selectedPages: Set<Int>,
+    val totalPages: Int,
+    val pageRangeText: String,
+    val requestedPayload: PrintPayload,
+    val effectivePayload: PrintPayload,
+    val support: PrintOptionSupport,
+    val honoring: CanonicalOptionHonoring,
+    val limitations: List<String> = emptyList(),
+    val warnings: List<String> = emptyList()
+) {
+    val hasPreparedFilteredDocument: Boolean
+        get() = preparedDocuments.any { it.fromPageFiltering }
+
+    fun withPreparedDocuments(documents: List<CanonicalPreparedDocument>): CanonicalPrintPlan {
+        return copy(preparedDocuments = documents)
+    }
+
+    fun preparedFilesForSubmit(): List<PreparedPrintFile> {
+        return preparedDocuments.map { it.toPreparedFile() }
+    }
+}
+
+data class CanonicalPayloadPlan(
+    val payload: PrintPayload,
+    val honoring: CanonicalOptionHonoring,
+    val limitations: List<String>
+)
+
+data class PrintSetupState(
+    val printer: PrinterDevice? = null,
+    val documentInput: PrintDocumentInputState = PrintDocumentInputState(),
+    val documentPreview: DocumentPreviewState = DocumentPreviewState(),
+    val pageSelection: PageSelectionState = PageSelectionState(),
+    val capabilityState: CapabilityState = emptyCapabilityState(null, PrinterProtocol.AUTO, false),
+    val protocol: PrinterProtocol = PrinterProtocol.AUTO,
+    val paperSource: PaperSource = PaperSource.AUTO,
+    val copies: Int = 1,
+    val orientation: PageOrientation = PageOrientation.PORTRAIT,
+    val paperSize: PaperSize = PaperSize.A4,
+    val quality: PrintQuality = PrintQuality.NORMAL,
+    val colorMode: ColorMode = ColorMode.MONO,
+    val duplexMode: DuplexMode = DuplexMode.SIMPLEX,
+    val scalingMode: String = "Fit",
+    val mediaType: String = "Auto",
+    val useFrameworkPath: Boolean = false,
+    val submission: SubmissionState = SubmissionState()
+) {
+    fun payload(traceId: String = ""): PrintPayload {
+        return PrintPayload(
+            protocol = protocol,
+            paperSource = paperSource,
+            copies = copies.coerceIn(1, 999),
+            orientation = orientation,
+            paperSize = paperSize,
+            quality = quality,
+            colorMode = colorMode,
+            duplexMode = duplexMode,
+            margins = "Normal",
+            pageRange = pageSelection.pageRangeText.ifBlank { "All" },
+            scalingMode = scalingMode,
+            mediaType = mediaType,
+            requestTraceId = traceId
+        )
+    }
+}
+
+fun resolvePrintOptionSupport(
+    printer: PrinterDevice?,
+    protocol: PrinterProtocol,
+    hasPdfPageSelection: Boolean
+): PrintOptionSupport {
+    if (printer == null) {
+        return PrintOptionSupport(
+            copies = OptionAvailability.UNKNOWN,
+            paperSize = OptionAvailability.UNKNOWN,
+            tray = OptionAvailability.UNKNOWN,
+            duplex = OptionAvailability.UNKNOWN,
+            color = OptionAvailability.UNKNOWN,
+            quality = OptionAvailability.UNKNOWN,
+            scaling = OptionAvailability.UNKNOWN,
+            margins = OptionAvailability.UNKNOWN,
+            pageRange = OptionAvailability.UNKNOWN
+        )
+    }
+    val capabilityTruth = parseCapabilityAvailability(printer.capabilityTruth)
+    val confirmed = capabilityTruth == CapabilityAvailability.AVAILABLE || capabilityTruth == CapabilityAvailability.LIMITED
+    val protocolPath = printer.resolveRequestedProtocol(protocol)
+    val paperSizesKnown = confirmed && resolvedPaperSizes(printer).isNotEmpty()
+    val traysKnown = confirmed && resolvedPaperSources(printer).any { it != PaperSource.AUTO }
+    val qualitiesKnown = confirmed && resolvedQualities(printer).isNotEmpty()
+    val duplexKnown = confirmed && resolvedDuplexModes(printer).any {
+        it == DuplexMode.DUPLEX_LONG || it == DuplexMode.DUPLEX_SHORT
+    }
+    val colorKnown = confirmed && resolvedColorModes(printer).contains(ColorMode.COLOR)
+    val copiesCapabilityHint = runCatching {
+        val obj = org.json.JSONObject(printer.capabilitiesJson)
+        when {
+            obj.has("ippCopiesSupported") -> {
+                if (!obj.optBoolean("ippCopiesSupported", false)) {
+                    OptionAvailability.UNSUPPORTED
+                } else {
+                    val max = obj.optInt("ippCopiesSupportedMax", -1)
+                    if (max in 0..1) OptionAvailability.LIMITED else OptionAvailability.AVAILABLE
+                }
+            }
+            else -> if (confirmed) OptionAvailability.UNKNOWN else OptionAvailability.UNKNOWN
+        }
+    }.getOrDefault(OptionAvailability.UNKNOWN)
+
+    fun ippOption(known: Boolean): OptionAvailability {
+        return when {
+            !confirmed -> OptionAvailability.UNKNOWN
+            known && capabilityTruth == CapabilityAvailability.AVAILABLE -> OptionAvailability.AVAILABLE
+            known -> OptionAvailability.LIMITED
+            else -> OptionAvailability.UNKNOWN
+        }
+    }
+
+    fun bestEffortOption(known: Boolean): OptionAvailability {
+        return when {
+            !confirmed -> OptionAvailability.UNKNOWN
+            known -> OptionAvailability.LIMITED
+            else -> OptionAvailability.UNKNOWN
+        }
+    }
+
+    val copiesSupport = when (protocolPath) {
+        PrinterProtocol.IPP -> {
+            if (copiesCapabilityHint == OptionAvailability.UNKNOWN && confirmed) {
+                OptionAvailability.LIMITED
+            } else {
+                copiesCapabilityHint
+            }
+        }
+        PrinterProtocol.RAW, PrinterProtocol.LPD -> OptionAvailability.LIMITED
+        PrinterProtocol.AUTO -> {
+            if (printer.rawSupported || printer.lpdSupported || printer.ippSupported) {
+                OptionAvailability.LIMITED
+            } else {
+                OptionAvailability.UNKNOWN
+            }
+        }
+    }
+
+    val paperSizeSupport = when (protocolPath) {
+        PrinterProtocol.IPP -> ippOption(paperSizesKnown)
+        PrinterProtocol.RAW -> bestEffortOption(paperSizesKnown)
+        PrinterProtocol.LPD -> OptionAvailability.UNSUPPORTED
+        PrinterProtocol.AUTO -> OptionAvailability.UNKNOWN
+    }
+
+    val traySupport = when (protocolPath) {
+        PrinterProtocol.IPP -> ippOption(traysKnown)
+        PrinterProtocol.RAW -> bestEffortOption(traysKnown)
+        PrinterProtocol.LPD -> OptionAvailability.UNSUPPORTED
+        PrinterProtocol.AUTO -> OptionAvailability.UNKNOWN
+    }
+
+    val duplexSupport = when (protocolPath) {
+        PrinterProtocol.IPP -> ippOption(duplexKnown)
+        PrinterProtocol.RAW -> bestEffortOption(duplexKnown)
+        PrinterProtocol.LPD -> OptionAvailability.UNSUPPORTED
+        PrinterProtocol.AUTO -> OptionAvailability.UNKNOWN
+    }
+
+    val colorSupport = when (protocolPath) {
+        PrinterProtocol.IPP -> ippOption(colorKnown)
+        PrinterProtocol.RAW -> bestEffortOption(colorKnown)
+        PrinterProtocol.LPD -> OptionAvailability.UNSUPPORTED
+        PrinterProtocol.AUTO -> OptionAvailability.UNKNOWN
+    }
+
+    val qualitySupport = when (protocolPath) {
+        PrinterProtocol.IPP -> ippOption(qualitiesKnown)
+        PrinterProtocol.RAW -> bestEffortOption(qualitiesKnown)
+        PrinterProtocol.LPD -> OptionAvailability.UNSUPPORTED
+        PrinterProtocol.AUTO -> OptionAvailability.UNKNOWN
+    }
+
+    return PrintOptionSupport(
+        copies = copiesSupport,
+        paperSize = paperSizeSupport,
+        tray = traySupport,
+        duplex = duplexSupport,
+        color = colorSupport,
+        quality = qualitySupport,
+        scaling = if (protocolPath == PrinterProtocol.IPP) OptionAvailability.LIMITED else OptionAvailability.UNSUPPORTED,
+        margins = OptionAvailability.UNSUPPORTED,
+        pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
+    )
+}
+
+fun resolveCapabilityState(
+    printer: PrinterDevice?,
+    protocol: PrinterProtocol,
+    hasPdfPageSelection: Boolean
+): CapabilityState {
+    val protocolOptions = buildList {
+        add(PrinterProtocol.AUTO)
+        if (printer != null) {
+            addAll(printer.supportedProtocolsOrdered())
+        }
+    }.distinct()
+
+    if (printer == null) return emptyCapabilityState(null, protocol, hasPdfPageSelection)
+
+    val truth = parseCapabilityAvailability(printer.capabilityTruth)
+    val confirmed = truth == CapabilityAvailability.AVAILABLE || truth == CapabilityAvailability.LIMITED
+    val support = resolvePrintOptionSupport(printer, protocol, hasPdfPageSelection)
+    val paperSources = resolvedPaperSources(printer)
+    val paperSizes = resolvedPaperSizes(printer)
+    val qualities = resolvedQualities(printer)
+    val colorModes = resolvedColorModes(printer)
+    val duplexModes = resolvedDuplexModes(printer)
+    val mediaTypes = resolvedMediaTypes(printer)
+    if (!confirmed) {
+        val hintPaperSources = paperSources.distinct()
+        val hintPaperSizes = paperSizes.distinct()
+        val hintQualities = qualities.distinct()
+        val hintColorModes = colorModes.distinct()
+        val hintDuplexModes = duplexModes.distinct()
+        val hintMediaTypes = mediaTypes.distinct()
+        return CapabilityState(
+            truth = truth,
+            protocolOptions = protocolOptions,
+            paperSources = listOf(PaperSource.AUTO),
+            paperSizes = listOf(PaperSize.A4),
+            qualities = listOf(PrintQuality.NORMAL),
+            colorModes = listOf(ColorMode.MONO),
+            duplexModes = listOf(DuplexMode.SIMPLEX),
+            mediaTypes = listOf("Auto"),
+            support = support,
+            hintPaperSources = hintPaperSources,
+            hintPaperSizes = hintPaperSizes,
+            hintQualities = hintQualities,
+            hintColorModes = hintColorModes,
+            hintDuplexModes = hintDuplexModes,
+            hintMediaTypes = hintMediaTypes,
+            source = if (
+                hintPaperSources.isNotEmpty() ||
+                hintPaperSizes.isNotEmpty() ||
+                hintQualities.isNotEmpty() ||
+                hintColorModes.isNotEmpty() ||
+                hintDuplexModes.isNotEmpty() ||
+                hintMediaTypes.isNotEmpty()
+            ) {
+                "قدرات الطابعة غير مؤكدة حاليًا، وأي قيم غير افتراضية تعتبر مؤشرات فقط."
+            } else {
+                "لا توجد قدرات مؤكدة بعد، لذلك المتاح فقط الإعدادات الآمنة الافتراضية."
+            }
+        )
+    }
+
+    return CapabilityState(
+        truth = truth,
+        protocolOptions = protocolOptions,
+        paperSources = paperSources.ifEmpty { listOf(PaperSource.AUTO) },
+        paperSizes = paperSizes.ifEmpty { listOf(PaperSize.A4) },
+        qualities = qualities.ifEmpty { listOf(PrintQuality.NORMAL) },
+        colorModes = colorModes.ifEmpty { listOf(ColorMode.MONO) },
+        duplexModes = duplexModes.ifEmpty { listOf(DuplexMode.SIMPLEX) },
+        mediaTypes = mediaTypes.ifEmpty { listOf("Auto") },
+        support = support,
+        source = "حقيقة القدرات مشتقة من البروتوكول: ${truth.label}."
+    )
+}
+
+fun emptyCapabilityState(
+    printer: PrinterDevice?,
+    protocol: PrinterProtocol,
+    hasPdfPageSelection: Boolean
+): CapabilityState {
+    return CapabilityState(
+        truth = printer?.let { parseCapabilityAvailability(it.capabilityTruth) } ?: CapabilityAvailability.UNKNOWN,
+        protocolOptions = listOf(PrinterProtocol.AUTO),
+        paperSources = listOf(PaperSource.AUTO),
+        paperSizes = listOf(PaperSize.A4),
+        qualities = listOf(PrintQuality.NORMAL),
+        colorModes = listOf(ColorMode.MONO),
+        duplexModes = listOf(DuplexMode.SIMPLEX),
+        mediaTypes = listOf("Auto"),
+        support = resolvePrintOptionSupport(printer, protocol, hasPdfPageSelection),
+        source = "لا توجد بيانات مؤكدة لقدرات الطابعة."
+    )
+}
+
+private fun parseMediaTypes(value: String): List<String> {
+    return value
+        .split(',')
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+}
+
+fun parseCapabilityArray(capabilitiesJson: String, vararg keys: String): List<String> {
+    val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return emptyList()
+    return keys.firstNotNullOfOrNull { key ->
+        when (val value = obj.opt(key)) {
+            is JSONArray -> buildList {
+                for (index in 0 until value.length()) {
+                    val item = value.optString(index).trim()
+                    if (item.isNotBlank()) add(item)
+                }
+            }.takeIf { it.isNotEmpty() }
+            is String -> value.split(',').map { it.trim() }.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+            else -> null
+        }
+    }.orEmpty()
+}
+
+private fun resolvedPaperSources(printer: PrinterDevice): List<PaperSource> {
+    val direct = parsePaperSources(printer.supportedPaperSources).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(
+        printer.capabilitiesJson,
+        "trays",
+        "paperSources",
+        "media-source-supported",
+        "mediaSourceSupported"
+    ).mapNotNull { token ->
+        when (val t = token.trim().lowercase(Locale.US)) {
+            "auto", "automatic", "default" -> PaperSource.AUTO
+            "tray1", "tray-1", "main", "upper" -> PaperSource.TRAY1
+            "tray2", "tray-2", "lower", "secondary" -> PaperSource.TRAY2
+            "manual", "mp", "bypass", "multi-purpose" -> PaperSource.MP
+            else -> when {
+                t.contains("tray1") || t.contains("tray-1") || t.contains("main") || t.contains("upper") -> PaperSource.TRAY1
+                t.contains("tray2") || t.contains("tray-2") || t.contains("lower") || t.contains("secondary") -> PaperSource.TRAY2
+                t.contains("manual") || t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP
+                else -> null
+            }
+        }
+    }.distinct()
+}
+
+private fun resolvedPaperSizes(printer: PrinterDevice): List<PaperSize> {
+    val direct = parsePaperSizes(printer.supportedPaperSizes).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(printer.capabilitiesJson, "paperSizes", "media-supported", "mediaSizes")
+        .mapNotNull { token ->
+            val t = token.trim().lowercase(Locale.US)
+            when {
+                t.contains("a4") || t.contains("iso_a4") -> PaperSize.A4
+                t.contains("letter") || t.contains("na_letter") -> PaperSize.LETTER
+                t.contains("legal") || t.contains("na_legal") -> PaperSize.LEGAL
+                t.contains("a5") || t.contains("iso_a5") -> PaperSize.A5
+                else -> null
+            }
+        }
+        .distinct()
+}
+
+private fun resolvedQualities(printer: PrinterDevice): List<PrintQuality> {
+    val direct = parseQualities(printer.supportedQualities).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(printer.capabilitiesJson, "qualityModes", "print-quality-supported", "qualities")
+        .mapNotNull { token ->
+            val t = token.trim().lowercase(Locale.US)
+            when {
+                t.contains("draft") || t == "3" -> PrintQuality.DRAFT
+                t.contains("high") || t.contains("best") || t == "5" -> PrintQuality.HIGH
+                t.contains("normal") || t.contains("standard") || t == "4" -> PrintQuality.NORMAL
+                else -> null
+            }
+        }
+        .distinct()
+}
+
+private fun resolvedColorModes(printer: PrinterDevice): List<ColorMode> {
+    val direct = parseColorModes(printer.supportedColorModes).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(printer.capabilitiesJson, "colorModes", "print-color-mode-supported")
+        .mapNotNull { token ->
+            val t = token.trim().lowercase(Locale.US)
+            when {
+                t.contains("mono") || t.contains("grayscale") || t.contains("black") -> ColorMode.MONO
+                t.contains("color") -> ColorMode.COLOR
+                t.contains("auto") -> ColorMode.AUTO
+                else -> null
+            }
+        }
+        .distinct()
+}
+
+private fun resolvedDuplexModes(printer: PrinterDevice): List<DuplexMode> {
+    val direct = parseDuplexModes(printer.supportedDuplexModes).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(printer.capabilitiesJson, "duplexModes", "sides-supported")
+        .mapNotNull { token ->
+            val t = token.trim().lowercase(Locale.US)
+            when {
+                t.contains("one-sided") || t.contains("simplex") || t.contains("off") -> DuplexMode.SIMPLEX
+                t.contains("two-sided-long-edge") || t.contains("duplex_long") || t.contains("long") -> DuplexMode.DUPLEX_LONG
+                t.contains("two-sided-short-edge") || t.contains("duplex_short") || t.contains("short") -> DuplexMode.DUPLEX_SHORT
+                t.contains("auto") -> DuplexMode.AUTO
+                else -> null
+            }
+        }
+        .distinct()
+}
+
+private fun resolvedMediaTypes(printer: PrinterDevice): List<String> {
+    val direct = parseMediaTypes(printer.supportedMediaTypes).distinct()
+    if (direct.isNotEmpty()) return direct
+    return parseCapabilityArray(printer.capabilitiesJson, "mediaTypes", "media-type-supported")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+}
+
+private fun optionCanBeClaimedHonored(availability: OptionAvailability, executionPath: PrintExecutionPath): Boolean {
+    if (executionPath == PrintExecutionPath.ANDROID_FRAMEWORK) return false
+    return availability.isSelectable()
+}
+
+fun enforceCanonicalPayload(
+    requestedPayload: PrintPayload,
+    support: PrintOptionSupport,
+    executionPath: PrintExecutionPath
+): CanonicalPayloadPlan {
+    val limitations = mutableListOf<String>()
+    val frameworkManaged = executionPath == PrintExecutionPath.ANDROID_FRAMEWORK
+
+    val normalizedCopies = when {
+        frameworkManaged -> {
+            if (requestedPayload.copies != 1) {
+                limitations += "عدد النسخ يُدار من نافذة طباعة أندرويد في وضع النظام."
+            }
+            1
+        }
+        support.copies.isSelectable() -> requestedPayload.copies.coerceIn(1, 999)
+        else -> {
+            if (requestedPayload.copies != 1) {
+                limitations += "عدد النسخ غير متاح في هذا المسار؛ سيتم إرسال نسخة واحدة."
+            }
+            1
+        }
+    }
+
+    val normalizedPaperSource = when {
+        frameworkManaged -> {
+            if (requestedPayload.paperSource != PaperSource.AUTO) {
+                limitations += "اختيار الدرج يُدار من نافذة طباعة أندرويد في وضع النظام."
+            }
+            PaperSource.AUTO
+        }
+        support.tray.isSelectable() -> requestedPayload.paperSource
+        else -> {
+            if (requestedPayload.paperSource != PaperSource.AUTO) {
+                limitations += "اختيار الدرج غير متاح في هذا المسار؛ سيتم الإرسال بوضع المصدر التلقائي."
+            }
+            PaperSource.AUTO
+        }
+    }
+
+    val normalizedPaperSize = when {
+        frameworkManaged -> requestedPayload.paperSize
+        support.paperSize.isSelectable() -> requestedPayload.paperSize
+        else -> {
+            if (requestedPayload.paperSize != PaperSize.A4) {
+                limitations += "مقاس الورق غير متاح في هذا المسار؛ سيتم الإرسال بمقاس A4."
+            }
+            PaperSize.A4
+        }
+    }
+
+    val normalizedQuality = when {
+        frameworkManaged -> requestedPayload.quality
+        support.quality.isSelectable() -> requestedPayload.quality
+        else -> {
+            if (requestedPayload.quality != PrintQuality.NORMAL) {
+                limitations += "الجودة غير متاحة في هذا المسار؛ سيتم الإرسال بجودة عادية."
+            }
+            PrintQuality.NORMAL
+        }
+    }
+
+    val normalizedColor = when {
+        frameworkManaged -> requestedPayload.colorMode
+        support.color.isSelectable() -> requestedPayload.colorMode
+        else -> {
+            if (requestedPayload.colorMode != ColorMode.AUTO) {
+                limitations += "وضع الألوان غير متاح في هذا المسار؛ سيتم الإرسال بوضع الألوان التلقائي."
+            }
+            ColorMode.AUTO
+        }
+    }
+
+    val normalizedDuplex = when {
+        frameworkManaged -> requestedPayload.duplexMode
+        support.duplex.isSelectable() -> requestedPayload.duplexMode
+        else -> {
+            if (requestedPayload.duplexMode != DuplexMode.SIMPLEX) {
+                limitations += "الطباعة على الوجهين غير متاحة في هذا المسار؛ سيتم الإرسال على وجه واحد."
+            }
+            DuplexMode.SIMPLEX
+        }
+    }
+
+    val normalizedScaling = when {
+        frameworkManaged -> requestedPayload.scalingMode
+        support.scaling.isSelectable() -> requestedPayload.scalingMode.ifBlank { "Fit" }
+        else -> "Fit"
+    }
+
+    val normalizedPageRange = when {
+        support.pageRange.isSelectable() -> requestedPayload.pageRange.ifBlank { "All" }
+        else -> {
+            if (!requestedPayload.pageRange.equals("All", true) && requestedPayload.pageRange.isNotBlank()) {
+                limitations += "نطاق الصفحات غير متاح لهذا المصدر؛ سيتم إرسال كل الصفحات."
+            }
+            "All"
+        }
+    }
+
+    val normalized = requestedPayload.copy(
+        copies = normalizedCopies,
+        paperSource = normalizedPaperSource,
+        paperSize = normalizedPaperSize,
+        quality = normalizedQuality,
+        colorMode = normalizedColor,
+        duplexMode = normalizedDuplex,
+        scalingMode = normalizedScaling,
+        pageRange = normalizedPageRange
+    )
+
+    return CanonicalPayloadPlan(
+        payload = normalized,
+        honoring = CanonicalOptionHonoring(
+            copies = optionCanBeClaimedHonored(support.copies, executionPath),
+            paperSize = optionCanBeClaimedHonored(support.paperSize, executionPath),
+            tray = optionCanBeClaimedHonored(support.tray, executionPath),
+            duplex = optionCanBeClaimedHonored(support.duplex, executionPath),
+            color = optionCanBeClaimedHonored(support.color, executionPath),
+            quality = optionCanBeClaimedHonored(support.quality, executionPath),
+            scaling = optionCanBeClaimedHonored(support.scaling, executionPath),
+            pageRange = support.pageRange.isSelectable()
+        ),
+        limitations = limitations.distinct()
+    )
+}
+
+fun buildCanonicalPrintPlan(
+    printer: PrinterDevice,
+    selectedProtocol: PrinterProtocol,
+    requestedPayload: PrintPayload,
+    executionPath: PrintExecutionPath,
+    sourceUris: List<Uri>,
+    selectedPages: Set<Int>,
+    totalPages: Int,
+    pageRangeText: String,
+    support: PrintOptionSupport = resolvePrintOptionSupport(
+        printer = printer,
+        protocol = selectedProtocol,
+        hasPdfPageSelection = totalPages > 0
+    ),
+    preparedDocuments: List<CanonicalPreparedDocument> = emptyList(),
+    requestId: String = "JOB-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}"
+): CanonicalPrintPlan {
+    val resolvedProtocol = printer.resolveRequestedProtocol(selectedProtocol)
+    val resolvedSupport = if (selectedProtocol == PrinterProtocol.AUTO && resolvedProtocol != PrinterProtocol.AUTO) {
+        resolvePrintOptionSupport(
+            printer = printer,
+            protocol = resolvedProtocol,
+            hasPdfPageSelection = totalPages > 0
+        )
+    } else {
+        support
+    }
+    val normalizedRequested = requestedPayload.copy(
+        protocol = resolvedProtocol,
+        pageRange = pageRangeText.ifBlank { requestedPayload.pageRange.ifBlank { "All" } },
+        requestTraceId = requestId
+    )
+    val effective = enforceCanonicalPayload(normalizedRequested, resolvedSupport, executionPath)
+    val warnings = mutableListOf<String>()
+    if (resolvedSupport.copies == OptionAvailability.LIMITED && executionPath != PrintExecutionPath.ANDROID_FRAMEWORK) {
+        warnings += "عدد النسخ سيُنفذ بإرسال متكرر مضبوط في هذا المسار."
+    }
+    if (resolvedSupport.tray == OptionAvailability.UNKNOWN) {
+        warnings += "قدرة اختيار الدرج غير معروفة لمسار هذه الطابعة."
+    }
+    if (selectedProtocol == PrinterProtocol.AUTO && resolvedProtocol != PrinterProtocol.AUTO) {
+        warnings += "تم تحويل الوضع التلقائي إلى ${resolvedProtocol.label} بناءً على حقيقة قدرات الطابعة."
+    }
+    return CanonicalPrintPlan(
+        requestId = requestId,
+        printerId = printer.id,
+        executionPath = executionPath,
+        selectedProtocol = resolvedProtocol,
+        sourceUris = sourceUris,
+        preparedDocuments = preparedDocuments,
+        selectedPages = selectedPages,
+        totalPages = totalPages,
+        pageRangeText = normalizedRequested.pageRange,
+        requestedPayload = normalizedRequested,
+        effectivePayload = effective.payload,
+        support = resolvedSupport,
+        honoring = effective.honoring,
+        limitations = effective.limitations,
+        warnings = warnings.distinct()
+    )
+}

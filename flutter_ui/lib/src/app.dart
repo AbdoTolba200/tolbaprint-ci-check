@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+
+import 'bridge/tolba_bridge.dart';
+import '../l10n/app_localizations.dart';
+import 'models/app_models.dart';
+import 'navigation/app_destinations.dart';
+import 'screens/about_system_screen.dart';
+import 'screens/ai_assistant_screen.dart';
+import 'screens/alerts_screen.dart';
+import 'screens/app_shell.dart';
+import 'screens/dashboard_screen.dart';
+import 'screens/diagnostics_screen.dart';
+import 'screens/discovery_results_screen.dart';
+import 'screens/discovery_screen.dart';
+import 'screens/help_support_screen.dart';
+import 'screens/job_history_screen.dart';
+import 'screens/live_job_screen.dart';
+import 'screens/manual_add_printer_screen.dart';
+import 'screens/onboarding_screen.dart';
+import 'screens/preview_screen.dart';
+import 'screens/printer_details_screen.dart';
+import 'screens/print_confirm_screen.dart';
+import 'screens/print_setup_screen.dart';
+import 'screens/print_source_screen.dart';
+import 'screens/saved_printers_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/splash_screen.dart';
+import 'screens/web_service_screen.dart';
+import 'theme/app_theme.dart';
+
+class TolbaPrintFlutterApp extends StatefulWidget {
+  const TolbaPrintFlutterApp({super.key});
+
+  @override
+  State<TolbaPrintFlutterApp> createState() => _TolbaPrintFlutterAppState();
+}
+
+class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
+  late final TolbaBridge _bridge;
+
+  // Perf: building ThemeData is one of the heaviest operations in the app.
+  // These were previously constructed TWICE inside the AnimatedBuilder builder
+  // on every bridge notify — now built once (lazily) and referenced by the
+  // builder. themeMode/locale still come from the bridge so toggles rebuild.
+  late final ThemeData _lightTheme = buildTolbaTheme(Brightness.light);
+  late final ThemeData _darkTheme = buildTolbaTheme(Brightness.dark);
+
+  bool _ready = false;
+  bool _showOnboarding = false;
+  // True when the core bootstrap completed WITHOUT loading real state
+  // (bridge discovery phase 'disconnected') — the splash then stays visible
+  // with an honest error + retry instead of dropping into an empty shell.
+  bool _bootstrapFailed = false;
+  AppSection _section = AppSection.dashboard;
+
+  @override
+  void initState() {
+    super.initState();
+    _bridge = TolbaBridge();
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    if (mounted) setState(() => _bootstrapFailed = false);
+    await _bridge.bootstrap();
+    final uiPrefs = await _bridge.getUiPrefs();
+    final hasSeenOnboarding = uiPrefs['hasSeenOnboarding'] == true;
+    final simpleMode = uiPrefs['simpleMode'];
+    if (simpleMode is bool && simpleMode != _bridge.settings.simpleMode) {
+      _bridge.updateSimpleMode(simpleMode);
+    }
+    // Persisted language preference (host apps that added languageCode to
+    // uiPrefsSnapshot return it here; older hosts fall back to 'ar').
+    final languageCode = uiPrefs['languageCode']?.toString();
+    if (languageCode != null && languageCode.isNotEmpty && languageCode != _bridge.settings.languageCode) {
+      _bridge.updateLanguageCode(languageCode);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _showOnboarding = !hasSeenOnboarding;
+      _ready = true;
+      // Real failure signal: the bridge only lands here when hydration failed.
+      _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
+    });
+  }
+
+  Locale? _resolveLocale(String languageCode) {
+    const supported = AppLocalizations.supportedLocales;
+    for (final locale in supported) {
+      if (locale.languageCode == languageCode) return locale;
+    }
+    return null; // Unsupported pref → let Flutter resolve from the system.
+  }
+
+  Future<void> _completeOnboarding() async {
+    await _bridge.setUiPrefs(hasSeenOnboarding: true);
+    if (!mounted) return;
+    setState(() {
+      _showOnboarding = false;
+      _section = AppSection.dashboard;
+    });
+  }
+
+  void _reopenOnboarding() {
+    setState(() => _showOnboarding = true);
+  }
+
+  /// Help screen "getting started" CTA: clears the persisted flag through the
+  /// real setUiPrefs channel, then replays the onboarding flow.
+  Future<void> _replayOnboardingFromHelp() async {
+    await _bridge.setUiPrefs(hasSeenOnboarding: false);
+    if (!mounted) return;
+    setState(() => _showOnboarding = true);
+  }
+
+  Future<void> _setSimpleMode(bool value) async {
+    _bridge.updateSimpleMode(value);
+    await _bridge.setUiPrefs(simpleMode: value);
+  }
+
+  @override
+  void dispose() {
+    _bridge.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _bridge,
+      builder: (context, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'TolbaPrint',
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
+          themeMode: _bridge.settings.themeMode,
+          locale: _resolveLocale(_bridge.settings.languageCode),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: !_ready || _bootstrapFailed
+              ? TolbaSplashScreen(
+                  statusText: _bridge.bootstrapMessage,
+                  failed: _ready && _bootstrapFailed,
+                  onRetry: _bootstrap,
+                )
+              : _showOnboarding
+                  ? TolbaOnboardingScreen(
+                      pages: onboardingPages,
+                      onDone: _completeOnboarding,
+                    )
+                  : TolbaAppShell(
+                      bridge: _bridge,
+                      destinations: AppDestination.defaultSet,
+                      activeSection: _section,
+                      pageBuilder: _buildPage,
+                      setSection: (section) => setState(() => _section = section),
+                    ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPage(BuildContext context, AppSection section) {
+    void setSection(AppSection s) => setState(() => _section = s);
+    switch (section) {
+      case AppSection.dashboard:
+        return DashboardScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.discovery:
+        return DiscoveryScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.discoveryResults:
+        return DiscoveryResultsScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.printerDetails:
+        return PrinterDetailsScreen(bridge: _bridge);
+      case AppSection.printSource:
+        return PrintSourceScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.printSetup:
+        return PrintSetupScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.preview:
+        return PreviewScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.printConfirm:
+        return PrintConfirmScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.liveJob:
+        return LiveJobScreen(bridge: _bridge);
+      case AppSection.jobHistory:
+        return JobHistoryScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.alerts:
+        return AlertsScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.diagnostics:
+        return DiagnosticsScreen(bridge: _bridge);
+      case AppSection.savedPrinters:
+        return SavedPrintersScreen(bridge: _bridge);
+      case AppSection.manualAdd:
+        return ManualAddPrinterScreen(bridge: _bridge);
+      case AppSection.settings:
+        return SettingsScreen(
+          bridge: _bridge,
+          onSimpleModeChanged: _setSimpleMode,
+          onReplayOnboarding: _reopenOnboarding,
+          setSection: setSection,
+        );
+      case AppSection.webService:
+        return WebServiceScreen(bridge: _bridge);
+      case AppSection.aiAssistant:
+        return AiAssistantScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.help:
+        return HelpSupportScreen(
+          bridge: _bridge,
+          setSection: setSection,
+          onReplayOnboarding: _replayOnboardingFromHelp,
+        );
+      case AppSection.about:
+        return AboutSystemScreen(bridge: _bridge, setSection: setSection);
+    }
+  }
+}

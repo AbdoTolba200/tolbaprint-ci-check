@@ -1,0 +1,758 @@
+//! Wire-level tests for the adaptive protocol probe engine
+//! (src/discovery/adaptive_probe.rs, compiled verbatim via #[path] so every
+//! assertion runs the exact engine code that ships in the cdylib) against
+//! scripted fake servers speaking real bytes over local 127.0.0.1 TCP sockets.
+//!
+//! SAFETY property under test: the engine must only ever WRITE the documented
+//! read-only probe payloads (HTTP GET, IPP Get-Printer-Attributes POST with
+//! op 0x000B, LPD bad-command byte, TLS ClientHello only after a server-first
+//! 0x16 0x03 record) — no print data, ever.
+
+mod support;
+
+#[path = "../src/discovery/adaptive_probe.rs"]
+mod adaptive_probe;
+
+use adaptive_probe::{adaptive_probe, adaptive_probe_many};
+
+use socket2::{Domain, Protocol, Socket, Type};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use support::{
+    attr, build_ipp_body, ipp_error_body, spawn_fake_lpd_server, standard_operation_attrs,
+    IppVal, GROUP_PRINTER_ATTRIBUTES, IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, IPP_SUCCESSFUL_OK,
+    LpdScript, TAG_NAME_WITHOUT_LANGUAGE,
+};
+
+// ---------------------------------------------------------------------------
+// Scripted fake servers
+// ---------------------------------------------------------------------------
+
+const GREET_TEXT: &[u8] = b"WELCOME TO MY SERVICE\r\n";
+/// A TLS-record-SHAPED blob: record type 0x16 (handshake), version 0x03 0x01,
+/// length 5, payload "HELLO" (which is NOT a valid handshake message — the
+/// engine's rustls attempt must fail honestly while the record layer is
+/// still detected).
+const TLS_BLOB: &[u8] = &[0x16, 0x03, 0x01, 0x00, 0x05, b'H', b'E', b'L', b'L', b'O'];
+
+const GET_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nServer: CUPS/2.4.2\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><head><title>CUPS</title></head><body><h1>Printers</h1><p>CUPS web interface</p></body></html>";
+
+fn ipp_post_response() -> Vec<u8> {
+    let mut attrs = standard_operation_attrs();
+    attrs.push(attr(
+        GROUP_PRINTER_ATTRIBUTES,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "printer-name",
+        IppVal::Str("HP LaserJet"),
+    ));
+    attrs.push(attr(
+        GROUP_PRINTER_ATTRIBUTES,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "printer-make-and-model",
+        IppVal::Str("HP LaserJet Pro M404"),
+    ));
+    let body = build_ipp_body(IPP_SUCCESSFUL_OK, 77, &attrs);
+    let mut out = format!(
+        "HTTP/1.1 200 OK\r\nServer: CUPS/2.4.2\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(&body);
+    out
+}
+
+fn ipp_post_error_response() -> Vec<u8> {
+    let body = ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 91);
+    let mut out = format!(
+        "HTTP/1.1 200 OK\r\nServer: CUPS/2.4.2\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(&body);
+    out
+}
+
+fn http_400() -> Vec<u8> {
+    b"HTTP/1.0 400 Bad Request\r\nServer: CUPS/2.4.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        .to_vec()
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    /// GET → CUPS-style HTML; POST → valid Get-Printer-Attributes IPP body;
+    /// anything else → HTTP 400. Never greets.
+    Cups,
+    /// Same as Cups but the IPP body carries a client-error status — still an
+    /// IPP endpoint, just rejecting the operation.
+    CupsIppError,
+    /// Accepts, reads silently, never writes a byte.
+    Silent,
+    /// RFC-1179 style: a line starting with an LPD op byte (0x01..=0x05)
+    /// receives a single 0x00 ack byte; other first bytes → close silently.
+    LpdAck,
+    /// Greets immediately with the TLS-record-shaped blob, then reads silently.
+    TlsFirst,
+    /// Greets with junk text and echoes the same junk to any received bytes.
+    GreetText,
+    /// Greets with "HP JetDirect\r\n", then reads silently.
+    JetDirectBanner,
+    /// Sleeps `ms` before even reading — simulates an overloaded/slow host.
+    Sleep(u64),
+    /// Like Silent but bound to an explicit port (used for 127.0.0.1:9100).
+    SilentOnPort(u16),
+}
+
+struct ScriptedServer {
+    pub port: u16,
+    log: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl ScriptedServer {
+    /// Raw bytes received per connection (accumulated until the connection
+    /// goes idle), in connection order.
+    pub fn received(&self) -> Vec<Vec<u8>> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+fn bind_listener(addr: &str) -> TcpListener {
+    let socket =
+        Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).expect("create TCP socket");
+    socket.set_reuse_address(true).expect("set SO_REUSEADDR");
+    socket
+        .bind(&addr.parse::<SocketAddr>().expect("addr").into())
+        .expect("bind");
+    socket.listen(64).expect("listen");
+    socket.into()
+}
+
+fn spawn_scripted(capacity: usize, mode: Mode) -> ScriptedServer {
+    let bind_addr = match mode {
+        Mode::SilentOnPort(port) => format!("127.0.0.1:{port}"),
+        _ => "127.0.0.1:0".to_string(),
+    };
+    let listener = bind_listener(&bind_addr);
+    let port = listener.local_addr().expect("local_addr").port();
+    let log: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let log_for_thread = Arc::clone(&log);
+    // Server threads are intentionally detached: probes never join them, and
+    // the process exit reaps any handler still draining a socket.
+    std::thread::spawn(move || {
+        for _ in 0..capacity {
+            let (mut stream, _peer) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(_) => break,
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+            handle_connection(&mut stream, mode, &log_for_thread);
+        }
+        // listener dropped -> done
+    });
+    ScriptedServer { port, log }
+}
+
+fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>>>) {
+    if let Mode::Sleep(ms) = mode {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+
+    // Immediate greetings (server-speaks-first scenarios).
+    match mode {
+        Mode::TlsFirst => {
+            let _ = stream.write_all(TLS_BLOB);
+            let _ = stream.flush();
+        }
+        Mode::GreetText => {
+            let _ = stream.write_all(GREET_TEXT);
+            let _ = stream.flush();
+        }
+        Mode::JetDirectBanner => {
+            let _ = stream.write_all(b"HP JetDirect\r\n");
+            let _ = stream.flush();
+        }
+        _ => {}
+    }
+
+    match mode {
+        // Never writes anything: reads until the peer goes away.
+        Mode::Silent | Mode::SilentOnPort(_) | Mode::Sleep(_) | Mode::TlsFirst
+        | Mode::JetDirectBanner => {
+            drain_read(stream);
+        }
+        Mode::LpdAck => {
+            if let Some(line) = read_lpd_line(stream) {
+                if matches!(line.first(), Some(op) if (0x01..=0x05).contains(op)) {
+                    let _ = stream.write_all(&[0x00u8]);
+                    let _ = stream.flush();
+                    drain_read(stream);
+                }
+                // Non-LPD first byte (e.g. an HTTP request): close silently.
+            }
+        }
+        Mode::GreetText => {
+            // Echo the junk greeting to whatever arrives, then close.
+            let mut chunk = [0u8; 2048];
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let _ = stream.write_all(GREET_TEXT);
+                        let _ = stream.flush();
+                    }
+                }
+            }
+        }
+        Mode::Cups | Mode::CupsIppError => {
+            let request = read_settled(stream);
+            log.lock().unwrap().push(request.clone());
+            if request.starts_with(b"GET") {
+                let _ = stream.write_all(GET_RESPONSE);
+            } else if request.starts_with(b"POST") {
+                let response = match mode {
+                    Mode::CupsIppError => ipp_post_error_response(),
+                    _ => ipp_post_response(),
+                };
+                let _ = stream.write_all(&response);
+            } else {
+                let _ = stream.write_all(&http_400());
+            }
+            let _ = stream.flush();
+            drain_read(stream);
+        }
+    }
+}
+
+/// Reads until 250ms after the last byte or 3s without any byte (whichever
+/// comes first) — enough to coalesce a probe's header+body write.
+fn read_settled(stream: &mut TcpStream) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut idle_deadline: Option<Instant> = None;
+    loop {
+        let hard = idle_deadline.unwrap_or(deadline).min(deadline);
+        if Instant::now() >= hard || buf.len() > (1 << 20) {
+            break;
+        }
+        let _ = stream.set_read_timeout(Some(hard.saturating_duration_since(Instant::now())));
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if idle_deadline.is_none() {
+                    idle_deadline = Some(Instant::now() + Duration::from_millis(250));
+                }
+            }
+        }
+    }
+    buf
+}
+
+fn drain_read(stream: &mut TcpStream) {
+    let mut chunk = [0u8; 2048];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => continue,
+        }
+    }
+}
+
+fn read_lpd_line(stream: &mut TcpStream) -> Option<Vec<u8>> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {
+                line.push(byte[0]);
+                if byte[0] == b'\n' {
+                    return Some(line);
+                }
+                if line.len() > 1024 {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Assertion helpers
+// ---------------------------------------------------------------------------
+
+fn evidence_contains(report: &adaptive_probe::ProbeReport, needle: &str) -> bool {
+    report.evidence.iter().any(|line| line.contains(needle))
+}
+
+fn assert_probe_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_post: bool) {
+    for received in server.received() {
+        if received.is_empty() {
+            continue;
+        }
+        let is_safe = received.starts_with(b"GET / HTTP/1.0")
+            || received.starts_with(b"POST /ipp/print HTTP/1.0")
+            || received.starts_with(b"POST / HTTP/1.0")
+            || received == b"\x01print\n";
+        assert!(
+            is_safe,
+            "engine wrote a non-documented payload to the port: {:?}",
+            sanitize_for_assert(&received)
+        );
+        if received.starts_with(b"POST") {
+            assert!(
+                expect_ipp_post,
+                "IPP POST observed but this scenario must not produce one"
+            );
+            assert!(
+                find_sub(&received, b"Content-Type: application/ipp").is_some(),
+                "IPP POST must declare application/ipp"
+            );
+            // Body must start with IPP magic + op 0x000B (Get-Printer-Attributes).
+            if let Some(pos) = find_sub(&received, b"\r\n\r\n") {
+                let body = &received[pos + 4..];
+                assert_eq!(
+                    u16::from_be_bytes([body[2], body[3]]),
+                    0x000B,
+                    "IPP probe must be Get-Printer-Attributes (op 0x000B), never Print-Job"
+                );
+            }
+        }
+    }
+}
+
+fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn sanitize_for_assert(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).escape_default().to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (1): CUPS-style HTTP+IPP server → confirmed ipp + identity
+// ---------------------------------------------------------------------------
+
+#[test]
+fn cups_server_is_confirmed_ipp_with_printer_identity() {
+    let server = spawn_scripted(8, Mode::Cups);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "ipp", "evidence: {:?}", report.evidence);
+    assert_eq!(report.protocol_family, "print");
+    assert!(report.is_printer_related);
+    assert!(report.confidence >= 85, "confirmed IPP must be high-confidence, got {}", report.confidence);
+    assert!(report.supports_ipp);
+    assert!(!report.supports_raw);
+    assert!(!report.supports_lpd);
+    assert!(!report.supports_pjl, "PJL is never probed by the safe ladder");
+    assert!(!report.supports_tls);
+    assert_eq!(report.endpoint_path.as_deref(), Some("/ipp/print"));
+
+    // Identity fusion: vendor tokens from headers + real IPP attribute values.
+    assert!(report.printer_identity_hints.iter().any(|h| h == "HP"), "hints: {:?}", report.printer_identity_hints);
+    assert!(report.printer_identity_hints.iter().any(|h| h == "CUPS"));
+    assert!(report
+        .printer_identity_hints
+        .iter()
+        .any(|h| h == "HP LaserJet"), "printer-name must surface as an identity hint");
+
+    // Evidence trail is honest and specific.
+    assert!(evidence_contains(&report, "GET / → HTTP 200"));
+    assert!(evidence_contains(&report, "Server: CUPS/2.4.2"));
+    assert!(evidence_contains(&report, "POST /ipp/print"));
+    assert!(evidence_contains(&report, "protocol confirmed"));
+    assert!(evidence_contains(&report, "printer-name=\"HP LaserJet\""));
+    assert!(evidence_contains(&report, "not tested (server did not speak first"));
+    assert!(report.service_banner.is_empty(), "server never greeted");
+    assert!(!report.raw_snippets.is_empty());
+
+    // SAFETY: only documented read-only probes were written, and the IPP POST
+    // was Get-Printer-Attributes (op 0x000B).
+    assert_probe_uses_only_safe_writes(&server, true);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (2): same server on a non-standard port → STILL ipp (port-agnostic)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ipp_signature_is_port_agnostic() {
+    let server = spawn_scripted(8, Mode::Cups);
+    assert_ne!(server.port, 631);
+    assert_ne!(server.port, 80);
+    assert_ne!(server.port, 443);
+    assert_ne!(server.port, 515);
+    assert_ne!(server.port, 9100);
+
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    assert_eq!(report.protocol, "ipp", "IPP on a random port must still classify");
+    assert!(report.is_printer_related);
+    assert!(report.confidence >= 85);
+    assert!(evidence_contains(&report, "port-agnostic"), "evidence: {:?}", report.evidence);
+    assert!(!evidence_contains(&report, "prior: port"), "no port prior applies here");
+    assert_eq!(report.endpoint_path.as_deref(), Some("/ipp/print"));
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (3): silent TCP server → raw-jetdirect-candidate, honest evidence
+// ---------------------------------------------------------------------------
+
+#[test]
+fn silent_server_is_raw_candidate_with_honest_weak_evidence() {
+    let server = spawn_scripted(8, Mode::Silent);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "raw-jetdirect-candidate");
+    assert_eq!(report.protocol_family, "print");
+    assert!(report.supports_raw);
+    // No vendor hints + no 9100 prior → NOT claimed printer-related.
+    assert!(!report.is_printer_related);
+    assert!(
+        (30..=65).contains(&report.confidence),
+        "raw candidate is moderate-confidence, got {}",
+        report.confidence
+    );
+
+    // The evidence must say exactly what was observed, including the weakness.
+    assert!(evidence_contains(&report, "no greeting"));
+    assert!(evidence_contains(&report, "no response within window"));
+    assert!(evidence_contains(&report, "probe bytes tolerated"));
+    assert!(evidence_contains(&report, "no ack within window"));
+    assert!(evidence_contains(&report, "weak evidence"));
+    assert!(evidence_contains(&report, "POST probe skipped"));
+    assert!(evidence_contains(&report, "tls: not tested"));
+    assert!(report.printer_identity_hints.is_empty());
+    assert!(report.service_banner.is_empty());
+
+    assert_probe_uses_only_safe_writes(&server, false);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (4): silent server on 9100 → port prior boosts raw confidence
+// ---------------------------------------------------------------------------
+
+#[test]
+fn silent_server_on_9100_gets_jetdirect_port_prior() {
+    let server = spawn_scripted(8, Mode::SilentOnPort(9100));
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "raw-jetdirect-candidate");
+    assert_eq!(report.port, 9100);
+    assert!(evidence_contains(&report, "prior:"));
+    assert!(evidence_contains(&report, "JetDirect RAW range"));
+    assert!(
+        report.confidence >= 55,
+        "9100 prior must boost the raw candidate above base, got {}",
+        report.confidence
+    );
+    // The 9100 prior also makes it printer-related despite zero hints.
+    assert!(report.is_printer_related);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (5): LPD-behavior server → lpd evidence
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lpd_acking_server_is_classified_lpd() {
+    let server = spawn_scripted(8, Mode::LpdAck);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
+    assert_eq!(report.protocol_family, "print");
+    assert!(report.is_printer_related);
+    assert!(report.supports_lpd);
+    assert!(!report.supports_ipp);
+    assert!(!report.supports_raw);
+    // LPD ack-pattern evidence scores below banner/IPP evidence.
+    assert!((50..=75).contains(&report.confidence), "got {}", report.confidence);
+    assert!(evidence_contains(&report, "1-byte ack reply"));
+    assert!(evidence_contains(&report, "LPD-style acknowledgment"));
+
+    // SAFETY: the LPD probe byte is the documented bad-command probe.
+    assert_probe_uses_only_safe_writes(&server, false);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (6): real RFC-1179 script server from tests/support on port 515
+// → lpd + standard-port prior
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lpd_on_515_with_rfc1179_script_gets_port_prior() {
+    // The engine's probe ladder opens exactly 3 connections (banner, GET, LPD).
+    let mut server = spawn_fake_lpd_server(3, LpdScript::HappyPath);
+    let report = adaptive_probe("127.0.0.1", 515, 1500);
+    server.join();
+
+    assert_eq!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
+    assert!(report.is_printer_related);
+    assert!(report.supports_lpd);
+    assert!(evidence_contains(&report, "prior:"));
+    assert!(evidence_contains(&report, "standard LPD port"));
+    assert!(
+        report.confidence >= 70,
+        "515 prior must lift LPD ack evidence (62 base + 15), got {}",
+        report.confidence
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (7): server speaking first with 0x16 0x03 → tls evidence
+// ---------------------------------------------------------------------------
+
+#[test]
+fn tls_first_server_records_tls_evidence() {
+    let server = spawn_scripted(8, Mode::TlsFirst);
+    let started = Instant::now();
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    let elapsed = started.elapsed();
+
+    assert_eq!(report.protocol, "tls", "evidence: {:?}", report.evidence);
+    assert_eq!(report.protocol_family, "web");
+    assert!(report.supports_tls);
+    assert!(!report.supports_ipp);
+    assert!(!report.is_printer_related, "TLS alone is not printer evidence");
+    assert!(report.service_banner.starts_with("\\x16\\x03"), "banner: {}", report.service_banner);
+    assert!(evidence_contains(&report, "server-first TLS record detected"));
+    assert!(evidence_contains(&report, "0x16 0x03"));
+    // The rustls attempt outcome must be reported honestly — the scripted
+    // server's blob is not a valid TLS flight, so the note says so instead of
+    // claiming a completed handshake.
+    assert!(
+        evidence_contains(&report, "record-layer detection stands"),
+        "evidence: {:?}",
+        report.evidence
+    );
+    assert!(evidence_contains(&report, "GET probe skipped"));
+    assert!(evidence_contains(&report, "POST probe skipped"));
+    // Bounded: no handshake hang.
+    assert!(elapsed < Duration::from_secs(4), "TLS attempt must stay inside the budget, took {elapsed:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (8): junk text server → unknown, not printer-related, honest trail
+// ---------------------------------------------------------------------------
+
+#[test]
+fn junk_text_server_is_unknown_and_not_printer_related() {
+    let server = spawn_scripted(8, Mode::GreetText);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "unknown");
+    assert_eq!(report.protocol_family, "unknown");
+    assert!(!report.is_printer_related);
+    assert!(report.confidence <= 20);
+    assert!(!report.supports_ipp);
+    assert!(!report.supports_raw);
+    assert!(!report.supports_lpd);
+    assert!(!report.supports_tls);
+
+    // Evidence lists what was tried (the honest unknown trail).
+    assert!(report.service_banner.contains("WELCOME TO MY SERVICE") || evidence_contains(&report, "WELCOME TO MY SERVICE"));
+    assert!(evidence_contains(&report, "non-HTTP reply"));
+    assert!(evidence_contains(&report, "POST probe skipped"));
+    assert!(evidence_contains(&report, "multi-byte non-ack reply"));
+    assert!(evidence_contains(&report, "not probed"));
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (9): JetDirect banner server → identity hints + printer-related
+// ---------------------------------------------------------------------------
+
+#[test]
+fn jetdirect_banner_server_yields_identity_hints() {
+    let server = spawn_scripted(8, Mode::JetDirectBanner);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    // The banner IS printer evidence even though the port stays silent after.
+    assert!(report.is_printer_related, "evidence: {:?}", report.evidence);
+    assert_eq!(
+        report.protocol, "raw-jetdirect-candidate",
+        "a vendor-identified banner on a silent print channel is a raw candidate"
+    );
+    assert!(report.printer_identity_hints.iter().any(|h| h == "HP"), "hints: {:?}", report.printer_identity_hints);
+    assert!(report.printer_identity_hints.iter().any(|h| h == "JetDirect"));
+    assert!(report.service_banner.contains("HP JetDirect"));
+    assert!(evidence_contains(&report, "banner: passive greeting received"));
+    // Banner hints lift the raw-candidate base (45) well above the silent case.
+    assert!(
+        report.confidence >= 55,
+        "vendor banner must boost the silent-port classification, got {}",
+        report.confidence
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (10): sleeping server → probe returns within timeout budget
+// ---------------------------------------------------------------------------
+
+#[test]
+fn sleeping_server_returns_within_timeout_budget() {
+    let server = spawn_scripted(4, Mode::Sleep(4000));
+    let timeout_ms = 1200;
+    let started = Instant::now();
+    let report = adaptive_probe("127.0.0.1", server.port as i32, timeout_ms);
+    let elapsed = started.elapsed();
+
+    // timeout + grace(600) + assertion slack — but NEVER a hang.
+    assert!(
+        elapsed <= Duration::from_millis(timeout_ms as u64 + 600 + 600),
+        "probe must respect the timeout budget, took {elapsed:?}"
+    );
+    // Everything looked silent → honest raw candidate (server accepted, then
+    // ignored the probe bytes).
+    assert_eq!(report.protocol, "raw-jetdirect-candidate");
+    assert!(evidence_contains(&report, "no greeting"));
+    assert!(evidence_contains(&report, "no response within window"));
+    assert!(!report.is_printer_related, "ephemeral port, no hints: not claimed printer-related");
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (11): IPP client-error body still confirms the IPP endpoint
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ipp_error_status_still_confirms_ipp_endpoint() {
+    let server = spawn_scripted(8, Mode::CupsIppError);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "ipp", "an IPP error response still proves IPP speaks");
+    assert!(report.is_printer_related);
+    assert!(report.supports_ipp);
+    assert!(evidence_contains(&report, "IPP error status 0x040B"));
+    assert_eq!(report.endpoint_path.as_deref(), Some("/ipp/print"));
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (12): closed port → honest closed report
+// ---------------------------------------------------------------------------
+
+#[test]
+fn closed_port_reports_honest_closed() {
+    // A fixed port BELOW the Windows ephemeral range (49152+): parallel tests
+    // binding :0 can never be assigned it, so the race that made the
+    // ephemeral variant flaky (another test's server grabbing the just-freed
+    // port) is gone.
+    const CLOSED_TEST_PORT: u16 = 45666;
+    let occupied = TcpStream::connect_timeout(
+        &"127.0.0.1:45666".parse::<SocketAddr>().expect("addr"),
+        Duration::from_millis(300),
+    );
+    assert!(
+        occupied.is_err(),
+        "port 45666 is occupied on this machine — pick another closed-test port"
+    );
+
+    let report = adaptive_probe("127.0.0.1", CLOSED_TEST_PORT as i32, 1000);
+
+    // The engine honestly distinguishes what it can observe: ConnectionRefused
+    // → "closed"; a connect timeout (which a silently-filtering host also
+    // produces — this box drops RSTs for unbound loopback ports) →
+    // "unreachable". Both are non-printer verdicts with zero confidence.
+    assert!(
+        report.protocol == "closed" || report.protocol == "unreachable",
+        "evidence: {:?}",
+        report.evidence
+    );
+    assert_eq!(report.protocol_family, "unreachable");
+    assert!(!report.is_printer_related);
+    assert_eq!(report.confidence, 0);
+    assert!(
+        evidence_contains(&report, "refused") || evidence_contains(&report, "timed out"),
+        "evidence: {:?}",
+        report.evidence
+    );
+    assert!(!report.supports_ipp);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (13): adaptive_probe_many — mixed ports, dedup, bounded concurrency
+// ---------------------------------------------------------------------------
+
+#[test]
+fn probe_many_handles_mixed_ports_and_dedups() {
+    let cups = spawn_scripted(8, Mode::Cups);
+    let silent = spawn_scripted(8, Mode::Silent);
+    let greet = spawn_scripted(8, Mode::GreetText);
+
+    let started = Instant::now();
+    let reports = adaptive_probe_many(
+        "127.0.0.1",
+        &[
+            cups.port as i32,
+            silent.port as i32,
+            greet.port as i32,
+            cups.port as i32, // duplicate — must be dropped
+            0,                // invalid — dropped
+            -7,               // invalid — dropped
+            70_000,           // invalid — dropped
+        ],
+        1500,
+    );
+    let elapsed = started.elapsed();
+
+    assert_eq!(reports.len(), 3, "dedup + validity filter");
+    assert_eq!(reports[0].port, cups.port);
+    assert_eq!(reports[0].protocol, "ipp");
+    assert_eq!(reports[1].port, silent.port);
+    assert_eq!(reports[1].protocol, "raw-jetdirect-candidate");
+    assert_eq!(reports[2].port, greet.port);
+    assert_eq!(reports[2].protocol, "unknown");
+    // 3 probes share the budget across up to 8 workers: must be far below
+    // the sequential worst case.
+    assert!(elapsed < Duration::from_millis(5000), "took {elapsed:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (14): empty port list and single-port list
+// ---------------------------------------------------------------------------
+
+#[test]
+fn probe_many_empty_and_single() {
+    assert!(adaptive_probe_many("127.0.0.1", &[], 500).is_empty());
+    let silent = spawn_scripted(8, Mode::Silent);
+    let reports = adaptive_probe_many("127.0.0.1", &[silent.port as i32], 1500);
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].protocol, "raw-jetdirect-candidate");
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (15): serialization contract — camelCase JSON for the JNI bridge
+// ---------------------------------------------------------------------------
+
+#[test]
+fn report_serialization_is_camel_case_json() {
+    let server = spawn_scripted(8, Mode::Cups);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    let json = serde_json::to_string(&report).expect("ProbeReport must serialize");
+
+    for field in [
+        "\"protocol\"",
+        "\"protocolFamily\"",
+        "\"isPrinterRelated\"",
+        "\"confidence\"",
+        "\"evidence\"",
+        "\"serviceBanner\"",
+        "\"printerIdentityHints\"",
+        "\"endpointPath\"",
+        "\"supportsIpp\"",
+        "\"supportsRaw\"",
+        "\"supportsLpd\"",
+        "\"supportsPjl\"",
+        "\"supportsTls\"",
+        "\"rawSnippets\"",
+    ] {
+        assert!(json.contains(field), "missing {field} in {json}");
+    }
+    assert!(json.contains("\"supportsIpp\":true"));
+    assert!(json.contains("\"isPrinterRelated\":true"));
+}

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261105T230659715Z-25500-39e9a267e0a3",
+  "runStatus": "inconclusive",
+  "errors": [
+    "scan:app/src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:flutter_ui/.dart_tool/flutter_build/7a69b0fe6b609256f2a88cf85abbf74e/main.dart.js: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/mtolba/printerhubpro/model/Models.kt: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/assets/flutter_ui_web/flutter_bootstrap.js: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/src/main/assets/flutter_ui_web/main.dart.js: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "40649dd14ca973108b6e88f1010a02e0a8f2350b61d0ace5df2ca924f09a9fc0",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-11-05T23:06:59.715Z",
+  "timing": {
+    "startedAt": "2026-11-05T23:06:51.179Z",
+    "completedAt": "2026-11-05T23:06:59.715Z",
+    "durationMs": 8536
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "scanner_failed": 5,
+      "project_check_failed": 5
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_9abf97a7-d190-47e9-9386-c61edfa825bc-20261105T230659715Z-25500-39e9a267e0a3.json"
+}

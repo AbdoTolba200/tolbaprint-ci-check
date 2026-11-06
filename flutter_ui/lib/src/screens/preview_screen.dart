@@ -1,0 +1,643 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/section_header.dart';
+import '../widgets/banner.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/motion.dart';
+import '../widgets/premium_widgets.dart';
+import '../widgets/skeleton.dart';
+import 'print_flow_shared.dart';
+
+/// Step 2 of the print journey: preview the document.
+///
+/// Real page images come from the core via `previewPageImage` (lazy, cached
+/// per preview session, capped for speed). Page selection and range controls
+/// call the real toggle/setPageRange bridge methods. Honest states: no file,
+/// unrenderable file type, failed thumbnails — each says what actually
+/// happened. Rotation is intentionally absent: the core exposes no print
+/// rotation support and a display-only rotate would imply one.
+class PreviewScreen extends StatefulWidget {
+  const PreviewScreen({super.key, required this.bridge, required this.setSection});
+
+  final TolbaBridge bridge;
+  final void Function(AppSection) setSection;
+
+  @override
+  State<PreviewScreen> createState() => _PreviewScreenState();
+}
+
+class _PreviewScreenState extends State<PreviewScreen> {
+  final TextEditingController _rangeController = TextEditingController();
+  final Map<int, Future<Uint8List?>> _thumbFutures = <int, Future<Uint8List?>>{};
+  Uint8List? _pageImage;
+  int _currentPage = 1;
+  bool _loadingPageImage = false;
+  String _loadedPreviewKey = '';
+
+  /// Request token so a slow older page fetch can never overwrite the image
+  /// of a newer page (fast page flips no longer race).
+  int _pageRequestId = 0;
+
+  /// Re-entrancy guard for the page-selection channel calls (toggle + range).
+  bool _selectionBusy = false;
+
+  /// Re-entrancy guard for the refresh button.
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncState();
+  }
+
+  @override
+  void dispose() {
+    _rangeController.dispose();
+    super.dispose();
+  }
+
+  String _previewKey(PreviewStateVm preview) {
+    return '${preview.fileName}|${preview.mimeType}|${preview.totalPages}|${preview.pageRange}';
+  }
+
+  void _ensurePreviewSession(PreviewStateVm preview) {
+    final key = _previewKey(preview);
+    if (key == _loadedPreviewKey) return;
+    _loadedPreviewKey = key;
+    _thumbFutures.clear();
+    _currentPage = 1;
+    _pageImage = null;
+  }
+
+  Future<void> _syncState() async {
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      // Channel call gated by the refresh button: bounded so a wedged host
+      // cannot leave the refresh path dangling.
+      await widget.bridge
+          .refreshPreviewState()
+          .timeout(const Duration(seconds: 20), onTimeout: () {});
+    } catch (_) {
+      // refreshPreviewState degrades internally; nothing to add here.
+    } finally {
+      _syncing = false;
+    }
+    if (!mounted) return;
+    final preview = widget.bridge.preview;
+    _ensurePreviewSession(preview);
+    _rangeController.text = preview.pageRange;
+    if (preview.previewAvailable && preview.totalPages > 0) {
+      if (_currentPage < 1 || _currentPage > preview.totalPages) {
+        _currentPage = 1;
+      }
+      await _loadPageImage();
+    } else {
+      _pageImage = null;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<Uint8List?> _loadThumb(int page) async {
+    return widget.bridge.previewPageImage(page, maxWidth: 280);
+  }
+
+  Future<void> _loadPageImage() async {
+    final requestId = ++_pageRequestId;
+    setState(() => _loadingPageImage = true);
+    Uint8List? bytes;
+    try {
+      // Bounded: on a wedged channel the honest "page failed to load" state
+      // replaces an eternal skeleton.
+      bytes = await widget.bridge
+          .previewPageImage(_currentPage, maxWidth: 1600)
+          .timeout(const Duration(seconds: 20), onTimeout: () => null);
+    } catch (_) {
+      bytes = null; // honest failure path below
+    }
+    // Stale response (page flipped again meanwhile) must be dropped.
+    if (!mounted || requestId != _pageRequestId) return;
+    setState(() {
+      _pageImage = bytes;
+      _loadingPageImage = false;
+    });
+  }
+
+  Future<void> _togglePage(int page) async {
+    if (!widget.bridge.preview.pageSelectionSupported || _selectionBusy) return;
+    _selectionBusy = true;
+    try {
+      await widget.bridge
+          .togglePreviewPage(page)
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // Keep the last good bridge preview state on failure/timeout.
+    } finally {
+      _selectionBusy = false;
+    }
+    if (!mounted) return;
+    _rangeController.text = widget.bridge.preview.pageRange;
+    setState(() {});
+  }
+
+  Future<void> _applyPageRange() async {
+    if (!widget.bridge.preview.pageSelectionSupported || _selectionBusy) return;
+    _selectionBusy = true;
+    try {
+      await widget.bridge
+          .setPreviewPageRange(_rangeController.text)
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // Keep the last good bridge preview state on failure/timeout.
+    } finally {
+      _selectionBusy = false;
+    }
+    if (!mounted) return;
+    _rangeController.text = widget.bridge.preview.pageRange;
+    setState(() {});
+  }
+
+  Future<Uint8List?> _thumbFuture(int page) {
+    return _thumbFutures.putIfAbsent(page, () => _loadThumb(page));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final preview = widget.bridge.preview;
+    _ensurePreviewSession(preview);
+    final selectedPages = preview.selectedPages.toSet();
+    final supportsSelection = preview.pageSelectionSupported;
+    final canRenderPages = preview.previewAvailable && preview.totalPages > 0;
+    final pageCountForList = preview.totalPages.clamp(0, 120);
+    final crossAxisCount =
+        (MediaQuery.sizeOf(context).width ~/ 180).clamp(2, 5);
+
+    return Stack(
+      children: [
+        const BackgroundGlows(),
+        SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const PrintFlowStepper(current: PrintFlowStep.preview),
+              const SizedBox(height: 20),
+              SectionHeader(
+                title: l10n.previewTitle,
+                subtitle: l10n.previewSubtitle,
+              ),
+              const SizedBox(height: 24),
+              // File identity + honest error surfacing.
+              GlassCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.description_rounded, color: TolbaColors.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            preview.fileName.isNotEmpty
+                                ? preview.fileName
+                                : l10n.previewNoFileSelected,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (preview.totalPages > 0) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        l10n.setupPagesCount('${preview.totalPages}'),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
+                    if (preview.userMessage.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        preview.userMessage,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                    if ((preview.error ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      InlineBanner(
+                        variant: InlineBannerVariant.critical,
+                        message: l10n.previewErrorPrefix(preview.error!),
+                        dense: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              if (!preview.hasSource)
+                FadeSlideIn(
+                  child: EmptyState(
+                    icon: Icons.upload_file_rounded,
+                    title: l10n.previewNoFileTitle,
+                    message: l10n.previewNoFileBody,
+                    actionLabel: l10n.previewChooseFile,
+                    onAction: () => widget.setSection(AppSection.printSource),
+                  ),
+                )
+              else if (!canRenderPages)
+                FadeSlideIn(
+                  child: EmptyState(
+                    icon: Icons.hide_image_rounded,
+                    title: l10n.previewUnavailableTitle,
+                    message: l10n.previewUnavailableBody,
+                    actionLabel: preview.canSubmit ? l10n.previewContinueToPrint : null,
+                    onAction:
+                        preview.canSubmit ? () => widget.setSection(AppSection.discoveryResults) : null,
+                  ),
+                )
+              else ...[
+                // Main page viewer with zoom.
+                GlassCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          IconButton.filledTonal(
+                            onPressed: _currentPage > 1
+                                ? () async {
+                                    setState(() => _currentPage--);
+                                    await _loadPageImage();
+                                  }
+                                : null,
+                            icon: const Icon(Icons.chevron_left_rounded),
+                          ),
+                          const Spacer(),
+                          Text(
+                            l10n.previewPageOf(_currentPage, preview.totalPages),
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                          ),
+                          const Spacer(),
+                          IconButton.filledTonal(
+                            onPressed: _currentPage < preview.totalPages
+                                ? () async {
+                                    setState(() => _currentPage++);
+                                    await _loadPageImage();
+                                  }
+                                : null,
+                            icon: const Icon(Icons.chevron_right_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      AnimatedContainer(
+                        duration: TolbaMotion.medium,
+                        constraints: const BoxConstraints(minHeight: 380, maxHeight: 500),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.3),
+                        ),
+                        child: Center(
+                          child: AnimatedSwitcher(
+                            duration: TolbaMotion.medium,
+                            child: _loadingPageImage
+                                ? const SkeletonBox(
+                                    key: ValueKey('preview-page-loading'),
+                                    width: 320,
+                                    height: 420,
+                                    radius: 16,
+                                  )
+                                : _pageImage == null
+                                    ? Padding(
+                                        key: const ValueKey('preview-page-failed'),
+                                        padding: const EdgeInsets.all(24),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.broken_image_rounded,
+                                                size: 40, color: TolbaColors.warning),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              l10n.previewPageLoadFailed,
+                                              textAlign: TextAlign.center,
+                                              style: Theme.of(context).textTheme.bodyMedium,
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : InteractiveViewer(
+                                        key: ValueKey('preview-page-$_currentPage'),
+                                        minScale: 0.5,
+                                        maxScale: 4.0,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(16),
+                                          // Decode at display size: the viewer
+                                          // area is height-bound ~500dp, so a
+                                          // DPR-aware cacheWidth keeps the
+                                          // full-res raster out of memory.
+                                          child: Image.memory(
+                                            _pageImage!,
+                                            fit: BoxFit.contain,
+                                            cacheWidth: (MediaQuery.sizeOf(context).width *
+                                                    MediaQuery.devicePixelRatioOf(context))
+                                                .round()
+                                                .clamp(600, 1600),
+                                          ),
+                                        ),
+                                      ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        pfs(l10n.localeName, 'previewZoomHint'),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                      if (supportsSelection) ...[
+                        const SizedBox(height: 16),
+                        PremiumButton(
+                          onPressed: () => _togglePage(_currentPage),
+                          label: selectedPages.contains(_currentPage)
+                              ? l10n.previewToggleExclude
+                              : l10n.previewToggleInclude,
+                          icon: selectedPages.contains(_currentPage)
+                              ? Icons.remove_circle_outline_rounded
+                              : Icons.add_circle_outline_rounded,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (!supportsSelection) ...[
+                  const SizedBox(height: 16),
+                  InlineBanner(
+                    variant: InlineBannerVariant.info,
+                    message: pfs(l10n.localeName, 'previewSelectionUnsupportedNote'),
+                    dense: true,
+                  ),
+                ],
+                if (supportsSelection) ...[
+                  const SizedBox(height: 24),
+                  GlassCard(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.previewCustomRangeTitle,
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _rangeController,
+                          decoration: InputDecoration(
+                            labelText: l10n.previewRangeLabel,
+                            hintText: l10n.previewRangeHint,
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
+                              onPressed: _applyPageRange,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _InfoChip(label: l10n.previewCurrentlySelected(preview.pageRange)),
+                            _InfoChip(label: l10n.previewSelectedCount(preview.selectedPages.length)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                // Page grid with per-page selection toggles and shimmer
+                // placeholders while each thumbnail loads.
+                GlassCard(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.previewGalleryTitle,
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                      ),
+                      const SizedBox(height: 20),
+                      LayoutBuilder(builder: (context, constraints) {
+                        const spacing = 12.0;
+                        final thumbWidth =
+                            (constraints.maxWidth - spacing * (crossAxisCount - 1)) / crossAxisCount;
+                        return Wrap(
+                          spacing: spacing,
+                          runSpacing: spacing,
+                          children: [
+                            for (var page = 1; page <= pageCountForList; page++)
+                              SizedBox(
+                                width: thumbWidth,
+                                child: _PageThumbnail(
+                                  page: page,
+                                  selected: selectedPages.contains(page),
+                                  current: page == _currentPage,
+                                  supportsSelection: supportsSelection,
+                                  imageFuture: _thumbFuture(page),
+                                  onOpen: () async {
+                                    setState(() => _currentPage = page);
+                                    await _loadPageImage();
+                                  },
+                                  onToggle: () => _togglePage(page),
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
+                      if (preview.totalPages > pageCountForList) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          l10n.previewGalleryLimited(pageCountForList),
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 40),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      // Re-entrancy guard: a wedged refresh cannot stack calls.
+                      onPressed: _syncing ? null : _syncState,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                      ),
+                      child: const Icon(Icons.refresh_rounded),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    flex: 3,
+                    child: PremiumButton(
+                      onPressed: preview.canSubmit
+                          ? () => widget.setSection(AppSection.discoveryResults)
+                          : null,
+                      label: l10n.previewChoosePrinter,
+                      icon: Icons.search_rounded,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 40),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: TolbaColors.primary.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(100),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
+          color: TolbaColors.primary,
+        ),
+      ),
+    );
+  }
+}
+
+class _PageThumbnail extends StatelessWidget {
+  const _PageThumbnail({
+    required this.page,
+    required this.selected,
+    required this.current,
+    required this.supportsSelection,
+    required this.imageFuture,
+    required this.onOpen,
+    required this.onToggle,
+  });
+
+  final int page;
+  final bool selected;
+  final bool current;
+  final bool supportsSelection;
+  final Future<Uint8List?> imageFuture;
+  final VoidCallback onOpen;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    const primary = TolbaColors.primary;
+    return InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: TolbaMotion.medium,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: current ? primary.withValues(alpha: 0.08) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: current
+                ? primary
+                : (selected ? primary.withValues(alpha: 0.3) : Colors.transparent),
+            width: 2,
+          ),
+        ),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 150,
+              width: double.infinity,
+              child: FutureBuilder<Uint8List?>(
+                future: imageFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    // Shimmer placeholder — never a fake thumbnail.
+                    return const SkeletonBox(radius: 14);
+                  }
+                  if (snapshot.data == null) {
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                          const SizedBox(height: 6),
+                          Text(
+                            l10n.previewPageLoadFailed,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 9, color: Colors.grey),
+                            maxLines: 2,
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(snapshot.data!, fit: BoxFit.cover),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.previewThumbnailPage(page),
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                if (supportsSelection)
+                  GestureDetector(
+                    onTap: onToggle,
+                    child: Icon(
+                      selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                      color: selected ? primary : Colors.grey,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

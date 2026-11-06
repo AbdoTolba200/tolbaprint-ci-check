@@ -1,0 +1,57 @@
+package com.mtolba.printerhubpro.flutter
+
+object FlutterUiBridgeContract {
+    const val CHANNEL = "com.mtolba.printerhubpro/flutter_bridge"
+    const val EVENT_CHANNEL = "com.mtolba.printerhubpro/events"
+
+    const val METHOD_GET_BOOTSTRAP = "getBootstrap"
+    const val METHOD_GET_PRINTERS = "getPrinters"
+    const val METHOD_GET_JOBS = "getJobs"
+    const val METHOD_GET_UI_PREFS = "getUiPrefs"
+    const val METHOD_SET_UI_PREFS = "setUiPrefs"
+    const val METHOD_GET_DISCOVERY_STATE = "getDiscoveryState"
+    const val METHOD_GET_PRINTER_DETAILS = "getPrinterDetails"
+    const val METHOD_GET_PRINTER_CAPABILITIES = "getPrinterCapabilities"
+    const val METHOD_START_DISCOVERY = "startDiscovery"
+    const val METHOD_STOP_DISCOVERY = "stopDiscovery"
+    const val METHOD_PICK_PRINT_SOURCE = "pickPrintSource"
+    const val METHOD_GET_PREVIEW_STATE = "getPreviewState"
+    const val METHOD_GET_PREVIEW_PAGE_IMAGE = "getPreviewPageImage"
+    const val METHOD_SET_PAGE_RANGE = "setPageRange"
+    const val METHOD_TOGGLE_PAGE = "togglePage"
+    const val METHOD_GET_PRINT_SETUP_STATE = "getPrintSetupState"
+    const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
+    const val METHOD_CANCEL_JOB = "cancelJob"
+    const val METHOD_RETRY_JOB = "retryJob"
+    const val METHOD_GET_PRINTER_DIAGNOSTICS = "getPrinterDiagnostics"
+    const val METHOD_SUBMIT_PRINT = "submitPrint"
+    const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"
+    const val METHOD_OPEN_PRINTER = "openPrinter"
+    const val METHOD_SAVE_APP_SETTINGS = "saveAppSettings"
+    const val METHOD_AI_HEALTH_CHECK = "aiHealthCheck"
+    const val METHOD_AI_EXPLAIN_PRINTER = "aiExplainPrinter"
+    const val METHOD_AI_CHAT = "aiChat"
+    // Manual Add Printer "test connection": probe {host, port} over the Rust net core.
+    const val METHOD_PROBE_HOST_ADDRESS = "probeHostAddress"
+
+    const val EVENT_TYPE_JOBS_UPDATE = "jobs_update"
+    const val EVENT_TYPE_PRINTERS_UPDATE = "printers_update"
+    const val EVENT_TYPE_MONITORING_SNAPSHOT = "monitoring_snapshot"
+
+    const val ARG_PRINTER_ID = "printerId"
+    const val ARG_PRINTER_IDS = "printerIds"
+    const val ARG_JOB_ID = "jobId"
+    const val ARG_FILE_URI = "fileUri"
+    const val ARG_PAGE = "page"
+    const val ARG_PAGE_RANGE = "pageRange"
+    const val ARG_MAX_WIDTH = "maxWidth"
+    const val ARG_MESSAGE = "message"
+    const val ARG_HISTORY = "history"
+
+    // probeHostAddress arguments: host is required (IP or hostname), port is
+    // optional (0 or absent = auto: probe 631/9100/515), timeoutMs is optional
+    // (default 1500).
+    const val ARG_HOST = "host"
+    const val ARG_PORT = "port"
+    const val ARG_TIMEOUT_MS = "timeoutMs"
+}

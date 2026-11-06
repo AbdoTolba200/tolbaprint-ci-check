@@ -1,0 +1,196 @@
+package com.mtolba.printerhubpro.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.mtolba.printerhubpro.model.AppSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "tolbaprint_settings")
+
+class SettingsStore(private val context: Context) {
+    private object Keys {
+        val darkMode = booleanPreferencesKey("darkMode")
+        val defaultSubnet = stringPreferencesKey("defaultSubnet")
+        val scanStart = intPreferencesKey("scanStart")
+        val scanEnd = intPreferencesKey("scanEnd")
+        val timeoutMs = intPreferencesKey("timeoutMs")
+        val lanDiscoveryEnabled = booleanPreferencesKey("lanDiscoveryEnabled")
+        val mdnsEnabled = booleanPreferencesKey("mdnsEnabled")
+        val wifiDirectEnabled = booleanPreferencesKey("wifiDirectEnabled")
+        val bluetoothDiscoveryEnabled = booleanPreferencesKey("bluetoothDiscoveryEnabled")
+        val nfcDiscoveryEnabled = booleanPreferencesKey("nfcDiscoveryEnabled")
+        val usbDiscoveryEnabled = booleanPreferencesKey("usbDiscoveryEnabled")
+        val snmpEnabled = booleanPreferencesKey("snmpEnabled")
+        val snmpCommunity = stringPreferencesKey("snmpCommunity")
+        val vendorFallbackEnabled = booleanPreferencesKey("vendorFallbackEnabled")
+        val advancedWebFingerprint = booleanPreferencesKey("advancedWebFingerprint")
+        val askBeforePrinting = booleanPreferencesKey("askBeforePrinting")
+        val useLastSettings = booleanPreferencesKey("useLastSettings")
+        val saveRecentFiles = booleanPreferencesKey("saveRecentFiles")
+        val preferredVendorFilter = stringPreferencesKey("preferredVendorFilter")
+        val securityLockEnabled = booleanPreferencesKey("securityLockEnabled")
+        val privacyLogEnabled = booleanPreferencesKey("privacyLogEnabled")
+        val foregroundFriendlyTasks = booleanPreferencesKey("foregroundFriendlyTasks")
+        val showDynamicCapabilities = booleanPreferencesKey("showDynamicCapabilities")
+        val autoRotate = booleanPreferencesKey("autoRotate")
+        val previewBeforePrint = booleanPreferencesKey("previewBeforePrint")
+        val printFrameworkEnabled = booleanPreferencesKey("printFrameworkEnabled")
+        val localWebServiceEnabled = booleanPreferencesKey("localWebServiceEnabled")
+        val localWebServicePort = intPreferencesKey("localWebServicePort")
+        val localWebServicePairingRequired = booleanPreferencesKey("localWebServicePairingRequired")
+        val ippAllowSelfSignedTls = booleanPreferencesKey("ippAllowSelfSignedTls")
+        val ippJobPollingEnabled = booleanPreferencesKey("ippJobPollingEnabled")
+        val eventNotificationsEnabled = booleanPreferencesKey("eventNotificationsEnabled")
+        val aiEnabled = booleanPreferencesKey("aiEnabled")
+        val aiProviderId = stringPreferencesKey("aiProviderId")
+        val aiTimeoutMs = intPreferencesKey("aiTimeoutMs")
+        val aiRetryCount = intPreferencesKey("aiRetryCount")
+        val aiAllowRawDocumentContent = booleanPreferencesKey("aiAllowRawDocumentContent")
+        val pdfPresetName = stringPreferencesKey("pdfPresetName")
+        val imagePresetName = stringPreferencesKey("imagePresetName")
+        val textPresetName = stringPreferencesKey("textPresetName")
+        val recentFilesJson = stringPreferencesKey("recentFilesJson")
+        val recentSettingsJson = stringPreferencesKey("recentSettingsJson")
+        val lastPrinterId = stringPreferencesKey("lastPrinterId")
+        val lastProtocol = stringPreferencesKey("lastProtocol")
+        val lastPaperSource = stringPreferencesKey("lastPaperSource")
+        val quickTextTemplate = stringPreferencesKey("quickTextTemplate")
+        val lastJobPrinterId = stringPreferencesKey("lastJobPrinterId")
+        val lastJobProtocol = stringPreferencesKey("lastJobProtocol")
+        val lastJobType = stringPreferencesKey("lastJobType")
+        val lastJobDocumentName = stringPreferencesKey("lastJobDocumentName")
+        val lastJobFilePath = stringPreferencesKey("lastJobFilePath")
+    }
+
+    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
+
+    suspend fun save(settings: AppSettings) {
+        context.dataStore.edit { prefs -> applySettings(prefs, settings) }
+    }
+
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
+        context.dataStore.edit { prefs ->
+            val newValue = transform(prefs.toSettings())
+            applySettings(prefs, newValue)
+        }
+    }
+
+    private fun applySettings(prefs: androidx.datastore.preferences.core.MutablePreferences, settings: AppSettings) {
+        prefs[Keys.darkMode] = settings.darkMode
+        prefs[Keys.defaultSubnet] = settings.defaultSubnet
+        prefs[Keys.scanStart] = settings.scanStart
+        prefs[Keys.scanEnd] = settings.scanEnd
+        prefs[Keys.timeoutMs] = settings.timeoutMs
+        prefs[Keys.lanDiscoveryEnabled] = settings.lanDiscoveryEnabled
+        prefs[Keys.mdnsEnabled] = settings.mdnsEnabled
+        prefs[Keys.wifiDirectEnabled] = settings.wifiDirectEnabled
+        prefs[Keys.bluetoothDiscoveryEnabled] = settings.bluetoothDiscoveryEnabled
+        prefs[Keys.nfcDiscoveryEnabled] = settings.nfcDiscoveryEnabled
+        prefs[Keys.usbDiscoveryEnabled] = settings.usbDiscoveryEnabled
+        prefs[Keys.snmpEnabled] = settings.snmpEnabled
+        prefs[Keys.snmpCommunity] = settings.snmpCommunity
+        prefs[Keys.vendorFallbackEnabled] = settings.vendorFallbackEnabled
+        prefs[Keys.advancedWebFingerprint] = settings.advancedWebFingerprint
+        prefs[Keys.askBeforePrinting] = settings.askBeforePrinting
+        prefs[Keys.useLastSettings] = settings.useLastSettings
+        prefs[Keys.saveRecentFiles] = settings.saveRecentFiles
+        prefs[Keys.preferredVendorFilter] = settings.preferredVendorFilter
+        prefs[Keys.securityLockEnabled] = settings.securityLockEnabled
+        prefs[Keys.privacyLogEnabled] = settings.privacyLogEnabled
+        prefs[Keys.foregroundFriendlyTasks] = settings.foregroundFriendlyTasks
+        prefs[Keys.showDynamicCapabilities] = settings.showDynamicCapabilities
+        prefs[Keys.autoRotate] = settings.autoRotate
+        prefs[Keys.previewBeforePrint] = settings.previewBeforePrint
+        prefs[Keys.printFrameworkEnabled] = settings.printFrameworkEnabled
+        prefs[Keys.localWebServiceEnabled] = settings.localWebServiceEnabled
+        prefs[Keys.localWebServicePort] = settings.localWebServicePort
+        prefs[Keys.localWebServicePairingRequired] = settings.localWebServicePairingRequired
+        prefs[Keys.ippAllowSelfSignedTls] = settings.ippAllowSelfSignedTls
+        prefs[Keys.ippJobPollingEnabled] = settings.ippJobPollingEnabled
+        prefs[Keys.eventNotificationsEnabled] = settings.eventNotificationsEnabled
+        prefs[Keys.aiEnabled] = settings.aiEnabled
+        prefs[Keys.aiProviderId] = settings.aiProviderId
+        prefs[Keys.aiTimeoutMs] = settings.aiTimeoutMs
+        prefs[Keys.aiRetryCount] = settings.aiRetryCount
+        prefs[Keys.aiAllowRawDocumentContent] = settings.aiAllowRawDocumentContent
+        prefs[Keys.pdfPresetName] = settings.pdfPresetName
+        prefs[Keys.imagePresetName] = settings.imagePresetName
+        prefs[Keys.textPresetName] = settings.textPresetName
+        prefs[Keys.recentFilesJson] = settings.recentFilesJson
+        prefs[Keys.recentSettingsJson] = settings.recentSettingsJson
+        settings.lastPrinterId?.let { prefs[Keys.lastPrinterId] = it } ?: prefs.remove(Keys.lastPrinterId)
+        prefs[Keys.lastProtocol] = settings.lastProtocol
+        prefs[Keys.lastPaperSource] = settings.lastPaperSource
+        prefs[Keys.quickTextTemplate] = settings.quickTextTemplate
+        settings.lastJobPrinterId?.let { prefs[Keys.lastJobPrinterId] = it } ?: prefs.remove(Keys.lastJobPrinterId)
+        settings.lastJobProtocol?.let { prefs[Keys.lastJobProtocol] = it } ?: prefs.remove(Keys.lastJobProtocol)
+        settings.lastJobType?.let { prefs[Keys.lastJobType] = it } ?: prefs.remove(Keys.lastJobType)
+        settings.lastJobDocumentName?.let { prefs[Keys.lastJobDocumentName] = it } ?: prefs.remove(Keys.lastJobDocumentName)
+        settings.lastJobFilePath?.let { prefs[Keys.lastJobFilePath] = it } ?: prefs.remove(Keys.lastJobFilePath)
+    }
+
+    private fun Preferences.toSettings(): AppSettings {
+        return AppSettings(
+            darkMode = this[Keys.darkMode] ?: false,
+            defaultSubnet = this[Keys.defaultSubnet] ?: "192.168.1",
+            scanStart = this[Keys.scanStart] ?: 1,
+            scanEnd = this[Keys.scanEnd] ?: 254,
+            timeoutMs = this[Keys.timeoutMs] ?: 350,
+            lanDiscoveryEnabled = this[Keys.lanDiscoveryEnabled] ?: true,
+            mdnsEnabled = this[Keys.mdnsEnabled] ?: true,
+            // Rescue fix: read-path fallbacks were false while Models.kt said
+            // true — DataStore-absent keys silently disabled every optional
+            // discovery channel. They must match the Models.kt defaults.
+            wifiDirectEnabled = this[Keys.wifiDirectEnabled] ?: true,
+            bluetoothDiscoveryEnabled = this[Keys.bluetoothDiscoveryEnabled] ?: true,
+            nfcDiscoveryEnabled = this[Keys.nfcDiscoveryEnabled] ?: true,
+            usbDiscoveryEnabled = this[Keys.usbDiscoveryEnabled] ?: true,
+            snmpEnabled = this[Keys.snmpEnabled] ?: true,
+            snmpCommunity = this[Keys.snmpCommunity] ?: "public",
+            vendorFallbackEnabled = this[Keys.vendorFallbackEnabled] ?: true,
+            advancedWebFingerprint = this[Keys.advancedWebFingerprint] ?: true,
+            askBeforePrinting = this[Keys.askBeforePrinting] ?: false,
+            useLastSettings = this[Keys.useLastSettings] ?: true,
+            saveRecentFiles = this[Keys.saveRecentFiles] ?: true,
+            preferredVendorFilter = this[Keys.preferredVendorFilter] ?: "الكل",
+            securityLockEnabled = this[Keys.securityLockEnabled] ?: false,
+            privacyLogEnabled = this[Keys.privacyLogEnabled] ?: true,
+            foregroundFriendlyTasks = this[Keys.foregroundFriendlyTasks] ?: true,
+            showDynamicCapabilities = this[Keys.showDynamicCapabilities] ?: true,
+            autoRotate = this[Keys.autoRotate] ?: true,
+            previewBeforePrint = this[Keys.previewBeforePrint] ?: true,
+            printFrameworkEnabled = this[Keys.printFrameworkEnabled] ?: false,
+            localWebServiceEnabled = this[Keys.localWebServiceEnabled] ?: false,
+            localWebServicePort = this[Keys.localWebServicePort] ?: 18737,
+            localWebServicePairingRequired = this[Keys.localWebServicePairingRequired] ?: true,
+            ippAllowSelfSignedTls = this[Keys.ippAllowSelfSignedTls] ?: false,
+            ippJobPollingEnabled = this[Keys.ippJobPollingEnabled] ?: true,
+            eventNotificationsEnabled = this[Keys.eventNotificationsEnabled] ?: true,
+            aiEnabled = this[Keys.aiEnabled] ?: false,
+            aiProviderId = this[Keys.aiProviderId] ?: "deepseek",
+            aiTimeoutMs = this[Keys.aiTimeoutMs] ?: 7000,
+            aiRetryCount = this[Keys.aiRetryCount] ?: 1,
+            aiAllowRawDocumentContent = this[Keys.aiAllowRawDocumentContent] ?: false,
+            pdfPresetName = this[Keys.pdfPresetName] ?: "مسودة مكتبية",
+            imagePresetName = this[Keys.imagePresetName] ?: "صورة",
+            textPresetName = this[Keys.textPresetName] ?: "أبيض وأسود",
+            recentFilesJson = this[Keys.recentFilesJson] ?: "[]",
+            recentSettingsJson = this[Keys.recentSettingsJson] ?: "[]",
+            lastPrinterId = this[Keys.lastPrinterId],
+            lastProtocol = this[Keys.lastProtocol] ?: "AUTO",
+            lastPaperSource = this[Keys.lastPaperSource] ?: "AUTO",
+            quickTextTemplate = this[Keys.quickTextTemplate] ?: "اختبار طباعة من TolbaPrint",
+            lastJobPrinterId = this[Keys.lastJobPrinterId],
+            lastJobProtocol = this[Keys.lastJobProtocol],
+            lastJobType = this[Keys.lastJobType],
+            lastJobDocumentName = this[Keys.lastJobDocumentName],
+            lastJobFilePath = this[Keys.lastJobFilePath]
+        )
+    }
+}

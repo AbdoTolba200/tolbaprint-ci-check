@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-11-04T22:13:48.643Z",
+  "sessionId": "sess_fafd0a26-47ca-4c36-94ac-b5780fa7f57d",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "LIVE_CORE_PHASE_A0_AUDIT.md",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 12,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

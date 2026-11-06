@@ -1,0 +1,924 @@
+{
+  "@@locale": "ar",
+  "navHome": "الرئيسية",
+  "navPrinters": "الطابعات",
+  "navJobs": "الوظائف",
+  "navFiles": "الملفات",
+  "navSettings": "الإعدادات",
+  "navDiscovery": "اكتشاف متقدم",
+  "navPrinterDetails": "تفاصيل الطابعة",
+  "navPrintSetup": "إعدادات الطباعة",
+  "navPreview": "المعاينة",
+  "navPrintConfirm": "تأكيد الطباعة",
+  "navAlerts": "التنبيهات",
+  "navDiagnostics": "التشخيص",
+  "navSavedPrinters": "الطابعات المحفوظة",
+  "navManualAdd": "إضافة يدويًا",
+  "navWebService": "خدمة الويب",
+  "navAiAssistant": "مساعد الذكاء",
+  "navHelp": "المساعدة",
+  "navAbout": "عن التطبيق",
+  "navSecondaryTitle": "أقسام متقدمة",
+  "aiTitle": "مساعد الذكاء الاصطناعي",
+  "aiSubtitle": "شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط",
+  "aiHealthCheckFailed": "تعذر فحص الاتصال: {error}",
+  "@aiHealthCheckFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "aiHealthChecking": "جارٍ فحص الاتصال بمزود الذكاء الاصطناعي…",
+  "aiHealthNotChecked": "لم يتم الفحص بعد",
+  "aiHealthReady": "الاتصال جاهز عبر {provider}",
+  "@aiHealthReady": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "aiHealthUnavailable": "غير متاح: {reason}",
+  "@aiHealthUnavailable": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "aiUnknownReason": "سبب غير معروف",
+  "aiHealthCheckAction": "فحص الاتصال",
+  "aiHealthReadyHint": "جاهز — تأكد من تفعيل الذكاء الاصطناعي وإدخال مفتاح المزود من الإعدادات أولًا.",
+  "aiNoPrinterSelected": "بدون طابعة محددة (محادثة عامة)",
+  "aiLinkedPrinter": "الطابعة المرتبطة بالمساعد",
+  "aiChoosePrinter": "اختر طابعة…",
+  "aiExplainTitle": "شرح حالة الطابعة",
+  "aiExplaining": "جارٍ التحليل…",
+  "aiExplainNow": "اشرح الآن",
+  "aiExplainHint": "اختر طابعة أولًا ليحلل المساعد بياناتها الحقيقية من آخر فحص.",
+  "aiConfirmedFacts": "حقائق مؤكدة",
+  "aiInferredPossibilities": "احتمالات مستنتجة",
+  "aiUnknowns": "غير معروف",
+  "aiRecommendations": "توصيات",
+  "aiCaution": "تنبيه: {caution}",
+  "@aiCaution": {
+    "placeholders": {
+      "caution": {
+        "type": "String"
+      }
+    }
+  },
+  "aiFactFallback": "معلومة",
+  "aiFactSource": "(المصدر: {source})",
+  "@aiFactSource": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "aiChatTitle": "محادثة المساعد",
+  "aiChatEmpty": "اسأل عن أي مشكلة طباعة أو خيار — المساعد يرى حالة الطابعة والمهام الأخيرة فقط.",
+  "aiChatHint": "اكتب سؤالك…",
+  "discoveryTitle": "اكتشاف الطابعات",
+  "discoverySubtitle": "نبحث الآن عن أجهزة الطباعة المتاحة في شبكتك",
+  "refreshSearch": "تحديث البحث",
+  "continueLabel": "متابعة",
+  "searchHint": "بحث بالاسم أو الموديل أو الشركة أو IP…",
+  "filterAll": "الكل",
+  "filterConnected": "متصلة",
+  "filterOffline": "غير متصلة",
+  "filterFavorites": "المفضلة",
+  "filterDefault": "الافتراضية",
+  "sortLabel": "الترتيب:",
+  "sortRecent": "الأحدث اتصالاً",
+  "sortName": "الاسم",
+  "sortStatus": "الحالة",
+  "discoveredCount": "الأجهزة المكتشفة ({found}/{total})",
+  "@discoveredCount": {
+    "placeholders": {
+      "found": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "noFilterMatches": "لا توجد نتائج مطابقة للفلاتر الحالية — جرّب مسح البحث أو تغيير الفلتر.",
+  "chooseFileFirst": "يرجى اختيار ملف للطباعة أولاً لتتمكن من المتابعة.",
+  "emptyDiscoveryTitle": "لم يتم العثور على طابعات",
+  "emptyDiscoveryHint": "تأكد من أن الطابعة والجوّال متصلان بنفس شبكة الواي فاي.",
+  "retryAction": "إعادة المحاولة",
+  "jobHistoryTitle": "سجل العمليات",
+  "jobHistorySubtitle": "تتبع كافة مهام الطباعة السابقة والحالية",
+  "jobHistoryEmpty": "لا توجد مهام في السجل حالياً.",
+  "jobRetryFailed": "تعذر إعادة المحاولة لهذه المهمة.",
+  "jobCancelFailed": "تعذر إلغاء هذه المهمة.",
+  "statusQueued": "في قائمة الانتظار",
+  "statusSubmitted": "يتم الإرسال",
+  "statusSpooling": "جارٍ الإرسال",
+  "statusProcessing": "جاري التجهيز",
+  "statusPrinting": "جاري الطباعة",
+  "statusPending": "في الانتظار",
+  "statusCompleted": "مكتملة",
+  "statusFailed": "فشلت",
+  "statusCancelled": "ملغاة",
+  "jobConfirmedFromPrinter": "مؤكدة من الطابعة",
+  "jobEstimated": "تقديري",
+  "qualityMonitorNote": "نظام TolbaPrint يراقب الجودة...",
+  "manualAddTitle": "إضافة طابعة يدويًا",
+  "manualAddSubtitle": "أدخل IP أو Hostname والبروتوكول والمنفذ",
+  "friendlyNameLabel": "الاسم الودي",
+  "hostLabel": "IP أو Hostname",
+  "hostRequired": "يرجى إدخال عنوان IP أو اسم المضيف",
+  "hostInvalid": "أدخل عنوان IP صحيحًا أو اسم مضيف صالحًا",
+  "protocolLabel": "البروتوكول",
+  "protocolHelper": "اتركه فارغًا للتعرف التلقائي (AUTO / IPP / RAW / LPD)",
+  "protocolInvalid": "البروتوكول يجب أن يكون AUTO أو IPP أو RAW أو LPD أو فارغًا",
+  "portLabel": "المنفذ",
+  "portHelper": "اختياري — مثال: 631 أو 9100 أو 515",
+  "portInvalid": "أدخل منفذًا صحيحًا بين 1 و 65535",
+  "testConnection": "اختبار الاتصال",
+  "testing": "جارٍ الفحص…",
+  "probeUnavailable": "فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبتة حالياً.",
+  "probeReachable": "الجهاز يستجيب على العنوان المحدد.",
+  "probeUnreachable": "لم يستجب الجهاز للفحص — تأكد من العنوان والمنفذ.",
+  "probeClassification": "التصنيف",
+  "probeProtocol": "البروتوكول",
+  "probeConfidence": "الثقة",
+  "probeUnknown": "غير معروف",
+  "webServiceTitle": "خدمة الويب المحلية",
+  "webServiceSubtitle": "نسخة متكيفة من واجهة التطبيق حسب حجم الشاشة",
+  "webRunning": "الخدمة مفعلة",
+  "webStopped": "الخدمة متوقفة",
+  "webUrl": "الرابط: {url}",
+  "@webUrl": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "webCopyUrl": "نسخ الرابط",
+  "webUrlCopied": "تم نسخ الرابط",
+  "webClients": "الأجهزة المتصلة: {count}",
+  "@webClients": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "webLastFile": "آخر ملف: {name}",
+  "@webLastFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "webLastFileNone": "لا يوجد ملف مستلم بعد.",
+  "alertsTitle": "التنبيهات والأخطاء الذكية",
+  "alertsSubtitle": "تحويل المشاكل التقنية إلى مسارات مفهومة",
+  "alertsEmpty": "لا توجد تنبيهات حالية.",
+  "alertsOpenPrinterDetails": "فتح تفاصيل الطابعة",
+  "alertsOpenJobs": "عرض سجل المهام",
+  "alertsOpenDetails": "فتح التفاصيل",
+  "aboutTitle": "عن التطبيق والنظام",
+  "aboutSubtitle": "إصدار التطبيق وحالة المكونات الأساسية",
+  "aboutAppVersion": "إصدار التطبيق",
+  "aboutVersionValue": "TolbaPrint {version}",
+  "@aboutVersionValue": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutVersionUnknown": "غير معروف",
+  "aboutEngine": "إصدار المحرك",
+  "aboutEngineValue": "محرك طباعة مدمج داخل تطبيق Android",
+  "aboutFrontend": "واجهة التطبيق",
+  "aboutFrontendValue": "واجهة Flutter مع نسخة ويب متجاوبة",
+  "aboutSystemLayer": "طبقة النظام",
+  "aboutSystemLayerValue": "تكامل Kotlin على Android",
+  "aboutWebService": "خدمة الويب",
+  "aboutWebServiceValue": "خدمة ويب محلية متاحة",
+  "splashTagline": "طباعة ذكية وتشخيص حقيقي",
+  "splashLoadingTitle": "جاري تجهيز TolbaPrint",
+  "splashFailedTitle": "تعذر الاتصال بنواة TolbaPrint",
+  "splashFailedHint": "لم تُحمَّل بيانات حقيقية بعد. تحقق من التطبيق المضيف ثم أعد المحاولة.",
+  "onbSkip": "تخطي",
+  "onbNext": "التالي",
+  "onbFinish": "لنبدأ الآن",
+  "onbDiscoverTitle": "اكتشف الطابعات",
+  "onbDiscoverBody": "يبحث TolbaPrint عن طابعات شبكتك ويعرض الحقيقة فقط — بلا بيانات وهمية.",
+  "onbUnderstandTitle": "افهم طابعتك",
+  "onbUnderstandBody": "شرح واضح لحالة الطابعة وقدراتها الحقيقية مع مصدر كل معلومة.",
+  "onbSuppliesTitle": "راقب الحبر والورق",
+  "onbSuppliesBody": "مستويات الحبر وورق الأدراج من الطابعة مباشرة، وما لا تبلّغ عنه الطابعة يبقى غير معروف.",
+  "onbSettingsTitle": "إعدادات طباعة ذكية",
+  "onbSettingsBody": "خيارات الورق واللون والطباعة على الوجهين فقط عندما تدعمها طابعتك فعلاً.",
+  "onbJobsTitle": "أدر مهام الطباعة",
+  "onbJobsBody": "تابع كل مهمة لحظة بلحظة مع أسباب الفشل وخيارات إعادة المحاولة.",
+  "dashGreetingMorning": "صباح الخير",
+  "dashGreetingEvening": "مساء الخير",
+  "dashPrint": "طباعة",
+  "dashDetails": "تفاصيل",
+  "dashRefresh": "تحديث",
+  "dashEmptyPrintersTitle": "لا توجد طابعات محفوظة بعد",
+  "dashEmptyPrintersBody": "ابدأ باكتشاف الطابعات على شبكتك أو أضف طابعة يدويًا.",
+  "dashDiscoverAction": "اكتشف الطابعات",
+  "dashQuickDiscover": "اكتشاف طابعة",
+  "dashQuickDiscoverSub": "ابحث عن طابعات",
+  "dashQuickPrint": "طباعة سريعة",
+  "dashQuickPrintSub": "اختر ملفك الآن",
+  "dashQuickJobs": "الوظائف",
+  "dashQuickJobsSub": "تابع مهامك",
+  "dashStatConnected": "متصلة",
+  "dashStatUnavailable": "غير متاح",
+  "dashStatActiveJobs": "مهام نشطة",
+  "dashStatCompleted": "مكتملة",
+  "dashSectionAlerts": "تنبيهات",
+  "dashNoAlertsBody": "ستظهر التنبيهات هنا عند رصد أي مشكلة من حالة الطابعات الحقيقية.",
+  "dashSectionRecentJobs": "المهام الأخيرة",
+  "dashNoJobsTitle": "لا توجد مهام طباعة بعد",
+  "dashNoJobsBody": "اختر ملفًا وأرسله لطابعتك وسيظهر سجل المهمة هنا.",
+  "dashStartPrintAction": "بدء الطباعة",
+  "dashViewAll": "عرض الكل",
+  "dashJobCompleted": "مكتمل",
+  "dashJobFailed": "فشل",
+  "dashJobPrinting": "جاري...",
+  "dashJobWaiting": "انتظار",
+  "pcStatusReady": "جاهزة",
+  "pcStatusBusy": "مشغولة",
+  "pcStatusUnavailable": "غير متاحة",
+  "pcStatusNeedsAttention": "تحتاج انتباه",
+  "pcConfidenceConfirmed": "مؤكد",
+  "pcConfidenceLikely": "مرجّح",
+  "pcConfidenceInferred": "مستنتج",
+  "pcConfidenceUnavailable": "غير متاح",
+  "pcVisualIdentityRepresentative": "• هوية بصرية تمثيلية: {label}",
+  "@pcVisualIdentityRepresentative": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "pcVisualIdentityPrecise": "• هوية بصرية دقيقة: {label}",
+  "@pcVisualIdentityPrecise": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsTitle": "الإعدادات",
+  "settingsSubtitle": "خصّص تجربتك مع TolbaPrint",
+  "settingsGroupExperience": "تجربة المستخدم",
+  "settingsSimpleMode": "الوضع المبسط",
+  "settingsSimpleModeSub": "إخفاء التفاصيل المعقدة للمبتدئين",
+  "settingsAppearance": "مظهر التطبيق",
+  "settingsAppearanceSub": "تغيير نظام الألوان",
+  "settingsThemeAuto": "تلقائي",
+  "settingsThemeLight": "فاتح",
+  "settingsThemeDark": "داكن",
+  "settingsGroupPrinting": "الطباعة والتشخيص",
+  "settingsIppPolling": "متابعة مهام IPP",
+  "settingsIppPollingSub": "متابعة حالة المهمة مباشرة من الطابعة عبر IPP",
+  "settingsEventNotifications": "إشعارات نتائج الطباعة",
+  "settingsEventNotificationsSub": "إشعار عند بدء الطباعة أو اكتمالها أو فشلها",
+  "settingsSelfSignedTls": "السماح بشهادات موقعة ذاتيًا",
+  "settingsSelfSignedTlsSub": "لتوافق طابعات HTTPS بشهادة غير موثوقة — يعطّل التحقق من الشهادات (غير مستحسن)",
+  "settingsGroupDiscovery": "الاكتشاف",
+  "settingsLanDiscovery": "اكتشاف الشبكة المحلية",
+  "settingsLanDiscoverySub": "فحص نطاق الشبكة والتحقق من الأجهزة مباشرة",
+  "settingsMdnsTitle": "mDNS / Bonjour",
+  "settingsMdnsSub": "اكتشاف الطابعات المعلنة تلقائيًا على الشبكة",
+  "settingsSnmpTitle": "قراءة الحالة عبر SNMP",
+  "settingsSnmpSub": "مستويات الحبر والورق وحالة الأعطال من الطابعة",
+  "settingsVendorFallback": "بروفايلات الشركات البديلة",
+  "settingsVendorFallbackSub": "تطبيق بروفايلات معروفة للأجهزة المحدودة البيانات",
+  "settingsGroupBehavior": "سلوك الطباعة والخصوصية",
+  "settingsAskBeforePrint": "طلب تأكيد قبل الطباعة",
+  "settingsAskBeforePrintSub": "تأكيد صريح قبل إرسال أي مهمة",
+  "settingsUseLastSettings": "إعادة استخدام آخر إعدادات",
+  "settingsUseLastSettingsSub": "البدء بآخر بروتوكول وخيارات ورق مستخدمة",
+  "settingsSaveRecentFiles": "حفظ الملفات الأخيرة",
+  "settingsSaveRecentFilesSub": "الاحتفاظ بقائمة محلية للملفات الأخيرة",
+  "settingsForegroundTasks": "مهام تعمل بالمقدمة",
+  "settingsForegroundTasksSub": "تشغيل مهام الطباعة مع دورة حياة مرئية",
+  "settingsPrivacyLog": "سجلات خصوصية",
+  "settingsPrivacyLogSub": "الاحتفاظ بسجلات تشخيص منقحة",
+  "settingsSecurityLock": "قفل الحقول الحساسة",
+  "settingsSecurityLockSub": "حماية بيانات اعتماد الطابعات داخل الواجهة",
+  "settingsGroupTools": "الأدوات والمساعدة",
+  "settingsSavedPrinters": "الطابعات المحفوظة",
+  "settingsPrintHistory": "سجل الطباعة",
+  "settingsWebServiceTile": "خدمة الويب المحلية",
+  "settingsDiagnosticsTile": "التشخيص المتقدم",
+  "settingsHelpTile": "المساعدة والدعم",
+  "settingsGroupAi": "الذكاء الاصطناعي",
+  "settingsAiAssistantTile": "مساعد الذكاء الاصطناعي",
+  "settingsAiEngine": "محرك التحليل",
+  "settingsAiEngineSub": "دعم الشرح الذكي للتشخيص",
+  "settingsOnboardingTile": "شاشة الترحيب",
+  "settingsOnboardingTileSub": "إعادة عرض التعليمات الأولية",
+  "settingsReplayOnboarding": "إعادة عرض",
+  "settingsVersionLine": "الإصدار {version} (AI Expanded)",
+  "@settingsVersionLine": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsVersionPlain": "AI Expanded",
+  "detailsNoPrinterSelected": "لا توجد طابعة محددة.",
+  "detailsLoadFailed": "تعذر تحميل تفاصيل الطابعة: {error}",
+  "@detailsLoadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "detailsLoadFailedGeneric": "تعذر تحميل التفاصيل.",
+  "detailsTabVisual": "اللوحة المرئية",
+  "detailsTabSupplies": "المستهلكات",
+  "detailsTabCapabilities": "المميزات",
+  "detailsTabExpert": "الخبير",
+  "detailsModelMatchExact": "موديل مطابق",
+  "detailsModelMatchApprox": "مطابقة تقريبية",
+  "detailsVisualPanelTitle": "لوحة الطابعة المرئية",
+  "detailsVisualPanelSub": "مكونات جهازك الحقيقية على صورة الموديل المطابق",
+  "detailsInkTitle": "الحبر والتونر",
+  "detailsInkSub": "المستويات المُبلَّغة فقط — بلا نسب مختلقة",
+  "detailsTraysTitle": "الأدراج والورق",
+  "detailsTraysSub": "حالات مُبلَّغة من الطابعة فقط",
+  "detailsCapabilitiesTitle": "خيارات الطباعة المدعومة",
+  "detailsCapabilitiesEmpty": "لا توجد معلومات عن القدرات المتاحة حالياً.",
+  "detailsPaperTitle": "الورق والمستهلكات",
+  "detailsNetworkTitle": "بيانات الشبكة والربط",
+  "detailsDiagnosticsTitle": "التشخيص المتقدم",
+  "detailsHistoryTitle": "المهام الأخيرة",
+  "detailsNoHistory": "لا توجد مهام سابقة مسجلة.",
+  "detailsOnline": "متصل",
+  "detailsOffline": "غير متصل",
+  "detailsBusy": "مشغولة",
+  "detailsDegraded": "محدودة",
+  "detailsStateUncertain": "الحالة غير مؤكدة",
+  "detailsInkUnknownNote": "لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).",
+  "detailsTrayUnknownNote": "لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).",
+  "detailsUnknownValue": "غير معروف",
+  "liveNoActiveJobsTitle": "لا توجد مهام نشطة",
+  "liveNoActiveJobsBody": "ابدأ رحلة الطباعة الخاصة بك عبر «طباعة فورية» في الشاشة الرئيسية.",
+  "liveMonitoringTitle": "المراقبة المباشرة",
+  "liveMonitoringSub": "نظام TolbaPrint يراقب الجودة بدقة",
+  "liveTerminalTitle": "حالة المهمة",
+  "liveTerminalSub": "انتهت عملية المعالجة بنجاح",
+  "liveCancelFailed": "تعذر إلغاء المهمة.",
+  "liveRetryUnavailable": "إعادة المحاولة غير متاحة لهذه المهمة.",
+  "liveStatPages": "عدد الصفحات",
+  "liveStatFileType": "تنسيق الملف",
+  "livePercentDone": "مكتمل",
+  "liveSourceConfirmed": "مؤكدة من الطابعة",
+  "liveSourceEstimated": "تقديري",
+  "liveCancelAction": "إلغاء المهمة",
+  "liveRetryAction": "إعادة المحاولة",
+  "liveBackHome": "العودة للرئيسية",
+  "liveTechTitle": "بيانات تقنية متقدمة",
+  "liveStatusQueued": "في قائمة الانتظار",
+  "liveStatusSubmitted": "يتم الإرسال للطابعة",
+  "liveStatusSpooling": "جارٍ الإرسال",
+  "liveStatusProcessing": "تجهيز البيانات",
+  "liveStatusPrinting": "جاري الطباعة الآن",
+  "liveStatusPending": "في الانتظار",
+  "liveStatusCompleted": "اكتملت الطباعة بنجاح",
+  "liveStatusFailed": "تعذر إكمال المهمة",
+  "liveStatusCancelled": "تم إلغاء المهمة",
+  "liveStatusUnknown": "حالة غير معروفة",
+  "liveErrUnexpected": "حدث خطأ غير متوقع أثناء الطباعة.",
+  "liveErrTimeout": "انتهت مهلة الاتصال. الطابعة لا تستجيب حالياً.",
+  "liveErrUnreachable": "لا يمكن الوصول للطابعة. تأكد من اتصالها بنفس الشبكة.",
+  "liveErrPaperJam": "تنبيه: يوجد انحشار للورق في الطابعة.",
+  "liveErrPaperOut": "الطابعة تطلب المزيد من الورق.",
+  "liveErrLowInk": "نفد الحبر أو مستوى الحبر منخفض جداً.",
+  "liveErrFormat": "تنسيق الملف غير مدعوم بشكل كامل من هذه الطابعة.",
+  "previewTitle": "معاينة المستند",
+  "previewSubtitle": "تأكد من كل التفاصيل قبل الطباعة",
+  "previewNoFileSelected": "لا يوجد ملف محدد",
+  "previewErrorPrefix": "خطأ: {error}",
+  "@previewErrorPrefix": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewNoFileTitle": "لم يتم اختيار ملف",
+  "previewNoFileBody": "يرجى العودة واختيار ملف لكي نتمكن من عرضه لك.",
+  "previewChooseFile": "اختيار ملف",
+  "previewUnavailableTitle": "المعاينة غير متاحة",
+  "previewUnavailableBody": "هذا النوع من الملفات لا يدعم العرض المباشر. يمكنك المتابعة للطباعة فوراً.",
+  "previewContinueToPrint": "المتابعة للطباعة",
+  "previewPageOf": "صفحة {current} من {total}",
+  "@previewPageOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "previewPageLoadFailed": "تعذر تحميل معاينة الصفحة.",
+  "previewToggleInclude": "تضمين هذه الصفحة في الطباعة",
+  "previewToggleExclude": "استبعاد هذه الصفحة",
+  "previewCustomRangeTitle": "تحديد نطاق مخصص",
+  "previewRangeLabel": "المدى",
+  "previewRangeHint": "All أو 1-3,6",
+  "previewCurrentlySelected": "المحدد حالياً: {range}",
+  "@previewCurrentlySelected": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "previewSelectedCount": "إجمالي المختار: {count}",
+  "@previewSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "previewGalleryTitle": "معرض الصفحات",
+  "previewGalleryLimited": "تم عرض أول {count} صفحة فقط للسرعة.",
+  "@previewGalleryLimited": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "previewThumbnailPage": "صفحة {page}",
+  "@previewThumbnailPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "previewChoosePrinter": "اختيار الطابعة الآن",
+  "setupTitle": "إعدادات الطباعة",
+  "setupSubtitle": "الخطوة الأخيرة قبل التنفيذ",
+  "setupLoadFailed": "تعذر تحميل إعدادات الطباعة.",
+  "setupFileUnspecified": "غير محدد",
+  "setupPrinterUnspecified": "غير محددة",
+  "setupPagesCount": "الصفحات: {value}",
+  "@setupPagesCount": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "setupPagesUnavailable": "غير متاح",
+  "setupCopies": "عدد النسخ",
+  "setupOrientation": "اتجاه الطباعة",
+  "setupPaperSize": "حجم الورق",
+  "setupPaperSource": "مصدر الورق (الدرج)",
+  "setupColorMode": "الألوان",
+  "setupDuplex": "الطباعة على الوجهين",
+  "setupQuality": "الجودة",
+  "setupCustomRange": "نطاق الصفحات المخصصة",
+  "setupRangeHint": "مثال: All أو 1-3,6",
+  "setupAdvancedTitle": "خيارات المتقدمين",
+  "setupAdvancedSub": "بروتوكول / التحجيم / نوع الوسائط",
+  "setupWarningsTitle": "تنبيهات",
+  "setupBack": "رجوع",
+  "setupConfirmPrint": "تأكيد الطباعة",
+  "confirmNoPrinter": "اختر طابعة أولًا.",
+  "confirmSubmitFailedNoReason": "فشل الإرسال بدون سبب واضح.",
+  "confirmSubmitFailed": "فشل إرسال المهمة: {error}",
+  "@confirmSubmitFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmLoadFailed": "تعذر تحميل شاشة التأكيد.",
+  "confirmTitle": "الخطوة 5: تأكيد الطباعة",
+  "confirmSubtitle": "راجع ملخص المهمة ثم اضغط Print",
+  "confirmSummaryTitle": "ملخص المهمة",
+  "confirmLabelFile": "الملف",
+  "confirmLabelPrinter": "الطابعة",
+  "confirmLabelCopies": "النسخ",
+  "confirmLabelPages": "الصفحات",
+  "confirmEditSettings": "تعديل الإعدادات",
+  "confirmSending": "جاري الإرسال...",
+  "confirmStartPrint": "ابدأ الطباعة",
+  "diagNoPrinter": "لا توجد طابعة لتشخيصها بعد.",
+  "diagLoadFailed": "تعذر تحميل التشخيص: {error}",
+  "@diagLoadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "diagLoadFailedGeneric": "تعذر تحميل التشخيص.",
+  "diagNoUserMessage": "لا توجد رسالة تشخيص مبسطة.",
+  "diagCauseUnspecified": "غير محدد",
+  "diagTitle": "التشخيص",
+  "diagSubtitle": "ملخص مباشر لحالة الطابعة",
+  "diagProblemTitle": "ما المشكلة؟",
+  "diagLikelyCause": "السبب المرجح: {cause}",
+  "@diagLikelyCause": {
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "diagNextStepsTitle": "ماذا أفعل الآن؟",
+  "diagIndicatorsTitle": "مؤشرات الحالة المباشرة",
+  "discTitle": "اكتشاف الطابعات",
+  "discSubtitle": "يعرض نتائج اكتشاف فعلية فقط من نواة TolbaPrint",
+  "discCurrentPhase": "الحالة الحالية: {phase}",
+  "@discCurrentPhase": {
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "discCurrentTarget": "الهدف الحالي: {target}",
+  "@discCurrentTarget": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "discTargetUnavailable": "غير متاح",
+  "discScanned": "أجهزة مفحوصة",
+  "discCandidates": "أجهزة مرشحة",
+  "discConfirmed": "طابعات مؤكدة",
+  "discStartScan": "بدء دورة اكتشاف فعلية",
+  "discOpenResults": "فتح نتائج الاكتشاف",
+  "discTimelineTitle": "الخط الزمني",
+  "sourceTitle": "الخطوة 1: اختيار الملف",
+  "sourceSubtitle": "اختر PDF أو صورة ثم تابع إلى المعاينة",
+  "sourceOpening": "جاري فتح الملفات...",
+  "sourceChangeFile": "تغيير الملف",
+  "sourcePickFile": "اختيار ملف",
+  "sourceContinuePreview": "متابعة إلى المعاينة",
+  "sourceSupportedTitle": "أنواع الملفات المدعومة",
+  "sourceSupportedPdf": "ملفات PDF (متعددة الصفحات)",
+  "sourceSupportedImages": "الصور (JPEG، PNG وغيرها)",
+  "helpTitle": "المساعدة الذكية والدعم",
+  "helpSubtitle": "مقالات قصيرة ورسوم توضيحية وخطوات عملية",
+  "helpFaqOpenSub": "افتح شرحًا مبسطًا مع خطوة فنية عند الحاجة",
+  "helpFaqStartQ": "كيف أبدأ؟",
+  "helpFaqStartA": "من الشاشة الرئيسية اضغط «اكتشاف طابعة» لبحث تلقائي على الشبكة، أو «إضافة يدويًا» لإدخال عنوان IP للطابعة مباشرة ثم اختبر الاتصال واحفظ.",
+  "helpFaqMissingPrinterQ": "لماذا لا تظهر الطابعة؟",
+  "helpFaqMissingPrinterA": "تأكد أن الطابعة والهاتف متصلان بنفس شبكة الواي فاي، وأن خيار mDNS مفعّل من الإعدادات، ثم شغّل دورة اكتشاف جديدة. الطابعات المعزولة على شبكة الضيوف لن تظهر.",
+  "helpFaqFailedPrintQ": "لماذا فشلت الطباعة؟",
+  "helpFaqFailedPrintA": "افتح شاشة المراقبة المباشرة؛ تعرض الرسالة السبب الفعلي للمهمة الفاشلة (انحشار ورق، نفاد حبر، انقطاع اتصال) مع خطوات مقترحة لحلها.",
+  "helpFaqIppVsRawQ": "ما الفرق بين IPP و RAW؟",
+  "helpFaqIppVsRawA": "IPP بروتوكول حديث يوفر حالة المهمة ومستويات الحبر والأدراج؛ RAW (المنفذ 9100) أسرع في الإرسال لكنه لا يقدم تفاصيل الحالة، لذا يُستخدم عند غياب IPP.",
+  "helpFaqTrayQ": "كيف أختار الدرج الصحيح؟",
+  "helpFaqTrayA": "من إعدادات الطباعة اختر «مصدر الورق»؛ تظهر الأدراج التي أبلغت عنها الطابعة فقط، وما لم يُبلَّغ عنه يظهر «غير معروف» بدل تخمين.",
+  "helpFaqInkUnknownQ": "لماذا تظهر مستويات الحبر «غير معروف»؟",
+  "helpFaqInkUnknownA": "بعض الطابعات لا تبلّغ عن مستوياتها عبر الشبكة أو عبر بروتوكول SNMP/IPP المستخدم. يعرض TolbaPrint الحقيقة فقط دون توليد نسب مختلقة.",
+  "helpFaqConnectionQ": "كيف أحافظ على اتصال مستقر بالطابعة؟",
+  "helpFaqConnectionA": "اجعل الطابعة والهاتف على نفس الشبكة، وثبّت عنوان IP للطابعة (حجز DHCP) إن أمكن، وفعّل «متابعة مهام IPP» لرصد أي انقطاع مبكرًا.",
+  "helpFaqAiQ": "ماذا يفعل مساعد الذكاء الاصطناعي؟",
+  "helpFaqAiA": "يشرح حالة الطابعة والأعطال بلغة مبسطة اعتمادًا على بيانات التشخيص الحقيقية فقط، ويميز بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.",
+  "savedTitle": "إدارة الطابعات المحفوظة",
+  "savedSubtitle": "قائمة الطابعات المحفوظة والمفضلة",
+  "visualTapHint": "اضغط على أي مؤشر لعرض تفاصيل المكون. المواقع وفق تخطيط عائلة الجهاز في الكتالوج.",
+  "visualNoImageHint": "لا توجد صورة موديل مطابقة موثوقة — تُعرض المكونات في القائمة أدناه بدل مواضع غير مؤكدة.",
+  "visualNoModelYet": "لم يُحدَّد موديل دقيق بعد — لا توجد مواقع مكونات موثوقة (Unknown).",
+  "visualInkUnknown": "لم تُبلّغ الطابعة عن مستويات الحبر لهذا المكون (Unknown — لا نسب مختلقة).",
+  "visualTrayUnknown": "لم تُبلّغ الطابعة عن هذا الدرج (Unknown / Not Reported).",
+  "visualNoLiveData": "لا توجد قياسات مباشرة لهذا المكون من الطابعة — يُعرض وصفه فقط دون نسب أو حالات مختلقة.",
+  "visualComponentId": "معرّف المكون",
+  "visualPositionSource": "مصدر المواضع",
+  "visualPositionSourceValue": "كتالوج الموديلات (تخطيط العائلة)",
+  "visualDataSource": "مصدر البيانات",
+  "visualDataSourceLive": "SNMP / IPP عند توفرها",
+  "visualDataSourceCatalog": "وصف الكتالوج فقط",
+  "visualSubToner": "مستهلك — مستوى الحبر/التونر",
+  "visualSubInks": "مستهلكات — القنوات المُبلَّغ عنها",
+  "visualSubTray": "تغذية ورق — الحالة والحجم",
+  "visualSubManual": "تغذية يدوية",
+  "visualSubOutput": "إخراج — بدون قياسات مباشرة",
+  "visualSubAdf": "وحدة تغذية تلقائية للمستندات",
+  "visualSubMedia": "وسائط الطباعة",
+  "visualSubGeneric": "مكون مكتشف",
+  "visualInkUnknownShort": "غير معروف (لم تُبلّغ الطابعة)",
+  "visualTrayName": "الدرج {index}",
+  "@visualTrayName": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "visualTrayOk": "ورق متاح",
+  "visualTrayLow": "الورق منخفض",
+  "visualTrayEmpty": "الدرج فارغ",
+  "visualTrayUnsupported": "غير مدعوم",
+  "visualTrayUnknownState": "غير معروف",
+  "visualTrayNotReported": "لم تُبلّغ الطابعة",
+  "visualTrayLevelReported": "المستوى المُبلَّغ: {percent}%",
+  "@visualTrayLevelReported": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "visualTrayLevelNotReported": "المستوى: غير مبلَّغ ({raw})",
+  "@visualTrayLevelNotReported": {
+    "placeholders": {
+      "raw": {
+        "type": "String"
+      }
+    }
+  },
+  "visualFallbackArt": "رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل",
+  "suppliesInkTitle": "الحبر والتونر",
+  "suppliesTraysTitle": "الأدراج والورق",
+  "suppliesDeferredTitle": "حالات مرتجلة",
+  "suppliesTonerStatus": "حالة التونر",
+  "suppliesPaperStatus": "حالة الورق",
+  "suppliesInkUnknownNote": "لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).",
+  "suppliesTraysUnknownNote": "لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).",
+  "suppliesUnknownValue": "غير معروف",
+  "suppliesTrayLabel": "الدرج {index}",
+  "@suppliesTrayLabel": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "suppliesInkBlack": "أسود",
+  "suppliesInkCyan": "سماوي",
+  "suppliesInkMagenta": "أرجواني",
+  "suppliesInkYellow": "أصفر",
+  "bridgeBootstrapConnecting": "جاري تهيئة الاتصال بالنواة الحقيقية",
+  "bridgeBootstrapPreparing": "جاري تجهيز الواجهة",
+  "bridgeNoPrintSource": "لا يوجد مصدر طباعة محدد.",
+  "bridgeBootstrapLoading": "جاري تحميل الحالة الفعلية للطابعات والمهام",
+  "bridgeBootstrapReady": "تم تحميل بيانات حقيقية من النواة.",
+  "bridgeBootstrapFailed": "تعذر الاتصال بالنواة: {error}",
+  "@bridgeBootstrapFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgeConnectedMessage": "الواجهة متصلة بحالة TolbaPrint الحقيقية.",
+  "bridgeLiveRefreshFailed": "تعذر تحديث الحالة الحية: {error}",
+  "@bridgeLiveRefreshFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgeDiscoveryStarting": "جاري تشغيل دورة اكتشاف حقيقية...",
+  "bridgeDiscoveryStartFailed": "فشل بدء الاكتشاف: {error}",
+  "@bridgeDiscoveryStartFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgePickFileFailed": "تعذر اختيار الملف: {error}",
+  "@bridgePickFileFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgePreviewStateFailed": "تعذر تحميل حالة المعاينة: {error}",
+  "@bridgePreviewStateFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgeFeatureUnavailable": "هذه الميزة غير متاحة في نسخة التطبيق المثبتة حالياً.",
+  "bridgeProbeNoResult": "لم تُرجع النواة أي نتيجة لفحص الاتصال.",
+  "bridgeProbeFailed": "تعذر فحص الاتصال: {error}",
+  "@bridgeProbeFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "bridgeSaveSettingsFailed": "تعذر حفظ الإعدادات: {error}",
+  "@bridgeSaveSettingsFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "printerMenuFavorite": "إضافة إلى المفضلة",
+  "printerMenuUnfavorite": "إزالة من المفضلة",
+  "printerMenuSetDefault": "تعيين كطابعة افتراضية",
+  "printerMenuUnsetDefault": "إلغاء الطابعة الافتراضية",
+  "printerMenuDelete": "حذف الطابعة",
+  "printerMenuRescan": "إعادة فحص الطابعة",
+  "printerMenuPrintTestPage": "طباعة صفحة اختبار",
+  "printerMenuShare": "مشاركة",
+  "printerMenuDetails": "التفاصيل",
+  "printerDeleteConfirmTitle": "حذف هذه الطابعة؟",
+  "printerDeleteConfirmBody": "ستُزال الطابعة وإعداداتها المحفوظة من التطبيق. يمكنك إعادة اكتشافها لاحقًا.",
+  "printerRescanSuccess": "تمت إعادة فحص الطابعة.",
+  "printerTestPageSent": "تم إرسال صفحة الاختبار إلى الطابعة.",
+  "manualAddSave": "حفظ الطابعة",
+  "manualAddSaving": "جارٍ الحفظ…",
+  "manualAddSaved": "تم حفظ الطابعة بنجاح.",
+  "manualAddSaveFailed": "تعذر حفظ الطابعة: {error}",
+  "@manualAddSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "manualAddProbeResult": "نتيجة الفحص",
+  "exportTitle": "تصدير البيانات",
+  "importTitle": "استيراد البيانات",
+  "exportKindPrintersJson": "الطابعات (JSON)",
+  "exportKindJobsCsv": "المهام (CSV)",
+  "exportKindJobsJson": "المهام (JSON)",
+  "exportKindJobsHtml": "المهام (HTML)",
+  "exportKindBackup": "نسخة احتياطية كاملة",
+  "exportSuccess": "تم التصدير إلى: {path}",
+  "@exportSuccess": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFailed": "تعذر التصدير: {error}",
+  "@exportFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "importSuccess": "تم الاستيراد: {count} عنصرًا.",
+  "@importSuccess": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importFailed": "تعذر الاستيراد: {error}",
+  "@importFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyTitle": "مفتاح الذكاء الاصطناعي",
+  "apiKeySubtitle": "أدخل مفتاح مزود التحليل لتفعيل الشرح الذكي",
+  "saveKey": "حفظ المفتاح",
+  "clearKey": "مسح المفتاح",
+  "keyStatusSet": "مفتاح محفوظ",
+  "keyStatusMissing": "لا يوجد مفتاح محفوظ",
+  "keyMaskedPreview": "المفتاح الحالي: {preview}",
+  "@keyMaskedPreview": {
+    "placeholders": {
+      "preview": {
+        "type": "String"
+      }
+    }
+  },
+  "keySavedMessage": "تم حفظ المفتاح.",
+  "keyClearedMessage": "تم مسح المفتاح.",
+  "webStart": "تشغيل الخدمة",
+  "webStop": "إيقاف الخدمة",
+  "webStateRunning": "تعمل الآن",
+  "webStateStopped": "متوقفة",
+  "webUrlLabel": "الرابط",
+  "webPortLabel": "المنفذ",
+  "webPairingHint": "افتح الرابط على أي جهاز في نفس شبكة الواي فاي لطباعة الملفات من متصفحه.",
+  "webStartFailed": "تعذر تشغيل الخدمة: {error}",
+  "@webStartFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "webStopFailed": "تعذر إيقاف الخدمة: {error}",
+  "@webStopFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pviApproximatePosition": "موضع تقريبي",
+  "pviRepresentativeImage": "صورة تمثيلية",
+  "pviDataQualityDocumented": "بيانات موثقة",
+  "pviDataQualityRegional": "بيانات إقليمية",
+  "pviDataQualityGeneric": "بيانات عامة",
+  "pviNotReported": "لم تُبلَّغ",
+  "pviUnknown": "غير معروف",
+  "pviLayoutUnknown": "التخطيط غير معروف",
+  "pviComponentDetails": "تفاصيل المكون",
+  "pviAdvancedMode": "الوضع المتقدم",
+  "pviDataSourceLabel": "مصدر البيانات",
+  "pviLastUpdated": "آخر تحديث: {value}",
+  "@pviLastUpdated": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pviMatchConfidence": "ثقة المطابقة",
+  "pviPartNumber": "رقم القطعة",
+  "stageSubnet": "فحص الشبكة المحلية",
+  "stageMdns": "البحث عبر mDNS",
+  "stageWifiDirect": "اتصال مباشر (Wi-Fi Direct)",
+  "stageBluetooth": "البلوتوث",
+  "stageUsb": "USB",
+  "stageHardening": "تحقّق تكيّفي",
+  "stageEnrichment": "إثراء الهوية",
+  "stageStatePending": "في الانتظار",
+  "stageStateRunning": "جارٍ الآن",
+  "stageStateCompleted": "مكتمل",
+  "stageStateFailed": "فاشل",
+  "stageStateSkipped": "مُتخطى",
+  "stageDevicesFound": "{count} جهازًا",
+  "@stageDevicesFound": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "severityInfo": "معلومة",
+  "severityWarning": "تحذير",
+  "severityCritical": "حرج",
+  "jobsDeleteJob": "حذف المهمة",
+  "jobsClearJobs": "مسح السجل",
+  "jobsConfirmDeleteJob": "سيتم حذف هذه المهمة من السجل نهائيًا.",
+  "jobsConfirmClearJobs": "سيتم مسح جميع المهام من السجل نهائيًا.",
+  "jobsDeleteSuccess": "تم حذف المهمة.",
+  "jobsClearSuccess": "تم مسح {count} مهمة.",
+  "@jobsClearSuccess": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jobsDeleteFailed": "تعذر حذف المهمة.",
+  "jobsRetryDisabledReason": "إعادة المحاولة غير متاحة لهذه المهمة في حالتها الحالية.",
+  "dashDefaultPrinter": "الطابعة الافتراضية",
+  "dashActiveJobsTitle": "مهام نشطة",
+  "dashRecentJobsTitle": "المهام الأخيرة",
+  "genericCancel": "إلغاء",
+  "genericConfirm": "تأكيد",
+  "genericDelete": "حذف",
+  "genericSave": "حفظ",
+  "genericRetry": "إعادة المحاولة",
+  "genericClose": "إغلاق",
+  "genericLoading": "جارٍ التحميل…",
+  "genericRefresh": "تحديث",
+  "genericCopy": "نسخ",
+  "genericCopied": "تم النسخ",
+  "genericUnknown": "غير معروف",
+  "genericUnavailable": "غير متاح",
+  "genericNotReported": "لم تُبلَّغ",
+  "genericShare": "مشاركة"
+}

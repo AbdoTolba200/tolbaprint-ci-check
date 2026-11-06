@@ -1,0 +1,676 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/confirm_sheet.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/motion.dart';
+import '../widgets/premium_widgets.dart';
+import '../widgets/pill_selector.dart';
+import '../widgets/section_header.dart';
+import '../widgets/status_badge.dart';
+import '../widgets/banner.dart';
+import 'print_flow_shared.dart';
+
+enum _JobFilter { all, active, completed, failed, cancelled }
+
+enum _JobSort { recent, status }
+
+/// Job history: status filters (PillSelector), debounced search, date/status
+/// sort and per-job actions that all hit the real V2 bridge methods — open
+/// (live monitor), cancel/retry (real core calls), delete + clear-all behind
+/// confirm sheets, and export to jobsCsv/jobsJson/jobsHtml with the real file
+/// path surfaced on success.
+class JobHistoryScreen extends StatefulWidget {
+  const JobHistoryScreen({super.key, required this.bridge, required this.setSection});
+
+  final TolbaBridge bridge;
+  final void Function(AppSection section) setSection;
+
+  @override
+  State<JobHistoryScreen> createState() => _JobHistoryScreenState();
+}
+
+class _JobHistoryScreenState extends State<JobHistoryScreen> {
+  _JobFilter _filter = _JobFilter.all;
+  _JobSort _sort = _JobSort.recent;
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String _searchQuery = '';
+  String? _error;
+
+  /// One shared action gate: while a delete/clear/retry/cancel/export round
+  /// trip is in flight, every mutating action is disabled (no double fires,
+  /// no interleaved confirm sheets).
+  bool _busyAction = false;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _searchQuery = value.trim().toLowerCase());
+    });
+  }
+
+  bool _matchesFilter(JobVm job, _JobFilter filter) {
+    final s = job.status.toLowerCase();
+    switch (filter) {
+      case _JobFilter.all:
+        return true;
+      case _JobFilter.active:
+        return !const ['completed', 'failed', 'cancelled'].contains(s);
+      case _JobFilter.completed:
+        return s == 'completed';
+      case _JobFilter.failed:
+        return s == 'failed';
+      case _JobFilter.cancelled:
+        return s == 'cancelled';
+    }
+  }
+
+  bool _matchesSearch(JobVm job) {
+    if (_searchQuery.isEmpty) return true;
+    return job.documentName.toLowerCase().contains(_searchQuery) ||
+        job.printerName.toLowerCase().contains(_searchQuery);
+  }
+
+  /// Recent sort: parse createdAtText when it carries a real timestamp;
+  /// unknown timestamps sort last, stable otherwise.
+  List<JobVm> _applySort(List<JobVm> jobs) {
+    final list = List<JobVm>.from(jobs);
+    if (_sort == _JobSort.recent) {
+      int rank(JobVm job) {
+        final parsed = DateTime.tryParse(job.createdAtText);
+        return parsed == null ? -1 : parsed.millisecondsSinceEpoch;
+      }
+
+      list.sort((a, b) {
+        final ra = rank(a);
+        final rb = rank(b);
+        if (ra == -1 && rb == -1) return 0;
+        if (ra == -1) return 1;
+        if (rb == -1) return -1;
+        return rb.compareTo(ra);
+      });
+    } else {
+      int rank(JobVm job) {
+        final s = job.status.toLowerCase();
+        if (const ['completed', 'failed', 'cancelled'].contains(s)) {
+          // Terminal: completed first, then failed, then cancelled.
+          return s == 'completed' ? 1 : (s == 'failed' ? 2 : 3);
+        }
+        return 0; // active jobs first
+      }
+
+      list.sort((a, b) => rank(a).compareTo(rank(b)));
+    }
+    return list;
+  }
+
+  void _openLiveJob(JobVm job) {
+    widget.bridge.selectJob(job.id);
+    widget.setSection(AppSection.liveJob);
+  }
+
+  Future<void> _retry(String jobId) async {
+    if (_busyAction) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _busyAction = true);
+    bool ok = false;
+    try {
+      ok = await widget.bridge
+          .retryJob(jobId)
+          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busyAction = false;
+      _error = ok ? null : l10n.jobRetryFailed;
+    });
+  }
+
+  Future<void> _cancelJob(JobVm job) async {
+    if (_busyAction) return;
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showConfirmSheet(
+      context,
+      title: l10n.liveCancelAction,
+      message: pfs(l10n.localeName, 'liveCancelConfirmBody'),
+      confirmLabel: l10n.liveCancelAction,
+      cancelLabel: l10n.genericCancel,
+      icon: Icons.cancel_outlined,
+      danger: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busyAction = true);
+    bool ok = false;
+    try {
+      ok = await widget.bridge
+          .cancelJob(job.id)
+          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busyAction = false;
+      _error = ok ? null : l10n.jobCancelFailed;
+    });
+  }
+
+  Future<void> _deleteJob(JobVm job) async {
+    if (_busyAction) return;
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showConfirmSheet(
+      context,
+      title: l10n.jobsDeleteJob,
+      message: l10n.jobsConfirmDeleteJob,
+      confirmLabel: l10n.genericDelete,
+      cancelLabel: l10n.genericCancel,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busyAction = true);
+    BridgeOpResult result;
+    try {
+      // deleteJob degrades to a structured result internally; the watchdog
+      // turns a wedged host into the honest delete-failed banner.
+      result = await widget.bridge.deleteJob(job.id).timeout(const Duration(seconds: 20));
+    } catch (e) {
+      result = BridgeOpResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+    }
+    if (!mounted) return;
+    if (result.ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.jobsDeleteSuccess)));
+      setState(() {
+        _busyAction = false;
+        _error = null;
+      });
+    } else {
+      setState(() {
+        _busyAction = false;
+        _error = result.error.isNotEmpty ? result.error : l10n.jobsDeleteFailed;
+      });
+    }
+  }
+
+  Future<void> _clearAll() async {
+    if (_busyAction) return;
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showConfirmSheet(
+      context,
+      title: l10n.jobsClearJobs,
+      message: l10n.jobsConfirmClearJobs,
+      confirmLabel: l10n.genericDelete,
+      cancelLabel: l10n.genericCancel,
+      icon: Icons.delete_sweep_rounded,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busyAction = true);
+    ClearJobsResult result;
+    try {
+      result = await widget.bridge.clearJobs().timeout(const Duration(seconds: 20));
+    } catch (e) {
+      result = ClearJobsResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+    }
+    if (!mounted) return;
+    if (result.ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.jobsClearSuccess(result.deleted))));
+      setState(() {
+        _busyAction = false;
+        _error = null;
+      });
+    } else {
+      setState(() {
+        _busyAction = false;
+        _error = result.error.isNotEmpty ? result.error : l10n.jobsDeleteFailed;
+      });
+    }
+  }
+
+  Future<void> _export(String kind) async {
+    if (_busyAction) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _busyAction = true);
+    FileTransferResult result;
+    try {
+      result = await widget.bridge.exportData(kind).timeout(const Duration(seconds: 20));
+    } catch (e) {
+      result = FileTransferResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+    }
+    if (!mounted) return;
+    setState(() => _busyAction = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(result.ok ? l10n.exportSuccess(result.path) : l10n.exportFailed(result.error)),
+      ));
+  }
+
+  String _statusLabel(AppLocalizations l10n, String status) {
+    switch (status.toLowerCase()) {
+      case 'queued':
+        return l10n.statusQueued;
+      case 'submitted':
+        return l10n.statusSubmitted;
+      case 'spooling':
+        return l10n.statusSpooling;
+      case 'processing':
+        return l10n.statusProcessing;
+      case 'printing':
+        return l10n.statusPrinting;
+      case 'pending':
+        return l10n.statusPending;
+      case 'completed':
+        return l10n.statusCompleted;
+      case 'failed':
+        return l10n.statusFailed;
+      case 'cancelled':
+        return l10n.statusCancelled;
+      default:
+        return status;
+    }
+  }
+
+  StatusBadgeVariant _badgeVariant(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+        return StatusBadgeVariant.ok;
+      case 'failed':
+        return StatusBadgeVariant.offline;
+      case 'cancelled':
+        return StatusBadgeVariant.unknown;
+      default:
+        return StatusBadgeVariant.warning; // active work in progress
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+        return TolbaColors.success;
+      case 'failed':
+      case 'cancelled':
+        return TolbaColors.error;
+      case 'printing':
+      case 'processing':
+        return TolbaColors.primary;
+      default:
+        return TolbaColors.accent;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final locale = l10n.localeName;
+    final jobs = _applySort(
+      widget.bridge.jobs
+          .where((job) => _matchesFilter(job, _filter) && _matchesSearch(job))
+          .toList(growable: false),
+    );
+    final hasAnyJobs = widget.bridge.jobs.isNotEmpty;
+
+    return Stack(
+      children: [
+        const BackgroundGlows(),
+        SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              SectionHeader(
+                title: l10n.jobHistoryTitle,
+                subtitle: l10n.jobHistorySubtitle,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Export menu — real exportData kinds only. Locked while
+                    // another history action round-trip is in flight.
+                    PopupMenuButton<String>(
+                      key: const Key('history-export-menu'),
+                      tooltip: l10n.exportTitle,
+                      icon: const Icon(Icons.ios_share_rounded),
+                      enabled: !_busyAction,
+                      onSelected: _export,
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          key: const Key('export-jobsCsv'),
+                          value: 'jobsCsv',
+                          child: Text(l10n.exportKindJobsCsv),
+                        ),
+                        PopupMenuItem(
+                          key: const Key('export-jobsJson'),
+                          value: 'jobsJson',
+                          child: Text(l10n.exportKindJobsJson),
+                        ),
+                        PopupMenuItem(
+                          key: const Key('export-jobsHtml'),
+                          value: 'jobsHtml',
+                          child: Text(l10n.exportKindJobsHtml),
+                        ),
+                      ],
+                    ),
+                    IconButton(
+                      key: const Key('history-clear-all'),
+                      tooltip: pfs(locale, 'historyClearTooltip'),
+                      onPressed:
+                          (hasAnyJobs && !_busyAction) ? _clearAll : null,
+                      icon: const Icon(Icons.delete_sweep_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _searchController,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: pfs(locale, 'historySearchHint'),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              PillSelector<_JobFilter>(
+                key: const Key('history-filter-pills'),
+                value: _filter,
+                onSelected: (f) => setState(() => _filter = f),
+                items: [
+                  PillSelectorItem(value: _JobFilter.all, label: pfs(locale, 'historyFilterAll')),
+                  PillSelectorItem(value: _JobFilter.active, label: pfs(locale, 'historyFilterActive')),
+                  PillSelectorItem(value: _JobFilter.completed, label: pfs(locale, 'historyFilterCompleted')),
+                  PillSelectorItem(value: _JobFilter.failed, label: pfs(locale, 'historyFilterFailed')),
+                  PillSelectorItem(value: _JobFilter.cancelled, label: pfs(locale, 'historyFilterCancelled')),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PillSelector<_JobSort>(
+                value: _sort,
+                onSelected: (s) => setState(() => _sort = s),
+                items: [
+                  PillSelectorItem(value: _JobSort.recent, label: pfs(locale, 'historySortRecent')),
+                  PillSelectorItem(value: _JobSort.status, label: pfs(locale, 'historySortStatus')),
+                ],
+              ),
+              const SizedBox(height: 20),
+              if ((_error ?? '').isNotEmpty) ...[
+                InlineBanner(
+                  variant: InlineBannerVariant.critical,
+                  message: _error!,
+                  dense: true,
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (jobs.isEmpty)
+                // Honest empties: no jobs at all vs. filter/search misses.
+                FadeSlideIn(
+                  child: EmptyState(
+                    icon: hasAnyJobs ? Icons.filter_alt_off_rounded : Icons.history_rounded,
+                    title: hasAnyJobs
+                        ? (_searchQuery.isNotEmpty
+                            ? pfs(locale, 'historyEmptyForSearch')
+                            : pfs(locale, 'historyEmptyForFilter'))
+                        : l10n.jobHistoryEmpty,
+                    message: hasAnyJobs ? null : l10n.jobHistorySubtitle,
+                  ),
+                )
+              else
+                ...jobs.map(
+                  (job) => Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: StaggeredEntrance(
+                      index: jobs.indexOf(job).clamp(0, 12),
+                      child: _HistoryJobCard(
+                        job: job,
+                        statusColor: _statusColor(job.status),
+                        statusLabel: _statusLabel(l10n, job.status),
+                        badgeVariant: _badgeVariant(job.status),
+                        retryDisabledReason: l10n.jobsRetryDisabledReason,
+                        busy: _busyAction,
+                        onRetry: () => _retry(job.id),
+                        onCancel: () => _cancelJob(job),
+                        onDelete: () => _deleteJob(job),
+                        // Job cards open the live monitor for the job.
+                        onOpenLive: () => _openLiveJob(job),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 40),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HistoryJobCard extends StatelessWidget {
+  const _HistoryJobCard({
+    required this.job,
+    required this.statusColor,
+    required this.statusLabel,
+    required this.badgeVariant,
+    required this.retryDisabledReason,
+    required this.onRetry,
+    required this.onCancel,
+    required this.onDelete,
+    required this.onOpenLive,
+    this.busy = false,
+  });
+
+  final JobVm job;
+  final Color statusColor;
+  final String statusLabel;
+  final StatusBadgeVariant badgeVariant;
+  final String retryDisabledReason;
+  final VoidCallback onRetry;
+  final VoidCallback onCancel;
+  final VoidCallback onDelete;
+  final VoidCallback onOpenLive;
+
+  /// When an action round-trip is in flight the mutating buttons lock so a
+  /// second tap can never fire a second core call.
+  final bool busy;
+
+  bool get _isActive =>
+      !const ['completed', 'failed', 'cancelled'].contains(job.status.toLowerCase());
+
+  String? _truthfulChipLabel(AppLocalizations l10n, JobVm job) {
+    if (job.statusSource.toUpperCase() == 'PRINTER') return l10n.jobConfirmedFromPrinter;
+    if (job.truthfulEstimate) return l10n.jobEstimated;
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.all(20),
+      child: InkWell(
+        onTap: onOpenLive,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.print_rounded, color: statusColor, size: TolbaSizes.iconLg),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        job.documentName,
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        job.printerName,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (job.createdAtText.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          job.createdAtText,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                    if (_truthfulChipLabel(l10n, job) != null) ...[
+                      const SizedBox(height: 6),
+                      Builder(
+                        builder: (context) {
+                          final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
+                          final chipColor = confirmed
+                              ? TolbaColors.primary
+                              : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: chipColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: Text(
+                              _truthfulChipLabel(l10n, job)!,
+                              style: TextStyle(
+                                  color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+            // Progress only for genuinely active jobs.
+            if (_isActive) ...[
+              const SizedBox(height: 20),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(100),
+                child: LinearProgressIndicator(
+                  value: job.progress.clamp(0, 1),
+                  backgroundColor: statusColor.withValues(alpha: 0.1),
+                  color: statusColor,
+                  minHeight: 6,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    job.explanation.isNotEmpty ? job.explanation : l10n.qualityMonitorNote,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                // Open live monitor.
+                IconButton.filledTonal(
+                  tooltip: pfs(l10n.localeName, 'historyOpenTooltip'),
+                  onPressed: onOpenLive,
+                  icon: const Icon(Icons.monitor_heart_rounded, size: TolbaSizes.iconMd),
+                  visualDensity: VisualDensity.compact,
+                ),
+                // Retry — only when the core allows it.
+                if (job.canRetry)
+                  IconButton.filledTonal(
+                    key: Key('history-retry-${job.id}'),
+                    onPressed: busy ? null : onRetry,
+                    icon: const Icon(Icons.replay_rounded, size: TolbaSizes.iconMd),
+                    visualDensity: VisualDensity.compact,
+                  )
+                else if (job.status.toLowerCase() == 'failed' || job.status.toLowerCase() == 'cancelled')
+                  IconButton.filledTonal(
+                    key: Key('history-retry-disabled-${job.id}'),
+                    onPressed: null,
+                    tooltip: retryDisabledReason,
+                    icon: const Icon(Icons.replay_rounded, size: TolbaSizes.iconMd),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                // Cancel active jobs behind a confirm sheet.
+                if (job.canCancel)
+                  IconButton.filledTonal(
+                    onPressed: busy ? null : onCancel,
+                    icon: const Icon(Icons.close_rounded, size: TolbaSizes.iconMd),
+                    visualDensity: VisualDensity.compact,
+                    style: IconButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                // Delete history entry behind a confirm sheet.
+                IconButton.filledTonal(
+                  key: Key('history-delete-${job.id}'),
+                  tooltip: pfs(l10n.localeName, 'historyDeleteTooltip'),
+                  onPressed: busy ? null : onDelete,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: TolbaSizes.iconMd,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

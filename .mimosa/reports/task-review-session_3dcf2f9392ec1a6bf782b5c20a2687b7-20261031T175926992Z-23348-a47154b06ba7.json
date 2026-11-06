@@ -1,0 +1,575 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20261031T175926992Z-23348-a47154b06ba7",
+  "run_status": "inconclusive",
+  "errors": [
+    {
+      "stage": "scan",
+      "target": "native/printer_core/src/ipp.rs",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "native/printer_core/src/net.rs",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/nativecore/RustNetBridge.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/service/PrintServiceMapping.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/test/java/com/mtolba/printerhubpro/service/PrintServiceMappingTest.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    }
+  ],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "partial",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 202,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 8
+    },
+    "change_tracking": {
+      "touched_observed": 8,
+      "touched_retained": 8,
+      "truncated": false,
+      "bash_mutation": false,
+      "bash_discovered": 0,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 8,
+      "selected_files": 8,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 8,
+      "scanned_files": 0,
+      "skipped_files": 0,
+      "failed_files": 8,
+      "project_checks_required": 0,
+      "project_checks_completed": 0
+    },
+    "notification": {
+      "eligible_findings": 0,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": false
+    },
+    "reason_counts": {
+      "scanner_failed": 8,
+      "project_check_failed": 8
+    },
+    "reasons": [
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "native/printer_core/src/ipp.rs",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "native/printer_core/src/net.rs",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/nativecore/RustNetBridge.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/service/PrintServiceMapping.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/test/java/com/mtolba/printerhubpro/service/PrintServiceMappingTest.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "native/printer_core/src/ipp.rs",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "native/printer_core/src/net.rs",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/nativecore/RustNetBridge.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/service/PrintServiceMapping.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/test/java/com/mtolba/printerhubpro/service/PrintServiceMappingTest.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      }
+    ],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-10-31T17:59:26.992Z",
+  "session_id": "session_3dcf2f9392ec1a6bf782b5c20a2687b7",
+  "target": ".",
+  "revision": null,
+  "rules_version": "unavailable",
+  "diff_hash": "28b79fcb1a86d578952d7edb8245ad447243d4e5f95c043c46e8cdb288274d8c",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 8,
+    "changed_files": [
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/nativecore/RustNetBridge.kt",
+        "ranges": [
+          {
+            "start": 90,
+            "end": 91
+          },
+          {
+            "start": 123,
+            "end": 124
+          },
+          {
+            "start": 684,
+            "end": 684
+          },
+          {
+            "start": 880,
+            "end": 880
+          }
+        ],
+        "before_hash": "103529d884c23c2c1f0d743cefe1690edcfb62d34ef7e948de9bc26b904c64e9",
+        "after_hash": "88021f4973e00d0fcfcf1a6d5d2dcf02e0e01abda5ffbeb8640dd90c231e746e"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt",
+        "ranges": [
+          {
+            "start": 918,
+            "end": 924
+          }
+        ],
+        "before_hash": "a5b9c591b5d1fef666319e83c7a03c697c8e44a09a8f0d1ecd4e0801a2e541f3",
+        "after_hash": "5f4aaa3d3051a041c92b93e49746ecaff567ef9c077082ccd46a7f87515d87fa"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "ranges": [
+          {
+            "start": 76,
+            "end": 76
+          },
+          {
+            "start": 82,
+            "end": 82
+          },
+          {
+            "start": 1691,
+            "end": 1697
+          },
+          {
+            "start": 1701,
+            "end": 1701
+          },
+          {
+            "start": 1712,
+            "end": 1746
+          },
+          {
+            "start": 2033,
+            "end": 2038
+          },
+          {
+            "start": 2041,
+            "end": 2053
+          },
+          {
+            "start": 2055,
+            "end": 2064
+          },
+          {
+            "start": 2357,
+            "end": 2374
+          },
+          {
+            "start": 2376,
+            "end": 2376
+          },
+          {
+            "start": 2378,
+            "end": 2378
+          },
+          {
+            "start": 2917,
+            "end": 2926
+          },
+          {
+            "start": 2928,
+            "end": 2928
+          },
+          {
+            "start": 3094,
+            "end": 3103
+          },
+          {
+            "start": 3105,
+            "end": 3105
+          }
+        ],
+        "before_hash": "bdfd79e004f01ebfd0df9053c37681aa6958d10f503353440b92afbf70c2229c",
+        "after_hash": "936c465b64b93e767733c26d536541cd4411084e2aa670bde12a02cc0d3a7780"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/service/PrintServiceMapping.kt",
+        "ranges": [
+          {
+            "start": 3,
+            "end": 7
+          },
+          {
+            "start": 12,
+            "end": 13
+          },
+          {
+            "start": 140,
+            "end": 178
+          }
+        ],
+        "before_hash": "d1a240def8ca4748a8048ed8645810db82d5420197df42e84b30e4d8b93894b3",
+        "after_hash": "7571d9dd151756b7121f75e638c52d31b407067105605361909936bb406a4d98"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt",
+        "ranges": [
+          {
+            "start": 13,
+            "end": 13
+          },
+          {
+            "start": 106,
+            "end": 122
+          },
+          {
+            "start": 124,
+            "end": 136
+          }
+        ],
+        "before_hash": "17531bff8a1d574ab1f0240db5bd419f2a8108c9e80a74dbd90c2fe64c10ddec",
+        "after_hash": "8a50415b7769801eb17cca01f75d521809ca1fd69e05af0cd51aafbecf08eb17"
+      },
+      {
+        "file": "app/src/test/java/com/mtolba/printerhubpro/service/PrintServiceMappingTest.kt",
+        "ranges": [
+          {
+            "start": 154,
+            "end": 224
+          }
+        ],
+        "before_hash": "f82c6c21c55c0e1a0934b8c07e4d1e7a00fccaf4c946c9ca4af91b7b2e31860c",
+        "after_hash": "e064522c76719abf2f1bda99ffdc466c4a02865ac5de20710864a12ca07a1975"
+      },
+      {
+        "file": "native/printer_core/src/ipp.rs",
+        "ranges": [
+          {
+            "start": 108,
+            "end": 111
+          },
+          {
+            "start": 142,
+            "end": 158
+          },
+          {
+            "start": 373,
+            "end": 373
+          },
+          {
+            "start": 375,
+            "end": 378
+          },
+          {
+            "start": 390,
+            "end": 390
+          },
+          {
+            "start": 400,
+            "end": 402
+          },
+          {
+            "start": 505,
+            "end": 505
+          },
+          {
+            "start": 995,
+            "end": 995
+          },
+          {
+            "start": 1000,
+            "end": 1003
+          },
+          {
+            "start": 1006,
+            "end": 1009
+          },
+          {
+            "start": 1027,
+            "end": 1032
+          },
+          {
+            "start": 1036,
+            "end": 1039
+          },
+          {
+            "start": 1042,
+            "end": 1045
+          },
+          {
+            "start": 1089,
+            "end": 1092
+          },
+          {
+            "start": 1096,
+            "end": 1099
+          },
+          {
+            "start": 1108,
+            "end": 1111
+          },
+          {
+            "start": 1114,
+            "end": 1117
+          },
+          {
+            "start": 1120,
+            "end": 1123
+          },
+          {
+            "start": 1127,
+            "end": 1130
+          },
+          {
+            "start": 1135,
+            "end": 1138
+          },
+          {
+            "start": 1141,
+            "end": 1144
+          },
+          {
+            "start": 1147,
+            "end": 1150
+          },
+          {
+            "start": 1154,
+            "end": 1157
+          },
+          {
+            "start": 1160,
+            "end": 1163
+          }
+        ],
+        "before_hash": "ab3cf1a0c0bef2970fcadf52d4241e2682055a0bfc1256e188a15511f849b11f",
+        "after_hash": "709284cb5d4aaea6ed029c5c1176e01469ee996ead8b3ef19d11c1866fe6f24f"
+      },
+      {
+        "file": "native/printer_core/src/net.rs",
+        "ranges": [
+          {
+            "start": 40,
+            "end": 42
+          },
+          {
+            "start": 200,
+            "end": 202
+          },
+          {
+            "start": 272,
+            "end": 272
+          },
+          {
+            "start": 275,
+            "end": 277
+          },
+          {
+            "start": 329,
+            "end": 331
+          },
+          {
+            "start": 336,
+            "end": 336
+          },
+          {
+            "start": 340,
+            "end": 340
+          },
+          {
+            "start": 343,
+            "end": 344
+          },
+          {
+            "start": 347,
+            "end": 347
+          },
+          {
+            "start": 350,
+            "end": 350
+          },
+          {
+            "start": 353,
+            "end": 354
+          }
+        ],
+        "before_hash": "6ab93f6b8ee60702d696625f5187a7cb9d82f7b4ffa9079da392237032e627b6",
+        "after_hash": "473c42e85265fbabc81d563feb35e7d2ade1c0b097e4f8a91ba42d66a5966ea7"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-10-31T17:59:23.676Z",
+    "completed_at": "2026-10-31T17:59:26.992Z",
+    "duration_ms": 3316,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "partial/INCONCLUSIVE",
+    "latencyMs": 3316,
+    "peakMemoryBytes": 72818688,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 0,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 0,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [],
+  "findings": [],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7-20261031T175926992Z-23348-a47154b06ba7.json",
+    "latest_report": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7.json",
+    "history_summary": ".mimosa/history/run-20261031T175926992Z-23348-a47154b06ba7.json"
+  }
+}

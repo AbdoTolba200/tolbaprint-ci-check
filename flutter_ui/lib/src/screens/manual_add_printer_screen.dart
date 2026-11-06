@@ -1,0 +1,401 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
+import '../widgets/info_tile.dart';
+import '../widgets/printer_card.dart';
+import '../widgets/section_card.dart';
+import '../widgets/section_header.dart';
+import 's1_strings.dart';
+
+/// Manual add — the complete flow, no longer a dead end:
+/// form (name, host, port, protocol, notes) with validation → real
+/// `probeHostAddress` probe with loading state → honest probe-result card
+/// (reachable / classification / protocol / confidence, unknown stays
+/// unknown) → `saveManualPrinter` → on success select the returned printer
+/// and jump to its details; on failure a real-error banner. When the probe
+/// cannot reach the device the user may still save ("add anyway") — the core
+/// enriches the printer's identity later.
+class ManualAddPrinterScreen extends StatefulWidget {
+  const ManualAddPrinterScreen({super.key, required this.bridge, this.setSection});
+
+  final TolbaBridge bridge;
+
+  /// Present when the shell passes the section setter (optional so the
+  /// current app.dart call site keeps compiling); enables the jump to the
+  /// saved printer's details after a successful save.
+  final void Function(AppSection)? setSection;
+
+  @override
+  State<ManualAddPrinterScreen> createState() => _ManualAddPrinterScreenState();
+}
+
+class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _hostController = TextEditingController();
+  final TextEditingController _protocolController = TextEditingController();
+  final TextEditingController _portController = TextEditingController();
+  final TextEditingController _notesController = TextEditingController();
+
+  bool _probing = false;
+  bool _saving = false;
+  HostProbeResult? _probeResult;
+  String? _saveError; // real backend error text for the honest banner
+
+  /// Channel calls that gate a button (probe / save) must never outlive this
+  /// budget — a wedged native call otherwise keeps BOTH buttons disabled
+  /// forever (they disable each other while a call is in flight).
+  static const Duration _opTimeout = Duration(seconds: 20);
+
+  static final RegExp _ipv4OrHostname = RegExp(
+    r'^(((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|'
+    r'[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)$',
+  );
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _hostController.dispose();
+    _protocolController.dispose();
+    _portController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  String? _validateName(String? value) {
+    if ((value?.trim() ?? '').isEmpty) {
+      return PrintersClusterStrings.of(context, 'nameRequired');
+    }
+    return null;
+  }
+
+  String? _validateHost(String? value) {
+    final l10n = AppLocalizations.of(context);
+    final host = value?.trim() ?? '';
+    if (host.isEmpty) return l10n.hostRequired;
+    if (!_ipv4OrHostname.hasMatch(host)) return l10n.hostInvalid;
+    return null;
+  }
+
+  String? _validateProtocol(String? value) {
+    final l10n = AppLocalizations.of(context);
+    final protocol = (value?.trim() ?? '').toUpperCase();
+    if (protocol.isEmpty || const ['AUTO', 'IPP', 'RAW', 'LPD'].contains(protocol)) {
+      return null;
+    }
+    return l10n.protocolInvalid;
+  }
+
+  String? _validatePort(String? value) {
+    final l10n = AppLocalizations.of(context);
+    final port = (value?.trim() ?? '');
+    if (port.isEmpty) return null;
+    final parsed = int.tryParse(port);
+    if (parsed == null || parsed < 1 || parsed > 65535) return l10n.portInvalid;
+    return null;
+  }
+
+  bool get _formValid => _formKey.currentState?.validate() ?? false;
+
+  Future<void> _testConnection() async {
+    final l10n = AppLocalizations.of(context);
+    // Re-entrancy guard: the buttons disable themselves only on the next
+    // rebuild, so taps inside that window must not stack two calls.
+    if (_probing || _saving) return;
+    if (!_formValid) return;
+    final host = _hostController.text.trim();
+    final port = int.tryParse(_portController.text.trim());
+    setState(() {
+      _probing = true;
+      _probeResult = null;
+      _saveError = null;
+    });
+    HostProbeResult result;
+    try {
+      result = await widget.bridge
+          .probeHostAddress(host, port)
+          .timeout(_opTimeout, onTimeout: () => throw TimeoutException('probeHostAddress timed out'));
+    } catch (_) {
+      // try/catch guarantees `_probing` resets on EVERY path — a hung probe
+      // must not leave the form (probe AND save) disabled forever.
+      if (!mounted) return;
+      result = HostProbeResult(
+        available: true,
+        reachable: false,
+        message: s1(l10n.localeName, 'opTimeout'),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probeResult = result;
+    });
+    if (!result.available) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.message.isEmpty ? l10n.probeUnavailable : result.message)),
+      );
+    }
+  }
+
+  Future<void> _savePrinter() async {
+    final l10n = AppLocalizations.of(context);
+    if (!_formValid || _saving || _probing) return;
+    setState(() {
+      _saveError = null;
+      _saving = true;
+    });
+
+    PrinterMutationResult result;
+    try {
+      result = await widget.bridge
+          .saveManualPrinter(
+            name: _nameController.text.trim(),
+            host: _hostController.text.trim(),
+            port: int.tryParse(_portController.text.trim()),
+            protocol: _protocolController.text.trim().toUpperCase(),
+            notes: _notesController.text.trim(),
+          )
+          .timeout(_opTimeout, onTimeout: () => throw TimeoutException('saveManualPrinter timed out'));
+    } catch (_) {
+      // try/catch guarantees `_saving` resets on EVERY path — a hung save
+      // must not leave the save button disabled forever.
+      if (!mounted) return;
+      result = PrinterMutationResult(
+        available: true,
+        ok: false,
+        message: s1(l10n.localeName, 'opTimeout'),
+      );
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (!result.ok) {
+      // Honest failure: the real backend error text goes into the banner.
+      final detail = [
+        if (result.error.trim().isNotEmpty) result.error,
+        if (result.message.trim().isNotEmpty) result.message,
+      ].where((e) => e.trim().isNotEmpty).join(' — ');
+      setState(() => _saveError = detail.isEmpty ? l10n.bridgeFeatureUnavailable : l10n.manualAddSaveFailed(detail));
+      return;
+    }
+
+    final saved = result.printer;
+    if (saved != null && saved.id.isNotEmpty) {
+      widget.bridge.selectPrinter(saved.id);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.manualAddSaved)),
+    );
+    final setSection = widget.setSection;
+    if (saved != null && setSection != null) {
+      setSection(AppSection.printerDetails);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final probe = _probeResult;
+    // "Add anyway": the probe ran, the host answered the method, but the
+    // device did not respond — saving stays available by design.
+    final bool probeFailedButOptional =
+        probe != null && probe.available && !probe.reachable;
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          SectionHeader(
+            title: l10n.manualAddTitle,
+            subtitle: l10n.manualAddSubtitle,
+          ),
+          const SizedBox(height: 14),
+          Form(
+            key: _formKey,
+            child: Column(
+              children: [
+                TextFormField(
+                  controller: _nameController,
+                  validator: _validateName,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: l10n.friendlyNameLabel),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _hostController,
+                  validator: _validateHost,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: l10n.hostLabel),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _protocolController,
+                  validator: _validateProtocol,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: l10n.protocolLabel,
+                    helperText: l10n.protocolHelper,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _portController,
+                  validator: _validatePort,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: l10n.portLabel,
+                    helperText: l10n.portHelper,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _notesController,
+                  maxLines: 2,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    labelText: PrintersClusterStrings.of(context, 'notesLabel'),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _probing || _saving ? null : _testConnection,
+                        icon: _probing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.link_rounded),
+                        label: Text(_probing ? l10n.testing : l10n.testConnection),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _probing || _saving ? null : _savePrinter,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.save_rounded),
+                        label: Text(_saving ? l10n.manualAddSaving : l10n.manualAddSave),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // Honest "add anyway" guidance: the probe could not reach the
+          // device, but saving is still offered (the core enriches later).
+          // The probe card below already carries the verbatim probe message.
+          if (probeFailedButOptional) ...[
+            const SizedBox(height: 16),
+            InlineBanner(
+              variant: InlineBannerVariant.warning,
+              icon: Icons.add_link_rounded,
+              message: PrintersClusterStrings.of(context, 'addAnywayHint'),
+            ),
+          ],
+
+          if (_saveError != null) ...[
+            const SizedBox(height: 16),
+            InlineBanner(
+              variant: InlineBannerVariant.critical,
+              message: _saveError!,
+            ),
+          ],
+
+          if (probe != null) ...[
+            const SizedBox(height: 16),
+            _ProbeResultCard(result: probe),
+          ],
+          const SizedBox(height: 40),
+        ],
+      ),
+    );
+  }
+}
+
+/// Probe result card — reachable/protocol/fingerprint fields rendered as
+/// InfoTiles. Unknown/absent values stay "unknown"; nothing is invented.
+class _ProbeResultCard extends StatelessWidget {
+  const _ProbeResultCard({required this.result});
+
+  final HostProbeResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final color = result.available
+        ? (result.reachable ? TolbaColors.success : TolbaColors.warning)
+        : Theme.of(context).colorScheme.outline;
+
+    return SectionCard(
+      title: l10n.manualAddProbeResult,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                result.available
+                    ? (result.reachable ? Icons.check_circle_rounded : Icons.help_outline_rounded)
+                    : Icons.info_outline_rounded,
+                color: color,
+                size: TolbaSizes.iconMd,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  result.message.isEmpty
+                      ? (result.reachable ? l10n.probeReachable : l10n.probeUnreachable)
+                      : result.message,
+                  style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          // Classification details are shown only when the native side
+          // actually returned them — unknown stays unknown.
+          if (result.available && result.reachable) ...[
+            const SizedBox(height: 8),
+            InfoTile(
+              label: l10n.probeClassification,
+              value: result.classification.isEmpty ? l10n.probeUnknown : result.classification,
+            ),
+            InfoTile(
+              label: l10n.probeProtocol,
+              value: result.protocol.isEmpty ? l10n.probeUnknown : result.protocol,
+              mono: true,
+            ),
+            InfoTile(
+              label: l10n.probeConfidence,
+              value: result.confidence.isEmpty ? l10n.probeUnknown : result.confidence,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

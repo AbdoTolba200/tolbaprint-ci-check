@@ -1,0 +1,176 @@
+package com.mtolba.printerhubpro.service
+
+import android.print.PrintAttributes
+import com.mtolba.printerhubpro.model.ColorMode
+import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PrinterDevice
+
+/**
+ * Pure mapping rules for the system Android PrintService (Phase 9), kept free of
+ * android.printservice.* imports so they can be unit tested on the JVM
+ * (android.print.PrintAttributes constants are compile-time ints, JVM-safe).
+ *
+ * Truth rules:
+ *  - Only printers whose online state is VERIFIED (reachability REACHABLE, onlineTruth
+ *    ONLINE, or a successful last ping) are offered to the system print dialog.
+ *    UNKNOWN/unreachable printers are never offered; the user opens TolbaPrint to refresh.
+ *  - Capability claims (paper sizes, color, duplex) come only from the persisted
+ *    capability snapshot strings; unknown options are never invented.
+ */
+object PrintServiceMapping {
+
+    const val TRACE_ID_PREFIX = "PRINTSERVICE"
+    const val MIN_COPIES = 1
+    const val MAX_COPIES = 999
+
+    /** Canonical paper-size tokens persisted in PrinterDevice.supportedPaperSizes. */
+    val KNOWN_PAPER_SIZE_TOKENS = listOf("A4", "LETTER", "LEGAL", "A5")
+
+    /**
+     * Fallback media set when the capability snapshot is empty/unparsable. The framework
+     * requires at least one media size, so a minimal A4+Letter set is offered instead of
+     * inventing a full tray catalog. The fallback is deliberately minimal.
+     */
+    val FALLBACK_PAPER_SIZE_TOKENS = listOf("A4", "LETTER")
+
+    /**
+     * Eligibility predicate for offering a saved printer in the system print dialog.
+     * Honest by design: a printer is offered only when its availability is verified
+     * (reachabilityTruth == REACHABLE, onlineTruth == ONLINE, or lastPingOk).
+     */
+    fun shouldOfferPrinter(
+        ignored: Boolean,
+        ip: String,
+        reachabilityTruth: String,
+        onlineTruth: String,
+        lastPingOk: Boolean
+    ): Boolean {
+        if (ignored) return false
+        if (ip.isBlank()) return false
+        if (reachabilityTruth.equals("REACHABLE", ignoreCase = true)) return true
+        if (onlineTruth.equals("ONLINE", ignoreCase = true)) return true
+        return lastPingOk
+    }
+
+    fun shouldOfferPrinter(printer: PrinterDevice): Boolean = shouldOfferPrinter(
+        ignored = printer.ignored,
+        ip = printer.ip,
+        reachabilityTruth = printer.reachabilityTruth,
+        onlineTruth = printer.onlineTruth,
+        lastPingOk = printer.lastPingOk
+    )
+
+    /** Parses the comma-separated canonical paper-size list; unknown tokens are dropped. */
+    fun parsePaperSizeTokens(raw: String): List<String> {
+        return raw.split(',')
+            .map { it.trim().uppercase(java.util.Locale.US) }
+            .filter { it in KNOWN_PAPER_SIZE_TOKENS }
+            .distinct()
+    }
+
+    /** Parsed sizes, or the minimal documented fallback set when nothing parses. */
+    fun mediaSizeTokensForPrinter(raw: String): List<String> {
+        val parsed = parsePaperSizeTokens(raw)
+        return parsed.ifEmpty { FALLBACK_PAPER_SIZE_TOKENS }
+    }
+
+    /** Canonical color-mode tokens (MONO/COLOR/AUTO) present in the snapshot string. */
+    fun parseColorModeTokens(raw: String): List<String> {
+        return raw.split(',')
+            .map { it.trim().uppercase(java.util.Locale.US) }
+            .filter { it == "MONO" || it == "COLOR" || it == "AUTO" }
+            .distinct()
+    }
+
+    /** COLOR is claimed only when the snapshot explicitly lists it (AUTO is not proof). */
+    fun supportsColorMode(raw: String): Boolean = "COLOR" in parseColorModeTokens(raw)
+
+    /** Canonical duplex tokens (SIMPLEX/DUPLEX_LONG/DUPLEX_SHORT/AUTO) in the snapshot. */
+    fun parseDuplexTokens(raw: String): List<String> {
+        return raw.split(',')
+            .map { it.trim().uppercase(java.util.Locale.US) }
+            .filter { it == "SIMPLEX" || it == "DUPLEX_LONG" || it == "DUPLEX_SHORT" || it == "AUTO" }
+            .distinct()
+    }
+
+    fun supportsLongEdgeDuplex(raw: String): Boolean = "DUPLEX_LONG" in parseDuplexTokens(raw)
+    fun supportsShortEdgeDuplex(raw: String): Boolean = "DUPLEX_SHORT" in parseDuplexTokens(raw)
+
+    /**
+     * Truthful PrinterInfo status token: "IDLE", "BUSY" or "UNAVAILABLE".
+     * ACTIVE is never produced here; the framework marks a printer active only while
+     * one of its jobs is actually running.
+     */
+    fun printerStatusToken(reachabilityTruth: String, onlineTruth: String): String {
+        val online = onlineTruth.trim().uppercase(java.util.Locale.US)
+        val reach = reachabilityTruth.trim().uppercase(java.util.Locale.US)
+        return when {
+            online == "BUSY" -> "BUSY"
+            online == "ONLINE" || reach == "REACHABLE" -> "IDLE"
+            else -> "UNAVAILABLE"
+        }
+    }
+
+    /** Copies come from the framework job; clamp into the same 1..999 band the repo uses. */
+    fun clampCopies(copies: Int): Int = copies.coerceIn(MIN_COPIES, MAX_COPIES)
+
+    /** Trace id format for jobs submitted from the print service: PRINTSERVICE_<epochMillis>. */
+    fun buildTraceId(nowMillis: Long): String = "${TRACE_ID_PREFIX}_$nowMillis"
+
+    fun isValidTraceId(traceId: String): Boolean {
+        return Regex("^${TRACE_ID_PREFIX}_\\d+$").matches(traceId)
+    }
+
+    /**
+     * Framework job ids and labels are untrusted input for a file name: strip everything
+     * outside [A-Za-z0-9._-], collapse dot runs (no ".."), trim dot/underscore edges and
+     * always end with .pdf (the spool is a PDF produced by the Android print framework).
+     */
+    fun safeSpoolFileName(rawJobLabelOrId: String): String {
+        val base = rawJobLabelOrId.substringBeforeLast('.')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .replace(Regex("\\.{2,}"), ".")
+            .take(80)
+            .trim('_', '.')
+        val safeBase = base.ifBlank { "job" }
+        return "$safeBase.pdf"
+    }
+
+    // ---- PrintAttributes → Canonical-plan mappings (spec §4.3) ---------------
+    // Null = "the dialog did not specify" → the printer preset default stays.
+
+    fun mapFrameworkColorMode(colorMode: Int?): ColorMode? = when (colorMode) {
+        PrintAttributes.COLOR_MODE_COLOR -> ColorMode.COLOR
+        PrintAttributes.COLOR_MODE_MONOCHROME -> ColorMode.MONO
+        else -> null
+    }
+
+    fun mapFrameworkDuplex(duplexMode: Int?): DuplexMode? = when (duplexMode) {
+        PrintAttributes.DUPLEX_MODE_LONG_EDGE -> DuplexMode.DUPLEX_LONG
+        PrintAttributes.DUPLEX_MODE_SHORT_EDGE -> DuplexMode.DUPLEX_SHORT
+        PrintAttributes.DUPLEX_MODE_NONE -> DuplexMode.SIMPLEX
+        else -> null
+    }
+
+    // Orientation is intentionally NOT mapped: android.print.PrintAttributes exposes no
+    // orientation getter — the framework bakes orientation into the rendered spool PDF
+    // itself, so the backend must not second-guess it.
+
+    /**
+     * Framework MediaSize ids are free-form ("iso_a4_210x297mm", "na_letter_8.5x11in"...).
+     * Only sizes TolbaPrint's PaperSize enum actually models are mapped; anything else
+     * returns null so the preset default stays (never an invented size).
+     */
+    fun mapFrameworkMediaSizeId(mediaSizeId: String?): PaperSize? {
+        val id = mediaSizeId?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+        if (id.isEmpty()) return null
+        return when {
+            id.startsWith("iso_a4") -> PaperSize.A4
+            id.startsWith("na_letter") || id.startsWith("na_govt-letter") -> PaperSize.LETTER
+            id.startsWith("na_legal") -> PaperSize.LEGAL
+            id.startsWith("iso_a5") -> PaperSize.A5
+            else -> null
+        }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-11-03T22:14:43.362Z",
+  "sessionId": "sess_4f434702-c0b3-455d-b025-cca9a94575de",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "Cargo.toml",
+  "outcome": "inconclusive",
+  "coverage": "partial",
+  "findingCount": 0,
+  "durationMs": 21,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

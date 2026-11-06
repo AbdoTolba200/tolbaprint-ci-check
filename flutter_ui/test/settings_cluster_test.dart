@@ -1,0 +1,834 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
+
+/// Settings-cluster acceptance tests (S5: settings / diagnostics / AI).
+///
+/// Every test drives the REAL screen against a mock MethodChannel + a real
+/// TolbaBridge (the shared `bridge_v2_test.dart` idiom). The screens must
+/// prove: language switching persists via setUiPrefs, theme cycling saves
+/// darkMode, AI key lifecycle (save/clear with confirm + status refresh),
+/// export/import hitting exportData/importData with honest result copy,
+/// diagnostics domain cards + real test-page/rescan wiring, the AI
+/// explanation's honest fact taxonomy, and chat history that survives a
+/// section remount through the shared cluster controller.
+///
+/// NOTE: skeletons (SkeletonBox) repeat forever and indeterminate spinners
+/// schedule frames — pump with explicit durations instead of pumpAndSettle
+/// while those are visible; a single 1-2s pump also lets the
+/// StaggeredEntrance chain finish.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+  setUp(() {
+    AiAssistantChatController.shared.clear();
+    // In the test binding an un-handled MethodChannel call HANGS forever
+    // instead of throwing MissingPluginException. The diagnostics advanced
+    // payload's copy action (and anything else touching the clipboard) goes
+    // through SystemChannels.platform ('flutter/platform'), which has no
+    // default handler in tests — mock it so clipboard round-trips complete.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
+  Map<String, dynamic> printerMap({
+    String id = 'p1',
+    String name = 'Office LaserJet',
+  }) =>
+      {
+        'id': id,
+        'displayName': name,
+        'vendor': 'HP',
+        'model': 'Laser 400',
+        'onlineState': 'ONLINE',
+        'readinessState': 'READY',
+        'connectionKind': 'network',
+      };
+
+  /// Boots a real bridge with the given per-method responder and returns it
+  /// plus a calls map the handler keeps filling. The bridge MUST be disposed
+  /// inside the test body (it owns a polling Timer).
+  (TolbaBridge, Map<String, Map<Object?, Object?>>) bootBridge({
+    Map<String, dynamic> bootstrapPayload = const {
+      'printers': <Map<String, dynamic>>[],
+      'jobs': <Map<String, dynamic>>[],
+      'settings': <String, dynamic>{},
+    },
+    required dynamic Function(String method, Map<Object?, Object?> args)?
+        respond,
+  }) {
+    final calls = <String, Map<Object?, Object?>>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      final args = call.arguments is Map
+          ? Map<Object?, Object?>.from(call.arguments as Map)
+          : <Object?, Object?>{};
+      if (call.method != 'getBootstrap') calls[call.method] = args;
+      if (call.method == 'getBootstrap') return bootstrapPayload;
+      return respond?.call(call.method, args);
+    });
+    final bridge = TolbaBridge();
+    return (bridge, calls);
+  }
+
+  Widget harness(TolbaBridge bridge, WidgetBuilder builder, [Object? key]) =>
+      MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        // AnimatedBuilder mirrors app.dart so bridge notifications rebuild the
+        // screens under test.
+        home: AnimatedBuilder(
+          animation: bridge,
+          builder: (context, _) => KeyedSubtree(
+            key: key is Key ? key : null,
+            child: Scaffold(
+              body: Builder(builder: builder),
+            ),
+          ),
+        ),
+      );
+
+  void useTallViewport(WidgetTester tester) {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+
+  group('settings: language + theme', () {
+    testWidgets('language switch persists through setUiPrefs with the right code',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'http://127.0.0.1:18737'},
+            },
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Current language badge starts Arabic; tapping the English pill must
+      // call setUiPrefs(languageCode: 'en') through the real bridge method.
+      expect(find.text('العربية'), findsWidgets);
+      await tester.tap(find.text('English'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(bridge.settings.languageCode, 'en');
+      expect(calls['setUiPrefs']!['languageCode'], 'en');
+      // The current-language badge followed the live setting.
+      expect(find.text('English'), findsWidgets);
+
+      bridge.dispose();
+    });
+
+    testWidgets('theme cycle sends real darkMode saves', (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Light → dark → light: every tap is a REAL saveAppSettings round trip.
+      await tester.tap(find.text('داكن'));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(bridge.settings.themeMode, ThemeMode.dark);
+      expect(calls['saveAppSettings']!['darkMode'], true);
+
+      await tester.tap(find.text('فاتح'));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(bridge.settings.themeMode, ThemeMode.light);
+      expect(calls['saveAppSettings']!['darkMode'], false);
+
+      await tester.tap(find.text('تلقائي'));
+      await tester.pump(const Duration(milliseconds: 800));
+      // The bridge stores a backend boolean: "system" survives in memory and
+      // lands as the light boolean on the real save path — honest bridge
+      // behavior, asserted verbatim.
+      expect(bridge.settings.themeMode, ThemeMode.light);
+      expect(calls['saveAppSettings']!['darkMode'], false);
+
+      bridge.dispose();
+    });
+  });
+
+  group('settings: AI key lifecycle', () {
+    testWidgets('status, save, and confirm-guarded clear wire the real bridge',
+        (tester) async {
+      useTallViewport(tester);
+      var hasKey = false;
+      const masked = 'AIza***789';
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {
+              'ok': true,
+              'hasKey': hasKey,
+              if (hasKey) 'maskedPreview': masked,
+              'providerId': 'gemini',
+            },
+          'saveAiApiKey' => () {
+              hasKey = true;
+              return {'ok': true};
+            }(),
+          'clearAiApiKey' => () {
+              hasKey = false;
+              return {'ok': true};
+            }(),
+          'aiHealthCheck' => {
+              'enabled': true,
+              'optedIn': true,
+              'providerId': 'gemini',
+              'hasApiKey': hasKey,
+              'healthy': true,
+              'available': true,
+              'reason': '',
+            },
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Honest initial status: no key yet.
+      expect(find.text('لا يوجد مفتاح محفوظ'), findsOneWidget);
+
+      // Save a key through the password field → real saveAiApiKey payload,
+      // status refresh (masked preview) and a health re-check.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'الصق مفتاح المزود هنا'),
+        'test-key-123',
+      );
+      await tester.pump();
+      await tester.tap(find.text('حفظ المفتاح'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(calls['saveAiApiKey']!['apiKey'], 'test-key-123');
+      expect(find.text('تم حفظ المفتاح.'), findsOneWidget);
+      expect(find.text('مفتاح محفوظ'), findsOneWidget);
+      expect(find.text(masked), findsOneWidget);
+      // Health re-check landed with honest per-state rows.
+      expect(find.textContaining('GEMINI'), findsWidgets);
+      expect(find.text('تفعيل الذكاء الاصطناعي'), findsOneWidget);
+
+      // Clear asks first; cancel keeps the key. The sheet animates in/out —
+      // pumpAndSettle is safe here (no repeating skeletons by this point).
+      await tester.tap(find.text('مسح المفتاح'));
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('clearAiApiKey'), isFalse);
+      expect(find.textContaining('سيتم مسح المفتاح'), findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('clearAiApiKey'), isFalse);
+
+      // Confirming wipes it through the real bridge and refreshes status.
+      await tester.tap(find.text('مسح المفتاح'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('clearAiApiKey'), isTrue);
+      expect(find.text('تم مسح المفتاح.'), findsOneWidget);
+      expect(find.text('لا يوجد مفتاح محفوظ'), findsOneWidget);
+
+      bridge.dispose();
+    });
+  });
+
+  group('settings: data transfer', () {
+    testWidgets('export menu drives exportData with real kinds and path feedback',
+        (tester) async {
+      useTallViewport(tester);
+      const exportedPath = '/data/exports/printers.json';
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'exportData' => {'ok': true, 'path': exportedPath},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.text('الطابعات (JSON)').first);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(calls['exportData']!['kind'], 'printersJson');
+      expect(find.text('تم التصدير إلى: $exportedPath'), findsOneWidget);
+      expect(find.text(exportedPath), findsOneWidget);
+
+      await tester.tap(find.text('نسخة احتياطية كاملة').first);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(calls['exportData']!['kind'], 'backup');
+
+      bridge.dispose();
+    });
+
+    testWidgets('import asks for confirmation first and reports real counts',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'importData' => {'ok': true, 'importedPrinters': 3, 'importedJobs': 2},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Import rows sit below the export rows — same labels, .last targets
+      // the import copy.
+      await tester.tap(find.text('الطابعات (JSON)').last);
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('importData'), isFalse);
+      expect(find.textContaining('سيتم دمج بيانات الملف'), findsOneWidget);
+
+      // Cancel keeps data untouched.
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('importData'), isFalse);
+
+      // Confirming imports with the real counts (3 printers + 2 jobs = 5).
+      await tester.tap(find.text('الطابعات (JSON)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(calls['importData']!['kind'], 'printersJson');
+      expect(find.text('تم الاستيراد: 5 عنصرًا.'), findsOneWidget);
+
+      bridge.dispose();
+    });
+  });
+
+  group('diagnostics', () {
+    Map<String, dynamic> diagPayload() => {
+          'userMessage': 'المستشعر يفقد الاتصال بشكل متقطع',
+          'likelyCause': 'شبكة غير مستقرة',
+          'suggestedSteps': ['أعد تشغيل الراوتر', 'تحقق من عنوان IP'],
+          'domains': [
+            {
+              'domain': 'network',
+              'status': 'failed',
+              'summary': 'timeout after 5s',
+              'latencyMs': 800,
+            },
+            {'domain': 'ipp', 'status': 'ok', 'summary': 'reachable'},
+            {'domain': 'snmp', 'status': 'unknown'},
+          ],
+          'technical': 'TRACE v2 ip=192.168.1.50 probe=ipp',
+        };
+
+    testWidgets('renders real domains and wires test page + rescan',
+        (tester) async {
+      useTallViewport(tester);
+      final diagCalls = <Object?>[];
+      final (bridge, calls) = bootBridge(
+        bootstrapPayload: {
+          'printers': [
+            printerMap(id: 'p1', name: 'First Laser'),
+            printerMap(id: 'p2', name: 'Second Ink'),
+          ],
+          'jobs': const [],
+          'settings': const {},
+        },
+        respond: (method, args) => switch (method) {
+          'getPrinterDiagnostics' => () {
+              diagCalls.add(args['printerId']);
+              return diagPayload();
+            }(),
+          'getPrinterCapabilities' =>
+            {'supportedColorModes': ['COLOR']},
+          'printTestPage' => {'ok': true, 'jobId': 'j1', 'message': 'queued on core'},
+          'rescanPrinter' => {'ok': true, 'printer': printerMap(id: 'p2', name: 'Second Ink')},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(
+        harness(bridge, (context) => DiagnosticsScreen(bridge: bridge)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      // Honest snapshot copy from the payload (the user message shows in the
+      // banner; detailsFor also repeats it as an indicator row).
+      expect(
+        find.descendant(
+          of: find.byType(InlineBanner),
+          matching: find.text('المستشعر يفقد الاتصال بشكل متقطع'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('شبكة غير مستقرة'), findsWidgets);
+      expect(find.text('أعد تشغيل الراوتر'), findsOneWidget);
+      expect(find.text('تحقق من عنوان IP'), findsOneWidget);
+
+      // The domains[7] payload is rendered as status cards — names, statuses
+      // and the tolerated key metric are all real payload values.
+      expect(find.text('network'), findsOneWidget);
+      expect(find.text('ipp'), findsOneWidget);
+      expect(find.text('snmp'), findsOneWidget);
+      expect(find.text('failed'), findsOneWidget);
+      expect(find.text('ok'), findsOneWidget);
+      expect(find.text('unknown'), findsOneWidget);
+      expect(find.text('latencyMs: 800'), findsOneWidget);
+      expect(find.text('timeout after 5s'), findsOneWidget);
+
+      // Printer selector (multiple printers): switching re-runs the real probe.
+      await tester.tap(find.text('First Laser').last);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Second Ink').last);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(diagCalls.last, 'p2');
+
+      // RUN ACTIONS: print test page through the real bridge.
+      await tester.tap(find.text('طباعة صفحة اختبار'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(calls['printTestPage']!['printerId'], 'p2');
+      expect(find.textContaining('صفحة الاختبار'), findsOneWidget);
+
+      // RUN ACTIONS: rescan → real bridge call, honest feedback, snapshot reload.
+      await tester.tap(find.text('إعادة فحص الطابعة'));
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls['rescanPrinter']!['printerId'], 'p2');
+      expect(find.text('تمت إعادة فحص الطابعة.'), findsOneWidget);
+
+      // Advanced mode reveals the raw technical payload; copy feedback only —
+      // no fake "export diagnostics" anywhere. (detailsFor also echoes the
+      // payload in an indicator row, hence findsWidgets.)
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('TRACE v2'), findsWidgets);
+      final copyIcon = find.byIcon(Icons.copy_rounded).first;
+      await tester.tap(copyIcon);
+      // The rescan snackbar is still on screen — the copy snackbar must first
+      // dismiss it (queued behind it), then animate in. Two pumps let the
+      // hide→show chain finish without pumpAndSettle (shimmer is gone by now,
+      // but keep the idiom consistent with the rest of the file).
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('تم نسخ الحِمل التقني.'), findsOneWidget);
+
+      bridge.dispose();
+    });
+
+    testWidgets('REGRESSION: stale selected printer id (deleted printer) cannot crash the dropdown',
+        (tester) async {
+      useTallViewport(tester);
+      final diagCalls = <Object?>[];
+      final (bridge, _) = bootBridge(
+        bootstrapPayload: {
+          'printers': [
+            printerMap(id: 'p1', name: 'First Laser'),
+            printerMap(id: 'p2', name: 'Second Ink'),
+          ],
+          'jobs': const [],
+          'settings': const {},
+        },
+        respond: (method, args) => switch (method) {
+          'getPrinterDiagnostics' => () {
+              diagCalls.add(args['printerId']);
+              return diagPayload();
+            }(),
+          'getPrinterCapabilities' => {'attributes': const []},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      // Selection points at a printer that no longer exists in the live list.
+      bridge.selectPrinter('deleted-printer');
+
+      await tester.pumpWidget(
+        harness(bridge, (context) => DiagnosticsScreen(bridge: bridge)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      // Without the sanitize fix this assertion never runs: the dropdown's
+      // initialValue would throw the "exactly one item" assertion and kill
+      // the screen. With it, the screen survives, re-targets a LIVE printer
+      // and loads its real payload.
+      expect(tester.takeException(), isNull);
+      expect(diagCalls.last, 'p1');
+      // The real probe data for the corrected target renders.
+      expect(find.text('network'), findsOneWidget);
+
+      bridge.dispose();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Wedged-host watchdogs (settings cluster): every channel call that gates a
+  // control is 20s-bounded so a wedged host can never leave a busy flag stuck.
+  // -------------------------------------------------------------------------
+  group('settings: wedged-host watchdogs', () {
+    testWidgets('discovery toggle resets when saveAppSettings hangs', (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'saveAppSettings' => Completer<Map<dynamic, dynamic>>().future, // wedged
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final lanTile = find.ancestor(
+        of: find.text('اكتشاف الشبكة المحلية'),
+        matching: find.byType(SwitchListTile),
+      );
+      expect(lanTile, findsOneWidget);
+
+      await tester.tap(lanTile);
+      await tester.pump(const Duration(milliseconds: 100));
+      // In-flight: the switch is locked so a second tap cannot stack saves.
+      expect(tester.widget<SwitchListTile>(lanTile).onChanged, isNull);
+      // The real toggle round-trip carries the lanDiscoveryEnabled key.
+      expect(calls['saveAppSettings']!.containsKey('lanDiscoveryEnabled'), isTrue);
+
+      // Past the 20s watchdog: the switch unlocks (busy flag released).
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<SwitchListTile>(lanTile).onChanged, isNotNull);
+
+      bridge.dispose();
+    });
+
+    testWidgets('AI health check hang surfaces the real timeout instead of "checking" forever',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'aiHealthCheck' => Completer<Map<dynamic, dynamic>>().future, // wedged
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final checkButton = find.ancestor(
+        of: find.text('فحص الاتصال'),
+        matching: find.byType(TextButton),
+      );
+      expect(checkButton, findsOneWidget);
+
+      // The AI card sits deep in the long settings ListView — bring it into
+      // view before tapping.
+      await tester.ensureVisible(checkButton);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(checkButton);
+      await tester.pump(const Duration(milliseconds: 100));
+      // In-flight: the status line and the button both swap to "checking…"
+      // (the action is locked — status line + button label).
+      expect(find.text('جارٍ فحص الاتصال بمزود الذكاء الاصطناعي…'), findsWidgets);
+
+      // Past the 20s watchdog: honest failure feedback + the action label is
+      // back (busy flag released, button usable again).
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('TimeoutException'), findsOneWidget);
+      expect(find.text('فحص الاتصال'), findsOneWidget);
+      expect(find.text('جارٍ فحص الاتصال بمزود الذكاء الاصطناعي…'), findsNothing);
+      expect(calls['aiHealthCheck'], isNotNull);
+
+      bridge.dispose();
+    });
+  });
+
+  group('AI assistant', () {
+    testWidgets('explanation renders the honest fact taxonomy',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        bootstrapPayload: {
+          'printers': [printerMap(id: 'p1', name: 'Office LaserJet')],
+          'jobs': const [],
+          'settings': const {},
+        },
+        respond: (method, args) => switch (method) {
+          'aiHealthCheck' => {
+              'enabled': true,
+              'optedIn': true,
+              'providerId': 'gemini',
+              'hasApiKey': true,
+              'healthy': true,
+              'available': true,
+              'reason': '',
+            },
+          'aiExplainPrinter' => {
+              'summary': 'الطابعة متصلة وتعمل',
+              'confirmedFacts': [
+                {'key': 'state', 'value': 'ONLINE', 'classification': 'CONFIRMED', 'source': 'ipp'},
+              ],
+              'inferredPossibilities': [
+                {'key': 'ink', 'value': 'قد ينفد قريبًا', 'classification': 'INFERRED', 'source': ''},
+              ],
+              'unknowns': ['مستوى الورق'],
+              'recommendations': ['اطبع صفحة اختبار'],
+              'caution': 'التقديرات مبنية على آخر فحص فقط',
+              'providerId': 'gemini',
+              'latencyMs': 120,
+            },
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => AiAssistantScreen(bridge: bridge, setSection: (_) {}),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Health chip from the real aiHealthCheck payload.
+      expect(find.text('الاتصال جاهز عبر GEMINI'), findsOneWidget);
+
+      // Link a printer, then run the real explanation. The field displays the
+      // null-valued item ("no printer selected") until a printer is chosen.
+      await tester.tap(find.text('بدون طابعة محددة (محادثة عامة)'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Office LaserJet').last);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('اشرح الآن'));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(calls['aiExplainPrinter']!['printerId'], 'p1');
+      // Distinct honest groups with the payload's own values.
+      expect(find.text('حقائق مؤكدة'), findsOneWidget);
+      expect(find.text('احتمالات مستنتجة'), findsOneWidget);
+      expect(find.text('غير معروف'), findsOneWidget);
+      expect(find.text('توصيات'), findsOneWidget);
+      expect(find.textContaining('state'), findsWidgets);
+      expect(find.textContaining('ONLINE'), findsWidgets);
+      expect(find.textContaining('(المصدر: ipp)'), findsOneWidget);
+      expect(find.textContaining('مستوى الورق'), findsOneWidget);
+      // The caution banner carries the real caution text.
+      final banner = tester.widget<InlineBanner>(
+        find.byType(InlineBanner).first,
+      );
+      expect(banner.variant, InlineBannerVariant.warning);
+      expect(find.textContaining('تنبيه'), findsOneWidget);
+
+      bridge.dispose();
+    });
+
+    testWidgets('chat history survives a section remount via the shared controller',
+        (tester) async {
+      useTallViewport(tester);
+      // Gate the first reply so the typing indicator is observable mid-flight.
+      final replyGate = Completer<Map<dynamic, dynamic>>();
+      var gateUsed = false;
+      final (bridge, calls) = bootBridge(
+        bootstrapPayload: {
+          'printers': const [],
+          'jobs': const [],
+          'settings': const {},
+        },
+        respond: (method, args) => switch (method) {
+          'aiHealthCheck' => {
+              'enabled': true,
+              'optedIn': true,
+              'providerId': 'gemini',
+              'hasApiKey': true,
+              'healthy': true,
+              'available': true,
+              'reason': '',
+            },
+          'aiChat' => () {
+              if (gateUsed) return {'answer': 'رد ثانٍ'};
+              gateUsed = true;
+              return replyGate.future;
+            }(),
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      Widget screen(BuildContext context) =>
+          AiAssistantScreen(bridge: bridge, setSection: (_) {});
+      await tester.pumpWidget(harness(bridge, screen, const ValueKey('mount-1')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Send one message through the real aiChat bridge method — submit via
+      // the input action so the tap target never depends on layout timing.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'اكتب سؤالك…'),
+        'مرحبا',
+      );
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      // Typing indicator shows while the real call is in flight.
+      expect(find.text('يكتب…'), findsOneWidget);
+      expect(find.text('مرحبا'), findsOneWidget);
+      replyGate.complete({'answer': 'رد المساعد على سؤالك'});
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(calls['aiChat']!['message'], 'مرحبا');
+      expect((calls['aiChat']!['history'] as List), isEmpty);
+      expect(find.text('رد المساعد على سؤالك'), findsOneWidget);
+      expect(find.text('يكتب…'), findsNothing);
+
+      // Section switch → widget remount (fresh State, shared controller):
+      // the conversation must still be there.
+      await tester.pumpWidget(harness(bridge, screen, const ValueKey('mount-2')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('مرحبا'), findsOneWidget);
+      expect(find.text('رد المساعد على سؤالك'), findsOneWidget);
+      expect(AiAssistantChatController.shared.turns.length, 2);
+
+      // A second send passes the surviving history to the bridge.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'اكتب سؤالك…'),
+        'سؤال ثانٍ',
+      );
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump(const Duration(seconds: 1));
+      final history = calls['aiChat']!['history'] as List;
+      expect(history.length, 2);
+      expect((history.first as Map)['role'], 'user');
+      expect((history.first as Map)['text'], 'مرحبا');
+
+      bridge.dispose();
+    });
+  });
+}

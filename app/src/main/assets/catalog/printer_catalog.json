@@ -1,0 +1,474 @@
+{
+  "vendors": [
+    {
+      "name": "HP",
+      "aliases": [
+        "hp",
+        "hewlett packard",
+        "laserjet",
+        "officejet",
+        "deskjet"
+      ],
+      "families": [
+        "hp_office",
+        "office_laser",
+        "office_ink"
+      ],
+      "protocolHints": [
+        "IPP",
+        "SNMP",
+        "RAW"
+      ],
+      "knownQuirks": [
+        "legacy models may ignore media-source",
+        "older firmware may not expose copies-supported"
+      ],
+      "recommendedDefaults": {
+        "protocol": "IPP",
+        "duplex": "DUPLEX_LONG",
+        "colorMode": "AUTO"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.43.5.1.1.16.1",
+        "1.3.6.1.2.1.43.11.1.1.9.1"
+      ]
+    },
+    {
+      "name": "Brother",
+      "aliases": [
+        "brother",
+        "mfc",
+        "hl-",
+        "dcp"
+      ],
+      "families": [
+        "brother_office",
+        "office_laser"
+      ],
+      "protocolHints": [
+        "RAW",
+        "IPP",
+        "SNMP"
+      ],
+      "knownQuirks": [
+        "some legacy models prefer RAW for reliability"
+      ],
+      "recommendedDefaults": {
+        "protocol": "RAW",
+        "duplex": "AUTO",
+        "colorMode": "AUTO"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.1.1.0",
+        "1.3.6.1.2.1.43.8.2.1.10.1"
+      ]
+    },
+    {
+      "name": "Canon",
+      "aliases": [
+        "canon",
+        "pixma",
+        "imagerunner",
+        "ir-adv"
+      ],
+      "families": [
+        "canon_photo",
+        "canon_enterprise",
+        "mfp"
+      ],
+      "protocolHints": [
+        "IPP",
+        "SNMP",
+        "RAW"
+      ],
+      "knownQuirks": [
+        "enterprise models may expose custom ipp paths"
+      ],
+      "recommendedDefaults": {
+        "protocol": "IPP",
+        "duplex": "DUPLEX_LONG",
+        "colorMode": "COLOR"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.43.5.1.1.16.1",
+        "1.3.6.1.2.1.25.3.5.1.1.1"
+      ]
+    },
+    {
+      "name": "Epson",
+      "aliases": [
+        "epson",
+        "ecotank",
+        "workforce"
+      ],
+      "families": [
+        "epson_ink",
+        "office_ink"
+      ],
+      "protocolHints": [
+        "IPP",
+        "SNMP",
+        "RAW"
+      ],
+      "knownQuirks": [
+        "ink state may be partially reported by snmp"
+      ],
+      "recommendedDefaults": {
+        "protocol": "IPP",
+        "duplex": "SIMPLEX",
+        "colorMode": "COLOR"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.43.11.1.1.9.1",
+        "1.3.6.1.2.1.43.11.1.1.8.1"
+      ]
+    },
+    {
+      "name": "Zebra",
+      "aliases": [
+        "zebra",
+        "zpl",
+        "zd",
+        "zt"
+      ],
+      "families": [
+        "label_printer",
+        "thermal_receipt"
+      ],
+      "protocolHints": [
+        "RAW",
+        "SNMP"
+      ],
+      "knownQuirks": [
+        "label media must match device width",
+        "many models are monochrome-only"
+      ],
+      "recommendedDefaults": {
+        "protocol": "RAW",
+        "duplex": "SIMPLEX",
+        "colorMode": "MONO"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.43.8.2.1.10.1",
+        "1.3.6.1.2.1.43.8.2.1.9.1"
+      ]
+    },
+    {
+      "name": "Generic",
+      "aliases": [
+        "printer",
+        "network printer",
+        "legacy"
+      ],
+      "families": [
+        "generic_network",
+        "legacy_printer",
+        "mobile_printer"
+      ],
+      "protocolHints": [
+        "IPP",
+        "RAW",
+        "LPD",
+        "SNMP"
+      ],
+      "knownQuirks": [
+        "capabilities may be partially unknown"
+      ],
+      "recommendedDefaults": {
+        "protocol": "AUTO",
+        "duplex": "AUTO",
+        "colorMode": "AUTO"
+      },
+      "knownOids": [
+        "1.3.6.1.2.1.1.1.0",
+        "1.3.6.1.2.1.1.5.0"
+      ]
+    }
+  ],
+  "troubleshooting": {
+    "offline": [
+      "Verify host/IP and printer power status.",
+      "Confirm IPP/SNMP ports are reachable in the same subnet.",
+      "If hostname is unresolved, use direct IP endpoint fallback."
+    ],
+    "paper": [
+      "Check selected tray media size and source mapping.",
+      "For unknown tray telemetry, confirm tray manually before retrying."
+    ],
+    "consumables": [
+      "Low/empty consumables are protocol-derived where available.",
+      "Unknown consumables remain unknown and are not guessed."
+    ]
+  },
+  "models": [
+    {
+      "vendor": "HP",
+      "canonicalName": "HP LaserJet Pro M404dn",
+      "aliases": [
+        "hp laserjet pro m404dn",
+        "laserjet m404dn",
+        "hp m404dn"
+      ],
+      "family": "hp_office",
+      "imageHint": "laser-office",
+      "productUrl": "https://support.hp.com/",
+      "driverUrl": "https://support.hp.com/",
+      "deviceKind": "NetworkPrinter",
+      "notes": "Enterprise office mono laser reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة laser-office؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "toner", "component": "toner", "label": "خرطوشة التونر (أسود)", "dataKey": "ink:K", "x": 0.50, "y": 0.52 },
+          { "id": "tray", "component": "tray", "label": "الدرج الرئيسي (الكاسيت)", "dataKey": "tray:1", "x": 0.50, "y": 0.84 },
+          { "id": "manual", "component": "manual", "label": "فتحة التغذية اليدوية", "dataKey": "comp:manual", "x": 0.50, "y": 0.70 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.63, "y": 0.28 }
+        ]
+      }
+    },
+    {
+      "vendor": "HP",
+      "canonicalName": "HP OfficeJet Pro 9020",
+      "aliases": [
+        "hp officejet pro 9020",
+        "officejet 9020",
+        "hp 9020"
+      ],
+      "family": "hp_office",
+      "imageHint": "inktank",
+      "productUrl": "https://support.hp.com/",
+      "driverUrl": "https://support.hp.com/",
+      "deviceKind": "Multifunction",
+      "notes": "Office color all-in-one reported channels.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة inktank من HP؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "adf", "component": "adf", "label": "وحدة التغذية التلقائية (ADF)", "dataKey": "comp:adf", "x": 0.50, "y": 0.12 },
+          { "id": "inks", "component": "inks", "label": "خراطيش الحبر (القنوات المُبلَّغ عنها)", "dataKey": "ink:ALL", "x": 0.62, "y": 0.55 },
+          { "id": "tray", "component": "tray", "label": "درج الورق الرئيسي", "dataKey": "tray:1", "x": 0.50, "y": 0.80 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.48, "y": 0.42 }
+        ]
+      }
+    },
+    {
+      "vendor": "Epson",
+      "canonicalName": "Epson EcoTank L3250",
+      "aliases": [
+        "epson ecotank l3250",
+        "epson l3250",
+        "ecotank l3250"
+      ],
+      "family": "epson_ink",
+      "imageHint": "inktank",
+      "productUrl": "https://epson.com/",
+      "driverUrl": "https://epson.com/Support/Printers/sh/s1",
+      "deviceKind": "Multifunction",
+      "notes": "Common EcoTank reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة epson_ink؛ التغذية الخلفية غير مرئية من الأمام فتظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "tanks", "component": "inks", "label": "خزانات الحبر المدمجة (القنوات المُبلَّغ عنها)", "dataKey": "ink:ALL", "x": 0.38, "y": 0.60 },
+          { "id": "output", "component": "output", "label": "درج الإخراج الأمامي", "dataKey": "comp:output", "x": 0.62, "y": 0.78 }
+        ]
+      }
+    },
+    {
+      "vendor": "Epson",
+      "canonicalName": "Epson L3110",
+      "aliases": [
+        "epson l3110",
+        "ecotank l3110"
+      ],
+      "family": "epson_ink",
+      "imageHint": "inktank",
+      "productUrl": "https://epson.com/",
+      "driverUrl": "https://epson.com/Support/Printers/sh/s1",
+      "deviceKind": "Multifunction",
+      "notes": "Popular tank printer reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة epson_ink؛ التغذية الخلفية غير مرئية من الأمام فتظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "tanks", "component": "inks", "label": "خزانات الحبر المدمجة (القنوات المُبلَّغ عنها)", "dataKey": "ink:ALL", "x": 0.38, "y": 0.60 },
+          { "id": "output", "component": "output", "label": "درج الإخراج الأمامي", "dataKey": "comp:output", "x": 0.62, "y": 0.78 }
+        ]
+      }
+    },
+    {
+      "vendor": "Brother",
+      "canonicalName": "Brother MFC-L2710DW",
+      "aliases": [
+        "brother mfc l2710dw",
+        "mfc-l2710dw",
+        "brother l2710dw"
+      ],
+      "family": "brother_office",
+      "imageHint": "cube-office",
+      "productUrl": "https://support.brother.com/",
+      "driverUrl": "https://support.brother.com/",
+      "deviceKind": "Multifunction",
+      "notes": "Business mono MFP reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة brother_office؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "adf", "component": "adf", "label": "وحدة التغذية التلقائية (ADF)", "dataKey": "comp:adf", "x": 0.50, "y": 0.10 },
+          { "id": "toner-drum", "component": "toner", "label": "الأسطوانة والتونر (خلف الباب الأمامي)", "dataKey": "ink:K", "x": 0.50, "y": 0.58 },
+          { "id": "cassette", "component": "tray", "label": "الدرج الرئيسي (الكاسيت)", "dataKey": "tray:1", "x": 0.50, "y": 0.86 },
+          { "id": "manual", "component": "manual", "label": "فتحة التغذية اليدوية", "dataKey": "comp:manual", "x": 0.50, "y": 0.72 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.50, "y": 0.40 }
+        ]
+      }
+    },
+    {
+      "vendor": "Brother",
+      "canonicalName": "Brother HL-L2350DW",
+      "aliases": [
+        "brother hl l2350dw",
+        "hl-l2350dw",
+        "brother l2350dw"
+      ],
+      "family": "brother_office",
+      "imageHint": "cube-office",
+      "productUrl": "https://support.brother.com/",
+      "driverUrl": "https://support.brother.com/",
+      "deviceKind": "NetworkPrinter",
+      "notes": "Common Brother office laser profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة brother_office؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "toner-drum", "component": "toner", "label": "الأسطوانة والتونر (خلف الباب الأمامي)", "dataKey": "ink:K", "x": 0.50, "y": 0.55 },
+          { "id": "cassette", "component": "tray", "label": "الدرج الرئيسي (الكاسيت)", "dataKey": "tray:1", "x": 0.50, "y": 0.84 },
+          { "id": "manual", "component": "manual", "label": "فتحة التغذية اليدوية", "dataKey": "comp:manual", "x": 0.50, "y": 0.70 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.52, "y": 0.30 }
+        ]
+      }
+    },
+    {
+      "vendor": "Canon",
+      "canonicalName": "Canon imageRUNNER 2425",
+      "aliases": [
+        "canon imagerunner 2425",
+        "ir 2425",
+        "canon 2425"
+      ],
+      "family": "canon_enterprise",
+      "imageHint": "mfp-enterprise",
+      "productUrl": "https://www.usa.canon.com/support",
+      "driverUrl": "https://www.usa.canon.com/support",
+      "deviceKind": "Multifunction",
+      "notes": "Enterprise Canon MFP reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة canon_enterprise؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "adf", "component": "adf", "label": "وحدة التغذية التلقائية (ADF)", "dataKey": "comp:adf", "x": 0.55, "y": 0.08 },
+          { "id": "toner", "component": "toner", "label": "خرطوشة التونر (أسود)", "dataKey": "ink:K", "x": 0.32, "y": 0.45 },
+          { "id": "tray1", "component": "tray", "label": "الدرج 1 (الكاسيت الأمامي)", "dataKey": "tray:1", "x": 0.42, "y": 0.80 },
+          { "id": "tray2", "component": "tray", "label": "الدرج 2 (الكاسيت السفلي)", "dataKey": "tray:2", "x": 0.58, "y": 0.80 },
+          { "id": "bypass", "component": "manual", "label": "التغذية الجانبية (Bypass)", "dataKey": "comp:manual", "x": 0.86, "y": 0.60 },
+          { "id": "output", "component": "output", "label": "درج الإخراج المركزي", "dataKey": "comp:output", "x": 0.60, "y": 0.32 }
+        ]
+      }
+    },
+    {
+      "vendor": "Canon",
+      "canonicalName": "Canon PIXMA G3410",
+      "aliases": [
+        "canon pixma g3410",
+        "pixma g3410",
+        "canon g3410"
+      ],
+      "family": "canon_photo",
+      "imageHint": "photo-pixma",
+      "productUrl": "https://www.usa.canon.com/support",
+      "driverUrl": "https://www.usa.canon.com/support",
+      "deviceKind": "Multifunction",
+      "notes": "Consumer color tank reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة canon_photo؛ التغذية الخلفية غير مرئية من الأمام فتظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "tanks", "component": "inks", "label": "خزانات الحبر (القنوات المُبلَّغ عنها)", "dataKey": "ink:ALL", "x": 0.74, "y": 0.58 },
+          { "id": "output", "component": "output", "label": "درج الإخراج الأمامي", "dataKey": "comp:output", "x": 0.48, "y": 0.80 }
+        ]
+      }
+    },
+    {
+      "vendor": "Xerox",
+      "canonicalName": "Xerox WorkCentre 6515",
+      "aliases": [
+        "xerox workcentre 6515",
+        "workcentre 6515",
+        "xerox 6515"
+      ],
+      "family": "xerox_workcentre",
+      "imageHint": "xerox-mfp",
+      "productUrl": "https://www.support.xerox.com/",
+      "driverUrl": "https://www.support.xerox.com/",
+      "deviceKind": "Multifunction",
+      "notes": "Color workgroup Xerox profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة xerox_workcentre؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "adf", "component": "adf", "label": "وحدة التغذية التلقائية (ADF)", "dataKey": "comp:adf", "x": 0.55, "y": 0.08 },
+          { "id": "inks", "component": "inks", "label": "خراطيش الحبر (القنوات المُبلَّغ عنها)", "dataKey": "ink:ALL", "x": 0.65, "y": 0.52 },
+          { "id": "tray", "component": "tray", "label": "درج الورق الرئيسي", "dataKey": "tray:1", "x": 0.50, "y": 0.82 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.55, "y": 0.32 }
+        ]
+      }
+    },
+    {
+      "vendor": "Lexmark",
+      "canonicalName": "Lexmark MS421dn",
+      "aliases": [
+        "lexmark ms421dn",
+        "ms421dn",
+        "lexmark 421dn"
+      ],
+      "family": "lexmark_ms_cx",
+      "imageHint": "lexmark-office",
+      "productUrl": "https://support.lexmark.com/",
+      "driverUrl": "https://support.lexmark.com/",
+      "deviceKind": "NetworkPrinter",
+      "notes": "Lexmark office mono profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة lexmark_ms_cx؛ المكونات غير المؤكدة تظهر في قائمة المكونات فقط.",
+        "hotspots": [
+          { "id": "toner", "component": "toner", "label": "خرطوشة التونر (أسود)", "dataKey": "ink:K", "x": 0.50, "y": 0.50 },
+          { "id": "cassette", "component": "tray", "label": "الدرج الرئيسي (الكاسيت)", "dataKey": "tray:1", "x": 0.50, "y": 0.84 },
+          { "id": "bypass", "component": "manual", "label": "فتحة التغذية اليدوية", "dataKey": "comp:manual", "x": 0.50, "y": 0.68 },
+          { "id": "output", "component": "output", "label": "درج الإخراج", "dataKey": "comp:output", "x": 0.55, "y": 0.28 }
+        ]
+      }
+    },
+    {
+      "vendor": "Zebra",
+      "canonicalName": "Zebra ZD420",
+      "aliases": [
+        "zebra zd420",
+        "zd420",
+        "zebra printer zd420"
+      ],
+      "family": "label_printer",
+      "imageHint": "label-thermal",
+      "productUrl": "https://www.zebra.com/",
+      "driverUrl": "https://www.zebra.com/us/en/support-downloads/printers.html",
+      "deviceKind": "LabelOrThermal",
+      "notes": "Desktop label printer reference profile.",
+      "visual": {
+        "source": "family_layout",
+        "note": "إحداثيات تقديرية وفق تخطيط عائلة label_printer؛ حجم الورق يتبع لفة الليبل المركبة.",
+        "hotspots": [
+          { "id": "media", "component": "media", "label": "لفة الليبل (داخل الغطاء العلوي)", "dataKey": "comp:media", "x": 0.50, "y": 0.42 },
+          { "id": "output", "component": "output", "label": "فتحة إخراج الليبل", "dataKey": "comp:output", "x": 0.50, "y": 0.76 }
+        ]
+      }
+    }
+  ]
+}

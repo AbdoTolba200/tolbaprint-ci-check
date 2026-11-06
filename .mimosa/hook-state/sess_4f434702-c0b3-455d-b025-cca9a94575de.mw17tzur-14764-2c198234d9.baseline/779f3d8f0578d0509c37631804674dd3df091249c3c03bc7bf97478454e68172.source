@@ -1,0 +1,267 @@
+package com.mtolba.printerhubpro.flutter
+
+import com.mtolba.printerhubpro.model.AppSettings
+import com.mtolba.printerhubpro.model.JobStatus
+import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.printing.CapabilityConfidence
+import com.mtolba.printerhubpro.printing.CapabilityInputs
+import java.util.Locale
+
+object FlutterUiBridgeMapper {
+    fun printerSummary(printer: PrinterDevice): Map<String, Any?> {
+        val matchType = resolveCatalogMatchType(printer.catalogSource)
+        val imageKey = resolveVisualKey(printer)
+        val visualLabel = buildVisualLabel(printer)
+        return mapOf(
+            "id" to printer.id,
+            "displayName" to printer.customName.ifBlank { printer.name },
+            "vendor" to printer.vendorProfile.ifBlank { printer.brandHint },
+            "model" to printer.catalogModelName.ifBlank { printer.modelHint },
+            "family" to printer.modelProfileKey,
+            "imageUrl" to printer.catalogImageUrl,
+            "imageAssetKey" to imageKey,
+            "onlineState" to printer.onlineTruth,
+            "readinessState" to printer.healthSummary,
+            "confidenceLabel" to when {
+                printer.compatibilityScore >= 90 -> "confirmed"
+                printer.compatibilityScore >= 70 -> "likely"
+                printer.compatibilityScore >= 45 -> "inferred"
+                else -> "unavailable"
+            },
+            "confidenceScore" to printer.compatibilityScore / 100.0,
+            "connectionKind" to printer.connectionType,
+            "primaryProtocol" to printer.defaultProtocol,
+            "ipAddress" to printer.ip,
+            "lastSeenText" to printer.lastSeen,
+            "isDefault" to printer.isDefault,
+            "isFavorite" to printer.isFavorite,
+            // Screen 06/08 — raw truthful supplies/paper payloads (values may be -1 =
+            // NOT REPORTED per RFC 3805 mapping; the UI renders Unknown for those).
+            "inkLevelsJson" to printer.inkLevelsJson,
+            "trayStatusJson" to printer.trayStatusJson,
+            "tonerStatus" to printer.tonerStatus,
+            "paperStatus" to printer.paperStatus,
+            "serialHint" to printer.serialHint,
+            "macHint" to printer.macHint,
+            "hostName" to printer.hostName,
+            "lastStatusDetails" to printer.lastStatusDetails,
+            "classification" to printer.endpointClassification,
+            "endpointHost" to printer.endpointHost,
+            "endpointPort" to printer.endpointPort,
+            "endpointPath" to printer.endpointPath,
+            "endpointReason" to printer.endpointReason,
+            "capabilityTruth" to printer.capabilityTruth,
+            "diagnosticsJson" to printer.diagnosticsJson,
+            "capabilitiesJson" to printer.capabilitiesJson,
+            "compatibilityNotes" to printer.compatibilityNotes,
+            "evidence" to printer.compatibilityNotes
+                .split('|')
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .take(20),
+            "detectedProtocols" to buildList {
+                if (printer.ippSupported) add("IPP")
+                if (printer.rawSupported) add("RAW/JetDirect")
+                if (printer.lpdSupported) add("LPD")
+                if (printer.snmpSupported) add("SNMP")
+                if (printer.webSupported) add("HTTP Printer UI")
+            },
+            "hasConsumables" to (printer.tonerStatus.isNotBlank() || printer.inkLevelsJson.isNotBlank()),
+            "hasTrayData" to printer.trayStatusJson.isNotBlank(),
+            "hasLiveStatus" to printer.lastStatusDetails.isNotBlank(),
+            "catalogMatchType" to matchType,
+            "catalogMatchConfidence" to catalogMatchConfidence(matchType),
+            "catalogDisplayLabel" to visualLabel,
+            "visualRepresentative" to (matchType != "exact_model"),
+            "catalogSource" to printer.catalogSource
+        )
+    }
+
+    fun jobFullSummary(job: PrintJob): Map<String, Any?> {
+        val totalPages = job.pageCount.takeIf { it > 0 } ?: 1
+        val percent = when {
+            job.progressPercent in 0..100 -> job.progressPercent
+            job.status.equals(JobStatus.SUCCESS.name, ignoreCase = true) ||
+                job.lifecycleState.equals(JobStatus.SUCCESS.name, ignoreCase = true) -> 100
+            else -> 0
+        }
+        val pagesPrinted = ((totalPages * percent) / 100.0).toInt().coerceIn(0, totalPages)
+        val normalizedStatus = normalizeJobStatus(job.lifecycleState.ifBlank { job.status })
+        val canCancel = normalizedStatus in setOf("queued", "submitted", "processing", "printing")
+        return mapOf(
+            "id" to job.id,
+            "traceId" to job.traceId,
+            "documentName" to job.documentName,
+            "fileType" to job.fileType,
+            "printerName" to job.printerName,
+            "status" to normalizedStatus,
+            "protocol" to job.protocolUsed,
+            "createdAtText" to formatJobTimestamp(job.createdAt),
+            "pagesPrinted" to pagesPrinted,
+            "totalPages" to totalPages,
+            "progress" to percent / 100.0,
+            "explanation" to job.message,
+            "failureReason" to if (normalizedStatus == "failed") job.message else "",
+            "canRetry" to (normalizedStatus == "failed"),
+            "canCancel" to canCancel,
+            "truthfulEstimate" to job.truthfulEstimate,
+            "statusSource" to job.statusSource
+        )
+    }
+
+    private fun formatJobTimestamp(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        return android.text.format.DateUtils
+            .getRelativeTimeSpanString(epochMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+            .toString()
+    }
+
+    fun printerCapabilities(printer: PrinterDevice): Map<String, Any?> {
+        val attributes = CapabilityConfidence.buildAttributes(CapabilityInputs.from(printer))
+        return mapOf(
+            "printerId" to printer.id,
+            "capabilityTruth" to printer.capabilityTruth,
+            "supportedPaperSources" to printer.supportedPaperSources,
+            "supportedPaperSizes" to printer.supportedPaperSizes,
+            "supportedQualities" to printer.supportedQualities,
+            "supportedColorModes" to printer.supportedColorModes,
+            "supportedDuplexModes" to printer.supportedDuplexModes,
+            "supportedMediaTypes" to printer.supportedMediaTypes,
+            "supportedResolutions" to printer.supportedResolutions,
+            "capabilitiesJson" to printer.capabilitiesJson,
+            // Spec §6 additions: per-attribute confidence derived from stored evidence.
+            "attributes" to attributes.map { attribute ->
+                mapOf(
+                    "key" to attribute.key,
+                    "label" to attribute.label,
+                    "value" to attribute.value,
+                    "state" to attribute.state.name,
+                    "source" to attribute.source,
+                    "lastVerifiedAt" to attribute.lastVerifiedAt,
+                    "confidence" to attribute.confidence.name
+                )
+            },
+            "confidenceSummary" to CapabilityConfidence.confidenceSummary(attributes)
+        )
+    }
+
+    fun normalizeJobStatus(raw: String): String {
+        return when (raw.trim().uppercase(Locale.US)) {
+            JobStatus.QUEUED.name -> "queued"
+            JobStatus.SUBMITTED.name -> "submitted"
+            JobStatus.SPOOLING.name -> "processing"
+            JobStatus.PRINTING.name -> "printing"
+            JobStatus.COMPLETED.name, JobStatus.SUCCESS.name -> "completed"
+            JobStatus.FAILED.name -> "failed"
+            JobStatus.CANCELED.name -> "cancelled"
+            JobStatus.PENDING.name -> "unknown"
+            else -> "unknown"
+        }
+    }
+
+    fun settingsSnapshot(settings: AppSettings): Map<String, Any?> = mapOf(
+        "darkMode" to settings.darkMode,
+        "defaultSubnet" to settings.defaultSubnet,
+        "scanStart" to settings.scanStart,
+        "scanEnd" to settings.scanEnd,
+        "timeoutMs" to settings.timeoutMs,
+        "lanDiscoveryEnabled" to settings.lanDiscoveryEnabled,
+        "mdnsEnabled" to settings.mdnsEnabled,
+        "wifiDirectEnabled" to settings.wifiDirectEnabled,
+        "bluetoothDiscoveryEnabled" to settings.bluetoothDiscoveryEnabled,
+        "nfcDiscoveryEnabled" to settings.nfcDiscoveryEnabled,
+        "usbDiscoveryEnabled" to settings.usbDiscoveryEnabled,
+        "snmpEnabled" to settings.snmpEnabled,
+        "snmpCommunity" to settings.snmpCommunity,
+        "vendorFallbackEnabled" to settings.vendorFallbackEnabled,
+        "advancedWebFingerprint" to settings.advancedWebFingerprint,
+        "askBeforePrinting" to settings.askBeforePrinting,
+        "useLastSettings" to settings.useLastSettings,
+        "saveRecentFiles" to settings.saveRecentFiles,
+        "preferredVendorFilter" to settings.preferredVendorFilter,
+        "securityLockEnabled" to settings.securityLockEnabled,
+        "privacyLogEnabled" to settings.privacyLogEnabled,
+        "foregroundFriendlyTasks" to settings.foregroundFriendlyTasks,
+        "showDynamicCapabilities" to settings.showDynamicCapabilities,
+        "autoRotate" to settings.autoRotate,
+        "previewBeforePrint" to settings.previewBeforePrint,
+        "printFrameworkEnabled" to settings.printFrameworkEnabled,
+        "localWebServiceEnabled" to settings.localWebServiceEnabled,
+        "localWebServicePort" to settings.localWebServicePort,
+        "localWebServicePairingRequired" to settings.localWebServicePairingRequired,
+        "ippAllowSelfSignedTls" to settings.ippAllowSelfSignedTls,
+        "ippJobPollingEnabled" to settings.ippJobPollingEnabled,
+        "eventNotificationsEnabled" to settings.eventNotificationsEnabled,
+        "aiEnabled" to settings.aiEnabled,
+        "aiProviderId" to settings.aiProviderId,
+        "aiTimeoutMs" to settings.aiTimeoutMs,
+        "aiRetryCount" to settings.aiRetryCount,
+        "aiAllowRawDocumentContent" to settings.aiAllowRawDocumentContent,
+        "pdfPresetName" to settings.pdfPresetName,
+        "imagePresetName" to settings.imagePresetName,
+        "textPresetName" to settings.textPresetName,
+        "recentFilesJson" to settings.recentFilesJson,
+        "recentSettingsJson" to settings.recentSettingsJson,
+        "lastPrinterId" to settings.lastPrinterId,
+        "lastProtocol" to settings.lastProtocol,
+        "lastPaperSource" to settings.lastPaperSource,
+        "quickTextTemplate" to settings.quickTextTemplate,
+        "lastJobPrinterId" to settings.lastJobPrinterId,
+        "lastJobProtocol" to settings.lastJobProtocol,
+        "lastJobType" to settings.lastJobType,
+        "lastJobDocumentName" to settings.lastJobDocumentName,
+        "lastJobFilePath" to settings.lastJobFilePath,
+    )
+
+    private fun resolveCatalogMatchType(catalogSource: String): String {
+        val source = catalogSource.trim().lowercase(Locale.US)
+        return when {
+            source.contains("exact") -> "exact_model"
+            source.contains("family") -> "family_match"
+            source.contains("vendor") -> "vendor_class_match"
+            source.contains("fallback") -> "generic_fallback"
+            source.contains("local_catalog") -> "exact_model"
+            source.contains("online") -> "family_match"
+            else -> "generic_fallback"
+        }
+    }
+
+    private fun catalogMatchConfidence(matchType: String): Double {
+        return when (matchType) {
+            "exact_model" -> 0.96
+            "family_match" -> 0.82
+            "vendor_class_match" -> 0.7
+            else -> 0.55
+        }
+    }
+
+    private fun resolveVisualKey(printer: PrinterDevice): String {
+        val explicit = printer.deviceImageHint.trim()
+        if (explicit.isNotBlank()) return explicit
+        val text = listOf(
+            printer.catalogModelName,
+            printer.modelHint,
+            printer.brandHint,
+            printer.vendorProfile,
+            printer.deviceKind
+        ).joinToString(" ").lowercase(Locale.US)
+        return when {
+            "laser" in text || "laserjet" in text -> "laser-office"
+            "ecotank" in text || "ink" in text || "officejet" in text -> "inktank"
+            "pixma" in text || "photo" in text -> "photo-pixma"
+            "mfp" in text || "multifunction" in text || "imagerunner" in text -> "mfp-enterprise"
+            "label" in text || "zebra" in text || "thermal" in text -> "label-thermal"
+            "brother" in text -> "cube-office"
+            else -> "generic"
+        }
+    }
+
+    private fun buildVisualLabel(printer: PrinterDevice): String {
+        return printer.catalogModelName.ifBlank {
+            val vendor = printer.vendorProfile.ifBlank { printer.brandHint }.ifBlank { "Generic" }
+            val kind = printer.deviceKind.ifBlank { "Printer" }
+            "$vendor $kind"
+        }
+    }
+}

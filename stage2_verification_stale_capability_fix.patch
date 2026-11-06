@@ -1,0 +1,142 @@
+--- PrinterRepository.kt(before_stale_cleanup_fix)
++++ app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt
+@@ -1,4 +1,3 @@
+-
+ package com.mtolba.printerhubpro.repo
+ 
+ import android.Manifest
+@@ -37,6 +36,7 @@
+ import com.mtolba.printerhubpro.data.AppDatabase
+ import com.mtolba.printerhubpro.data.SettingsStore
+ import com.mtolba.printerhubpro.model.AppSettings
++import com.mtolba.printerhubpro.model.CapabilityAvailability
+ import com.mtolba.printerhubpro.model.ColorMode
+ import com.mtolba.printerhubpro.model.DuplexMode
+ import com.mtolba.printerhubpro.model.JobStatus
+@@ -55,6 +55,7 @@
+ import com.mtolba.printerhubpro.model.endpointHostResolved
+ import com.mtolba.printerhubpro.model.endpointPathResolved
+ import com.mtolba.printerhubpro.model.endpointPortResolved
++import com.mtolba.printerhubpro.model.parseCapabilityAvailability
+ import com.mtolba.printerhubpro.model.parseOnlineState
+ import com.mtolba.printerhubpro.model.parsePaperTelemetryState
+ import com.mtolba.printerhubpro.model.parseTrayTelemetryState
+@@ -140,12 +141,63 @@
+     init {
+         runCatching {
+             val initialSettings = runBlocking { settingsStore.settings.first() }
++            runBlocking { purgeUnconfirmedCapabilitySnapshots() }
+             if (initialSettings.localWebServiceEnabled) {
+                 startLocalWebService(
+                     port = initialSettings.localWebServicePort,
+                     requirePairing = initialSettings.localWebServicePairingRequired
+                 )
+             }
++        }
++    }
++
++    private fun hasConfirmedCapabilityTruth(printer: PrinterDevice?): Boolean {
++        if (printer == null) return false
++        return when (parseCapabilityAvailability(printer.capabilityTruth)) {
++            CapabilityAvailability.AVAILABLE, CapabilityAvailability.LIMITED -> true
++            else -> false
++        }
++    }
++
++    private fun PrinterDevice.clearCapabilityOptionSnapshotIfUnconfirmed(): PrinterDevice {
++        if (hasConfirmedCapabilityTruth(this)) return this
++        if (
++            supportedPaperSources.isBlank() &&
++            supportedPaperSizes.isBlank() &&
++            supportedQualities.isBlank() &&
++            supportedColorModes.isBlank() &&
++            supportedDuplexModes.isBlank() &&
++            supportedResolutions.isBlank() &&
++            supportedMediaTypes.isBlank()
++        ) {
++            return this
++        }
++        return copy(
++            supportedPaperSources = "",
++            supportedPaperSizes = "",
++            supportedQualities = "",
++            supportedColorModes = "",
++            supportedDuplexModes = "",
++            supportedResolutions = "",
++            supportedMediaTypes = "",
++            lastCapabilitiesSync = 0L
++        )
++    }
++
++    private suspend fun purgeUnconfirmedCapabilitySnapshots() {
++        val allPrinters = printerDao.getAllOnce()
++        val updated = allPrinters.mapNotNull { printer ->
++            val sanitized = printer.clearCapabilityOptionSnapshotIfUnconfirmed()
++            if (sanitized != printer) sanitized else null
++        }
++        if (updated.isNotEmpty()) {
++            printerDao.upsertMany(updated)
++            DiagnosticsEngine.log(
++                "CAPABILITY_SANITIZER",
++                "repo",
++                "purged unconfirmed capability snapshots",
++                mapOf("affected" to updated.size.toString())
++            )
+         }
+     }
+ 
+@@ -243,7 +295,9 @@
+     }
+ 
+     suspend fun savePrinter(printer: PrinterDevice) {
+-        val currentByIp = printerDao.getByIp(printer.ip)
++        val incoming = printer.clearCapabilityOptionSnapshotIfUnconfirmed()
++        val currentByIp = printerDao.getByIp(printer.ip)?.clearCapabilityOptionSnapshotIfUnconfirmed()
++        val canReuseCurrentCapabilities = hasConfirmedCapabilityTruth(currentByIp)
+         val mergedEndpointHost = printer.endpointHost.ifBlank { currentByIp?.endpointHost.orEmpty() }
+             .ifBlank { printer.hostName.ifBlank { currentByIp?.hostName.orEmpty() } }
+             .trim()
+@@ -335,13 +389,27 @@
+             status = printer.status.ifBlank { currentByIp?.status ?: deriveStatus(printer.lastPingOk, printer.responseTimeMs, printer.lastOpenPorts) },
+             deviceKind = printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
+             serviceSummary = printer.serviceSummary.ifBlank { currentByIp?.serviceSummary ?: deriveServiceSummary(printer.lastOpenPorts.split(',').mapNotNull { it.trim().toIntOrNull() }) },
+-            supportedPaperSources = printer.supportedPaperSources.ifBlank { currentByIp?.supportedPaperSources.orEmpty() },
+-            supportedPaperSizes = printer.supportedPaperSizes.ifBlank { currentByIp?.supportedPaperSizes.orEmpty() },
+-            supportedQualities = printer.supportedQualities.ifBlank { currentByIp?.supportedQualities.orEmpty() },
+-            supportedColorModes = printer.supportedColorModes.ifBlank { currentByIp?.supportedColorModes.orEmpty() },
+-            supportedDuplexModes = printer.supportedDuplexModes.ifBlank { currentByIp?.supportedDuplexModes.orEmpty() },
+-            supportedResolutions = printer.supportedResolutions.ifBlank { currentByIp?.supportedResolutions.orEmpty() },
+-            supportedMediaTypes = printer.supportedMediaTypes.ifBlank { currentByIp?.supportedMediaTypes.orEmpty() },
++            supportedPaperSources = incoming.supportedPaperSources.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedPaperSources.orEmpty() else ""
++            },
++            supportedPaperSizes = incoming.supportedPaperSizes.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedPaperSizes.orEmpty() else ""
++            },
++            supportedQualities = incoming.supportedQualities.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedQualities.orEmpty() else ""
++            },
++            supportedColorModes = incoming.supportedColorModes.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedColorModes.orEmpty() else ""
++            },
++            supportedDuplexModes = incoming.supportedDuplexModes.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedDuplexModes.orEmpty() else ""
++            },
++            supportedResolutions = incoming.supportedResolutions.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedResolutions.orEmpty() else ""
++            },
++            supportedMediaTypes = incoming.supportedMediaTypes.ifBlank {
++                if (canReuseCurrentCapabilities) currentByIp?.supportedMediaTypes.orEmpty() else ""
++            },
+             vendorProfile = printer.vendorProfile.ifBlank { currentByIp?.vendorProfile ?: deriveVendorProfile(printer) },
+             modelProfileKey = printer.modelProfileKey.ifBlank { currentByIp?.modelProfileKey.orEmpty() },
+             deviceImageHint = printer.deviceImageHint.ifBlank { currentByIp?.deviceImageHint.orEmpty() },
+@@ -367,7 +435,7 @@
+             trayTruth = printer.trayTruth.ifBlank { currentByIp?.trayTruth ?: "NOT_REPORTED" },
+             paperTruth = printer.paperTruth.ifBlank { currentByIp?.paperTruth ?: "NOT_REPORTED" },
+             errorTruth = printer.errorTruth.ifBlank { currentByIp?.errorTruth ?: "NOT_REPORTED" },
+-            capabilityTruth = printer.capabilityTruth.ifBlank { currentByIp?.capabilityTruth ?: "UNKNOWN" },
++            capabilityTruth = incoming.capabilityTruth.ifBlank { currentByIp?.capabilityTruth ?: "UNKNOWN" },
+             diagnosticsJson = printer.diagnosticsJson.ifBlank { currentByIp?.diagnosticsJson ?: "{}" },
+             jobTrackingJson = printer.jobTrackingJson.ifBlank { currentByIp?.jobTrackingJson ?: "{}" },
+             tag = printer.tag.ifBlank { currentByIp?.tag.orEmpty() },

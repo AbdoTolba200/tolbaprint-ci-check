@@ -1,0 +1,337 @@
+package com.mtolba.printerhubpro.service
+
+import android.print.PrintAttributes
+import android.print.PrinterCapabilitiesInfo
+import android.print.PrinterId
+import android.print.PrinterInfo
+import android.printservice.PrintJob
+import android.printservice.PrintService
+import android.printservice.PrinterDiscoverySession
+import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
+import com.mtolba.printerhubpro.repo.PrinterRepository
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Phase 9: system Android PrintService. Makes saved TolbaPrint printers appear in the
+ * SYSTEM print dialog of any app (Settings > Printing > TolbaPrint, and the print
+ * chooser of every app).
+ *
+ * Threading note: PrintService callbacks (discovery session callbacks, onPrintJobQueued)
+ * arrive on the app's main thread. All database and repository work is dispatched to
+ * [ioScope] on Dispatchers.IO. PrinterRepository.submitPrint is a suspend function
+ * and is invoked from that IO scope — never with runBlocking on the main thread.
+ *
+ * Honesty rules (see PrintServiceMapping):
+ *  - Only saved printers whose availability is VERIFIED are offered; UNKNOWN/unreachable
+ *    printers are not advertised (open TolbaPrint to refresh first).
+ *  - Capabilities are built from the persisted capability snapshot only; unknown paper
+ *    sizes, color modes and duplex modes are never invented.
+ *  - A printer is never reported ACTIVE from here; the framework marks it active only
+ *    while one of its jobs is actually running.
+ */
+class TolbaPrintPrintService : PrintService() {
+    internal val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val db by lazy { AppDatabase.get(applicationContext) }
+    private val repo by lazy { PrinterRepository(applicationContext) }
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { PrinterEventNotifications.ensureChannels(applicationContext) }
+    }
+
+    override fun onCreatePrinterDiscoverySession(): PrinterDiscoverySession {
+        return TolbaPrintDiscoverySession(this)
+    }
+
+    override fun onPrintJobQueued(printJob: PrintJob) {
+        ioScope.launch { runCatching { handleQueuedJob(printJob) } }
+    }
+
+    override fun onRequestCancelPrintJob(printJob: PrintJob) {
+        runCatching { printJob.cancel() }
+    }
+
+    override fun onDestroy() {
+        ioScope.cancel()
+        super.onDestroy()
+    }
+
+    /**
+     * onPrintJob flow: start -> spool framework document to a temp PDF ->
+     * repo.submitPrint(...) -> complete()/fail(). The spooled document is the already
+     * laid-out PDF produced by the Android print framework (page ranges were applied by
+     * the framework layout), so it is submitted with pageRange "All".
+     */
+    private suspend fun handleQueuedJob(printJob: PrintJob) {
+        if (printJob.isCancelled) return
+        runCatching {
+            printJob.start()
+            updateJobState(printJob, progress = 0.05f, status = "قيد المعالجة بواسطة TolbaPrint")
+        }
+
+        val frameworkPrinterId = printJob.info.printerId?.localId
+        if (frameworkPrinterId.isNullOrBlank()) {
+            failJob(printJob, "تعذر تحديد الطابعة لهذه المهمة")
+            return
+        }
+        val printer = db.printerDao().getById(frameworkPrinterId)
+        if (printer == null) {
+            failJob(printJob, "لم يتم العثور على الطابعة داخل TolbaPrint")
+            return
+        }
+
+        var spoolFile: File? = null
+        try {
+            spoolFile = runCatching { spoolToTempFile(printJob) }.getOrElse {
+                failJob(printJob, "تعذر قراءة مستند الطباعة من النظام")
+                return
+            }
+            if (printJob.isCancelled) return
+            if (!spoolFile.isFile || spoolFile.length() <= 0L) {
+                failJob(printJob, "مستند الطباعة فارغ")
+                return
+            }
+            updateJobState(printJob, progress = 0.35f, status = "جارٍ الإرسال إلى الطابعة")
+            // Spec §4.3: read the system print dialog's choices (color/duplex/paper/
+            // orientation/copies) and route them through the Canonical Print Plan —
+            // the plan itself validates everything against the printer's capabilities.
+            val attributes = printJob.info.attributes
+            val preparedDocument = CanonicalPreparedDocument(
+                displayName = PrintServiceMapping.safeSpoolFileName(
+                    printJob.info.label?.toString().orEmpty().ifBlank { printJob.id.toString() }
+                ),
+                mimeType = "application/pdf",
+                sizeBytes = spoolFile.length(),
+                sourceUri = null,
+                tempFile = spoolFile,
+                pageCount = null,
+                fromPageFiltering = false
+            )
+            val plan = repo.buildCanonicalPlanForPrintService(
+                printer = printer,
+                copies = PrintServiceMapping.clampCopies(printJob.info.copies),
+                colorMode = PrintServiceMapping.mapFrameworkColorMode(attributes?.colorMode),
+                duplexMode = PrintServiceMapping.mapFrameworkDuplex(attributes?.duplexMode),
+                paperSize = PrintServiceMapping.mapFrameworkMediaSizeId(attributes?.mediaSize?.id),
+                orientation = null,
+                preparedDocument = preparedDocument
+            )
+            val traceId = PrintServiceMapping.buildTraceId(System.currentTimeMillis())
+            val result = repo.submitCanonicalPrintPlan(
+                printer = printer,
+                plan = plan.copy(
+                    requestId = traceId,
+                    effectivePayload = plan.effectivePayload.copy(requestTraceId = traceId)
+                )
+            )
+            result.fold(
+                onSuccess = {
+                    updateJobState(printJob, progress = 1f, status = "تم إرسال المهمة إلى الطابعة")
+                    runCatching { printJob.complete() }
+                    notifyLastJobTransition()
+                },
+                onFailure = { cause ->
+                    failJob(printJob, "فشل إرسال المهمة إلى الطابعة: ${cause.message ?: "سبب غير معروف"}")
+                }
+            )
+        } finally {
+            spoolFile?.let { file ->
+                if (file.exists()) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes the framework spool (PrintDocument data descriptor, already-formatted PDF)
+     * to cacheDir/printservice/<sanitized label>.pdf and returns the file.
+     */
+    private fun spoolToTempFile(printJob: PrintJob): File {
+        val document = printJob.document
+        val descriptor = document.data ?: error("print document data descriptor is null")
+        val dir = File(cacheDir, "printservice").apply { mkdirs() }
+        val label = printJob.info.label?.toString().orEmpty().ifBlank { printJob.id.toString() }
+        val file = File(dir, PrintServiceMapping.safeSpoolFileName(label))
+        descriptor.use { pfd ->
+            FileInputStream(pfd.fileDescriptor).use { input ->
+                FileOutputStream(file).use { output -> input.copyTo(output) }
+            }
+        }
+        return file
+    }
+
+    private fun failJob(printJob: PrintJob, arabicReason: String) {
+        runCatching { updateJobState(printJob, progress = 0f, status = "فشلت المهمة") }
+        runCatching { printJob.fail(arabicReason) }
+    }
+
+    private fun updateJobState(printJob: PrintJob, progress: Float, status: String) {
+        runCatching { printJob.setProgress(progress.coerceIn(0f, 1f)) }
+        runCatching { printJob.setStatus(status) }
+    }
+
+    /**
+     * The job row for this submission was already recorded by the repository path;
+     * surface its transition notification (permission-checked inside the helper).
+     */
+    private suspend fun notifyLastJobTransition() {
+        runCatching {
+            db.printJobDao().getLastJob()?.let { lastJob ->
+                PrinterEventNotifications.notifyJobTransition(applicationContext, lastJob)
+            }
+        }
+    }
+
+    internal suspend fun discoverPrinterInfos(): List<PrinterInfo> = withContext(Dispatchers.IO) {
+        db.printerDao().getAllOnce()
+            .filter { PrintServiceMapping.shouldOfferPrinter(it) }
+            .mapNotNull { printer -> runCatching { toFrameworkPrinter(printer) }.getOrNull() }
+    }
+
+    private fun toFrameworkPrinter(printer: PrinterDevice): PrinterInfo {
+        val printerId = generatePrinterId(printer.id)
+        val capsBuilder = PrinterCapabilitiesInfo.Builder(printerId)
+
+        val sizeTokens = PrintServiceMapping.mediaSizeTokensForPrinter(printer.supportedPaperSizes)
+        val sizeEnums = sizeTokens.mapNotNull { token ->
+            PaperSize.entries.firstOrNull { it.name == token }
+        }
+        val defaultSize = sizeEnums.firstOrNull { it.name == printer.defaultPaperSize }
+            ?: sizeEnums.firstOrNull()
+            ?: PaperSize.A4
+        sizeEnums.ifEmpty { listOf(PaperSize.A4) }.forEach { size ->
+            capsBuilder.addMediaSize(size.toMediaSize(), size == defaultSize)
+        }
+
+        // The framework requires exactly one default resolution. The TolbaPrint transport
+        // (RAW/IPP/LPD) does not consume a DPI claim, so the persisted snapshot is used
+        // when present and a neutral 300 DPI is the documented fallback otherwise.
+        val dpi = printer.supportedResolutions
+            .split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it > 0 }
+            .maxOrNull()
+            ?.coerceAtLeast(300)
+            ?: 300
+        capsBuilder.addResolution(
+            PrintAttributes.Resolution("tolbaprint_$dpi", "$dpi DPI", dpi, dpi),
+            true
+        )
+
+        capsBuilder.setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+
+        val colorSupported = PrintServiceMapping.supportsColorMode(printer.supportedColorModes)
+        val supportedColorBits = if (colorSupported) {
+            PrintAttributes.COLOR_MODE_MONOCHROME or PrintAttributes.COLOR_MODE_COLOR
+        } else {
+            PrintAttributes.COLOR_MODE_MONOCHROME
+        }
+        val defaultColorBit = if (colorSupported && printer.defaultColorMode.equals("COLOR", true)) {
+            PrintAttributes.COLOR_MODE_COLOR
+        } else {
+            PrintAttributes.COLOR_MODE_MONOCHROME
+        }
+        capsBuilder.setColorModes(supportedColorBits, defaultColorBit)
+
+        val longEdge = PrintServiceMapping.supportsLongEdgeDuplex(printer.supportedDuplexModes)
+        val shortEdge = PrintServiceMapping.supportsShortEdgeDuplex(printer.supportedDuplexModes)
+        var supportedDuplexBits = PrintAttributes.DUPLEX_MODE_NONE
+        if (longEdge) supportedDuplexBits = supportedDuplexBits or PrintAttributes.DUPLEX_MODE_LONG_EDGE
+        if (shortEdge) supportedDuplexBits = supportedDuplexBits or PrintAttributes.DUPLEX_MODE_SHORT_EDGE
+        capsBuilder.setDuplexModes(
+            supportedDuplexBits,
+            if (longEdge) PrintAttributes.DUPLEX_MODE_LONG_EDGE else PrintAttributes.DUPLEX_MODE_NONE
+        )
+
+        val statusToken = PrintServiceMapping.printerStatusToken(
+            printer.reachabilityTruth,
+            printer.onlineTruth
+        )
+        val status = when (statusToken) {
+            "BUSY" -> PrinterInfo.STATUS_BUSY
+            "IDLE" -> PrinterInfo.STATUS_IDLE
+            else -> PrinterInfo.STATUS_UNAVAILABLE
+        }
+
+        val displayName = printer.customName.ifBlank { printer.name }.ifBlank { printer.ip }
+        val descriptionParts = mutableListOf<String>()
+        descriptionParts += printer.ip
+        if (printer.modelHint.isNotBlank()) descriptionParts += printer.modelHint
+        if (printer.onlineTruth.equals("DEGRADED", true)) {
+            descriptionParts += "أداء الطابعة منخفض"
+        }
+        val description = descriptionParts.joinToString(" | ").ifBlank { "طابعة محفوظة في TolbaPrint" }
+
+        return PrinterInfo.Builder(printerId, displayName, status)
+            .setDescription(description)
+            .setCapabilities(capsBuilder.build())
+            .build()
+    }
+
+    private fun PaperSize.toMediaSize(): PrintAttributes.MediaSize {
+        return when (this) {
+            PaperSize.A4 -> PrintAttributes.MediaSize.ISO_A4
+            PaperSize.LETTER -> PrintAttributes.MediaSize.NA_LETTER
+            PaperSize.LEGAL -> PrintAttributes.MediaSize.NA_LEGAL
+            PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+        }
+    }
+}
+
+/**
+ * Discovery session over saved TolbaPrint printers only (no live discovery here).
+ * All callbacks run on the main thread; the DB read runs on Dispatchers.IO inside
+ * TolbaPrintPrintService.discoverPrinterInfos(). Printers that stop being eligible
+ * between refreshes are removed so the system list stays truthful.
+ */
+private class TolbaPrintDiscoverySession(
+    private val service: TolbaPrintPrintService
+) : PrinterDiscoverySession() {
+    private val lastOfferedIds = mutableSetOf<PrinterId>()
+
+    override fun onStartPrinterDiscovery(priorityList: MutableList<PrinterId>) {
+        refresh()
+    }
+
+    override fun onStopPrinterDiscovery() = Unit
+
+    override fun onValidatePrinters(printerIds: MutableList<PrinterId>) {
+        refresh()
+    }
+
+    override fun onStartPrinterStateTracking(printerId: PrinterId) {
+        refresh()
+    }
+
+    override fun onStopPrinterStateTracking(printerId: PrinterId) = Unit
+
+    override fun onDestroy() {
+        lastOfferedIds.clear()
+    }
+
+    private fun refresh() {
+        service.ioScope.launch {
+            runCatching {
+                val infos = service.discoverPrinterInfos()
+                val currentIds = infos.map { it.id }.toSet()
+                val removed = lastOfferedIds - currentIds
+                lastOfferedIds.clear()
+                lastOfferedIds.addAll(currentIds)
+                if (removed.isNotEmpty()) removePrinters(removed.toList())
+                addPrinters(infos)
+            }
+        }
+    }
+}

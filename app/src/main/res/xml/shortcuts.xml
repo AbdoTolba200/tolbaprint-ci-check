@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_print"
+        android:enabled="true"
+        android:icon="@drawable/tolbaprint_icon"
+        android:shortcutShortLabel="@string/shortcut_quick_print_short"
+        android:shortcutLongLabel="@string/shortcut_quick_print_long">
+        <intent
+            android:action="com.mtolba.printerhubpro.action.QUICK_PRINT"
+            android:targetPackage="com.mtolba.printerhubpro"
+            android:targetClass="com.mtolba.printerhubpro.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

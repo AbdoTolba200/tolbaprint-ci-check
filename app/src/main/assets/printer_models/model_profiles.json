@@ -1,0 +1,758 @@
+{
+  "schemaVersion": 1,
+  "doc": "Printer Visual Intelligence model profiles. Static per-model knowledge ONLY: component identity, physical layout hints and part numbers. Live levels/status NEVER live here - they come exclusively from SNMP/IPP/PJL probes. hotspot coordinates are normalized 0..1 on a front-view product image and are APPROXIMATE unless layoutQuality=verified; components with hotspot=null must render in the component list, never as a placed dot. dataQuality: documented = confident from vendor docs; regional = part numbering varies by market; generic = typical for the family, verify per unit.",
+  "profiles": [
+    {
+      "id": "hp-laserjet-pro-m404dn",
+      "vendor": "HP",
+      "canonicalName": "HP LaserJet Pro M404dn",
+      "aliases": ["M404dn", "LaserJet Pro M404", "M404dw", "M404"],
+      "family": "hp_office",
+      "technology": "laser",
+      "colorCapability": "monochrome",
+      "deviceKind": "NetworkPrinter",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "CF258A (58A) / CF258X (58X)",
+          "hotspot": {"x": 0.5, "y": 0.42},
+          "dataQuality": "documented",
+          "notes": "58A ~3,000 pages; 58X ~10,000 pages. Drum is integrated in the cartridge - no separate user-replaceable drum on this model."
+        },
+        {
+          "id": "tray1",
+          "type": "multipurposeTray",
+          "name": "Tray 1 (Multipurpose)",
+          "hotspot": {"x": 0.42, "y": 0.74},
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": "Priority/multipurpose feed, folded out from the front."
+        },
+        {
+          "id": "tray2",
+          "type": "tray",
+          "name": "Tray 2 (Cassette)",
+          "hotspot": {"x": 0.56, "y": 0.86},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": "Front-loading paper cassette."
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Bin",
+          "hotspot": {"x": 0.5, "y": 0.24},
+          "capacitySheets": 150,
+          "dataQuality": "documented",
+          "notes": "Top output bin, centered."
+        }
+      ]
+    },
+    {
+      "id": "hp-officejet-pro-9020",
+      "vendor": "HP",
+      "canonicalName": "HP OfficeJet Pro 9020",
+      "aliases": ["OfficeJet Pro 9020", "OJP 9020", "9020"],
+      "family": "hp_office",
+      "technology": "inkjet",
+      "colorCapability": "color",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "ink-black",
+          "type": "ink",
+          "name": "Black Ink Cartridge",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "HP 962 / 962XL series",
+          "hotspot": {"x": 0.34, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": "Carriage access behind the front/right door; part numbering varies by region (962 vs regional equivalents)."
+        },
+        {
+          "id": "ink-cyan",
+          "type": "ink",
+          "name": "Cyan Ink Cartridge",
+          "colorChannel": "cyan",
+          "colorHex": "#009FE3",
+          "partNumber": "HP 962 / 962XL series",
+          "hotspot": {"x": 0.42, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "ink-magenta",
+          "type": "ink",
+          "name": "Magenta Ink Cartridge",
+          "colorChannel": "magenta",
+          "colorHex": "#E5007D",
+          "partNumber": "HP 962 / 962XL series",
+          "hotspot": {"x": 0.5, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "ink-yellow",
+          "type": "ink",
+          "name": "Yellow Ink Cartridge",
+          "colorChannel": "yellow",
+          "colorHex": "#FFD500",
+          "partNumber": "HP 962 / 962XL series",
+          "hotspot": {"x": 0.58, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "adf",
+          "type": "adf",
+          "name": "Automatic Document Feeder",
+          "hotspot": {"x": 0.5, "y": 0.12},
+          "capacityPages": 35,
+          "dataQuality": "documented",
+          "notes": "Top-mounted ADF, single-pass simplex feed."
+        },
+        {
+          "id": "tray1",
+          "type": "tray",
+          "name": "Input Tray",
+          "hotspot": {"x": 0.5, "y": 0.84},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": "Single front input tray."
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Tray",
+          "hotspot": null,
+          "dataQuality": "documented",
+          "notes": "Output tray folds out above the input tray."
+        }
+      ]
+    },
+    {
+      "id": "epson-ecotank-l3250",
+      "vendor": "Epson",
+      "canonicalName": "Epson EcoTank L3250",
+      "aliases": ["EcoTank L3250", "L3250", "ET-2810"],
+      "family": "epson_ink",
+      "technology": "inkjet-inktank",
+      "colorCapability": "color",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "tank-black",
+          "type": "inkTank",
+          "name": "Black Ink Tank",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "Epson 103 / 104 bottles",
+          "hotspot": {"x": 0.18, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": "Ink bottles refill side tanks under the lid on the left; bottle numbering (103/104 and equivalents) varies by market."
+        },
+        {
+          "id": "tank-cyan",
+          "type": "inkTank",
+          "name": "Cyan Ink Tank",
+          "colorChannel": "cyan",
+          "colorHex": "#009FE3",
+          "partNumber": "Epson 103 / 104 bottles",
+          "hotspot": {"x": 0.18, "y": 0.38},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-magenta",
+          "type": "inkTank",
+          "name": "Magenta Ink Tank",
+          "colorChannel": "magenta",
+          "colorHex": "#E5007D",
+          "partNumber": "Epson 103 / 104 bottles",
+          "hotspot": {"x": 0.18, "y": 0.62},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-yellow",
+          "type": "inkTank",
+          "name": "Yellow Ink Tank",
+          "colorChannel": "yellow",
+          "colorHex": "#FFD500",
+          "partNumber": "Epson 103 / 104 bottles",
+          "hotspot": {"x": 0.18, "y": 0.74},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "waste-pad",
+          "type": "wasteInk",
+          "name": "Waste Ink Pad",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": null,
+          "dataQuality": "generic",
+          "notes": "Internal absorbent pad; service-replacement only. Level is not SNMP-reportable on this model - show status from printer diagnostics only."
+        },
+        {
+          "id": "rear-feed",
+          "type": "tray",
+          "name": "Rear Paper Feed",
+          "hotspot": {"x": 0.5, "y": 0.1},
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": "Rear vertical feed."
+        }
+      ]
+    },
+    {
+      "id": "epson-l3110",
+      "vendor": "Epson",
+      "canonicalName": "Epson L3110",
+      "aliases": ["L3110", "Epson L3110"],
+      "family": "epson_ink",
+      "technology": "inkjet-inktank",
+      "colorCapability": "color",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "tank-black",
+          "type": "inkTank",
+          "name": "Black Ink Tank",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "Epson 103 bottles",
+          "hotspot": {"x": 0.18, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-cyan",
+          "type": "inkTank",
+          "name": "Cyan Ink Tank",
+          "colorChannel": "cyan",
+          "colorHex": "#009FE3",
+          "partNumber": "Epson 103 bottles",
+          "hotspot": {"x": 0.18, "y": 0.38},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-magenta",
+          "type": "inkTank",
+          "name": "Magenta Ink Tank",
+          "colorChannel": "magenta",
+          "colorHex": "#E5007D",
+          "partNumber": "Epson 103 bottles",
+          "hotspot": {"x": 0.18, "y": 0.62},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-yellow",
+          "type": "inkTank",
+          "name": "Yellow Ink Tank",
+          "colorChannel": "yellow",
+          "colorHex": "#FFD500",
+          "partNumber": "Epson 103 bottles",
+          "hotspot": {"x": 0.18, "y": 0.74},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "rear-feed",
+          "type": "tray",
+          "name": "Rear Paper Feed",
+          "hotspot": {"x": 0.5, "y": 0.1},
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": "Rear vertical feed."
+        }
+      ]
+    },
+    {
+      "id": "brother-mfc-l2710dw",
+      "vendor": "Brother",
+      "canonicalName": "Brother MFC-L2710DW",
+      "aliases": ["MFC-L2710DW", "MFC L2710", "L2710DW"],
+      "family": "brother_office",
+      "technology": "laser",
+      "colorCapability": "monochrome",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "TN-2420 / TN-2460",
+          "hotspot": {"x": 0.5, "y": 0.38},
+          "dataQuality": "documented",
+          "notes": "TN-2420 ~3,000 pages; TN-2460 ~12,000 pages. Toner slides into the drum unit behind the front cover."
+        },
+        {
+          "id": "drum",
+          "type": "drum",
+          "name": "Drum Unit",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": "DR-2400",
+          "hotspot": {"x": 0.5, "y": 0.46},
+          "dataQuality": "documented",
+          "notes": "~30,000 pages, separate from toner; accessed via the front cover."
+        },
+        {
+          "id": "adf",
+          "type": "adf",
+          "name": "Automatic Document Feeder",
+          "hotspot": {"x": 0.5, "y": 0.1},
+          "capacityPages": 30,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "tray1",
+          "type": "tray",
+          "name": "Tray (Cassette)",
+          "hotspot": {"x": 0.5, "y": 0.84},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "manual-feed",
+          "type": "manualFeed",
+          "name": "Manual Feed Slot",
+          "hotspot": {"x": 0.62, "y": 0.72},
+          "capacitySheets": 1,
+          "dataQuality": "documented",
+          "notes": "Single-sheet manual feed slot above the cassette."
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Tray",
+          "hotspot": {"x": 0.5, "y": 0.26},
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": null
+        }
+      ]
+    },
+    {
+      "id": "brother-hl-l2350dw",
+      "vendor": "Brother",
+      "canonicalName": "Brother HL-L2350DW",
+      "aliases": ["HL-L2350DW", "HL L2350", "L2350DW"],
+      "family": "brother_office",
+      "technology": "laser",
+      "colorCapability": "monochrome",
+      "deviceKind": "NetworkPrinter",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "TN-2420 / TN-2460",
+          "hotspot": {"x": 0.5, "y": 0.38},
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "drum",
+          "type": "drum",
+          "name": "Drum Unit",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": "DR-2400",
+          "hotspot": {"x": 0.5, "y": 0.46},
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "tray1",
+          "type": "tray",
+          "name": "Tray (Cassette)",
+          "hotspot": {"x": 0.5, "y": 0.84},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "manual-feed",
+          "type": "manualFeed",
+          "name": "Manual Feed Slot",
+          "hotspot": {"x": 0.62, "y": 0.72},
+          "capacitySheets": 1,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Tray",
+          "hotspot": {"x": 0.5, "y": 0.26},
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": null
+        }
+      ]
+    },
+    {
+      "id": "canon-ir-2425",
+      "vendor": "Canon",
+      "canonicalName": "Canon imageRUNNER 2425",
+      "aliases": ["imageRUNNER 2425", "iR2425", "IR2425"],
+      "family": "canon_enterprise",
+      "technology": "laser",
+      "colorCapability": "monochrome",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "none",
+      "dataQuality": "regional",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "C-EXV 42 / NPG-59 (regional)",
+          "hotspot": null,
+          "dataQuality": "regional",
+          "notes": "Enterprise chassis geometry varies by finisher/accessory configuration - component list only, no placed hotspots."
+        },
+        {
+          "id": "drum",
+          "type": "drum",
+          "name": "Drum Unit",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": null,
+          "dataQuality": "regional",
+          "notes": "Drum follows the toner part-number family; regional naming applies."
+        },
+        {
+          "id": "tray1",
+          "type": "tray",
+          "name": "Cassette 1",
+          "hotspot": null,
+          "capacitySheets": 550,
+          "dataQuality": "documented",
+          "notes": "Standard single 550-sheet cassette; optional second cassette adds Cassette 2."
+        },
+        {
+          "id": "bypass",
+          "type": "multipurposeTray",
+          "name": "Stack Bypass",
+          "hotspot": null,
+          "capacitySheets": 100,
+          "dataQuality": "documented",
+          "notes": "Side stack bypass on the right panel."
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Tray",
+          "hotspot": null,
+          "dataQuality": "documented",
+          "notes": null
+        }
+      ]
+    },
+    {
+      "id": "canon-pixma-g3410",
+      "vendor": "Canon",
+      "canonicalName": "Canon PIXMA G3410",
+      "aliases": ["PIXMA G3410", "G3410", "G3411"],
+      "family": "canon_photo",
+      "technology": "inkjet-inktank",
+      "colorCapability": "color",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "tank-black",
+          "type": "inkTank",
+          "name": "Black Ink Tank",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "GI-490 series (regional)",
+          "hotspot": {"x": 0.16, "y": 0.62},
+          "dataQuality": "regional",
+          "notes": "Integrated side-mounted ink tanks behind a lid."
+        },
+        {
+          "id": "tank-cyan",
+          "type": "inkTank",
+          "name": "Cyan Ink Tank",
+          "colorChannel": "cyan",
+          "colorHex": "#009FE3",
+          "partNumber": "GI-490 series (regional)",
+          "hotspot": {"x": 0.16, "y": 0.5},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-magenta",
+          "type": "inkTank",
+          "name": "Magenta Ink Tank",
+          "colorChannel": "magenta",
+          "colorHex": "#E5007D",
+          "partNumber": "GI-490 series (regional)",
+          "hotspot": {"x": 0.16, "y": 0.38},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "tank-yellow",
+          "type": "inkTank",
+          "name": "Yellow Ink Tank",
+          "colorChannel": "yellow",
+          "colorHex": "#FFD500",
+          "partNumber": "GI-490 series (regional)",
+          "hotspot": {"x": 0.16, "y": 0.26},
+          "dataQuality": "regional",
+          "notes": null
+        },
+        {
+          "id": "rear-feed",
+          "type": "tray",
+          "name": "Rear Paper Feed",
+          "hotspot": {"x": 0.5, "y": 0.1},
+          "capacitySheets": 60,
+          "dataQuality": "documented",
+          "notes": "Rear vertical feed."
+        }
+      ]
+    },
+    {
+      "id": "xerox-workcentre-6515",
+      "vendor": "Xerox",
+      "canonicalName": "Xerox WorkCentre 6515",
+      "aliases": ["WorkCentre 6515", "WC 6515", "6515"],
+      "family": "xerox_workcentre",
+      "technology": "laser",
+      "colorCapability": "color",
+      "deviceKind": "Multifunction",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "106R03475 / 106R03479 (HY)",
+          "hotspot": {"x": 0.3, "y": 0.42},
+          "dataQuality": "documented",
+          "notes": "Front door cartridge access, four slots."
+        },
+        {
+          "id": "toner-cyan",
+          "type": "toner",
+          "name": "Cyan Toner",
+          "colorChannel": "cyan",
+          "colorHex": "#009FE3",
+          "partNumber": "106R03476 / 106R03480 (HY)",
+          "hotspot": {"x": 0.44, "y": 0.42},
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "toner-magenta",
+          "type": "toner",
+          "name": "Magenta Toner",
+          "colorChannel": "magenta",
+          "colorHex": "#E5007D",
+          "partNumber": "106R03477 / 106R03481 (HY)",
+          "hotspot": {"x": 0.58, "y": 0.42},
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "toner-yellow",
+          "type": "toner",
+          "name": "Yellow Toner",
+          "colorChannel": "yellow",
+          "colorHex": "#FFD500",
+          "partNumber": "106R03478 / 106R03482 (HY)",
+          "hotspot": {"x": 0.72, "y": 0.42},
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "imaging-unit",
+          "type": "imagingUnit",
+          "name": "Imaging Units (per color)",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": null,
+          "dataQuality": "regional",
+          "notes": "Four imaging units behind the toner bay; part numbering varies by region - verify against the unit label."
+        },
+        {
+          "id": "tray1",
+          "type": "multipurposeTray",
+          "name": "Tray 1 (Bypass/MPT)",
+          "hotspot": {"x": 0.42, "y": 0.76},
+          "capacitySheets": 50,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "tray2",
+          "type": "tray",
+          "name": "Tray 2 (Cassette)",
+          "hotspot": {"x": 0.56, "y": 0.86},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": null
+        },
+        {
+          "id": "adf",
+          "type": "adf",
+          "name": "Document Feeder",
+          "hotspot": {"x": 0.5, "y": 0.1},
+          "capacityPages": 50,
+          "dataQuality": "documented",
+          "notes": "DADF on DNI variants."
+        }
+      ]
+    },
+    {
+      "id": "lexmark-ms421dn",
+      "vendor": "Lexmark",
+      "canonicalName": "Lexmark MS421dn",
+      "aliases": ["MS421dn", "MS421", "MS421dtn"],
+      "family": "lexmark_ms_cx",
+      "technology": "laser",
+      "colorCapability": "monochrome",
+      "deviceKind": "NetworkPrinter",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "toner-black",
+          "type": "toner",
+          "name": "Black Toner",
+          "colorChannel": "black",
+          "colorHex": "#141414",
+          "partNumber": "58D1000 / 58D2000 / 58D2H00",
+          "hotspot": {"x": 0.5, "y": 0.4},
+          "dataQuality": "documented",
+          "notes": "1.5k / 5k / 20k HY yield options, front door access."
+        },
+        {
+          "id": "imaging-unit",
+          "type": "imagingUnit",
+          "name": "Imaging Unit",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": "58D0Z00",
+          "hotspot": {"x": 0.5, "y": 0.5},
+          "dataQuality": "documented",
+          "notes": "Separate imaging unit below the toner bay."
+        },
+        {
+          "id": "maintenance-kit",
+          "type": "maintenanceKit",
+          "name": "Maintenance Kit",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": "56F2Z00",
+          "hotspot": null,
+          "dataQuality": "documented",
+          "notes": "Fuser + transfer roller + pickup rollers kit; rear access."
+        },
+        {
+          "id": "tray1",
+          "type": "tray",
+          "name": "Tray 1 (Cassette)",
+          "hotspot": {"x": 0.5, "y": 0.82},
+          "capacitySheets": 250,
+          "dataQuality": "documented",
+          "notes": "Optional 550-sheet trays add Tray 2/3 depending on configuration."
+        },
+        {
+          "id": "output-bin",
+          "type": "outputBin",
+          "name": "Output Bin",
+          "hotspot": {"x": 0.5, "y": 0.24},
+          "dataQuality": "documented",
+          "notes": null
+        }
+      ]
+    },
+    {
+      "id": "zebra-zd420",
+      "vendor": "Zebra",
+      "canonicalName": "Zebra ZD420",
+      "aliases": ["ZD420", "Zebra ZD420"],
+      "family": "label_printer",
+      "technology": "thermal",
+      "colorCapability": "monochrome",
+      "deviceKind": "LabelOrThermal",
+      "layoutQuality": "approximate",
+      "dataQuality": "documented",
+      "components": [
+        {
+          "id": "media-roll",
+          "type": "mediaRoll",
+          "name": "Media Roll",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": {"x": 0.5, "y": 0.4},
+          "dataQuality": "documented",
+          "notes": "Direct thermal label roll inside the open cover; no ink/toner consumable exists on thermal printers."
+        },
+        {
+          "id": "ribbon",
+          "type": "ribbon",
+          "name": "Transfer Ribbon (TT variants)",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": {"x": 0.5, "y": 0.55},
+          "dataQuality": "documented",
+          "notes": "Only on thermal-transfer (TT) variants; direct-thermal (DT) units have no ribbon."
+        },
+        {
+          "id": "printhead",
+          "type": "printhead",
+          "name": "Print Head",
+          "colorChannel": "none",
+          "colorHex": null,
+          "partNumber": null,
+          "hotspot": null,
+          "dataQuality": "documented",
+          "notes": "203/300 dpi replaceable head; user-replaceable, no level telemetry - status from printer diagnostics only."
+        }
+      ]
+    }
+  ]
+}

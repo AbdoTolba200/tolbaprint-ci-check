@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TolbaPrint Local Console</title>
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">TolbaPrint Local Console</p>
+        <h1>Printer intelligence on your LAN</h1>
+        <p class="sub">Browse printers, inspect live health, upload files from your phone, and submit print jobs to TolbaPrint locally.</p>
+      </div>
+      <div class="status-pill">
+        <span id="health-dot"></span>
+        <span id="health-text">Checking service...</span>
+      </div>
+    </header>
+
+    <section class="stats-grid">
+      <article class="stat-card"><span class="stat-label">Printers</span><strong id="overview-printers">--</strong></article>
+      <article class="stat-card"><span class="stat-label">Online</span><strong id="overview-online">--</strong></article>
+      <article class="stat-card"><span class="stat-label">Jobs</span><strong id="overview-jobs">--</strong></article>
+      <article class="stat-card"><span class="stat-label">Active jobs</span><strong id="overview-active">--</strong></article>
+    </section>
+
+    <section class="card">
+      <h2>1) Pairing & Session</h2>
+      <p class="hint">The service is local-only. Pair once to create a short-lived session token on this device.</p>
+      <div class="row">
+        <button id="start-pairing">Generate pairing code</button>
+        <input id="pairing-code" type="text" maxlength="12" placeholder="Enter pairing code" />
+        <button id="create-session">Create session</button>
+      </div>
+      <p id="pairing-info" class="mono small"></p>
+    </section>
+
+    <section class="grid two-left">
+      <article class="card">
+        <div class="row between">
+          <div>
+            <h2>2) Printers</h2>
+            <p class="hint">Tap a printer to load identity, status, capabilities, and diagnostics.</p>
+          </div>
+          <button id="refresh-printers">Refresh printers</button>
+        </div>
+        <ul id="printers" class="list cards"></ul>
+      </article>
+
+      <article class="card">
+        <div class="row between">
+          <div>
+            <h2>3) Selected printer</h2>
+            <p id="selected-printer-title" class="mono">No printer selected</p>
+          </div>
+        </div>
+        <div id="selected-printer-summary" class="summary-grid"></div>
+        <pre id="printer-status" class="panel"></pre>
+        <pre id="printer-capabilities" class="panel"></pre>
+        <pre id="printer-diagnostics" class="panel"></pre>
+      </article>
+    </section>
+
+    <section class="grid two-left">
+      <article class="card">
+        <div class="row between">
+          <div>
+            <h2>4) Local files</h2>
+            <p class="hint">Choose an uploaded file or a file already visible to TolbaPrint.</p>
+          </div>
+          <button id="refresh-files">Refresh files</button>
+        </div>
+        <ul id="files" class="list"></ul>
+      </article>
+
+      <article class="card">
+        <h2>5) Upload file</h2>
+        <div class="row">
+          <input id="upload-file" type="file" />
+          <button id="upload-btn">Upload</button>
+        </div>
+        <p id="upload-result" class="mono small"></p>
+
+        <h2 style="margin-top:18px;">6) Submit print</h2>
+        <div class="row">
+          <input id="print-printer-id" type="text" placeholder="Printer ID" />
+          <input id="print-file-path" type="text" placeholder="Local file path" />
+        </div>
+        <div class="row">
+          <input id="print-copies" type="number" min="1" max="999" value="1" />
+          <input id="print-range" type="text" value="All" />
+          <button id="submit-print">Print</button>
+        </div>
+        <p id="print-result" class="mono small"></p>
+      </article>
+    </section>
+
+    <section class="card">
+      <div class="row between">
+        <div>
+          <h2>7) Live jobs</h2>
+          <p class="hint">The web console polls the local backend for live job updates.</p>
+        </div>
+        <button id="refresh-jobs">Refresh jobs</button>
+      </div>
+      <div id="jobs-summary" class="summary-grid compact"></div>
+      <ul id="jobs" class="list"></ul>
+    </section>
+  </main>
+
+  <script src="/web/app.js"></script>
+</body>
+</html>

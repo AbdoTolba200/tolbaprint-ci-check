@@ -1,0 +1,1619 @@
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const IPP_VERSION_MAJOR: u8 = 0x01;
+const IPP_VERSION_MINOR: u8 = 0x01;
+
+const OP_PRINT_JOB: u16 = 0x0002;
+const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
+const OP_GET_JOB_ATTRIBUTES: u16 = 0x0009;
+const OP_CANCEL_JOB: u16 = 0x0008;
+
+const TAG_OPERATION_ATTRIBUTES: u8 = 0x01;
+const TAG_JOB_ATTRIBUTES: u8 = 0x02;
+const TAG_PRINTER_ATTRIBUTES: u8 = 0x04;
+const TAG_END_OF_ATTRIBUTES: u8 = 0x03;
+
+const TAG_INTEGER: u8 = 0x21;
+const TAG_BOOLEAN: u8 = 0x22;
+const TAG_ENUM: u8 = 0x23;
+const TAG_RANGE_OF_INTEGER: u8 = 0x33;
+const TAG_TEXT_WITHOUT_LANGUAGE: u8 = 0x41;
+const TAG_NAME_WITHOUT_LANGUAGE: u8 = 0x42;
+const TAG_KEYWORD: u8 = 0x44;
+const TAG_URI: u8 = 0x45;
+const TAG_CHARSET: u8 = 0x47;
+const TAG_NATURAL_LANGUAGE: u8 = 0x48;
+const TAG_MIME_MEDIA_TYPE: u8 = 0x49;
+
+#[derive(Debug, Clone)]
+pub struct IppEndpointInput {
+    pub host: String,
+    pub port: i32,
+    pub path: String,
+    pub service_type: String,
+    pub protocol_hint: String,
+    pub timeout_ms: i32,
+    pub allow_self_signed_tls: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct IppJobOptions {
+    #[serde(default)]
+    pub media: String,
+    #[serde(default)]
+    pub media_source: String,
+    #[serde(default)]
+    pub sides: String,
+    #[serde(default)]
+    pub print_color_mode: String,
+    #[serde(default)]
+    pub print_quality: i32,
+    #[serde(default)]
+    pub print_scaling: String,
+    #[serde(default)]
+    pub page_range: String,
+    #[serde(default)]
+    pub margins_preset: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IppAttributeEntry {
+    pub group: String,
+    pub name: String,
+    pub value: String,
+    pub value_tag: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IppOperationResult {
+    pub ok: bool,
+    pub operation: String,
+    pub trace_request_id: String,
+    pub classification: String,
+    pub reason: String,
+    pub scheme: String,
+    pub host: String,
+    pub port: u16,
+    pub path: String,
+    pub endpoint_url: String,
+    pub printer_uri: String,
+    pub service_type: String,
+    pub protocol_hint: String,
+    pub http_status: i32,
+    pub ipp_status_code: i32,
+    pub ipp_status_text: String,
+    pub request_id: i32,
+    pub tcp_reachable: bool,
+    pub http_post_count: i32,
+    pub request_has_copies: bool,
+    pub request_has_media_source: bool,
+    pub request_has_sides: bool,
+    pub request_has_print_color_mode: bool,
+    pub request_has_print_quality: bool,
+    pub request_has_print_scaling: bool,
+    pub request_has_page_ranges: bool,
+    pub requested_copies: i32,
+    pub copies_supported_reported: bool,
+    pub copies_supported_values: String,
+    pub attributes: Vec<IppAttributeEntry>,
+    pub job_id: i32,
+    pub job_state: i32,
+    /// "failed" = definitive failure. "uncertain" = the request body reached the
+    /// wire but the outcome is unknown (response lost / undecodable) — callers
+    /// MUST NOT auto-retry (duplicate-print risk).
+    pub outcome: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone)]
+struct NormalizedEndpoint {
+    scheme: String,
+    host: String,
+    port: u16,
+    path: String,
+    endpoint_url: String,
+    printer_uri: String,
+    classification: String,
+}
+
+#[derive(Debug)]
+struct ParsedIppResponse {
+    status_code: u16,
+    request_id: u32,
+    attributes: Vec<IppAttributeEntry>,
+    job_id: i32,
+    job_state: i32,
+}
+
+#[derive(Debug)]
+struct HttpIppResponse {
+    status_code: i32,
+    body: Vec<u8>,
+    tcp_reachable: bool,
+}
+
+/// Which phase of the HTTP/IPP exchange failed. WriteBody/ReadResponse failures mean
+/// the request body already reached the wire — the printer may have processed the job,
+/// so the caller must treat the outcome as UNKNOWN and never auto-retry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum HttpSendStage {
+    Connect,
+    WriteHeader,
+    WriteBody,
+    ReadResponse,
+}
+
+#[derive(Debug, Clone)]
+struct HttpSendError {
+    stage: HttpSendStage,
+    message: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct IppRequestDiagnostics {
+    has_copies: bool,
+    has_media_source: bool,
+    has_sides: bool,
+    has_print_color_mode: bool,
+    has_print_quality: bool,
+    has_print_scaling: bool,
+    has_page_ranges: bool,
+    requested_copies: i32,
+}
+
+fn rust_trace(trace_id: &str, message: &str) {
+    eprintln!("[TolbaPrintRust][{}] {}", trace_id, message);
+}
+
+pub fn get_printer_attributes(
+    input: IppEndpointInput,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let operation = "Get-Printer-Attributes";
+    execute_ipp_operation(
+        input,
+        operation,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        trace_request_id,
+    )
+}
+
+pub fn get_job_attributes(
+    input: IppEndpointInput,
+    target_job_id: i32,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let operation = "Get-Job-Attributes";
+    execute_ipp_operation(
+        input,
+        operation,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(target_job_id),
+        trace_request_id,
+    )
+}
+
+pub fn cancel_job(
+    input: IppEndpointInput,
+    target_job_id: i32,
+    message: &str,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let operation = "Cancel-Job";
+    execute_ipp_operation(
+        input,
+        operation,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(message),
+        Some(target_job_id),
+        trace_request_id,
+    )
+}
+
+pub fn print_job(
+    input: IppEndpointInput,
+    document_name: &str,
+    mime_type: &str,
+    document: &[u8],
+    copies: i32,
+    job_options: IppJobOptions,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let operation = "Print-Job";
+    execute_ipp_operation(
+        input,
+        operation,
+        Some(document_name),
+        Some(mime_type),
+        Some(document),
+        Some(copies),
+        Some(job_options),
+        None,
+        None,
+        trace_request_id,
+    )
+}
+
+fn execute_ipp_operation(
+    input: IppEndpointInput,
+    operation: &str,
+    document_name: Option<&str>,
+    mime_type: Option<&str>,
+    document: Option<&[u8]>,
+    copies: Option<i32>,
+    job_options: Option<IppJobOptions>,
+    cancel_message: Option<&str>,
+    target_job_id: Option<i32>,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let mut result = base_result(operation, &input, trace_request_id);
+    let normalized = match normalize_endpoint(&input) {
+        Ok(endpoint) => endpoint,
+        Err(reason) => {
+            result.classification = "Unsupported".to_string();
+            result.reason = reason.clone();
+            result.error = reason;
+            return result;
+        }
+    };
+    apply_endpoint_to_result(&mut result, &normalized);
+    rust_trace(
+        &result.trace_request_id,
+        &format!(
+            "operation={} start endpoint={} printerUri={}",
+            operation, normalized.endpoint_url, normalized.printer_uri
+        ),
+    );
+
+    let request_id = next_request_id();
+    let (request_body, request_diag) = if operation == "Get-Printer-Attributes" {
+        (
+            build_get_printer_attributes_request(&normalized.printer_uri, request_id),
+            IppRequestDiagnostics::default(),
+        )
+    } else if operation == "Get-Job-Attributes" {
+        let job_id = target_job_id.unwrap_or(-1);
+        if job_id <= 0 {
+            result.classification = "Unsupported".to_string();
+            result.reason = "Get-Job-Attributes requires a positive job-id.".to_string();
+            result.error = result.reason.clone();
+            return result;
+        }
+        (
+            build_get_job_attributes_request(&normalized.printer_uri, job_id, request_id),
+            IppRequestDiagnostics::default(),
+        )
+    } else if operation == "Cancel-Job" {
+        let job_id = target_job_id.unwrap_or(-1);
+        if job_id <= 0 {
+            result.classification = "Unsupported".to_string();
+            result.reason = "Cancel-Job requires a positive job-id.".to_string();
+            result.error = result.reason.clone();
+            return result;
+        }
+        (
+            build_cancel_job_request(
+                &normalized.printer_uri,
+                job_id,
+                cancel_message.unwrap_or(""),
+                request_id,
+            ),
+            IppRequestDiagnostics::default(),
+        )
+    } else {
+        let default_options = IppJobOptions::default();
+        let options_ref = job_options.as_ref().unwrap_or(&default_options);
+        build_print_job_request(
+            &normalized.printer_uri,
+            request_id,
+            document_name.unwrap_or("TolbaPrint Job"),
+            mime_type.unwrap_or("application/octet-stream"),
+            document.unwrap_or(&[]),
+            copies.unwrap_or(1),
+            options_ref,
+        )
+    };
+    result.request_has_copies = request_diag.has_copies;
+    result.request_has_media_source = request_diag.has_media_source;
+    result.request_has_sides = request_diag.has_sides;
+    result.request_has_print_color_mode = request_diag.has_print_color_mode;
+    result.request_has_print_quality = request_diag.has_print_quality;
+    result.request_has_print_scaling = request_diag.has_print_scaling;
+    result.request_has_page_ranges = request_diag.has_page_ranges;
+    result.requested_copies = request_diag.requested_copies;
+    result.http_post_count = 1;
+    rust_trace(
+        &result.trace_request_id,
+        &format!(
+            "operation={} request attributes copies={} mediaSource={} sides={} colorMode={} quality={} scaling={} pageRanges={} requestedCopies={}",
+            operation,
+            result.request_has_copies,
+            result.request_has_media_source,
+            result.request_has_sides,
+            result.request_has_print_color_mode,
+            result.request_has_print_quality,
+            result.request_has_print_scaling,
+            result.request_has_page_ranges,
+            result.requested_copies
+        ),
+    );
+
+    let http = match send_http_ipp(
+        &normalized,
+        &request_body,
+        input.timeout_ms,
+        input.allow_self_signed_tls,
+        trace_request_id,
+    ) {
+        Ok(http) => http,
+        Err(error) => {
+            result.classification = "Limited".to_string();
+            result.reason = format!("Failed to reach endpoint: {}", error.message);
+            result.error = result.reason.clone();
+            result.outcome = match error.stage {
+                HttpSendStage::WriteBody | HttpSendStage::ReadResponse => "uncertain".to_string(),
+                HttpSendStage::Connect | HttpSendStage::WriteHeader => "failed".to_string(),
+            };
+            return result;
+        }
+    };
+
+    result.tcp_reachable = http.tcp_reachable;
+    result.http_status = http.status_code;
+
+    if http.status_code < 200 || http.status_code > 299 {
+        result.classification = "ReachableButUnconfirmed".to_string();
+        result.reason = format!("Endpoint responded with HTTP status {}.", http.status_code);
+        result.error = result.reason.clone();
+        result.outcome = "failed".to_string();
+        return result;
+    }
+
+    let parsed = match parse_ipp_response(&http.body) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            result.classification = "ReachableButUnconfirmed".to_string();
+            result.reason = format!("Endpoint responded, but IPP decode failed: {error}");
+            result.error = result.reason.clone();
+            // A 2xx arrived but the IPP body is undecodable: the printer may have
+            // accepted the job, so the outcome is genuinely unknown.
+            result.outcome = "uncertain".to_string();
+            return result;
+        }
+    };
+
+    result.request_id = parsed.request_id as i32;
+    result.ipp_status_code = parsed.status_code as i32;
+    result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
+    result.attributes = parsed.attributes;
+    result.job_id = parsed.job_id;
+    result.job_state = parsed.job_state;
+    let copies_supported_values = extract_attribute_values(&result.attributes, "copies-supported");
+    result.copies_supported_reported = !copies_supported_values.is_empty();
+    result.copies_supported_values = copies_supported_values.join(",");
+    rust_trace(
+        &result.trace_request_id,
+        &format!(
+            "operation={} response httpStatus={} ippStatusCode={} ippStatusText={} copiesSupportedReported={} copiesSupportedValues={}",
+            operation,
+            result.http_status,
+            result.ipp_status_code,
+            result.ipp_status_text,
+            result.copies_supported_reported,
+            result.copies_supported_values
+        ),
+    );
+
+    if is_ipp_success(parsed.status_code) {
+        result.ok = true;
+        if operation == "Print-Job" && parsed.job_id > 0 {
+            result.reason = format!(
+                "Print-Job accepted (IPP status {} - {}), job-id={}.",
+                parsed.status_code, result.ipp_status_text, parsed.job_id
+            );
+        } else if operation == "Get-Job-Attributes" {
+            result.reason = format!(
+                "Get-Job-Attributes succeeded (IPP status {} - {}), job-state={}.",
+                parsed.status_code,
+                result.ipp_status_text,
+                job_state_name(parsed.job_state)
+            );
+        } else if operation == "Cancel-Job" {
+            result.reason = format!(
+                "Cancel-Job accepted (IPP status {} - {}), job-id={}.",
+                parsed.status_code, result.ipp_status_text, target_job_id.unwrap_or(-1)
+            );
+        } else {
+            result.reason = format!(
+                "{operation} succeeded (IPP status {} - {}).",
+                parsed.status_code, result.ipp_status_text
+            );
+        }
+    } else {
+        result.ok = false;
+        result.classification = "Limited".to_string();
+        result.reason = format!(
+            "{operation} failed with IPP status {} ({}).",
+            parsed.status_code, result.ipp_status_text
+        );
+        result.error = result.reason.clone();
+    }
+
+    result
+}
+
+fn base_result(
+    operation: &str,
+    input: &IppEndpointInput,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    IppOperationResult {
+        ok: false,
+        operation: operation.to_string(),
+        trace_request_id: trace_request_id.to_string(),
+        classification: "Unsupported".to_string(),
+        reason: String::new(),
+        scheme: String::new(),
+        host: input.host.trim().trim_end_matches('.').to_string(),
+        port: if input.port > 0 { input.port as u16 } else { 0 },
+        path: normalize_path(&input.path),
+        endpoint_url: String::new(),
+        printer_uri: String::new(),
+        service_type: input.service_type.clone(),
+        protocol_hint: input.protocol_hint.clone(),
+        http_status: 0,
+        ipp_status_code: -1,
+        ipp_status_text: String::new(),
+        request_id: 0,
+        tcp_reachable: false,
+        http_post_count: 0,
+        request_has_copies: false,
+        request_has_media_source: false,
+        request_has_sides: false,
+        request_has_print_color_mode: false,
+        request_has_print_quality: false,
+        request_has_print_scaling: false,
+        request_has_page_ranges: false,
+        requested_copies: 0,
+        copies_supported_reported: false,
+        copies_supported_values: String::new(),
+        attributes: Vec::new(),
+        job_id: -1,
+        job_state: -1,
+        outcome: "failed".to_string(),
+        error: String::new(),
+    }
+}
+
+fn apply_endpoint_to_result(result: &mut IppOperationResult, endpoint: &NormalizedEndpoint) {
+    result.scheme = endpoint.scheme.clone();
+    result.host = endpoint.host.clone();
+    result.port = endpoint.port;
+    result.path = endpoint.path.clone();
+    result.endpoint_url = endpoint.endpoint_url.clone();
+    result.printer_uri = endpoint.printer_uri.clone();
+    result.classification = endpoint.classification.clone();
+}
+
+fn normalize_endpoint(input: &IppEndpointInput) -> Result<NormalizedEndpoint, String> {
+    let host = input.host.trim().trim_end_matches('.').to_string();
+    if host.is_empty() {
+        return Err("Missing endpoint host.".to_string());
+    }
+
+    let mut path = normalize_path(&input.path);
+    if path.is_empty() {
+        path = "/".to_string();
+    }
+
+    let hint = format!("{} {}", input.protocol_hint, input.service_type).to_lowercase();
+    let scheme = if hint.contains("ipps") || hint.contains("https") {
+        "https".to_string()
+    } else {
+        "http".to_string()
+    };
+
+    let port = if input.port > 0 {
+        input.port as u16
+    } else if scheme == "https" {
+        443
+    } else {
+        631
+    };
+
+    let endpoint_url = if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) {
+        format!("{scheme}://{host}{path}")
+    } else {
+        format!("{scheme}://{host}:{port}{path}")
+    };
+    let printer_uri_scheme = if scheme == "https" { "ipps" } else { "ipp" };
+    let printer_uri = format!("{printer_uri_scheme}://{host}:{port}{path}");
+
+    let is_standard = scheme == "http" && port == 631 && is_standard_ipp_path(&path);
+    let classification = if is_standard {
+        "StandardIPP".to_string()
+    } else if scheme == "http" {
+        "CustomIPP".to_string()
+    } else {
+        "ReachableButUnconfirmed".to_string()
+    };
+
+    Ok(NormalizedEndpoint {
+        scheme,
+        host,
+        port,
+        path,
+        endpoint_url,
+        printer_uri,
+        classification,
+    })
+}
+
+fn normalize_path(raw: &str) -> String {
+    let base = raw
+        .trim()
+        .split('?')
+        .next()
+        .unwrap_or(raw)
+        .split('#')
+        .next()
+        .unwrap_or(raw)
+        .trim();
+    if base.is_empty() {
+        return "/".to_string();
+    }
+    if base.starts_with('/') {
+        base.to_string()
+    } else {
+        format!("/{base}")
+    }
+}
+
+fn is_standard_ipp_path(path: &str) -> bool {
+    let token = path.to_ascii_lowercase();
+    matches!(
+        token.as_str(),
+        "/" | "/ipp/print" | "/ipp/printer" | "/printers" | "/printers/"
+    )
+}
+
+fn next_request_id() -> u32 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_else(|_| Duration::from_secs(0));
+    (now.as_millis() as u32).wrapping_add(now.subsec_nanos())
+}
+
+fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_GET_PRINTER_ATTRIBUTES);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+
+    let requested = [
+        "printer-name",
+        "printer-state",
+        "printer-state-reasons",
+        "printer-is-accepting-jobs",
+        "printer-make-and-model",
+        "copies-supported",
+        "document-format-supported",
+        "media-supported",
+        "sides-supported",
+    ];
+    append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
+    for value in requested.iter().skip(1) {
+        append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out
+}
+
+fn build_get_job_attributes_request(printer_uri: &str, job_id: i32, request_id: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_GET_JOB_ATTRIBUTES);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+    append_attr_integer(&mut out, "job-id", job_id);
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "requesting-user-name",
+        "tolbaprint",
+    );
+
+    let requested = [
+        "job-id",
+        "job-state",
+        "job-state-reasons",
+        "job-impressions-completed",
+        "job-media-sheets-completed",
+        "job-k-octets",
+        "job-name",
+    ];
+    append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
+    for value in requested.iter().skip(1) {
+        append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out
+}
+
+fn job_state_name(state: i32) -> &'static str {
+    match state {
+        3 => "pending",
+        4 => "pending-held",
+        5 => "processing",
+        6 => "processing-stopped",
+        7 => "canceled",
+        8 => "aborted",
+        9 => "completed",
+        _ => "unknown",
+    }
+}
+
+/// RFC 8011 Cancel-Job: operation-attributes only (charset, natural-language,
+/// printer-uri, job-id, requesting-user-name and an optional user message);
+/// no requested-attributes group and no document payload.
+fn build_cancel_job_request(
+    printer_uri: &str,
+    job_id: i32,
+    message: &str,
+    request_id: u32,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_CANCEL_JOB);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+    append_attr_integer(&mut out, "job-id", job_id);
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "requesting-user-name",
+        "tolbaprint",
+    );
+    let trimmed_message = message.trim();
+    if !trimmed_message.is_empty() {
+        append_attr_string(
+            &mut out,
+            TAG_NAME_WITHOUT_LANGUAGE,
+            "message",
+            trimmed_message,
+        );
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out
+}
+
+fn build_print_job_request(
+    printer_uri: &str,
+    request_id: u32,
+    document_name: &str,
+    mime_type: &str,
+    document: &[u8],
+    copies: i32,
+    job_options: &IppJobOptions,
+) -> (Vec<u8>, IppRequestDiagnostics) {
+    let mut out = Vec::new();
+    let mut diag = IppRequestDiagnostics::default();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_PRINT_JOB);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "requesting-user-name",
+        "tolbaprint",
+    );
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "job-name",
+        sanitize_job_name(document_name),
+    );
+    append_attr_string(
+        &mut out,
+        TAG_MIME_MEDIA_TYPE,
+        "document-format",
+        sanitize_mime_type(mime_type),
+    );
+    out.push(TAG_JOB_ATTRIBUTES);
+    let normalized_copies = copies.clamp(1, 999);
+    append_attr_integer(&mut out, "copies", normalized_copies);
+    diag.has_copies = true;
+    diag.requested_copies = normalized_copies;
+    if append_optional_keyword(&mut out, "media", &job_options.media) {
+        // media presence is diagnostic-only for now.
+    }
+    if append_optional_keyword(&mut out, "media-source", &job_options.media_source) {
+        diag.has_media_source = true;
+    }
+    if append_optional_keyword(&mut out, "sides", &job_options.sides) {
+        diag.has_sides = true;
+    }
+    if append_optional_keyword(&mut out, "print-color-mode", &job_options.print_color_mode) {
+        diag.has_print_color_mode = true;
+    }
+    if (3..=5).contains(&job_options.print_quality) {
+        append_attr_enum(&mut out, "print-quality", job_options.print_quality);
+        diag.has_print_quality = true;
+    }
+    if append_optional_keyword(&mut out, "print-scaling", &job_options.print_scaling) {
+        diag.has_print_scaling = true;
+    }
+    if append_optional_page_range(&mut out, &job_options.page_range) {
+        diag.has_page_ranges = true;
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out.extend_from_slice(document);
+    (out, diag)
+}
+
+fn sanitize_job_name(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        "TolbaPrint Job"
+    } else {
+        trimmed
+    }
+}
+
+fn sanitize_mime_type(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        "application/octet-stream"
+    } else {
+        trimmed
+    }
+}
+
+fn append_attr_string(out: &mut Vec<u8>, value_tag: u8, name: &str, value: &str) {
+    out.push(value_tag);
+    write_u16(out, name.len() as u16);
+    out.extend_from_slice(name.as_bytes());
+    write_u16(out, value.len() as u16);
+    out.extend_from_slice(value.as_bytes());
+}
+
+fn append_additional_attr_value(out: &mut Vec<u8>, value_tag: u8, value: &str) {
+    out.push(value_tag);
+    write_u16(out, 0);
+    write_u16(out, value.len() as u16);
+    out.extend_from_slice(value.as_bytes());
+}
+
+fn append_attr_integer(out: &mut Vec<u8>, name: &str, value: i32) {
+    out.push(TAG_INTEGER);
+    write_u16(out, name.len() as u16);
+    out.extend_from_slice(name.as_bytes());
+    write_u16(out, 4);
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
+    out.push(TAG_ENUM);
+    write_u16(out, name.len() as u16);
+    out.extend_from_slice(name.as_bytes());
+    write_u16(out, 4);
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn append_optional_keyword(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
+    let token = value.trim();
+    if token.is_empty() {
+        return false;
+    }
+    append_attr_string(out, TAG_KEYWORD, name, token);
+    true
+}
+
+fn append_optional_page_range(out: &mut Vec<u8>, page_range: &str) -> bool {
+    let ranges = parse_page_ranges(page_range);
+    if ranges.is_empty() {
+        return false;
+    }
+    for (index, (start, end)) in ranges.iter().enumerate() {
+        append_page_range_value(
+            out,
+            if index == 0 {
+                Some("page-ranges")
+            } else {
+                None
+            },
+            *start,
+            *end,
+        );
+    }
+    true
+}
+
+fn parse_page_ranges(page_range: &str) -> Vec<(i32, i32)> {
+    let token = page_range.trim();
+    if token.is_empty() || token.eq_ignore_ascii_case("all") {
+        return Vec::new();
+    }
+    let mut parsed = Vec::new();
+    for segment in token.split(',').map(|v| v.trim()).filter(|v| !v.is_empty()) {
+        let (start, end) = if let Some((start_raw, end_raw)) = segment.split_once('-') {
+            let start = start_raw.trim().parse::<i32>().ok();
+            let end = end_raw.trim().parse::<i32>().ok();
+            match (start, end) {
+                (Some(s), Some(e)) => (s, e),
+                _ => return Vec::new(),
+            }
+        } else {
+            match segment.parse::<i32>() {
+                Ok(single) => (single, single),
+                Err(_) => return Vec::new(),
+            }
+        };
+        if start <= 0 || end < start {
+            return Vec::new();
+        }
+        parsed.push((start, end));
+    }
+    parsed
+}
+
+fn append_page_range_value(out: &mut Vec<u8>, name: Option<&str>, start: i32, end: i32) {
+    out.push(TAG_RANGE_OF_INTEGER);
+    if let Some(attr_name) = name {
+        write_u16(out, attr_name.len() as u16);
+        out.extend_from_slice(attr_name.as_bytes());
+    } else {
+        write_u16(out, 0);
+    }
+    write_u16(out, 8);
+    out.extend_from_slice(&start.to_be_bytes());
+    out.extend_from_slice(&end.to_be_bytes());
+}
+
+fn write_u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn write_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+#[derive(Debug)]
+struct NoCertificateVerification;
+
+impl rustls::client::danger::ServerCertVerifier for NoCertificateVerification {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+fn send_http_ipp(
+    endpoint: &NormalizedEndpoint,
+    body: &[u8],
+    timeout_ms: i32,
+    allow_self_signed_tls: bool,
+    trace_request_id: &str,
+) -> Result<HttpIppResponse, HttpSendError> {
+    let timeout = Duration::from_millis(timeout_ms.max(900) as u64);
+    let addr_text = format!("{}:{}", endpoint.host, endpoint.port);
+    let addrs: Vec<_> = addr_text
+        .to_socket_addrs()
+        .map_err(|e| HttpSendError {
+            stage: HttpSendStage::Connect,
+            message: format!("DNS/endpoint resolution failed: {e}"),
+        })?
+        .collect();
+    if addrs.is_empty() {
+        return Err(HttpSendError {
+            stage: HttpSendStage::Connect,
+            message: "No resolved addresses for endpoint.".to_string(),
+        });
+    }
+
+    let mut stream_opt = None;
+    let mut last_error = String::new();
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, timeout) {
+            Ok(stream) => {
+                stream_opt = Some(stream);
+                break;
+            }
+            Err(error) => {
+                last_error = error.to_string();
+            }
+        }
+    }
+    let stream = match stream_opt {
+        Some(stream) => stream,
+        None => {
+            return Err(HttpSendError {
+                stage: HttpSendStage::Connect,
+                message: format!("TCP connect failed: {last_error}"),
+            })
+        }
+    };
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| HttpSendError {
+            stage: HttpSendStage::Connect,
+            message: format!("Read-timeout setup failed: {e}"),
+        })?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|e| HttpSendError {
+            stage: HttpSendStage::Connect,
+            message: format!("Write-timeout setup failed: {e}"),
+        })?;
+
+    let host_header = if endpoint.port == 80 || endpoint.port == 443 {
+        endpoint.host.clone()
+    } else {
+        format!("{}:{}", endpoint.host, endpoint.port)
+    };
+
+    let request_header = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: TolbaPrintRust/4A\r\nAccept: application/ipp\r\nContent-Type: application/ipp\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        endpoint.path,
+        host_header,
+        body.len()
+    );
+
+    let mut raw = Vec::new();
+
+    if endpoint.scheme == "https" {
+        rust_trace(trace_request_id, "TLS handshake starting...");
+
+        let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap();
+
+        let config = if allow_self_signed_tls {
+            rust_trace(
+                trace_request_id,
+                "TLS certificate verification SKIPPED (allow-self-signed requested by user setting).",
+            );
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
+                .with_no_client_auth()
+        } else {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            builder
+                .with_root_certificates(roots)
+                .with_no_client_auth()
+        };
+
+        let server_name = rustls::pki_types::ServerName::try_from(endpoint.host.as_str())
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::Connect,
+                message: format!("Invalid DNS name: {e}"),
+            })?
+            .to_owned();
+
+        let mut conn = rustls::ClientConnection::new(Arc::new(config), server_name)
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::Connect,
+                message: format!("TLS connection creation failed: {e}"),
+            })?;
+
+        let mut tcp_stream = stream;
+        let mut tls_stream = rustls::Stream::new(&mut conn, &mut tcp_stream);
+
+        rust_trace(trace_request_id, "TLS stream established.");
+
+        tls_stream
+            .write_all(request_header.as_bytes())
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteHeader,
+                message: format!("HTTP header write failed (TLS): {e}"),
+            })?;
+        tls_stream
+            .write_all(body)
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteBody,
+                message: format!("IPP payload write failed (TLS): {e}"),
+            })?;
+        tls_stream
+            .flush()
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteBody,
+                message: format!("Flush failed (TLS): {e}"),
+            })?;
+
+        tls_stream
+            .read_to_end(&mut raw)
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::ReadResponse,
+                message: format!("HTTP response read failed (TLS): {e}"),
+            })?;
+    } else {
+        let mut tcp_stream = stream;
+        tcp_stream
+            .write_all(request_header.as_bytes())
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteHeader,
+                message: format!("HTTP header write failed: {e}"),
+            })?;
+        tcp_stream
+            .write_all(body)
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteBody,
+                message: format!("IPP payload write failed: {e}"),
+            })?;
+        tcp_stream
+            .flush()
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::WriteBody,
+                message: format!("Flush failed: {e}"),
+            })?;
+
+        tcp_stream
+            .read_to_end(&mut raw)
+            .map_err(|e| HttpSendError {
+                stage: HttpSendStage::ReadResponse,
+                message: format!("HTTP response read failed: {e}"),
+            })?;
+    }
+
+    parse_http_ipp_response(&raw).map_err(|e| HttpSendError {
+        stage: HttpSendStage::ReadResponse,
+        message: e,
+    })
+}
+
+fn parse_http_ipp_response(raw: &[u8]) -> Result<HttpIppResponse, String> {
+    let split_index = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "Malformed HTTP response: missing header separator.".to_string())?;
+    let header = &raw[..split_index];
+    let mut body = raw[split_index + 4..].to_vec();
+    let header_text = String::from_utf8_lossy(header);
+    let mut lines = header_text.split("\r\n");
+    let status_line = lines.next().unwrap_or_default().trim();
+    let status_code = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse::<i32>().ok())
+        .unwrap_or(0);
+
+    let mut content_length: Option<usize> = None;
+    let mut chunked = false;
+    for line in lines {
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("content-length:") {
+            content_length = lower
+                .split(':')
+                .nth(1)
+                .and_then(|v| v.trim().parse::<usize>().ok());
+        } else if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
+            chunked = true;
+        }
+    }
+
+    if chunked {
+        body = decode_chunked(&body)?;
+    } else if let Some(len) = content_length {
+        if body.len() >= len {
+            body.truncate(len);
+        }
+    }
+
+    Ok(HttpIppResponse {
+        status_code,
+        body,
+        tcp_reachable: true,
+    })
+}
+
+fn decode_chunked(source: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < source.len() {
+        let line_end = find_crlf(source, index)
+            .ok_or_else(|| "Malformed chunked response: missing chunk-size CRLF.".to_string())?;
+        let size_line = String::from_utf8_lossy(&source[index..line_end]).to_string();
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| format!("Invalid chunk size: {size_hex}"))?;
+        index = line_end + 2;
+        if size == 0 {
+            break;
+        }
+        if index + size > source.len() {
+            return Err("Malformed chunked response: chunk exceeds payload.".to_string());
+        }
+        out.extend_from_slice(&source[index..index + size]);
+        index += size;
+        if index + 2 <= source.len() && &source[index..index + 2] == b"\r\n" {
+            index += 2;
+        }
+    }
+    Ok(out)
+}
+
+fn find_crlf(source: &[u8], from: usize) -> Option<usize> {
+    source[from..]
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .map(|pos| pos + from)
+}
+
+fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
+    if body.len() < 8 {
+        return Err("IPP payload is shorter than header.".to_string());
+    }
+    let status_code = u16::from_be_bytes([body[2], body[3]]);
+    let request_id = u32::from_be_bytes([body[4], body[5], body[6], body[7]]);
+
+    let mut index = 8usize;
+    let mut attributes = Vec::new();
+    let mut last_name = String::new();
+    let mut current_group = "operation-attributes".to_string();
+    let mut job_id = -1;
+    let mut job_state = -1;
+
+    while index < body.len() {
+        let tag = body[index];
+        index += 1;
+
+        if tag == TAG_END_OF_ATTRIBUTES {
+            break;
+        }
+        if is_group_tag(tag) {
+            current_group = group_tag_name(tag).to_string();
+            last_name.clear();
+            continue;
+        }
+        if index + 4 > body.len() {
+            return Err("Truncated IPP attribute header.".to_string());
+        }
+
+        let name_len = u16::from_be_bytes([body[index], body[index + 1]]) as usize;
+        index += 2;
+        if index + name_len > body.len() {
+            return Err("Truncated IPP attribute name.".to_string());
+        }
+        let parsed_name = String::from_utf8_lossy(&body[index..index + name_len]).to_string();
+        index += name_len;
+
+        let value_len = u16::from_be_bytes([body[index], body[index + 1]]) as usize;
+        index += 2;
+        if index + value_len > body.len() {
+            return Err("Truncated IPP attribute value.".to_string());
+        }
+        let value_bytes = &body[index..index + value_len];
+        index += value_len;
+
+        let name = if name_len == 0 {
+            last_name.clone()
+        } else {
+            parsed_name
+        };
+        if !name.is_empty() {
+            last_name = name.clone();
+        }
+
+        let value = decode_ipp_value(tag, value_bytes);
+        if name.eq_ignore_ascii_case("job-id") {
+            job_id = parse_int(value_bytes).unwrap_or(job_id);
+        }
+        if name.eq_ignore_ascii_case("job-state") {
+            job_state = parse_int(value_bytes).unwrap_or(job_state);
+        }
+
+        attributes.push(IppAttributeEntry {
+            group: current_group.clone(),
+            name: if name.is_empty() {
+                "(unnamed)".to_string()
+            } else {
+                name
+            },
+            value,
+            value_tag: format!("0x{tag:02X}"),
+        });
+
+        if attributes.len() > 160 {
+            break;
+        }
+    }
+
+    Ok(ParsedIppResponse {
+        status_code,
+        request_id,
+        attributes,
+        job_id,
+        job_state,
+    })
+}
+
+fn is_group_tag(tag: u8) -> bool {
+    matches!(
+        tag,
+        TAG_OPERATION_ATTRIBUTES | TAG_JOB_ATTRIBUTES | TAG_PRINTER_ATTRIBUTES | 0x05
+    )
+}
+
+fn group_tag_name(tag: u8) -> &'static str {
+    match tag {
+        TAG_OPERATION_ATTRIBUTES => "operation-attributes",
+        TAG_JOB_ATTRIBUTES => "job-attributes",
+        TAG_PRINTER_ATTRIBUTES => "printer-attributes",
+        0x05 => "unsupported-attributes",
+        _ => "unknown-group",
+    }
+}
+
+fn decode_ipp_value(tag: u8, value: &[u8]) -> String {
+    match tag {
+        TAG_INTEGER | TAG_ENUM => parse_int(value)
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "0".to_string()),
+        TAG_RANGE_OF_INTEGER => parse_range_of_integer(value),
+        TAG_BOOLEAN => {
+            if value.first().copied().unwrap_or(0) == 0 {
+                "false".to_string()
+            } else {
+                "true".to_string()
+            }
+        }
+        TAG_TEXT_WITHOUT_LANGUAGE
+        | TAG_NAME_WITHOUT_LANGUAGE
+        | TAG_KEYWORD
+        | TAG_URI
+        | TAG_CHARSET
+        | TAG_NATURAL_LANGUAGE
+        | TAG_MIME_MEDIA_TYPE => String::from_utf8_lossy(value)
+            .trim_matches('\u{0}')
+            .trim()
+            .to_string(),
+        _ => {
+            if value.is_empty() {
+                String::new()
+            } else {
+                String::from_utf8_lossy(value)
+                    .trim_matches('\u{0}')
+                    .trim()
+                    .to_string()
+            }
+        }
+    }
+}
+
+fn parse_int(value: &[u8]) -> Option<i32> {
+    if value.is_empty() {
+        return None;
+    }
+    let mut buf = [0u8; 4];
+    if value.len() >= 4 {
+        buf.copy_from_slice(&value[value.len() - 4..]);
+    } else {
+        buf[4 - value.len()..].copy_from_slice(value);
+    }
+    Some(i32::from_be_bytes(buf))
+}
+
+fn parse_range_of_integer(value: &[u8]) -> String {
+    if value.len() != 8 {
+        return String::new();
+    }
+    let start = i32::from_be_bytes([value[0], value[1], value[2], value[3]]);
+    let end = i32::from_be_bytes([value[4], value[5], value[6], value[7]]);
+    format!("{start}-{end}")
+}
+
+fn extract_attribute_values(attrs: &[IppAttributeEntry], name: &str) -> Vec<String> {
+    attrs
+        .iter()
+        .filter(|entry| entry.name.eq_ignore_ascii_case(name))
+        .map(|entry| entry.value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+fn is_ipp_success(status: u16) -> bool {
+    status <= 0x00FF
+}
+
+fn ipp_status_text(status: u16) -> &'static str {
+    match status {
+        0x0000 => "successful-ok",
+        0x0001 => "successful-ok-ignored-or-substituted-attributes",
+        0x0002 => "successful-ok-conflicting-attributes",
+        0x0400 => "client-error-bad-request",
+        0x0401 => "client-error-forbidden",
+        0x0402 => "client-error-not-authenticated",
+        0x0403 => "client-error-not-authorized",
+        0x0404 => "client-error-not-possible",
+        0x0405 => "client-error-timeout",
+        0x0406 => "client-error-not-found",
+        0x0407 => "client-error-gone",
+        0x0408 => "client-error-request-entity-too-large",
+        0x0409 => "client-error-request-value-too-long",
+        0x040A => "client-error-document-format-not-supported",
+        0x040B => "client-error-attributes-or-values-not-supported",
+        0x040C => "client-error-uri-scheme-not-supported",
+        0x040D => "client-error-charset-not-supported",
+        0x040E => "client-error-conflicting-attributes",
+        0x040F => "client-error-compression-not-supported",
+        0x0410 => "client-error-compression-error",
+        0x0411 => "client-error-document-format-error",
+        0x0412 => "client-error-document-access-error",
+        0x0418 => "client-error-attributes-not-settable",
+        0x0500 => "server-error-internal-error",
+        0x0501 => "server-error-operation-not-supported",
+        0x0502 => "server-error-service-unavailable",
+        0x0503 => "server-error-version-not-supported",
+        0x0504 => "server-error-device-error",
+        0x0505 => "server-error-temporary-error",
+        0x0506 => "server-error-not-accepting-jobs",
+        0x0507 => "server-error-busy",
+        0x0508 => "server-error-job-canceled",
+        0x0509 => "server-error-multiple-document-jobs-not-supported",
+        _ => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_page_ranges_supports_multiple_segments() {
+        assert_eq!(parse_page_ranges("1-2,4,7-9"), vec![(1, 2), (4, 4), (7, 9)]);
+        assert_eq!(parse_page_ranges(" 5 "), vec![(5, 5)]);
+    }
+
+    #[test]
+    fn parse_page_ranges_rejects_invalid_segments() {
+        assert!(parse_page_ranges("0-3").is_empty());
+        assert!(parse_page_ranges("3-1").is_empty());
+        assert!(parse_page_ranges("abc").is_empty());
+        assert!(parse_page_ranges("1-2,7-").is_empty());
+    }
+
+    #[test]
+    fn append_optional_page_range_encodes_all_segments() {
+        let options = IppJobOptions {
+            page_range: "1-2,4,7-9".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_page_ranges);
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        let ranges = extract_attribute_values(&parsed.attributes, "page-ranges");
+        assert_eq!(ranges, vec!["1-2", "4-4", "7-9"]);
+    }
+
+    #[test]
+    fn get_job_attributes_request_encodes_target_job_and_requested_attributes() {
+        let request = build_get_job_attributes_request("ipp://192.168.1.50:631/ipp/print", 42, 9);
+        // version 1.1, op-code 0x0009, request-id
+        assert_eq!(&request[0..2], &[0x01, 0x01]);
+        assert_eq!(u16::from_be_bytes([request[2], request[3]]), OP_GET_JOB_ATTRIBUTES);
+        let request_id_bytes: [u8; 4] = request[4..8].try_into().unwrap();
+        assert_eq!(u32::from_be_bytes(request_id_bytes), 9);
+
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(parsed.job_id, 42);
+        assert_eq!(extract_attribute_values(&parsed.attributes, "printer-uri"),
+            vec!["ipp://192.168.1.50:631/ipp/print"]);
+        let requested = extract_attribute_values(&parsed.attributes, "requested-attributes");
+        for expected in [
+            "job-id",
+            "job-state",
+            "job-state-reasons",
+            "job-impressions-completed",
+            "job-media-sheets-completed",
+        ] {
+            assert!(
+                requested.iter().any(|value| value == expected),
+                "requested-attributes should include {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_ipp_response_extracts_job_state_enum() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0x01, 0x01, 0x00, 0x00]); // version + successful-ok
+        body.extend_from_slice(&9u32.to_be_bytes()); // request-id
+        body.push(TAG_JOB_ATTRIBUTES);
+        append_attr_enum(&mut body, "job-state", 5); // processing
+        append_attr_integer(&mut body, "job-impressions-completed", 3);
+        append_attr_string(&mut body, TAG_KEYWORD, "job-state-reasons", "job-printing");
+        append_attr_integer(&mut body, "job-id", 12);
+        body.push(TAG_END_OF_ATTRIBUTES);
+
+        let parsed = parse_ipp_response(&body).expect("response should parse");
+        assert_eq!(parsed.job_state, 5);
+        assert_eq!(parsed.job_id, 12);
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-impressions-completed"),
+            vec!["3".to_string()]
+        );
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-state-reasons"),
+            vec!["job-printing".to_string()]
+        );
+    }
+
+    #[test]
+    fn job_state_name_covers_rfc8011_states() {
+        assert_eq!(job_state_name(3), "pending");
+        assert_eq!(job_state_name(5), "processing");
+        assert_eq!(job_state_name(9), "completed");
+        assert_eq!(job_state_name(-1), "unknown");
+        assert_eq!(job_state_name(99), "unknown");
+    }
+
+    #[test]
+    fn cancel_job_request_encodes_job_id_and_message() {
+        let request = build_cancel_job_request("ipp://192.168.1.50:631/ipp/print", 77, "Cancelled by user", 5);
+        // version 1.1, op-code 0x0008, request-id
+        assert_eq!(&request[0..2], &[0x01, 0x01]);
+        assert_eq!(u16::from_be_bytes([request[2], request[3]]), OP_CANCEL_JOB);
+        let request_id_bytes: [u8; 4] = request[4..8].try_into().unwrap();
+        assert_eq!(u32::from_be_bytes(request_id_bytes), 5);
+
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(parsed.job_id, 77);
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "printer-uri"),
+            vec!["ipp://192.168.1.50:631/ipp/print"]
+        );
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "requesting-user-name"),
+            vec!["tolbaprint"]
+        );
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "message"),
+            vec!["Cancelled by user"]
+        );
+        // RFC 8011 Cancel-Job carries no requested-attributes group and no document payload.
+        assert!(extract_attribute_values(&parsed.attributes, "requested-attributes").is_empty());
+        // The request terminates right after the end-of-attributes tag.
+        assert_eq!(request.last(), Some(&TAG_END_OF_ATTRIBUTES));
+    }
+
+    #[test]
+    fn cancel_job_request_omits_message_when_blank() {
+        for blank in ["", "   "] {
+            let request = build_cancel_job_request("ipp://127.0.0.1:631/ipp/print", 12, blank, 3);
+            assert_eq!(u16::from_be_bytes([request[2], request[3]]), OP_CANCEL_JOB);
+            let parsed = parse_ipp_response(&request).expect("request should parse");
+            assert_eq!(parsed.job_id, 12);
+            assert!(extract_attribute_values(&parsed.attributes, "message").is_empty());
+        }
+    }
+
+    #[test]
+    fn cancel_job_rejects_non_positive_job_id_before_network() {
+        let input = IppEndpointInput {
+            host: "127.0.0.1".to_string(),
+            port: 631,
+            path: "/ipp/print".to_string(),
+            service_type: "_ipp._tcp.local".to_string(),
+            protocol_hint: "IPP".to_string(),
+            timeout_ms: 1000,
+            allow_self_signed_tls: false,
+        };
+        for bad_job_id in [0, -5] {
+            let result = cancel_job(input.clone(), bad_job_id, "user cancel", "TEST_CANCEL");
+            assert!(!result.ok);
+            assert_eq!(result.operation, "Cancel-Job");
+            assert_eq!(result.classification, "Unsupported");
+            assert!(result.reason.contains("positive job-id"));
+        }
+    }
+}

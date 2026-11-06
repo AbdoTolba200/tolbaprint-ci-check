@@ -1,0 +1,293 @@
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/motion.dart';
+import '../widgets/premium_widgets.dart';
+import '../widgets/section_card.dart';
+import '../widgets/section_header.dart';
+import 'print_flow_shared.dart';
+
+/// Step 1 of the print journey: pick a document.
+///
+/// The picker drives the real `pickPrintSource` bridge call; the "current
+/// document" card renders whatever `bridge.preview` honestly reports (recent
+/// docs state — the core keeps a single preview session). Nothing is invented
+/// when no document is selected: an honest EmptyState is shown instead.
+class PrintSourceScreen extends StatefulWidget {
+  const PrintSourceScreen({super.key, required this.bridge, required this.setSection});
+
+  final TolbaBridge bridge;
+  final void Function(AppSection) setSection;
+
+  @override
+  State<PrintSourceScreen> createState() => _PrintSourceScreenState();
+}
+
+class _PrintSourceScreenState extends State<PrintSourceScreen> {
+  bool _picking = false;
+
+  Future<void> _pick() async {
+    setState(() => _picking = true);
+    try {
+      // Channel call gates this button: a 20s watchdog keeps the CTA alive if
+      // the host document picker never answers (busy flag must never stick).
+      final picked = await widget.bridge
+          .pickPrintSource()
+          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+      if (!mounted) return;
+      if (picked) {
+        widget.setSection(AppSection.preview);
+      }
+    } catch (_) {
+      // pickPrintSource degrades to false internally; a watchdog trip or an
+      // unexpected error just means "nothing was picked" — button re-enables.
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 0) return '';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final preview = widget.bridge.preview;
+    final hasSource = preview.hasSource;
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const PrintFlowStepper(current: PrintFlowStep.source),
+          const SizedBox(height: 20),
+          SectionHeader(
+            title: l10n.sourceTitle,
+            subtitle: l10n.sourceSubtitle,
+          ),
+          const SizedBox(height: 24),
+          // Current document (bridge.preview state) — honest: only rendered
+          // when the core reports a real source.
+          if (hasSource)
+            StaggeredEntrance(
+              index: 0,
+              child: GlassCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: TolbaColors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(TolbaRadius.md),
+                          ),
+                          child: const Icon(
+                            Icons.insert_drive_file_rounded,
+                            color: TolbaColors.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pfs(l10n.localeName, 'sourceDocCardTitle'),
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                preview.fileName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if ((preview.error ?? '').isNotEmpty)
+                          Icon(Icons.error_rounded, color: Theme.of(context).colorScheme.error),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (preview.totalPages > 0)
+                          _MetaChip(
+                            icon: Icons.auto_stories_rounded,
+                            label: l10n.setupPagesCount('${preview.totalPages}'),
+                          ),
+                        if (preview.sizeBytes >= 0)
+                          _MetaChip(
+                            icon: Icons.sd_storage_rounded,
+                            label: _formatSize(preview.sizeBytes),
+                          ),
+                        if (preview.mimeType.isNotEmpty)
+                          _MetaChip(
+                            icon: Icons.category_rounded,
+                            label: preview.mimeType,
+                          ),
+                      ],
+                    ),
+                    if (preview.userMessage.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        preview.userMessage,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    PremiumButton(
+                      onPressed: () => widget.setSection(AppSection.preview),
+                      label: l10n.sourceContinuePreview,
+                      icon: Icons.arrow_forward_rounded,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            StaggeredEntrance(
+              index: 0,
+              child: EmptyState(
+                icon: Icons.upload_file_rounded,
+                title: l10n.previewNoFileTitle,
+                message: pfs(l10n.localeName, 'sourceRecentEmpty'),
+              ),
+            ),
+          const SizedBox(height: 24),
+          // Browse CTA — the real document picker.
+          StaggeredEntrance(
+            index: 1,
+            child: GlassCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          gradient: TolbaGradients.brand,
+                          borderRadius: BorderRadius.circular(TolbaRadius.md),
+                        ),
+                        child: const Icon(Icons.folder_open_rounded, color: Colors.white),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          pfs(l10n.localeName, 'sourceBrowseTitle'),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  PremiumButton(
+                    onPressed: _picking ? null : _pick,
+                    label: _picking
+                        ? l10n.sourceOpening
+                        : (hasSource ? l10n.sourceChangeFile : pfs(l10n.localeName, 'sourcePickCta')),
+                    icon: Icons.upload_file_rounded,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          // Supported types note — real capability of the host core.
+          StaggeredEntrance(
+            index: 2,
+            child: SectionCard(
+              title: l10n.sourceSupportedTitle,
+              child: Column(
+                children: [
+                  _SupportRow(icon: Icons.picture_as_pdf_rounded, text: l10n.sourceSupportedPdf),
+                  const SizedBox(height: 12),
+                  _SupportRow(icon: Icons.image_rounded, text: l10n.sourceSupportedImages),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 40),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: TolbaColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(100),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: TolbaColors.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: TolbaColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SupportRow extends StatelessWidget {
+  const _SupportRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+}

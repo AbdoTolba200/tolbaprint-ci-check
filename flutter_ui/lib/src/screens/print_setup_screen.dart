@@ -1,0 +1,610 @@
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
+import '../widgets/premium_widgets.dart';
+import '../widgets/section_card.dart';
+import '../widgets/section_header.dart';
+import 'print_flow_shared.dart';
+
+/// Step 3 of the print journey: configure the job.
+///
+/// Options come strictly from `PrintSetupVm` (the core's real capability
+/// payload): supported options are enabled, unsupported ones are shown
+/// disabled with a reason, unknown-support ones stay enabled but marked.
+/// `canSubmit` from the payload gates the continue button.
+///
+/// The `currentPrintSetup()` future is MEMOIZED per (printer, preview
+/// document) signature — rebuilds reuse the cached future instead of spamming
+/// the channel; refreshes are explicit (draft page-range changes, pull
+/// refresh button).
+class PrintSetupScreen extends StatefulWidget {
+  const PrintSetupScreen({super.key, required this.bridge, required this.setSection});
+
+  final TolbaBridge bridge;
+  final void Function(AppSection) setSection;
+
+  @override
+  State<PrintSetupScreen> createState() => _PrintSetupScreenState();
+}
+
+class _PrintSetupScreenState extends State<PrintSetupScreen> {
+  // Memoized setup future: one channel call per document/printer state.
+  Future<PrintSetupVm>? _setupFuture;
+  String _setupSignature = '';
+
+  /// Re-entrancy guard so a slow refresh button cannot stack channel calls.
+  bool _refreshInFlight = false;
+
+  /// Re-entrancy guard for the page-range apply (✓ suffix button).
+  bool _selectionBusy = false;
+
+  /// Last page-range string applied to the controller — a rebuild (bridge
+  /// tick) must never clobber text the user is currently typing.
+  String _appliedRange = '';
+
+  /// Real failure of the last page-range apply (surfaced inline).
+  String? _rangeError;
+
+  int _copies = 1;
+  String _orientation = 'PORTRAIT';
+  String _paperSize = 'A4';
+  String _paperSource = 'AUTO';
+  String _quality = 'NORMAL';
+  String _colorMode = 'AUTO';
+  String _duplexMode = 'SIMPLEX';
+  String _protocol = 'AUTO';
+  String _scalingMode = 'Fit';
+  String _mediaType = 'Auto';
+  final TextEditingController _pageRangeController = TextEditingController();
+
+  @override
+  void dispose() {
+    _pageRangeController.dispose();
+    super.dispose();
+  }
+
+  /// Stable identity of the setup state this screen needs. Rebuilds with the
+  /// same signature reuse the memoized future — no channel spam, no spinner
+  /// flicker.
+  String _signature() {
+    final preview = widget.bridge.preview;
+    final printerId = widget.bridge.selectedPrinterId ?? '';
+    return '$printerId|${preview.fileName}|${preview.mimeType}|${preview.totalPages}|${preview.pageRange}';
+  }
+
+  Future<PrintSetupVm> _ensureSetupFuture() {
+    final signature = _signature();
+    if (_setupFuture == null || signature != _setupSignature) {
+      _setupSignature = signature;
+      // Watchdog: a wedged channel call must surface as an honest load
+      // failure (FutureBuilder error state), never a spinner forever.
+      _setupFuture = widget.bridge.currentPrintSetup().timeout(const Duration(seconds: 20));
+    }
+    return _setupFuture!;
+  }
+
+  /// Explicit refresh (draft page-range change or user pull) — drops the
+  /// memoized future and re-queries the core once. Re-entrancy guarded so a
+  /// wedged host cannot stack refresh channel calls.
+  void _refreshSetup() {
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
+    _setupSignature = _signature();
+    final next = widget.bridge.currentPrintSetup().timeout(const Duration(seconds: 20));
+    _setupFuture = next;
+    setState(() {});
+    next.whenComplete(() {
+      _refreshInFlight = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// Confirm (✓) on the custom page-range field — a real setPageRange channel
+  /// call, re-entrancy guarded, 20s-bounded, with the real failure surfaced
+  /// inline instead of a silent no-op.
+  Future<void> _applySetupRange() async {
+    if (_refreshInFlight || _selectionBusy) return;
+    _selectionBusy = true;
+    setState(() => _rangeError = null);
+    try {
+      await widget.bridge
+          .setPreviewPageRange(_pageRangeController.text)
+          .timeout(const Duration(seconds: 20));
+      _pageRangeController.text = widget.bridge.preview.pageRange;
+      _appliedRange = widget.bridge.preview.pageRange;
+      widget.bridge.updatePrintDraftValue('pageRange', widget.bridge.preview.pageRange);
+      // The page selection is part of the setup payload — refresh explicitly,
+      // once.
+      _refreshSetup();
+    } catch (e) {
+      if (mounted) setState(() => _rangeError = e.toString());
+    } finally {
+      _selectionBusy = false;
+    }
+  }
+
+  bool _isAvailable(String? state) => state == 'available' || state == 'limited';
+
+  String _defaultOrFirst(String? preferred, List<OptionItemVm> options, String fallback) {
+    if (preferred != null && preferred.isNotEmpty && options.any((o) => o.id == preferred)) {
+      return preferred;
+    }
+    if (options.isNotEmpty) return options.first.id;
+    return fallback;
+  }
+
+  /// Re-applies the bridge draft to local fields, clamped to the option
+  /// lists of THIS setup payload. Safe to run again when a refreshed setup
+  /// arrives (initializePrintDraft no-ops once a draft exists).
+  void _syncDraft(PrintSetupVm setup) {
+    widget.bridge.initializePrintDraft(setup);
+    final draft = widget.bridge.printDraft;
+
+    _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
+    _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations, 'PORTRAIT');
+    _paperSize = _defaultOrFirst(draft['paperSize']?.toString(), setup.paperSizes, 'A4');
+    _paperSource = _defaultOrFirst(draft['paperSource']?.toString(), setup.inputTrays, 'AUTO');
+    _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities, 'NORMAL');
+    _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes, 'AUTO');
+    _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes, 'SIMPLEX');
+    _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions, 'AUTO');
+    _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes, 'Auto');
+    _scalingMode = draft['scalingMode']?.toString() ?? 'Fit';
+    // Only overwrite the field when the core's range actually changed — a
+    // rebuild (bridge tick) mid-edit must never clobber what the user typed.
+    if (setup.pageRange != _appliedRange) {
+      _appliedRange = setup.pageRange;
+      _pageRangeController.text = setup.pageRange;
+    }
+  }
+
+  Widget _optionDropdown({
+    required String label,
+    required String optionKey,
+    required List<OptionItemVm> options,
+    required String value,
+    required String? supportState,
+    required void Function(String) onChange,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final unsupported = supportState == 'unsupported';
+    final unavailable = options.isEmpty;
+    final unknown = !unsupported && !unavailable && !_isAvailable(supportState);
+    final enabled = !unsupported && !unavailable;
+    final current =
+        options.any((e) => e.id == value) ? value : (options.isNotEmpty ? options.first.id : '');
+
+    Widget? badge;
+    if (unsupported) {
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnsupported'), warn: true);
+    } else if (unavailable) {
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnavailable'), warn: false);
+    } else if (unknown) {
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnknown'), warn: false);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            // The key carries the payload signature so a refreshed setup
+            // (new option lists / clamped value) rebuilds the field fresh.
+            key: ValueKey('setup-option-$optionKey-$_setupSignature'),
+            initialValue: current.isEmpty ? null : current,
+            decoration: InputDecoration(
+              labelText: label,
+              labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            items: options
+                .map((e) => DropdownMenuItem<String>(value: e.id, child: Text(e.label)))
+                .toList(growable: false),
+            // Unsupported options stay visible but disabled, with the reason
+            // from the support map rendered next to them.
+            onChanged: enabled
+                ? (next) {
+                    if (next == null) return;
+                    setState(() => onChange(next));
+                  }
+                : null,
+          ),
+          if (badge != null) ...[badge, const SizedBox(height: 4)],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final selectedPrinter = widget.bridge.printerById(widget.bridge.selectedPrinterId ?? '');
+
+    return Stack(
+      children: [
+        const BackgroundGlows(),
+        SafeArea(
+          child: FutureBuilder<PrintSetupVm>(
+            future: _ensureSetupFuture(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final setup = snapshot.data;
+              if (setup == null) {
+                return Center(child: Text(l10n.setupLoadFailed));
+              }
+
+              _syncDraft(setup);
+              final simpleMode = widget.bridge.settings.simpleMode;
+              final support = setup.support;
+              final pageRangeEnabled =
+                  _isAvailable(support['pageRange']) && setup.supportsPageSelection;
+
+              return ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  const PrintFlowStepper(current: PrintFlowStep.setup),
+                  const SizedBox(height: 20),
+                  SectionHeader(
+                    title: l10n.setupTitle,
+                    subtitle: l10n.setupSubtitle,
+                    trailing: IconButton(
+                      tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
+                      onPressed: _refreshSetup,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  // Document + printer identity.
+                  GlassCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            gradient: TolbaGradients.brand,
+                            borderRadius: BorderRadius.circular(TolbaRadius.md),
+                          ),
+                          child: const Icon(Icons.print_rounded, color: Colors.white),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                setup.pageCount > 0
+                                    ? l10n.setupPagesCount('${setup.pageCount}')
+                                    : l10n.setupPagesUnavailable,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: TolbaColors.primary.withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  // Copies stepper (support-gated).
+                  GlassCard(
+                    padding: const EdgeInsets.all(24),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: TolbaColors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(TolbaRadius.md),
+                          ),
+                          child: const Icon(Icons.file_copy_rounded, color: TolbaColors.primary),
+                        ),
+                        const SizedBox(width: 16),
+                        Text(l10n.setupCopies, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+                        const Spacer(),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                onPressed: _isAvailable(support['copies'])
+                                    ? () {
+                                        setState(() => _copies = (_copies - 1).clamp(1, 999));
+                                        widget.bridge.updatePrintDraftValue('copies', _copies);
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.remove_rounded),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  '${_isAvailable(support['copies']) ? _copies : 1}',
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: _isAvailable(support['copies'])
+                                    ? () {
+                                        setState(() => _copies = (_copies + 1).clamp(1, 999));
+                                        widget.bridge.updatePrintDraftValue('copies', _copies);
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.add_rounded),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  // Basic options — every option the payload carries, with
+                  // honest disabled states.
+                  SectionCard(
+                    title: pfs(l10n.localeName, 'setupSectionBasics'),
+                    accentHairline: true,
+                    child: Column(
+                      children: [
+                        _optionDropdown(
+                          label: l10n.setupOrientation,
+                          optionKey: 'orientation',
+                          options: setup.orientations,
+                          value: _orientation,
+                          supportState: setup.orientations.isEmpty ? 'unavailable' : 'available',
+                          onChange: (v) {
+                            _orientation = v;
+                            widget.bridge.updatePrintDraftValue('orientation', v);
+                          },
+                        ),
+                        _optionDropdown(
+                          label: l10n.setupPaperSize,
+                          optionKey: 'paperSize',
+                          options: setup.paperSizes,
+                          value: _paperSize,
+                          supportState: support['paperSize'],
+                          onChange: (v) {
+                            _paperSize = v;
+                            widget.bridge.updatePrintDraftValue('paperSize', v);
+                          },
+                        ),
+                        _optionDropdown(
+                          label: l10n.setupPaperSource,
+                          optionKey: 'paperSource',
+                          options: setup.inputTrays,
+                          value: _paperSource,
+                          supportState: support['tray'],
+                          onChange: (v) {
+                            _paperSource = v;
+                            widget.bridge.updatePrintDraftValue('paperSource', v);
+                          },
+                        ),
+                        _optionDropdown(
+                          label: l10n.setupColorMode,
+                          optionKey: 'colorMode',
+                          options: setup.colorModes,
+                          value: _colorMode,
+                          supportState: support['color'],
+                          onChange: (v) {
+                            _colorMode = v;
+                            widget.bridge.updatePrintDraftValue('colorMode', v);
+                          },
+                        ),
+                        _optionDropdown(
+                          label: l10n.setupDuplex,
+                          optionKey: 'duplexMode',
+                          options: setup.duplexModes,
+                          value: _duplexMode,
+                          supportState: support['duplex'],
+                          onChange: (v) {
+                            _duplexMode = v;
+                            widget.bridge.updatePrintDraftValue('duplexMode', v);
+                          },
+                        ),
+                        _optionDropdown(
+                          label: l10n.setupQuality,
+                          optionKey: 'quality',
+                          options: setup.qualities,
+                          value: _quality,
+                          supportState: support['quality'],
+                          onChange: (v) {
+                            _quality = v;
+                            widget.bridge.updatePrintDraftValue('quality', v);
+                          },
+                        ),
+                        if (pageRangeEnabled) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _pageRangeController,
+                            decoration: InputDecoration(
+                              labelText: l10n.setupCustomRange,
+                              hintText: l10n.setupRangeHint,
+                              prefixIcon: const Icon(Icons.pages_rounded),
+                              suffixIcon: IconButton(
+                                icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
+                                onPressed: _applySetupRange,
+                              ),
+                            ),
+                          ),
+                          if (_rangeError != null) ...[
+                            const SizedBox(height: 8),
+                            InlineBanner(
+                              variant: InlineBannerVariant.critical,
+                              message: _rangeError!,
+                              dense: true,
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!simpleMode) ...[
+                    const SizedBox(height: 20),
+                    SectionCard(
+                      title: pfs(l10n.localeName, 'setupSectionAdvanced'),
+                      subtitle: l10n.setupAdvancedSub,
+                      child: Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: EdgeInsets.zero,
+                          shape: const Border(),
+                          title: Text(
+                            pfs(l10n.localeName, 'setupSectionAdvanced'),
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                          ),
+                          subtitle: Text(l10n.setupAdvancedSub, style: const TextStyle(fontSize: 12)),
+                          children: [
+                            _optionDropdown(
+                              label: pfs(l10n.localeName, 'setupProtocolLegacy'),
+                              optionKey: 'protocol',
+                              options: setup.protocolOptions,
+                              value: _protocol,
+                              supportState: setup.protocolOptions.isEmpty ? 'unavailable' : 'available',
+                              onChange: (v) {
+                                _protocol = v;
+                                widget.bridge.updatePrintDraftValue('protocol', v);
+                              },
+                            ),
+                            _optionDropdown(
+                              label: pfs(l10n.localeName, 'setupMediaTypeLegacy'),
+                              optionKey: 'mediaType',
+                              options: setup.mediaTypes,
+                              value: _mediaType,
+                              supportState: setup.mediaTypes.isEmpty ? 'unavailable' : 'available',
+                              onChange: (v) {
+                                _mediaType = v;
+                                widget.bridge.updatePrintDraftValue('mediaType', v);
+                              },
+                            ),
+                            if (_isAvailable(support['scaling']))
+                              DropdownButtonFormField<String>(
+                                key: const ValueKey('setup-option-scaling'),
+                                initialValue: _scalingMode,
+                                decoration: InputDecoration(
+                                  labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
+                                ),
+                                items: const [
+                                  DropdownMenuItem(value: 'Fit', child: Text('Fit')),
+                                  DropdownMenuItem(value: 'Fill', child: Text('Fill')),
+                                  DropdownMenuItem(value: 'Actual', child: Text('Actual')),
+                                ],
+                                onChanged: (v) {
+                                  if (v == null) return;
+                                  setState(() => _scalingMode = v);
+                                  widget.bridge.updatePrintDraftValue('scalingMode', v);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  // Real warnings from the capability payload.
+                  if (setup.warnings.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    for (final warning in setup.warnings)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InlineBanner(
+                          variant: InlineBannerVariant.warning,
+                          message: warning,
+                          dense: true,
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 32),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => widget.setSection(AppSection.preview),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          ),
+                          child: Text(l10n.setupBack, style: const TextStyle(fontWeight: FontWeight.w900)),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: PremiumButton(
+                          // canSubmit comes from the core's capability truth.
+                          onPressed: setup.canSubmit
+                              ? () => widget.setSection(AppSection.printConfirm)
+                              : null,
+                          label: l10n.setupConfirmPrint,
+                          icon: Icons.check_circle_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 40),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Small reason mark under a disabled/unknown option.
+class _SupportMark extends StatelessWidget {
+  const _SupportMark({required this.label, required this.warn});
+
+  final String label;
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = warn ? TolbaColors.warning : Theme.of(context).colorScheme.outline;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          warn ? Icons.block_rounded : Icons.help_outline_rounded,
+          size: 13,
+          color: color,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+}

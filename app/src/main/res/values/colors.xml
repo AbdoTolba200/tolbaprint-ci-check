@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Primary Colors - Ink navy -->
+    <color name="primary">#16374C</color>
+    <color name="primary_dark">#0D2433</color>
+    <color name="primary_light">#D7E9F1</color>
+
+    <!-- Secondary Colors - Copper accent -->
+    <color name="secondary">#C86D3A</color>
+    <color name="secondary_dark">#8E461F</color>
+    <color name="secondary_light">#F8E1D2</color>
+
+    <!-- Background Colors - Warm paper -->
+    <color name="background">#F6F1E9</color>
+    <color name="surface">#FFFDF8</color>
+    <color name="surface_variant">#E9E1D5</color>
+
+    <!-- Text Colors -->
+    <color name="text_primary">#1F1B16</color>
+    <color name="text_secondary">#6F665E</color>
+    <color name="text_hint">#B9B1A9</color>
+
+    <!-- Status Colors -->
+    <color name="success">#2F7B59</color>
+    <color name="warning">#D58A1F</color>
+    <color name="error">#B63B31</color>
+    <color name="info">#3E7FA8</color>
+
+    <!-- Accent Colors for Printing Theme -->
+    <color name="accent_printer">#14756C</color>
+    <color name="accent_network">#2D698D</color>
+    <color name="accent_scan">#547C35</color>
+
+    <!-- Dark Theme Colors -->
+    <color name="background_dark">#11161A</color>
+    <color name="surface_dark">#192128</color>
+    <color name="text_primary_dark">#F7F1EA</color>
+    <color name="text_secondary_dark">#C8C0B8</color>
+    <color name="white">#FFFFFF</color>
+    <!-- Adaptive icon backdrop, sampled from the official icon artwork edges (seamless ring around the foreground). -->
+    <color name="ic_launcher_background">#1E6FF2</color>
+</resources>

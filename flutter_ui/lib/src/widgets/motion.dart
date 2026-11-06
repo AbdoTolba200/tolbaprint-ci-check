@@ -1,0 +1,238 @@
+import 'package:flutter/material.dart';
+
+import '../theme/app_theme.dart';
+
+/// Design-system motion widgets: staggered entrances, fade-slide-ins and an
+/// animated count-up number. All of them respect `MediaQuery.disableAnimations`
+/// and render their final state immediately when motion is off.
+///
+/// Usage:
+/// ```dart
+/// Column(children: [
+///   StaggeredEntrance(index: 0, child: const HeroCard()),
+///   StaggeredEntrance(index: 1, child: const StatsRow()),
+/// ])
+/// ```
+
+/// Fades + slides its child in with a delay based on [index].
+///
+/// Direction-aware: slides vertically with a small start-side horizontal
+/// component so lists breathe naturally in both LTR and RTL.
+class StaggeredEntrance extends StatefulWidget {
+  const StaggeredEntrance({
+    super.key,
+    required this.child,
+    this.index = 0,
+    this.stagger = const Duration(milliseconds: 60),
+    this.duration = TolbaMotion.fast,
+    this.offset = const Offset(0, 0.18),
+    this.curve = TolbaMotion.decelerate,
+    this.enabled = true,
+  });
+
+  final Widget child;
+
+  /// Zero-based position in the entrance sequence (drives the delay).
+  final int index;
+
+  /// Extra delay per index step.
+  final Duration stagger;
+
+  final Duration duration;
+  final Offset offset;
+  final Curve curve;
+
+  /// Set false to render the child immediately (e.g. after a refresh).
+  final bool enabled;
+
+  @override
+  State<StaggeredEntrance> createState() => _StaggeredEntranceState();
+}
+
+class _StaggeredEntranceState extends State<StaggeredEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) {
+      // Perf: the stagger window is capped at the first 6 items (0..5).
+      // Previously index×60ms up to index 20 + a 450ms duration meant up to
+      // 1.65s of invisible content replayed on every screen visit. Worst case
+      // now: 5×60ms delay + 180ms duration = 480ms — anything below the fold
+      // appears immediately with the first wave.
+      final delay = widget.stagger * widget.index.clamp(0, 5);
+      Future<void>.delayed(delay, () {
+        if (mounted) _controller.forward();
+      });
+    } else {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant StaggeredEntrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && _controller.value < 1) {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animationsOff = MediaQuery.disableAnimationsOf(context);
+    if (animationsOff || !widget.enabled) return widget.child;
+
+    final curved = CurvedAnimation(parent: _controller, curve: widget.curve);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: Offset(widget.offset.dx * (rtl ? -1 : 1), widget.offset.dy),
+          end: Offset.zero,
+        ).animate(curved),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// One-shot fade + slide entrance on first build (or when [trigger] flips).
+class FadeSlideIn extends StatefulWidget {
+  const FadeSlideIn({
+    super.key,
+    required this.child,
+    this.delay = Duration.zero,
+    this.duration = TolbaMotion.fast,
+    this.offset = const Offset(0, 0.18),
+    this.curve = TolbaMotion.decelerate,
+    this.trigger = true,
+  });
+
+  final Widget child;
+  final Duration delay;
+  final Duration duration;
+  final Offset offset;
+  final Curve curve;
+
+  /// When this flips false→true the entrance replays.
+  final bool trigger;
+
+  @override
+  State<FadeSlideIn> createState() => _FadeSlideInState();
+}
+
+class _FadeSlideInState extends State<FadeSlideIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.trigger) {
+      Future<void>.delayed(widget.delay, () {
+        if (mounted) _controller.forward();
+      });
+    } else {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant FadeSlideIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.trigger && !oldWidget.trigger) {
+      _controller.forward(from: 0);
+    } else if (!widget.trigger && _controller.value < 1) {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animationsOff = MediaQuery.disableAnimationsOf(context);
+    if (animationsOff) return widget.child;
+
+    final curved = CurvedAnimation(parent: _controller, curve: widget.curve);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: Offset(widget.offset.dx * (rtl ? -1 : 1), widget.offset.dy),
+          end: Offset.zero,
+        ).animate(curved),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Animated number that counts up to [value] (retargets when it changes).
+/// Only renders the number — the caller supplies the localized unit text.
+class CountUpText extends StatelessWidget {
+  const CountUpText({
+    super.key,
+    required this.value,
+    this.style,
+    this.duration = TolbaMotion.medium,
+    this.curve = TolbaMotion.decelerate,
+    this.prefix = '',
+    this.suffix = '',
+    this.fractionDigits = 0,
+  });
+
+  final num value;
+  final TextStyle? style;
+  final Duration duration;
+  final Curve curve;
+  final String prefix;
+  final String suffix;
+
+  /// Decimal places for fractional [value]s (ignored for ints).
+  final int fractionDigits;
+
+  String _format(double v) {
+    if (value is int) return v.round().toString();
+    return v.toStringAsFixed(fractionDigits);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animationsOff = MediaQuery.disableAnimationsOf(context);
+    if (animationsOff) {
+      return Text('$prefix${_format(value.toDouble())}$suffix', style: style);
+    }
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: duration,
+      curve: curve,
+      builder: (context, animated, _) =>
+          Text('$prefix${_format(animated)}$suffix', style: style),
+    );
+  }
+}
+

@@ -1,0 +1,323 @@
+//! Wire-level tests for the REAL IPP engine (src/ipp.rs, compiled verbatim
+//! into this test binary via tests/support) against a fake IPP printer
+//! speaking real HTTP/1.1 + IPP binary over local 127.0.0.1 TCP sockets.
+
+mod support;
+
+use support::{
+    http_ipp_error, http_ipp_ok, http_ipp_ok_chunked, http_ipp_ok_truncated, ipp_endpoint,
+    ipp_error_body, print_job, print_job_success_body, printer_attributes_body,
+    spawn_fake_http_server, IppJobOptions, IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED,
+    IPP_SERVER_ERROR_BUSY, IPP_SERVER_ERROR_INTERNAL,
+};
+use std::time::{Duration, Instant};
+
+const TRACE: &str = "wire-test";
+const DOC: &[u8] = b"%PDF-1.7 wire-test";
+
+fn do_print_job(port: u16, timeout_ms: i32) -> support::engine_ipp::IppOperationResult {
+    print_job(
+        ipp_endpoint(port, timeout_ms),
+        "Wire Test.pdf",
+        "application/pdf",
+        DOC,
+        1,
+        IppJobOptions::default(),
+        TRACE,
+    )
+}
+
+/// (a) Successful Print-Job: ok=true, job-id 42, definitive outcome, real
+/// HTTP+IPP request observed on the wire.
+#[test]
+fn print_job_success_returns_job_id_and_is_definitive() {
+    let body = print_job_success_body(7, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(
+        result.ok,
+        "expected success, reason={} error={}",
+        result.reason, result.error
+    );
+    assert_eq!(result.job_id, 42);
+    assert_eq!(result.job_state, 9);
+    // The outcome field only matters on failure paths; a definitive success
+    // keeps the base default.
+    assert_eq!(result.outcome, "failed");
+    assert_eq!(result.ipp_status_code, 0);
+    assert_eq!(result.ipp_status_text, "successful-ok");
+    assert_eq!(result.http_status, 200);
+    assert!(!result.classification.is_empty(), "classification must be present");
+    assert_eq!(result.classification, "CustomIPP", "http + non-631 port + /ipp/print");
+
+    // The fake printer must have seen a real engine-built IPP request.
+    assert_eq!(server.connections(), 1);
+    let request = server.request(0).expect("one request recorded");
+    let header = String::from_utf8_lossy(&request.header);
+    assert!(
+        header.starts_with("POST /ipp/print HTTP/1.1\r\n"),
+        "engine must POST to the endpoint path, got: {header}"
+    );
+    assert!(header.contains("Content-Type: application/ipp"));
+    assert!(header.contains("Connection: close"));
+    assert!(
+        header.contains(&format!("Content-Length: {}", request.body.len())),
+        "Content-Length must match the body actually sent"
+    );
+    assert_eq!(&request.body[0..2], &[0x01, 0x01], "IPP version 1.1");
+    assert_eq!(
+        u16::from_be_bytes([request.body[2], request.body[3]]),
+        0x0002,
+        "Print-Job op-code"
+    );
+    assert!(
+        request.body.ends_with(DOC),
+        "document bytes must reach the wire as the IPP payload tail"
+    );
+}
+
+/// (b) Printer-level rejection (client-error-attributes-or-values-not-supported)
+/// is a DEFINITIVE failure: safe to surface to the user, no uncertainty.
+#[test]
+fn print_job_ipp_client_error_is_a_definitive_failure() {
+    let body = ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 11);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(!result.ok);
+    assert_eq!(
+        result.outcome,
+        "failed",
+        "an explicit IPP rejection is definitive — retrying cannot help"
+    );
+    assert_eq!(result.ipp_status_code, 0x040B);
+    assert_eq!(
+        result.ipp_status_text,
+        "client-error-attributes-or-values-not-supported"
+    );
+    assert_eq!(result.http_status, 200);
+}
+
+/// (c) server-error-busy (0x0507) is likewise a definitive IPP-level failure.
+#[test]
+fn print_job_server_busy_is_a_definitive_failure() {
+    let body = ipp_error_body(IPP_SERVER_ERROR_BUSY, 12);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(!result.ok);
+    assert_eq!(result.outcome, "failed");
+    assert_eq!(result.ipp_status_code, 0x0507);
+    assert_eq!(result.ipp_status_text, "server-error-busy");
+}
+
+/// (d) HTTP 500 with a valid IPP error body: the endpoint answered at the HTTP
+/// layer but never confirmed the IPP operation.
+#[test]
+fn http_500_with_ipp_body_is_reachable_but_unconfirmed() {
+    let body = ipp_error_body(IPP_SERVER_ERROR_INTERNAL, 13);
+    let mut server = spawn_fake_http_server(
+        1,
+        support::HttpBehavior::Respond(http_ipp_error(500, "Internal Server Error", &body)),
+    );
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(!result.ok);
+    assert_eq!(result.http_status, 500);
+    assert_eq!(result.classification, "ReachableButUnconfirmed");
+    assert_eq!(result.outcome, "failed");
+}
+
+/// (e) Connection refused (no listener on the port): clean, definitive
+/// connectivity failure classified as Limited.
+///
+/// Platform note: on this machine (Windows 11 24H2) the loopback RST for a
+/// closed port arrives only after ~2.0 s, so the timeout passed here (3500 ms,
+/// kept by the engine since it is above the 900 ms floor) observes the genuine
+/// refusal rather than a client-side timeout. Both paths end in the same
+/// Limited/failed classification; the long timeout just exercises the refused
+/// branch specifically.
+#[test]
+fn connection_refused_is_a_limited_failure() {
+    let port = support::find_closed_loopback_port();
+    let result = do_print_job(port, 3500);
+
+    assert!(!result.ok);
+    assert_eq!(result.classification, "Limited");
+    assert_eq!(result.outcome, "failed");
+    assert_eq!(result.http_status, 0, "no HTTP exchange happened");
+    assert_eq!(result.ipp_status_code, -1, "no IPP status was ever seen");
+    assert!(!result.error.is_empty());
+}
+
+/// (f) CRITICAL duplicate-prevention contract: the request body fully reached
+/// the wire, then the server closed without responding. The engine must report
+/// outcome="uncertain" because the printer may have processed the job.
+#[test]
+fn dropped_response_after_full_request_body_is_uncertain() {
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::CloseWithoutResponse);
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    // Proof the engine's IPP body actually reached the fake printer.
+    let request = server.request(0).expect("request must have been received");
+    assert_eq!(&request.body[0..2], &[0x01, 0x01]);
+    assert!(request.body.ends_with(DOC));
+
+    assert!(!result.ok);
+    assert_eq!(
+        result.outcome,
+        "uncertain",
+        "body reached the wire and no response arrived — callers MUST NOT auto-retry"
+    );
+    assert_eq!(result.classification, "Limited");
+    assert_eq!(result.ipp_status_code, -1);
+}
+
+/// (g) 200 OK whose body is not a decodable IPP payload: the printer may have
+/// accepted the job, so the outcome must be uncertain.
+#[test]
+fn malformed_ipp_body_on_200_is_uncertain() {
+    let mut server = spawn_fake_http_server(
+        1,
+        support::HttpBehavior::Respond(http_ipp_ok(b"this is not an IPP payload at all")),
+    );
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(!result.ok);
+    assert_eq!(result.outcome, "uncertain");
+    assert_eq!(result.classification, "ReachableButUnconfirmed");
+    assert_eq!(result.http_status, 200);
+}
+
+/// (h) Content-Length truncation: the server declares more bytes than it sends,
+/// then closes. The engine must not panic; the truncated IPP body fails to
+/// decode mid-attribute, so the honest outcome is uncertain (the job may have
+/// printed). Documented actual behavior: HTTP read "succeeds" (EOF), the
+/// shorter-than-declared body is kept as-is, IPP decode fails -> uncertain.
+#[test]
+fn truncated_response_does_not_panic_and_is_uncertain() {
+    let body = print_job_success_body(21, 42, 9);
+    assert!(body.len() > 16, "truncation must cut inside the body");
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok_truncated(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(!result.ok);
+    assert_eq!(result.outcome, "uncertain");
+    assert_eq!(result.classification, "ReachableButUnconfirmed");
+    // No panic reaching this line is itself part of the contract.
+}
+
+/// (i) Get-Job-Attributes for job 42 with job-state 9 (completed) on the wire.
+#[test]
+fn get_job_attributes_reads_job_state() {
+    let body = print_job_success_body(31, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = support::get_job_attributes(ipp_endpoint(server.port, 2000), 42, TRACE);
+    server.join();
+
+    assert!(result.ok, "reason={}", result.reason);
+    assert_eq!(result.operation, "Get-Job-Attributes");
+    assert_eq!(result.job_state, 9);
+    assert_eq!(result.job_id, 42);
+    assert_eq!(result.outcome, "failed"); // default; outcome only matters on failure
+
+    let request = server.request(0).expect("request recorded");
+    assert_eq!(
+        u16::from_be_bytes([request.body[2], request.body[3]]),
+        0x0009,
+        "Get-Job-Attributes op-code"
+    );
+    assert!(
+        request.body.windows(6).any(|w| w == b"job-id"),
+        "request must carry the job-id attribute name"
+    );
+    assert!(
+        request.body.windows(4).any(|w| w == 42i32.to_be_bytes()),
+        "request must encode job-id 42 as an IPP integer"
+    );
+}
+
+/// (j) Get-Printer-Attributes: copies-supported encoded as range-of-integer
+/// 1-99 must surface as "1-99".
+#[test]
+fn get_printer_attributes_parses_copies_supported_range() {
+    let body = printer_attributes_body(41);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+
+    assert!(result.ok, "reason={}", result.reason);
+    assert_eq!(result.operation, "Get-Printer-Attributes");
+    assert!(result.copies_supported_reported);
+    assert_eq!(result.copies_supported_values, "1-99");
+    let entry = result
+        .attributes
+        .iter()
+        .find(|a| a.name == "copies-supported")
+        .expect("copies-supported attribute must be listed");
+    assert_eq!(entry.value, "1-99");
+    assert_eq!(entry.value_tag, "0x33", "range-of-integer value tag");
+
+    let request = server.request(0).expect("request recorded");
+    assert_eq!(
+        u16::from_be_bytes([request.body[2], request.body[3]]),
+        0x000B,
+        "Get-Printer-Attributes op-code"
+    );
+}
+
+/// (k) A server that answers only after 3000 ms against an 800 ms requested
+/// timeout: the engine must give up instead of hanging. Documented actual
+/// behavior: the engine clamps the timeout to a 900 ms floor (src/ipp.rs
+/// `send_http_ipp`: timeout_ms.max(900)), so the read times out at ~900 ms;
+/// because the request body already reached the wire, the outcome is uncertain.
+#[test]
+fn slow_response_beyond_timeout_returns_without_hanging() {
+    let body = print_job_success_body(51, 42, 9);
+    let mut server = spawn_fake_http_server(
+        1,
+        support::HttpBehavior::RespondAfterDelay {
+            delay_ms: 3000,
+            response: http_ipp_ok(&body),
+        },
+    );
+    let started = Instant::now();
+    let result = do_print_job(server.port, 800);
+    let elapsed = started.elapsed();
+    server.join();
+
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "engine took {elapsed:?} — must return without hanging"
+    );
+    assert!(!result.ok);
+    assert_eq!(
+        result.outcome,
+        "uncertain",
+        "request body reached the wire, response never arrived before the timeout"
+    );
+    assert_eq!(result.classification, "Limited");
+}
+
+/// (l) Chunked transfer-encoding responses must be decoded correctly
+/// (Content-Length and chunked are the two framings real printers use).
+#[test]
+fn chunked_ipp_response_is_decoded() {
+    let body = print_job_success_body(61, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok_chunked(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert_eq!(result.job_id, 42);
+    assert_eq!(result.ipp_status_code, 0);
+    assert_eq!(result.http_status, 200);
+}

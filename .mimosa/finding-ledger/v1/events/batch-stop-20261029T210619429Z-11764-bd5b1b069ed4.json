@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261029T210619429Z-11764-bd5b1b069ed4",
+  "runId": "20261029T210619429Z-11764-bd5b1b069ed4",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "9eb6df39f48360d6f0fdb62bdd0790cab39f8a9fbed3dd6174d981c2747d33a2",
+  "rulesVersion": "unavailable",
+  "sessionHash": "780789218deb2c3c930b925312f5cfdb01490ff1b2bad6b4992bb3f2740c651c",
+  "reportRef": ".mimosa/reports/task-review-session_3dcf2f9392ec1a6bf782b5c20a2687b7-20261029T210619429Z-11764-bd5b1b069ed4.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "app/src/main/java/com/mtolba/printerhubpro/flutter/FlutterUiBridgeMapper.kt",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "app/src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-10-29T21:06:20.447Z"
+}
