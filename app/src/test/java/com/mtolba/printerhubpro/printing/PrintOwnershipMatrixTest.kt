@@ -9,6 +9,7 @@ import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.network.PrinterNetworkTools
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -326,5 +327,71 @@ class PrintOwnershipMatrixTest {
         )
         assertEquals(2, lpd.effectivePayload.copies)
         assertTrue(lpd.honoring.copies)
+    }
+
+    // ---- P-4: collation semantics ----
+
+    /**
+     * Collation-by-construction (P-4): on the framing transports (RAW 9100, USB,
+     * BT SPP) copies are emitted as N separate, self-contained framed segments —
+     * prefix + payload + suffix repeated once per copy — so copy 1 finishes
+     * completely before copy 2 starts regardless of printer-side collate support.
+     * On IPP the single `copies` job attribute delegates the count (and therefore
+     * collation) to the printer, which is correct per IPP; the per-copy fallback
+     * is reserved for demonstrable non-support (see ippCopiesDecision).
+     */
+    @Test
+    fun `framing transports are collated by construction and ipp delegates to the printer`() {
+        val pdfBytes = "%PDF-1.4 collation-test".toByteArray(Charsets.ISO_8859_1)
+        val framed = PrinterNetworkTools.frameRawJobPayload(
+            pdfBytes,
+            payload(copies = 3, protocol = PrinterProtocol.RAW)
+        )
+
+        // Each copy is its own complete framed segment: three @PJL JOB openings,
+        // three verbatim payload copies, three UEL closures. Because each segment
+        // is self-contained, the printer emits a fully ordered copy before starting
+        // the next one — collated by construction, no printer collate feature needed.
+        val jobMarker = "@PJL JOB NAME=\"TolbaPrint\"".toByteArray(Charsets.US_ASCII)
+        assertEquals(3, countOccurrences(framed, jobMarker))
+        assertEquals(3, countOccurrences(framed, pdfBytes))
+        assertEquals(3, countOccurrences(framed, PrinterNetworkTools.buildPjlSuffix()))
+        // Each segment carries @PJL SET COPIES=1 exactly once: the repetition is
+        // the copy owner, the printer never multiplies on top of it.
+        val copiesLine = "@PJL SET COPIES=1\r\n".toByteArray(Charsets.US_ASCII)
+        assertEquals(3, countOccurrences(framed, copiesLine))
+
+        // IPP side: one job, one `copies` attribute carrying the requested count
+        // exactly once — collation delegated to the printer, never replicated by
+        // an automatic per-copy job loop.
+        val ippPlan = buildIppJobAttributePlan(payload(copies = 3, protocol = PrinterProtocol.IPP))
+        assertEquals(3, ippPlan.copies)
+        val decision = ippCopiesDecision(
+            requestedCopies = 3,
+            copiesSupportedReported = false,
+            supportsRequestedCopies = false
+        )
+        assertEquals(3, decision.effectiveCopies)
+        assertFalse("a silent endpoint must never trigger per-copy compounding", decision.fallbackAuthorized)
+        assertEquals(IntRange.EMPTY, decision.fallbackCopies)
+    }
+
+    private fun countOccurrences(haystack: ByteArray, needle: ByteArray): Int {
+        var count = 0
+        var from = 0
+        while (from + needle.size <= haystack.size) {
+            var matched = false
+            outer@ for (i in from..haystack.size - needle.size) {
+                for (j in needle.indices) {
+                    if (haystack[i + j] != needle[j]) continue@outer
+                }
+                count++
+                from = i + needle.size
+                matched = true
+                break
+            }
+            if (!matched) break
+        }
+        return count
     }
 }

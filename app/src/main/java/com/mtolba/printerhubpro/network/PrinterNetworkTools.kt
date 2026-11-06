@@ -27,6 +27,8 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.min
@@ -34,6 +36,82 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+
+/**
+ * Document language of a framing transport payload (RAW 9100 / USB host / Bluetooth
+ * SPP). Drives whether the PJL job prefix declares a page-description language —
+ * see [PrinterNetworkTools.buildPjlPrefix].
+ */
+enum class DocumentLanguage {
+    /** PDF stream: printers auto-detect it via the %PDF- header (ISO 32000-1). */
+    PDF,
+
+    /** Plain PCL text job: ENTER LANGUAGE=PCL + PCL tray-select prefix are correct. */
+    PCL_TEXT,
+
+    /** Unknown/octet-stream: no language declaration — interpreter auto-detection. */
+    UNKNOWN
+}
+
+/**
+ * Derives the [DocumentLanguage] from the raw payload bytes:
+ * - "%PDF-" within the first 1024 bytes -> [DocumentLanguage.PDF] (ISO 32000-1
+ *   locates the header inside that window, so a bounded sniff is spec-compliant);
+ * - otherwise strictly-decodable UTF-8 containing only benign whitespace control
+ *   characters -> [DocumentLanguage.PCL_TEXT] (the text send paths materialize
+ *   UTF-8 text bytes);
+ * - anything else (binary/octet-stream) -> [DocumentLanguage.UNKNOWN].
+ */
+internal fun detectDocumentLanguage(bytes: ByteArray): DocumentLanguage {
+    val pdfHeader = byteArrayOf(
+        '%'.code.toByte(),
+        'P'.code.toByte(),
+        'D'.code.toByte(),
+        'F'.code.toByte(),
+        '-'.code.toByte()
+    )
+    if (indexOfSubsequence(bytes, pdfHeader, windowEnd = minOf(bytes.size, 1024)) >= 0) {
+        return DocumentLanguage.PDF
+    }
+    if (looksLikePlainText(bytes)) {
+        return DocumentLanguage.PCL_TEXT
+    }
+    return DocumentLanguage.UNKNOWN
+}
+
+/**
+ * Resolves a caller's explicit language request against the payload bytes:
+ * [DocumentLanguage.UNKNOWN] means "derive from the bytes", so generic send paths
+ * that do not know the document kind get correct framing by construction; explicit
+ * PDF / PCL_TEXT values override the sniff for callers that already know the mime.
+ */
+internal fun resolveDocumentLanguage(language: DocumentLanguage, bytes: ByteArray): DocumentLanguage =
+    if (language == DocumentLanguage.UNKNOWN) detectDocumentLanguage(bytes) else language
+
+private fun indexOfSubsequence(data: ByteArray, needle: ByteArray, windowEnd: Int): Int {
+    if (needle.isEmpty() || windowEnd < needle.size) return -1
+    outer@ for (i in 0..windowEnd - needle.size) {
+        for (j in needle.indices) {
+            if (data[i + j] != needle[j]) continue@outer
+        }
+        return i
+    }
+    return -1
+}
+
+private const val TEXT_SNIFF_LIMIT_BYTES: Int = 64 * 1024
+
+private fun looksLikePlainText(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    // Bounded strict decode: binary formats contain non-UTF-8 sequences or control
+    // bytes well before 64 KiB, so a bounded sniff is enough and keeps framing O(1)-ish.
+    val window = bytes.copyOfRange(0, minOf(bytes.size, TEXT_SNIFF_LIMIT_BYTES))
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    val text = runCatching { decoder.decode(ByteBuffer.wrap(window)).toString() }.getOrElse { return false }
+    return text.none { it.isISOControl() && it !in "\t\n\u000C\r" }
+}
 
 object PrinterNetworkTools {
     private val bluetoothSppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -818,7 +896,8 @@ object PrinterNetworkTools {
     fun sendRawText(ip: String, port: Int, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
         if (!RustNetBridge.isRuntimeLoaded()) error("Rust runtime is required for RAW transport.")
         val bytes = (text + "\n\u000c").toByteArray(Charsets.UTF_8)
-        val framed = frameRawJobPayload(bytes, payload)
+        // This path is plain text by contract: keep the PCL framing.
+        val framed = frameRawJobPayload(bytes, payload, DocumentLanguage.PCL_TEXT)
         onProgress?.invoke(0L, framed.size.toLong())
         val result = RustNetBridge.tcpSend(
             host = ip,
@@ -832,9 +911,16 @@ object PrinterNetworkTools {
         }
     }
 
-    fun sendRawBytes(ip: String, port: Int, bytes: ByteArray, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
+    fun sendRawBytes(
+        ip: String,
+        port: Int,
+        bytes: ByteArray,
+        payload: PrintPayload,
+        language: DocumentLanguage = DocumentLanguage.UNKNOWN,
+        onProgress: ((Long, Long) -> Unit)? = null
+    ) {
         if (!RustNetBridge.isRuntimeLoaded()) error("Rust runtime is required for RAW transport.")
-        val framed = frameRawJobPayload(bytes, payload)
+        val framed = frameRawJobPayload(bytes, payload, language)
         onProgress?.invoke(0L, framed.size.toLong())
         val result = RustNetBridge.tcpSend(
             host = ip,
@@ -849,10 +935,17 @@ object PrinterNetworkTools {
     }
 
     fun sendBluetoothText(address: String, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
-        sendBluetoothBytes(address, text.toByteArray(Charsets.UTF_8), payload, onProgress)
+        // Plain text by contract: keep the PCL framing.
+        sendBluetoothBytes(address, text.toByteArray(Charsets.UTF_8), payload, DocumentLanguage.PCL_TEXT, onProgress)
     }
 
-    fun sendBluetoothBytes(address: String, bytes: ByteArray, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
+    fun sendBluetoothBytes(
+        address: String,
+        bytes: ByteArray,
+        payload: PrintPayload,
+        language: DocumentLanguage = DocumentLanguage.UNKNOWN,
+        onProgress: ((Long, Long) -> Unit)? = null
+    ) {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth not supported")
         val device = adapter.getRemoteDevice(address)
         if (adapter.isDiscovering) adapter.cancelDiscovery()
@@ -866,8 +959,11 @@ object PrinterNetworkTools {
             bt.connect()
             bt.outputStream.use { os ->
                 val totalCopies = payload.copies.coerceAtLeast(1)
+                // Same framing builder as the RAW path: UNKNOWN derives the document
+                // language from the payload bytes (PDF payloads are never framed as PCL).
+                val resolvedLanguage = resolveDocumentLanguage(language, bytes)
                 repeat(totalCopies) {
-                    os.write(buildPjlPrefix(payload.copy(copies = 1)))
+                    os.write(buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
                     writeChunked(os, bytes, onProgress)
                     os.write(buildPjlSuffix())
                 }
@@ -877,10 +973,20 @@ object PrinterNetworkTools {
     }
 
     fun sendUsbText(context: Context, vendorId: Int, productId: Int, deviceId: Int?, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
-        sendUsbBytes(context, vendorId, productId, deviceId, text.toByteArray(Charsets.UTF_8), payload, onProgress)
+        // Plain text by contract: keep the PCL framing.
+        sendUsbBytes(context, vendorId, productId, deviceId, text.toByteArray(Charsets.UTF_8), payload, DocumentLanguage.PCL_TEXT, onProgress)
     }
 
-    fun sendUsbBytes(context: Context, vendorId: Int, productId: Int, deviceId: Int?, bytes: ByteArray, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
+    fun sendUsbBytes(
+        context: Context,
+        vendorId: Int,
+        productId: Int,
+        deviceId: Int?,
+        bytes: ByteArray,
+        payload: PrintPayload,
+        language: DocumentLanguage = DocumentLanguage.UNKNOWN,
+        onProgress: ((Long, Long) -> Unit)? = null
+    ) {
         val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: error("USB host not available")
         val device = resolveUsbDevice(manager, vendorId, productId, deviceId) ?: error("USB printer is not connected")
         if (!manager.hasPermission(device)) error("USB permission not granted for ${device.deviceName}")
@@ -892,8 +998,11 @@ object PrinterNetworkTools {
                 error("Unable to claim USB printer interface")
             }
             val totalCopies = payload.copies.coerceAtLeast(1)
+            // Same framing builder as the RAW path: UNKNOWN derives the document
+            // language from the payload bytes (PDF payloads are never framed as PCL).
+            val resolvedLanguage = resolveDocumentLanguage(language, bytes)
             repeat(totalCopies) {
-                writeUsbBuffer(connection, endpoint, buildPjlPrefix(payload.copy(copies = 1)))
+                writeUsbBuffer(connection, endpoint, buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
                 writeUsbBuffer(connection, endpoint, bytes, onProgress)
                 writeUsbBuffer(connection, endpoint, buildPjlSuffix())
             }
@@ -1077,7 +1186,23 @@ object PrinterNetworkTools {
         return regexes.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1)?.trim() }.orEmpty()
     }
 
-    private fun buildPjlPrefix(payload: PrintPayload): ByteArray {
+    /**
+     * Builds the PJL session prefix for a framing transport (RAW 9100 / USB / BT).
+     * The PJL SET lines are emitted for every [DocumentLanguage] (PJL stays the
+     * active session language and applies the job settings). What differs is the
+     * language hand-off:
+     *
+     * - [DocumentLanguage.PCL_TEXT]: "ENTER LANGUAGE=PCL" + the PCL tray-select
+     *   escape — correct for plain PCL text jobs.
+     * - [DocumentLanguage.PDF] / [DocumentLanguage.UNKNOWN]: NO ENTER line at all.
+     *   PDF streams are auto-detected by the printer's interpreter via the %PDF-
+     *   header; declaring "ENTER LANGUAGE=PCL" corrupts the job on PCL-honoring
+     *   printers (the PCL interpreter would consume the PDF bytes as garbage).
+     *   We deliberately do NOT declare "ENTER LANGUAGE=PDF" either — explicit PDF
+     *   entry support is printer-specific, so interpreter auto-detection (no ENTER
+     *   at all) is the safe default for PDF and unknown/octet-stream payloads.
+     */
+    internal fun buildPjlPrefix(payload: PrintPayload, language: DocumentLanguage): ByteArray {
         val tray = when (payload.paperSource) {
             PaperSource.AUTO -> "AUTO"
             PaperSource.TRAY1 -> "TRAY1"
@@ -1119,18 +1244,41 @@ object PrinterNetworkTools {
         builder.append("@PJL SET MEDIASOURCE=$tray\r\n")
         builder.append(duplex)
         builder.append(color)
-        builder.append("@PJL ENTER LANGUAGE=PCL\r\n")
-        builder.append(pclTrayPrefix(payload.paperSource))
+        when (language) {
+            DocumentLanguage.PCL_TEXT -> {
+                builder.append("@PJL ENTER LANGUAGE=PCL\r\n")
+                builder.append(pclTrayPrefix(payload.paperSource))
+            }
+            // PDF and unknown/octet-stream: interpreter auto-detection. See KDoc.
+            DocumentLanguage.PDF, DocumentLanguage.UNKNOWN -> Unit
+        }
         return builder.toString().toByteArray(Charsets.US_ASCII)
     }
 
-    private fun buildPjlSuffix(): ByteArray = "\r\n\u001B%-12345X".toByteArray(Charsets.US_ASCII)
+    /** UEL end-of-job marker shared by every framed segment (RAW/USB/BT). */
+    internal fun buildPjlSuffix(): ByteArray = "\r\n\u001B%-12345X".toByteArray(Charsets.US_ASCII)
 
-    private fun frameRawJobPayload(bytes: ByteArray, payload: PrintPayload): ByteArray {
+    /**
+     * Assembles the wire frame for a framing transport: [buildPjlPrefix] + the
+     * payload bytes (binary integrity preserved — never re-encoded) + [buildPjlSuffix],
+     * repeated once per copy. Collation is achieved BY CONSTRUCTION: each copy is a
+     * separate self-contained framed segment, so the printer emits copy 1 completely
+     * before copy 2 regardless of printer-side collate support.
+     *
+     * [language] resolves via [resolveDocumentLanguage]: [DocumentLanguage.UNKNOWN]
+     * derives the language from the payload bytes, so generic byte senders (which do
+     * not know the document kind) get correct framing automatically.
+     */
+    internal fun frameRawJobPayload(
+        bytes: ByteArray,
+        payload: PrintPayload,
+        language: DocumentLanguage = DocumentLanguage.UNKNOWN
+    ): ByteArray {
+        val resolvedLanguage = resolveDocumentLanguage(language, bytes)
         val totalCopies = payload.copies.coerceAtLeast(1)
         val out = ByteArrayOutputStream()
         repeat(totalCopies) {
-            out.write(buildPjlPrefix(payload.copy(copies = 1)))
+            out.write(buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
             out.write(bytes)
             out.write(buildPjlSuffix())
         }

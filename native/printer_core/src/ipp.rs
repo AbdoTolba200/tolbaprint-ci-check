@@ -59,6 +59,14 @@ pub struct IppJobOptions {
     pub page_range: String,
     #[serde(default)]
     pub margins_preset: String,
+    /// PWG 5100.13 orientation token: "landscape" | "portrait" (empty = printer
+    /// default). Encoded as the RFC 8011 `orientation-requested` enum.
+    #[serde(default)]
+    pub orientation: String,
+    /// PWG 5100.13 media-type keyword (e.g. "stationery", "photographic"); empty
+    /// = printer default, attribute omitted.
+    #[serde(default)]
+    pub media_type: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +107,11 @@ pub struct IppOperationResult {
     pub request_has_print_quality: bool,
     pub request_has_print_scaling: bool,
     pub request_has_page_ranges: bool,
+    pub request_has_orientation_requested: bool,
+    pub request_has_media_type: bool,
+    /// Diagnostics note when a caller-supplied orientation token was rejected and
+    /// the `orientation-requested` attribute was omitted (empty = nothing rejected).
+    pub orientation_requested_note: String,
     pub requested_copies: i32,
     pub copies_supported_reported: bool,
     pub copies_supported_values: String,
@@ -165,6 +178,9 @@ struct IppRequestDiagnostics {
     has_print_quality: bool,
     has_print_scaling: bool,
     has_page_ranges: bool,
+    has_orientation_requested: bool,
+    has_media_type: bool,
+    orientation_note: String,
     requested_copies: i32,
 }
 
@@ -342,12 +358,18 @@ fn execute_ipp_operation(
     result.request_has_print_quality = request_diag.has_print_quality;
     result.request_has_print_scaling = request_diag.has_print_scaling;
     result.request_has_page_ranges = request_diag.has_page_ranges;
+    result.request_has_orientation_requested = request_diag.has_orientation_requested;
+    result.request_has_media_type = request_diag.has_media_type;
+    result.orientation_requested_note = request_diag.orientation_note.clone();
     result.requested_copies = request_diag.requested_copies;
     result.http_post_count = 1;
+    if !request_diag.orientation_note.is_empty() {
+        rust_trace(&result.trace_request_id, &request_diag.orientation_note);
+    }
     rust_trace(
         &result.trace_request_id,
         &format!(
-            "operation={} request attributes copies={} mediaSource={} sides={} colorMode={} quality={} scaling={} pageRanges={} requestedCopies={}",
+            "operation={} request attributes copies={} mediaSource={} sides={} colorMode={} quality={} scaling={} pageRanges={} orientationRequested={} mediaType={} requestedCopies={}",
             operation,
             result.request_has_copies,
             result.request_has_media_source,
@@ -356,6 +378,8 @@ fn execute_ipp_operation(
             result.request_has_print_quality,
             result.request_has_print_scaling,
             result.request_has_page_ranges,
+            result.request_has_orientation_requested,
+            result.request_has_media_type,
             result.requested_copies
         ),
     );
@@ -496,6 +520,9 @@ fn base_result(
         request_has_print_quality: false,
         request_has_print_scaling: false,
         request_has_page_ranges: false,
+        request_has_orientation_requested: false,
+        request_has_media_type: false,
+        orientation_requested_note: String::new(),
         requested_copies: 0,
         copies_supported_reported: false,
         copies_supported_values: String::new(),
@@ -813,10 +840,46 @@ fn build_print_job_request(
     if append_optional_page_range(&mut out, &job_options.page_range) {
         diag.has_page_ranges = true;
     }
+    match orientation_requested_enum(&job_options.orientation) {
+        Some(enum_value) => {
+            append_attr_enum(&mut out, "orientation-requested", enum_value);
+            diag.has_orientation_requested = true;
+        }
+        None => {
+            let token = job_options.orientation.trim();
+            // AUTO / empty are legitimate "printer default" requests: omit silently.
+            let is_auto = token.eq_ignore_ascii_case("auto");
+            if !token.is_empty() && !is_auto {
+                // RFC 8011 5.3.6: 3=landscape / 4=portrait. Reverse variants (5/6)
+                // are intentionally not claimed on behalf of the user: instead of
+                // sending a possibly-unsupported enum we omit the attribute and let
+                // the printer default apply, with a diagnostics note for the trace.
+                diag.orientation_note = format!(
+                    "orientation token '{}' not mapped to orientation-requested (supported: landscape, portrait); attribute omitted, printer default applies.",
+                    token
+                );
+            }
+        }
+    }
+    if append_optional_keyword(&mut out, "media-type", &job_options.media_type) {
+        diag.has_media_type = true;
+    }
 
     out.push(TAG_END_OF_ATTRIBUTES);
     out.extend_from_slice(document);
     (out, diag)
+}
+
+/// RFC 8011 5.3.6 `orientation-requested` enum values. Only the two we can map
+/// with certainty from the UI are claimed: 3=landscape, 4=portrait. Empty/AUTO
+/// and any other token (reverse-landscape=5, reverse-portrait=6, unknown text)
+/// return None so the attribute is omitted and the printer default applies.
+fn orientation_requested_enum(token: &str) -> Option<i32> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "landscape" => Some(3),
+        "portrait" => Some(4),
+        _ => None,
+    }
 }
 
 fn sanitize_job_name(raw: &str) -> &str {
@@ -1493,6 +1556,130 @@ mod tests {
         let parsed = parse_ipp_response(&request).expect("request should parse");
         let ranges = extract_attribute_values(&parsed.attributes, "page-ranges");
         assert_eq!(ranges, vec!["1-2", "4-4", "7-9"]);
+    }
+
+    #[test]
+    fn print_job_request_encodes_orientation_requested_enum() {
+        for (token, expected_enum) in [("landscape", 3), ("portrait", 4)] {
+            let options = IppJobOptions {
+                orientation: token.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (request, diag) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            assert!(diag.has_orientation_requested);
+            assert!(diag.orientation_note.is_empty());
+            let parsed = parse_ipp_response(&request).expect("request should parse");
+            assert_eq!(
+                extract_attribute_values(&parsed.attributes, "orientation-requested"),
+                vec![expected_enum.to_string()]
+            );
+        }
+    }
+
+    #[test]
+    fn print_job_request_omits_orientation_when_auto() {
+        for empty in ["", "   ", "AUTO", "auto"] {
+            let options = IppJobOptions {
+                orientation: empty.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (request, diag) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            assert!(!diag.has_orientation_requested);
+            assert!(diag.orientation_note.is_empty(), "AUTO is not an error");
+            let parsed = parse_ipp_response(&request).expect("request should parse");
+            assert!(extract_attribute_values(&parsed.attributes, "orientation-requested").is_empty());
+        }
+    }
+
+    #[test]
+    fn print_job_request_rejects_invalid_orientation_with_note() {
+        for invalid in ["reverse-landscape", "sideways", "3"] {
+            let options = IppJobOptions {
+                orientation: invalid.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (request, diag) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            // Omitted attribute + diagnostics note (mirror into the operation result).
+            assert!(!diag.has_orientation_requested);
+            assert!(
+                diag.orientation_note.contains(invalid),
+                "note must name the rejected token, got: {}",
+                diag.orientation_note
+            );
+            let parsed = parse_ipp_response(&request).expect("request should parse");
+            assert!(extract_attribute_values(&parsed.attributes, "orientation-requested").is_empty());
+        }
+    }
+
+    #[test]
+    fn print_job_request_encodes_media_type_keyword() {
+        let options = IppJobOptions {
+            media_type: "photographic".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_media_type);
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "media-type"),
+            vec!["photographic"]
+        );
+    }
+
+    #[test]
+    fn print_job_request_omits_media_type_when_blank() {
+        // Rust is a passthrough for any non-empty token; the Auto/UNKNOWN -> omit
+        // mapping lives in the Kotlin plan builder (TransportOwnership).
+        for blank in ["", "   "] {
+            let options = IppJobOptions {
+                media_type: blank.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (request, diag) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            assert!(!diag.has_media_type);
+            let parsed = parse_ipp_response(&request).expect("request should parse");
+            assert!(extract_attribute_values(&parsed.attributes, "media-type").is_empty());
+        }
     }
 
     #[test]

@@ -4268,6 +4268,8 @@ class PrinterRepository(
         // Delegates to the single-owner attribute plan (printing/TransportOwnership.kt):
         // copies encoded once via the Rust `copies` attribute; pageRange blank/"All"
         // encodes NO page-ranges attribute, which keeps pre-filtered PDFs single-owner.
+        // P-2/P-3 (spec §7,§10): orientation and media type now travel to the IPP
+        // engine as well (blank = printer default; mapping lives in the plan builder).
         val plan = buildIppJobAttributePlan(this)
         return RustNetBridge.IppJobOptions(
             media = plan.media,
@@ -4277,7 +4279,9 @@ class PrinterRepository(
             printQuality = plan.printQuality,
             printScaling = plan.printScaling,
             pageRange = plan.pageRange,
-            marginsPreset = plan.marginsPreset
+            marginsPreset = plan.marginsPreset,
+            orientation = plan.orientation,
+            mediaType = plan.mediaType
         )
     }
 

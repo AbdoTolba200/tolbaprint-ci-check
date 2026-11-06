@@ -321,3 +321,197 @@ fn chunked_ipp_response_is_decoded() {
     assert_eq!(result.ipp_status_code, 0);
     assert_eq!(result.http_status, 200);
 }
+
+// ---------------------------------------------------------------------------
+// P-2: orientation-requested (RFC 8011 5.3.6: enum 3=landscape, 4=portrait)
+// ---------------------------------------------------------------------------
+
+/// Full IPP attribute encoding of `orientation-requested`: TAG_ENUM (0x23),
+/// name-length u16 BE, attribute name, value-length u16 BE, 4-byte enum value.
+fn orientation_attr_bytes(value: i32) -> Vec<u8> {
+    let mut needle = Vec::new();
+    needle.push(support::TAG_ENUM);
+    needle.extend_from_slice(&21u16.to_be_bytes()); // "orientation-requested".len()
+    needle.extend_from_slice(b"orientation-requested");
+    needle.extend_from_slice(&4u16.to_be_bytes());
+    needle.extend_from_slice(&value.to_be_bytes());
+    needle
+}
+
+fn print_job_with_options(
+    port: u16,
+    options: IppJobOptions,
+) -> support::engine_ipp::IppOperationResult {
+    print_job(
+        ipp_endpoint(port, 2000),
+        "Options Test.pdf",
+        "application/pdf",
+        DOC,
+        1,
+        options,
+        TRACE,
+    )
+}
+
+/// (m) orientation "landscape" travels on the wire as enum 3; "portrait" as
+/// enum 4; diagnostics flag set, rejection note empty.
+#[test]
+fn orientation_requested_is_encoded_on_the_wire() {
+    for (token, expected_enum) in [("landscape", 3i32), ("portrait", 4i32)] {
+        let body = print_job_success_body(72, 42, 9);
+        let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+        let result = print_job_with_options(
+            server.port,
+            IppJobOptions {
+                orientation: token.to_string(),
+                ..IppJobOptions::default()
+            },
+        );
+        server.join();
+
+        assert!(result.ok, "reason={} error={}", result.reason, result.error);
+        assert!(result.request_has_orientation_requested);
+        assert!(
+            result.orientation_requested_note.is_empty(),
+            "a mapped orientation must not produce a rejection note"
+        );
+        let request = server.request(0).expect("request recorded");
+        let needle = orientation_attr_bytes(expected_enum);
+        assert!(
+            request.body.windows(needle.len()).any(|w| w == needle),
+            "request must encode orientation-requested enum {expected_enum} for '{token}'"
+        );
+    }
+}
+
+/// (n) Empty/AUTO orientation: the attribute is omitted entirely (printer
+/// default applies) and the diagnostics flag stays false with no note.
+#[test]
+fn orientation_requested_omitted_when_unset_on_the_wire() {
+    for empty in ["", "   ", "AUTO", "auto"] {
+        let body = print_job_success_body(73, 42, 9);
+        let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+        let result = print_job_with_options(
+            server.port,
+            IppJobOptions {
+                orientation: empty.to_string(),
+                ..IppJobOptions::default()
+            },
+        );
+        server.join();
+
+        assert!(result.ok, "reason={} error={}", result.reason, result.error);
+        assert!(!result.request_has_orientation_requested);
+        assert!(
+            result.orientation_requested_note.is_empty(),
+            "AUTO/empty is a legitimate printer-default request, not a rejection"
+        );
+        let request = server.request(0).expect("request recorded");
+        for value in [3i32, 4i32] {
+            let needle = orientation_attr_bytes(value);
+            assert!(
+                !request.body.windows(needle.len()).any(|w| w == needle),
+                "orientation-requested must be absent for '{empty}'"
+            );
+        }
+    }
+}
+
+/// (o) An unmapped orientation token (e.g. reverse-landscape) is never claimed
+/// on the user's behalf: the attribute is omitted, the diagnostics flag stays
+/// false, and the operation result carries a rejection note naming the token.
+#[test]
+fn invalid_orientation_omitted_with_diagnostics_note_on_the_wire() {
+    let body = print_job_success_body(74, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = print_job_with_options(
+        server.port,
+        IppJobOptions {
+            orientation: "reverse-landscape".to_string(),
+            ..IppJobOptions::default()
+        },
+    );
+    server.join();
+
+    assert!(result.ok, "attribute omission is not a job failure");
+    assert!(!result.request_has_orientation_requested);
+    assert!(
+        result.orientation_requested_note.contains("reverse-landscape"),
+        "note must name the rejected token, got: {}",
+        result.orientation_requested_note
+    );
+    let request = server.request(0).expect("request recorded");
+    for value in [3i32, 4i32] {
+        let needle = orientation_attr_bytes(value);
+        assert!(
+            !request.body.windows(needle.len()).any(|w| w == needle),
+            "invalid orientation must not reach the wire"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// P-3: media-type keyword (PWG 5100.13 tokens)
+// ---------------------------------------------------------------------------
+
+/// Full IPP attribute encoding of a `media-type` keyword value.
+fn media_type_attr_bytes(value: &[u8]) -> Vec<u8> {
+    let mut needle = Vec::new();
+    needle.push(support::TAG_KEYWORD);
+    needle.extend_from_slice(&10u16.to_be_bytes()); // "media-type".len()
+    needle.extend_from_slice(b"media-type");
+    needle.extend_from_slice(&(value.len() as u16).to_be_bytes());
+    needle.extend_from_slice(value);
+    needle
+}
+
+/// (p) A non-auto media type travels on the wire as a `media-type` keyword.
+#[test]
+fn media_type_keyword_is_encoded_on_the_wire() {
+    let body = print_job_success_body(75, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = print_job_with_options(
+        server.port,
+        IppJobOptions {
+            media_type: "photographic".to_string(),
+            ..IppJobOptions::default()
+        },
+    );
+    server.join();
+
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert!(result.request_has_media_type);
+    let request = server.request(0).expect("request recorded");
+    let needle = media_type_attr_bytes(b"photographic");
+    assert!(
+        request.body.windows(needle.len()).any(|w| w == needle),
+        "request must encode the media-type keyword"
+    );
+}
+
+/// (q) Blank media type: keyword omitted, diagnostics flag stays false. (The
+/// Rust engine is a non-empty passthrough; Auto/UNKNOWN mapping is Kotlin-side.)
+#[test]
+fn media_type_keyword_omitted_when_unset_on_the_wire() {
+    for blank in ["", "   "] {
+        let body = print_job_success_body(76, 42, 9);
+        let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+        let result = print_job_with_options(
+            server.port,
+            IppJobOptions {
+                media_type: blank.to_string(),
+                ..IppJobOptions::default()
+            },
+        );
+        server.join();
+
+        assert!(result.ok, "reason={} error={}", result.reason, result.error);
+        assert!(!result.request_has_media_type);
+        let request = server.request(0).expect("request recorded");
+        let needle = media_type_attr_bytes(b"photographic");
+        assert!(
+            !request.body.windows(needle.len()).any(|w| w == needle),
+            "media-type must be absent for '{blank}'"
+        );
+    }
+}

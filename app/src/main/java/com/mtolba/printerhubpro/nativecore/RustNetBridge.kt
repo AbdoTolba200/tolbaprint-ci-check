@@ -51,7 +51,11 @@ object RustNetBridge {
         val printQuality: Int = -1,
         val printScaling: String = "",
         val pageRange: String = "",
-        val marginsPreset: String = ""
+        val marginsPreset: String = "",
+        /** "landscape" | "portrait"; empty/AUTO = omitted (printer default). RFC 8011 enum 3/4. */
+        val orientation: String = "",
+        /** PWG 5100.13 media-type keyword (e.g. "stationery"); empty = omitted. */
+        val mediaType: String = ""
     )
 
     data class IppOperationResult(
@@ -81,6 +85,10 @@ object RustNetBridge {
         val requestHasPrintQuality: Boolean,
         val requestHasPrintScaling: Boolean,
         val requestHasPageRanges: Boolean,
+        val requestHasOrientationRequested: Boolean = false,
+        val requestHasMediaType: Boolean = false,
+        /** Non-empty when a caller-supplied orientation token was rejected and the attribute omitted. */
+        val orientationRequestedNote: String = "",
         val requestedCopies: Int,
         val copiesSupportedReported: Boolean,
         val copiesSupportedValues: String,
@@ -877,6 +885,8 @@ object RustNetBridge {
             put("printScaling", jobOptions.printScaling)
             put("pageRange", jobOptions.pageRange)
             put("marginsPreset", jobOptions.marginsPreset)
+            put("orientation", jobOptions.orientation)
+            put("mediaType", jobOptions.mediaType)
         }.toString()
         val responseJson = nativeIppPrintJob(
             host = endpoint.host,
@@ -974,6 +984,9 @@ object RustNetBridge {
             requestHasPrintQuality = obj.optBoolean("requestHasPrintQuality", false),
             requestHasPrintScaling = obj.optBoolean("requestHasPrintScaling", false),
             requestHasPageRanges = obj.optBoolean("requestHasPageRanges", false),
+            requestHasOrientationRequested = obj.optBoolean("requestHasOrientationRequested", false),
+            requestHasMediaType = obj.optBoolean("requestHasMediaType", false),
+            orientationRequestedNote = obj.optString("orientationRequestedNote"),
             requestedCopies = obj.optInt("requestedCopies", 0),
             copiesSupportedReported = obj.optBoolean("copiesSupportedReported", false),
             copiesSupportedValues = obj.optString("copiesSupportedValues"),

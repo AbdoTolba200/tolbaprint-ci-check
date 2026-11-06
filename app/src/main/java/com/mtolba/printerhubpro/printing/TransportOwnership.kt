@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PageOrientation
 import com.mtolba.printerhubpro.model.PrintQuality
 
 /**
@@ -28,6 +29,19 @@ import com.mtolba.printerhubpro.model.PrintQuality
  * |                             |                               | never re-applied)                 |
  * | Android PrintService        | TolbaPrint transport          | framework spool PDF is already    |
  * | (ANDROID_PRINT_SERVICE)     | (IPP attribute / framing)     | laid out; plan carries "All"      |
+ *
+ * COLLATION SEMANTICS (P-4):
+ * - RAW 9100 / USB / BT (framing transports): copies are emitted as N separate,
+ *   self-contained framed segments per job (prefix + payload + suffix repeated
+ *   per copy — see PrinterNetworkTools.frameRawJobPayload). Copy 1 therefore
+ *   finishes completely before copy 2 starts REGARDLESS of printer-side collate
+ *   support: output is collated BY CONSTRUCTION, never dependent on a printer
+ *   collate feature. Each segment declares @PJL SET COPIES=1 so the printer
+ *   never multiplies the count a second time.
+ * - IPP: the single `copies` job attribute delegates the count — and therefore
+ *   collation — to the printer, which is correct per IPP (RFC 8011); the engine
+ *   never splits into per-copy jobs unless the endpoint demonstrably reported
+ *   it cannot honor the requested count (ippCopiesDecision fallback).
  */
 
 /** Who applies the copy count for a given transport path. */
@@ -73,6 +87,8 @@ enum class PageRangeOwnership {
  * The exact IPP job-template attributes a Print-Job carries. `pageRange` blank or
  * "All" means NO page-ranges attribute is encoded (the Rust bridge skips it for
  * blank/"All" tokens), which is what keeps pre-filtered documents single-owner.
+ * `orientation` blank = printer default (no orientation-requested enum encoded);
+ * `mediaType` blank = printer default (no media-type keyword encoded).
  */
 data class IppJobAttributePlan(
     val copies: Int,
@@ -83,11 +99,17 @@ data class IppJobAttributePlan(
     val printColorMode: String,
     val printQuality: Int,
     val printScaling: String,
-    val marginsPreset: String
+    val marginsPreset: String,
+    val orientation: String = "",
+    val mediaType: String = ""
 )
 
 /** Copies is encoded exactly once per IPP job; the value is sanitized here. */
 fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
+
+// P-2/P-3 integration complete: buildIppJobAttributePlan emits plan.orientation /
+// plan.mediaType, and PrinterRepository.PrintPayload.toIppJobOptions copies both
+// into RustNetBridge.IppJobOptions for the Rust IPP encoder.
 
 /** Builds the IPP job-template attribute plan from a normalized payload. */
 fun buildIppJobAttributePlan(
@@ -122,6 +144,31 @@ fun buildIppJobAttributePlan(
         PrintQuality.NORMAL -> 4
         PrintQuality.HIGH -> 5
     }
+    // P-2 (RFC 8011 5.3.6): landscape -> enum 3, portrait -> enum 4, encoded by the
+    // Rust engine as "orientation-requested"; the reverse variants (5/6) are NOT
+    // claimed, so an unmapped token is omitted printer-side (printer default).
+    val orientationToken = when (payload.orientation) {
+        PageOrientation.LANDSCAPE -> "landscape"
+        PageOrientation.PORTRAIT -> "portrait"
+    }
+    // P-3 (PWG 5100.13 media-type keywords): map the UI media-type tokens to the
+    // standard IPP media-type keywords. Anything unknown/Auto stays blank so the
+    // attribute is omitted and the printer's default media type applies.
+    //   Plain -> "stationery"          (plain uncoated stock)
+    //   Photo -> "photographic"        (glossy photo stock)
+    //   Labels -> "labels"             (adhesive label stock)
+    //   Envelope -> "envelope"         (envelope stock)
+    //   Transparency -> "transparency" (overhead transparency)
+    //   Thick/Heavy -> "stationery-heavy" (card/heavy stock)
+    val mediaTypeToken = when (payload.mediaType.trim().lowercase(java.util.Locale.US)) {
+        "plain" -> "stationery"
+        "photo" -> "photographic"
+        "labels" -> "labels"
+        "envelope" -> "envelope"
+        "transparency" -> "transparency"
+        "thick", "heavy" -> "stationery-heavy"
+        else -> ""
+    }
     val scalingKeyword = when (payload.scalingMode.trim().lowercase(java.util.Locale.US)) {
         "fit to page", "fit", "auto" -> "auto"
         "fill" -> "fill"
@@ -142,7 +189,9 @@ fun buildIppJobAttributePlan(
         printColorMode = colorKeyword,
         printQuality = qualityEnum,
         printScaling = scalingKeyword,
-        marginsPreset = payload.margins.trim()
+        marginsPreset = payload.margins.trim(),
+        orientation = orientationToken,
+        mediaType = mediaTypeToken
     )
 }
 
