@@ -26,3 +26,6 @@ flutter_ui/.metadata
 *.log
 *.tmp
 *.cache
+
+# Session tooling state (not project code)
+.mimosa/

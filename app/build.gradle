@@ -18,6 +18,15 @@ android {
         buildConfigField "boolean", "RUST_CORE_REQUIRED", "true"
     }
 
+    // Production signing is provided by the owner via environment variables.
+    // See docs/RELEASE_SIGNING.md. When the variables are absent, release
+    // builds fall back to the debug keystore WITH a loud warning so local
+    // verification builds still install; store/production builds MUST set them.
+    def releaseKeystorePath = System.getenv("TOLBAPRINT_KEYSTORE_PATH")
+    def releaseKeystorePassword = System.getenv("TOLBAPRINT_KEYSTORE_PASSWORD")
+    def releaseKeyAlias = System.getenv("TOLBAPRINT_KEY_ALIAS")
+    def releaseKeyPassword = System.getenv("TOLBAPRINT_KEY_PASSWORD")
+
     buildTypes {
         release {
             minifyEnabled true
@@ -26,10 +35,14 @@ android {
                 debugSymbolLevel 'NONE'
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // TEST-ONLY signing so the release APK installs on devices for the
-            // stabilization verification. A public/store release MUST replace
-            // this with a dedicated keystore (signingConfig signingConfigs.release).
-            signingConfig signingConfigs.debug
+            if (releaseKeystorePath != null && file(releaseKeystorePath).exists()
+                    && releaseKeystorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null) {
+                signingConfig signingConfigs.release
+            } else {
+                // TEST-ONLY fallback: no owner keystore configured in this environment.
+                logger.warn("TOLBAPRINT RELEASE SIGNING: owner keystore not configured (TOLBAPRINT_KEYSTORE_PATH etc.) - falling back to DEBUG signing. NOT for production distribution.")
+                signingConfig signingConfigs.debug
+            }
         }
     }
 

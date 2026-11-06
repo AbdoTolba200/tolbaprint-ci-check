@@ -60,6 +60,8 @@ class LocalWebServiceBackend(
     private var workerPool: ExecutorService = Executors.newCachedThreadPool()
     private val random = SecureRandom()
     private val sessionTokens = ConcurrentHashMap<String, Long>()
+    // S-4: rolling-window rate limiter for /api/pair/start, keyed by source address.
+    private val pairingRotationTimestampsBySource = ConcurrentHashMap<String, ArrayDeque<Long>>()
     private var config = Config()
     private var serverSocket: ServerSocket? = null
     private var serverThread: Thread? = null
@@ -125,6 +127,7 @@ class LocalWebServiceBackend(
         serverSocket = null
         serverThread = null
         sessionTokens.clear()
+        pairingRotationTimestampsBySource.clear()
         return state()
     }
 
@@ -162,7 +165,7 @@ class LocalWebServiceBackend(
                 mapOf("method" to request.method, "path" to request.path, "remote" to (client.inetAddress?.hostAddress ?: ""))
             )
 
-            val response = route(request, traceId)
+            val response = route(request, traceId, client.inetAddress?.hostAddress.orEmpty())
             if (response.rawBody != null) {
                 writeBody(
                     output = output,
@@ -182,7 +185,7 @@ class LocalWebServiceBackend(
         }
     }
 
-    private fun route(request: HttpRequest, traceId: String): HttpResponse {
+    private fun route(request: HttpRequest, traceId: String, remoteAddress: String): HttpResponse {
         val path = request.path.substringBefore('?')
 
         return when {
@@ -258,15 +261,27 @@ class LocalWebServiceBackend(
                 )
             }
             request.method == "POST" && path == "/api/pair/start" -> {
-                rotatePairingCode()
-                HttpResponse(
-                    200,
-                    JSONObject().apply {
-                        put("pairingCode", pairingCode)
-                        put("expiresAt", pairingExpiry)
-                        put("ttlMs", config.pairingTtlMs)
-                    }
-                )
+                // S-4 (spec §22 add): the pairing code is a SECRET that lives only
+                // on this device. This endpoint used to rotate the code AND return
+                // it to any LAN caller, which meant anyone who could reach the
+                // service could pair themselves. Now every caller (authenticated or
+                // not) only gets rotation metadata — the code is displayed on the
+                // device's own Web Service settings screen (Flutter bridge
+                // METHOD_GET_WEB_SERVICE_STATE). Rate-limited per source address to
+                // stop denial-of-rotation abuse that would lock out the real user.
+                if (!registerPairingRotation(remoteAddress)) {
+                    HttpResponse(429, jsonError("rate_limited", "Too many pairing rotations; try again later"))
+                } else {
+                    rotatePairingCode()
+                    HttpResponse(
+                        200,
+                        JSONObject().apply {
+                            put("rotated", true)
+                            put("expiresAt", pairingExpiry)
+                            put("ttlMs", config.pairingTtlMs)
+                        }
+                    )
+                }
             }
             request.method == "POST" && path == "/api/session" -> {
                 val body = request.jsonBody
@@ -577,6 +592,27 @@ class LocalWebServiceBackend(
         pairingExpiry = System.currentTimeMillis() + config.pairingTtlMs
     }
 
+    /**
+     * S-4: records a pairing-rotation attempt for [source] and returns whether it
+     * is allowed — at most [MAX_PAIRING_ROTATIONS_PER_WINDOW] rotations per
+     * rolling [PAIRING_RATE_WINDOW_MS] window per source address. Attempts beyond
+     * the limit are rejected (HTTP 429) and NOT counted as rotations.
+     */
+    private fun registerPairingRotation(source: String): Boolean {
+        val now = System.currentTimeMillis()
+        val windowStart = now - PAIRING_RATE_WINDOW_MS
+        val key = source.ifBlank { "unknown" }
+        val timestamps = pairingRotationTimestampsBySource.getOrPut(key) { ArrayDeque() }
+        synchronized(timestamps) {
+            while (timestamps.isNotEmpty() && timestamps.first() < windowStart) {
+                timestamps.removeFirst()
+            }
+            if (timestamps.size >= MAX_PAIRING_ROTATIONS_PER_WINDOW) return false
+            timestamps.addLast(now)
+            return true
+        }
+    }
+
     private fun sanitizeFileName(raw: String): String {
         return raw.replace("..", "_").replace('\\', '_').replace('/', '_').trim().ifBlank {
             "upload_${System.currentTimeMillis()}.bin"
@@ -713,6 +749,7 @@ class LocalWebServiceBackend(
             403 -> "Forbidden"
             404 -> "Not Found"
             409 -> "Conflict"
+            429 -> "Too Many Requests"
             500 -> "Internal Server Error"
             else -> "OK"
         }
@@ -741,6 +778,14 @@ class LocalWebServiceBackend(
         val contentType: String = "application/json; charset=utf-8",
         val headers: Map<String, String> = emptyMap()
     )
+
+    private companion object {
+        /** S-4: pair/start rotation ceiling per source within the rolling window. */
+        const val MAX_PAIRING_ROTATIONS_PER_WINDOW = 5
+
+        /** S-4: length of the rolling pair/start rate-limit window. */
+        const val PAIRING_RATE_WINDOW_MS = 60_000L
+    }
 }
 
 private fun PrinterDevice.toWebJson(): JSONObject {

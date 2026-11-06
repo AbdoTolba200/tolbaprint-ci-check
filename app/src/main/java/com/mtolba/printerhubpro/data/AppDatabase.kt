@@ -16,13 +16,18 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
 /**
  * Local Room database ("tolbaprint.db").
  *
- * Migration policy: every known version bump ships a real [Migration] registered
- * in [Companion.get] via `addMigrations`. `fallbackToDestructiveMigration()` is
- * kept enabled as an explicit LAST-RESORT safety net only: if a future version
- * ever ships without a matching Migration, Room wipes and recreates the database
- * instead of crashing the app. That trade-off is deliberate (losing cached
- * printers/jobs/history beats an unrecoverable startup crash), but it is NOT a
- * migration strategy — a destructive wipe silently discards user-visible data.
+ * Migration policy (spec §25-1, S-5): every version bump MUST ship a real
+ * [Migration] registered in [Companion.get] via `addMigrations`. There is
+ * deliberately NO `fallbackToDestructiveMigration()`: if a future version ever
+ * ships without a matching Migration, opening the database fails loudly
+ * (IllegalStateException at startup) instead of silently wiping the user's
+ * printers, jobs and history. A loud failure is recoverable (ship the missing
+ * migration in a hotfix); a silent wipe is not.
+ *
+ * Pre-upgrade recommendation: before installing any app update, users can run
+ * the in-app backup export (exportBackup) — that file restores cleanly into a
+ * fresh or migrated database. This is the documented escape hatch; the app
+ * never destroys user data as a "fallback".
  *
  * Migration 8→9 is covered by `AppDatabaseMigrationTest` (androidx.room:room-testing):
  * it runs [MIGRATION_8_9] through MigrationTestHelper, validates the migrated schema
@@ -109,8 +114,9 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "tolbaprint.db"
                 )
+                    // S-5 (spec §25-1): no fallbackToDestructiveMigration — an
+                    // un-migrated upgrade must fail loudly, never wipe user data.
                     .addMigrations(MIGRATION_8_9)
-                    .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
             }

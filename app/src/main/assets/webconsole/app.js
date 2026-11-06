@@ -82,7 +82,10 @@ async function startPairing() {
     ui.pairingInfo.textContent = "Failed to generate pairing code.";
     return;
   }
-  ui.pairingInfo.textContent = `Pairing code: ${result.json.pairingCode} (expires ${new Date(result.json.expiresAt).toLocaleTimeString()})`;
+  // Security fix (S-4): the service no longer returns the pairing code over the
+  // network. The code is displayed only on the phone's own Web Service settings
+  // screen — direct the user there and show the rotation expiry.
+  ui.pairingInfo.textContent = `Pairing code rotated. Read the code from the TolbaPrint app: Settings > Web Service (expires ${new Date(result.json.expiresAt).toLocaleTimeString()}).`;
 }
 
 async function createSession() {

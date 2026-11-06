@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S-3 (spec §22): data extraction rules for cloud backup (android:allowBackup
+  path on API 31+) and device-to-device transfer.
+
+  Rationale: the Room database (databases/tolbaprint.db) holds printer
+  credentials (printers.authPassword). Since S-1 those values are encrypted
+  with an AndroidKeyStore key that is NON-EXPORTABLE — it does not survive
+  cloud backup or device transfer, so a restored database would contain
+  credentials that can never be decrypted again (honest "" on read). Excluding
+  the database prevents both that undecryptable-at-rest state and any leak of
+  credential material through the backup stream. Users move data between
+  devices through the in-app backup export (exportBackup), which redacts
+  secrets by default.
+
+  Also excluded, same rationale: Jetpack DataStore files
+  (tolbaprint_settings.preferences_pb, service/protocol settings) and
+  tolbaprint_ai_secure.xml, whose EncryptedSharedPreferences values are bound
+  to a device-local Keystore master key. Deliberately NOT excluded (minimal
+  rule set): flutter_ui_prefs, tolbaprint_identity_cache and visual-profile
+  prefs — they hold no secrets.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="tolbaprint.db" />
+        <exclude domain="database" path="tolbaprint.db-wal" />
+        <exclude domain="database" path="tolbaprint.db-shm" />
+        <exclude domain="file" path="datastore" />
+        <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="tolbaprint.db" />
+        <exclude domain="database" path="tolbaprint.db-wal" />
+        <exclude domain="database" path="tolbaprint.db-shm" />
+        <exclude domain="file" path="datastore" />
+        <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
+    </device-transfer>
+</data-extraction-rules>

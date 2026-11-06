@@ -699,7 +699,17 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_GET_WEB_SERVICE_STATE -> respondAsync(result) {
-                mapOf("ok" to true, "webService" to webServiceStateMap())
+                val base = webServiceStateMap()
+                // S-4 (spec §22 add): the pairing code is shown ON-DEVICE only —
+                // the HTTP endpoint /api/pair/start no longer returns it, so this
+                // bridge mapping is the sole channel to the settings screen.
+                // Empty while the service is not running (no usable code then).
+                val state = runCatching { repo.localWebServiceState() }.getOrNull()
+                val running = state?.running == true
+                base + mapOf(
+                    "pairingCode" to (if (running) state?.pairingCode.orEmpty() else ""),
+                    "pairingExpiresAt" to (if (running) state?.pairingExpiresAt ?: 0L else 0L)
+                )
             }
 
             // ---- PVI (PVI_DESIGN.md §2): fused visual profile ----

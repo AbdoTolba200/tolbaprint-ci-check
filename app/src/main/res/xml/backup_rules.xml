@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S-3 (spec §22): full-backup rules for API < 31 (android:fullBackupContent),
+  mirroring data_extraction_rules.xml.
+
+  Rationale: the Room database (databases/tolbaprint.db) holds printer
+  credentials (printers.authPassword). Since S-1 those values are encrypted
+  with an AndroidKeyStore key that is NON-EXPORTABLE — it does not survive
+  backup/restore, so a restored database would contain credentials that can
+  never be decrypted again. Excluding the database (plus the DataStore settings
+  files and the Keystore-bound tolbaprint_ai_secure.xml) keeps the backup
+  stream free of credential material. flutter_ui_prefs holds no secrets and is
+  deliberately NOT excluded.
+-->
+<full-backup-content>
+    <exclude domain="database" path="tolbaprint.db" />
+    <exclude domain="database" path="tolbaprint.db-wal" />
+    <exclude domain="database" path="tolbaprint.db-shm" />
+    <exclude domain="file" path="datastore" />
+    <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
+</full-backup-content>

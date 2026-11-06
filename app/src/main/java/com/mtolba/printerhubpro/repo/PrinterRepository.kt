@@ -68,6 +68,7 @@ import com.mtolba.printerhubpro.model.supportedProtocolsOrdered
 import com.mtolba.printerhubpro.model.supportsProtocol
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
+import com.mtolba.printerhubpro.security.CredentialVault
 import com.mtolba.printerhubpro.service.PrintTaskService
 import com.mtolba.printerhubpro.service.PrinterEventNotifications
 import com.mtolba.printerhubpro.network.PrinterNetworkTools
@@ -112,7 +113,12 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
-class PrinterRepository(private val context: Context) : LocalWebBackendApi {
+class PrinterRepository(
+    private val context: Context,
+    // S-1 (spec §22): every authPassword write passes through this vault before
+    // reaching the database; injectable so tests can supply a JVM cipher.
+    private val credentialVault: CredentialVault = CredentialVault.create()
+) : LocalWebBackendApi {
     private val db = AppDatabase.get(context)
     private val printerDao = db.printerDao()
     private val jobDao = db.printJobDao()
@@ -700,7 +706,9 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
             jobTrackingJson = printer.jobTrackingJson.ifBlank { currentByIp?.jobTrackingJson ?: "{}" },
             tag = printer.tag.ifBlank { currentByIp?.tag.orEmpty() },
             authUser = printer.authUser.ifBlank { currentByIp?.authUser.orEmpty() },
-            authPassword = printer.authPassword.ifBlank { currentByIp?.authPassword.orEmpty() },
+            authPassword = encryptCredentialForStorage(
+                printer.authPassword.ifBlank { currentByIp?.authPassword.orEmpty() }
+            ),
             authRequired = printer.authRequired || (currentByIp?.authRequired == true),
             sensitiveLocked = printer.sensitiveLocked || (currentByIp?.sensitiveLocked == true),
             lastSeen = System.currentTimeMillis(),
@@ -726,6 +734,24 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
 
     suspend fun deletePrinter(id: String) {
         printerDao.deleteById(id)
+    }
+
+    /**
+     * S-1 (spec §22): the single encryption boundary for every authPassword
+     * write (savePrinter is the only path that stores NEW credential values —
+     * discovery saves, manual saves, imports and restores all funnel here).
+     * Blank stays blank; values already in the vault's stored format pass
+     * through untouched; legacy plaintext (old DB rows, old backup files) is
+     * encrypted on its first save through this method. When the KeyStore is
+     * unavailable the vault degrades to an honest logged-plaintext fallback
+     * instead of losing the credential. Any future consumer that READS
+     * authPassword (e.g. for print submission auth) must decrypt it through
+     * [CredentialVault.decrypt] — today nothing consumes it at submission time.
+     */
+    private fun encryptCredentialForStorage(value: String): String {
+        if (value.isBlank()) return ""
+        if (credentialVault.isEncrypted(value)) return value
+        return credentialVault.encrypt(value)
     }
 
     suspend fun toggleFavorite(id: String) {
@@ -1503,11 +1529,18 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
             requirePairing = requirePairing
         )
         val state = localWebServiceBackend.start(config)
+        // S-4 (spec §22 add): the pairing code is a secret — it must never reach
+        // DiagnosticsEngine (its traces are served over GET /api/diagnostics/...).
         DiagnosticsEngine.log(
             "WEB_SERVICE",
             "web",
             "local web service start",
-            mapOf("running" to state.running.toString(), "port" to state.port.toString(), "pairing" to state.pairingCode)
+            mapOf(
+                "running" to state.running.toString(),
+                "port" to state.port.toString(),
+                "pairingRequired" to config.requirePairing.toString(),
+                "pairingCodeIssued" to state.pairingCode.isNotBlank().toString()
+            )
         )
         return state
     }
@@ -2261,11 +2294,13 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
         }
     }
 
-    suspend fun exportPrintersJson(printers: List<PrinterDevice>): String {
+    suspend fun exportPrintersJson(printers: List<PrinterDevice>, includeSecrets: Boolean = false): String {
         val root = JSONObject()
         root.put("app", "TolbaPrint")
         root.put("version", 3)
-        root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson()) } })
+        // S-2 (spec §22): honest marker so importers know credentials were dropped.
+        root.put("secretsRedacted", !includeSecrets)
+        root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson(includeSecrets)) } })
         return root.toString(2)
     }
 
@@ -2328,12 +2363,25 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
         """.trimIndent()
     }
 
-    suspend fun exportBackup(printers: List<PrinterDevice>, jobs: List<PrintJob>, settings: AppSettings): String {
+    /**
+     * S-2 (spec §22): full backup export. Credentials are redacted by default
+     * (authPassword exported as "" and "secretsRedacted"=true written into the
+     * JSON so importers know). Pass includeSecrets=true ONLY for an explicit
+     * user opt-in full-transfer backup — that emits decrypted plaintext by
+     * design, which restoreBackup re-encrypts on import.
+     */
+    suspend fun exportBackup(
+        printers: List<PrinterDevice>,
+        jobs: List<PrintJob>,
+        settings: AppSettings,
+        includeSecrets: Boolean = false
+    ): String {
         val root = JSONObject()
         root.put("app", "TolbaPrint")
         root.put("developer", "Abdul-Rahman Tolba Mohamed")
+        root.put("secretsRedacted", !includeSecrets)
         root.put("settings", settings.toJson())
-        root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson()) } })
+        root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson(includeSecrets)) } })
         root.put("jobs", JSONArray().apply { jobs.forEach { put(it.toJson()) } })
         return root.toString(2)
     }
@@ -2349,6 +2397,15 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
         return count
     }
 
+    /**
+     * S-2 (spec §22): accepts BOTH backup generations — legacy files with
+     * plaintext authPassword (re-encrypted through the vault by savePrinter)
+     * and redacted exports with authPassword=""/"secretsRedacted":true (the
+     * credential field stays honestly empty after import). An `enc:v1:` value
+     * from another device passes through verbatim; its Keystore key does not
+     * travel, so it will decrypt to "" on use — that is the documented honest
+     * degradation, not silent data invention.
+     */
     suspend fun restoreBackup(json: String): Pair<Int, Int> {
         val root = JSONObject(json)
         val printersArr = root.optJSONArray("printers") ?: JSONArray()
@@ -4551,7 +4608,14 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
         }
     }
 
-    private fun PrinterDevice.toJson(): JSONObject {
+    /**
+     * S-2 (spec §22): shared serialization for every printer export. Secrets are
+     * REDACTED by default — [includeSecrets]=true is the explicit opt-in (full
+     * device-transfer backup) and emits the decrypted plaintext, because the
+     * stored `enc:v1:` ciphertext is bound to this device's KeyStore key and
+     * would be dead data after a restore elsewhere.
+     */
+    private fun PrinterDevice.toJson(includeSecrets: Boolean): JSONObject {
         return JSONObject().apply {
             put("id", id)
             put("name", name)
@@ -4633,7 +4697,7 @@ class PrinterRepository(private val context: Context) : LocalWebBackendApi {
             put("ignored", ignored)
             put("authRequired", authRequired)
             put("authUser", authUser)
-            put("authPassword", authPassword)
+            put("authPassword", if (includeSecrets) credentialVault.decrypt(authPassword) else "")
             put("sensitiveLocked", sensitiveLocked)
             put("defaultProtocol", defaultProtocol)
             put("defaultPaperSource", defaultPaperSource)
