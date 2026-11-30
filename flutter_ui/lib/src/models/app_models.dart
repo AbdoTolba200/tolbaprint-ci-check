@@ -34,6 +34,9 @@ class PrinterSummaryVm {
     this.recommendedAction = '',
     this.isDefault = false,
     this.isFavorite = false,
+    this.authRequired = false,
+    this.hasSavedCredentials = false,
+    this.authUser = '',
     this.inkLevelsJson = '',
     this.trayStatusJson = '',
     this.tonerStatus = '',
@@ -74,6 +77,10 @@ class PrinterSummaryVm {
   final String recommendedAction;
   final bool isDefault;
   final bool isFavorite;
+  // Phase 2c: printer login state (the password itself never crosses the bridge).
+  final bool authRequired;
+  final bool hasSavedCredentials;
+  final String authUser;
   // Screen 06/08 — truthful supplies payloads (values -1 = NOT REPORTED).
   final String inkLevelsJson;
   final String trayStatusJson;
@@ -116,6 +123,9 @@ class PrinterSummaryVm {
         recommendedAction: map['recommendedAction']?.toString() ?? '',
         isDefault: map['isDefault'] == true,
         isFavorite: map['isFavorite'] == true,
+        authRequired: map['authRequired'] == true,
+        hasSavedCredentials: map['hasSavedCredentials'] == true,
+        authUser: map['authUser']?.toString() ?? '',
         inkLevelsJson: map['inkLevelsJson']?.toString() ?? '',
         trayStatusJson: map['trayStatusJson']?.toString() ?? '',
         tonerStatus: map['tonerStatus']?.toString() ?? '',

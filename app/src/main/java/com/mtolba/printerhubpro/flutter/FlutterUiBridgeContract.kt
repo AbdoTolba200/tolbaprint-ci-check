@@ -90,6 +90,8 @@ object FlutterUiBridgeContract {
     const val METHOD_SAVE_PRINTER_PRESET = "savePrinterPreset"
     const val METHOD_DELETE_PRINTER_PRESET = "deletePrinterPreset"
     const val METHOD_APPLY_PRINTER_PRESET = "applyPrinterPreset"
+    // Phase 2c: save/clear the printer login (HTTP auth) used at IPP submit time.
+    const val METHOD_SAVE_PRINTER_CREDENTIALS = "savePrinterCredentials"
 
     // V2 arguments.
     const val ARG_NAME = "name"
@@ -103,6 +105,10 @@ object FlutterUiBridgeContract {
     // Wave 2 arguments (docs/WAVE2_CONTRACT.md).
     // renamePrinter: newName (non-blank, <= 80 chars — validated Kotlin-side).
     const val ARG_NEW_NAME = "newName"
+    // savePrinterCredentials: authUser, authPassword (blank password + clear=true removes them).
+    const val ARG_AUTH_USER = "authUser"
+    const val ARG_AUTH_PASSWORD = "authPassword"
+    const val ARG_CLEAR = "clear"
     // getDiscoveryHistory: limit (default 50, newest first).
     const val ARG_LIMIT = "limit"
     // setNotificationPrefs per-event toggles (keys mirror SettingsStore/DataStore).

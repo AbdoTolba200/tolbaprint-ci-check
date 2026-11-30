@@ -903,6 +903,25 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // Phase 2c: save/clear the printer login used for IPP auth.
+            FlutterUiBridgeContract.METHOD_SAVE_PRINTER_CREDENTIALS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val user = call.argument<String>(FlutterUiBridgeContract.ARG_AUTH_USER).orEmpty()
+                val password = call.argument<String>(FlutterUiBridgeContract.ARG_AUTH_PASSWORD).orEmpty()
+                val clear = call.argument<Boolean>(FlutterUiBridgeContract.ARG_CLEAR) ?: false
+                val updated = runCatching { repo.savePrinterCredentials(printerId, user, password, clear) }
+                    .getOrElse { error ->
+                        return@respondAsync mapOf("ok" to false, "error" to (error.message ?: "CREDENTIALS_SAVE_FAILED"))
+                    }
+                mapOf(
+                    "ok" to true,
+                    "printer" to FlutterUiBridgeMapper.printerSummary(updated).toMutableMap().apply {
+                        put("hotspots", repo.visualHotspots(updated))
+                    }
+                )
+            }
+
             // I-5 (§3): newest-first discovery history.
             FlutterUiBridgeContract.METHOD_GET_DISCOVERY_HISTORY -> respondAsync(result) {
                 val limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 50

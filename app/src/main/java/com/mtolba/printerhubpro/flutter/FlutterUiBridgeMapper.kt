@@ -43,6 +43,10 @@ object FlutterUiBridgeMapper {
             "lastSeenText" to printer.lastSeen,
             "isDefault" to printer.isDefault,
             "isFavorite" to printer.isFavorite,
+            // Phase 2c: never the password itself, only whether one is saved.
+            "authRequired" to printer.authRequired,
+            "hasSavedCredentials" to printer.authPassword.isNotEmpty(),
+            "authUser" to printer.authUser,
             // Screen 06/08 — raw truthful supplies/paper payloads (values may be -1 =
             // NOT REPORTED per RFC 3805 mapping; the UI renders Unknown for those).
             "inkLevelsJson" to printer.inkLevelsJson,

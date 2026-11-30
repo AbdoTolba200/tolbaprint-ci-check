@@ -13,6 +13,7 @@ import '../widgets/banner.dart';
 import '../widgets/diagnostic_row.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/printer_card.dart' show PrinterVisual;
+import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
@@ -494,7 +495,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                       return TabBarView(
                         children: [
                           _OverviewTab(
-                              printer: printer, profile: bundle.profile),
+                              bridge: widget.bridge,
+                              printer: printer,
+                              profile: bundle.profile),
                           _SuppliesTab(
                               printer: printer, profile: bundle.profile),
                           _CapabilitiesTab(
@@ -725,8 +728,9 @@ class _DetailsBundle {
 /// Overview = the visual intelligence canvas + component list + channel/tray
 /// sections (all rendered by [PrinterVisualPanel]).
 class _OverviewTab extends StatelessWidget {
-  const _OverviewTab({required this.printer, required this.profile});
+  const _OverviewTab({required this.bridge, required this.printer, required this.profile});
 
+  final TolbaBridge bridge;
   final PrinterSummaryVm printer;
   final VisualProfileVm profile;
 
@@ -736,6 +740,13 @@ class _OverviewTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         PrinterVisualPanel(printer: printer, profile: profile),
+        const SizedBox(height: 16),
+        // Phase 2c: login for password-protected printers.
+        PrinterCredentialsCard(
+          key: ValueKey('credentials-${printer.id}-${printer.hasSavedCredentials}'),
+          bridge: bridge,
+          printer: printer,
+        ),
       ],
     );
   }

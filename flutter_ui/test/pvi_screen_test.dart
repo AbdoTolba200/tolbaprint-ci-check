@@ -595,7 +595,7 @@ void main() {
       await pumpScreen(tester, bridge);
 
       // Honest availability banner with the real error code.
-      expect(find.byType(InlineBanner), findsOneWidget);
+    expect(find.ancestor(of: find.textContaining('UNAVAILABLE'), matching: find.byType(InlineBanner)), findsOneWidget);
       expect(find.textContaining('UNAVAILABLE'), findsOneWidget);
       // Legacy catalog hotspot still works (dot over the printer card image).
       expect(find.byTooltip('حاضنة التونر'), findsOneWidget);

@@ -1131,6 +1131,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  /// `savePrinterCredentials` — saves (or with [clear] removes) the printer
+  /// login used for HTTP auth at IPP submit time. The password is stored
+  /// encrypted natively and is never sent back to Dart.
+  Future<PrinterMutationResult> savePrinterCredentials({
+    required String printerId,
+    String user = '',
+    String password = '',
+    bool clear = false,
+  }) async {
+    final outcome = await _invokeOp('savePrinterCredentials', <String, dynamic>{
+      'printerId': printerId,
+      'authUser': user,
+      'authPassword': password,
+      'clear': clear,
+    });
+    if (!outcome.available) {
+      return PrinterMutationResult(
+        available: false,
+        ok: false,
+        error: outcome.error,
+        message: outcome.message,
+      );
+    }
+    final result = PrinterMutationResult.fromMap(outcome.payload);
+    if (result.ok) await _tick();
+    return result;
+  }
+
   /// `deletePrinter` — removes the printer and its history from the core.
   Future<BridgeOpResult> deletePrinter(String printerId) async {
     final outcome = await _invokeOp('deletePrinter', {'printerId': printerId});

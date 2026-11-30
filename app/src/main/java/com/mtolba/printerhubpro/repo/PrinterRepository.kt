@@ -893,6 +893,37 @@ class PrinterRepository(
         return updated
     }
 
+    /**
+     * Phase 2c: saves (or clears) the printer login. The password goes through the
+     * credential vault like every other authPassword write. A blank password with
+     * [clear] = false keeps the stored one (so the user can fix only the username).
+     */
+    suspend fun savePrinterCredentials(
+        id: String,
+        user: String,
+        password: String,
+        clear: Boolean
+    ): PrinterDevice {
+        val printer = printerDao.getById(id)
+            ?: throw IllegalArgumentException("PRINTER_NOT_FOUND")
+        require(user.length <= 128 && password.length <= 256) { "CREDENTIAL_TOO_LONG" }
+        val updated = if (clear) {
+            printer.copy(authRequired = false, authUser = "", authPassword = "")
+        } else {
+            val storedPassword = if (password.isBlank()) printer.authPassword
+            else encryptCredentialForStorage(password)
+            printer.copy(
+                authRequired = true,
+                authUser = user.trim(),
+                authPassword = storedPassword
+            )
+        }
+        printerDao.upsert(updated)
+        // registerPrinterCredentials() re-registers the login before every IPP attempt,
+        // so the new value is picked up on the next print/refresh.
+        return updated
+    }
+
     suspend fun scanNow(currentSettings: AppSettings): List<PrinterDevice> {
         android.util.Log.d(
             "PrinterRepository",
