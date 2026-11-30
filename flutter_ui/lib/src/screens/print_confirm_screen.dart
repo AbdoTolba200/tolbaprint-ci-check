@@ -11,6 +11,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'print_readiness.dart';
 
 /// Step 4 of the print journey: review and submit.
 ///
@@ -290,7 +291,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         child: Row(children: [
                           const Icon(Icons.payments_outlined),
                           const SizedBox(width: 12),
-                          Expanded(child: Text('التكلفة التقديرية: $amount $currency\nالأساس: $basis')),
+                          Expanded(
+                            child: Text(l10n.localeName == 'ar'
+                                ? 'التكلفة التقديرية: $amount $currency\nالأساس: $basis'
+                                : 'Estimated cost: $amount $currency\nBasis: $basis'),
+                          ),
                         ]),
                       );
                     },
@@ -306,10 +311,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         InfoTile(label: l10n.confirmLabelPrinter, value: printer?.displayName ?? l10n.setupPrinterUnspecified),
                         InfoTile(label: l10n.confirmLabelCopies, value: '$copies'),
                         InfoTile(label: l10n.confirmLabelPages, value: _draftValue(draft, 'pageRange', setup.pageRange)),
-                        InfoTile(label: l10n.setupColorMode, value: _draftValue(draft, 'colorMode', 'AUTO')),
-                        InfoTile(label: l10n.setupOrientation, value: _draftValue(draft, 'orientation', 'PORTRAIT')),
-                        InfoTile(label: l10n.setupPaperSize, value: _draftValue(draft, 'paperSize', 'A4')),
-                        InfoTile(label: l10n.setupDuplex, value: _draftValue(draft, 'duplexMode', 'SIMPLEX')),
+                        InfoTile(label: l10n.setupColorMode, value: PrintReadiness.optionLabel(setup.colorModes, _draftValue(draft, 'colorMode', 'AUTO'))),
+                        InfoTile(label: l10n.setupOrientation, value: PrintReadiness.optionLabel(setup.orientations, _draftValue(draft, 'orientation', 'PORTRAIT'))),
+                        InfoTile(label: l10n.setupPaperSize, value: PrintReadiness.optionLabel(setup.paperSizes, _draftValue(draft, 'paperSize', 'A4'))),
+                        InfoTile(label: l10n.setupDuplex, value: PrintReadiness.optionLabel(setup.duplexModes, _draftValue(draft, 'duplexMode', 'SIMPLEX'))),
                         const SizedBox(height: 8),
                         // Estimated sheets — honest arithmetic, labeled as an
                         // estimate, unknown when the core reported nothing.
@@ -381,7 +386,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         children: [
                           InfoTile(label: pfs(l10n.localeName, 'setupProtocolLegacy'), value: _draftValue(draft, 'protocol', 'AUTO')),
                           InfoTile(label: l10n.setupPaperSource, value: _draftValue(draft, 'paperSource', 'AUTO')),
-                          InfoTile(label: l10n.setupQuality, value: _draftValue(draft, 'quality', 'NORMAL')),
+                          InfoTile(label: l10n.setupQuality, value: PrintReadiness.optionLabel(setup.qualities, _draftValue(draft, 'quality', 'NORMAL'))),
                           InfoTile(label: pfs(l10n.localeName, 'setupMediaTypeLegacy'), value: _draftValue(draft, 'mediaType', 'Auto')),
                           InfoTile(label: pfs(l10n.localeName, 'setupScalingLegacy'), value: _draftValue(draft, 'scalingMode', 'Fit')),
                         ],
@@ -397,12 +402,34 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       dense: true,
                     ),
                   ],
+                  // Phase 2: say WHY Print is disabled instead of a silent grey button.
+                  for (final blocker in PrintReadiness.blockers(hasPrinter: printer != null, setup: setup)) ...[
+                    const SizedBox(height: 12),
+                    InlineBanner(
+                      variant: InlineBannerVariant.warning,
+                      message: PrintReadiness.blockerText(blocker, l10n.localeName),
+                      dense: true,
+                      actionLabel: blocker == ReadinessBlocker.noPrinter
+                          ? pfs(l10n.localeName, 'confirmSelectPrinterCta')
+                          : (l10n.localeName == 'ar' ? 'تعديل الإعدادات' : 'Edit settings'),
+                      onAction: () => widget.setSection(blocker == ReadinessBlocker.noPrinter
+                          ? AppSection.discoveryResults
+                          : AppSection.printSetup),
+                    ),
+                  ],
                   // Real submit failure — retry-safe, button stays enabled.
                   if ((_submitError ?? '').isNotEmpty) ...[
                     const SizedBox(height: 16),
                     InlineBanner(
                       variant: InlineBannerVariant.critical,
                       message: _submitError!,
+                      // Phase 2: printer asked for a password -> jump to its page.
+                      actionLabel: PrintReadiness.looksLikeAuthFailure(_submitError!)
+                          ? (l10n.localeName == 'ar' ? 'إدخال بيانات الطابعة' : 'Enter printer credentials')
+                          : null,
+                      onAction: PrintReadiness.looksLikeAuthFailure(_submitError!)
+                          ? () => widget.setSection(AppSection.printerDetails)
+                          : null,
                     ),
                   ],
                   const SizedBox(height: 32),

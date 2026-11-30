@@ -10,6 +10,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'print_presets.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -49,6 +50,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
 
   /// Real failure of the last page-range apply (surfaced inline).
   String? _rangeError;
+
+  /// Phase 2: preset currently applied (cleared on any manual change) and an
+  /// epoch that rebuilds the dropdowns so they show the preset's values.
+  PrintPreset? _activePreset;
+  int _presetEpoch = 0;
 
   int _copies = 1;
   String _orientation = 'PORTRAIT';
@@ -128,6 +134,52 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     }
   }
 
+  /// Phase 2: applies a resolved preset to the local fields and the bridge
+  /// draft. Only values the printer supports are in [result.values].
+  void _applyPreset(PrintPreset preset, PresetResult result) {
+    final locale = AppLocalizations.of(context).localeName;
+    setState(() {
+      result.values.forEach((key, value) {
+        switch (key) {
+          case 'quality':
+            _quality = value;
+            break;
+          case 'colorMode':
+            _colorMode = value;
+            break;
+          case 'duplexMode':
+            _duplexMode = value;
+            break;
+        }
+        widget.bridge.updatePrintDraftValue(key, value);
+      });
+      _activePreset = preset;
+      _presetEpoch++;
+    });
+    if (result.skipped.isNotEmpty) {
+      final names = result.skipped.map((k) => _presetKeyLabel(k, locale)).join(locale == 'ar' ? '، ' : ', ');
+      final text = locale == 'ar'
+          ? 'الطابعة لا تدعم: $names. تم تطبيق الباقي.'
+          : 'This printer does not offer: $names. The rest was applied.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  String _presetKeyLabel(String key, String locale) {
+    final ar = locale == 'ar';
+    switch (key) {
+      case 'quality':
+        return ar ? 'الجودة' : 'quality';
+      case 'colorMode':
+        return ar ? 'اللون' : 'color';
+      case 'duplexMode':
+        return ar ? 'الوجهين' : 'two-sided';
+    }
+    return key;
+  }
+
   bool _isAvailable(String? state) => state == 'available' || state == 'limited';
 
   String _defaultOrFirst(String? preferred, List<OptionItemVm> options, String fallback) {
@@ -196,7 +248,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
           DropdownButtonFormField<String>(
             // The key carries the payload signature so a refreshed setup
             // (new option lists / clamped value) rebuilds the field fresh.
-            key: ValueKey('setup-option-$optionKey-$_setupSignature'),
+            key: ValueKey('setup-option-$optionKey-$_setupSignature-$_presetEpoch'),
             initialValue: current.isEmpty ? null : current,
             decoration: InputDecoration(
               labelText: label,
@@ -210,7 +262,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             onChanged: enabled
                 ? (next) {
                     if (next == null) return;
-                    setState(() => onChange(next));
+                    setState(() {
+                      _activePreset = null;
+                      onChange(next);
+                    });
                   }
                 : null,
           ),
@@ -362,6 +417,20 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  // Phase 2: one-tap presets, limited to what this printer supports.
+                  SectionCard(
+                    title: l10n.localeName == 'ar' ? 'إعدادات سريعة' : 'Quick presets',
+                    subtitle: l10n.localeName == 'ar'
+                        ? 'اختر وضعًا جاهزًا، وتقدر تعدّل أي خيار بعده'
+                        : 'Pick a ready mode, then fine-tune any option',
+                    child: PresetBar(
+                      setup: setup,
+                      locale: l10n.localeName,
+                      activePreset: _activePreset,
+                      onApply: _applyPreset,
                     ),
                   ),
                   const SizedBox(height: 20),
