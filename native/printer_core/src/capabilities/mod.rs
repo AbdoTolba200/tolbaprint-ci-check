@@ -225,13 +225,14 @@ impl CapabilityEngine {
     }
 
     fn try_ipp_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
+        let started = Instant::now();
         let extractor =
             ipp_extractor::IppCapabilityExtractor::with_timeout(self.config.query_timeout_ms);
         if let Some(result) = extractor.extract_capabilities(printer) {
             Some(CapabilityQueryResult {
                 printer: printer.clone(),
                 capabilities: Some(result.capabilities),
-                query_time_ms: 0, // TODO: measure actual time
+                query_time_ms: started.elapsed().as_millis() as u64,
                 confidence: result.confidence,
                 protocols_used: vec!["IPP".to_string()],
                 errors: vec![],
@@ -242,6 +243,7 @@ impl CapabilityEngine {
     }
 
     fn try_snmp_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
+        let started = Instant::now();
         let extractor = snmp_extractor::SnmpCapabilityExtractor::with_config(
             self.config.query_timeout_ms,
             "public".to_string(),
@@ -250,7 +252,7 @@ impl CapabilityEngine {
             Some(CapabilityQueryResult {
                 printer: printer.clone(),
                 capabilities: Some(result.capabilities),
-                query_time_ms: 0, // TODO: measure actual time
+                query_time_ms: started.elapsed().as_millis() as u64,
                 confidence: result.confidence,
                 protocols_used: vec!["SNMP".to_string()],
                 errors: vec![],
@@ -261,13 +263,14 @@ impl CapabilityEngine {
     }
 
     fn try_pjl_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
+        let started = Instant::now();
         let extractor =
             pjl_extractor::PjlCapabilityExtractor::with_timeout(self.config.query_timeout_ms);
         if let Some(result) = extractor.extract_capabilities(printer) {
             Some(CapabilityQueryResult {
                 printer: printer.clone(),
                 capabilities: Some(result.capabilities),
-                query_time_ms: 0, // TODO: measure actual time
+                query_time_ms: started.elapsed().as_millis() as u64,
                 confidence: result.confidence,
                 protocols_used: vec!["PJL".to_string()],
                 errors: vec![],
@@ -278,6 +281,7 @@ impl CapabilityEngine {
     }
 
     fn try_http_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
+        let started = Instant::now();
         let extractor = http_extractor::HttpCapabilityExtractor::with_config(
             self.config.query_timeout_ms,
             "Mozilla/5.0 (compatible; PrinterDiscovery/1.0)".to_string(),
@@ -286,7 +290,7 @@ impl CapabilityEngine {
             Some(CapabilityQueryResult {
                 printer: printer.clone(),
                 capabilities: Some(result.capabilities),
-                query_time_ms: 0, // TODO: measure actual time
+                query_time_ms: started.elapsed().as_millis() as u64,
                 confidence: result.confidence,
                 protocols_used: vec!["HTTP".to_string()],
                 errors: vec![],

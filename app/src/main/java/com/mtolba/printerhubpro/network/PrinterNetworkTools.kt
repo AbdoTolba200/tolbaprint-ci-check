@@ -27,6 +27,9 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -161,11 +164,19 @@ object PrinterNetworkTools {
     }
 
     fun reverseDns(host: String): String {
-        return ""
+        val target = host.trim()
+        if (target.isBlank()) return ""
+        return runCatching {
+            InetAddress.getByName(target).canonicalHostName
+                .takeUnless { it.equals(target, ignoreCase = true) }
+                .orEmpty()
+        }.getOrDefault("")
     }
 
     private fun resolveHostAddress(hostName: String): String? {
-        return null
+        val target = hostName.trim().trimEnd('.')
+        if (target.isBlank()) return null
+        return runCatching { InetAddress.getByName(target).hostAddress }.getOrNull()
     }
 
     fun macVendorLookup(mac: String): String {
@@ -1130,7 +1141,48 @@ object PrinterNetworkTools {
     }
 
     private fun fetchWebIdentity(url: String, aggressive: Boolean): WebIdentity {
-        return WebIdentity()
+        val target = url.trim()
+        if (target.isBlank()) return WebIdentity()
+        return runCatching {
+            val connection = (URL(target).openConnection() as? HttpURLConnection)
+                ?: return@runCatching WebIdentity()
+            connection.apply {
+                instanceFollowRedirects = false
+                connectTimeout = 1_500
+                readTimeout = 1_500
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "TolbaPrint/1.0 printer-identity-probe")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
+            }
+            try {
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) return@runCatching WebIdentity(server = connection.getHeaderField("Server").orEmpty())
+                val maxBytes = if (aggressive) 128 * 1024 else 24 * 1024
+                val bytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(4096)
+                    while (output.size() < maxBytes) {
+                        val read = input.read(buffer, 0, min(buffer.size, maxBytes - output.size()))
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.toByteArray()
+                }
+                val body = bytes.toString(Charsets.UTF_8)
+                val title = Regex("<title[^>]*>\\s*(.*?)\\s*</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                    .find(body)?.groupValues?.getOrNull(1)
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.trim()
+                    .orEmpty()
+                WebIdentity(
+                    title = title.take(180),
+                    server = connection.getHeaderField("Server").orEmpty().take(180),
+                    body = body.take(maxBytes)
+                )
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(WebIdentity())
     }
 
     private fun buildCapabilities(raw: Boolean, ipp: Boolean, lpd: Boolean, web: Boolean, snmp: SnmpMetadata?): String {

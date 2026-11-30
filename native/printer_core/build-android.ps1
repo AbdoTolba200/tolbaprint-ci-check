@@ -6,6 +6,16 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Keep non-interactive Gradle invocations aligned with the Rust installation
+# used on this workstation. Rustup shims otherwise see an empty/default
+# RUSTUP_HOME and report that no toolchain is configured.
+if ([string]::IsNullOrWhiteSpace($env:CARGO_HOME) -and (Test-Path "D:\tools\rust\cargo")) {
+    $env:CARGO_HOME = "D:\tools\rust\cargo"
+}
+if ([string]::IsNullOrWhiteSpace($env:RUSTUP_HOME) -and (Test-Path "D:\tools\rust\rustup")) {
+    $env:RUSTUP_HOME = "D:\tools\rust\rustup"
+}
+
 function Resolve-ToolPath {
     param(
         [Parameter(Mandatory = $true)][string]$ToolName
@@ -16,9 +26,19 @@ function Resolve-ToolPath {
         return $command.Path
     }
 
-    $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin\$ToolName.exe"
-    if (Test-Path $cargoBin) {
-        return $cargoBin
+    # The developer workstation may keep Rust in a task-local tool directory
+    # instead of the conventional %USERPROFILE%\.cargo\bin. Resolve both so
+    # Gradle builds do not depend on an interactive shell having PATH set.
+    $candidateBins = @(
+        (Join-Path $env:USERPROFILE ".cargo\bin"),
+        $(if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME "bin" }),
+        "D:\tools\rust\cargo\bin"
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+    foreach ($bin in $candidateBins) {
+        $candidate = Join-Path $bin "$ToolName.exe"
+        if (Test-Path $candidate) {
+            return $candidate
+        }
     }
 
     throw "$ToolName is not installed or not available in PATH."

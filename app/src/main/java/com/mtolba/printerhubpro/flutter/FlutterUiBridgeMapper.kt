@@ -78,7 +78,9 @@ object FlutterUiBridgeMapper {
             "hasTrayData" to printer.trayStatusJson.isNotBlank(),
             "hasLiveStatus" to printer.lastStatusDetails.isNotBlank(),
             "catalogMatchType" to matchType,
-            "catalogMatchConfidence" to catalogMatchConfidence(matchType),
+            // Do not turn the match category into a fabricated percentage. The
+            // stored score is the only score this snapshot actually carries.
+            "catalogMatchConfidence" to (printer.compatibilityScore.coerceIn(0, 100) / 100.0),
             "catalogDisplayLabel" to visualLabel,
             "visualRepresentative" to (matchType != "exact_model"),
             "catalogSource" to printer.catalogSource
@@ -162,7 +164,7 @@ object FlutterUiBridgeMapper {
             JobStatus.COMPLETED.name, JobStatus.SUCCESS.name -> "completed"
             JobStatus.FAILED.name -> "failed"
             JobStatus.CANCELED.name -> "cancelled"
-            JobStatus.PENDING.name -> "unknown"
+            JobStatus.PENDING.name, JobStatus.UNKNOWN.name -> "unknown"
             else -> "unknown"
         }
     }
@@ -222,6 +224,11 @@ object FlutterUiBridgeMapper {
         "lastProtocol" to settings.lastProtocol,
         "lastPaperSource" to settings.lastPaperSource,
         "quickTextTemplate" to settings.quickTextTemplate,
+        "costCurrency" to settings.costCurrency,
+        "paperCostPerSheet" to settings.paperCostPerSheet,
+        "pageCost" to settings.pageCost,
+        "colorSurchargePerPage" to settings.colorSurchargePerPage,
+        "tonerCostPerPercent" to settings.tonerCostPerPercent,
         "lastJobPrinterId" to settings.lastJobPrinterId,
         "lastJobProtocol" to settings.lastJobProtocol,
         "lastJobType" to settings.lastJobType,

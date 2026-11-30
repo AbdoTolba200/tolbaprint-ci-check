@@ -75,6 +75,10 @@ interface HistoryDao {
     @Query("SELECT * FROM discovery_history WHERE printerId = :printerId ORDER BY discoveredAt DESC LIMIT :limit")
     suspend fun getDiscoveriesByPrinter(printerId: String, limit: Int): List<DiscoveryRecordEntity>
 
+    /** I-5 (spec §3): newest-first discovery history page for the bridge (bounded). */
+    @Query("SELECT * FROM discovery_history ORDER BY discoveredAt DESC LIMIT :limit")
+    suspend fun getRecentDiscoveryRecords(limit: Int): List<DiscoveryRecordEntity>
+
     @Query(
         "SELECT discoveredAt FROM discovery_history WHERE printerId = :printerId " +
             "ORDER BY discoveredAt DESC LIMIT 1"

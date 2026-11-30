@@ -37,7 +37,9 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  Map<String, dynamic> printerMap({String id = 'p1', String name = 'Office LaserJet'}) => {
+  Map<String, dynamic> printerMap(
+          {String id = 'p1', String name = 'Office LaserJet'}) =>
+      {
         'id': id,
         'displayName': name,
         'model': 'Laser 400',
@@ -209,7 +211,25 @@ void main() {
   }
 
   group('print setup: memoized setup future', () {
-    testWidgets('getPrintSetupState is NOT re-called on rebuilds', (tester) async {
+    test('switching printers discards the prior printer draft', () async {
+      final bridge = await bootstrappedBridge(
+        printers: [printerMap(id: 'p1'), printerMap(id: 'p2', name: 'Rear Office')],
+      );
+      bridge.selectPrinter('p1');
+      bridge.initializePrintDraft(PrintSetupVm.fromMap(setupPayload()));
+      bridge.updatePrintDraftValue('paperSize', 'A3');
+      bridge.updatePrintDraftValue('duplexMode', 'LONG_EDGE');
+
+      bridge.selectPrinter('p2');
+
+      expect(bridge.selectedPrinterId, 'p2');
+      expect(bridge.printDraft, isEmpty);
+
+      bridge.dispose();
+    });
+
+    testWidgets('getPrintSetupState is NOT re-called on rebuilds',
+        (tester) async {
       useTallViewport(tester);
       var setupCalls = 0;
       final bridge = await bootstrappedBridge(
@@ -225,7 +245,8 @@ void main() {
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
       expect(setupCalls, 1);
@@ -233,7 +254,8 @@ void main() {
       // Re-pumping the same screen (bridge notify, section revisit) must
       // reuse the memoized future — no channel spam, no spinner flicker.
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
       expect(setupCalls, 1);
@@ -248,17 +270,20 @@ void main() {
   });
 
   group('print setup: capability gating', () {
-    testWidgets('unsupported option renders disabled with its reason', (tester) async {
+    testWidgets('unsupported option renders disabled with its reason',
+        (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
-        onMethod: (call) =>
-            call.method == 'getPrintSetupState' ? setupPayload(colorSupport: 'unsupported') : null,
+        onMethod: (call) => call.method == 'getPrintSetupState'
+            ? setupPayload(colorSupport: 'unsupported')
+            : null,
       );
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -267,7 +292,10 @@ void main() {
         find.byWidgetPredicate((w) =>
             w is DropdownButtonFormField<String> &&
             w.key is ValueKey &&
-            (w.key as ValueKey).value.toString().startsWith('setup-option-colorMode')),
+            (w.key as ValueKey)
+                .value
+                .toString()
+                .startsWith('setup-option-colorMode')),
       );
       expect(colorField.onChanged, isNull);
       // Reason surfaced honestly.
@@ -278,7 +306,10 @@ void main() {
         find.byWidgetPredicate((w) =>
             w is DropdownButtonFormField<String> &&
             w.key is ValueKey &&
-            (w.key as ValueKey).value.toString().startsWith('setup-option-paperSize')),
+            (w.key as ValueKey)
+                .value
+                .toString()
+                .startsWith('setup-option-paperSize')),
       );
       expect(paperField.onChanged, isNotNull);
 
@@ -289,18 +320,22 @@ void main() {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
-        onMethod: (call) =>
-            call.method == 'getPrintSetupState' ? setupPayload(canSubmit: false) : null,
+        onMethod: (call) => call.method == 'getPrintSetupState'
+            ? setupPayload(canSubmit: false)
+            : null,
       );
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       final continueButton = tester.widget<PremiumButton>(
-        find.ancestor(of: find.text('تأكيد الطباعة'), matching: find.byType(PremiumButton)),
+        find.ancestor(
+            of: find.text('تأكيد الطباعة'),
+            matching: find.byType(PremiumButton)),
       );
       expect(continueButton.onPressed, isNull);
 
@@ -311,17 +346,21 @@ void main() {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
-        onMethod: (call) => call.method == 'getPrintSetupState' ? setupPayload() : null,
+        onMethod: (call) =>
+            call.method == 'getPrintSetupState' ? setupPayload() : null,
       );
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       final continueButton = tester.widget<PremiumButton>(
-        find.ancestor(of: find.text('تأكيد الطباعة'), matching: find.byType(PremiumButton)),
+        find.ancestor(
+            of: find.text('تأكيد الطباعة'),
+            matching: find.byType(PremiumButton)),
       );
       expect(continueButton.onPressed, isNotNull);
 
@@ -330,17 +369,25 @@ void main() {
   });
 
   group('print confirm: explicit printer + estimate + submit', () {
-    testWidgets('no selected printer → prompt, NOT a silent first-printer submit',
+    testWidgets(
+        'no selected printer → prompt, NOT a silent first-printer submit',
         (tester) async {
       useTallViewport(tester);
       var submitCalls = 0;
+      var setupCalls = 0;
       final bridge = await bootstrappedBridge(
         printers: [printerMap(id: 'p1', name: 'Office LaserJet')],
         onMethod: (call) {
-          if (call.method == 'getPrintSetupState') return setupPayload();
+          if (call.method == 'getPrintSetupState') {
+            setupCalls++;
+            return setupPayload();
+          }
           if (call.method == 'submitPrintPlan') {
             submitCalls++;
-            return {'submitted': true, 'job': {'id': 'j1'}};
+            return {
+              'submitted': true,
+              'job': {'id': 'j1'}
+            };
           }
           return null;
         },
@@ -348,33 +395,44 @@ void main() {
       // NOTE: no bridge.selectPrinter(...) — selection is intentionally absent.
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+        harness(
+            bridge,
+            (context) =>
+                PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       // The honest prompt shows and the submit button is disabled.
       expect(find.text('اختر طابعة أولًا.'), findsOneWidget);
-      final submit = tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
+      final submit =
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
       expect(submit.onPressed, isNull);
+      // Setup must not silently target printers.first when nothing was chosen.
+      expect(setupCalls, 0);
       // Nothing silently went to printers.first.
       expect(submitCalls, 0);
 
       bridge.dispose();
     });
 
-    testWidgets('estimated sheets = copies × selected pages, labeled as estimate',
+    testWidgets(
+        'estimated sheets = copies × selected pages, labeled as estimate',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
-        onMethod: (call) =>
-            call.method == 'getPrintSetupState' ? setupPayload(selectedPages: [1, 2]) : null,
+        onMethod: (call) => call.method == 'getPrintSetupState'
+            ? setupPayload(selectedPages: [1, 2])
+            : null,
       );
       bridge.selectPrinter('p1');
       bridge.updatePrintDraftValue('copies', 3);
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+        harness(
+            bridge,
+            (context) =>
+                PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -385,7 +443,8 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('unknown page count → estimate shows unknown, never a fake number',
+    testWidgets(
+        'unknown page count → estimate shows unknown, never a fake number',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
@@ -397,7 +456,10 @@ void main() {
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+        harness(
+            bridge,
+            (context) =>
+                PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -451,7 +513,8 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('submit failure shows the real error inline and stays retry-safe',
+    testWidgets(
+        'submit failure shows the real error inline and stays retry-safe',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
@@ -467,7 +530,10 @@ void main() {
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+        harness(
+            bridge,
+            (context) =>
+                PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -476,7 +542,8 @@ void main() {
 
       expect(find.textContaining('PRINTER_UNREACHABLE'), findsOneWidget);
       // Button re-enabled after the failure (retry-safe).
-      final submit = tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
+      final submit =
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
       expect(submit.onPressed, isNotNull);
 
       bridge.dispose();
@@ -502,7 +569,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Disabled retry button + the honest reason.
-      final retry = tester.widget<FilledButton>(find.byKey(const Key('live-retry-disabled')));
+      final retry = tester
+          .widget<FilledButton>(find.byKey(const Key('live-retry-disabled')));
       expect(retry.onPressed, isNull);
       expect(
         find.text('إعادة المحاولة غير متاحة لهذه المهمة في حالتها الحالية.'),
@@ -581,19 +649,30 @@ void main() {
   });
 
   group('job history: filters, actions, export', () {
-    testWidgets('status filter pills filter the honest job list', (tester) async {
+    testWidgets('status filter pills filter the honest job list',
+        (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
         jobs: [
-          jobMap(id: 'j-a', status: 'printing', createdAtText: '2026-11-04 09:00:00'),
-          jobMap(id: 'j-b', status: 'completed', createdAtText: '2026-11-04 10:00:00'),
-          jobMap(id: 'j-c', status: 'failed', createdAtText: '2026-11-04 11:00:00'),
+          jobMap(
+              id: 'j-a',
+              status: 'printing',
+              createdAtText: '2026-11-04 09:00:00'),
+          jobMap(
+              id: 'j-b',
+              status: 'completed',
+              createdAtText: '2026-11-04 10:00:00'),
+          jobMap(
+              id: 'j-c',
+              status: 'failed',
+              createdAtText: '2026-11-04 11:00:00'),
         ],
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -621,7 +700,8 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('delete goes through a confirm sheet and honors cancel', (tester) async {
+    testWidgets('delete goes through a confirm sheet and honors cancel',
+        (tester) async {
       useTallViewport(tester);
       var deleteCalls = 0;
       final bridge = await bootstrappedBridge(
@@ -637,14 +717,16 @@ void main() {
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       // Cancel the sheet → no deletion.
       await tester.tap(find.byKey(const Key('history-delete-j-del')));
       await tester.pumpAndSettle();
-      expect(find.text('سيتم حذف هذه المهمة من السجل نهائيًا.'), findsOneWidget);
+      expect(
+          find.text('سيتم حذف هذه المهمة من السجل نهائيًا.'), findsOneWidget);
       await tester.tap(find.text('إلغاء').last);
       await tester.pumpAndSettle();
       expect(deleteCalls, 0);
@@ -677,13 +759,15 @@ void main() {
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('history-clear-all')));
       await tester.pumpAndSettle();
-      expect(find.text('سيتم مسح جميع المهام من السجل نهائيًا.'), findsOneWidget);
+      expect(
+          find.text('سيتم مسح جميع المهام من السجل نهائيًا.'), findsOneWidget);
       await tester.tap(find.text('حذف').last);
       await tester.pumpAndSettle();
 
@@ -711,7 +795,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -735,20 +820,23 @@ void main() {
   // watchdog when we pump past it.
   // -------------------------------------------------------------------------
   group('channel-call watchdogs (wedged host recovery)', () {
-    testWidgets('print source: pick CTA recovers after the watchdog when the picker hangs',
+    testWidgets(
+        'print source: pick CTA recovers after the watchdog when the picker hangs',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
         onMethod: (call) {
-          if (call.method == 'pickPrintSource') return Completer<Object?>().future;
+          if (call.method == 'pickPrintSource')
+            return Completer<Object?>().future;
           return null;
         },
       );
       // The default bootstrap carries a preview payload → the CTA is the
       // "change file" variant of the picker.
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintSourceScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => PrintSourceScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -766,7 +854,8 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('live job: cancel recovers with an honest error when the host hangs',
+    testWidgets(
+        'live job: cancel recovers with an honest error when the host hangs',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
@@ -794,7 +883,9 @@ void main() {
 
       // In-flight: the cancel button is locked.
       expect(
-        tester.widget<OutlinedButton>(find.byKey(const Key('live-cancel'))).onPressed,
+        tester
+            .widget<OutlinedButton>(find.byKey(const Key('live-cancel')))
+            .onPressed,
         isNull,
       );
 
@@ -802,7 +893,9 @@ void main() {
       await tester.pump(const Duration(seconds: 21));
       await tester.pump(const Duration(milliseconds: 100));
       expect(
-        tester.widget<OutlinedButton>(find.byKey(const Key('live-cancel'))).onPressed,
+        tester
+            .widget<OutlinedButton>(find.byKey(const Key('live-cancel')))
+            .onPressed,
         isNotNull,
       );
       expect(find.text('تعذر إلغاء المهمة.'), findsOneWidget);
@@ -810,21 +903,26 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('print confirm: submit recovers after the watchdog when submission hangs',
+    testWidgets(
+        'print confirm: submit recovers after the watchdog when submission hangs',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
         printers: [printerMap()],
         onMethod: (call) {
           if (call.method == 'getPrintSetupState') return setupPayload();
-          if (call.method == 'submitPrintPlan') return Completer<Object?>().future;
+          if (call.method == 'submitPrintPlan')
+            return Completer<Object?>().future;
           return null;
         },
       );
       bridge.selectPrinter('p1');
 
       await tester.pumpWidget(
-        harness(bridge, (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+        harness(
+            bridge,
+            (context) =>
+                PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -832,7 +930,9 @@ void main() {
       await tester.pump();
       // In-flight: submit is locked.
       expect(
-        tester.widget<FilledButton>(find.byKey(const Key('confirm-submit'))).onPressed,
+        tester
+            .widget<FilledButton>(find.byKey(const Key('confirm-submit')))
+            .onPressed,
         isNull,
       );
 
@@ -841,14 +941,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('TimeoutException'), findsOneWidget);
       expect(
-        tester.widget<FilledButton>(find.byKey(const Key('confirm-submit'))).onPressed,
+        tester
+            .widget<FilledButton>(find.byKey(const Key('confirm-submit')))
+            .onPressed,
         isNotNull,
       );
 
       bridge.dispose();
     });
 
-    testWidgets('job history: delete locks its button in-flight and recovers with the real error',
+    testWidgets(
+        'job history: delete locks its button in-flight and recovers with the real error',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
@@ -861,7 +964,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
@@ -872,7 +976,9 @@ void main() {
 
       // In-flight: every mutating history action is locked (no double fires).
       expect(
-        tester.widget<IconButton>(find.byKey(const Key('history-delete-j-wedge'))).onPressed,
+        tester
+            .widget<IconButton>(find.byKey(const Key('history-delete-j-wedge')))
+            .onPressed,
         isNull,
       );
 
@@ -881,14 +987,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('TIMEOUT'), findsOneWidget);
       expect(
-        tester.widget<IconButton>(find.byKey(const Key('history-delete-j-wedge'))).onPressed,
+        tester
+            .widget<IconButton>(find.byKey(const Key('history-delete-j-wedge')))
+            .onPressed,
         isNotNull,
       );
 
       bridge.dispose();
     });
 
-    testWidgets('job history: empty list keeps clear-all disabled and export honest',
+    testWidgets(
+        'job history: empty list keeps clear-all disabled and export honest',
         (tester) async {
       useTallViewport(tester);
       final exportKinds = <String>[];
@@ -905,13 +1014,16 @@ void main() {
       );
 
       await tester.pumpWidget(
-        harness(bridge, (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
+        harness(bridge,
+            (context) => JobHistoryScreen(bridge: bridge, setSection: (_) {})),
       );
       await tester.pumpAndSettle();
 
       // No jobs → clear-all is disabled (nothing to wipe, honest affordance).
       expect(
-        tester.widget<IconButton>(find.byKey(const Key('history-clear-all'))).onPressed,
+        tester
+            .widget<IconButton>(find.byKey(const Key('history-clear-all')))
+            .onPressed,
         isNull,
       );
       // The honest empty state — not the "no results for filter" copy.

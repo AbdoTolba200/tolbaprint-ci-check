@@ -24,6 +24,7 @@ import 'screens/print_setup_screen.dart';
 import 'screens/print_source_screen.dart';
 import 'screens/saved_printers_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/scan_center_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/web_service_screen.dart';
 import 'theme/app_theme.dart';
@@ -80,6 +81,10 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     setState(() {
       _showOnboarding = !hasSeenOnboarding;
       _ready = true;
+      // A document shared from another Android app is already prepared by
+      // the native bridge; land directly in the real preview step after the
+      // shell becomes available instead of making the user find it again.
+      _section = _bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard;
       // Real failure signal: the bridge only lands here when hydration failed.
       _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
     });
@@ -98,7 +103,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     if (!mounted) return;
     setState(() {
       _showOnboarding = false;
-      _section = AppSection.dashboard;
+      _section = _bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard;
     });
   }
 
@@ -189,6 +194,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
         return AlertsScreen(bridge: _bridge, setSection: setSection);
       case AppSection.diagnostics:
         return DiagnosticsScreen(bridge: _bridge);
+      case AppSection.scanCenter:
+        return ScanCenterScreen(bridge: _bridge, setSection: setSection);
       case AppSection.savedPrinters:
         return SavedPrintersScreen(bridge: _bridge);
       case AppSection.manualAdd:

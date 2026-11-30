@@ -15,6 +15,7 @@ enum AppSection {
   jobHistory,
   alerts,
   diagnostics,
+  scanCenter,
   savedPrinters,
   manualAdd,
   settings,
@@ -57,6 +58,7 @@ class AppDestination {
     AppDestination(section: AppSection.printConfirm, label: 'تأكيد الطباعة', icon: Icons.verified_outlined, group: 'secondary'),
     AppDestination(section: AppSection.alerts, label: 'التنبيهات', icon: Icons.notification_important_outlined, group: 'secondary'),
     AppDestination(section: AppSection.diagnostics, label: 'التشخيص', icon: Icons.health_and_safety_outlined, group: 'secondary'),
+    AppDestination(section: AppSection.scanCenter, label: 'مركز المسح', icon: Icons.document_scanner_outlined, group: 'secondary'),
     AppDestination(section: AppSection.savedPrinters, label: 'الطابعات المحفوظة', icon: Icons.bookmark_border_rounded, group: 'secondary'),
     AppDestination(section: AppSection.manualAdd, label: 'إضافة يدويًا', icon: Icons.add_link_rounded, group: 'secondary'),
     AppDestination(section: AppSection.webService, label: 'خدمة الويب', icon: Icons.language_rounded, group: 'secondary'),
@@ -95,6 +97,8 @@ String destinationLabel(AppLocalizations l10n, AppDestination destination) {
       return l10n.navAlerts;
     case AppSection.diagnostics:
       return l10n.navDiagnostics;
+    case AppSection.scanCenter:
+      return 'مركز المسح';
     case AppSection.savedPrinters:
       return l10n.navSavedPrinters;
     case AppSection.manualAdd:

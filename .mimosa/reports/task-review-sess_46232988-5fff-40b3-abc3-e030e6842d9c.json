@@ -1,17 +1,17 @@
 {
   "schema_version": "mimosa-task-review/v2",
-  "run_id": "20261106T194327652Z-4808-50e47b5c882c",
+  "run_id": "20261106T223517172Z-16504-29b8b4b2b62f",
   "run_status": "inconclusive",
   "errors": [
     {
-      "stage": "bash-discovery",
-      "target": ".",
-      "reason": "bash_discovery_incomplete: task baseline unavailable"
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
     },
     {
-      "stage": "baseline",
-      "target": ".",
-      "reason": "baseline_missing: task baseline is unavailable"
+      "stage": "scan",
+      "target": "app/src/main/java/com/mtolba/printerhubpro/printing/TransportOwnership.kt",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
     }
   ],
   "coverage": {
@@ -20,33 +20,33 @@
     "scope": "hook_observed_diff",
     "baseline": {
       "complete": false,
-      "captured_files": 0,
-      "candidate_limit": 20,
+      "captured_files": 2,
+      "candidate_limit": 5000,
       "truncated": false,
       "enumeration_error_count": 0,
       "snapshot_error_count": 0,
-      "compensated_target_count": 0
+      "compensated_target_count": 2
     },
     "change_tracking": {
-      "touched_observed": 0,
-      "touched_retained": 0,
+      "touched_observed": 2,
+      "touched_retained": 2,
       "truncated": false,
-      "bash_mutation": true,
+      "bash_mutation": false,
       "bash_discovered": 0,
       "bash_discovery_limit": 80,
       "bash_discovery_truncated": false
     },
     "candidates": {
-      "eligible_files": 0,
-      "selected_files": 0,
+      "eligible_files": 2,
+      "selected_files": 2,
       "limit": 20,
       "truncated": false
     },
     "scanning": {
-      "required_files": 0,
+      "required_files": 2,
       "scanned_files": 0,
       "skipped_files": 0,
-      "failed_files": 0,
+      "failed_files": 2,
       "project_checks_required": 0,
       "project_checks_completed": 0
     },
@@ -57,57 +57,91 @@
       "truncated": false
     },
     "reason_counts": {
-      "bash_discovery_incomplete": 1,
-      "baseline_missing": 1,
+      "baseline_partial": 1,
+      "scanner_failed": 2,
       "project_check_failed": 2
     },
     "reasons": [
       {
-        "code": "bash_discovery_incomplete",
-        "stage": "bash-discovery",
+        "code": "baseline_partial",
+        "stage": "baseline",
         "target": ".",
-        "detail": "task baseline unavailable",
+        "detail": "baseline capture had enumeration or snapshot errors",
+        "affects_completion": false
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
         "affects_completion": true
       },
       {
-        "code": "baseline_missing",
-        "stage": "baseline",
-        "target": ".",
-        "detail": "task baseline is unavailable",
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/printing/TransportOwnership.kt",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
         "affects_completion": true
       },
       {
         "code": "project_check_failed",
-        "stage": "bash-discovery",
-        "target": ".",
-        "detail": "bash_discovery_incomplete: task baseline unavailable",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
         "affects_completion": true
       },
       {
         "code": "project_check_failed",
-        "stage": "baseline",
-        "target": ".",
-        "detail": "baseline_missing: task baseline is unavailable",
+        "stage": "scan",
+        "target": "app/src/main/java/com/mtolba/printerhubpro/printing/TransportOwnership.kt",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
         "affects_completion": true
       }
     ],
     "reasons_truncated": false
   },
-  "generated_at": "2026-11-06T19:43:27.652Z",
+  "generated_at": "2026-11-06T22:35:17.172Z",
   "session_id": "sess_46232988-5fff-40b3-abc3-e030e6842d9c",
   "target": ".",
-  "revision": null,
+  "revision": "e6c92dac3870cdbf101e4ac29d52e9c84d029968",
   "rules_version": "unavailable",
-  "diff_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "diff_hash": "ef0762307668a3e4b963bb2812c231f49eee2076131ad5b1ca722a108968d0e0",
   "diff": {
     "algorithm": "sha256",
-    "changed_file_count": 0,
-    "changed_files": []
+    "changed_file_count": 2,
+    "changed_files": [
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/printing/TransportOwnership.kt",
+        "ranges": [
+          {
+            "start": 110,
+            "end": 112
+          }
+        ],
+        "before_hash": "84d4e4d3307d2a2f85f18b983c379903ac3314a6d3f7abd204261cc2ac028019",
+        "after_hash": "fccd9a008ea95753d670ae902a0b5440683ed56c74e7bcc9a9dca0e029c24ffe"
+      },
+      {
+        "file": "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt",
+        "ranges": [
+          {
+            "start": 4271,
+            "end": 4272
+          },
+          {
+            "start": 4282,
+            "end": 4284
+          }
+        ],
+        "before_hash": "926dc3ee67772b280679f2560e63bb79387686c5c4ca7c7aa7bee4bbd0b25fc1",
+        "after_hash": "8461a201633edc93e8212d3df285bd740ae40a3543e581dacea3a06d1e459b56"
+      }
+    ]
   },
   "timing": {
-    "started_at": "2026-11-06T19:43:26.357Z",
-    "completed_at": "2026-11-06T19:43:27.652Z",
-    "duration_ms": 1295,
+    "started_at": "2026-11-06T22:35:13.505Z",
+    "completed_at": "2026-11-06T22:35:17.172Z",
+    "duration_ms": 3667,
     "measurement": "hook_wall_clock"
   },
   "tokens": {
@@ -122,8 +156,8 @@
     "profile": "gate",
     "operation": "Stop",
     "outcome": "partial/INCONCLUSIVE",
-    "latencyMs": 1295,
-    "peakMemoryBytes": 73428992,
+    "latencyMs": 3667,
+    "peakMemoryBytes": 71577600,
     "memoryMeasurement": "max-observed-process-rss",
     "scannedFiles": 0,
     "cache": {
@@ -150,8 +184,8 @@
   "finding_events": [],
   "findings": [],
   "artifacts": {
-    "immutable_report": ".mimosa/reports/task-review-sess_46232988-5fff-40b3-abc3-e030e6842d9c-20261106T194327652Z-4808-50e47b5c882c.json",
+    "immutable_report": ".mimosa/reports/task-review-sess_46232988-5fff-40b3-abc3-e030e6842d9c-20261106T223517172Z-16504-29b8b4b2b62f.json",
     "latest_report": ".mimosa/reports/task-review-sess_46232988-5fff-40b3-abc3-e030e6842d9c.json",
-    "history_summary": ".mimosa/history/run-20261106T194327652Z-4808-50e47b5c882c.json"
+    "history_summary": ".mimosa/history/run-20261106T223517172Z-16504-29b8b4b2b62f.json"
   }
 }

@@ -47,6 +47,8 @@ enum class JobStatus(val label: String) {
     SUCCESS("نجحت"),
     FAILED("فشلت"),
     CANCELED("ملغاة"),
+    /** Bytes may have reached a printer, but no evidence proves physical output. */
+    UNKNOWN("النتيجة غير مؤكدة"),
     PENDING("معلقة")
 }
 
@@ -220,6 +222,12 @@ data class AppSettings(
     val lastProtocol: String = PrinterProtocol.AUTO.name,
     val lastPaperSource: String = PaperSource.AUTO.name,
     val quickTextTemplate: String = "اختبار طباعة TolbaPrint",
+    // Optional user-supplied cost model; zero means not configured.
+    val costCurrency: String = "",
+    val paperCostPerSheet: Double = 0.0,
+    val pageCost: Double = 0.0,
+    val colorSurchargePerPage: Double = 0.0,
+    val tonerCostPerPercent: Double = 0.0,
     val lastJobPrinterId: String? = null,
     val lastJobProtocol: String? = null,
     val lastJobType: String? = null,

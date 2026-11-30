@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.repo.PrinterAlertKind
 
 /**
  * Event notifications for job lifecycle transitions confirmed by the reconcile loop.
@@ -22,6 +23,7 @@ object PrinterEventNotifications {
     private const val CHANNEL_JOB_EVENTS = "tolbaprint_job_events"
     private const val CHANNEL_PRINTER_ALERTS = "tolbaprint_printer_alerts"
     private const val JOB_NOTIFICATION_ID_BASE = 40_000
+    private const val PRINTER_ALERT_NOTIFICATION_ID_BASE = 50_000
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -86,6 +88,38 @@ object PrinterEventNotifications {
             .setContentIntent(openAppIntent(context))
             .build()
         val id = JOB_NOTIFICATION_ID_BASE + (current.id.hashCode() and 0xFFFF)
+        runCatching { manager.notify(id, notification) }
+    }
+
+    /**
+     * I-6 (spec §21): printer-alert notifications for monitor-cycle state
+     * transitions (offline / paper-out / toner-low). Callers raise these only on a
+     * false→true truth transition with the per-event gate AND the master switch on
+     * (see PrinterAlertTransitions) — this method is the posting layer only.
+     */
+    fun notifyPrinterAlert(context: Context, kind: PrinterAlertKind, printerName: String) {
+        if (!context.hasPostNotificationsPermission()) return
+        val (title, body) = when (kind) {
+            PrinterAlertKind.PRINTER_OFFLINE ->
+                "الطابعة غير متصلة" to
+                    "الطابعة غير متصلة: $printerName. تحقق من الطاقة والاتصال بالشبكة."
+            PrinterAlertKind.PAPER_OUT ->
+                "نفد الورق" to
+                    "نفد الورق في الطابعة «$printerName». أعد تحميل الورق للمتابعة."
+            PrinterAlertKind.TONER_LOW ->
+                "الحبر منخفض" to
+                    "مستوى الحبر (التونر) منخفض في الطابعة «$printerName». جهّز بديلاً."
+        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = NotificationCompat.Builder(context, CHANNEL_PRINTER_ALERTS)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent(context))
+            .build()
+        val id = PRINTER_ALERT_NOTIFICATION_ID_BASE + (kind.name.hashCode() and 0xFFFF)
         runCatching { manager.notify(id, notification) }
     }
 

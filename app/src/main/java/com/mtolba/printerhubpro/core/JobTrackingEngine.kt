@@ -20,12 +20,10 @@ import java.util.concurrent.ConcurrentHashMap
  *  | PRINTING                         | printing    | only with evidence: direct printer   |
  *  |                                  |             | report (IPP) or ESTIMATED flag=true |
  *  | COMPLETED (status SUCCESS)       | completed   | only with evidence: IPP job-state,   |
- *  |                                  |             | documented purged⇒completed          |
- *  |                                  |             | inference, or transport delivery     |
- *  |                                  |             | with truthfulEstimate=true           |
+ *  |                                  |             | documented purged⇒completed inference|
  *  | FAILED                           | failed      | confirmed failure                    |
  *  | CANCELED                         | cancelled   | cancel accepted locally / confirmed  |
- *  | PENDING                          | unknown     | StatusUnavailable — result unknown   |
+ *  | UNKNOWN                          | unknown     | no physical-print evidence exists    |
  *
  * The FINE stage of a coarse JobStatus is carried in `statusSource` so the display
  * vocabulary stays untouched:
@@ -163,12 +161,11 @@ object JobTrackingEngine {
 
     /**
      * Transport delivered WITHOUT printer-side completion evidence (RAW/LPD/USB/BT,
-     * or IPP accepted without a job-id). The row still completes (existing display
-     * vocabulary preserved) but truthfulEstimate=true — it is an ESTIMATE that the
-     * printer actually printed, not a printer report.
+     * or IPP accepted without a job-id). This stays UNKNOWN and non-terminal: it
+     * must not enter completed counters, success history, or completion alerts.
      */
     fun markTransportDeliveredEstimate(traceId: String, message: String): JobEvent {
-        return update(traceId, JobStatus.COMPLETED, 100, truthfulEstimate = true, source = SOURCE_TRANSPORT_DELIVERED, message = message)
+        return update(traceId, JobStatus.UNKNOWN, -1, truthfulEstimate = true, source = SOURCE_TRANSPORT_DELIVERED, message = message)
     }
 
     /** Completed ONLY with direct printer evidence (IPP job-state completed). */
@@ -190,7 +187,7 @@ object JobTrackingEngine {
 
     /** Result genuinely unknown (uncertain send outcome): stays non-terminal. */
     fun markStatusUnavailable(traceId: String, message: String): JobEvent {
-        return update(traceId, JobStatus.PENDING, -1, truthfulEstimate = true, source = SOURCE_UNKNOWN, message = message)
+        return update(traceId, JobStatus.UNKNOWN, -1, truthfulEstimate = true, source = SOURCE_UNKNOWN, message = message)
     }
 
     /** Cancel requested but data may still be in flight; transition to markCanceled follows. */
@@ -223,7 +220,8 @@ object JobTrackingEngine {
             traceId = event.traceId,
             submittedAt = when {
                 job.submittedAt > 0L -> job.submittedAt
-                event.state == JobStatus.SUBMITTED || event.state == JobStatus.SPOOLING || event.state == JobStatus.PRINTING || event.state == JobStatus.COMPLETED -> event.updatedAt
+                event.state == JobStatus.SUBMITTED || event.state == JobStatus.SPOOLING || event.state == JobStatus.PRINTING ||
+                    event.state == JobStatus.UNKNOWN || event.state == JobStatus.COMPLETED -> event.updatedAt
                 else -> 0L
             },
             completedAt = when (event.state) {

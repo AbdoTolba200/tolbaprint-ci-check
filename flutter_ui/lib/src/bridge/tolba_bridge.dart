@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -9,7 +9,8 @@ import 'package:http/http.dart' as http;
 import '../models/app_models.dart';
 
 class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
-  static const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+  static const _channel =
+      MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
   // Contract: FlutterUiBridgeContract.EVENT_CHANNEL — Kotlin pushes
   // {"type": "jobs_update", "data": {"jobs": [...]}} and
   // {"type": "monitoring_snapshot", "data": {"printersChecked", "jobsUpdated", "summary"}}.
@@ -107,7 +108,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb) {
       return Uri.base.resolve(path.startsWith('/') ? path.substring(1) : path);
     }
-    return Uri.parse('http://127.0.0.1:18737${path.startsWith('/') ? path : '/$path'}');
+    return Uri.parse(
+        'http://127.0.0.1:18737${path.startsWith('/') ? path : '/$path'}');
   }
 
   // ---- Notify coalescing (perf) --------------------------------------------
@@ -133,7 +135,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<Map<String, dynamic>?> _getJson(String path) async {
-    final response = await http.get(_apiUri(path), headers: const {'Accept': 'application/json'});
+    final response = await http
+        .get(_apiUri(path), headers: const {'Accept': 'application/json'});
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('HTTP ${response.statusCode} for $path');
     }
@@ -141,7 +144,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return body is Map<String, dynamic> ? body : null;
   }
 
-  Future<List<dynamic>> _getJsonListFromEnvelope(String path, String key) async {
+  Future<List<dynamic>> _getJsonListFromEnvelope(
+      String path, String key) async {
     final json = await _getJson(path);
     if (json == null) return const [];
     final list = json[key];
@@ -166,7 +170,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
     if (!hydrated && !kIsWeb) {
       try {
-        final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('getBootstrap');
+        final result =
+            await _channel.invokeMethod<Map<dynamic, dynamic>>('getBootstrap');
         if (result != null) {
           _hydrateBootstrap(result);
           hydrated = true;
@@ -179,15 +184,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (hydrated) {
       bootstrapMessage = 'تم تحميل بيانات حقيقية من النواة.';
     } else {
-      bootstrapMessage = 'تعذر الاتصال بالنواة: ${bootstrapError?.toString() ?? 'سبب غير معروف'}';
+      bootstrapMessage =
+          'تعذر الاتصال بالنواة: ${bootstrapError?.toString() ?? 'سبب غير معروف'}';
       _progress = DiscoveryProgressVm(
         phase: 'disconnected',
         scannedCount: _printers.length,
         candidateCount: _printers.length,
-        confirmedCount: _printers.where((p) => p.onlineState.toUpperCase() == 'ONLINE').length,
+        confirmedCount: _printers
+            .where((p) => p.onlineState.toUpperCase() == 'ONLINE')
+            .length,
         currentTarget: '',
         message: bootstrapMessage,
-        timeline: const ['No mock fallback was used.', 'Connect app core to load truthful runtime state.'],
+        timeline: const [
+          'No mock fallback was used.',
+          'Connect app core to load truthful runtime state.'
+        ],
       );
     }
 
@@ -267,7 +278,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _hydrateFromHttp() async {
     final overview = await _getJson('/api/overview');
-    final printersRaw = await _getJsonListFromEnvelope('/api/printers', 'printers');
+    final printersRaw =
+        await _getJsonListFromEnvelope('/api/printers', 'printers');
     final jobsRaw = await _getJsonListFromEnvelope('/api/jobs', 'jobs');
     final webState = await _getJson('/api/web/state');
 
@@ -280,12 +292,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
     _progress = DiscoveryProgressVm(
       phase: 'live-monitor',
-      scannedCount: (overview?['printersTotal'] as num?)?.toInt() ?? _printers.length,
+      scannedCount:
+          (overview?['printersTotal'] as num?)?.toInt() ?? _printers.length,
       candidateCount: _printers.length,
       confirmedCount: (overview?['printersOnline'] as num?)?.toInt() ??
-          _printers.where((p) => p.onlineState.toUpperCase() == 'ONLINE').length,
+          _printers
+              .where((p) => p.onlineState.toUpperCase() == 'ONLINE')
+              .length,
       currentTarget: _printers.isNotEmpty
-          ? (_printers.first.ipAddress.isNotEmpty ? _printers.first.ipAddress : _printers.first.displayName)
+          ? (_printers.first.ipAddress.isNotEmpty
+              ? _printers.first.ipAddress
+              : _printers.first.displayName)
           : '',
       message: 'الواجهة متصلة بحالة TolbaPrint الحقيقية.',
       timeline: const [
@@ -320,21 +337,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         phase: _printers.isEmpty ? 'idle' : 'connected',
         scannedCount: _printers.length,
         candidateCount: _printers.length,
-        confirmedCount: _printers.where((p) => p.onlineState.toUpperCase() == 'ONLINE').length,
+        confirmedCount: _printers
+            .where((p) => p.onlineState.toUpperCase() == 'ONLINE')
+            .length,
         currentTarget: _printers.isNotEmpty ? _printers.first.ipAddress : '',
         message: 'Bridge loaded Android bootstrap data.',
       );
     }
 
     final jobMaps = (raw['jobs'] as List?) ?? const [];
-    _jobs = jobMaps
-        .map((e) => JobVm.fromMap(e as Map))
-        .toList(growable: false);
+    _jobs = jobMaps.map((e) => JobVm.fromMap(e as Map)).toList(growable: false);
 
     final previewRaw = raw['preview'];
     if (previewRaw is Map) {
       _preview = PreviewStateVm.fromMap(previewRaw);
-      _selectedPrintSource = _preview.fileName.isNotEmpty ? _preview.fileName : _selectedPrintSource;
+      _selectedPrintSource = _preview.fileName.isNotEmpty
+          ? _preview.fileName
+          : _selectedPrintSource;
     }
 
     final settingsRaw = raw['settings'];
@@ -355,11 +374,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   PrinterSummaryVm _printerFromWebMap(Map<String, dynamic> map) {
     final onlineTruth = map['onlineTruth']?.toString() ?? 'UNKNOWN';
-    final imageUrl = (map['catalogImageUrl'] ?? map['imageUrl'] ?? '').toString();
+    final imageUrl =
+        (map['catalogImageUrl'] ?? map['imageUrl'] ?? '').toString();
     final catalogModel = (map['catalogModelName'] ?? '').toString();
-    final model = catalogModel.isNotEmpty ? catalogModel : (map['model']?.toString() ?? '');
+    final model = catalogModel.isNotEmpty
+        ? catalogModel
+        : (map['model']?.toString() ?? '');
     final recommendation =
-        (map['recommendedAction'] ?? map['smartRecommendation'] ?? '').toString();
+        (map['recommendedAction'] ?? map['smartRecommendation'] ?? '')
+            .toString();
     final catalogSource = (map['catalogSource'] ?? '').toString().toLowerCase();
     final catalogMatchType = _catalogMatchTypeFromSource(catalogSource);
     final imageAssetKey = _fallbackImageAssetKey(map);
@@ -375,34 +398,53 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       imageUrl: imageUrl,
       imageAssetKey: imageAssetKey,
       onlineState: onlineTruth,
-      readinessState: ((map['statusSummary'] ?? map['readinessState'] ?? '').toString().isNotEmpty)
+      readinessState: ((map['statusSummary'] ?? map['readinessState'] ?? '')
+              .toString()
+              .isNotEmpty)
           ? (map['statusSummary'] ?? map['readinessState']).toString()
           : (map['status']?.toString() ?? 'UNKNOWN'),
       confidenceLabel: onlineTruth.toUpperCase() == 'ONLINE'
           ? 'confirmed'
-          : (((map['capabilityTruth'] ?? '').toString().isNotEmpty) ? 'likely' : 'inferred'),
-      confidenceScore: ((map['compatibilityScore'] as num?)?.toDouble() ??
-              (onlineTruth.toUpperCase() == 'ONLINE' ? 92 : 65)) /
-          100.0,
-      connectionKind: ((map['endpointClassification'] ?? '').toString().isNotEmpty)
-          ? map['endpointClassification'].toString()
-          : ((map['connectionType'] ?? '').toString().isNotEmpty ? map['connectionType'].toString() : 'network'),
+          : (((map['capabilityTruth'] ?? '').toString().isNotEmpty)
+              ? 'likely'
+              : 'inferred'),
+      // Missing compatibility evidence is unknown, not an inferred 92/65%.
+      confidenceScore:
+          ((map['compatibilityScore'] as num?)?.toDouble() ?? 0) / 100.0,
+      connectionKind:
+          ((map['endpointClassification'] ?? '').toString().isNotEmpty)
+              ? map['endpointClassification'].toString()
+              : ((map['connectionType'] ?? '').toString().isNotEmpty
+                  ? map['connectionType'].toString()
+                  : 'network'),
       primaryProtocol: _inferProtocol(map),
       ipAddress: _ipWithPort(map),
-      lastSeenText: map['lastSeen']?.toString() ?? map['lastSeenText']?.toString() ?? '',
+      lastSeenText:
+          map['lastSeen']?.toString() ?? map['lastSeenText']?.toString() ?? '',
       hasConsumables: (map['tonerStatus'] ?? '').toString().isNotEmpty,
       hasTrayData: (map['trayStatusJson'] ?? '').toString().isNotEmpty,
-      hasLiveStatus: (map['statusSummary'] ?? map['lastStatusDetails'] ?? '').toString().isNotEmpty,
+      hasLiveStatus: (map['statusSummary'] ?? map['lastStatusDetails'] ?? '')
+          .toString()
+          .isNotEmpty,
       catalogMatchType: catalogMatchType,
-      catalogMatchConfidence: _catalogMatchConfidence(catalogMatchType),
+      catalogMatchConfidence: ((map['catalogMatchConfidence'] as num?)
+                  ?.toDouble() ??
+              (((map['compatibilityScore'] as num?)?.toDouble() ?? 0) / 100.0))
+          .clamp(0.0, 1.0)
+          .toDouble(),
       catalogDisplayLabel: model.isNotEmpty
           ? model
-          : ((map['vendorProfile'] ?? map['brandHint'] ?? 'Generic Printer').toString()),
+          : ((map['vendorProfile'] ?? map['brandHint'] ?? 'Generic Printer')
+              .toString()),
       visualRepresentative: catalogMatchType != 'exact_model',
-      statusHint: map['statusSummary']?.toString() ?? map['endpointReason']?.toString() ?? '',
+      statusHint: map['statusSummary']?.toString() ??
+          map['endpointReason']?.toString() ??
+          '',
       tonerSummary: map['tonerStatus']?.toString() ?? '',
       paperSummary: map['paperStatus']?.toString() ?? '',
-      liveMessage: map['statusSummary']?.toString() ?? map['lastStatusDetails']?.toString() ?? '',
+      liveMessage: map['statusSummary']?.toString() ??
+          map['lastStatusDetails']?.toString() ??
+          '',
       // V2 mapper parity: these keys flow through when the web backend sends
       // them (absent → honest empty/false defaults, never fabricated).
       recommendedAction: recommendation,
@@ -420,21 +462,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return 'generic_fallback';
   }
 
-  double _catalogMatchConfidence(String matchType) {
-    switch (matchType) {
-      case 'exact_model':
-        return 0.96;
-      case 'family_match':
-        return 0.82;
-      case 'vendor_class_match':
-        return 0.70;
-      default:
-        return 0.55;
-    }
-  }
-
   String _fallbackImageAssetKey(Map<String, dynamic> map) {
-    final explicit = (map['deviceImageHint'] ?? map['imageAssetKey'] ?? '').toString();
+    final explicit =
+        (map['deviceImageHint'] ?? map['imageAssetKey'] ?? '').toString();
     if (explicit.isNotEmpty) return explicit;
     final text = [
       map['catalogModelName'],
@@ -444,36 +474,49 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       map['deviceKind']
     ].whereType<String>().join(' ').toLowerCase();
 
-    if (text.contains('laser') || text.contains('laserjet')) return 'laser-office';
-    if (text.contains('ecotank') || text.contains('officejet') || text.contains('ink')) return 'inktank';
+    if (text.contains('laser') || text.contains('laserjet'))
+      return 'laser-office';
+    if (text.contains('ecotank') ||
+        text.contains('officejet') ||
+        text.contains('ink')) return 'inktank';
     if (text.contains('pixma') || text.contains('photo')) return 'photo-pixma';
-    if (text.contains('mfp') || text.contains('multifunction') || text.contains('imagerunner')) return 'mfp-enterprise';
-    if (text.contains('label') || text.contains('zebra') || text.contains('thermal')) return 'label-thermal';
+    if (text.contains('mfp') ||
+        text.contains('multifunction') ||
+        text.contains('imagerunner')) return 'mfp-enterprise';
+    if (text.contains('label') ||
+        text.contains('zebra') ||
+        text.contains('thermal')) return 'label-thermal';
     return 'generic';
   }
 
   String _inferProtocol(Map<String, dynamic> map) {
-    final explicit = (map['defaultProtocol'] ?? map['primaryProtocol'] ?? '').toString();
-    if (explicit.isNotEmpty && explicit.toUpperCase() != 'AUTO') return explicit;
+    final explicit =
+        (map['defaultProtocol'] ?? map['primaryProtocol'] ?? '').toString();
+    if (explicit.isNotEmpty && explicit.toUpperCase() != 'AUTO')
+      return explicit;
     final endpoint = (map['endpointPath'] ?? '').toString().toLowerCase();
-    final classification = (map['endpointClassification'] ?? map['classification'] ?? '')
-        .toString()
-        .toLowerCase();
+    final classification =
+        (map['endpointClassification'] ?? map['classification'] ?? '')
+            .toString()
+            .toLowerCase();
     final detectedProtocols = (map['detectedProtocols'] as List?)
             ?.map((e) => e.toString().toUpperCase())
             .toList(growable: false) ??
         const <String>[];
     if (detectedProtocols.any((p) => p.contains('IPP'))) return 'IPP';
-    if (detectedProtocols.any((p) => p.contains('RAW') || p.contains('JETDIRECT'))) return 'RAW';
+    if (detectedProtocols
+        .any((p) => p.contains('RAW') || p.contains('JETDIRECT'))) return 'RAW';
     if (detectedProtocols.any((p) => p.contains('LPD'))) return 'LPD';
     if (classification.contains('ipp')) return 'IPP';
-    if (classification.contains('raw') || classification.contains('jetdirect')) return 'RAW';
+    if (classification.contains('raw') || classification.contains('jetdirect'))
+      return 'RAW';
     if (classification.contains('lpd')) return 'LPD';
     final port = (map['endpointPort'] as num?)?.toInt() ?? 0;
     if (endpoint.contains('ipp') && port == 631) {
       return 'IPP';
     }
-    if (const [9100, 9101, 9102, 9103, 9104, 9105, 19100].contains(port)) return 'RAW';
+    if (const [9100, 9101, 9102, 9103, 9104, 9105, 19100].contains(port))
+      return 'RAW';
     if (const [515, 1515, 20515].contains(port)) return 'LPD';
     return 'AUTO';
   }
@@ -486,32 +529,48 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   JobVm _jobFromWebMap(Map<String, dynamic> map) {
-    final totalPages = ((map['pageCount'] as num?)?.toInt() ?? 1).clamp(1, 9999);
-    final progressPercent = ((map['progressPercent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
-    final pagesPrinted = ((totalPages * (progressPercent / 100.0)).round()).clamp(0, totalPages);
-    final lifecycle = (map['lifecycleState']?.toString() ?? map['status']?.toString() ?? 'queued').toLowerCase();
+    final totalPages =
+        ((map['pageCount'] as num?)?.toInt() ?? 1).clamp(1, 9999);
+    final progressPercent =
+        ((map['progressPercent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
+    final pagesPrinted =
+        ((totalPages * (progressPercent / 100.0)).round()).clamp(0, totalPages);
+    final lifecycle = (map['lifecycleState']?.toString() ??
+            map['status']?.toString() ??
+            'queued')
+        .toLowerCase();
     final normalized = lifecycle == 'spooling' ? 'processing' : lifecycle;
-    final backendCanRetry = map.containsKey('canRetry') ? map['canRetry'] == true : null;
-    final backendCanCancel = map.containsKey('canCancel') ? map['canCancel'] == true : null;
+    final backendCanRetry =
+        map.containsKey('canRetry') ? map['canRetry'] == true : null;
+    final backendCanCancel =
+        map.containsKey('canCancel') ? map['canCancel'] == true : null;
     return JobVm(
       id: map['id']?.toString() ?? '',
       traceId: map['traceId']?.toString() ?? '',
       documentName: map['documentName']?.toString() ?? 'Document',
       printerName: map['printerName']?.toString() ?? 'Printer',
       status: normalized,
-      protocol: map['protocolUsed']?.toString() ?? map['protocol']?.toString() ?? 'AUTO',
-      createdAtText: map['createdAt']?.toString() ?? map['createdAtText']?.toString() ?? '',
+      protocol: map['protocolUsed']?.toString() ??
+          map['protocol']?.toString() ??
+          'AUTO',
+      createdAtText: map['createdAt']?.toString() ??
+          map['createdAtText']?.toString() ??
+          '',
       fileType: map['fileType']?.toString() ?? '',
       pagesPrinted: pagesPrinted,
       totalPages: totalPages,
       progress: progressPercent / 100.0,
-      explanation: map['message']?.toString() ?? map['explanation']?.toString() ?? '',
+      explanation:
+          map['message']?.toString() ?? map['explanation']?.toString() ?? '',
       failureReason: normalized == 'failed'
-          ? (map['message']?.toString() ?? map['failureReason']?.toString() ?? '')
+          ? (map['message']?.toString() ??
+              map['failureReason']?.toString() ??
+              '')
           : '',
       canRetry: backendCanRetry ?? normalized == 'failed',
       canCancel: backendCanCancel ??
-          const ['queued', 'submitted', 'processing', 'printing'].contains(normalized),
+          const ['queued', 'submitted', 'processing', 'printing']
+              .contains(normalized),
     );
   }
 
@@ -528,7 +587,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           title: p.displayName,
           summary: p.recommendedAction,
           severity: _alertSeverityFor(p),
-          technicalDetails: 'Protocol=${p.primaryProtocol} | IP=${p.ipAddress} | Match=${p.catalogMatchType}',
+          technicalDetails:
+              'Protocol=${p.primaryProtocol} | IP=${p.ipAddress} | Match=${p.catalogMatchType}',
           actions: const ['Open details', 'Run diagnostics'],
           targetSection: 'printerDetails',
         ),
@@ -543,7 +603,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   String _alertSeverityFor(PrinterSummaryVm p) {
     final state = p.onlineState.toUpperCase();
     final readiness = p.readinessState.toUpperCase();
-    if (state == 'OFFLINE' || state == 'UNREACHABLE' || readiness == 'FAILED' || readiness == 'ERROR') {
+    if (state == 'OFFLINE' ||
+        state == 'UNREACHABLE' ||
+        readiness == 'FAILED' ||
+        readiness == 'ERROR') {
       return 'critical';
     }
     if (state == 'ONLINE') return 'info';
@@ -559,7 +622,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (kIsWeb) {
         await _hydrateFromHttp();
       } else {
-        final printersRaw = await _channel.invokeMethod<List<dynamic>>('getPrinters');
+        final printersRaw =
+            await _channel.invokeMethod<List<dynamic>>('getPrinters');
         if (printersRaw != null) {
           _printers = printersRaw
               .map((e) => PrinterSummaryVm.fromMap(e as Map))
@@ -572,7 +636,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               .toList(growable: false);
         }
 
-        final discoveryRaw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getDiscoveryState');
+        final discoveryRaw = await _channel
+            .invokeMethod<Map<dynamic, dynamic>>('getDiscoveryState');
         if (discoveryRaw != null) {
           _progress = DiscoveryProgressVm.fromMap(discoveryRaw);
         }
@@ -611,6 +676,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// is a pure UI state change — it MUST NOT inject a synthetic "Selected X"
   /// alert (V2 §4); alerts stay exclusively backend-derived.
   void selectPrinter(String printerId) {
+    // A draft is valid only for the printer whose capabilities produced it.
+    // Retaining it across a selection change could submit a paper size, tray,
+    // or duplex setting from the previous device even though the setup screen
+    // has visually clamped its controls for the newly selected printer.
+    if (_selectedPrinterId != printerId) {
+      _printDraft.clear();
+    }
     _selectedPrinterId = printerId;
     _scheduleNotify();
   }
@@ -634,15 +706,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> pickPrintSource() async {
     if (kIsWeb) {
-      bootstrapMessage = 'Document picker is available only in Android host mode.';
+      bootstrapMessage =
+          'Document picker is available only in Android host mode.';
       _scheduleNotify();
       return false;
     }
     try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('pickPrintSource');
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('pickPrintSource');
       if (raw == null) return false;
       _preview = PreviewStateVm.fromMap(raw);
-      _selectedPrintSource = _preview.fileName.isNotEmpty ? _preview.fileName : null;
+      _selectedPrintSource =
+          _preview.fileName.isNotEmpty ? _preview.fileName : null;
       _printDraft.clear();
       _scheduleNotify();
       return _preview.hasSource;
@@ -656,10 +731,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refreshPreviewState({bool silent = false}) async {
     if (kIsWeb) return;
     try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPreviewState');
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('getPreviewState');
       if (raw != null) {
         _preview = PreviewStateVm.fromMap(raw);
-        _selectedPrintSource = _preview.fileName.isNotEmpty ? _preview.fileName : _selectedPrintSource;
+        _selectedPrintSource = _preview.fileName.isNotEmpty
+            ? _preview.fileName
+            : _selectedPrintSource;
       }
     } catch (e) {
       if (!silent) {
@@ -732,14 +810,90 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Returns scanner capabilities only when the native host received a real
+  /// eSCL/AirScan capabilities response. `_uscan` discovery hints alone never
+  /// become an available scanner here.
+  Future<Map<String, dynamic>?> getScannerCapabilities(String printerId) async {
+    if (printerId.isEmpty || kIsWeb) return null;
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getScannerCapabilities',
+        {'printerId': printerId},
+      );
+      return result?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> scanOnePage(
+    String printerId, {
+    int resolutionDpi = 300,
+    String colorMode = 'RGB24',
+    String paperSize = 'A4',
+    bool useAdf = false,
+  }) async {
+    if (printerId.isEmpty || kIsWeb) {
+      return const {
+        'available': false,
+        'ok': false,
+        'reason': 'ANDROID_HOST_REQUIRED'
+      };
+    }
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'scanOnePage',
+        {
+          'printerId': printerId,
+          'resolutionDpi': resolutionDpi,
+          'colorMode': colorMode,
+          'paperSize': paperSize,
+          'useAdf': useAdf,
+        },
+      );
+      return result?.cast<String, dynamic>() ??
+          const {'available': false, 'ok': false, 'reason': 'NO_RESPONSE'};
+    } catch (e) {
+      return {'available': true, 'ok': false, 'reason': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>?> useScannedFile(String outputPath) async {
+    if (outputPath.trim().isEmpty || kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'useScannedFile',
+        {'outputPath': outputPath},
+      );
+      return raw?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> captureCameraScan() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('captureCameraScan');
+      return raw?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<PrintSetupVm> currentPrintSetup() async {
-    final printerId = _selectedPrinterId ?? (_printers.isNotEmpty ? _printers.first.id : null);
+    // A setup request must always be tied to the printer the user explicitly
+    // chose.  Falling back to the first discovered printer made a missing
+    // selection look valid and could configure a job for the wrong device.
+    final printerId = _selectedPrinterId;
     if (printerId == null || printerId.isEmpty) {
       return _emptySetup('No printer selected.');
     }
 
     if (kIsWeb) {
-      return _emptySetup('Print setup bridge is available in Android host mode.');
+      return _emptySetup(
+          'Print setup bridge is available in Android host mode.');
     }
 
     try {
@@ -748,7 +902,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         {'printerId': printerId},
       );
       if (raw == null) {
-        return _emptySetup('Print setup state was not returned by the native bridge.');
+        return _emptySetup(
+            'Print setup state was not returned by the native bridge.');
       }
       final setup = PrintSetupVm.fromMap(raw);
       if (setup.fileName.isNotEmpty) {
@@ -768,14 +923,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       pageRange: _preview.pageRange,
       selectedPages: _preview.selectedPages,
       supportsPageSelection: _preview.pageSelectionSupported,
-      protocolOptions: const [OptionItemVm(id: 'AUTO', label: 'Auto')],
-      paperSizes: const [OptionItemVm(id: 'A4', label: 'A4')],
-      colorModes: const [OptionItemVm(id: 'AUTO', label: 'Auto')],
-      duplexModes: const [OptionItemVm(id: 'SIMPLEX', label: 'Simplex')],
-      qualities: const [OptionItemVm(id: 'NORMAL', label: 'Normal')],
-      inputTrays: const [OptionItemVm(id: 'AUTO', label: 'Auto')],
-      orientations: const [OptionItemVm(id: 'PORTRAIT', label: 'Portrait')],
-      mediaTypes: const [OptionItemVm(id: 'Auto', label: 'Auto')],
+      protocolOptions: const [],
+      paperSizes: const [],
+      colorModes: const [],
+      duplexModes: const [],
+      qualities: const [],
+      inputTrays: const [],
+      orientations: const [],
+      mediaTypes: const [],
       support: const {
         'copies': 'limited',
         'paperSize': 'unknown',
@@ -788,16 +943,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'pageRange': 'unknown',
       },
       defaults: const {
-        'protocol': 'AUTO',
+        'protocol': '',
         'copies': 1,
-        'orientation': 'PORTRAIT',
-        'paperSize': 'A4',
-        'paperSource': 'AUTO',
-        'quality': 'NORMAL',
-        'colorMode': 'AUTO',
-        'duplexMode': 'SIMPLEX',
-        'scalingMode': 'Fit',
-        'mediaType': 'Auto',
+        'orientation': '',
+        'paperSize': '',
+        'paperSource': '',
+        'quality': '',
+        'colorMode': '',
+        'duplexMode': '',
+        'scalingMode': '',
+        'mediaType': '',
       },
       warnings: [warning],
       canSubmit: false,
@@ -808,6 +963,46 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       capabilityTruth: 'UNKNOWN',
       capabilitySource: '',
     );
+  }
+
+  /// Optional, honest cost estimation. The native model returns `available:
+  /// false` when neither user prices nor measured consumption were supplied;
+  /// callers must not turn that state into a currency value.
+  Future<Map<String, dynamic>> estimatePrintCost({
+    required int pages,
+    required int copies,
+    int colorPages = 0,
+    double? paperCostPerSheet,
+    double? pageCost,
+    double? colorSurchargePerPage,
+    double? tonerCostPerPercent,
+    double? measuredTonerPercentPerPage,
+    bool actualConsumptionMeasured = false,
+    String currency = '',
+  }) async {
+    if (kIsWeb) {
+      return const {'available': false, 'reason': 'ANDROID_HOST_REQUIRED'};
+    }
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'estimatePrintCost',
+      {
+        'pages': pages,
+        'copies': copies,
+        'colorPages': colorPages,
+        if (paperCostPerSheet != null) 'paperCostPerSheet': paperCostPerSheet,
+        if (pageCost != null) 'pageCost': pageCost,
+        if (colorSurchargePerPage != null)
+          'colorSurchargePerPage': colorSurchargePerPage,
+        if (tonerCostPerPercent != null)
+          'tonerCostPerPercent': tonerCostPerPercent,
+        if (measuredTonerPercentPerPage != null)
+          'measuredTonerPercentPerPage': measuredTonerPercentPerPage,
+        'actualConsumptionMeasured': actualConsumptionMeasured,
+        'currency': currency,
+      },
+    );
+    return raw?.cast<String, dynamic>() ??
+        const {'available': false, 'reason': 'NO_RESPONSE'};
   }
 
   Future<Map<String, dynamic>> submitPrintPlan({
@@ -842,13 +1037,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       },
     );
     await _tick();
-    return (result?.cast<String, dynamic>() ?? {'submitted': false, 'error': 'No response'});
+    return (result?.cast<String, dynamic>() ??
+        {'submitted': false, 'error': 'No response'});
   }
 
   Future<bool> cancelJob(String jobId) async {
     if (kIsWeb) return false;
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('cancelJob', {'jobId': jobId});
+      final result = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('cancelJob', {'jobId': jobId});
       await _tick();
       // Honor the core's {ok:false} rejections — only an explicit false fails;
       // absent key (older hosts) keeps the historical success semantics.
@@ -862,7 +1059,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> retryJob(String jobId) async {
     if (kIsWeb) return false;
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('retryJob', {'jobId': jobId});
+      final result = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('retryJob', {'jobId': jobId});
       await _tick();
       final ok = result?['ok'];
       return ok is bool ? ok : true;
@@ -883,9 +1081,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   // -------------------------------------------------------------------------
 
   /// Shared invocation outcome for the V2 methods.
-  Future<_OpOutcome> _invokeOp(String method, [Map<String, dynamic>? args]) async {
+  Future<_OpOutcome> _invokeOp(String method,
+      [Map<String, dynamic>? args]) async {
     try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(method, args);
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>(method, args);
       return _OpOutcome(available: true, payload: raw);
     } on MissingPluginException {
       return const _OpOutcome(
@@ -894,9 +1094,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         message: 'هذه الميزة غير متاحة في نسخة التطبيق المثبتة حالياً.',
       );
     } on PlatformException catch (e) {
-      return _OpOutcome(available: true, error: e.code, message: e.message ?? '');
+      return _OpOutcome(
+          available: true, error: e.code, message: e.message ?? '');
     } catch (e) {
-      return _OpOutcome(available: true, error: 'BRIDGE_ERROR', message: e.toString());
+      return _OpOutcome(
+          available: true, error: 'BRIDGE_ERROR', message: e.toString());
     }
   }
 
@@ -933,7 +1135,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<BridgeOpResult> deletePrinter(String printerId) async {
     final outcome = await _invokeOp('deletePrinter', {'printerId': printerId});
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = BridgeOpResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -944,7 +1150,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<ToggleFavoriteResult> toggleFavorite(String printerId) async {
     final outcome = await _invokeOp('toggleFavorite', {'printerId': printerId});
     if (!outcome.available) {
-      return ToggleFavoriteResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return ToggleFavoriteResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = ToggleFavoriteResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -953,9 +1163,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// `setDefaultPrinter` — persists the default printer flag.
   Future<BridgeOpResult> setDefaultPrinter(String printerId) async {
-    final outcome = await _invokeOp('setDefaultPrinter', {'printerId': printerId});
+    final outcome =
+        await _invokeOp('setDefaultPrinter', {'printerId': printerId});
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = BridgeOpResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -967,7 +1182,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<PrinterMutationResult> rescanPrinter(String printerId) async {
     final outcome = await _invokeOp('rescanPrinter', {'printerId': printerId});
     if (!outcome.available) {
-      return PrinterMutationResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return PrinterMutationResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = PrinterMutationResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -978,7 +1197,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<TestPageResult> printTestPage(String printerId) async {
     final outcome = await _invokeOp('printTestPage', {'printerId': printerId});
     if (!outcome.available) {
-      return TestPageResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return TestPageResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = TestPageResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -994,13 +1217,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// truth keys (pageCount / filePath / isColor / imageSource / variant).
   /// `imageSource ∈ official|trusted|user|representative|none` is surfaced so
   /// the UI can badge the preview honestly (no near-model image, ever).
-  Future<TestPagePreviewVm> generateTestPagePreview(String printerId, String variant) async {
+  Future<TestPagePreviewVm> generateTestPagePreview(
+      String printerId, String variant) async {
     final outcome = await _invokeOp('generateTestPagePreview', {
       'printerId': printerId,
       'variant': variant,
     });
     if (!outcome.available) {
-      return TestPagePreviewVm(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return TestPagePreviewVm(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     return TestPagePreviewVm.fromMap(outcome.payload);
   }
@@ -1020,7 +1248,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       'copies': copies,
     });
     if (!outcome.available) {
-      return BrandedTestPageResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BrandedTestPageResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = BrandedTestPageResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -1031,7 +1263,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<BridgeOpResult> deleteJob(String jobId) async {
     final outcome = await _invokeOp('deleteJob', {'jobId': jobId});
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = BridgeOpResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -1043,7 +1279,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<ClearJobsResult> clearJobs() async {
     final outcome = await _invokeOp('clearJobs');
     if (!outcome.available) {
-      return ClearJobsResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return ClearJobsResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = ClearJobsResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -1053,13 +1293,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// `exportData` — [kind] ∈ printersJson | jobsCsv | jobsJson | jobsHtml |
   /// backup. Returns the file path written under the app's exports dir.
   Future<FileTransferResult> exportData(String kind) async {
-    const knownKinds = {'printersJson', 'jobsCsv', 'jobsJson', 'jobsHtml', 'backup'};
+    const knownKinds = {
+      'printersJson',
+      'jobsCsv',
+      'jobsJson',
+      'jobsHtml',
+      'backup'
+    };
     if (!knownKinds.contains(kind)) {
-      return const FileTransferResult(available: true, ok: false, error: 'UNSUPPORTED_KIND');
+      return const FileTransferResult(
+          available: true, ok: false, error: 'UNSUPPORTED_KIND');
     }
     final outcome = await _invokeOp('exportData', {'kind': kind});
     if (!outcome.available) {
-      return FileTransferResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return FileTransferResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     return FileTransferResult.fromMap(outcome.payload);
   }
@@ -1069,11 +1320,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<FileTransferResult> importData(String kind) async {
     const knownKinds = {'printersJson', 'backup'};
     if (!knownKinds.contains(kind)) {
-      return const FileTransferResult(available: true, ok: false, error: 'UNSUPPORTED_KIND');
+      return const FileTransferResult(
+          available: true, ok: false, error: 'UNSUPPORTED_KIND');
     }
     final outcome = await _invokeOp('importData', {'kind': kind});
     if (!outcome.available) {
-      return FileTransferResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return FileTransferResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = FileTransferResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
@@ -1084,7 +1340,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<BridgeOpResult> saveAiApiKey(String apiKey) async {
     final outcome = await _invokeOp('saveAiApiKey', {'apiKey': apiKey});
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     return BridgeOpResult.fromMap(outcome.payload);
   }
@@ -1093,7 +1353,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<BridgeOpResult> clearAiApiKey() async {
     final outcome = await _invokeOp('clearAiApiKey');
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     return BridgeOpResult.fromMap(outcome.payload);
   }
@@ -1103,7 +1367,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<AiKeyStatusResult> getAiKeyStatus() async {
     final outcome = await _invokeOp('getAiKeyStatus');
     if (!outcome.available) {
-      return AiKeyStatusResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return AiKeyStatusResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     return AiKeyStatusResult.fromMap(outcome.payload);
   }
@@ -1111,9 +1379,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// `setWebServiceEnabled` — flips the local web service toggle and
   /// start/stops the backend; hydrates [webService] from the response.
   Future<WebServiceOpResult> setWebServiceEnabled(bool enabled) async {
-    final outcome = await _invokeOp('setWebServiceEnabled', {'enabled': enabled});
+    final outcome =
+        await _invokeOp('setWebServiceEnabled', {'enabled': enabled});
     if (!outcome.available) {
-      return WebServiceOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return WebServiceOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = WebServiceOpResult.fromMap(outcome.payload);
     if (result.ok && result.webService != null) {
@@ -1128,7 +1401,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<WebServiceOpResult> getWebServiceState() async {
     final outcome = await _invokeOp('getWebServiceState');
     if (!outcome.available) {
-      return WebServiceOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return WebServiceOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = WebServiceOpResult.fromMap(outcome.payload);
     if (result.ok && result.webService != null) {
@@ -1144,7 +1421,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<BridgeOpResult> stopDiscovery() async {
     final outcome = await _invokeOp('stopDiscovery');
     if (!outcome.available) {
-      return BridgeOpResult(available: false, ok: false, error: outcome.error, message: outcome.message);
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
     }
     final result = BridgeOpResult.fromMap(outcome.payload);
     await _tick();
@@ -1161,11 +1442,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'getPrinterVisualProfile',
         {'printerId': printerId},
       );
-      return VisualProfileVm.fromMap(raw ?? <dynamic, dynamic>{
-        'ok': false,
-        'printerId': printerId,
-        'error': 'EMPTY_RESPONSE',
-      });
+      return VisualProfileVm.fromMap(raw ??
+          <dynamic, dynamic>{
+            'ok': false,
+            'printerId': printerId,
+            'error': 'EMPTY_RESPONSE',
+          });
     } on MissingPluginException {
       return VisualProfileVm.unavailable(printerId, 'UNAVAILABLE');
     } on PlatformException catch (e) {
@@ -1183,7 +1465,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final capabilities = await getPrinterCapabilities(printer.id);
     final diagnostics = await getPrinterDiagnostics(printer.id);
 
-    List<DiagnosticVm> capabilityRows = _buildCapabilitiesFromMap(capabilities ?? const {});
+    List<DiagnosticVm> capabilityRows =
+        _buildCapabilitiesFromMap(capabilities ?? const {});
     final diagnosticRows = <DiagnosticVm>[
       DiagnosticVm(
         title: 'Protocol',
@@ -1194,7 +1477,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       DiagnosticVm(
         title: 'Visual match',
         summary: 'Catalog matching strategy',
-        technicalValue: '${printer.catalogMatchType} (${(printer.catalogMatchConfidence * 100).round()}%)',
+        technicalValue:
+            '${printer.catalogMatchType} (${(printer.catalogMatchConfidence * 100).round()}%)',
         status: printer.visualRepresentative ? 'inferred' : 'confirmed',
       ),
     ];
@@ -1211,13 +1495,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           ),
         );
       }
-      final steps = (diagnostics['suggestedSteps'] as List?)?.map((e) => e.toString()).toList(growable: false) ?? const [];
+      final steps = (diagnostics['suggestedSteps'] as List?)
+              ?.map((e) => e.toString())
+              .toList(growable: false) ??
+          const [];
       if (steps.isNotEmpty) {
         diagnosticRows.add(
           DiagnosticVm(
             title: 'Suggested steps',
             summary: steps.join(' | '),
-            technicalValue: (diagnostics['technical']?.toString() ?? '').substring(0, (diagnostics['technical']?.toString().length ?? 0).clamp(0, 200)),
+            technicalValue: (diagnostics['technical']?.toString() ?? '')
+                .substring(
+                    0,
+                    (diagnostics['technical']?.toString().length ?? 0)
+                        .clamp(0, 200)),
             status: 'info',
           ),
         );
@@ -1250,7 +1541,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       trays: [
         DiagnosticVm(
           title: 'Input trays',
-          summary: printer.paperSummary.isNotEmpty ? printer.paperSummary : 'No tray telemetry reported.',
+          summary: printer.paperSummary.isNotEmpty
+              ? printer.paperSummary
+              : 'No tray telemetry reported.',
           technicalValue: printer.hasTrayData ? 'Reported' : 'Not reported',
           status: printer.hasTrayData ? 'likely' : 'unavailable',
         ),
@@ -1258,13 +1551,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       consumables: [
         DiagnosticVm(
           title: 'Consumables',
-          summary: printer.tonerSummary.isNotEmpty ? printer.tonerSummary : 'No consumables telemetry reported.',
-          technicalValue: printer.hasConsumables ? printer.tonerSummary : 'NOT_REPORTED',
+          summary: printer.tonerSummary.isNotEmpty
+              ? printer.tonerSummary
+              : 'No consumables telemetry reported.',
+          technicalValue:
+              printer.hasConsumables ? printer.tonerSummary : 'NOT_REPORTED',
           status: printer.hasConsumables ? 'likely' : 'unavailable',
         ),
       ],
       diagnostics: diagnosticRows,
-      history: _jobs.where((job) => job.printerName == printer.displayName).take(5).toList(growable: false),
+      history: _jobs
+          .where((job) => job.printerName == printer.displayName)
+          .take(5)
+          .toList(growable: false),
       networkRows: [
         DiagnosticVm(
           title: 'IP',
@@ -1337,7 +1636,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   List<String> _parseStringList(dynamic raw) {
     if (raw is List) {
-      return raw.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList(growable: false);
+      return raw
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList(growable: false);
     }
     if (raw is String) {
       return raw
@@ -1354,7 +1656,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _scheduleNotify();
     // Persist the theme as the backend darkMode boolean (system falls back to light
     // on next launch — the backend stores a boolean, not a tri-state).
-    saveAppSettings({'darkMode': mode == ThemeMode.dark}).catchError((Object _) {});
+    saveAppSettings({'darkMode': mode == ThemeMode.dark})
+        .catchError((Object _) {});
   }
 
   void updateSimpleMode(bool value) {
@@ -1370,7 +1673,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       };
     }
     try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getUiPrefs');
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('getUiPrefs');
       return (raw?.cast<String, dynamic>() ??
           <String, dynamic>{
             'hasSeenOnboarding': false,
@@ -1384,7 +1688,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> setUiPrefs({bool? hasSeenOnboarding, bool? simpleMode, String? languageCode}) async {
+  Future<void> setUiPrefs(
+      {bool? hasSeenOnboarding, bool? simpleMode, String? languageCode}) async {
     if (kIsWeb) return;
     await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'setUiPrefs',
@@ -1433,13 +1738,22 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           message: 'لم تُرجع النواة أي نتيجة لفحص الاتصال.',
         );
       }
-      final reachable = raw['reachable'] == true || raw['ok'] == true || raw['success'] == true;
-      final classification = (raw['classification'] ?? raw['endpointClassification'] ?? '').toString();
-      final protocol = (raw['protocol'] ?? raw['primaryProtocol'] ?? raw['detectedProtocol'] ?? '').toString();
+      final reachable = raw['reachable'] == true ||
+          raw['ok'] == true ||
+          raw['success'] == true;
+      final classification =
+          (raw['classification'] ?? raw['endpointClassification'] ?? '')
+              .toString();
+      final protocol = (raw['protocol'] ??
+              raw['primaryProtocol'] ??
+              raw['detectedProtocol'] ??
+              '')
+          .toString();
       final confidenceRaw = raw['confidence'] ?? raw['confidenceScore'];
       String confidence = '';
       if (confidenceRaw is num) {
-        final percent = confidenceRaw <= 1 ? confidenceRaw * 100 : confidenceRaw;
+        final percent =
+            confidenceRaw <= 1 ? confidenceRaw * 100 : confidenceRaw;
         confidence = '${percent.round()}%';
       } else if (confidenceRaw != null) {
         confidence = confidenceRaw.toString();
@@ -1475,7 +1789,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<AiHealthVm> aiHealthCheck() async {
-    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('aiHealthCheck');
+    final raw =
+        await _channel.invokeMethod<Map<dynamic, dynamic>>('aiHealthCheck');
     return AiHealthVm.fromMap(raw ?? const {});
   }
 
@@ -1507,28 +1822,53 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb) return;
     _settings = _settings.copyWith(
       aiProvider: (patch['aiProviderId'] as String?) ?? _settings.aiProvider,
-      ippJobPollingEnabled: (patch['ippJobPollingEnabled'] as bool?) ?? _settings.ippJobPollingEnabled,
-      eventNotificationsEnabled: (patch['eventNotificationsEnabled'] as bool?) ?? _settings.eventNotificationsEnabled,
-      ippAllowSelfSignedTls: (patch['ippAllowSelfSignedTls'] as bool?) ?? _settings.ippAllowSelfSignedTls,
+      ippJobPollingEnabled: (patch['ippJobPollingEnabled'] as bool?) ??
+          _settings.ippJobPollingEnabled,
+      eventNotificationsEnabled:
+          (patch['eventNotificationsEnabled'] as bool?) ??
+              _settings.eventNotificationsEnabled,
+      ippAllowSelfSignedTls: (patch['ippAllowSelfSignedTls'] as bool?) ??
+          _settings.ippAllowSelfSignedTls,
       snmpEnabled: (patch['snmpEnabled'] as bool?) ?? _settings.snmpEnabled,
-      snmpCommunity: (patch['snmpCommunity'] as String?) ?? _settings.snmpCommunity,
-      lanDiscoveryEnabled: (patch['lanDiscoveryEnabled'] as bool?) ?? _settings.lanDiscoveryEnabled,
+      snmpCommunity:
+          (patch['snmpCommunity'] as String?) ?? _settings.snmpCommunity,
+      lanDiscoveryEnabled: (patch['lanDiscoveryEnabled'] as bool?) ??
+          _settings.lanDiscoveryEnabled,
       mdnsEnabled: (patch['mdnsEnabled'] as bool?) ?? _settings.mdnsEnabled,
-      vendorFallbackEnabled: (patch['vendorFallbackEnabled'] as bool?) ?? _settings.vendorFallbackEnabled,
-      askBeforePrinting: (patch['askBeforePrinting'] as bool?) ?? _settings.askBeforePrinting,
-      useLastSettings: (patch['useLastSettings'] as bool?) ?? _settings.useLastSettings,
-      saveRecentFiles: (patch['saveRecentFiles'] as bool?) ?? _settings.saveRecentFiles,
-      privacyLogEnabled: (patch['privacyLogEnabled'] as bool?) ?? _settings.privacyLogEnabled,
-      securityLockEnabled: (patch['securityLockEnabled'] as bool?) ?? _settings.securityLockEnabled,
-      foregroundFriendlyTasks: (patch['foregroundFriendlyTasks'] as bool?) ?? _settings.foregroundFriendlyTasks,
-      quickTextTemplate: (patch['quickTextTemplate'] as String?) ?? _settings.quickTextTemplate,
+      vendorFallbackEnabled: (patch['vendorFallbackEnabled'] as bool?) ??
+          _settings.vendorFallbackEnabled,
+      askBeforePrinting:
+          (patch['askBeforePrinting'] as bool?) ?? _settings.askBeforePrinting,
+      useLastSettings:
+          (patch['useLastSettings'] as bool?) ?? _settings.useLastSettings,
+      saveRecentFiles:
+          (patch['saveRecentFiles'] as bool?) ?? _settings.saveRecentFiles,
+      privacyLogEnabled:
+          (patch['privacyLogEnabled'] as bool?) ?? _settings.privacyLogEnabled,
+      securityLockEnabled: (patch['securityLockEnabled'] as bool?) ??
+          _settings.securityLockEnabled,
+      foregroundFriendlyTasks: (patch['foregroundFriendlyTasks'] as bool?) ??
+          _settings.foregroundFriendlyTasks,
+      quickTextTemplate: (patch['quickTextTemplate'] as String?) ??
+          _settings.quickTextTemplate,
+      costCurrency:
+          (patch['costCurrency'] as String?) ?? _settings.costCurrency,
+      paperCostPerSheet: (patch['paperCostPerSheet'] as num?)?.toDouble() ??
+          _settings.paperCostPerSheet,
+      pageCost: (patch['pageCost'] as num?)?.toDouble() ?? _settings.pageCost,
+      colorSurchargePerPage:
+          (patch['colorSurchargePerPage'] as num?)?.toDouble() ??
+              _settings.colorSurchargePerPage,
+      tonerCostPerPercent: (patch['tonerCostPerPercent'] as num?)?.toDouble() ??
+          _settings.tonerCostPerPercent,
       themeMode: (patch['darkMode'] as bool?) == null
           ? null
           : ((patch['darkMode'] as bool) ? ThemeMode.dark : ThemeMode.light),
     );
     _scheduleNotify();
     try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('saveAppSettings', patch);
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'saveAppSettings', patch);
       if (raw != null) {
         // previous: an omitted languageCode/webService key must not reset the
         // last known values (M1/M6).
@@ -1549,8 +1889,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (_printDraft.isNotEmpty) return;
     _printDraft
       ..['protocol'] = setup.defaults['protocol']?.toString() ?? 'AUTO'
-      ..['copies'] = ((setup.defaults['copies'] as num?)?.toInt() ?? 1).clamp(1, 999)
-      ..['orientation'] = setup.defaults['orientation']?.toString() ?? 'PORTRAIT'
+      ..['copies'] =
+          ((setup.defaults['copies'] as num?)?.toInt() ?? 1).clamp(1, 999)
+      ..['orientation'] =
+          setup.defaults['orientation']?.toString() ?? 'PORTRAIT'
       ..['paperSize'] = setup.defaults['paperSize']?.toString() ?? 'A4'
       ..['paperSource'] = setup.defaults['paperSource']?.toString() ?? 'AUTO'
       ..['quality'] = setup.defaults['quality']?.toString() ?? 'NORMAL'
@@ -1566,7 +1908,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _scheduleNotify();
   }
 
-  Future<void> submitPrintJob(String filePath, int copies, String pageRange) async {
+  Future<void> submitPrintJob(
+      String filePath, int copies, String pageRange) async {
     final printerId = _selectedPrinterId;
     if (printerId == null || printerId.isEmpty || kIsWeb) return;
 

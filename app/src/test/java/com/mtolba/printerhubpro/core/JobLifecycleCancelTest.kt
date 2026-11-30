@@ -119,11 +119,10 @@ class JobLifecycleCancelTest {
     }
 
     @Test
-    fun `completed without printer evidence is always flagged as an estimate`() {
+    fun `transport delivery without printer evidence stays unknown`() {
         // Every engine path that produces COMPLETED obeys the evidence rule:
         //  - direct printer report: truthfulEstimate=false, source=PRINTER
         //  - purged=>completed inference: truthfulEstimate=true, source=PRINTER_INFERENCE
-        //  - transport delivery only: truthfulEstimate=true, source=TRANSPORT_DELIVERED
         val direct = JobTrackingEngine.markCompleted("c1", "IPP job-state=completed")
         assertEquals(false, direct.truthfulEstimate)
         assertEquals(JobTrackingEngine.SOURCE_PRINTER, direct.statusSource)
@@ -135,16 +134,20 @@ class JobLifecycleCancelTest {
         val delivered = JobTrackingEngine.markTransportDeliveredEstimate("c3", "raw transport delivered")
         assertTrue("Transport delivery without printer evidence MUST be an estimate", delivered.truthfulEstimate)
         assertEquals(JobTrackingEngine.SOURCE_TRANSPORT_DELIVERED, delivered.statusSource)
+        assertEquals(JobStatus.UNKNOWN, delivered.state)
+        val applied = JobTrackingEngine.apply(job("c3"), delivered)
+        assertEquals(JobStatus.UNKNOWN.name, applied.status)
+        assertEquals(0L, applied.completedAt)
     }
 
     @Test
     fun `unknown outcomes stay non-terminal and estimated`() {
         val event = JobTrackingEngine.markStatusUnavailable("u1", "uncertain send outcome")
-        assertEquals(JobStatus.PENDING, event.state)
+        assertEquals(JobStatus.UNKNOWN, event.state)
         assertTrue(event.truthfulEstimate)
         assertEquals(JobTrackingEngine.SOURCE_UNKNOWN, event.statusSource)
         val applied = JobTrackingEngine.apply(job("u1"), event)
-        assertEquals(JobStatus.PENDING.name, applied.lifecycleState)
+        assertEquals(JobStatus.UNKNOWN.name, applied.lifecycleState)
         assertEquals("Unknown rows never claim completion", 0L, applied.completedAt)
     }
 

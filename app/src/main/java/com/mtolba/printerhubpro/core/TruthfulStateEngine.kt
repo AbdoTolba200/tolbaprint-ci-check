@@ -18,6 +18,7 @@ import com.mtolba.printerhubpro.model.parseTrayTelemetryState
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Stage-1 truthful-state normalization and merge helpers.
@@ -36,7 +37,14 @@ object TruthfulStateEngine {
         val capabilitiesJson: String,
         val trayStatusJson: String,
         val diagnosticsJson: String,
-        val recommendationLines: List<String>
+        val recommendationLines: List<String>,
+        /**
+         * I-3 (spec §5.3): K/C/M/Y levels derived from the Rust merge result's real
+         * consumable readings. Empty string = the merge carried no real consumable
+         * data, in which case applySnapshot preserves the printer's existing
+         * inkLevelsJson instead of degrading known levels to sentinels.
+         */
+        val inkLevelsJson: String = ""
     )
 
     fun mergeFromRust(
@@ -89,6 +97,13 @@ object TruthfulStateEngine {
             }
         }.toString()
 
+        // I-3 (spec §5.3): real SNMP consumable readings become honest K/C/M/Y levels.
+        // mergeCapabilityStatus only emits a non-negative levelPercent when the raw
+        // SNMP reading had BOTH level and maxCapacity present (Rust merge.rs turns
+        // RFC 3805 sentinels -2/-3 and missing capacity into -1), so >= 0 here means
+        // real, reported data — never a guess.
+        val inkLevelsJson = inkLevelsJsonFromConsumables(merged.consumables)
+
         val diagnosticsJson = JSONObject().apply {
             put("traceRequestId", merged.traceRequestId)
             put("classification", merged.classification)
@@ -125,7 +140,8 @@ object TruthfulStateEngine {
             capabilitiesJson = capabilitiesJson,
             trayStatusJson = trayStatusJson,
             diagnosticsJson = diagnosticsJson,
-            recommendationLines = merged.recommendations
+            recommendationLines = merged.recommendations,
+            inkLevelsJson = inkLevelsJson
         )
     }
 
@@ -143,6 +159,10 @@ object TruthfulStateEngine {
             capabilityTruth = snapshot.capabilityTruth.name,
             capabilitiesJson = snapshot.capabilitiesJson,
             trayStatusJson = snapshot.trayStatusJson,
+            // I-3 (spec §5.3): write the merge-derived ink levels only when the merge
+            // actually reported real consumable data; otherwise keep whatever the
+            // printer already carries (never degrade known levels to sentinels).
+            inkLevelsJson = snapshot.inkLevelsJson.ifBlank { printer.inkLevelsJson },
             diagnosticsJson = snapshot.diagnosticsJson,
             tonerStatus = snapshot.consumablesTruth.name,
             paperStatus = snapshot.paperTruth.name,
@@ -151,6 +171,55 @@ object TruthfulStateEngine {
                 .filter { it.isNotBlank() }
                 .joinToString("\n")
         )
+    }
+
+    /**
+     * I-3 (spec §5.3): maps real consumable entries from a Rust merge result into the
+     * legacy {"K","C","M","Y"} inkLevelsJson, matched by consumable name keywords
+     * (black/cyan/magenta/yellow; generic "toner"/"ink" names map to the black channel
+     * of mono printers). Non-channel supplies are retained under a normalized name key
+     * so drum/fuser/waste/maintenance telemetry is not silently discarded. Percent = round(level/max*100) as computed
+     * by mergeCapabilityStatus (only for entries with real level AND maxCapacity —
+     * sentinels -2/-3 stay negative), clamped 0..100 here. Unmatched channels stay -1.
+     * Returns "" when no channel carries a real value, so callers can preserve the
+     * printer's existing inkLevelsJson instead of writing all-sentinel data.
+     */
+    fun inkLevelsJsonFromConsumables(consumables: List<RustNetBridge.MergedConsumable>): String {
+        val levels = linkedMapOf("K" to -1, "C" to -1, "M" to -1, "Y" to -1)
+        val otherLevels = linkedMapOf<String, Int>()
+        consumables.forEach { consumable ->
+            val name = consumable.name.trim().lowercase(Locale.US)
+            if (name.isBlank()) return@forEach
+            val percent = consumable.levelPercent.takeIf { it in 0..100 } ?: return@forEach
+            // Names such as "waste toner" must remain a maintenance supply;
+            // the generic toner keyword must not misclassify them as K.
+            val nonChannel = listOf("waste", "drum", "fuser", "maintenance", "adf", "roller")
+                .any { name.contains(it) }
+            val channel = when {
+                nonChannel -> null
+                name.contains("cyan") -> "C"
+                name.contains("magenta") -> "M"
+                name.contains("yellow") -> "Y"
+                name.contains("black") || name.contains("toner") || name.contains("ink") -> "K"
+                else -> null
+            }
+            if (channel != null) {
+                if (levels[channel] == -1) levels[channel] = percent
+            } else {
+                val key = name.replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { return@forEach }
+                // JSONObject keys are stable across probes and preserve the raw
+                // telemetry value for non-ink visual-profile components.
+                otherLevels.putIfAbsent(key, percent)
+            }
+        }
+        if (levels.values.none { it >= 0 } && otherLevels.isEmpty()) return ""
+        return JSONObject()
+            .put("K", levels.getValue("K"))
+            .put("C", levels.getValue("C"))
+            .put("M", levels.getValue("M"))
+            .put("Y", levels.getValue("Y"))
+            .apply { otherLevels.forEach { (key, value) -> put(key, value) } }
+            .toString()
     }
 
     private fun RustNetBridge.IppOperationResult.toJson(): JSONObject {

@@ -36,6 +36,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // Memoized setup future — one channel call per document/printer state;
   // rebuilds (e.g. the submitting flag) never re-query the core.
   Future<PrintSetupVm>? _setupFuture;
+  Future<Map<String, dynamic>>? _costFuture;
   String _setupSignature = '';
 
   bool _submitting = false;
@@ -52,8 +53,42 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     if (_setupFuture == null || signature != _setupSignature) {
       _setupSignature = signature;
       _setupFuture = widget.bridge.currentPrintSetup();
+      _costFuture = null;
     }
     return _setupFuture!;
+  }
+
+  Future<Map<String, dynamic>> _ensureCostFuture(PrintSetupVm setup, int copies) {
+    if (_costFuture == null) {
+      final pages = setup.supportsPageSelection && setup.selectedPages.isNotEmpty
+          ? setup.selectedPages.length
+          : setup.pageCount;
+      if (pages <= 0) {
+        _costFuture = Future.value(const {
+          'available': false,
+          'reason': 'PAGE_COUNT_UNKNOWN',
+        });
+        return _costFuture!;
+      }
+      final color = _draftValue(widget.bridge.printDraft, 'colorMode', 'AUTO').toUpperCase();
+      _costFuture = widget.bridge.estimatePrintCost(
+        pages: pages,
+        copies: copies,
+        colorPages: color.contains('COLOR') ? pages : 0,
+        paperCostPerSheet: widget.bridge.settings.paperCostPerSheet > 0
+            ? widget.bridge.settings.paperCostPerSheet
+            : null,
+        pageCost: widget.bridge.settings.pageCost > 0 ? widget.bridge.settings.pageCost : null,
+        colorSurchargePerPage: widget.bridge.settings.colorSurchargePerPage > 0
+            ? widget.bridge.settings.colorSurchargePerPage
+            : null,
+        tonerCostPerPercent: widget.bridge.settings.tonerCostPerPercent > 0
+            ? widget.bridge.settings.tonerCostPerPercent
+            : null,
+        currency: widget.bridge.settings.costCurrency,
+      );
+    }
+    return _costFuture!;
   }
 
   String _draftValue(Map<String, dynamic> draft, String key, String fallback) {
@@ -239,6 +274,26 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                               ),
                             ],
                           ),
+                  ),
+                  const SizedBox(height: 16),
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: _ensureCostFuture(setup, copies),
+                    builder: (context, costSnapshot) {
+                      final cost = costSnapshot.data;
+                      if (cost == null || cost['available'] != true) return const SizedBox.shrink();
+                      final amount = cost['total']?.toString() ?? '';
+                      final currency = cost['currency']?.toString() ?? '';
+                      final basis = cost['basis']?.toString() ?? 'ESTIMATED';
+                      if (amount.isEmpty) return const SizedBox.shrink();
+                      return GlassCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(children: [
+                          const Icon(Icons.payments_outlined),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text('التكلفة التقديرية: $amount $currency\nالأساس: $basis')),
+                        ]),
+                      );
+                    },
                   ),
                   const SizedBox(height: 24),
                   // Settings summary.

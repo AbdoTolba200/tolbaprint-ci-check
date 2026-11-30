@@ -849,6 +849,11 @@ class AppSettingsVm {
     this.securityLockEnabled = false,
     this.foregroundFriendlyTasks = true,
     this.quickTextTemplate = 'اختبار طباعة TolbaPrint',
+    this.costCurrency = '',
+    this.paperCostPerSheet = 0,
+    this.pageCost = 0,
+    this.colorSurchargePerPage = 0,
+    this.tonerCostPerPercent = 0,
   });
 
   final ThemeMode themeMode;
@@ -881,6 +886,11 @@ class AppSettingsVm {
   final bool securityLockEnabled;
   final bool foregroundFriendlyTasks;
   final String quickTextTemplate;
+  final String costCurrency;
+  final double paperCostPerSheet;
+  final double pageCost;
+  final double colorSurchargePerPage;
+  final double tonerCostPerPercent;
 
   /// [previous] carries the last in-memory settings so an absent
   /// `languageCode`/`webService` key NEVER resets them (M1: keep last value;
@@ -921,6 +931,11 @@ class AppSettingsVm {
       securityLockEnabled: map['securityLockEnabled'] == true,
       foregroundFriendlyTasks: map['foregroundFriendlyTasks'] != false,
       quickTextTemplate: map['quickTextTemplate']?.toString() ?? 'اختبار طباعة TolbaPrint',
+      costCurrency: map['costCurrency']?.toString() ?? '',
+      paperCostPerSheet: (map['paperCostPerSheet'] as num?)?.toDouble() ?? 0,
+      pageCost: (map['pageCost'] as num?)?.toDouble() ?? 0,
+      colorSurchargePerPage: (map['colorSurchargePerPage'] as num?)?.toDouble() ?? 0,
+      tonerCostPerPercent: (map['tonerCostPerPercent'] as num?)?.toDouble() ?? 0,
     );
   }
 
@@ -951,6 +966,11 @@ class AppSettingsVm {
     bool? securityLockEnabled,
     bool? foregroundFriendlyTasks,
     String? quickTextTemplate,
+    String? costCurrency,
+    double? paperCostPerSheet,
+    double? pageCost,
+    double? colorSurchargePerPage,
+    double? tonerCostPerPercent,
   }) {
     return AppSettingsVm(
       themeMode: themeMode ?? this.themeMode,
@@ -979,6 +999,11 @@ class AppSettingsVm {
       securityLockEnabled: securityLockEnabled ?? this.securityLockEnabled,
       foregroundFriendlyTasks: foregroundFriendlyTasks ?? this.foregroundFriendlyTasks,
       quickTextTemplate: quickTextTemplate ?? this.quickTextTemplate,
+      costCurrency: costCurrency ?? this.costCurrency,
+      paperCostPerSheet: paperCostPerSheet ?? this.paperCostPerSheet,
+      pageCost: pageCost ?? this.pageCost,
+      colorSurchargePerPage: colorSurchargePerPage ?? this.colorSurchargePerPage,
+      tonerCostPerPercent: tonerCostPerPercent ?? this.tonerCostPerPercent,
     );
   }
 }

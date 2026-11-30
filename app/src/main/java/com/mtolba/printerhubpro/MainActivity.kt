@@ -494,6 +494,10 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (forwardExternalDocumentIntent(intent)) {
+            finish()
+            return
+        }
         repo = PrinterRepository(applicationContext)
         val usbFilter = IntentFilter(ACTION_USB_PERMISSION)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -1578,7 +1582,35 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (forwardExternalDocumentIntent(intent)) {
+            finish()
+            return
+        }
         handleIncomingIntent(intent)
+    }
+
+    /**
+     * External apps should enter the same Flutter print flow as in-app files.
+     * The legacy Compose host remains available for its internal/quick-print
+     * surface, but must not create a second, divergent external-file journey.
+     */
+    private fun forwardExternalDocumentIntent(incoming: Intent?): Boolean {
+        if (incoming == null) return false
+        val action = incoming.action
+        if (action != Intent.ACTION_SEND &&
+            action != Intent.ACTION_SEND_MULTIPLE &&
+            action != Intent.ACTION_VIEW
+        ) return false
+        val hasUri = incoming.data != null || incoming.hasExtra(Intent.EXTRA_STREAM) || incoming.clipData != null
+        if (!hasUri) return false
+        val target = Intent(this, FlutterFrontendActivity::class.java).apply {
+            this.action = action
+            data = incoming.data
+            incoming.extras?.let { putExtras(it) }
+            clipData = incoming.clipData
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return runCatching { startActivity(target) }.isSuccess
     }
 
 

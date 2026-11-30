@@ -647,6 +647,7 @@ fun StatusDot(status: JobStatus) {
         JobStatus.COMPLETED -> Color(0xFF2E7D32)
         JobStatus.CANCELED -> Color(0xFF757575)
         JobStatus.SUCCESS -> Color(0xFF4CAF50)
+        JobStatus.UNKNOWN -> Color(0xFFFF9800)
         JobStatus.PENDING -> Color(0xFFFF9800)
         JobStatus.FAILED -> Color(0xFFF44336)
     }

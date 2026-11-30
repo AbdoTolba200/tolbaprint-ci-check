@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -36,7 +37,8 @@ import 'test_page_screen.dart';
 /// switches, bridge ticks, theme changes) never re-fetch. Explicit refresh
 /// invalidates the memo.
 class PrinterDetailsScreen extends StatefulWidget {
-  const PrinterDetailsScreen({super.key, required this.bridge, this.setSection});
+  const PrinterDetailsScreen(
+      {super.key, required this.bridge, this.setSection});
 
   final TolbaBridge bridge;
 
@@ -57,6 +59,49 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
 
   // ---- Per-action busy state (refresh / test page) ----
   final Set<String> _busy = <String>{};
+  Timer? _autoRefreshTimer;
+  bool _autoRefreshInFlight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Details is a live console: refresh the fused bundle periodically while
+    // visible, but keep the cadence bounded so a flaky printer cannot create
+    // a request storm. Manual refresh remains available for an immediate probe.
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _backgroundRefresh();
+    });
+  }
+
+  Future<void> _backgroundRefresh() async {
+    if (!mounted || _autoRefreshInFlight || _busy.isNotEmpty) return;
+    final printerId = widget.bridge.selectedPrinterId;
+    if (printerId == null ||
+        printerId.isEmpty ||
+        widget.bridge.printerById(printerId) == null) {
+      return;
+    }
+    _autoRefreshInFlight = true;
+    try {
+      await widget.bridge
+          .rescanPrinter(printerId)
+          .timeout(const Duration(seconds: 20));
+      if (mounted && widget.bridge.selectedPrinterId == printerId) {
+        _invalidate();
+      }
+    } catch (_) {
+      // The snapshot remains visible with its existing timestamp; background
+      // refresh must never replace it with a fabricated offline state/banner.
+    } finally {
+      _autoRefreshInFlight = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
 
   // ---- Optimistic favorite/default flags (reconciled with bridge truth) ----
   bool? _optFavorite;
@@ -72,7 +117,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     final profileF = widget.bridge.getPrinterVisualProfile(printerId);
     final capabilitiesF = widget.bridge.getPrinterCapabilities(printerId);
     final diagnosticsF = widget.bridge.getPrinterDiagnostics(printerId);
-    final detailsF = widget.bridge.detailsFor(printerId); // may throw (unknown id)
+    final detailsF =
+        widget.bridge.detailsFor(printerId); // may throw (unknown id)
     final profile = await profileF;
     final capabilities = await capabilitiesF;
     final diagnostics = await diagnosticsF;
@@ -95,10 +141,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       final future = _load(printerId);
       _bundle = future;
       _heroImageFuture = future
-          .then((bundle) =>
-              (bundle.profile.ok && bundle.profile.image?.source.toLowerCase() != 'none')
-                  ? bundle.profile.image
-                  : null)
+          .then((bundle) => (bundle.profile.ok &&
+                  bundle.profile.image?.source.toLowerCase() != 'none')
+              ? bundle.profile.image
+              : null)
           .catchError((Object _) => null);
     }
     return _bundle!;
@@ -112,10 +158,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
         final future = _load(id);
         _bundle = future;
         _heroImageFuture = future
-            .then((bundle) =>
-                (bundle.profile.ok && bundle.profile.image?.source.toLowerCase() != 'none')
-                    ? bundle.profile.image
-                    : null)
+            .then((bundle) => (bundle.profile.ok &&
+                    bundle.profile.image?.source.toLowerCase() != 'none')
+                ? bundle.profile.image
+                : null)
             .catchError((Object _) => null);
       }
     });
@@ -127,12 +173,14 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _reportFailure(BuildContext context, {required bool available, String error = '', String message = ''}) {
+  void _reportFailure(BuildContext context,
+      {required bool available, String error = '', String message = ''}) {
     if (!available) {
       _snack(context, PviStrings.of(context, 'featureUnavailable'));
       return;
     }
-    final detail = [error, message].where((e) => e.trim().isNotEmpty).join(' — ');
+    final detail =
+        [error, message].where((e) => e.trim().isNotEmpty).join(' — ');
     _snack(
       context,
       detail.isEmpty
@@ -151,10 +199,12 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     try {
       // rescanPrinter gates the hero refresh button: bounded so a wedged
       // probe cannot leave the button disabled forever.
-      result =
-          await widget.bridge.rescanPrinter(printer.id).timeout(const Duration(seconds: 20));
+      result = await widget.bridge
+          .rescanPrinter(printer.id)
+          .timeout(const Duration(seconds: 20));
     } catch (e) {
-      result = PrinterMutationResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+      result = PrinterMutationResult(
+          available: true, ok: false, error: 'TIMEOUT', message: '$e');
     }
     // Always re-fuse the visual profile + details after a re-probe (or its
     // failure), and ALWAYS release the busy flag.
@@ -164,7 +214,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     }
     if (!context.mounted) return;
     if (!result.ok) {
-      _reportFailure(context, available: result.available, error: result.error, message: result.message);
+      _reportFailure(context,
+          available: result.available,
+          error: result.error,
+          message: result.message);
       return;
     }
     _snack(context, PviStrings.of(context, 'rescanSuccess'));
@@ -187,7 +240,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     );
   }
 
-  Future<void> _toggleFavorite(BuildContext context, PrinterSummaryVm printer) async {
+  Future<void> _toggleFavorite(
+      BuildContext context, PrinterSummaryVm printer) async {
     if (_busy.contains('favorite')) return;
     final optimistic = !(_optFavorite ?? printer.isFavorite);
     setState(() {
@@ -196,10 +250,12 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     });
     ToggleFavoriteResult result;
     try {
-      result =
-          await widget.bridge.toggleFavorite(printer.id).timeout(const Duration(seconds: 20));
+      result = await widget.bridge
+          .toggleFavorite(printer.id)
+          .timeout(const Duration(seconds: 20));
     } catch (e) {
-      result = ToggleFavoriteResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+      result = ToggleFavoriteResult(
+          available: true, ok: false, error: 'TIMEOUT', message: '$e');
     }
     if (mounted) {
       setState(() => _busy.remove('favorite'));
@@ -212,7 +268,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     }
     if (!context.mounted) return;
     if (!result.ok) {
-      _reportFailure(context, available: result.available, error: result.error, message: result.message);
+      _reportFailure(context,
+          available: result.available,
+          error: result.error,
+          message: result.message);
       return;
     }
     _snack(
@@ -223,15 +282,18 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     );
   }
 
-  Future<void> _setDefault(BuildContext context, PrinterSummaryVm printer) async {
+  Future<void> _setDefault(
+      BuildContext context, PrinterSummaryVm printer) async {
     if (_busy.contains('default')) return;
     setState(() => _busy.add('default'));
     BridgeOpResult result;
     try {
-      result =
-          await widget.bridge.setDefaultPrinter(printer.id).timeout(const Duration(seconds: 20));
+      result = await widget.bridge
+          .setDefaultPrinter(printer.id)
+          .timeout(const Duration(seconds: 20));
     } catch (e) {
-      result = BridgeOpResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
+      result = BridgeOpResult(
+          available: true, ok: false, error: 'TIMEOUT', message: '$e');
     }
     if (mounted) {
       setState(() => _busy.remove('default'));
@@ -240,7 +302,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     }
     if (!context.mounted) return;
     if (!result.ok) {
-      _reportFailure(context, available: result.available, error: result.error, message: result.message);
+      _reportFailure(context,
+          available: result.available,
+          error: result.error,
+          message: result.message);
       return;
     }
     _snack(context, PviStrings.of(context, 'defaultPrinterSet'));
@@ -319,7 +384,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       return;
     }
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => LiveJobScreen(bridge: widget.bridge)),
+      MaterialPageRoute<void>(
+          builder: (_) => LiveJobScreen(bridge: widget.bridge)),
     );
   }
 
@@ -331,8 +397,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       animation: widget.bridge,
       builder: (context, _) {
         final selectedId = widget.bridge.selectedPrinterId;
-        final targetId =
-            selectedId ?? (widget.bridge.printers.isNotEmpty ? widget.bridge.printers.first.id : '');
+        final targetId = selectedId ??
+            (widget.bridge.printers.isNotEmpty
+                ? widget.bridge.printers.first.id
+                : '');
 
         if (targetId.isEmpty) {
           return Scaffold(
@@ -374,7 +442,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 indicatorWeight: 3,
-                labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                labelStyle:
+                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                 tabs: [
                   Tab(text: PviStrings.of(context, 'tabOverview')),
                   Tab(text: PviStrings.of(context, 'tabSupplies')),
@@ -424,8 +493,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                       final bundle = snapshot.data!;
                       return TabBarView(
                         children: [
-                          _OverviewTab(printer: printer, profile: bundle.profile),
-                          _SuppliesTab(printer: printer, profile: bundle.profile),
+                          _OverviewTab(
+                              printer: printer, profile: bundle.profile),
+                          _SuppliesTab(
+                              printer: printer, profile: bundle.profile),
                           _CapabilitiesTab(
                             capabilities: bundle.capabilities,
                             legacyRows: bundle.details.capabilities,
@@ -456,7 +527,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
   // Hero identity block
   // -----------------------------------------------------------------------
 
-  Widget _buildHero(BuildContext context, PrinterSummaryVm printer, bool favorite, bool isDefault) {
+  Widget _buildHero(BuildContext context, PrinterSummaryVm printer,
+      bool favorite, bool isDefault) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final busyRefresh = _busy.contains('refresh');
     final busyTestPage = _busy.contains('testPage');
@@ -466,7 +538,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-      color: dark ? TolbaColors.darkSurface.withValues(alpha: 0.5) : Colors.white.withValues(alpha: 0.6),
+      color: dark
+          ? TolbaColors.darkSurface.withValues(alpha: 0.5)
+          : Colors.white.withValues(alpha: 0.6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -485,12 +559,19 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                           : printer.displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w900),
                     ),
-                    if ([printer.vendor, printer.model].where((e) => e.isNotEmpty).isNotEmpty) ...[
+                    if ([printer.vendor, printer.model]
+                        .where((e) => e.isNotEmpty)
+                        .isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' • '),
+                        [printer.vendor, printer.model]
+                            .where((e) => e.isNotEmpty)
+                            .join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -509,7 +590,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                         if (printer.ipAddress.isNotEmpty)
                           StatusChip(label: printer.ipAddress, kind: 'info'),
                         if (printer.primaryProtocol.isNotEmpty)
-                          StatusChip(label: printer.primaryProtocol.toUpperCase(), kind: 'inferred'),
+                          StatusChip(
+                              label: printer.primaryProtocol.toUpperCase(),
+                              kind: 'inferred'),
                       ],
                     ),
                   ],
@@ -520,7 +603,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(Icons.lan_rounded, size: 13, color: Theme.of(context).colorScheme.outline),
+              Icon(Icons.lan_rounded,
+                  size: 13, color: Theme.of(context).colorScheme.outline),
               const SizedBox(width: 4),
               Text(
                 '${printer.connectionKind} • ${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
@@ -538,7 +622,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 label: PviStrings.of(context, 'actionRefresh'),
                 icon: Icons.refresh_rounded,
                 busy: busyRefresh,
-                onPressed: busyRefresh ? null : () => _refresh(context, printer),
+                onPressed:
+                    busyRefresh ? null : () => _refresh(context, printer),
               ),
               _HeroAction(
                 label: PviStrings.of(context, 'actionPrint'),
@@ -549,21 +634,25 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 label: PviStrings.of(context, 'actionTestPage'),
                 icon: Icons.outbox_rounded,
                 busy: busyTestPage,
-                onPressed: busyTestPage ? null : () => _testPage(context, printer),
+                onPressed:
+                    busyTestPage ? null : () => _testPage(context, printer),
               ),
               _HeroAction(
                 label: PviStrings.of(context, 'actionFavorite'),
                 icon: favorite ? Icons.star_rounded : Icons.star_border_rounded,
                 iconColor: favorite ? TolbaColors.warning : null,
                 busy: busyFavorite,
-                onPressed: busyFavorite ? null : () => _toggleFavorite(context, printer),
+                onPressed: busyFavorite
+                    ? null
+                    : () => _toggleFavorite(context, printer),
               ),
               if (!isDefault)
                 _HeroAction(
                   label: PviStrings.of(context, 'actionDefault'),
                   icon: Icons.push_pin_outlined,
                   busy: busyDefault,
-                  onPressed: busyDefault ? null : () => _setDefault(context, printer),
+                  onPressed:
+                      busyDefault ? null : () => _setDefault(context, printer),
                 )
               else
                 _HeroAction(
@@ -586,10 +675,13 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       String two(int v) => v.toString().padLeft(2, '0');
       return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
     }
-    return lastSeenText.isEmpty ? PviStrings.of(context, 'pviUnknown') : lastSeenText;
+    return lastSeenText.isEmpty
+        ? PviStrings.of(context, 'pviUnknown')
+        : lastSeenText;
   }
 
-  String _onlineLabel(String onlineState) => switch (onlineState.toUpperCase()) {
+  String _onlineLabel(String onlineState) =>
+      switch (onlineState.toUpperCase()) {
         'ONLINE' || 'READY' => 'متصل',
         'OFFLINE' => 'غير متصل',
         'BUSY' => 'مشغولة',
@@ -606,7 +698,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
         state.contains('FAILED')) {
       return StatusBadgeVariant.offline;
     }
-    if (state.contains('BUSY') || state.contains('PRINTING')) return StatusBadgeVariant.warning;
+    if (state.contains('BUSY') || state.contains('PRINTING'))
+      return StatusBadgeVariant.warning;
     return StatusBadgeVariant.unknown;
   }
 }
@@ -670,7 +763,8 @@ class _SuppliesTab extends StatelessWidget {
 /// raw capabilitiesJson behind an advanced-mode switch. No payload → honest
 /// empty note (never invented capabilities).
 class _CapabilitiesTab extends StatefulWidget {
-  const _CapabilitiesTab({required this.capabilities, required this.legacyRows});
+  const _CapabilitiesTab(
+      {required this.capabilities, required this.legacyRows});
 
   final Map<String, dynamic>? capabilities;
   final List<DiagnosticVm> legacyRows;
@@ -682,20 +776,26 @@ class _CapabilitiesTab extends StatefulWidget {
 class _CapabilitiesTabState extends State<_CapabilitiesTab> {
   bool _advanced = false;
 
-  String get _capsJson => (widget.capabilities?['capabilitiesJson'] ?? '').toString();
+  String get _capsJson =>
+      (widget.capabilities?['capabilitiesJson'] ?? '').toString();
 
-  ({List<Map<String, dynamic>> supported, List<Map<String, dynamic>> unsupported, List<Map<String, dynamic>> unknown})
-      _grouped() {
+  ({
+    List<Map<String, dynamic>> supported,
+    List<Map<String, dynamic>> unsupported,
+    List<Map<String, dynamic>> unknown
+  }) _grouped() {
     final raw = (widget.capabilities?['attributes'] as List?) ?? const [];
     final supported = <Map<String, dynamic>>[];
     final unsupported = <Map<String, dynamic>>[];
     final unknown = <Map<String, dynamic>>[];
     for (final item in raw.whereType<Map>()) {
-      final status = (item['status'] ?? '').toString().toLowerCase().replaceAll('_', '');
+      final status =
+          (item['status'] ?? '').toString().toLowerCase().replaceAll('_', '');
       final map = Map<String, dynamic>.from(item);
       if (const {'supported', 'confirmed', 'ok', 'true'}.contains(status)) {
         supported.add(map);
-      } else if (const {'unsupported', 'notsupported', 'disabled', 'false'}.contains(status)) {
+      } else if (const {'unsupported', 'notsupported', 'disabled', 'false'}
+          .contains(status)) {
         unsupported.add(map);
       } else {
         unknown.add(map);
@@ -732,11 +832,17 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
               message: PviStrings.of(context, 'capEmpty'),
             ),
           ),
-        _attributeGroup(context, PviStrings.of(context, 'capSupported'), grouped.supported, 'success'),
-        _attributeGroup(context, PviStrings.of(context, 'capUnsupported'), grouped.unsupported, 'error'),
-        _attributeGroup(context, PviStrings.of(context, 'capUnknown'), grouped.unknown, 'info'),
-        if (grouped.supported.isEmpty && grouped.unsupported.isEmpty && grouped.unknown.isEmpty) ...[
-          const Text('getPrinterCapabilities', style: TextStyle(fontWeight: FontWeight.w800)),
+        _attributeGroup(context, PviStrings.of(context, 'capSupported'),
+            grouped.supported, 'success'),
+        _attributeGroup(context, PviStrings.of(context, 'capUnsupported'),
+            grouped.unsupported, 'error'),
+        _attributeGroup(context, PviStrings.of(context, 'capUnknown'),
+            grouped.unknown, 'info'),
+        if (grouped.supported.isEmpty &&
+            grouped.unsupported.isEmpty &&
+            grouped.unknown.isEmpty) ...[
+          const Text('getPrinterCapabilities',
+              style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           ...widget.legacyRows.map((row) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -770,7 +876,8 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
             ),
             child: SelectableText(
               _pretty(context),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.4),
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontSize: 11, height: 1.4),
             ),
           ),
       ],
@@ -787,8 +894,14 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
   Widget _confidenceBody(BuildContext context, Object? confidence) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     if (confidence is Map) {
-      final score = (confidence['score'] ?? confidence['value'] ?? confidence['confidence']) as num?;
-      final label = (confidence['label'] ?? confidence['level'] ?? confidence['state'] ?? '').toString();
+      final score = (confidence['score'] ??
+          confidence['value'] ??
+          confidence['confidence']) as num?;
+      final label = (confidence['label'] ??
+              confidence['level'] ??
+              confidence['state'] ??
+              '')
+          .toString();
       return Row(
         children: [
           if (score != null)
@@ -799,7 +912,8 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
           if (score != null && label.isNotEmpty) const SizedBox(width: 10),
           if (label.isNotEmpty) StatusChip(label: label, kind: 'info'),
           if (score == null && label.isEmpty)
-            Text(PviStrings.of(context, 'pviUnknown'), style: TextStyle(color: muted, fontSize: 12)),
+            Text(PviStrings.of(context, 'pviUnknown'),
+                style: TextStyle(color: muted, fontSize: 12)),
         ],
       );
     }
@@ -810,7 +924,8 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
     );
   }
 
-  Widget _attributeGroup(BuildContext context, String title, List<Map<String, dynamic>> attrs, String kind) {
+  Widget _attributeGroup(BuildContext context, String title,
+      List<Map<String, dynamic>> attrs, String kind) {
     if (attrs.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -830,7 +945,8 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
                         children: [
                           Text(
                             _attrName(attr),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w800),
                           ),
                           if (_attrValue(attr).isNotEmpty)
                             Text(
@@ -842,7 +958,9 @@ class _CapabilitiesTabState extends State<_CapabilitiesTab> {
                     ),
                     const SizedBox(width: 8),
                     StatusChip(
-                      label: (attr['status'] ?? 'unknown').toString().toUpperCase(),
+                      label: (attr['status'] ?? 'unknown')
+                          .toString()
+                          .toUpperCase(),
                       kind: kind,
                     ),
                   ],
@@ -876,10 +994,14 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
     final userMessage = diagnostics?['userMessage']?.toString() ?? '';
     final likelyCause = diagnostics?['likelyCause']?.toString() ?? '';
     final suggestedSteps =
-        ((diagnostics?['suggestedSteps'] as List?) ?? const []).map((e) => e.toString()).toList();
+        ((diagnostics?['suggestedSteps'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
     final technical = diagnostics?['technical']?.toString() ?? '';
-    final domains =
-        ((diagnostics?['domains'] as List?) ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final domains = ((diagnostics?['domains'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -887,7 +1009,8 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
         if (userMessage.isNotEmpty) ...[
           InlineBanner(
             variant: InlineBannerVariant.warning,
-            message: '${PviStrings.of(context, 'diagUserMessage')} — $userMessage',
+            message:
+                '${PviStrings.of(context, 'diagUserMessage')} — $userMessage',
           ),
           const SizedBox(height: 14),
         ],
@@ -895,7 +1018,8 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.search_rounded, size: 18, color: TolbaColors.error),
+              const Icon(Icons.search_rounded,
+                  size: 18, color: TolbaColors.error),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -909,7 +1033,10 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
         ],
         if (suggestedSteps.isNotEmpty) ...[
           Text(PviStrings.of(context, 'diagSuggestedSteps'),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           for (var i = 0; i < suggestedSteps.length; i++)
             Padding(
@@ -922,14 +1049,20 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
                     height: 20,
                     alignment: Alignment.center,
                     margin: const EdgeInsets.only(top: 2),
-                    decoration: const BoxDecoration(color: TolbaColors.primary, shape: BoxShape.circle),
+                    decoration: const BoxDecoration(
+                        color: TolbaColors.primary, shape: BoxShape.circle),
                     child: Text(
                       '${i + 1}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white),
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(suggestedSteps[i], style: const TextStyle(height: 1.4))),
+                  Expanded(
+                      child: Text(suggestedSteps[i],
+                          style: const TextStyle(height: 1.4))),
                 ],
               ),
             ),
@@ -937,11 +1070,15 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
         ],
         Text(
           '${PviStrings.of(context, 'diagDomains')} (${domains.length})',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 10),
         if (domains.isEmpty) ...[
-          Text(PviStrings.of(context, 'diagEmpty'), style: Theme.of(context).textTheme.bodySmall),
+          Text(PviStrings.of(context, 'diagEmpty'),
+              style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
           ...widget.details.diagnostics.map((row) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -962,12 +1099,20 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              (domain['domain'] ?? domain['name'] ?? domain['id'] ?? '').toString(),
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                              (domain['domain'] ??
+                                      domain['name'] ??
+                                      domain['id'] ??
+                                      '')
+                                  .toString(),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 13),
                             ),
-                            if ((domain['summary'] ?? domain['detail'] ?? '').toString().isNotEmpty)
+                            if ((domain['summary'] ?? domain['detail'] ?? '')
+                                .toString()
+                                .isNotEmpty)
                               Text(
-                                (domain['summary'] ?? domain['detail'] ?? '').toString(),
+                                (domain['summary'] ?? domain['detail'] ?? '')
+                                    .toString(),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                           ],
@@ -975,7 +1120,9 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
                       ),
                       const SizedBox(width: 10),
                       StatusChip(
-                        label: (domain['status'] ?? 'unknown').toString().toUpperCase(),
+                        label: (domain['status'] ?? 'unknown')
+                            .toString()
+                            .toUpperCase(),
                         kind: (domain['status'] ?? '').toString(),
                       ),
                     ],
@@ -1009,7 +1156,8 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
             ),
             child: SelectableText(
               technical.isEmpty ? '—' : technical,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.4),
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontSize: 11, height: 1.4),
             ),
           ),
       ],
@@ -1020,7 +1168,8 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
 /// Jobs — this printer's jobs from bridge.jobs (filtered), status badges,
 /// tap → live job screen.
 class _JobsTab extends StatelessWidget {
-  const _JobsTab({required this.bridge, required this.printer, required this.onOpenJob});
+  const _JobsTab(
+      {required this.bridge, required this.printer, required this.onOpenJob});
 
   final TolbaBridge bridge;
   final PrinterSummaryVm printer;
@@ -1028,15 +1177,20 @@ class _JobsTab extends StatelessWidget {
 
   List<JobVm> _jobsForPrinter() {
     return bridge.jobs
-        .where((job) => job.printerName == printer.displayName || job.printerName == printer.id)
+        .where((job) =>
+            job.printerName == printer.displayName ||
+            job.printerName == printer.id)
         .toList(growable: false);
   }
 
   String _statusKind(String status) {
     final value = status.toLowerCase();
-    if (const {'completed', 'done', 'printed'}.any(value.contains)) return 'success';
-    if (const {'failed', 'cancelled', 'canceled', 'error', 'aborted'}.any(value.contains)) return 'error';
-    if (const {'processing', 'printing', 'spooling'}.any(value.contains)) return 'warning';
+    if (const {'completed', 'done', 'printed'}.any(value.contains))
+      return 'success';
+    if (const {'failed', 'cancelled', 'canceled', 'error', 'aborted'}
+        .any(value.contains)) return 'error';
+    if (const {'processing', 'printing', 'spooling'}.any(value.contains))
+      return 'warning';
     return 'info';
   }
 
@@ -1074,7 +1228,9 @@ class _JobsTab extends StatelessWidget {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                StatusChip(label: job.status.toUpperCase(), kind: _statusKind(job.status)),
+                StatusChip(
+                    label: job.status.toUpperCase(),
+                    kind: _statusKind(job.status)),
                 const SizedBox(width: 4),
                 const Icon(Icons.chevron_left_rounded, size: 18),
               ],
@@ -1117,15 +1273,17 @@ class _HeroThumb extends StatelessWidget {
             if (image == null) return PrinterVisual(printer: printer, size: 64);
             final hasFile = !kIsWeb && (image.localPath?.isNotEmpty ?? false);
             final hasUrl = image.remoteUrl?.isNotEmpty ?? false;
-            if (!hasFile && !hasUrl) return PrinterVisual(printer: printer, size: 64);
+            if (!hasFile && !hasUrl)
+              return PrinterVisual(printer: printer, size: 64);
             final fallback = PrinterVisual(printer: printer, size: 64);
             if (hasFile) {
               return Image.file(
                 File(image.localPath!),
                 fit: BoxFit.cover,
                 cacheWidth: decodePx,
-                errorBuilder: (_, __, ___) =>
-                    hasUrl ? _network(image.remoteUrl!, fallback, decodePx) : fallback,
+                errorBuilder: (_, __, ___) => hasUrl
+                    ? _network(image.remoteUrl!, fallback, decodePx)
+                    : fallback,
               );
             }
             return _network(image.remoteUrl!, fallback, decodePx);
@@ -1169,8 +1327,10 @@ class _HeroAction extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 38),
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        side: BorderSide(color: dark ? TolbaColors.darkBorder : TolbaColors.border),
-        foregroundColor: iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant,
+        side: BorderSide(
+            color: dark ? TolbaColors.darkBorder : TolbaColors.border),
+        foregroundColor:
+            iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant,
         textStyle: TextStyle(
           fontFamily: 'Cairo',
           fontSize: 12,

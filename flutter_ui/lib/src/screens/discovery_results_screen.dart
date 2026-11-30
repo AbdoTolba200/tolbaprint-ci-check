@@ -427,7 +427,16 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
             key: ValueKey('printer-${printer.id}'),
             printer: printer,
             simple: true,
-            onTap: () => widget.bridge.selectPrinter(printer.id),
+            // A printer tap inside the print journey must advance the flow.
+            // Previously it only updated an invisible selected-id, leaving the user
+            // on the same screen with no response. With a document loaded we enter
+            // setup immediately; otherwise show the selected printer's details.
+            onTap: () {
+              widget.bridge.selectPrinter(printer.id);
+              widget.setSection(
+                hasSource ? AppSection.printSetup : AppSection.printerDetails,
+              );
+            },
             actions: _cardActions,
             busy: _busyPrinterIds.contains(printer.id),
           ),

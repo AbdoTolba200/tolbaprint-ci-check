@@ -172,6 +172,43 @@ void main() {
   });
 
   group('printer card menu: real bridge calls', () {
+    testWidgets('tapping a discovered printer advances to print setup when a source exists',
+        (tester) async {
+      useTallViewport(tester);
+      final sections = <AppSection>[];
+      final bridge = await bootstrappedBridge({
+        'printers': [printerMap(id: 'p-flow', name: 'Flow Laser')],
+        'jobs': const [],
+        'settings': const {},
+        'preview': {
+          'hasSource': true,
+          'previewKind': 'pdf',
+          'fileName': 'contract.pdf',
+          'mimeType': 'application/pdf',
+          'sizeBytes': 1024,
+          'pageSelectionSupported': true,
+          'totalPages': 1,
+          'selectedPages': [1],
+          'pageRange': '1',
+          'canSubmit': true,
+          'previewAvailable': true,
+        },
+      });
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => DiscoveryResultsScreen(bridge: bridge, setSection: sections.add),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Flow Laser'));
+      await tester.pumpAndSettle();
+
+      expect(bridge.selectedPrinterId, 'p-flow');
+      expect(sections, contains(AppSection.printSetup));
+      bridge.dispose();
+    });
+
     testWidgets('menu actions hit toggleFavorite / setDefaultPrinter / '
         'rescanPrinter / printTestPage with honest feedback', (tester) async {
       useTallViewport(tester);

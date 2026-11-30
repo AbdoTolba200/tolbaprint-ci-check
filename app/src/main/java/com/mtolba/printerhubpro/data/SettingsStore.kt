@@ -4,14 +4,30 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mtolba.printerhubpro.model.AppSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "tolbaprint_settings")
+
+/**
+ * I-6 (spec §21): per-event notification gates. `eventNotificationsEnabled` on
+ * AppSettings stays the master switch; these four flags are ANDed with it by the
+ * notification paths in PrinterRepository. Defaults keep today's behavior:
+ * job-completion notifications stay on (jobCompleted=true), the printer-alert
+ * notifications are opt-in (false) because they fire from background monitoring.
+ */
+data class NotificationPrefs(
+    val printerOffline: Boolean = false,
+    val paperOut: Boolean = false,
+    val tonerLow: Boolean = false,
+    val jobCompleted: Boolean = true
+)
 
 class SettingsStore(private val context: Context) {
     private object Keys {
@@ -47,6 +63,10 @@ class SettingsStore(private val context: Context) {
         val ippAllowSelfSignedTls = booleanPreferencesKey("ippAllowSelfSignedTls")
         val ippJobPollingEnabled = booleanPreferencesKey("ippJobPollingEnabled")
         val eventNotificationsEnabled = booleanPreferencesKey("eventNotificationsEnabled")
+        val notifPrinterOffline = booleanPreferencesKey("notifPrinterOffline")
+        val notifPaperOut = booleanPreferencesKey("notifPaperOut")
+        val notifTonerLow = booleanPreferencesKey("notifTonerLow")
+        val notifJobCompleted = booleanPreferencesKey("notifJobCompleted")
         val aiEnabled = booleanPreferencesKey("aiEnabled")
         val aiProviderId = stringPreferencesKey("aiProviderId")
         val aiTimeoutMs = intPreferencesKey("aiTimeoutMs")
@@ -61,6 +81,11 @@ class SettingsStore(private val context: Context) {
         val lastProtocol = stringPreferencesKey("lastProtocol")
         val lastPaperSource = stringPreferencesKey("lastPaperSource")
         val quickTextTemplate = stringPreferencesKey("quickTextTemplate")
+        val costCurrency = stringPreferencesKey("costCurrency")
+        val paperCostPerSheet = doublePreferencesKey("paperCostPerSheet")
+        val pageCost = doublePreferencesKey("pageCost")
+        val colorSurchargePerPage = doublePreferencesKey("colorSurchargePerPage")
+        val tonerCostPerPercent = doublePreferencesKey("tonerCostPerPercent")
         val lastJobPrinterId = stringPreferencesKey("lastJobPrinterId")
         val lastJobProtocol = stringPreferencesKey("lastJobProtocol")
         val lastJobType = stringPreferencesKey("lastJobType")
@@ -69,6 +94,26 @@ class SettingsStore(private val context: Context) {
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
+
+    val notificationPrefs: Flow<NotificationPrefs> = context.dataStore.data.map { prefs ->
+        NotificationPrefs(
+            printerOffline = prefs[Keys.notifPrinterOffline] ?: false,
+            paperOut = prefs[Keys.notifPaperOut] ?: false,
+            tonerLow = prefs[Keys.notifTonerLow] ?: false,
+            jobCompleted = prefs[Keys.notifJobCompleted] ?: true
+        )
+    }
+
+    suspend fun notificationPrefsOnce(): NotificationPrefs = notificationPrefs.first()
+
+    suspend fun saveNotificationPrefs(prefs: NotificationPrefs) {
+        context.dataStore.edit { store ->
+            store[Keys.notifPrinterOffline] = prefs.printerOffline
+            store[Keys.notifPaperOut] = prefs.paperOut
+            store[Keys.notifTonerLow] = prefs.tonerLow
+            store[Keys.notifJobCompleted] = prefs.jobCompleted
+        }
+    }
 
     suspend fun save(settings: AppSettings) {
         context.dataStore.edit { prefs -> applySettings(prefs, settings) }
@@ -128,6 +173,11 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.lastProtocol] = settings.lastProtocol
         prefs[Keys.lastPaperSource] = settings.lastPaperSource
         prefs[Keys.quickTextTemplate] = settings.quickTextTemplate
+        prefs[Keys.costCurrency] = settings.costCurrency
+        prefs[Keys.paperCostPerSheet] = settings.paperCostPerSheet
+        prefs[Keys.pageCost] = settings.pageCost
+        prefs[Keys.colorSurchargePerPage] = settings.colorSurchargePerPage
+        prefs[Keys.tonerCostPerPercent] = settings.tonerCostPerPercent
         settings.lastJobPrinterId?.let { prefs[Keys.lastJobPrinterId] = it } ?: prefs.remove(Keys.lastJobPrinterId)
         settings.lastJobProtocol?.let { prefs[Keys.lastJobProtocol] = it } ?: prefs.remove(Keys.lastJobProtocol)
         settings.lastJobType?.let { prefs[Keys.lastJobType] = it } ?: prefs.remove(Keys.lastJobType)
@@ -186,6 +236,11 @@ class SettingsStore(private val context: Context) {
             lastProtocol = this[Keys.lastProtocol] ?: "AUTO",
             lastPaperSource = this[Keys.lastPaperSource] ?: "AUTO",
             quickTextTemplate = this[Keys.quickTextTemplate] ?: "اختبار طباعة من TolbaPrint",
+            costCurrency = this[Keys.costCurrency] ?: "",
+            paperCostPerSheet = this[Keys.paperCostPerSheet] ?: 0.0,
+            pageCost = this[Keys.pageCost] ?: 0.0,
+            colorSurchargePerPage = this[Keys.colorSurchargePerPage] ?: 0.0,
+            tonerCostPerPercent = this[Keys.tonerCostPerPercent] ?: 0.0,
             lastJobPrinterId = this[Keys.lastJobPrinterId],
             lastJobProtocol = this[Keys.lastJobProtocol],
             lastJobType = this[Keys.lastJobType],

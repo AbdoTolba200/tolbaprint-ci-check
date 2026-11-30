@@ -310,6 +310,7 @@ object PrinterVisualProfileBuilder {
         profile: ModelProfilesCatalog.Profile?
     ): List<Map<String, Any?>> {
         val ink = parseInkChannels(printer)
+        val otherConsumables = parseOtherConsumables(printer)
         val trays = parseTrayEntries(printer)
         val consumablesProbed = isConsumablesProbed(printer, ink)
         val traysProbed = trays.isNotEmpty() ||
@@ -318,15 +319,21 @@ object PrinterVisualProfileBuilder {
         val components = mutableListOf<Map<String, Any?>>()
         val coveredInkChannels = mutableSetOf<String>()
         val lastUpdated = printer.lastCapabilitiesSync.takeIf { it > 0 }
+        // The persisted model does not record the transport (IPP/SNMP/PJL)
+        // per component.  Keep the provenance truthful without guessing a
+        // protocol: this denotes that the value came from printer telemetry.
+        val telemetrySource = lastUpdated?.let { "PRINTER_TELEMETRY" } ?: ""
 
         profile?.components?.forEach { component ->
             val live = liveForComponent(
                 component = component,
                 ink = ink,
+                otherConsumables = otherConsumables,
                 trays = trays,
                 consumablesProbed = consumablesProbed,
                 traysProbed = traysProbed,
-                lastUpdated = lastUpdated
+                lastUpdated = lastUpdated,
+                source = telemetrySource
             )
             if (component.colorChannel in legacyInkChannelKeys.values) {
                 legacyInkChannelKeys[component.colorChannel]?.let { coveredInkChannels.add(it) }
@@ -375,7 +382,7 @@ object PrinterVisualProfileBuilder {
                             "status" to entry.status,
                             "level" to entry.level,
                             "capacitySheets" to null,
-                            "source" to "",
+                            "source" to telemetrySource,
                             "lastUpdated" to lastUpdated
                         )
                     )
@@ -407,7 +414,7 @@ object PrinterVisualProfileBuilder {
                             "status" to trayStatus(entry.state, entry.levelPercent),
                             "level" to entry.levelPercent.takeIf { it in 0..100 },
                             "capacitySheets" to null,
-                            "source" to "",
+                            "source" to telemetrySource,
                             "lastUpdated" to lastUpdated
                         )
                     )
@@ -484,6 +491,28 @@ object PrinterVisualProfileBuilder {
         return map
     }
 
+    /** Parses non-channel consumables retained in the legacy JSON envelope. */
+    private fun parseOtherConsumables(printer: PrinterDevice): Map<String, LiveInkEntry> {
+        if (printer.inkLevelsJson.isBlank()) return emptyMap()
+        val obj = runCatching { JSONObject(printer.inkLevelsJson) }.getOrNull() ?: return emptyMap()
+        val result = mutableMapOf<String, LiveInkEntry>()
+        obj.keys().forEach { key ->
+            if (key in legacyInkChannelKeys.values) return@forEach
+            val value = obj.optInt(key, SENTINEL_NOT_REPORTED)
+            val level = value.takeIf { it in 0..100 }
+            val status = when {
+                level == null && value == SENTINEL_UNKNOWN -> STATUS_UNKNOWN
+                level == null && value == SENTINEL_UNSUPPORTED -> STATUS_UNSUPPORTED
+                level == null -> STATUS_NOT_REPORTED
+                level == 0 -> STATUS_EMPTY
+                level <= 15 -> STATUS_LOW
+                else -> STATUS_OK
+            }
+            result[key] = LiveInkEntry(level, status)
+        }
+        return result
+    }
+
     private fun parseTrayEntries(printer: PrinterDevice): List<LiveTrayEntry> {
         if (printer.trayStatusJson.isBlank()) return emptyList()
         val arr = runCatching { JSONArray(printer.trayStatusJson) }.getOrNull() ?: return emptyList()
@@ -509,10 +538,12 @@ object PrinterVisualProfileBuilder {
     private fun liveForComponent(
         component: ModelProfilesCatalog.Component,
         ink: Map<String, LiveInkEntry>,
+        otherConsumables: Map<String, LiveInkEntry>,
         trays: List<LiveTrayEntry>,
         consumablesProbed: Boolean,
         traysProbed: Boolean,
-        lastUpdated: Long?
+        lastUpdated: Long?,
+        source: String
     ): Map<String, Any?>? {
         val isConsumable = component.type in setOf("toner", "ink", "inkTank", "ribbon")
         if (isConsumable) {
@@ -532,7 +563,22 @@ object PrinterVisualProfileBuilder {
                 "status" to status,
                 "level" to level,
                 "capacitySheets" to null,
-                "source" to "",
+                "source" to source,
+                "lastUpdated" to lastUpdated
+            )
+        }
+        // Non-cartridge supplies (drum, fuser, waste bottle, ADF kit, etc.)
+        // are keyed from real telemetry, never inferred from the profile.
+        val componentTokens = listOf(component.id, component.name, component.partNumber)
+            .map { it.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_') }
+            .filter { it.isNotBlank() }
+        val other = componentTokens.asSequence().mapNotNull { otherConsumables[it] }.firstOrNull()
+        if (other != null) {
+            return mapOf(
+                "status" to other.status,
+                "level" to other.level,
+                "capacitySheets" to null,
+                "source" to source,
                 "lastUpdated" to lastUpdated
             )
         }
@@ -546,7 +592,7 @@ object PrinterVisualProfileBuilder {
                         "status" to STATUS_NOT_REPORTED,
                         "level" to null,
                         "capacitySheets" to null,
-                        "source" to "",
+                        "source" to source,
                         "lastUpdated" to lastUpdated
                     )
                 } else {
@@ -557,7 +603,7 @@ object PrinterVisualProfileBuilder {
                 "status" to trayStatus(entry.state, entry.levelPercent),
                 "level" to entry.levelPercent.takeIf { it in 0..100 },
                 "capacitySheets" to null,
-                "source" to "",
+                "source" to source,
                 "lastUpdated" to lastUpdated
             )
         }

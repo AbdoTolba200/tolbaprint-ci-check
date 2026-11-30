@@ -24,6 +24,9 @@ import com.mtolba.printerhubpro.core.web.LocalWebBackendApi
 import com.mtolba.printerhubpro.core.web.LocalWebServiceBackend
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.data.HistoryRecordMapper
+import com.mtolba.printerhubpro.data.NotificationPrefs
+import com.mtolba.printerhubpro.data.PrinterPreset
+import com.mtolba.printerhubpro.data.PrinterPresetStore
 import com.mtolba.printerhubpro.data.SettingsStore
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.CapabilityAvailability
@@ -78,6 +81,7 @@ import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.DocxTextExtractor
 import com.mtolba.printerhubpro.printing.PresetValidationResult
 import com.mtolba.printerhubpro.printing.PresetValidator
+import com.mtolba.printerhubpro.printing.ResolvedPreset
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
@@ -126,6 +130,10 @@ class PrinterRepository(
     private val settingsStore = SettingsStore(context)
     private val knowledgeCatalog = PrinterKnowledgeCatalog.load(context)
     private val discoveryCoreEngine = DiscoveryCoreEngine(knowledgeCatalog)
+    // U-1 (spec §7): per-printer preset storage (DataStore, no Room migration).
+    private val printerPresetStore = PrinterPresetStore(context)
+    // I-2 (spec §3): cooperative cancellation state for scanNow (stopDiscovery).
+    private val discoveryScanController = DiscoveryScanController()
 
     /**
      * Printer Visual Intelligence (spec §3): per-model component hotspots resolved
@@ -207,6 +215,12 @@ class PrinterRepository(
     private val discoveryRecordLock = Any()
     private val recentDiscoveryRecordAtByPrinterId = linkedMapOf<String, Long>()
     private val maxStoredRecentDiscoveryKeys = 200
+
+    // I-6 (spec §21): per-printer last-notified alert state so a degraded state that
+    // persists across monitor cycles never re-notifies (transitions only, never spam).
+    private val alertStateLock = Any()
+    private val lastNotifiedAlertStateByPrinterId = linkedMapOf<String, PrinterAlertState>()
+    private val maxStoredRecentAlertKeys = 200
 
     // IPP job tracking: submissionId -> printer-side job facts captured at Print-Job acceptance.
     // Powers real Get-Job-Attributes polling in reconcileLiveJobs; entries are pruned when jobs
@@ -736,6 +750,84 @@ class PrinterRepository(
         printerDao.deleteById(id)
     }
 
+    // ---- U-1 (spec §7): per-printer presets (bridge savePrinterPreset/deletePrinterPreset/applyPrinterPreset) ----
+
+    /** Stored presets for one printer, ordered by save time (upsert replaces by name). */
+    suspend fun printerPresets(printerId: String): List<PrinterPreset> {
+        if (printerId.isBlank()) return emptyList()
+        return runCatching { printerPresetStore.presetsOnce(printerId) }.getOrDefault(emptyList())
+    }
+
+    /** Saves (upserts by name) a preset; returns the resulting list. */
+    suspend fun savePrinterPreset(printerId: String, preset: PrinterPreset): List<PrinterPreset> {
+        require(printerId.isNotBlank()) { "printerId is required" }
+        return printerPresetStore.savePreset(printerId, preset)
+    }
+
+    /** Deletes a preset by name; returns the remaining list. */
+    suspend fun deletePrinterPreset(printerId: String, presetName: String): List<PrinterPreset> {
+        require(printerId.isNotBlank()) { "printerId is required" }
+        return printerPresetStore.deletePreset(printerId, presetName)
+    }
+
+    /**
+     * U-1: applies a stored preset to a printer. Blank preset fields fall back to the
+     * printer's own stored defaults, then the merged draft runs through the existing
+     * [PresetValidator] against the printer's reported capabilities — the same
+     * R-PAPER-SIZE/R-SOURCE/R-COLOR/R-DUPLEX/R-UNKNOWN rules the submission path uses.
+     * `adjusted` + `adjustments` carry exactly what the validator corrected (with its
+     * Arabic reasons); INVALID means corrupt preset data the validator refuses to guess at.
+     */
+    suspend fun applyPrinterPreset(printerId: String, presetName: String): PrinterPresetApplication {
+        val printer = printerDao.getById(printerId)
+            ?: return PrinterPresetApplication(
+                ok = false, preset = null, adjusted = false,
+                adjustments = emptyList(), reasons = emptyList(),
+                resolved = null, error = "PRINTER_NOT_FOUND"
+            )
+        val preset = printerPresets(printerId)
+            .firstOrNull { it.name == presetName.trim() }
+            ?: return PrinterPresetApplication(
+                ok = false, preset = null, adjusted = false,
+                adjustments = emptyList(), reasons = emptyList(),
+                resolved = null, error = "PRESET_NOT_FOUND"
+            )
+        val validation = PresetValidator.validate(
+            protocol = preset.protocol.ifBlank { printer.defaultProtocol },
+            paperSource = preset.paperSource.ifBlank { printer.defaultPaperSource },
+            paperSize = preset.paperSize.ifBlank { printer.defaultPaperSize },
+            quality = preset.quality.ifBlank { printer.defaultQuality },
+            colorMode = preset.colorMode.ifBlank { printer.defaultColorMode },
+            duplexMode = preset.duplexMode.ifBlank { printer.defaultDuplexMode },
+            margins = "Normal",
+            supportedPaperSources = printer.supportedPaperSources,
+            supportedPaperSizes = printer.supportedPaperSizes,
+            supportedColorModes = printer.supportedColorModes,
+            supportedDuplexModes = printer.supportedDuplexModes
+        )
+        val adjusted = validation.result == PresetValidationResult.ADJUSTED
+        return PrinterPresetApplication(
+            ok = validation.result != PresetValidationResult.INVALID,
+            preset = preset,
+            adjusted = adjusted,
+            adjustments = validation.adjustments.map { "${it.field}: ${it.from} → ${it.to}" },
+            reasons = validation.reasons,
+            resolved = validation.resolved,
+            error = if (validation.result == PresetValidationResult.INVALID) validation.reasons.joinToString(" | ") else ""
+        )
+    }
+
+    /** U-1: result of applying a stored preset through [PresetValidator]. */
+    data class PrinterPresetApplication(
+        val ok: Boolean,
+        val preset: PrinterPreset?,
+        val adjusted: Boolean,
+        val adjustments: List<String>,
+        val reasons: List<String>,
+        val resolved: ResolvedPreset?,
+        val error: String
+    )
+
     /**
      * S-1 (spec §22): the single encryption boundary for every authPassword
      * write (savePrinter is the only path that stores NEW credential values —
@@ -765,11 +857,55 @@ class PrinterRepository(
         settingsStore.update { it.copy(lastPrinterId = id) }
     }
 
+    /**
+     * I-4 (spec §15): rename a saved printer. Updates `name` for every saved row;
+     * when `customName` is blank it is also set to the new name so the user's name
+     * survives the discovery merge/dedup (customName is what re-discovery merges
+     * preserve). Blank/over-long names are rejected with the Arabic validation text.
+     */
+    suspend fun renamePrinter(id: String, newNameRaw: String): PrinterDevice {
+        val verdict = PrinterSaveValidation.validateNewName(newNameRaw)
+        require(verdict.allowed) { verdict.reason }
+        val printer = printerDao.getById(id)
+            ?: throw IllegalArgumentException("PRINTER_NOT_FOUND")
+        val newName = newNameRaw.trim()
+        val updated = printer.copy(
+            name = newName,
+            customName = if (printer.customName.isBlank()) newName else printer.customName
+        )
+        printerDao.upsert(updated)
+        return updated
+    }
+
     suspend fun scanNow(currentSettings: AppSettings): List<PrinterDevice> {
         android.util.Log.d(
             "PrinterRepository",
             "Scan started with settings: LAN=${currentSettings.lanDiscoveryEnabled}, mDNS=${currentSettings.mdnsEnabled}, WiFiDirect=${currentSettings.wifiDirectEnabled}"
         )
+        // I-2 (spec §3): a fresh scan clears any stale cancel request, then runs
+        // cooperatively cancellable — discoverAll checks between channels and the
+        // loops below check between hosts/documents.
+        discoveryScanController.begin()
+        try {
+            return scanNowInternal(currentSettings)
+        } finally {
+            discoveryScanController.end()
+        }
+    }
+
+    /** I-2 (spec §3): requests cancellation of the in-flight scan. Returns true when a scan was actually running. */
+    fun cancelDiscovery(): Boolean {
+        val wasInFlight = discoveryScanController.cancel()
+        DiagnosticsEngine.log(
+            nextSubmissionId("DISCOVERY_CANCEL"),
+            "discovery",
+            "stopDiscovery requested",
+            mapOf("scanInFlight" to wasInFlight.toString())
+        )
+        return wasInFlight
+    }
+
+    private suspend fun scanNowInternal(currentSettings: AppSettings): List<PrinterDevice> {
         val traceId = nextSubmissionId("DISCOVERY")
         DiagnosticsEngine.log(
             traceId,
@@ -783,13 +919,15 @@ class PrinterRepository(
                 "usbEnabled" to currentSettings.usbDiscoveryEnabled.toString()
             )
         )
-        val discovered = AndroidDiscoveryTools.discoverAll(context, currentSettings)
+        val discovered = AndroidDiscoveryTools.discoverAll(context, currentSettings, isCancelled = { discoveryScanController.isCancelled })
+        if (discoveryScanController.isCancelled) return emptyList()
         val hardened = discoveryCoreEngine.harden(discovered)
         // Adaptive discovery intelligence (spec PART 9): for candidates whose endpoint
         // classification is still unconfirmed, run the algorithmic behavioral probe on
         // the printer's known/candidate ports and adopt ONLY evidence-backed results
         // (confidence >= 60, isPrinterRelated). Safe probes only — no print data.
         val enrichedWithAdaptive = hardened.map { item ->
+            if (discoveryScanController.isCancelled) return emptyList()
             val needsProbe = item.endpointClassification.isBlank() ||
                 item.endpointClassification == "غير معروف" ||
                 item.endpointClassification == "ReachableButUnconfirmed"
@@ -827,6 +965,7 @@ class PrinterRepository(
             }
         }
         return enrichedWithAdaptive.map { item ->
+            if (discoveryScanController.isCancelled) return emptyList()
             val profiled = runCatching { normalizeCapabilitiesFromJson(PrinterProfileEngine.apply(item)) }.getOrElse { error ->
                 DiagnosticsEngine.log(
                     traceId,
@@ -842,7 +981,8 @@ class PrinterRepository(
                      ).filter { it.isNotBlank() }.joinToString("\n")
                 )
             }
-            val shouldEnrich = profiled.catalogImageUrl.isBlank() || profiled.catalogSource.equals("UNRESOLVED", true) || profiled.catalogModelName.isBlank()
+            val shouldEnrich = !discoveryScanController.isCancelled &&
+                (profiled.catalogImageUrl.isBlank() || profiled.catalogSource.equals("UNRESOLVED", true) || profiled.catalogModelName.isBlank())
             if (!shouldEnrich) {
                 profiled
             } else {
@@ -870,7 +1010,28 @@ class PrinterRepository(
         }
     }
 
-    suspend fun saveDiscoveredPrinter(printer: PrinterDevice) {
+    /**
+     * I-1 (spec §3): discovery candidates are persisted ONLY when they pass
+     * [PrinterSaveValidation] — discovery notices, pseudo-IP placeholders and
+     * non-routable rows never become saved printers. Returns true when the printer
+     * was saved, false when the row was rejected (callers count these as skipped).
+     */
+    suspend fun saveDiscoveredPrinter(printer: PrinterDevice): Boolean {
+        val verdict = PrinterSaveValidation.validate(printer)
+        if (!verdict.allowed) {
+            DiagnosticsEngine.log(
+                nextSubmissionId("DISCOVERY_SAVE"),
+                "discovery",
+                "candidate rejected by save validation",
+                mapOf(
+                    "name" to printer.name,
+                    "ip" to printer.ip,
+                    "category" to printer.category,
+                    "reason" to verdict.reason
+                )
+            )
+            return false
+        }
         val existing = printerDao.getByIp(printer.ip)
         recordDiscoveryHistory(printer, existing)
         savePrinter(
@@ -890,6 +1051,7 @@ class PrinterRepository(
                 sensitiveLocked = existing.sensitiveLocked
             )
         )
+        return true
     }
 
     /** Records a discovery_history row for genuinely-new discoveries, deduped to one row per printerId per minute. */
@@ -933,6 +1095,89 @@ class PrinterRepository(
                     }.toString()
                 )
             )
+        }
+    }
+
+    /**
+     * I-5 (spec §3): newest-first discovery-history records for the bridge
+     * (getDiscoveryHistory). Pure mapping — every discovery_history row was written
+     * by [recordDiscoveryHistory] only for genuinely-new discoveries (rows are
+     * skipped for already-known printers), so `wasNew` is true for all persisted
+     * rows and the display name falls back to the stored identity/hostname.
+     */
+    suspend fun discoveryHistory(limit: Int): List<Map<String, Any?>> {
+        val boundedLimit = limit.coerceIn(1, 200)
+        val records = runCatching { historyDao.getRecentDiscoveryRecords(boundedLimit) }
+            .getOrDefault(emptyList())
+        return records.map { record ->
+            val identity = runCatching { JSONObject(record.identityJson) }.getOrNull()
+            val identityName = identity?.optString("name").orEmpty().trim()
+            mapOf(
+                "id" to record.id,
+                "name" to identityName.ifBlank { record.hostname.ifBlank { record.ip } },
+                "ip" to record.ip,
+                "method" to record.method,
+                "discoveredAt" to record.discoveredAt,
+                "wasNew" to (record.printerId?.isNotBlank() == true)
+            )
+        }
+    }
+
+    // ---- I-6 (spec §21): per-event notification gates + printer-alert transitions ----
+
+    fun notificationPrefs(): Flow<NotificationPrefs> = settingsStore.notificationPrefs
+
+    suspend fun saveNotificationPrefs(prefs: NotificationPrefs) {
+        settingsStore.saveNotificationPrefs(prefs)
+    }
+
+    suspend fun notificationPrefsOnce(): NotificationPrefs = settingsStore.notificationPrefsOnce()
+
+    /**
+     * Raised from the verify/monitor paths after a real probe: notifies offline /
+     * paper-out / toner-low transitions with honest Arabic wording. Fires only on a
+     * false→true truth transition, only when the per-event gate AND the master
+     * eventNotificationsEnabled switch are on, and never twice in a row for the
+     * same degraded state (per-printer last-notified-state map).
+     */
+    private suspend fun notifyPrinterAlertTransitions(previous: PrinterDevice, current: PrinterDevice) {
+        val prefs = runCatching { notificationPrefsOnce() }.getOrNull() ?: return
+        val masterEnabled = runCatching { settings.first().eventNotificationsEnabled }.getOrDefault(true)
+        val gates = PrinterAlertGates(
+            masterEnabled = masterEnabled,
+            printerOffline = prefs.printerOffline,
+            paperOut = prefs.paperOut,
+            tonerLow = prefs.tonerLow
+        )
+        val request = PrinterAlertTransitions.Request(
+            previous = PrinterAlertState.fromTruths(
+                onlineTruth = previous.onlineTruth,
+                paperTruth = previous.paperTruth,
+                consumablesTruth = previous.consumablesTruth
+            ),
+            current = PrinterAlertState.fromTruths(
+                onlineTruth = current.onlineTruth,
+                paperTruth = current.paperTruth,
+                consumablesTruth = current.consumablesTruth
+            ),
+            lastNotified = synchronized(alertStateLock) { lastNotifiedAlertStateByPrinterId[current.id] },
+            gates = gates
+        )
+        val alerts = PrinterAlertTransitions.computeAlerts(request)
+        if (alerts.isEmpty()) return
+        val displayName = current.customName.ifBlank { current.name }
+        synchronized(alertStateLock) {
+            lastNotifiedAlertStateByPrinterId[current.id] = request.current
+            while (lastNotifiedAlertStateByPrinterId.size > maxStoredRecentAlertKeys) {
+                val oldestKey = lastNotifiedAlertStateByPrinterId.entries.firstOrNull()?.key ?: break
+                lastNotifiedAlertStateByPrinterId.remove(oldestKey)
+            }
+        }
+        runCatching {
+            PrinterEventNotifications.ensureChannels(context)
+            alerts.forEach { kind ->
+                PrinterEventNotifications.notifyPrinterAlert(context, kind, displayName)
+            }
         }
     }
 
@@ -1016,6 +1261,9 @@ class PrinterRepository(
             }
             savePrinter(enriched)
             runCatching { recordDiagnosticHistory(updated, health, traceId) }
+            // I-6 (spec §21): raise offline/paper-out/toner-low alerts only after the
+            // new truth state is persisted, comparing against the pre-probe row.
+            runCatching { notifyPrinterAlertTransitions(printer, updated) }
         }
 
         return health.copy(
@@ -1280,6 +1528,14 @@ class PrinterRepository(
 
     private suspend fun notifyJobTransitionIfEnabled(job: PrintJob) {
         if (!runCatching { settings.first().eventNotificationsEnabled }.getOrDefault(true)) return
+        // I-6 (spec §21): completion notifications honor the per-event jobCompleted
+        // gate (master switch already checked above). Other transitions keep their
+        // existing behavior.
+        val isCompletion = job.lifecycleState.equals("COMPLETED", true) ||
+            job.lifecycleState.equals("SUCCESS", true)
+        if (isCompletion && !runCatching { notificationPrefsOnce().jobCompleted }.getOrDefault(true)) {
+            return
+        }
         runCatching {
             PrinterEventNotifications.ensureChannels(context)
             PrinterEventNotifications.notifyJobTransition(context, job)
@@ -1422,12 +1678,22 @@ class PrinterRepository(
         }.toString()
         val newStatus = when (lifecycle) {
             JobStatus.PRINTING.name -> PrinterOnlineState.BUSY.name
-            JobStatus.SPOOLING.name, JobStatus.SUBMITTED.name, JobStatus.QUEUED.name, JobStatus.PENDING.name -> printer.status
+            JobStatus.SPOOLING.name, JobStatus.SUBMITTED.name, JobStatus.QUEUED.name,
+            JobStatus.PENDING.name, JobStatus.UNKNOWN.name -> printer.status
             JobStatus.COMPLETED.name, JobStatus.SUCCESS.name -> PrinterOnlineState.ONLINE.name
             JobStatus.FAILED.name, JobStatus.CANCELED.name -> printer.status
             else -> printer.status
         }
-        printerDao.upsert(printer.copy(status = newStatus, jobTrackingJson = payload, lastSeen = now))
+        val confirmedCompletion = (lifecycle == JobStatus.COMPLETED.name || lifecycle == JobStatus.SUCCESS.name) &&
+            !job.truthfulEstimate && job.statusSource.equals("PRINTER", true)
+        printerDao.upsert(
+            printer.copy(
+                status = newStatus,
+                jobTrackingJson = payload,
+                lastSeen = now,
+                lastSuccessAt = if (confirmedCompletion) now else printer.lastSuccessAt
+            )
+        )
     }
 
     private fun estimateLiveJob(job: PrintJob, printer: PrinterDevice?, now: Long): PrintJob? {
@@ -2715,7 +2981,8 @@ class PrinterRepository(
         }.message
         val completedEvent = JobTrackingEngine.snapshot(traceId)
         val updatedPrinter = printer.copy(
-            lastSuccessAt = System.currentTimeMillis(),
+            // Transport delivery alone never proves a successful physical print.
+            lastSuccessAt = printer.lastSuccessAt,
             status = PrinterOnlineState.ONLINE.name,
             jobTrackingJson = completedEvent?.let { event ->
                 JSONObject().apply {
@@ -2749,12 +3016,12 @@ class PrinterRepository(
                 documentName = documentName,
                 protocolUsed = protocol.name,
                 createdAt = System.currentTimeMillis(),
-                status = if (awaitingPrinterConfirmation) JobStatus.SUBMITTED.name else JobStatus.SUCCESS.name,
-                lifecycleState = completedEvent?.state?.name ?: JobStatus.COMPLETED.name,
-                progressPercent = completedEvent?.progressPercent ?: 100,
+                status = if (awaitingPrinterConfirmation) JobStatus.SUBMITTED.name else JobStatus.UNKNOWN.name,
+                lifecycleState = completedEvent?.state?.name ?: JobStatus.UNKNOWN.name,
+                progressPercent = completedEvent?.progressPercent ?: -1,
                 truthfulEstimate = completedEvent?.truthfulEstimate ?: false,
                 submittedAt = completedEvent?.updatedAt ?: System.currentTimeMillis(),
-                completedAt = if (awaitingPrinterConfirmation) 0L else System.currentTimeMillis(),
+                completedAt = 0L,
                 statusSource = completedEvent?.statusSource ?: "PRINTER",
                 traceId = traceId,
                 message = effectiveMessage,
@@ -2942,8 +3209,8 @@ class PrinterRepository(
                 documentName = documentName,
                 protocolUsed = protocol.name,
                 createdAt = System.currentTimeMillis(),
-                status = JobStatus.PENDING.name,
-                lifecycleState = JobStatus.PENDING.name,
+                status = JobStatus.UNKNOWN.name,
+                lifecycleState = JobStatus.UNKNOWN.name,
                 progressPercent = uncertainEvent?.progressPercent ?: -1,
                 truthfulEstimate = uncertainEvent?.truthfulEstimate ?: true,
                 submittedAt = uncertainEvent?.updatedAt ?: 0L,

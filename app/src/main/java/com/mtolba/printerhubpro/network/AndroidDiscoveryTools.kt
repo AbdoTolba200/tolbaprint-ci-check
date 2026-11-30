@@ -22,17 +22,35 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 object AndroidDiscoveryTools {
-    suspend fun discoverAll(context: Context, settings: AppSettings): List<PrinterDevice> {
+    /**
+     * I-2 (spec §3): cooperative discovery cancellation. `isCancelled` is polled
+     * between channel discoveries so a stopDiscovery() call ends the remaining
+     * channels instead of letting the full pipeline finish in the background.
+     * Channels already in flight (LAN subnet sweep, mDNS timeout) finish their
+     * current step; nothing after them runs once cancelled.
+     */
+    suspend fun discoverAll(
+        context: Context,
+        settings: AppSettings,
+        isCancelled: () -> Boolean = { false }
+    ): List<PrinterDevice> {
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE START ===")
         val all = buildList {
+            if (isCancelled()) return emptyList()
             android.util.Log.d("AndroidDiscoveryTools", "Starting discovery chain...")
             addAll(safeDiscover("LAN") { if (settings.lanDiscoveryEnabled) PrinterNetworkTools.scanSubnet(settings) else emptyList() })
+            if (isCancelled()) return emptyList()
             addAll(safeDiscover("MDNS") { if (settings.mdnsEnabled) MdnsDiscovery.discoverMdns(context, settings.timeoutMs.coerceIn(2000, 8000)) else emptyList() })
+            if (isCancelled()) return emptyList()
             addAll(safeDiscover("WIFI_DIRECT") { if (settings.wifiDirectEnabled) discoverWifiDirect(context) else emptyList() })
+            if (isCancelled()) return emptyList()
             addAll(safeDiscover("BLUETOOTH") { if (settings.bluetoothDiscoveryEnabled) discoverBluetooth(context) else emptyList() })
+            if (isCancelled()) return emptyList()
             addAll(safeDiscover("NFC") { if (settings.nfcDiscoveryEnabled) discoverNfc(context) else emptyList() })
+            if (isCancelled()) return emptyList()
             addAll(safeDiscover("USB") { if (settings.usbDiscoveryEnabled) discoverUsbDevices(context) else emptyList() })
         }
+        if (isCancelled()) return emptyList()
         android.util.Log.d("AndroidDiscoveryTools", "Discovery chain collected ${all.size} candidates before merge")
         val merged = mergeByIdentity(all)
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE END === Final: ${merged.size} devices")
@@ -194,7 +212,12 @@ object AndroidDiscoveryTools {
                         name = deviceName.ifBlank { "Bluetooth Printer" },
                         customName = "BT: ${deviceName.ifBlank { "Printer" }}",
                         ip = pseudoIpFor("bt-${device.address.orEmpty()}"),
-                        category = "Notice",
+                        // A paired printer is a real printable transport candidate.  The
+                        // pseudo IP is only a UI identity; Bluetooth dispatch uses the
+                        // validated MAC in connectionAddress and must not be hidden as a
+                        // discovery notice (notices are intentionally filtered from print
+                        // selection).
+                        category = "Discovered",
                         connectionType = "Bluetooth",
                         connectionAddress = device.address.orEmpty(),
                         discoveryChannels = DiscoveryChannel.BLUETOOTH.name,
@@ -414,7 +437,12 @@ private fun WifiP2pDevice.toWifiDirectPrinter(): PrinterDevice {
         discoveryChannels = DiscoveryChannel.WIFI_DIRECT.name,
         deviceKind = "Wi-Fi Direct peer",
         rawSupported = false,
-        ippSupported = true,
+        // I-1 (spec §3): a Wi-Fi Direct peer has NO confirmed protocol support —
+        // the MAC address alone proves nothing about IPP. The previous fabricated
+        // `ippSupported = true` made non-printable peers look printable; peers stay
+        // honest non-printable notices (category=Notice) until a real endpoint probe
+        // confirms a protocol.
+        ippSupported = false,
         lpdSupported = false,
         webSupported = false,
         healthSummary = "Wi-Fi Direct peer discovered",

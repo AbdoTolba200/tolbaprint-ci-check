@@ -379,6 +379,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 20),
               _buildPrintingSection(context, l10n, settings),
               const SizedBox(height: 20),
+              _buildCostSection(context, settings),
+              const SizedBox(height: 20),
               _buildBehaviorSection(context, l10n, settings),
               const SizedBox(height: 20),
               _buildAiSection(context, l10n, settings, lang),
@@ -712,6 +714,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCostSection(BuildContext context, AppSettingsVm settings) {
+    Widget field(String label, String key, double value) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TextFormField(
+            initialValue: value == 0 ? '' : value.toString(),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: label, isDense: true),
+            onFieldSubmitted: (raw) {
+              final parsed = double.tryParse(raw.trim());
+              if (parsed == null || parsed < 0) return;
+              _saveSetting(key, {key: parsed});
+            },
+          ),
+        );
+    return SectionCard(
+      title: 'تكلفة الطباعة (اختيارية)',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('اترك الأسعار فارغة إذا لم ترد تقديرًا. لا يتم اختلاق تكلفة عند غيابها.'),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: settings.costCurrency,
+          decoration: const InputDecoration(labelText: 'العملة', isDense: true),
+          onFieldSubmitted: (value) => _saveSetting('costCurrency', {'costCurrency': value.trim()}),
+        ),
+        const SizedBox(height: 10),
+        field('تكلفة الورقة', 'paperCostPerSheet', settings.paperCostPerSheet),
+        field('تكلفة الصفحة', 'pageCost', settings.pageCost),
+        field('إضافة الصفحة الملونة', 'colorSurchargePerPage', settings.colorSurchargePerPage),
+        field('تكلفة كل 1% تونر مستهلك', 'tonerCostPerPercent', settings.tonerCostPerPercent),
+      ]),
     );
   }
 

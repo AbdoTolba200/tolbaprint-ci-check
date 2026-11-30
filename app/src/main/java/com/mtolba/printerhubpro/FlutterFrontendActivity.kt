@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -47,10 +48,14 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.OptionAvailability
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
+import com.mtolba.printerhubpro.printing.PrintCostEstimator
+import com.mtolba.printerhubpro.printing.UnsupportedOfficeFormat
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.resolveCapabilityState
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import com.mtolba.printerhubpro.service.LiveStatusMonitorService
+import com.mtolba.printerhubpro.scan.ScannerCapabilityProbe
+import com.mtolba.printerhubpro.scan.EslScanTransport
 import com.mtolba.printerhubpro.testpage.TestPageGenerator
 import com.mtolba.printerhubpro.testpage.TestPageVariant
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
@@ -111,6 +116,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var eventSink: EventChannel.EventSink? = null
 
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingCameraResult: MethodChannel.Result? = null
+    private var pendingCameraUri: Uri? = null
 
     // V2 importData: SAF continuations keyed by requestCode (FlutterActivity is not a
     // ComponentActivity, so the legacy startActivityForResult/onActivityResult pair is used).
@@ -119,6 +126,10 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private var printSourceSession: PrintSourceSession? = null
     private var lastPreviewFailure: String? = null
+    // URI(s) forwarded from another Android app. They are consumed during the
+    // first bootstrap on an IO dispatcher so the external share path enters
+    // the same canonical Flutter print flow as an in-app pick.
+    @Volatile private var pendingExternalUris: List<Uri> = emptyList()
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -137,6 +148,17 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingExternalUris = extractExternalUris(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingExternalUris = extractExternalUris(intent)
+        // If the app was already open, restart the Flutter shell so bootstrap
+        // consumes the new URI and lands in Preview instead of leaving the
+        // shared document stranded in a background activity instance.
+        if (pendingExternalUris.isNotEmpty()) recreate()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -179,6 +201,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             FlutterUiBridgeContract.METHOD_GET_BOOTSTRAP -> respondAsync(result) {
+                consumeExternalSourceIfNeeded()
                 val printers = repo.printers.first()
                 val jobs = repo.jobs.first()
                 val settings = repo.settings.first()
@@ -269,10 +292,22 @@ class FlutterFrontendActivity : FlutterActivity() {
                         android.util.Log.e("FlutterFrontendActivity", "scanNow failed", error)
                         emptyList<PrinterDevice>() to true
                     }
-                discovered.forEach { repo.saveDiscoveredPrinter(it) }
+                // I-1 (spec §3): discovery notices / pseudo-IP rows are never saved.
+                // saveDiscoveredPrinter itself re-validates defensively; the loop only
+                // counts what was actually persisted and reports the skipped rows.
+                var savedCount = 0
+                var skippedNotices = 0
+                discovered.forEach { candidate ->
+                    if (repo.saveDiscoveredPrinter(candidate)) {
+                        savedCount += 1
+                    } else {
+                        skippedNotices += 1
+                    }
+                }
                 discoveryStageRecords = finalizeDiscoveryStages(settings, discovered, scanFailed)
                 mapOf(
-                    "savedCount" to discovered.size,
+                    "savedCount" to savedCount,
+                    "skippedNotices" to skippedNotices,
                     "scanFailed" to scanFailed,
                     "discovery" to discoverySnapshot(
                         repo.printers.first(),
@@ -282,7 +317,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
-            FlutterUiBridgeContract.METHOD_STOP_DISCOVERY -> result.success(mapOf("ok" to true))
+            // I-2 (spec §3): stopDiscovery actually cancels the in-flight scan.
+            FlutterUiBridgeContract.METHOD_STOP_DISCOVERY -> {
+                val cancelled = repo.cancelDiscovery()
+                result.success(mapOf("ok" to true, "cancelled" to cancelled))
+            }
 
             FlutterUiBridgeContract.METHOD_PICK_PRINT_SOURCE -> pickPrintSource(result)
 
@@ -318,7 +357,39 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_GET_PRINT_SETUP_STATE -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: error("printerId is required")
                 buildPrintSetupState(printerId)
+            }
+
+            FlutterUiBridgeContract.METHOD_ESTIMATE_PRINT_COST -> respondAsync(result) {
+                val estimate = PrintCostEstimator.estimate(
+                    PrintCostEstimator.Input(
+                        pages = call.argument<Int>("pages") ?: 0,
+                        copies = call.argument<Int>("copies") ?: 1,
+                        colorPages = call.argument<Int>("colorPages") ?: 0,
+                        paperCostPerSheet = call.argument<Number>("paperCostPerSheet")?.toDouble(),
+                        pageCost = call.argument<Number>("pageCost")?.toDouble(),
+                        colorSurchargePerPage = call.argument<Number>("colorSurchargePerPage")?.toDouble(),
+                        tonerCostPerPercent = call.argument<Number>("tonerCostPerPercent")?.toDouble(),
+                        measuredTonerPercentPerPage = call.argument<Number>("measuredTonerPercentPerPage")?.toDouble(),
+                        actualConsumptionMeasured = call.argument<Boolean>("actualConsumptionMeasured") == true,
+                        currency = call.argument<String>("currency").orEmpty()
+                    )
+                )
+                if (estimate == null) {
+                    mapOf("available" to false, "reason" to "NO_USER_PRICE_OR_MEASURED_CONSUMPTION")
+                } else {
+                    mapOf(
+                        "available" to true,
+                        "currency" to estimate.currency,
+                        "sheets" to estimate.sheets,
+                        "total" to estimate.total,
+                        "basis" to estimate.basis.name,
+                        "breakdown" to estimate.breakdown,
+                        "explanation" to estimate.explanation
+                    )
+                }
             }
 
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_PLAN -> respondAsync(result) {
@@ -358,6 +429,70 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("Printer not found")
                 diagnosticsSnapshot(printer)
             }
+
+            FlutterUiBridgeContract.METHOD_GET_SCANNER_CAPABILITIES -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val printer = repo.printers.first().firstOrNull { it.id == printerId }
+                    ?: error("Printer not found")
+                val host = printer.endpointHost.ifBlank { printer.ip }
+                val port = printer.endpointPort.takeIf { it > 0 } ?: 80
+                val caps = ScannerCapabilityProbe.probe(host, port, timeoutMs = 1500)
+                mapOf(
+                    "available" to caps.available,
+                    "protocol" to caps.protocol,
+                    "sourceUrl" to caps.sourceUrl,
+                    "resolutionsDpi" to caps.resolutionsDpi,
+                    "colorModes" to caps.colorModes,
+                    "pageSizes" to caps.pageSizes,
+                    "flatbed" to caps.flatbed,
+                    "adf" to caps.adf,
+                    "duplex" to caps.duplex,
+                    "reason" to caps.reason
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_SCAN_ONE_PAGE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val printer = repo.printers.first().firstOrNull { it.id == printerId }
+                    ?: error("Printer not found")
+                val host = printer.endpointHost.ifBlank { printer.ip }
+                val port = printer.endpointPort.takeIf { it > 0 } ?: 80
+                val scan = EslScanTransport.scanOnePage(
+                    host = host,
+                    port = port,
+                    outputDir = File(cacheDir, "scans"),
+                    resolutionDpi = call.argument<Int>("resolutionDpi") ?: 300,
+                    colorMode = call.argument<String>("colorMode") ?: "RGB24",
+                    paperSize = call.argument<String>("paperSize") ?: "A4",
+                    useAdf = call.argument<Boolean>("useAdf") == true
+                )
+                mapOf(
+                    "available" to scan.available,
+                    "ok" to scan.ok,
+                    "outputPath" to scan.outputPath,
+                    "contentType" to scan.contentType,
+                    "bytes" to scan.bytes,
+                    "reason" to scan.reason
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_USE_SCANNED_FILE -> respondAsync(result) {
+                val path = call.argument<String>("outputPath")?.trim().orEmpty()
+                val file = File(path)
+                if (!file.isFile || file.length() <= 0L) error("Scanned file is missing or empty")
+                val uri = FileProvider.getUriForFile(
+                    applicationContext,
+                    "${applicationContext.packageName}.fileprovider",
+                    file
+                )
+                val session = preparePrintSourceSession(uri)
+                printSourceSession = session
+                previewStateMap(session)
+            }
+
+            FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
 
             FlutterUiBridgeContract.METHOD_OPEN_NATIVE_PRINT -> {
                 startActivity(
@@ -411,6 +546,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val securityLockEnabled = call.argument<Boolean>("securityLockEnabled")
                 val foregroundFriendlyTasks = call.argument<Boolean>("foregroundFriendlyTasks")
                 val quickTextTemplate = call.argument<String>("quickTextTemplate")
+                val costCurrency = call.argument<String>("costCurrency")
+                val paperCostPerSheet = call.argument<Double>("paperCostPerSheet")
+                val pageCost = call.argument<Double>("pageCost")
+                val colorSurchargePerPage = call.argument<Double>("colorSurchargePerPage")
+                val tonerCostPerPercent = call.argument<Double>("tonerCostPerPercent")
                 val current = repo.settings.first()
                 val updated = current.copy(
                     aiProviderId = aiProviderId ?: current.aiProviderId,
@@ -429,7 +569,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     privacyLogEnabled = privacyLogEnabled ?: current.privacyLogEnabled,
                     securityLockEnabled = securityLockEnabled ?: current.securityLockEnabled,
                     foregroundFriendlyTasks = foregroundFriendlyTasks ?: current.foregroundFriendlyTasks,
-                    quickTextTemplate = quickTextTemplate?.ifBlank { current.quickTextTemplate } ?: current.quickTextTemplate
+                    quickTextTemplate = quickTextTemplate?.ifBlank { current.quickTextTemplate } ?: current.quickTextTemplate,
+                    costCurrency = costCurrency ?: current.costCurrency,
+                    paperCostPerSheet = paperCostPerSheet ?: current.paperCostPerSheet,
+                    pageCost = pageCost ?: current.pageCost,
+                    colorSurchargePerPage = colorSurchargePerPage ?: current.colorSurchargePerPage,
+                    tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent
                 )
                 repo.saveSettings(updated)
                 FlutterUiBridgeMapper.settingsSnapshot(updated, webService = webServiceStateMap())
@@ -740,6 +885,121 @@ class FlutterFrontendActivity : FlutterActivity() {
             // repo.submitPrint → buildCanonicalPrintPlan → submitCanonicalPrintPlan
             // path (submission guard + job tracking + truthful states apply).
 
+            // ---- Bridge Contract Wave 2 (docs/WAVE2_CONTRACT.md) ----
+
+            // I-4 (§15): rename a saved printer.
+            FlutterUiBridgeContract.METHOD_RENAME_PRINTER -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val newName = call.argument<String>(FlutterUiBridgeContract.ARG_NEW_NAME).orEmpty()
+                val updated = runCatching { repo.renamePrinter(printerId, newName) }.getOrElse { error ->
+                    return@respondAsync mapOf("ok" to false, "error" to (error.message ?: "RENAME_FAILED"))
+                }
+                mapOf(
+                    "ok" to true,
+                    "printer" to FlutterUiBridgeMapper.printerSummary(updated).toMutableMap().apply {
+                        put("hotspots", repo.visualHotspots(updated))
+                    }
+                )
+            }
+
+            // I-5 (§3): newest-first discovery history.
+            FlutterUiBridgeContract.METHOD_GET_DISCOVERY_HISTORY -> respondAsync(result) {
+                val limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 50
+                mapOf(
+                    "ok" to true,
+                    "records" to repo.discoveryHistory(limit)
+                )
+            }
+
+            // I-6 (§21): per-event notification toggles (master switch is
+            // eventNotificationsEnabled via saveAppSettings).
+            FlutterUiBridgeContract.METHOD_SET_NOTIFICATION_PREFS -> respondAsync(result) {
+                val current = repo.notificationPrefsOnce()
+                val updated = current.copy(
+                    printerOffline = call.argument<Boolean>(FlutterUiBridgeContract.ARG_PRINTER_OFFLINE)
+                        ?: current.printerOffline,
+                    paperOut = call.argument<Boolean>(FlutterUiBridgeContract.ARG_PAPER_OUT)
+                        ?: current.paperOut,
+                    tonerLow = call.argument<Boolean>(FlutterUiBridgeContract.ARG_TONER_LOW)
+                        ?: current.tonerLow,
+                    jobCompleted = call.argument<Boolean>(FlutterUiBridgeContract.ARG_JOB_COMPLETED)
+                        ?: current.jobCompleted
+                )
+                repo.saveNotificationPrefs(updated)
+                mapOf(
+                    "ok" to true,
+                    "prefs" to mapOf(
+                        "printerOffline" to updated.printerOffline,
+                        "paperOut" to updated.paperOut,
+                        "tonerLow" to updated.tonerLow,
+                        "jobCompleted" to updated.jobCompleted
+                    )
+                )
+            }
+
+            // U-1 (§7): per-printer preset storage + validator-backed application.
+            FlutterUiBridgeContract.METHOD_SAVE_PRINTER_PRESET -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val presetMap = call.argument<Map<*, *>>(FlutterUiBridgeContract.ARG_PRESET)
+                    ?: error("preset is required")
+                val preset = presetFromMap(presetMap)
+                val presets = runCatching { repo.savePrinterPreset(printerId, preset) }.getOrElse { error ->
+                    return@respondAsync mapOf("ok" to false, "error" to (error.message ?: "PRESET_SAVE_FAILED"))
+                }
+                mapOf(
+                    "ok" to true,
+                    "presets" to presets.map(::presetToMap)
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_DELETE_PRINTER_PRESET -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val presetName = call.argument<String>(FlutterUiBridgeContract.ARG_PRESET_NAME).orEmpty()
+                val presets = runCatching { repo.deletePrinterPreset(printerId, presetName) }.getOrElse { error ->
+                    return@respondAsync mapOf("ok" to false, "error" to (error.message ?: "PRESET_DELETE_FAILED"))
+                }
+                mapOf(
+                    "ok" to true,
+                    "presets" to presets.map(::presetToMap)
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_APPLY_PRINTER_PRESET -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val presetName = call.argument<String>(FlutterUiBridgeContract.ARG_PRESET_NAME).orEmpty()
+                val application = runCatching { repo.applyPrinterPreset(printerId, presetName) }.getOrElse { error ->
+                    return@respondAsync mapOf(
+                        "ok" to false,
+                        "adjusted" to false,
+                        "adjustments" to emptyList<String>(),
+                        "error" to (error.message ?: "PRESET_APPLY_FAILED")
+                    )
+                }
+                mapOf(
+                    "ok" to application.ok,
+                    "adjusted" to application.adjusted,
+                    "adjustments" to application.adjustments,
+                    "reasons" to application.reasons,
+                    "error" to application.error,
+                    "preset" to application.preset?.let(::presetToMap),
+                    "resolved" to application.resolved?.let { resolved ->
+                        mapOf(
+                            "protocol" to resolved.protocol.name,
+                            "paperSource" to resolved.paperSource.name,
+                            "paperSize" to resolved.paperSize.name,
+                            "quality" to resolved.quality.name,
+                            "colorMode" to resolved.colorMode.name,
+                            "duplexMode" to resolved.duplexMode.name,
+                            "margins" to resolved.margins
+                        )
+                    }
+                )
+            }
+
             "generateTestPagePreview" -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
@@ -803,6 +1063,50 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    private fun captureCameraScan(result: MethodChannel.Result) {
+        if (pendingCameraResult != null) {
+            result.error("camera_in_progress", "A camera capture is already in progress.", null)
+            return
+        }
+        val output = File(cacheDir, "scans/camera_${System.currentTimeMillis()}.jpg")
+        output.parentFile?.mkdirs()
+        val authority = "${applicationContext.packageName}.fileprovider"
+        val uri = FileProvider.getUriForFile(applicationContext, authority, output)
+        pendingCameraResult = result
+        pendingCameraUri = uri
+        try {
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, REQUEST_CAMERA_SCAN)
+        } catch (error: ActivityNotFoundException) {
+            pendingCameraResult = null
+            pendingCameraUri = null
+            result.error("camera_unavailable", "No camera application is available.", error.message)
+        } catch (error: Throwable) {
+            pendingCameraResult = null
+            pendingCameraUri = null
+            result.error("camera_failed", error.message ?: "Failed to open camera", null)
+        }
+    }
+
+    private fun handleCameraResult(resultCode: Int) {
+        val result = pendingCameraResult ?: return
+        val uri = pendingCameraUri
+        pendingCameraResult = null
+        pendingCameraUri = null
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.error("camera_cancelled", "Camera capture was cancelled.", null)
+            return
+        }
+        respondAsync(result) {
+            val session = preparePrintSourceSession(uri)
+            printSourceSession = session
+            previewStateMap(session)
+        }
+    }
+
     private fun pickPrintSource(result: MethodChannel.Result) {
         if (pendingPickResult != null) {
             result.error(
@@ -861,6 +1165,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             handlePickedDocument(data?.data)
             return
         }
+        if (requestCode == REQUEST_CAMERA_SCAN) {
+            handleCameraResult(resultCode)
+            return
+        }
         // V2 importData: resume the waiting continuation for this requestCode.
         val importContinuation = pendingImportContinuations.remove(requestCode)
         if (importContinuation != null) {
@@ -900,6 +1208,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
         val meta = PrintDocumentHelper.readFileMeta(applicationContext, uri)
+        UnsupportedOfficeFormat.parse(meta.displayName)?.let { unsupported ->
+            // Never pass a format we cannot faithfully render to a printer.
+            // Refuse it before creating a print session so the UI can surface
+            // an explicit, actionable error instead of showing a misleading
+            // preview or sending raw XLS/PPT bytes.
+            error("UNSUPPORTED_FORMAT: ${unsupported.arabicLabel}")
+        }
         val isPdf = PrintDocumentHelper.isPdf(meta)
         val isImage = PrintDocumentHelper.isImage(meta)
         val totalPages =
@@ -943,6 +1258,41 @@ class FlutterFrontendActivity : FlutterActivity() {
             userMessage = userMessage,
             technicalMessage = technicalMessage
         )
+    }
+
+    private fun extractExternalUris(incoming: Intent?): List<Uri> {
+        if (incoming == null) return emptyList()
+        val clipUris = incoming.clipData?.let { clip ->
+            (0 until clip.itemCount).mapNotNull { index -> clip.getItemAt(index).uri }
+        }.orEmpty()
+        return when (incoming.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(incoming.data).ifEmpty { clipUris }
+            Intent.ACTION_SEND -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) {
+                    incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+            )
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                (incoming.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() + clipUris).distinct()
+            }
+            else -> emptyList()
+        }.ifEmpty { clipUris }
+    }
+
+    private fun consumeExternalSourceIfNeeded() {
+        val uri = pendingExternalUris.firstOrNull() ?: return
+        pendingExternalUris = emptyList()
+        val session = runCatching { preparePrintSourceSession(uri) }.getOrElse { error ->
+            printSourceSession = null
+            lastPreviewFailure = error.message ?: "Failed to prepare shared source"
+            throw error
+        }
+        printSourceSession = session
+        lastPreviewFailure = null
     }
 
     private fun previewStateMap(session: PrintSourceSession?): Map<String, Any?> {
@@ -1034,10 +1384,10 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private suspend fun buildPrintSetupState(printerId: String?): Map<String, Any?> {
         val printers = repo.printers.first()
-        val printer = when {
-            printerId.isNullOrBlank() -> printers.firstOrNull()
-            else -> printers.firstOrNull { it.id == printerId }
-        } ?: error("No printer available")
+        val printer = printerId
+            ?.takeIf { it.isNotBlank() }
+            ?.let { selectedId -> printers.firstOrNull { it.id == selectedId } }
+            ?: error("PRINTER_NOT_FOUND")
         val session = printSourceSession
         val hasPdfSelection = session?.pageSelectionSupported == true
         val capabilityState = resolveCapabilityState(
@@ -1128,7 +1478,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "imageUrl" to (summary["imageUrl"] ?: "")
             ),
             "warnings" to warnings.distinct(),
-            "canSubmit" to (session != null && (session.validationError == null))
+            "canSubmit" to (
+                session != null &&
+                    session.validationError == null &&
+                    capabilityState.hasConfirmedOptions
+            )
         )
     }
 
@@ -1136,11 +1490,53 @@ class FlutterFrontendActivity : FlutterActivity() {
         return value.name.lowercase(Locale.US)
     }
 
+    /** U-1: bridge preset map → PrinterPreset (tolerant: absent/blank optional fields stay blank). */
+    private fun presetFromMap(map: Map<*, *>): com.mtolba.printerhubpro.data.PrinterPreset {
+        val name = map["name"]?.toString().orEmpty().trim()
+        if (name.isBlank()) error("preset.name is required")
+        return com.mtolba.printerhubpro.data.PrinterPreset(
+            name = name,
+            protocol = map["protocol"]?.toString().orEmpty(),
+            paperSource = map["paperSource"]?.toString().orEmpty(),
+            copies = (map["copies"] as? Number)?.toInt() ?: 0,
+            orientation = map["orientation"]?.toString().orEmpty(),
+            paperSize = map["paperSize"]?.toString().orEmpty(),
+            quality = map["quality"]?.toString().orEmpty(),
+            colorMode = map["colorMode"]?.toString().orEmpty(),
+            duplexMode = map["duplexMode"]?.toString().orEmpty(),
+            mediaType = map["mediaType"]?.toString().orEmpty()
+        )
+    }
+
+    /** U-1: PrinterPreset → bridge map (keys mirror docs/WAVE2_CONTRACT.md preset schema). */
+    private fun presetToMap(preset: com.mtolba.printerhubpro.data.PrinterPreset): Map<String, Any?> {
+        return mapOf(
+            "name" to preset.name,
+            "protocol" to preset.protocol,
+            "paperSource" to preset.paperSource,
+            "copies" to preset.copies,
+            "orientation" to preset.orientation,
+            "paperSize" to preset.paperSize,
+            "quality" to preset.quality,
+            "colorMode" to preset.colorMode,
+            "duplexMode" to preset.duplexMode,
+            "mediaType" to preset.mediaType
+        )
+    }
+
     private suspend fun submitPrintPlan(call: MethodCall): Map<String, Any?> {
         val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
             ?: error("printerId is required")
         val printer = repo.printers.first().firstOrNull { it.id == printerId }
             ?: error("Printer not found")
+        val submitCapabilityState = resolveCapabilityState(
+            printer = printer,
+            protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
+            hasPdfPageSelection = printSourceSession?.pageSelectionSupported == true
+        )
+        if (!submitCapabilityState.hasConfirmedOptions) {
+            error("CAPABILITIES_UNKNOWN: printer capabilities must be confirmed before printing")
+        }
         val session = printSourceSession ?: error("No source selected")
 
         val requestedRange =
@@ -1242,8 +1638,88 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "scaling" to plan.honoring.scaling,
                 "pageRange" to plan.honoring.pageRange
             ),
+            // U-3 (spec §10): the canonical plan the printer will actually honor —
+            // the same CanonicalPrintPlan fields already computed above, now carried
+            // to the confirm screen instead of being dropped.
+            "plan" to mapOf(
+                "effective" to effectivePayloadMap(plan.effectivePayload),
+                "honoring" to honoringEntries(plan),
+                "limitations" to plan.limitations,
+                "warnings" to plan.warnings
+            ),
             "job" to submittedJob?.let(FlutterUiBridgeMapper::jobFullSummary)
         )
+    }
+
+    /** U-3: the effective (enforced) payload values as a renderable map — mirrors the buildPrintSetupState "defaults" mapping. */
+    private fun effectivePayloadMap(payload: PrintPayload): Map<String, Any?> {
+        return mapOf(
+            "protocol" to payload.protocol.name,
+            "copies" to payload.copies,
+            "orientation" to payload.orientation.name,
+            "paperSize" to payload.paperSize.name,
+            "paperSource" to payload.paperSource.name,
+            "quality" to payload.quality.name,
+            "colorMode" to payload.colorMode.name,
+            "duplexMode" to payload.duplexMode.name,
+            "scalingMode" to payload.scalingMode,
+            "mediaType" to payload.mediaType,
+            "pageRange" to payload.pageRange,
+            "margins" to payload.margins
+        )
+    }
+
+    /**
+     * U-3: per-option honoring rows {option, state, source, reason} built ONLY from
+     * the already-computed CanonicalPrintPlan fields — state from plan.honoring,
+     * source (capability evidence) from plan.support via the same optionAvailability
+     * mapper used by getPrintSetupState, reason from the plan's own limitation line
+     * for that option (empty when none). No logic is recomputed here.
+     */
+    private fun honoringEntries(plan: com.mtolba.printerhubpro.printing.CanonicalPrintPlan): List<Map<String, Any?>> {
+        val limitationForOption = mapOf(
+            "copies" to "النسخ",
+            "tray" to "الدرج",
+            "paperSize" to "مقاس الورق",
+            "quality" to "الجودة",
+            "color" to "الألوان",
+            "duplex" to "الوجهين",
+            "pageRange" to "نطاق الصفحات"
+        )
+        val rows = listOf(
+            "copies" to plan.honoring.copies,
+            "paperSize" to plan.honoring.paperSize,
+            "tray" to plan.honoring.tray,
+            "duplex" to plan.honoring.duplex,
+            "color" to plan.honoring.color,
+            "quality" to plan.honoring.quality,
+            "scaling" to plan.honoring.scaling,
+            "pageRange" to plan.honoring.pageRange
+        )
+        val availability = mapOf(
+            "copies" to plan.support.copies,
+            "paperSize" to plan.support.paperSize,
+            "tray" to plan.support.tray,
+            "duplex" to plan.support.duplex,
+            "color" to plan.support.color,
+            "quality" to plan.support.quality,
+            "scaling" to plan.support.scaling,
+            "pageRange" to plan.support.pageRange
+        )
+        return rows.map { (option, honored) ->
+            val keyword = limitationForOption[option]
+            val reason = if (honored || keyword == null) {
+                ""
+            } else {
+                plan.limitations.firstOrNull { it.contains(keyword) }.orEmpty()
+            }
+            mapOf(
+                "option" to option,
+                "state" to if (honored) "honored" else "not_guaranteed",
+                "source" to optionAvailability(availability.getValue(option)),
+                "reason" to reason
+            )
+        }
     }
 
     private fun resolveSelectionForSubmit(
@@ -1924,6 +2400,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     companion object {
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
+        private const val REQUEST_CAMERA_SCAN = 42021
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020

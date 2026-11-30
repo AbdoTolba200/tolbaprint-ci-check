@@ -20,10 +20,15 @@ object FlutterUiBridgeContract {
     const val METHOD_SET_PAGE_RANGE = "setPageRange"
     const val METHOD_TOGGLE_PAGE = "togglePage"
     const val METHOD_GET_PRINT_SETUP_STATE = "getPrintSetupState"
+    const val METHOD_ESTIMATE_PRINT_COST = "estimatePrintCost"
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
     const val METHOD_CANCEL_JOB = "cancelJob"
     const val METHOD_RETRY_JOB = "retryJob"
     const val METHOD_GET_PRINTER_DIAGNOSTICS = "getPrinterDiagnostics"
+    const val METHOD_GET_SCANNER_CAPABILITIES = "getScannerCapabilities"
+    const val METHOD_SCAN_ONE_PAGE = "scanOnePage"
+    const val METHOD_USE_SCANNED_FILE = "useScannedFile"
+    const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
     const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"
     const val METHOD_OPEN_PRINTER = "openPrinter"
@@ -74,6 +79,18 @@ object FlutterUiBridgeContract {
     // Printer Visual Intelligence: getPrinterVisualProfile → PVI_DESIGN.md §2 JSON.
     const val METHOD_GET_PRINTER_VISUAL_PROFILE = "getPrinterVisualProfile"
 
+    // ---- Bridge Contract Wave 2 (docs/WAVE2_CONTRACT.md): new methods. ----
+    // I-4 (§15): printer rename.
+    const val METHOD_RENAME_PRINTER = "renamePrinter"
+    // I-5 (§3): newest-first discovery history.
+    const val METHOD_GET_DISCOVERY_HISTORY = "getDiscoveryHistory"
+    // I-6 (§21): per-event notification toggles (master = eventNotificationsEnabled).
+    const val METHOD_SET_NOTIFICATION_PREFS = "setNotificationPrefs"
+    // U-1 (§7): per-printer preset CRUD; apply revalidates via PresetValidator.
+    const val METHOD_SAVE_PRINTER_PRESET = "savePrinterPreset"
+    const val METHOD_DELETE_PRINTER_PRESET = "deletePrinterPreset"
+    const val METHOD_APPLY_PRINTER_PRESET = "applyPrinterPreset"
+
     // V2 arguments.
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"
@@ -82,4 +99,20 @@ object FlutterUiBridgeContract {
     const val ARG_API_KEY = "apiKey"
     const val ARG_ENABLED = "enabled"
     const val ARG_LANGUAGE_CODE = "languageCode"
+
+    // Wave 2 arguments (docs/WAVE2_CONTRACT.md).
+    // renamePrinter: newName (non-blank, <= 80 chars — validated Kotlin-side).
+    const val ARG_NEW_NAME = "newName"
+    // getDiscoveryHistory: limit (default 50, newest first).
+    const val ARG_LIMIT = "limit"
+    // setNotificationPrefs per-event toggles (keys mirror SettingsStore/DataStore).
+    const val ARG_PRINTER_OFFLINE = "printerOffline"
+    const val ARG_PAPER_OUT = "paperOut"
+    const val ARG_TONER_LOW = "tonerLow"
+    const val ARG_JOB_COMPLETED = "jobCompleted"
+    // savePrinterPreset: preset map {name, protocol?, paperSource?, copies?,
+    // orientation?, paperSize?, quality?, colorMode?, duplexMode?, mediaType?};
+    // delete/apply identify the preset by its name.
+    const val ARG_PRESET = "preset"
+    const val ARG_PRESET_NAME = "presetName"
 }
