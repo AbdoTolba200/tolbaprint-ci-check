@@ -19,8 +19,8 @@ use identity::{
     analyze_identity, confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
-    cancel_job, get_job_attributes, get_printer_attributes, print_job, IppEndpointInput,
-    IppJobOptions,
+    cancel_job, get_job_attributes, get_printer_attributes, print_job, set_ipp_credentials,
+    IppEndpointInput, IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
@@ -261,6 +261,21 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         &hint_value,
     ));
     env.new_string(json).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSetCredentials(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    user: JString,
+    password: JString,
+) {
+    let host_value = to_rust_string(&mut env, host);
+    let user_value = to_rust_string(&mut env, user);
+    let password_value = to_rust_string(&mut env, password);
+    set_ipp_credentials(&host_value, port, &user_value, &password_value);
 }
 
 #[no_mangle]

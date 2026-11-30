@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.core
 
+import com.mtolba.printerhubpro.security.CredentialVault
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.endpointHostResolved
 import com.mtolba.printerhubpro.model.endpointPathResolved
@@ -30,6 +31,7 @@ class RuntimeCoreOrchestrator {
 
         val endpoint = resolveIppEndpoint(printer, allowSelfSignedTls)
         val ippResult = endpoint?.let {
+            registerPrinterCredentials(printer, it.host, it.port)
             runCatching {
                 RustNetBridge.ippGetPrinterAttributes(
                     endpoint = it,
@@ -141,6 +143,14 @@ class RuntimeCoreOrchestrator {
             snmpResult = snmpResult,
             pjlResult = pjlResult
         )
+    }
+
+    private val credentialVault: CredentialVault by lazy { CredentialVault.create() }
+
+    /** Phase 1 (P0): decrypt the saved printer credential and hand it to the Rust engine. */
+    private fun registerPrinterCredentials(printer: PrinterDevice, host: String, port: Int) {
+        val password = credentialVault.decrypt(printer.authPassword)
+        RustNetBridge.setIppCredentials(host, port, printer.authUser, password)
     }
 
     private fun resolveIppEndpoint(printer: PrinterDevice, allowSelfSignedTls: Boolean): RustNetBridge.IppEndpoint? {

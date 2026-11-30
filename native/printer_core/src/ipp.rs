@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const IPP_VERSION_MAJOR: u8 = 0x01;
@@ -28,6 +29,65 @@ const TAG_URI: u8 = 0x45;
 const TAG_CHARSET: u8 = 0x47;
 const TAG_NATURAL_LANGUAGE: u8 = 0x48;
 const TAG_MIME_MEDIA_TYPE: u8 = 0x49;
+
+
+// ---------------------------------------------------------------------------
+// Printer credentials (HTTP Basic) registry.
+//
+// The Kotlin layer registers the decrypted per-printer credentials for a
+// host:port right before it calls an IPP operation. `send_http_ipp` looks the
+// pair up and adds `Authorization: Basic ...`. Credentials live only in process
+// memory, are never logged and never serialized into any result JSON.
+// Kept inside this file because the integration tests compile ipp.rs verbatim.
+// ---------------------------------------------------------------------------
+
+static IPP_CREDENTIALS: OnceLock<Mutex<HashMap<String, (String, String)>>> = OnceLock::new();
+
+fn credential_key(host: &str, port: i32) -> String {
+    format!("{}:{}", host.trim().trim_end_matches('.').to_ascii_lowercase(), port)
+}
+
+/// Registers (or, when both user and password are empty, clears) credentials
+/// for `host:port`.
+pub fn set_ipp_credentials(host: &str, port: i32, user: &str, password: &str) {
+    let map = IPP_CREDENTIALS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = map.lock() {
+        let key = credential_key(host, port);
+        if user.is_empty() && password.is_empty() {
+            guard.remove(&key);
+        } else {
+            guard.insert(key, (user.to_string(), password.to_string()));
+        }
+    }
+}
+
+fn lookup_ipp_credentials(host: &str, port: i32) -> Option<(String, String)> {
+    IPP_CREDENTIALS
+        .get()
+        .and_then(|map| map.lock().ok())
+        .and_then(|guard| guard.get(&credential_key(host, port)).cloned())
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn basic_auth_header(user: &str, password: &str) -> String {
+    format!(
+        "Authorization: Basic {}\r\n",
+        base64_encode(format!("{user}:{password}").as_bytes())
+    )
+}
 
 #[derive(Debug, Clone)]
 pub struct IppEndpointInput {
@@ -406,6 +466,25 @@ fn execute_ipp_operation(
 
     result.tcp_reachable = http.tcp_reachable;
     result.http_status = http.status_code;
+
+    if http.status_code == 401 || http.status_code == 403 {
+        let had_credentials = lookup_ipp_credentials(&normalized.host, normalized.port as i32).is_some();
+        result.classification = "ReachableButUnconfirmed".to_string();
+        result.reason = if had_credentials {
+            format!(
+                "Printer rejected the saved credentials (HTTP {}). Check the username and password.",
+                http.status_code
+            )
+        } else {
+            format!(
+                "Printer requires a username and password (HTTP {}). Save credentials for this printer.",
+                http.status_code
+            )
+        };
+        result.error = result.reason.clone();
+        result.outcome = "failed".to_string();
+        return result;
+    }
 
     if http.status_code < 200 || http.status_code > 299 {
         result.classification = "ReachableButUnconfirmed".to_string();
@@ -1113,10 +1192,17 @@ fn send_http_ipp(
         format!("{}:{}", endpoint.host, endpoint.port)
     };
 
+    let auth_header = lookup_ipp_credentials(&endpoint.host, endpoint.port as i32)
+        .map(|(user, password)| basic_auth_header(&user, &password))
+        .unwrap_or_default();
+    if !auth_header.is_empty() {
+        rust_trace(trace_request_id, "HTTP Basic credentials attached (value not logged).");
+    }
     let request_header = format!(
-        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: TolbaPrintRust/4A\r\nAccept: application/ipp\r\nContent-Type: application/ipp\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: TolbaPrintRust/4A\r\nAccept: application/ipp\r\nContent-Type: application/ipp\r\nConnection: close\r\n{}Content-Length: {}\r\n\r\n",
         endpoint.path,
         host_header,
+        auth_header,
         body.len()
     );
 
@@ -1522,6 +1608,36 @@ fn ipp_status_text(status: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_encode_matches_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"Aladdin:open sesame"), "QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+    }
+
+    #[test]
+    fn basic_auth_header_has_expected_shape() {
+        assert_eq!(
+            basic_auth_header("Aladdin", "open sesame"),
+            "Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n"
+        );
+    }
+
+    #[test]
+    fn credential_registry_round_trips_and_clears() {
+        set_ipp_credentials("Printer.Local.", 631, "u", "p");
+        assert_eq!(
+            lookup_ipp_credentials("printer.local", 631),
+            Some(("u".to_string(), "p".to_string()))
+        );
+        assert_eq!(lookup_ipp_credentials("printer.local", 632), None);
+        set_ipp_credentials("printer.local", 631, "", "");
+        assert_eq!(lookup_ipp_credentials("printer.local", 631), None);
+    }
 
     #[test]
     fn parse_page_ranges_supports_multiple_segments() {

@@ -29,6 +29,10 @@ object EslScanTransport {
     ): Result {
         val cleanHost = host.trim()
         if (cleanHost.isBlank()) return unavailable("HOST_MISSING")
+        // Phase 1: eSCL runs over plain HTTP, so never send it beyond the local network.
+        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(cleanHost)) {
+            return unavailable("HOST_NOT_ON_PRIVATE_NETWORK")
+        }
         val safePort = port.coerceIn(1, 65535)
         val base = "http://$cleanHost:$safePort"
         val jobUrl = "$base/eSCL/ScanJobs"

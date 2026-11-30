@@ -29,3 +29,7 @@ flutter_ui/.metadata
 
 # Session tooling state (not project code)
 .mimosa/
+
+# Session tooling state (Phase 1 hygiene): never commit agent/IDE session folders
+**/.mimosa/
+.zcode/

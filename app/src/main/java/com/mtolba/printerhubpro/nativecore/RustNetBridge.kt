@@ -310,6 +310,12 @@ object RustNetBridge {
         serviceType: String,
         protocolHint: String
     ): String
+    private external fun nativeIppSetCredentials(
+        host: String,
+        port: Int,
+        user: String,
+        password: String
+    )
     private external fun nativeIppGetPrinterAttributes(
         host: String,
         port: Int,
@@ -796,6 +802,19 @@ object RustNetBridge {
             reason = obj.optString("reason"),
             error = obj.optString("error")
         )
+    }
+
+    /**
+     * Registers (or clears, when both are empty) the HTTP Basic credentials the Rust
+     * engine attaches to every IPP request sent to host:port. Call with the DECRYPTED
+     * credential right before an IPP operation. Failures are swallowed on purpose:
+     * a missing credential must never crash printing, the printer will answer 401 and
+     * the result reason says so.
+     */
+    fun setIppCredentials(host: String, port: Int, user: String, password: String) {
+        if (host.isBlank()) return
+        runCatching { nativeIppSetCredentials(host, port, user, password) }
+            .onFailure { Log.w(tag, "setIppCredentials failed: ${it.javaClass.simpleName}") }
     }
 
     fun ippGetPrinterAttributes(

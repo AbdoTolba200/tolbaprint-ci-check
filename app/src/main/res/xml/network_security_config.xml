@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 1 (P0): eSCL scanning, printer web-UI probes and IPP-over-HTTP all use
+  plain HTTP on the local network. Android 9+ blocks cleartext by default, so
+  those requests failed silently on modern phones.
+
+  Network Security Config cannot express CIDR ranges (192.168.0.0/16 etc.), so
+  cleartext is allowed at the platform level and the *private-LAN-only* rule is
+  enforced in code by network/PrivateNetworkGuard.kt before any eSCL request.
+  Everything that talks to the internet (AI providers, model-image lookups) uses
+  https URLs and is unaffected.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

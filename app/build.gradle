@@ -106,17 +106,28 @@ kapt {
 
 def rustAbis = ['armeabi-v7a', 'arm64-v8a', 'x86_64']
 def rustOutputDir = file("$projectDir/src/main/jniLibs")
-def rustBuildScript = file("$rootDir/native/printer_core/build-android.ps1")
+def rustBuildScriptPs1 = file("$rootDir/native/printer_core/build-android.ps1")
+def rustBuildScriptSh = file("$rootDir/native/printer_core/build-android.sh")
+def isWindowsHost = org.gradle.internal.os.OperatingSystem.current().isWindows()
 
 tasks.register("buildRustCore", Exec) {
     workingDir(rootDir)
-    commandLine(
-        'powershell',
-        '-ExecutionPolicy', 'Bypass',
-        '-File', rustBuildScript.absolutePath,
-        '-OutputDir', rustOutputDir.absolutePath,
-        '-Abis', rustAbis.join(',')
-    )
+    if (isWindowsHost) {
+        commandLine(
+            'powershell',
+            '-ExecutionPolicy', 'Bypass',
+            '-File', rustBuildScriptPs1.absolutePath,
+            '-OutputDir', rustOutputDir.absolutePath,
+            '-Abis', rustAbis.join(',')
+        )
+    } else {
+        // Linux/macOS (CI and non-Windows dev machines).
+        commandLine(
+            'bash', rustBuildScriptSh.absolutePath,
+            '-o', rustOutputDir.absolutePath,
+            '-a', rustAbis.join(',')
+        )
+    }
 }
 
 tasks.register("verifyRustCoreLibs") {
@@ -133,7 +144,7 @@ tasks.register("verifyRustCoreLibs") {
             throw new GradleException(
                 "Rust core library is missing for one or more ABIs:\n" +
                     missing.join('\n') +
-                    "\nRun native/printer_core/build-android.ps1 and ensure Rust + NDK are installed."
+                    "\nRun native/printer_core/build-android.ps1 (Windows) or build-android.sh (Linux/macOS) and ensure Rust + NDK are installed."
             )
         }
     }

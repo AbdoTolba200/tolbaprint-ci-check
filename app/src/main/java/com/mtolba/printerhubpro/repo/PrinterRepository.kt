@@ -838,8 +838,24 @@ class PrinterRepository(
      * unavailable the vault degrades to an honest logged-plaintext fallback
      * instead of losing the credential. Any future consumer that READS
      * authPassword (e.g. for print submission auth) must decrypt it through
-     * [CredentialVault.decrypt] — today nothing consumes it at submission time.
+     * [CredentialVault.decrypt]. Phase 1: [registerPrinterCredentials] now does
+     * this right before every IPP operation.
      */
+    /**
+     * Phase 1 (P0): hands the decrypted printer credential to the Rust engine for
+     * host:port so IPP requests carry `Authorization: Basic`. No-op (and clears any
+     * stale registration) when the printer has no credential saved.
+     */
+    private fun registerPrinterCredentials(printer: PrinterDevice, host: String, port: Int) {
+        val password = credentialVault.decrypt(printer.authPassword)
+        val user = printer.authUser
+        if (password.isEmpty() && user.isEmpty()) {
+            RustNetBridge.setIppCredentials(host, port, "", "")
+        } else {
+            RustNetBridge.setIppCredentials(host, port, user, password)
+        }
+    }
+
     private fun encryptCredentialForStorage(value: String): String {
         if (value.isBlank()) return ""
         if (credentialVault.isEncrypted(value)) return value
@@ -4344,6 +4360,7 @@ class PrinterRepository(
                 protocolHint = endpoint.protocolHint,
                 allowSelfSignedTls = allowSelfSignedTls
             )
+            registerPrinterCredentials(printer, rustEndpoint.host, rustEndpoint.port)
             android.util.Log.i(
                 "PrinterRepository",
                 "[${traceId}] IPP $operationName attempt ${index + 1}/${candidatePlan.size}: host=${rustEndpoint.host}, port=${rustEndpoint.port}, path=${rustEndpoint.path}, source=${candidate.source}, ipFallbackUsed=$ipFallbackUsed"
