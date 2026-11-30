@@ -404,7 +404,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The honest prompt shows and the submit button is disabled.
-      expect(find.text('اختر طابعة أولًا.'), findsOneWidget);
+      expect(find.text('اختر طابعة أولًا.'), findsWidgets); // shown in the submit banner and the readiness card
       final submit =
           tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
       expect(submit.onPressed, isNull);
