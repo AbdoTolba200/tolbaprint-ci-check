@@ -877,8 +877,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Spec 52b: the http(s) link the user shared to the app (or opened a document
-  /// URL with it), once. Empty string when none. Also announced on the event
-  /// channel as {type: 'shared_link', url}. Then call fetchUrlForPrint(url).
+  /// URL with it), once. Empty string when none. This is the ONLY source of the
+  /// link. The event channel sends {type: 'shared_link'} as a doorbell with no
+  /// URL: on it (and once at bootstrap) call this method and show one sheet for
+  /// a non-empty answer. Then call fetchUrlForPrint(url).
   Future<String> takePendingSharedLink() async {
     if (kIsWeb) return '';
     try {

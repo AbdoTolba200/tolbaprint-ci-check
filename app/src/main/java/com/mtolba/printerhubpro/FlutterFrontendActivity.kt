@@ -163,7 +163,9 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingExternalUris = extractExternalUris(intent)
-        pendingSharedLink = extractSharedLink(intent)
+        // Only a fresh launch reads the link; a recreate (rotation, theme) must not
+        // re-announce a link the user already saw. The pending value is one-shot anyway.
+        if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
         requestNotificationPermissionOnce()
     }
 
@@ -195,11 +197,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         pendingExternalUris = extractExternalUris(intent)
         extractSharedLink(intent)?.let { link ->
             pendingSharedLink = link
-            // Push a hint when Flutter is already listening; the pending value stays
-            // until takePendingSharedLink is called, so a missed event loses nothing.
-            eventSink?.success(
-                mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_LINK, "url" to link)
-            )
+            // Doorbell only: no URL in the event. Flutter must call takePendingSharedLink,
+            // the single authority, so the event and the bootstrap can never both open a sheet.
+            eventSink?.success(mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_LINK))
         }
         // If the app was already open, restart the Flutter shell so bootstrap
         // consumes the new URI and lands in Preview instead of leaving the
@@ -1756,7 +1756,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             (0 until clip.itemCount).mapNotNull { index -> clip.getItemAt(index).uri }
         }.orEmpty()
         return when (incoming.action) {
-            Intent.ACTION_VIEW -> listOfNotNull(incoming.data).ifEmpty { clipUris }
+            // http(s) VIEW intents are links (handled by extractSharedLink), not content URIs:
+            // treating them as a file would try to open a web URL as a document and recreate().
+            Intent.ACTION_VIEW -> listOfNotNull(
+                incoming.data?.takeUnless {
+                    it.scheme.equals("http", true) || it.scheme.equals("https", true)
+                }
+            ).ifEmpty { clipUris }
             Intent.ACTION_SEND -> listOfNotNull(
                 if (Build.VERSION.SDK_INT >= 33) {
                     incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
