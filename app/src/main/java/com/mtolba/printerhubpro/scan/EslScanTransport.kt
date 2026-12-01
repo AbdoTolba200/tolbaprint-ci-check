@@ -120,7 +120,12 @@ object EslScanTransport {
             return DocumentResult(false, false, reason = "HOST_NOT_ON_PRIVATE_NETWORK")
         }
         val format = EslScanPlan.chooseFormat(request.useAdf, caps)
-        val plan = EslScanPlan.plan(request.copy(documentFormat = format), caps)
+        // Dpi is decided here, once, before any paper moves; the scan then uses that value.
+        val plannedDpi = when (val planned = EslScanPlan.plannedScan(request, caps)) {
+            is ScanBounds.Plan.Refused -> return DocumentResult(true, false, reason = planned.reason)
+            is ScanBounds.Plan.Approved -> planned.dpi
+        }
+        val plan = EslScanPlan.plan(request.copy(documentFormat = format), caps, plannedDpi)
         val ready = when (plan) {
             is EslScanPlan.Plan.Refused -> return DocumentResult(true, false, reason = plan.reason)
             is EslScanPlan.Plan.Ready -> plan
@@ -196,7 +201,7 @@ object EslScanTransport {
                 return DocumentResult(true, true, single.absolutePath, "application/pdf", single.length(), 1, "SCAN_COMPLETE")
             }
             val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf")
-            if (!ScanPdfAssembler.assemble(pageFiles, request.resolutionDpi, pdf)) {
+            if (!ScanPdfAssembler.assemble(pageFiles, plannedDpi, pdf)) {
                 pdf.delete()
                 return DocumentResult(true, false, reason = "PDF_ASSEMBLY_FAILED")
             }

@@ -56,7 +56,32 @@ object EslScanPlan {
         }
     }
 
-    fun plan(request: Request, caps: ScannerCapabilityProbe.Capabilities?): Plan {
+    /**
+     * The dpi and the pixel budget, decided once by [ScanBounds] from the region this scanner will
+     * actually scan and the resolutions it published. The scan then uses the dpi returned here; there
+     * is no second opinion and no separate "resolution not supported" refusal, because a dpi the
+     * scanner does not offer is never planned in the first place.
+     */
+    fun plannedScan(request: Request, caps: ScannerCapabilityProbe.Capabilities?): ScanBounds.Plan {
+        val region = paperRegions[request.paperSize.trim().uppercase(Locale.US)]
+            ?: return ScanBounds.Plan.Refused("PAPER_SIZE_UNKNOWN", null)
+        return ScanBounds.planPage(
+            requestedDpi = request.resolutionDpi,
+            offeredDpi = caps?.resolutionsDpi.orEmpty(),
+            regionWidthMilliInch = ScanBounds.fromEsclUnits(region.width),
+            regionHeightMilliInch = ScanBounds.fromEsclUnits(region.height)
+        )
+    }
+
+    /**
+     * Builds the scan settings for [request] at [plannedDpi], the dpi [plannedScan] approved. Passing
+     * a dpi this scanner did not offer is a caller bug, not something to refuse here.
+     */
+    fun plan(
+        request: Request,
+        caps: ScannerCapabilityProbe.Capabilities?,
+        plannedDpi: Int = request.resolutionDpi
+    ): Plan {
         val sizeKey = request.paperSize.trim().uppercase(Locale.US)
         val region = paperRegions[sizeKey] ?: return Plan.Refused("PAPER_SIZE_UNKNOWN")
         if (request.useAdf && caps != null && !caps.adf) return Plan.Refused("ADF_NOT_ADVERTISED")
@@ -78,16 +103,18 @@ object EslScanPlan {
         if (caps != null && caps.colorModeTokens.isNotEmpty() && caps.colorModeTokens.none { it.equals(color, true) }) {
             return Plan.Refused("COLOR_MODE_NOT_SUPPORTED")
         }
-        if (caps != null && caps.resolutionsDpi.isNotEmpty() && request.resolutionDpi !in caps.resolutionsDpi) {
-            return Plan.Refused("RESOLUTION_NOT_SUPPORTED")
-        }
         if (caps != null && caps.supportedFormats.isNotEmpty() &&
             caps.supportedFormats.none { it.equals(request.documentFormat, true) }
         ) {
             return Plan.Refused("FORMAT_NOT_SUPPORTED")
         }
         val source = if (request.useAdf) "Feeder" else "Platen"
-        return Plan.Ready(buildXml(width, height, source, request.copy(colorMode = color)), Region(width, height), source)
+        val dpi = if (plannedDpi > 0) plannedDpi else request.resolutionDpi
+        return Plan.Ready(
+            buildXml(width, height, source, request.copy(colorMode = color, resolutionDpi = dpi)),
+            Region(width, height),
+            source
+        )
     }
 
     fun buildXml(width: Int, height: Int, source: String, request: Request): String {
