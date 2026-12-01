@@ -61,9 +61,15 @@ object DocumentPlanEstimator {
             }
         }
 
+        // 7d P1: duplex pairs pages within ONE copy, so each copy starts a fresh sheet.
+        // ceil(pages*copies/2) is the wrong arithmetic: 3 pages x 2 copies is 4 sheets, not 3.
         val impressions = pagesPrinted?.let { it * copies }
-        val sheets = impressions?.let { if (facts.duplex) (it + 1) / 2 else it }
-        if (facts.duplex && impressions != null && impressions % 2 == 1) {
+        val sheetsPerCopy = pagesPrinted?.let { if (facts.duplex) (it + 1) / 2 else it }
+        val sheets = sheetsPerCopy?.let { it * copies }
+        // The single-sided last face depends on the page count per copy, not on impressions:
+        // 3 pages x 2 copies has a single-sided last face in every copy, but 3 impressions is odd
+        // while 4 impressions (2 pages x 2 copies) is not, which the old check got backwards.
+        if (facts.duplex && pagesPrinted != null && pagesPrinted % 2 == 1) {
             warnings += Reason(
                 "LAST_SHEET_SINGLE_SIDED",
                 "عدد الصفحات فردي: الوجه الأخير من آخر ورقة سيُطبع على وجه واحد.",
