@@ -1,0 +1,489 @@
+package com.mtolba.printerhubpro.printing
+
+/**
+ * Spec §29 (Intelligent Print Orchestration), §30 (multi-printer choice), §31 (paper/ink
+ * intelligence) and §35 (explainable recommendations).
+ *
+ * Pure Kotlin on purpose: no Android, no org.json, no Room, no clock. Every decision is derived
+ * from the typed inputs below, so it can be unit-tested on the JVM and the same inputs can be
+ * stored next to the job to explain later why a printer, tray or setting was chosen.
+ *
+ * Honesty rules this engine enforces:
+ *  - a fact the printer did not report stays `null` and is described as unknown, never as 0 or 100;
+ *  - old data is not treated as live state: age is scored and reported;
+ *  - a capability that is unknown is never silently assumed to be supported;
+ *  - nothing here sends a print. The result is a plan plus the reasons behind it.
+ */
+object PrintDecisionEngine {
+
+    /** Reasons that stop a job on that printer outright. */
+    private val HARD_STOP_REASONS = setOf(
+        "jam", "media-jam", "media-empty", "media-needed", "cover-open", "door-open",
+        "offline", "stopped", "toner-empty", "no-toner", "shutdown", "error"
+    )
+
+    private fun isHardStop(reason: String): Boolean {
+        val r = reason.trim().lowercase()
+        if (r in HARD_STOP_REASONS) return true
+        // IPP/SNMP state strings are not a closed set: catch the usual wordings too.
+        return r.contains("jam") || r.contains("empty") && r.contains("media") ||
+            r.contains("cover") || r.contains("door") || r.contains("offline")
+    }
+
+    private fun protocolWeight(protocol: String): Pair<Double, String> = when (protocol.trim().uppercase()) {
+        "IPPS" -> 5.0 to "IPPS مشفّر"
+        "IPP" -> 4.0 to "IPP"
+        "RAW", "JETDIRECT", "9100" -> 2.0 to "RAW (9100)"
+        "LPD" -> 1.0 to "LPD"
+        else -> 0.5 to (protocol.ifBlank { "غير معلن" })
+    }
+
+    fun decide(
+        needs: JobNeeds,
+        printers: List<PrinterSnapshot>,
+        policy: DecisionPolicy = DecisionPolicy()
+    ): PrintDecision {
+        if (printers.isEmpty()) {
+            return PrintDecision(
+                chosenPrinterId = null,
+                chosenPrinterName = null,
+                eligible = emptyList(),
+                rejected = emptyList(),
+                tray = TrayDecision(null, null, emptyList(), Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null)),
+                duplex = false,
+                color = false,
+                warnings = listOf(Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null)),
+                explanation = listOf("لا توجد طابعة معروفة لهذه المهمة."),
+                snapshotFacts = emptyList(),
+                needsUserConfirmation = true,
+                autoPickAllowed = false,
+                confidence = FactConfidence.UNKNOWN
+            )
+        }
+
+        val evaluated = printers.map { evaluate(it, needs, policy) }
+        val eligible = evaluated.filter { it.eligible }
+            .sortedWith(compareByDescending<PrinterEvaluation> { it.score }.thenBy { it.displayName })
+        val rejected = evaluated.filter { !it.eligible }
+
+        val best = eligible.firstOrNull()
+        val runnerUp = eligible.getOrNull(1)
+        val chosenSnapshot = best?.let { b -> printers.first { it.printerId == b.printerId } }
+
+        if (best == null || chosenSnapshot == null) {
+            return PrintDecision(
+                chosenPrinterId = null,
+                chosenPrinterName = null,
+                eligible = eligible,
+                rejected = rejected,
+                tray = TrayDecision(null, null, emptyList(), Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق الشروط الإلزامية.", null)),
+                duplex = false,
+                color = false,
+                warnings = buildList {
+                    add(Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق شروط هذه المهمة. راجع أسباب الاستبعاد.", null))
+                    rejected.forEach { add(Reason("REJECTED_${it.printerId}", "${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}", null)) }
+                },
+                explanation = buildList {
+                    add("لم يتم اختيار طابعة: كل الطابعات المعروفة استُبعدت.")
+                    rejected.forEach { add("${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}") }
+                },
+                snapshotFacts = emptyList(),
+                needsUserConfirmation = true,
+                autoPickAllowed = false,
+                confidence = FactConfidence.UNKNOWN
+            )
+        }
+
+        val tray = chooseTray(needs, chosenSnapshot, policy)
+        val colorOut = needs.colorContent == true && chosenSnapshot.supportsColor != false
+        val duplexOut = needs.wantsDuplex && chosenSnapshot.supportsDuplex != false
+
+        val warnings = mutableListOf<Reason>()
+        warnings += supplyWarnings(needs, chosenSnapshot, colorOut, policy)
+        if (chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds) {
+            warnings += Reason(
+                "STALE_STATE",
+                "بيانات هذه الطابعة عمرها ${chosenSnapshot.snapshotAgeSeconds} ثانية؛ قد لا تعكس حالتها الآن.",
+                chosenSnapshot.stateSource
+            )
+        }
+        if (needs.pages == null) {
+            warnings += Reason("PAGES_UNKNOWN", "عدد صفحات المستند غير معروف؛ التقديرات المبنية عليه غير مؤكدة.", null)
+        }
+        if (needs.colorContent == true && chosenSnapshot.supportsColor == null) {
+            warnings += Reason("COLOR_UNCONFIRMED", "الطابعة لم تؤكد دعم الطباعة الملونة.", chosenSnapshot.capabilitySource)
+        }
+        if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) {
+            warnings += Reason("DUPLEX_UNCONFIRMED", "الطابعة لم تؤكد دعم الوجهين.", chosenSnapshot.capabilitySource)
+        }
+        if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == false) {
+            warnings += Reason("DUPLEX_UNAVAILABLE", "الوجهين غير مدعوم على هذه الطابعة؛ ستُطبع على وجه واحد.", chosenSnapshot.capabilitySource)
+        }
+        tray.warning?.let { warnings += it }
+
+        val closeScores = runnerUp != null && (best.score - runnerUp.score) < policy.closeScoreGap
+        val topIsBusy = chosenSnapshot.operationalState.trim().uppercase() in setOf("PROCESSING", "BUSY") ||
+            (chosenSnapshot.queuedJobs ?: 0) > 0
+        val autoPickAllowed = when {
+            policy.allowAutoSwitchWhenBusy -> !closeScores
+            topIsBusy -> false
+            else -> !closeScores
+        }
+
+        val needsConfirmation = closeScores || !autoPickAllowed ||
+            tray.trayId == null ||
+            (needs.colorContent == true && chosenSnapshot.supportsColor == null) ||
+            (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) ||
+            chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds
+
+        val confidence = when {
+            needsConfirmation -> FactConfidence.REPORTED
+            chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds -> FactConfidence.REPORTED
+            else -> FactConfidence.CONFIRMED
+        }
+
+        val explanation = mutableListOf<String>()
+        explanation += "الطابعة المختارة: ${chosenSnapshot.displayName}."
+        best.reasons.take(3).forEach { explanation += "• ${it.textAr}" }
+        if (tray.trayId != null) {
+            explanation += "الدرج: ${tray.trayName}."
+            tray.reasons.take(2).forEach { explanation += "• ${it.textAr}" }
+        } else {
+            explanation += "لم يُحدَّد درج: ${tray.warning?.textAr ?: "لا درج مطابق معلن."}"
+        }
+        warnings.forEach { explanation += "تنبيه: ${it.textAr}" }
+        if (closeScores && runnerUp != null) {
+            val gap = ((best.score - runnerUp.score) * 10).toInt() / 10.0
+            explanation += "الفارق بين أفضل طابعتين صغير ($gap نقطة)؛ الاختيار لك."
+        }
+
+        return PrintDecision(
+            chosenPrinterId = chosenSnapshot.printerId,
+            chosenPrinterName = chosenSnapshot.displayName,
+            eligible = eligible,
+            rejected = rejected,
+            tray = tray,
+            duplex = duplexOut,
+            color = colorOut,
+            warnings = warnings,
+            explanation = explanation,
+            snapshotFacts = snapshotFacts(chosenSnapshot, tray),
+            needsUserConfirmation = needsConfirmation,
+            autoPickAllowed = autoPickAllowed,
+            confidence = confidence
+        )
+    }
+
+    private fun evaluate(
+        snapshot: PrinterSnapshot,
+        needs: JobNeeds,
+        policy: DecisionPolicy
+    ): PrinterEvaluation {
+        val blockers = mutableListOf<Reason>()
+        val reasons = mutableListOf<Reason>()
+
+        if (snapshot.reachable == false) {
+            blockers += Reason("PRINTER_OFFLINE", "الطابعة غير متاحة على الشبكة.", snapshot.stateSource)
+        }
+        snapshot.stateReasons.filter { isHardStop(it) }.forEach { stop ->
+            blockers += Reason("STATE_${stop.uppercase()}", "حالة تمنع الطباعة الآن: $stop.", snapshot.stateSource)
+        }
+
+        if (needs.colorContent == true && snapshot.supportsColor == false) {
+            blockers += Reason("COLOR_UNSUPPORTED", "المستند ملوّن والطابعة لا تدعم الألوان.", snapshot.capabilitySource)
+        }
+        if (needs.wantsDuplex && snapshot.supportsDuplex == false) {
+            blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
+        }
+        if (needs.mediaSize != null && snapshot.supportedMediaSizes != null &&
+            snapshot.supportedMediaSizes.none { it.equals(needs.mediaSize, ignoreCase = true) }
+        ) {
+            blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
+        }
+        if (needs.mediaType != null && snapshot.supportedMediaTypes != null &&
+            snapshot.supportedMediaTypes.none { it.equals(needs.mediaType, ignoreCase = true) }
+        ) {
+            blockers += Reason("MEDIA_UNSUPPORTED", "الطابعة لا تعلن دعم نوع الوسيط ${needs.mediaType}.", snapshot.capabilitySource)
+        }
+        if (needs.mediaSize != null && snapshot.supportedMediaSizes == null) {
+            val reportedSizes = snapshot.trays.mapNotNull { it.mediaSize?.trim() }.filter { it.isNotEmpty() }
+            if (reportedSizes.isNotEmpty() && reportedSizes.none { it.equals(needs.mediaSize, ignoreCase = true) }) {
+                blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource)
+            }
+        }
+
+        if (blockers.isNotEmpty()) {
+            return PrinterEvaluation(snapshot.printerId, snapshot.displayName, false, 0.0, blockers, reasons)
+        }
+
+        var score = 50.0
+        val queued = snapshot.queuedJobs
+        if (queued != null) {
+            score -= queued.coerceIn(0, 10) * policy.weights.queue
+            reasons += Reason("QUEUE", "الطابور معلن: $queued مهمة.", snapshot.stateSource)
+        } else {
+            score -= 2.0 * policy.weights.queue
+            reasons += Reason("QUEUE_UNKNOWN", "عدد مهام الطابور غير معلن؛ لم أفترض أنه فارغ.", null)
+        }
+
+        val matchingTrays = snapshot.trays.filter { trayMatches(needs, it) }
+        val bestTray = matchingTrays.maxByOrNull { it.levelPercent ?: -1 }
+        val fill = bestTray?.levelPercent
+        if (fill != null) {
+            score += (fill.coerceIn(0, 100) / 100.0) * 6.0 * policy.weights.resources
+            reasons += Reason("RESOURCES", "الدرج ${bestTray.name}: ${fill}% معلن.", bestTray.source)
+        } else {
+            score -= 1.0 * policy.weights.resources
+            reasons += Reason("RESOURCES_UNKNOWN", "مستوى الورق غير معلن على الأدراج المطابقة.", null)
+        }
+
+        if (snapshot.snapshotAgeSeconds > policy.staleAfterSeconds) {
+            score -= 5.0 * policy.weights.freshness
+            reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource)
+        } else {
+            score += 2.0 * policy.weights.freshness
+        }
+
+        val (protocolScore, protocolLabel) = protocolWeight(snapshot.protocol)
+        score += protocolScore * policy.weights.reliability
+        reasons += Reason("PROTOCOL", "الاتصال: $protocolLabel.", null)
+
+        if (snapshot.supportsColor != null) score += 1.0
+        if (snapshot.supportsDuplex != null) score += 1.0
+        if (snapshot.isDefault) {
+            score += 3.0 * policy.weights.preference
+            reasons += Reason("DEFAULT", "هي الطابعة الافتراضية للمستخدم.", null)
+        }
+
+        return PrinterEvaluation(snapshot.printerId, snapshot.displayName, true, score, emptyList(), reasons)
+    }
+
+    private fun trayMatches(needs: JobNeeds, tray: ReportedTray): Boolean {
+        if (needs.mediaSize != null) {
+            val size = tray.mediaSize ?: return false
+            if (!size.equals(needs.mediaSize, ignoreCase = true)) return false
+        }
+        if (needs.mediaType != null) {
+            val type = tray.mediaType ?: return false
+            if (!type.equals(needs.mediaType, ignoreCase = true)) return false
+        }
+        if (tray.ready == false) return false
+        return true
+    }
+
+    private fun chooseTray(needs: JobNeeds, snapshot: PrinterSnapshot, policy: DecisionPolicy): TrayDecision {
+        if (snapshot.trays.isEmpty()) {
+            return TrayDecision(
+                null, null, emptyList(),
+                Reason("TRAYS_NOT_REPORTED", "الطابعة لا تعلن أدراجها؛ اختر الدرج بنفسك.", snapshot.stateSource)
+            )
+        }
+        val matching = snapshot.trays.filter { trayMatches(needs, it) }
+        if (matching.isEmpty()) {
+            val known = snapshot.trays.joinToString("، ") { tray ->
+                "${tray.name}: ${tray.mediaSize ?: "مقاس غير معلن"}"
+            }
+            return TrayDecision(
+                null, null, emptyList(),
+                Reason("NO_MATCHING_TRAY", "لا درج مطابق للمطلوب. الأدراج المعلنة: $known.", snapshot.stateSource)
+            )
+        }
+        val chosen = matching.sortedWith(
+            compareByDescending<ReportedTray> { it.levelPercent ?: -1 }.thenBy { it.name }
+        ).first()
+        val reasons = mutableListOf<Reason>()
+        reasons += Reason(
+            "TRAY_MATCH",
+            "${chosen.name}: مقاس ${chosen.mediaSize ?: "غير معلن"}، نوع ${chosen.mediaType ?: "غير معلن"}.",
+            chosen.source
+        )
+        if (chosen.levelPercent != null) {
+            reasons += Reason("TRAY_LEVEL", "المستوى المعلن ${chosen.levelPercent}%.", chosen.source)
+        }
+        var warning: Reason? = null
+        if (chosen.levelPercent == null) {
+            warning = Reason("TRAY_LEVEL_UNKNOWN", "كمية الورق في ${chosen.name} غير معلنة.", chosen.source)
+        } else if (chosen.levelPercent < policy.lowPaperThresholdPercent) {
+            warning = Reason("TRAY_LOW", "ورق ${chosen.name} منخفض (${chosen.levelPercent}%).", chosen.source)
+        }
+        return TrayDecision(chosen.id, chosen.name, reasons, warning)
+    }
+
+    private fun supplyWarnings(
+        needs: JobNeeds,
+        snapshot: PrinterSnapshot,
+        colorOut: Boolean,
+        policy: DecisionPolicy
+    ): List<Reason> {
+        val neededChannels = if (colorOut) null else setOf("k", "black", "bk")
+        val out = mutableListOf<Reason>()
+        snapshot.supplies.forEach { supply ->
+            val channel = supply.channel.trim().lowercase()
+            val needed = neededChannels == null || channel in neededChannels || supply.kind != SupplyKind.INK && supply.kind != SupplyKind.TONER
+            if (!needed) return@forEach
+            val level = supply.levelPercent ?: run {
+                out += Reason(
+                    "SUPPLY_UNKNOWN_${supply.channel}",
+                    "مستوى ${supply.channel} غير معلن من الطابعة.",
+                    supply.source
+                )
+                return@forEach
+            }
+            if (level < policy.lowSupplyThresholdPercent) {
+                out += Reason(
+                    "SUPPLY_LOW_${supply.channel}",
+                    "${supply.channel}: ${level}% فقط. قد لا تكفي هذه المهمة.",
+                    supply.source
+                )
+            }
+        }
+        return out
+    }
+
+    private fun snapshotFacts(snapshot: PrinterSnapshot, tray: TrayDecision): List<String> = buildList {
+        add("printer=${snapshot.printerId} name=${snapshot.displayName}")
+        add("state=${snapshot.operationalState} reasons=${snapshot.stateReasons.joinToString(",")} source=${snapshot.stateSource} age=${snapshot.snapshotAgeSeconds}s")
+        add("queue=${snapshot.queuedJobs ?: "unknown"}")
+        add("protocol=${snapshot.protocol}")
+        add("color=${snapshot.supportsColor ?: "unknown"} duplex=${snapshot.supportsDuplex ?: "unknown"} source=${snapshot.capabilitySource}")
+        add("trays=${snapshot.trays.joinToString("; ") { "${it.name}:${it.mediaSize ?: "?"}/${it.mediaType ?: "?"}/${it.levelPercent ?: "?"}%" }}")
+        add("chosenTray=${tray.trayId ?: "none"}")
+        add("supplies=${snapshot.supplies.joinToString("; ") { "${it.channel}:${it.levelPercent ?: "?"}%" }}")
+    }
+}
+
+/** Where a fact came from and how much it should be trusted. */
+enum class FactConfidence { CONFIRMED, REPORTED, ESTIMATED, UNKNOWN }
+
+enum class SupplyKind { INK, TONER, DRUM, FUSER, WASTE_TONER, MAINTENANCE_KIT, OTHER }
+
+/** One reported supply level. `levelPercent == null` means the printer did not report it. */
+data class ReportedSupply(
+    val channel: String,
+    val kind: SupplyKind = SupplyKind.INK,
+    val levelPercent: Int? = null,
+    val source: String = "",
+    val ageSeconds: Long = 0
+)
+
+/** One input tray. Null fields mean "not reported", never 0. */
+data class ReportedTray(
+    val id: String,
+    val name: String,
+    val mediaSize: String? = null,
+    val mediaType: String? = null,
+    val levelPercent: Int? = null,
+    val ready: Boolean? = null,
+    val source: String = "",
+    val ageSeconds: Long = 0
+)
+
+/** One output bin (spec 5.4). */
+data class ReportedBin(
+    val name: String,
+    val state: String = "NOT_REPORTED",
+    val freePercent: Int? = null,
+    val source: String = "",
+    val ageSeconds: Long = 0
+)
+
+/**
+ * Live state and confirmed capabilities for one printer, as last read.
+ * `null` capabilities mean the printer/protocol never told us; the engine then refuses to assume.
+ */
+data class PrinterSnapshot(
+    val printerId: String,
+    val displayName: String,
+    val protocol: String = "",
+    val reachable: Boolean? = null,
+    val operationalState: String = "UNKNOWN",
+    val stateReasons: List<String> = emptyList(),
+    val trays: List<ReportedTray> = emptyList(),
+    val outputBins: List<ReportedBin> = emptyList(),
+    val supplies: List<ReportedSupply> = emptyList(),
+    val supportedMediaSizes: List<String>? = null,
+    val supportedMediaTypes: List<String>? = null,
+    val supportsColor: Boolean? = null,
+    val supportsDuplex: Boolean? = null,
+    val queuedJobs: Int? = null,
+    val isDefault: Boolean = false,
+    val stateSource: String = "",
+    val capabilitySource: String = "",
+    val snapshotAgeSeconds: Long = 0
+)
+
+/** What the document needs (spec §32 output, filled by the document engine or the UI). */
+data class JobNeeds(
+    val pages: Int? = null,
+    val copies: Int = 1,
+    val colorContent: Boolean? = null,
+    val wantsDuplex: Boolean = false,
+    val mediaSize: String? = null,
+    val mediaType: String? = null,
+    val quality: String? = null,
+    val selectedPages: Int? = null
+) {
+    /** Pages that will actually come out, when the page count is known. */
+    val effectivePages: Int?
+        get() = pages?.let { total -> (selectedPages ?: total).coerceAtLeast(0) * copies.coerceAtLeast(1) }
+}
+
+data class DecisionWeights(
+    val queue: Double = 1.0,
+    val resources: Double = 1.0,
+    val freshness: Double = 1.0,
+    val reliability: Double = 1.0,
+    val preference: Double = 1.0
+)
+
+data class DecisionPolicy(
+    /**
+     * Spec §30.2: a job is never moved to another printer automatically unless the user chose that
+     * policy. Default false: a busy printer is reported, not silently swapped.
+     */
+    val allowAutoSwitchWhenBusy: Boolean = false,
+    val lowSupplyThresholdPercent: Int = 10,
+    val lowPaperThresholdPercent: Int = 15,
+    /** Two printers closer than this are a tie: ask instead of picking. */
+    val closeScoreGap: Double = 8.0,
+    val staleAfterSeconds: Long = 120,
+    val weights: DecisionWeights = DecisionWeights()
+)
+
+data class Reason(val code: String, val textAr: String, val source: String? = null)
+
+data class PrinterEvaluation(
+    val printerId: String,
+    val displayName: String,
+    val eligible: Boolean,
+    val score: Double,
+    val blockers: List<Reason>,
+    val reasons: List<Reason>
+)
+
+data class TrayDecision(
+    val trayId: String?,
+    val trayName: String?,
+    val reasons: List<Reason>,
+    val warning: Reason?
+)
+
+data class PrintDecision(
+    val chosenPrinterId: String?,
+    val chosenPrinterName: String?,
+    /** Eligible printers, best first. */
+    val eligible: List<PrinterEvaluation>,
+    /** Printers that failed a hard constraint, with the reason for each. */
+    val rejected: List<PrinterEvaluation>,
+    val tray: TrayDecision,
+    val duplex: Boolean,
+    val color: Boolean,
+    val warnings: List<Reason>,
+    /** User-facing Arabic explanation, one line per point. */
+    val explanation: List<String>,
+    /** The facts (with source and age) the decision was built on, for later audit. */
+    val snapshotFacts: List<String>,
+    val needsUserConfirmation: Boolean,
+    val autoPickAllowed: Boolean,
+    val confidence: FactConfidence
+)
