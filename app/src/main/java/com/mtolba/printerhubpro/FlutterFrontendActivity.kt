@@ -2414,17 +2414,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
-                        com.mtolba.printerhubpro.core.UndoDispatchResult.success()
-                    } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
-                        // An earlier attempt of this exact print may already have printed. Carried back
-                        // as the result, so getUndoHoldState hands the UI the same choice it gets on the
-                        // non-held path instead of a bare failure.
-                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed(
-                            FlutterUiBridgeContract.ErrorCodes.INTERRUPTED_SEND_DECISION_REQUIRED,
-                            interrupted.key
-                        )
-                    } catch (error: Throwable) {
-                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed("DISPATCH_FAILED")
                     } finally {
                         cleanupTemp()
                     }
