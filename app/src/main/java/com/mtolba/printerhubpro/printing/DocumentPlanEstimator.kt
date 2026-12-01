@@ -1,0 +1,116 @@
+package com.mtolba.printerhubpro.printing
+
+/**
+ * Spec §32: what can actually be known about the document before printing, and what cannot.
+ *
+ * Pure Kotlin, no PDF library: the caller supplies the facts it could read, this turns them into the
+ * numbers a person cares about (sheets, impressions) and names every assumption it had to make.
+ * Nothing here claims a measurement it did not get.
+ */
+data class DocumentFacts(
+    /** Pages in the file, when the reader could count them. */
+    val totalPages: Int? = null,
+    /** Pages the user selected; null means "everything". */
+    val selectedPages: List<Int>? = null,
+    val copies: Int = 1,
+    val duplex: Boolean = false,
+    /** Distinct page sizes the reader saw, e.g. ["A4", "A5"]. Empty when it could not tell. */
+    val pageSizes: List<String> = emptyList(),
+    /** Pages that are image-only (scanned) when the reader could tell. */
+    val scannedPages: Int? = null,
+    /** Pages that carry any non-greyscale content, when the reader could tell. */
+    val colourPages: Int? = null
+)
+
+data class DocumentEstimate(
+    /** Pages that will be printed, after the selection and copies. */
+    val impressions: Int?,
+    /** Physical sheets, when duplex is on. */
+    val sheets: Int?,
+    /** True when the sheet count depends on an assumption this code states. */
+    val estimated: Boolean,
+    val warnings: List<Reason>
+)
+
+object DocumentPlanEstimator {
+
+    fun estimate(facts: DocumentFacts): DocumentEstimate {
+        val warnings = mutableListOf<Reason>()
+        val copies = facts.copies.coerceAtLeast(1)
+        val pagesInFile = facts.totalPages?.takeIf { it > 0 }
+
+        val pagesPrinted = when {
+            facts.selectedPages != null -> facts.selectedPages.distinct().count { page ->
+                page >= 1 && (pagesInFile == null || page <= pagesInFile)
+            }
+            pagesInFile != null -> pagesInFile
+            else -> null
+        }
+
+        if (pagesInFile == null) {
+            warnings += Reason("PAGES_UNKNOWN", "عدد صفحات المستند غير معروف؛ لا أستطيع حساب عدد الأوراق.", null)
+        }
+        if (facts.selectedPages != null && pagesInFile != null) {
+            val outside = facts.selectedPages.filter { it < 1 || it > pagesInFile }
+            if (outside.isNotEmpty()) {
+                warnings += Reason(
+                    "SELECTION_OUTSIDE_DOCUMENT",
+                    "صفحات محددة خارج المستند وتم تجاهلها: ${outside.joinToString(",")}.",
+                    null
+                )
+            }
+        }
+
+        val impressions = pagesPrinted?.let { it * copies }
+        val sheets = impressions?.let { if (facts.duplex) (it + 1) / 2 else it }
+        if (facts.duplex && impressions != null && impressions % 2 == 1) {
+            warnings += Reason(
+                "LAST_SHEET_SINGLE_SIDED",
+                "عدد الصفحات فردي: الوجه الأخير من آخر ورقة سيُطبع على وجه واحد.",
+                null
+            )
+        }
+        if (facts.duplex) {
+            warnings += Reason(
+                "DUPLEX_ASSUMPTION",
+                "حساب الأوراق على الوجهين يفترض طباعة صفحتين متتاليتين على الورقة نفسها.",
+                null
+            )
+        }
+
+        if (facts.pageSizes.distinct().size > 1) {
+            warnings += Reason(
+                "MIXED_PAGE_SIZES",
+                "المستند يحتوي مقاسات صفحات مختلفة: ${facts.pageSizes.distinct().joinToString("، ")}. " +
+                    "الدرج المختار يجب أن يطابق المقاس المطلوب، وقد لا يناسب الباقي.",
+                null
+            )
+        }
+
+        val scanned = facts.scannedPages ?: 0
+        if (scanned > 0) {
+            warnings += Reason(
+                "SCANNED_PAGES",
+                "$scanned صفحة تبدو صورًا ممسوحة (بدون نص قابل للاختيار). قد لا يمكن البحث فيها، " +
+                    "وتشكيل النص العربي فيها يتبع الصورة لا التطبيق.",
+                null
+            )
+        }
+
+        val colour = facts.colourPages ?: 0
+        if (colour > 0) {
+            warnings += Reason(
+                "COLOUR_CONTENT",
+                "$colour صفحة تحتوي ألوانًا؛ الطباعة بالأبيض والأسود ستغيّر مظهرها.",
+                null
+            )
+        }
+
+        return DocumentEstimate(
+            impressions = impressions,
+            sheets = sheets,
+            estimated = facts.duplex || facts.totalPages == null,
+            warnings = warnings
+        )
+    }
+}
