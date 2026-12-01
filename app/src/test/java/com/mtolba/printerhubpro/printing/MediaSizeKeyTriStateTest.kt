@@ -53,6 +53,36 @@ class MediaSizeKeyTriStateTest {
     }
 
     @Test
+    fun `a mixed list with one readable mismatch does not block`() {
+        // The exact case from review 3: an Arabic tray name next to na_letter, asking for A4. The
+        // Arabic entry may be the A4 tray, so one readable "no" is not proof of anything.
+        val trays = listOf(
+            ReportedTray("t1", "الدرج العلوي", "درج علوي", null, 50),
+            ReportedTray("t2", "Tray 2", "na_letter_8.5x11in", "stationery", 50)
+        )
+        val d = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1, mediaSize = "A4"),
+            listOf(printer(sizes = listOf("درج علوي", "na_letter_8.5x11in"), trays = trays))
+        )
+        val blocked = d.rejected.flatMap { it.blockers }.map { it.code }
+        assertTrue("must not block on a mixed list: $blocked", "SIZE_UNSUPPORTED" !in blocked)
+    }
+
+    @Test
+    fun `a fully readable list with no match still blocks`() {
+        val trays = listOf(
+            ReportedTray("t1", "Tray 1", "na_letter_8.5x11in", "stationery", 50),
+            ReportedTray("t2", "Tray 2", "na_legal_8.5x14in", "stationery", 50)
+        )
+        val d = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1, mediaSize = "A4"),
+            listOf(printer(sizes = listOf("na_letter_8.5x11in", "na_legal_8.5x14in"), trays = trays))
+        )
+        val blocked = d.rejected.flatMap { it.blockers }.map { it.code }
+        assertTrue("expected SIZE_UNSUPPORTED in $blocked", "SIZE_UNSUPPORTED" in blocked)
+    }
+
+    @Test
     fun `a mix of readable and unreadable entries blocks only on the readable ones`() {
         val trays = listOf(ReportedTray("t1", "Tray 1", "iso_a4_210x297mm", "stationery", 50))
         val d = PrintDecisionEngine.decide(

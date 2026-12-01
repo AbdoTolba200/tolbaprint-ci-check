@@ -220,7 +220,10 @@ object PrintDecisionEngine {
         // unreadable entry is unknown, not a mismatch, so it must not reject the printer.
         if (needs.mediaSize != null && snapshot.supportedMediaSizes != null) {
             val verdicts = snapshot.supportedMediaSizes.mapNotNull { MediaSizeKey.compatible(needs.mediaSize, it) }
-            if (verdicts.isNotEmpty() && verdicts.none { it }) {
+            // 7a4: block only when EVERY entry was readable and none matched. One readable "no" next
+            // to an unreadable entry is not proof: the unreadable one may be the tray we need.
+            val allReadable = verdicts.size == snapshot.supportedMediaSizes.size
+            if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
                 blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
             }
         }
@@ -232,7 +235,8 @@ object PrintDecisionEngine {
         if (needs.mediaSize != null && snapshot.supportedMediaSizes == null) {
             val reportedSizes = snapshot.trays.mapNotNull { it.mediaSize?.trim() }.filter { it.isNotEmpty() }
             val verdicts = reportedSizes.mapNotNull { MediaSizeKey.compatible(needs.mediaSize, it) }
-            if (verdicts.isNotEmpty() && verdicts.none { it }) {
+            val allReadable = verdicts.size == reportedSizes.size
+            if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
                 blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource)
             }
         }
