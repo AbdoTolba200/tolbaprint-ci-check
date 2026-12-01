@@ -106,6 +106,7 @@ import com.mtolba.printerhubpro.printing.ippCopiesDecision
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
 import com.mtolba.printerhubpro.util.PrintDocumentHelper.PreparedPrintFile
 import java.io.File
+import com.mtolba.printerhubpro.security.TlsPinStore
 import java.net.ConnectException
 import java.net.NetworkInterface
 import java.net.NoRouteToHostException
@@ -134,6 +135,7 @@ class PrinterRepository(
     private val credentialVault: CredentialVault = CredentialVault.create()
 ) : LocalWebBackendApi {
     private val db = AppDatabase.get(context)
+    private val tlsPinsAttached = TlsPinStore.attach(context)
     private val printerDao = db.printerDao()
     private val jobDao = db.printJobDao()
     private val historyDao = db.historyDao()
@@ -923,6 +925,20 @@ class PrinterRepository(
         } else {
             RustNetBridge.setIppCredentials(host, port, user, password)
         }
+        // Phase 4o: load the user-trusted certificate pin (or clear it) for this endpoint.
+        TlsPinStore.apply(host, port)
+    }
+
+    /** Phase 4o: TLS pin state for a printer's IPP endpoint (for the trust dialog). */
+    fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port) }
+
+    /** Phase 4o: explicit user action. Pins the certificate the printer last presented. */
+    fun trustPresentedTlsCertificate(printer: PrinterDevice): Boolean =
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustPresented(it.host, it.port) } ?: false
+
+    fun clearTlsPin(printer: PrinterDevice) {
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
     }
 
     private fun encryptCredentialForStorage(value: String): String {
