@@ -19,6 +19,9 @@ object ScanBounds {
     /** A whole job may not exceed this, so a stuck scanner cannot fill the cache. */
     const val MAX_JOB_BYTES: Long = 256L * 1024 * 1024
 
+    /** 16a10: no single page may exceed this, whatever the plan says. */
+    const val MAX_PAGE_BYTES_HARD: Long = 64L * 1024 * 1024
+
     /** Decoding above this many pixels is refused: a small JPEG can declare an enormous canvas. */
     const val MAX_DECODE_PIXELS: Long = 40_000_000L
 
@@ -254,6 +257,14 @@ object ScanBounds {
         return sample
     }
 
+    /**
+     * 16a10: the page cap for a planned page. A 600 dpi colour A4 page is about 25 MB, so a flat 32 MB
+     * cap sat close to the top end of what a real scanner sends. The cap grows with the planned pixels
+     * (half a byte a pixel, which is generous for JPEG) and stops at [MAX_PAGE_BYTES_HARD].
+     */
+    fun pageCapBytes(plannedPixels: Long): Long =
+        minOf(MAX_PAGE_BYTES_HARD, maxOf(MAX_PAGE_BYTES, plannedPixels / 2))
+
     /** True when a page of [incomingBytes] may still be written, given what the job already holds. */
     fun pageAllowed(incomingBytes: Long, jobBytesSoFar: Long): Boolean =
         incomingBytes in 0..MAX_PAGE_BYTES && jobBytesSoFar + incomingBytes <= MAX_JOB_BYTES
@@ -263,11 +274,17 @@ object ScanBounds {
      * page and for the job. Content-Length is absent on chunked replies and can lie, so the only cap
      * that is real is one counted while copying.
      */
-    fun chunkAllowed(chunkBytes: Int, pageBytesSoFar: Long, jobBytesSoFar: Long): Boolean {
+    fun chunkAllowed(
+        chunkBytes: Int,
+        pageBytesSoFar: Long,
+        jobBytesSoFar: Long,
+        pageCapBytes: Long = MAX_PAGE_BYTES,
+        jobCapBytes: Long = MAX_JOB_BYTES
+    ): Boolean {
         if (chunkBytes < 0) return false
         val page = pageBytesSoFar + chunkBytes
         val job = jobBytesSoFar + chunkBytes
-        return page <= MAX_PAGE_BYTES && job <= MAX_JOB_BYTES
+        return page <= pageCapBytes && job <= jobCapBytes
     }
 
     /** True when a declared bitmap size is small enough to decode. Run this before [inSampleSizeFor]. */

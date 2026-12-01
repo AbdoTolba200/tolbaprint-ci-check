@@ -13,10 +13,11 @@ object ScanPdfAssembler {
     fun pointsFor(px: Int, dpi: Int): Int = ((px * 72.0) / dpi.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 
     /**
-     * Builds the PDF. [pageWidthPx] and [pageHeightPx] are the page bounds BEFORE any sampling down
-     * (the plan's region at the planned dpi); sizing from the decoded bitmap would make a page that
-     * was sampled at 2 come out half A4. Pass 0 for either to fall back to the bitmap, which is only
-     * right when nothing was sampled.
+     * Builds the PDF and returns null, or the reason it could not.
+     *
+     * [pageWidthPx] and [pageHeightPx] are the page bounds BEFORE any sampling down (the plan's region
+     * at the planned dpi), and they are required: sizing from the decoded bitmap would make a page
+     * that was sampled at 2 come out half A4. The bitmap is only ever drawn into that box.
      */
     fun assemble(
         jpegPages: List<File>,
@@ -24,8 +25,11 @@ object ScanPdfAssembler {
         pageWidthPx: Int,
         pageHeightPx: Int,
         output: File
-    ): Boolean {
-        if (jpegPages.isEmpty()) return false
+    ): String? {
+        // 16a10: the caller always passes the planned page size. A page with no planned size has no
+        // honest page size at all, so it is refused rather than sized from a bitmap that may be sampled.
+        if (jpegPages.isEmpty()) return "PDF_ASSEMBLY_FAILED"
+        if (pageWidthPx <= 0 || pageHeightPx <= 0) return "PDF_ASSEMBLY_FAILED"
         val pdf = PdfDocument()
         return try {
             var written = 0
@@ -35,14 +39,15 @@ object ScanPdfAssembler {
                 // phone, and the file's own header is what says how big it is.
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
-                if (!ScanBounds.decodeAllowed(bounds.outWidth, bounds.outHeight)) return false
+                // 16a10: a page too large to decode is its own refusal, not a PDF failure.
+                if (!ScanBounds.decodeAllowed(bounds.outWidth, bounds.outHeight)) return "SCAN_TOO_LARGE"
                 val options = BitmapFactory.Options().apply {
                     inSampleSize = ScanBounds.inSampleSizeFor(bounds.outWidth, bounds.outHeight)
                 }
                 val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return@forEachIndexed
                 try {
-                    val widthPx = if (pageWidthPx > 0) pageWidthPx else bitmap.width
-                    val heightPx = if (pageHeightPx > 0) pageHeightPx else bitmap.height
+                    val widthPx = pageWidthPx
+                    val heightPx = pageHeightPx
                     val info = PdfDocument.PageInfo.Builder(
                         pointsFor(widthPx, dpi), pointsFor(heightPx, dpi), index + 1
                     ).create()
@@ -55,14 +60,14 @@ object ScanPdfAssembler {
                     bitmap.recycle()
                 }
             }
-            if (written != jpegPages.size) return false
+            if (written != jpegPages.size) return "PDF_ASSEMBLY_FAILED"
             output.outputStream().use { pdf.writeTo(it) }
-            output.length() > 0
+            if (output.length() <= 0L) "PDF_ASSEMBLY_FAILED" else null
         } catch (t: Throwable) {
             // 16a9: an interrupt is not a failed assembly. Rethrow it so a cancelled scan is not
             // reported as a PDF error.
             if (t is InterruptedException || t is java.util.concurrent.CancellationException) throw t
-            false
+            "PDF_ASSEMBLY_FAILED"
         } finally {
             pdf.close()
         }

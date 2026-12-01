@@ -105,8 +105,8 @@ object EslScanTransport {
         timeoutMs: Int = 15_000,
         /** 16a9: true when the caller wants this scan abandoned. Checked before each page. */
         cancelled: () -> Boolean = { false },
-        /** 16a9: when the job started, for the deadline below. */
-        startedAtMs: Long = System.currentTimeMillis()
+        /** 16a9: when the job started, for the deadline below. Monotonic, never wall clock. */
+        startedAtMs: Long = android.os.SystemClock.elapsedRealtime()
     ): DocumentResult {
         // Host checks first, so a bad host is still reported as a bad host rather than as a plan refusal.
         val cleanHost = host.trim()
@@ -166,6 +166,9 @@ object EslScanTransport {
         val timeout = timeoutMs.coerceIn(500, 60_000)
         outputDir.mkdirs()
         val pageFiles = mutableListOf<File>()
+        // 16a10: the page file the caller is given. Everything else collected here is an intermediate
+        // and is deleted on the way out, including a page that arrived before a timeout.
+        var keptPath: String? = null
         var jobLocation = ""
         // Set only after the Location passed the host, port and scheme check. Only this is ever DELETEd.
         var trustedJob: String? = null
@@ -193,12 +196,21 @@ object EslScanTransport {
             trustedJob = accepted
             val ext = if (format == "image/jpeg") "jpg" else "pdf"
             var busyRetries = 0
-            // 16a9: the job budget, checked before every page. Without it a stuck feeder keeps the app
-            // copying pages until the user kills it.
+            // 16a9: the job budget. Checked before every page and again on every chunk inside the copy,
+            // because a scanner that trickles bytes never trips a read timeout.
             val deadlineMs = ScanBounds.deadlineBudgetMs(maxPages)
+            val deadlineAtMs = startedAtMs + deadlineMs
+            // 16a10: the page cap follows the planned page, so a high-dpi page is not refused for
+            // being what the plan asked for.
+            val plannedPixels = ScanBounds.pixelsForPage(
+                ScanBounds.fromEsclUnits(ready.region.width),
+                ScanBounds.fromEsclUnits(ready.region.height),
+                plannedDpi
+            )
+            val pageCapBytes = ScanBounds.pageCapBytes(plannedPixels)
             while (pageFiles.size < maxPages) {
                 if (cancelled()) return failed("SCAN_CANCELLED")
-                if (ScanBounds.deadlinePassed(startedAtMs, System.currentTimeMillis(), deadlineMs)) {
+                if (ScanBounds.deadlinePassed(startedAtMs, android.os.SystemClock.elapsedRealtime(), deadlineMs)) {
                     return failed("SCAN_TIMEOUT")
                 }
                 val next = (URL(resolveNextDocument(jobLocation)).openConnection() as HttpURLConnection).apply {
@@ -219,29 +231,33 @@ object EslScanTransport {
                         return failed("HTTP_$code")
                     }
                     val file = File(outputDir, "scanpage_${UUID.randomUUID()}.$ext")
-                    // 16a9: counted while copying. Content-Length is absent on chunked replies and can
-                    // lie, so the only cap that is real is the one applied to the bytes that arrive.
-                    var jobBytes = pageFiles.sumOf { it.length() }
-                    val count = next.inputStream.use { input ->
-                        file.outputStream().use { output ->
-                            val buffer = ByteArray(16 * 1024)
-                            var pageBytes = 0L
-                            var written = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                if (!ScanBounds.chunkAllowed(read, pageBytes, jobBytes)) {
-                                    return failed("SCAN_TOO_LARGE")
-                                }
-                                output.write(buffer, 0, read)
-                                pageBytes += read
-                                jobBytes += read
-                                written += read
+                    // 16a10: the copy is one pure function, so its stop rules are tested rather than
+                    // assumed. A partial page is deleted on every way out: cap, deadline, cancel, IO error.
+                    var copied = false
+                    val copy = try {
+                        next.inputStream.use { input ->
+                            file.outputStream().use { output ->
+                                ScanCopy.copyCapped(
+                                    input = input,
+                                    output = output,
+                                    jobBytesBefore = pageFiles.sumOf { it.length() },
+                                    cancelled = cancelled,
+                                    deadlineAtMs = deadlineAtMs,
+                                    nowMs = { android.os.SystemClock.elapsedRealtime() },
+                                    pageCapBytes = pageCapBytes
+                                )
                             }
-                            written
-                        }
+                        }.also { copied = true }
+                    } finally {
+                        if (!copied) file.delete()
                     }
-                    if (count <= 0L) {
+                    when (copy.stop) {
+                        ScanCopy.Stop.CANCELLED -> return failed("SCAN_CANCELLED")
+                        ScanCopy.Stop.TIMEOUT -> return failed("SCAN_TIMEOUT")
+                        ScanCopy.Stop.TOO_LARGE -> return failed("SCAN_TOO_LARGE")
+                        ScanCopy.Stop.DONE -> Unit
+                    }
+                    if (copy.bytes <= 0L) {
                         file.delete()
                         return failed("EMPTY_DOCUMENT")
                     }
@@ -258,18 +274,25 @@ object EslScanTransport {
                     return failed("MULTIPAGE_NEEDS_JPEG")
                 }
                 val single = pageFiles.first()
+                keptPath = single.absolutePath
                 return DocumentResult(true, true, single.absolutePath, "application/pdf", single.length(), 1, "SCAN_COMPLETE", plannedDpi, adjustedFrom)
             }
             val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf")
             // Page size from the region at the planned dpi, before any sampling: the decoded bitmap can
             // be half that, and a PDF sized from it would come out half A4.
+            // 16a10: the page size always comes from the plan, never from a decoded (and possibly
+            // sampled) bitmap, so a sampled page cannot change the PDF's page size.
             val pageWidthPx = (ScanBounds.fromEsclUnits(ready.region.width).toLong() * plannedDpi / 1000).toInt()
             val pageHeightPx = (ScanBounds.fromEsclUnits(ready.region.height).toLong() * plannedDpi / 1000).toInt()
-            if (!ScanPdfAssembler.assemble(pageFiles, plannedDpi, pageWidthPx, pageHeightPx, pdf)) {
+            val assemblyFailure = ScanPdfAssembler.assemble(pageFiles, plannedDpi, pageWidthPx, pageHeightPx, pdf)
+            if (assemblyFailure != null) {
                 pdf.delete()
-                return failed("PDF_ASSEMBLY_FAILED")
+                // 16a10: the assembler names its own refusal, so an oversize page is not reported as a
+                // PDF error.
+                return failed(assemblyFailure)
             }
             val reason = if (request.useAdf && pageFiles.size >= maxPages) "SCAN_COMPLETE_PAGE_LIMIT" else "SCAN_COMPLETE"
+            keptPath = pdf.absolutePath
             return DocumentResult(true, true, pdf.absolutePath, "application/pdf", pdf.length(), pageFiles.size, reason, plannedDpi, adjustedFrom)
         } catch (t: Throwable) {
             // 16a9: an interrupt or a cancellation is not a device failure. Rethrow it instead of
@@ -277,10 +300,10 @@ object EslScanTransport {
             if (t is InterruptedException || t is java.util.concurrent.CancellationException) throw t
             return failed(t.javaClass.simpleName.uppercase(), available = false)
         } finally {
-            if (format == "image/jpeg" || pageFiles.isNotEmpty()) {
-                // Page files are intermediates when a PDF was assembled; keep single PDFs only.
-                pageFiles.forEach { f -> if (f.name.endsWith(".jpg") || f.exists() && !f.name.endsWith(".pdf")) f.delete() }
-            }
+            // 16a10: everything collected here is an intermediate unless the caller was handed it. A
+            // page that arrived before a timeout is deleted too, whatever its extension.
+            val keep = keptPath
+            pageFiles.forEach { f -> if (f.absolutePath != keep) f.delete() }
             val cleanup = trustedJob
             if (cleanup != null) {
                 // Best-effort: tell the scanner the job is finished so it frees the feeder.

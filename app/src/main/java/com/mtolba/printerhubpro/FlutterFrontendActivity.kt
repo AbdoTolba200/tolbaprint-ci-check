@@ -540,7 +540,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ).toBridgeMap()
                 }
                 val port = Regex(":(\\d+)/").find(caps.sourceUrl)?.groupValues?.get(1)?.toIntOrNull() ?: ports.first()
-                val scan = EslScanTransport.scanDocument(
+                // 16a10: an interrupted or cancelled scan call is its own answer, not a bridge error.
+                val scan = try {
+                    EslScanTransport.scanDocument(
                     host = host,
                     port = port,
                     outputDir = File(cacheDir, "scans"),
@@ -552,7 +554,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                         colorMode = call.argument<String>("colorMode") ?: "RGB24"
                     ),
                     caps = caps
-                )
+                    )
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return@respondAsync com.mtolba.printerhubpro.scan.DocumentResult(
+                        available = true,
+                        ok = false,
+                        reason = FlutterUiBridgeContract.ErrorCodes.SCAN_CANCELLED
+                    ).toBridgeMap()
+                } catch (cancelled: java.util.concurrent.CancellationException) {
+                    return@respondAsync com.mtolba.printerhubpro.scan.DocumentResult(
+                        available = true,
+                        ok = false,
+                        reason = FlutterUiBridgeContract.ErrorCodes.SCAN_CANCELLED
+                    ).toBridgeMap()
+                }
                 // One builder for every scan result: dpiUsed, adjustedFrom and suggestedDpi always
                 // arrive, whatever branch produced the result.
                 scan.toBridgeMap()

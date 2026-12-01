@@ -138,6 +138,7 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - The dpi is planned from the resolutions the scanner publishes for the input source the job uses (platen or ADF), not from a fixed list. A range is turned into the values both axes actually offer, so a scanner whose X and Y steps differ cannot be asked for a value only one axis offers.
 - A scanner whose axes share no value is refused with `DPI_NOT_OFFERED_FOR_REGION` before any paper moves. That is a refusal, not "no range published": an unpublished range leaves the common values usable, an empty one does not.
 - Keys are constants in `FlutterUiBridgeContract` (`ARG_DPI_USED`, `ARG_ADJUSTED_FROM`, `ARG_SUGGESTED_DPI`); the Dart reader is `ScanOnePageResult` in `tolba_bridge.dart`.
+- `dpiUsed` is the scanner's resolution, not the PDF's. The PDF page size always comes from the plan (the region at the planned dpi), never from the decoded or sampled bitmap, so a page that was sampled down still fills the right paper size.
 
 ### Error codes
 
@@ -156,7 +157,7 @@ Scan reasons (patches 16a, 16a4), in the `reason` of `scanOnePage` / `useScanned
 `SCAN_FAILED`, `DPI_NOT_OFFERED_FOR_REGION`, `REGION_TOO_LARGE`, `SCAN_TOO_LARGE`, `SCAN_TIMEOUT`,
 `SCAN_CANCELLED`.
 
-The two resolution refusals, in a table because the UI has to act on them:
+Scan refusals and stops, in a table because the UI has to act on them:
 
 | code | when | what the UI does |
 | --- | --- | --- |
@@ -164,7 +165,7 @@ The two resolution refusals, in a table because the UI has to act on them:
 | `REGION_TOO_LARGE` | the region is larger than the pixel budget at every dpi the scanner offers, so no scan of it can be decoded | ask for a smaller paper size; the scanner is not the problem |
 | `SCAN_TOO_LARGE` | the scanner sent more bytes than one page (32 MB) or one job (256 MB) may hold | tell the user the scanner sent too much data; do not retry the same settings |
 | `SCAN_TIMEOUT` | the job ran past its budget (60 s plus 20 s a page, 15 min at most) | say the scanner stopped answering; offer to scan again |
-| `SCAN_CANCELLED` | the caller asked to abandon the scan | nothing: the user cancelled |
+| `SCAN_CANCELLED` | the platform interrupted or cancelled the scan call; there is no cancel control in the UI yet, so this arrives when the app itself is stopping the work | nothing to show if the app is going away; otherwise offer to scan again |
 
 Other results: `SETUP_STATE_UNAVAILABLE` (the print setup state could not be built),
 `NOT_PENDING_OR_INVALID` (a one-shot pending item was already taken or never existed),
