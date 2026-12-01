@@ -76,12 +76,14 @@ def mcnemar(a_ok, b_ok):
     k = min(b, c); tail = sum(math.comb(n, i) for i in range(0, k + 1)) / 2 ** n
     return min(1.0, 2 * tail)
 
-def gates(items, res, rules_res):
+def gates(items, res, rules_res, suite="v1"):
     g = []
     def add(name, val, thr, op, minimum=False, note=""):
         passed = None if val is None or (isinstance(val, float) and math.isnan(val)) else (val >= thr if op == ">=" else val <= thr)
         g.append({"gate": name, "value": None if val is None else round(val, 2), "threshold": thr, "op": op, "pass": passed, "user_gate": minimum, "note": note})
     k, n = res["overall"]
+    if suite == "v2":
+        return gates_v2(items, res, rules_res, add, g)
     add("overall %", pct(k, n), 85, ">=", True)
     for lang, thr, um in (("EG", 80, True), ("MSA", 85, False), ("EN", 90, False)):
         a, b = res["by_lang"][lang]; add(f"{lang} %", pct(a, b), thr, ">=", um)
@@ -100,10 +102,28 @@ def gates(items, res, rules_res):
         add("beats rules-only (needs --rules)", None, 10, ">=", True)
     return g
 
+def gates_v2(items, res, rules_res, add, g):
+    """Seam-faithful suite: T2/T3 are LOCAL-TEXT tasks (lang EG/MSA/EN), S1 sparse-history settings, S2 fault action.
+    EG gate is computed on the local-text Egyptian items only (20). Rules delta is over T2+T3+S1 (rules abstain = wrong)."""
+    k, n = res["overall"]
+    add("overall %", pct(k, n), 85, ">=", True)
+    for lang, thr, um in (("EG", 80, True), ("MSA", 85, False), ("EN", 90, False)):
+        a, b = res["by_lang"][lang]; add(f"{lang} % (local text)", pct(a, b), thr, ">=", um)
+    for t, thr in (("T2", 80), ("T3", 85), ("S1", 80), ("S2", 95)):
+        a, b = res["by_task"][t]; add(f"{t} %", pct(a, b), thr, ">=")
+    add("p95 latency ms", res["p95_ms"], 4000, "<=", True, note="only meaningful from the target phone class")
+    if rules_res:
+        def sub(r):
+            ts = ("T2", "T3", "S1"); return pct(sum(r["by_task"][t][0] for t in ts), sum(r["by_task"][t][1] for t in ts))
+        add("beats rules-only: T2+T3+S1 delta (pts)", sub(res) - sub(rules_res), 10, ">=", True, "rules = Team 1 RulesProvider predictions; missing = abstain = wrong")
+    else:
+        add("beats rules-only (needs --rules)", None, 10, ">=", True)
+    return g
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval", required=True); ap.add_argument("--pred", required=True)
-    ap.add_argument("--rules"); ap.add_argument("--name", default="candidate"); ap.add_argument("--json")
+    ap.add_argument("--rules"); ap.add_argument("--suite", choices=["v1", "v2"], default="v1"); ap.add_argument("--name", default="candidate"); ap.add_argument("--json")
     a = ap.parse_args()
     try:
         items = [json.loads(l) for l in open(a.eval, encoding="utf-8") if l.strip()]
@@ -121,7 +141,7 @@ def main():
     print(f"  consistency: {res['consistency'][0]}/{res['consistency'][1]}")
     if rres:
         print(f"  rules-only: {rres['overall'][0]}/{rres['overall'][1]}; McNemar p vs rules = {mcnemar(res['ok'], rres['ok']):.3f}")
-    gs = gates(items, res, rres)
+    gs = gates(items, res, rres, a.suite)
     fails = 0
     for x in gs:
         s = "PASS" if x["pass"] else ("N/A " if x["pass"] is None else "FAIL")

@@ -44,5 +44,21 @@ class T(unittest.TestCase):
         out = subprocess.run([sys.executable, os.path.join(HERE, "rules_baseline.py"), os.path.join(HERE, "tolbaprint_eval120.jsonl")], capture_output=True, text=True, check=True).stdout
         self.assertEqual(len(out.strip().splitlines()), 120)
 
+class V2(unittest.TestCase):
+    def test_v2_suite(self):
+        import gen_structured, io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): gen_structured.main(os.path.join(HERE, "tolbaprint_eval120.jsonl"))
+        items = [json.loads(l) for l in buf.getvalue().splitlines()]
+        self.assertEqual(len(items), 100)
+        self.assertEqual(buf.getvalue(), open(os.path.join(HERE, "tolbaprint_eval_v2.jsonl"), encoding="utf-8").read())
+        preds = {i["id"]: {"output": i["gold"], "latency_ms": 50} for i in items}
+        r = score.evaluate(items, preds)
+        g = {x["gate"]: x for x in score.gates(items, r, None, "v2")}
+        self.assertTrue(g["overall %"]["pass"]); self.assertTrue(g["EG % (local text)"]["pass"])
+        rules = {i["id"]: {"output": "x"} for i in items}
+        g2 = {x["gate"]: x for x in score.gates(items, r, score.evaluate(items, rules), "v2")}
+        self.assertTrue(g2["beats rules-only: T2+T3+S1 delta (pts)"]["pass"])
+
 if __name__ == "__main__":
     unittest.main()
