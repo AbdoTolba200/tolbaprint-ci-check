@@ -16,4 +16,13 @@ void main() {
     expect(PrintReadiness.failureHint(JobFailureKind.auth, 'en'), isNotEmpty);
     expect(PrintReadiness.failureHint(JobFailureKind.uncertain, 'ar'), isNotEmpty);
   });
+
+  test('ipp document-format rejection gets the convert-to-pdf hint', () {
+    const reason = 'IPP Print-Job failed: submit failed [class=StandardIPP, http=200, '
+        'ipp=1034:client-error-document-format-not-supported, outcome=rejected]';
+    final kind = PrintReadiness.failureKind(reason);
+    expect(kind, JobFailureKind.documentFormat);
+    expect(PrintReadiness.failureHint(kind, 'ar'), contains('PDF'));
+    expect(PrintReadiness.failureHint(kind, 'en'), contains('PDF'));
+  });
 }

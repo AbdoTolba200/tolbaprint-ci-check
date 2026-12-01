@@ -8,7 +8,7 @@ import '../models/app_models.dart';
 ///    printer's own option labels for the summary.
 /// 3. [PrintReadiness.looksLikeAuthFailure] spots "printer wants a password"
 ///    errors (Phase 1 reasons) so the UI can offer a direct fix.
-enum JobFailureKind { auth, uncertain, other }
+enum JobFailureKind { auth, uncertain, documentFormat, other }
 
 enum ReadinessBlocker { noPrinter, capabilityNotReady, pageCountUnknown }
 
@@ -66,6 +66,10 @@ class PrintReadiness {
     if (looksLikeAuthFailure(reason)) return JobFailureKind.auth;
     final m = reason.toLowerCase();
     if (m.contains('uncertain') || m.contains('غير مؤكد')) return JobFailureKind.uncertain;
+    // IPP client-error-document-format-not-supported / -error (0x040A/0x0411):
+    // the printer rejected the file format itself (e.g. a raw image it cannot
+    // take). Only IPP reports this; RAW/LPD have no format negotiation.
+    if (m.contains('document-format')) return JobFailureKind.documentFormat;
     return JobFailureKind.other;
   }
 
@@ -80,6 +84,10 @@ class PrintReadiness {
         return ar
             ? 'النتيجة غير مؤكدة: ممكن الطابعة طبعت. شوف الطابعة قبل إعادة المحاولة علشان ما تتكررش الطباعة.'
             : 'The result is uncertain: the printer may have printed. Check the printer before retrying to avoid a duplicate.';
+      case JobFailureKind.documentFormat:
+        return ar
+            ? 'الطابعة رفضت صيغة الملف نفسها (مش مشكلة اتصال). حوّل الملف إلى PDF وأعد المحاولة.'
+            : 'The printer rejected the file format itself (not a connection problem). Convert the file to PDF and retry.';
       case JobFailureKind.other:
         return '';
     }
