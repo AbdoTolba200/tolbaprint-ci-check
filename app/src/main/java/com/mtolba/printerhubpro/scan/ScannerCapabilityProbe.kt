@@ -17,8 +17,42 @@ object ScannerCapabilityProbe {
         val flatbed: Boolean,
         val adf: Boolean,
         val duplex: Boolean,
-        val reason: String
+        val reason: String,
+        // Phase 16: structured values read from real eSCL elements (empty/0 = not advertised).
+        val colorModeTokens: List<String> = emptyList(),
+        val supportedFormats: List<String> = emptyList(),
+        val platenMaxWidth: Int = 0,
+        val platenMaxHeight: Int = 0,
+        val adfMaxWidth: Int = 0,
+        val adfMaxHeight: Int = 0,
+        val adfDuplexer: Boolean = false,
+        val feederCapacity: Int = 0
     )
+
+    /**
+     * Phase 16: eSCL is normally on port 80 (or the _uscan port). The IPP port
+     * (631/9100/515) never serves it, so try the given ports in order and
+     * return the first real answer, else the last failure reason.
+     */
+    fun probeFirst(host: String, ports: List<Int>, timeoutMs: Int = 1500): Capabilities {
+        var last = unavailable("HOST_MISSING")
+        for (port in ports.filter { it in 1..65535 }.distinct()) {
+            val caps = probe(host, port, timeoutMs)
+            if (caps.available) return caps
+            last = caps
+        }
+        return last
+    }
+
+    private fun block(xml: String, tag: String): String =
+        Regex("""<(?:\w+:)?$tag>(.*?)</(?:\w+:)?$tag>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(xml)?.groupValues?.get(1).orEmpty()
+
+    private fun values(xml: String, tag: String): List<String> =
+        Regex("""<(?:\w+:)?$tag>\s*([^<]+?)\s*</(?:\w+:)?$tag>""", RegexOption.IGNORE_CASE)
+            .findAll(xml).map { it.groupValues[1] }.distinct().toList()
+
+    private fun intOf(xml: String, tag: String): Int = values(xml, tag).firstOrNull()?.toIntOrNull() ?: 0
 
     fun probe(host: String, port: Int = 80, timeoutMs: Int = 1500): Capabilities {
         val cleanHost = host.trim()
@@ -68,7 +102,16 @@ object ScannerCapabilityProbe {
             flatbed = flatbed,
             adf = adf,
             duplex = duplex,
-            reason = "ScannerCapabilities response received"
+            reason = "ScannerCapabilities response received",
+            colorModeTokens = values(text, "ColorMode"),
+            supportedFormats = (values(text, "DocumentFormat") + values(text, "DocumentFormatExt")).distinct(),
+            platenMaxWidth = intOf(block(text, "PlatenInputCaps"), "MaxWidth"),
+            platenMaxHeight = intOf(block(text, "PlatenInputCaps"), "MaxHeight"),
+            adfMaxWidth = intOf(block(text, "AdfSimplexInputCaps"), "MaxWidth"),
+            adfMaxHeight = intOf(block(text, "AdfSimplexInputCaps"), "MaxHeight"),
+            adfDuplexer = text.contains("AdfDuplexInputCaps", true) || text.contains("<AdfDuplex>true", true) ||
+                Regex("""<(?:\w+:)?AdfDuplex>\s*true""", RegexOption.IGNORE_CASE).containsMatchIn(text),
+            feederCapacity = intOf(text, "FeederCapacity")
         )
     }
 

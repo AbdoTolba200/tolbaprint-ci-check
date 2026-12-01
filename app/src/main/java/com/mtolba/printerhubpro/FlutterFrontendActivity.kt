@@ -86,6 +86,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 class FlutterFrontendActivity : FlutterActivity() {
+
+    /** eSCL ports to try: 80 first; the IPP/raw/LPD port is never an eSCL port. */
+    private fun esclPorts(endpointPort: Int): List<Int> =
+        listOf(80, 8080, endpointPort).filter { it > 0 && it !in setOf(631, 9100, 515) }.distinct()
+
     private data class PrintSourceSession(
         val sourceUri: Uri,
         val displayName: String,
@@ -466,8 +471,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("Printer not found")
                 val host = printer.endpointHost.ifBlank { printer.ip }
-                val port = printer.endpointPort.takeIf { it > 0 } ?: 80
-                val caps = ScannerCapabilityProbe.probe(host, port, timeoutMs = 1500)
+                val caps = ScannerCapabilityProbe.probeFirst(host, esclPorts(printer.endpointPort), timeoutMs = 1500)
                 mapOf(
                     "available" to caps.available,
                     "protocol" to caps.protocol,
@@ -478,7 +482,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "flatbed" to caps.flatbed,
                     "adf" to caps.adf,
                     "duplex" to caps.duplex,
-                    "reason" to caps.reason
+                    "reason" to caps.reason,
+                    "colorModeTokens" to caps.colorModeTokens,
+                    "supportedFormats" to caps.supportedFormats,
+                    "adfDuplexer" to caps.adfDuplexer,
+                    "feederCapacity" to caps.feederCapacity,
+                    "platenMaxWidth" to caps.platenMaxWidth,
+                    "platenMaxHeight" to caps.platenMaxHeight,
+                    "adfMaxWidth" to caps.adfMaxWidth,
+                    "adfMaxHeight" to caps.adfMaxHeight
                 )
             }
 
@@ -488,15 +500,28 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("Printer not found")
                 val host = printer.endpointHost.ifBlank { printer.ip }
-                val port = printer.endpointPort.takeIf { it > 0 } ?: 80
-                val scan = EslScanTransport.scanOnePage(
+                val ports = esclPorts(printer.endpointPort)
+                // Phase 16: re-probe so the scan only asks for what the scanner advertises.
+                val caps = ScannerCapabilityProbe.probeFirst(host, ports, timeoutMs = 1500)
+                if (!caps.available) {
+                    return@respondAsync mapOf(
+                        "available" to false, "ok" to false, "outputPath" to "", "contentType" to "",
+                        "bytes" to 0, "pages" to 0, "reason" to caps.reason
+                    )
+                }
+                val port = Regex(":(\\d+)/").find(caps.sourceUrl)?.groupValues?.get(1)?.toIntOrNull() ?: ports.first()
+                val scan = EslScanTransport.scanDocument(
                     host = host,
                     port = port,
                     outputDir = File(cacheDir, "scans"),
-                    resolutionDpi = call.argument<Int>("resolutionDpi") ?: 300,
-                    colorMode = call.argument<String>("colorMode") ?: "RGB24",
-                    paperSize = call.argument<String>("paperSize") ?: "A4",
-                    useAdf = call.argument<Boolean>("useAdf") == true
+                    request = com.mtolba.printerhubpro.scan.EslScanPlan.Request(
+                        paperSize = call.argument<String>("paperSize") ?: "A4",
+                        useAdf = call.argument<Boolean>("useAdf") == true,
+                        duplex = call.argument<Boolean>("duplex") == true,
+                        resolutionDpi = call.argument<Int>("resolutionDpi") ?: 300,
+                        colorMode = call.argument<String>("colorMode") ?: "RGB24"
+                    ),
+                    caps = caps
                 )
                 mapOf(
                     "available" to scan.available,
@@ -504,6 +529,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "outputPath" to scan.outputPath,
                     "contentType" to scan.contentType,
                     "bytes" to scan.bytes,
+                    "pages" to scan.pages,
                     "reason" to scan.reason
                 )
             }

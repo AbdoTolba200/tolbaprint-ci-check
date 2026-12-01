@@ -1,0 +1,103 @@
+package com.mtolba.printerhubpro.scan
+
+import java.util.Locale
+
+/**
+ * Phase 16 (spec 16): pure planning for an eSCL scan. Turns the user's choices
+ * plus the scanner's REAL advertised capabilities into either a ScanSettings
+ * XML body or an honest refusal reason. Nothing here touches the network.
+ */
+object EslScanPlan {
+    /** Size in 1/300 inch, as eSCL ThreeHundredthsOfInches. */
+    data class Region(val width: Int, val height: Int)
+
+    val paperRegions: Map<String, Region> = mapOf(
+        "A4" to Region(2480, 3508),
+        "A5" to Region(1748, 2480),
+        "LETTER" to Region(2550, 3300),
+        "LEGAL" to Region(2550, 4200)
+    )
+
+    data class Request(
+        val paperSize: String = "A4",
+        val useAdf: Boolean = false,
+        val duplex: Boolean = false,
+        val resolutionDpi: Int = 300,
+        val colorMode: String = "RGB24",
+        val documentFormat: String = "application/pdf"
+    )
+
+    sealed class Plan {
+        data class Ready(val xml: String, val region: Region, val source: String) : Plan()
+        data class Refused(val reason: String) : Plan()
+    }
+
+    /** UI-friendly names to eSCL tokens; unknown tokens pass through untouched. */
+    fun colorToken(name: String): String = when (name.trim().lowercase(Locale.US)) {
+        "color", "colour", "rgb", "rgb24" -> "RGB24"
+        "gray", "grey", "grayscale", "grayscale8" -> "Grayscale8"
+        "bw", "blackandwhite", "blackandwhite1" -> "BlackAndWhite1"
+        else -> name.trim()
+    }
+
+    /**
+     * ADF scans can return several documents, so they use JPEG (assembled into
+     * one PDF on the phone) when the scanner offers it. Flatbed prefers PDF.
+     * Unknown capabilities fall back to PDF for flatbed and JPEG for ADF.
+     */
+    fun chooseFormat(useAdf: Boolean, caps: ScannerCapabilityProbe.Capabilities?): String {
+        val formats = caps?.supportedFormats.orEmpty()
+        val jpeg = "image/jpeg"
+        val pdf = "application/pdf"
+        return if (useAdf) {
+            if (formats.isEmpty() || formats.any { it.equals(jpeg, true) }) jpeg else pdf
+        } else {
+            if (formats.isEmpty() || formats.any { it.equals(pdf, true) }) pdf else jpeg
+        }
+    }
+
+    fun plan(request: Request, caps: ScannerCapabilityProbe.Capabilities?): Plan {
+        val sizeKey = request.paperSize.trim().uppercase(Locale.US)
+        val region = paperRegions[sizeKey] ?: return Plan.Refused("PAPER_SIZE_UNKNOWN")
+        if (request.useAdf && caps != null && !caps.adf) return Plan.Refused("ADF_NOT_ADVERTISED")
+        if (request.duplex && !request.useAdf) return Plan.Refused("DUPLEX_REQUIRES_ADF")
+        if (request.duplex && caps != null && !caps.adfDuplexer) return Plan.Refused("DUPLEX_NOT_ADVERTISED")
+        val maxW = if (request.useAdf) caps?.adfMaxWidth ?: 0 else caps?.platenMaxWidth ?: 0
+        val maxH = if (request.useAdf) caps?.adfMaxHeight ?: 0 else caps?.platenMaxHeight ?: 0
+        // 2% tolerance: devices round their maximum a few units under the paper size.
+        if (maxW > 0 && region.width > maxW * 1.02) return Plan.Refused("PAPER_SIZE_EXCEEDS_SCANNER")
+        if (maxH > 0 && region.height > maxH * 1.02) return Plan.Refused("PAPER_SIZE_EXCEEDS_SCANNER")
+        val width = if (maxW > 0) minOf(region.width, maxW) else region.width
+        val height = if (maxH > 0) minOf(region.height, maxH) else region.height
+        val color = colorToken(request.colorMode)
+        if (caps != null && caps.colorModeTokens.isNotEmpty() && caps.colorModeTokens.none { it.equals(color, true) }) {
+            return Plan.Refused("COLOR_MODE_NOT_SUPPORTED")
+        }
+        if (caps != null && caps.resolutionsDpi.isNotEmpty() && request.resolutionDpi !in caps.resolutionsDpi) {
+            return Plan.Refused("RESOLUTION_NOT_SUPPORTED")
+        }
+        if (caps != null && caps.supportedFormats.isNotEmpty() &&
+            caps.supportedFormats.none { it.equals(request.documentFormat, true) }
+        ) {
+            return Plan.Refused("FORMAT_NOT_SUPPORTED")
+        }
+        val source = if (request.useAdf) "Feeder" else "Platen"
+        return Plan.Ready(buildXml(width, height, source, request.copy(colorMode = color)), Region(width, height), source)
+    }
+
+    fun buildXml(width: Int, height: Int, source: String, request: Request): String {
+        val duplexTag = if (request.duplex) "<scan:Duplex>true</scan:Duplex>" else ""
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<scan:ScanSettings xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03" xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm" xmlns:escl="http://schemas.hp.com/imaging/escl/2011/05/03">
+<pwg:Version>2.0</pwg:Version>
+<scan:Intent>Document</scan:Intent>
+<pwg:ScanRegions><pwg:ScanRegion><pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits><pwg:Height>$height</pwg:Height><pwg:Width>$width</pwg:Width><pwg:XOffset>0</pwg:XOffset><pwg:YOffset>0</pwg:YOffset></pwg:ScanRegion></pwg:ScanRegions>
+<pwg:InputSource>$source</pwg:InputSource>
+<scan:ColorMode>${request.colorMode}</scan:ColorMode>
+<scan:XResolution>${request.resolutionDpi}</scan:XResolution>
+<scan:YResolution>${request.resolutionDpi}</scan:YResolution>
+<pwg:DocumentFormat>${request.documentFormat}</pwg:DocumentFormat>
+$duplexTag
+</scan:ScanSettings>"""
+    }
+}

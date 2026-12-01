@@ -89,6 +89,135 @@ object EslScanTransport {
         }.getOrElse { unavailable(it.javaClass.simpleName.uppercase()) }
     }
 
+    data class DocumentResult(
+        val available: Boolean,
+        val ok: Boolean,
+        val outputPath: String = "",
+        val contentType: String = "",
+        val bytes: Long = 0,
+        val pages: Int = 0,
+        val reason: String = ""
+    )
+
+    /**
+     * Phase 16: capability-aware scan. Flatbed = one page; ADF = every sheet the
+     * feeder delivers (up to [maxPages]), optionally duplex, assembled into one
+     * PDF. Refuses, with a reason, any option the scanner did not advertise.
+     * Needs a real eSCL scanner to verify; nothing here has been run.
+     */
+    fun scanDocument(
+        host: String,
+        port: Int,
+        outputDir: File,
+        request: EslScanPlan.Request,
+        caps: ScannerCapabilityProbe.Capabilities?,
+        maxPages: Int = 50,
+        timeoutMs: Int = 15_000
+    ): DocumentResult {
+        val cleanHost = host.trim()
+        if (cleanHost.isBlank()) return DocumentResult(false, false, reason = "HOST_MISSING")
+        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(cleanHost)) {
+            return DocumentResult(false, false, reason = "HOST_NOT_ON_PRIVATE_NETWORK")
+        }
+        val format = EslScanPlan.chooseFormat(request.useAdf, caps)
+        val plan = EslScanPlan.plan(request.copy(documentFormat = format), caps)
+        val ready = when (plan) {
+            is EslScanPlan.Plan.Refused -> return DocumentResult(true, false, reason = plan.reason)
+            is EslScanPlan.Plan.Ready -> plan
+        }
+        val base = "http://$cleanHost:${port.coerceIn(1, 65535)}"
+        val timeout = timeoutMs.coerceIn(500, 60_000)
+        outputDir.mkdirs()
+        val pageFiles = mutableListOf<File>()
+        var jobLocation = ""
+        try {
+            val create = (URL("$base/eSCL/ScanJobs").openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeout
+                readTimeout = timeout
+                requestMethod = "POST"
+                doOutput = true
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "text/xml")
+            }
+            try {
+                create.outputStream.use { it.write(ready.xml.toByteArray(Charsets.UTF_8)) }
+                val code = create.responseCode
+                if (code != 201 && code !in 200..299) return DocumentResult(false, false, reason = "HTTP_$code")
+                jobLocation = create.getHeaderField("Location").orEmpty()
+            } finally {
+                create.disconnect()
+            }
+            if (jobLocation.isBlank()) return DocumentResult(true, false, reason = "NO_JOB_LOCATION")
+            if (jobLocation.startsWith("/")) jobLocation = base + jobLocation
+            // Never follow a Location that points off the scanner.
+            val locHost = runCatching { URL(jobLocation).host }.getOrDefault("")
+            if (!locHost.equals(cleanHost, true)) return DocumentResult(true, false, reason = "JOB_LOCATION_OFF_DEVICE")
+            val ext = if (format == "image/jpeg") "jpg" else "pdf"
+            var busyRetries = 0
+            while (pageFiles.size < maxPages) {
+                val next = (URL(resolveNextDocument(jobLocation)).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = timeout
+                    readTimeout = timeout
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                }
+                try {
+                    val code = next.responseCode
+                    if (code == 404 || code == 410) break // feeder empty / no more pages
+                    if (code == 503 && busyRetries < 10) {
+                        busyRetries++
+                        Thread.sleep(1000)
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        return DocumentResult(true, false, reason = "HTTP_$code")
+                    }
+                    val file = File(outputDir, "scanpage_${UUID.randomUUID()}.$ext")
+                    val count = next.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+                    if (count <= 0L) {
+                        file.delete()
+                        return DocumentResult(true, false, reason = "EMPTY_DOCUMENT")
+                    }
+                    pageFiles += file
+                } finally {
+                    next.disconnect()
+                }
+                if (!request.useAdf) break
+            }
+            if (pageFiles.isEmpty()) return DocumentResult(true, false, reason = "NO_PAGES_RECEIVED")
+            if (format == "application/pdf") {
+                if (pageFiles.size > 1) {
+                    pageFiles.forEach { it.delete() }
+                    return DocumentResult(true, false, reason = "MULTIPAGE_NEEDS_JPEG")
+                }
+                val single = pageFiles.first()
+                return DocumentResult(true, true, single.absolutePath, "application/pdf", single.length(), 1, "SCAN_COMPLETE")
+            }
+            val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf")
+            if (!ScanPdfAssembler.assemble(pageFiles, request.resolutionDpi, pdf)) {
+                pdf.delete()
+                return DocumentResult(true, false, reason = "PDF_ASSEMBLY_FAILED")
+            }
+            val reason = if (request.useAdf && pageFiles.size >= maxPages) "SCAN_COMPLETE_PAGE_LIMIT" else "SCAN_COMPLETE"
+            return DocumentResult(true, true, pdf.absolutePath, "application/pdf", pdf.length(), pageFiles.size, reason)
+        } catch (t: Throwable) {
+            return DocumentResult(false, false, reason = t.javaClass.simpleName.uppercase())
+        } finally {
+            if (format == "image/jpeg" || pageFiles.isNotEmpty()) {
+                // Page files are intermediates when a PDF was assembled; keep single PDFs only.
+                pageFiles.forEach { f -> if (f.name.endsWith(".jpg") || f.exists() && !f.name.endsWith(".pdf")) f.delete() }
+            }
+            if (jobLocation.startsWith("http://")) {
+                // Best-effort: tell the scanner the job is finished so it frees the feeder.
+                runCatching {
+                    (URL(jobLocation).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2000; readTimeout = 2000; requestMethod = "DELETE"
+                    }.also { it.responseCode; it.disconnect() }
+                }
+            }
+        }
+    }
+
     private fun resolveNextDocument(location: String): String {
         val normalized = location.trim()
         return when {

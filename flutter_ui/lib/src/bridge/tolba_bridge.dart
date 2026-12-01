@@ -832,6 +832,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String colorMode = 'RGB24',
     String paperSize = 'A4',
     bool useAdf = false,
+    bool duplex = false,
   }) async {
     if (printerId.isEmpty || kIsWeb) {
       return const {
@@ -849,6 +850,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           'colorMode': colorMode,
           'paperSize': paperSize,
           'useAdf': useAdf,
+          'duplex': duplex,
         },
       );
       return result?.cast<String, dynamic>() ??
