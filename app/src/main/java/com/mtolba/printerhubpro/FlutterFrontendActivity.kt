@@ -415,7 +415,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val estimate = PrintCostEstimator.estimate(
                     PrintCostEstimator.Input(
                         pages = call.argument<Int>("pages") ?: 0,
-                        copies = call.argument<Int>("copies") ?: 1,
+                        copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1,
                         colorPages = call.argument<Int>("colorPages") ?: 0,
                         paperCostPerSheet = call.argument<Number>("paperCostPerSheet")?.toDouble(),
                         pageCost = call.argument<Number>("pageCost")?.toDouble(),
@@ -708,7 +708,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT -> respondAsync(result) {
                 val printerId = call.argument<String>("printerId") ?: error("printerId is required")
                 val filePath = call.argument<String>("filePath") ?: error("filePath is required")
-                val copies = call.argument<Int>("copies") ?: 1
+                val copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1
                 val pageRange = call.argument<String>("pageRange") ?: "All"
                 val traceId = "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
                 repo.submitPrint(printerId, filePath, copies, pageRange, traceId).getOrThrow()
@@ -1587,7 +1587,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
                 val variant = TestPageVariant.parse(call.argument<String>("variant"))
-                val copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999)
+                val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("PRINTER_NOT_FOUND")
                 val generated = TestPageGenerator.generatePdfOnly(
@@ -2322,7 +2322,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         printSourceSession = session
 
         val selectedProtocol = safeProtocol(call.argument<String>("protocol"))
-        val copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999)
+        val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
         val payload = PrintPayload(
             protocol = selectedProtocol,
             paperSource = safePaperSource(call.argument<String>("paperSource")),
