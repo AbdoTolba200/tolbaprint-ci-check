@@ -10,8 +10,14 @@ import com.mtolba.printerhubpro.brain.DocFacts
 import com.mtolba.printerhubpro.brain.DocKind
 import com.mtolba.printerhubpro.brain.FaultCode
 import com.mtolba.printerhubpro.brain.FileFormat
+import com.mtolba.printerhubpro.brain.FileKindReader
+import com.mtolba.printerhubpro.brain.JobFaultMapper
+import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
+import com.mtolba.printerhubpro.brain.RulesProvider
 import com.mtolba.printerhubpro.brain.SettingsChoice
+import com.mtolba.printerhubpro.brain.StructuralGate
+import com.mtolba.printerhubpro.brain.TextRequestReader
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
 import com.mtolba.printerhubpro.brain.memory.LearningStore
 import com.mtolba.printerhubpro.brain.memory.MemoryKind
@@ -19,12 +25,15 @@ import com.mtolba.printerhubpro.brain.printFlowGate
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.ConsumableState
 import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PaperTelemetryState
 import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.model.onlineState
 import com.mtolba.printerhubpro.model.paperState
 import com.mtolba.printerhubpro.model.resolveRequestedProtocol
@@ -41,6 +50,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Kotlin side of the suggestion UI: implements [BrainUiPort] over the router (T1), the memory store
@@ -120,10 +130,13 @@ class BrainUiAdapter private constructor(
             } catch (e: Exception) {
                 emptyList()
             }
-            // The port only gets a printer id, so the document is unknown here and the draft is the plain default.
+            // The document kind is the app's hint, else the brain's own classification (rules, then the
+            // on-device model; the cloud is never asked). The draft is the plain default.
+            val doc = docFacts(hint)
+            val classified = doc.copy(kindHint = classifyKind(doc, gate))
             val request = BrainRequest.SuggestSettings(
                 printer = facts,
-                doc = docFacts(hint),
+                doc = classified,
                 history = past,
                 current = DEFAULT_DRAFT
             )
@@ -143,7 +156,8 @@ class BrainUiAdapter private constructor(
                     "duplexMode" to s.duplexMode.name,
                     "quality" to s.quality.name
                 ),
-                reason = reason
+                reason = reason,
+                docKind = kindKey(classified.kindHint)
             )
         }
     }
@@ -152,6 +166,37 @@ class BrainUiAdapter private constructor(
         val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
         refreshSettings()
         val code = faultOf(printer) ?: return null
+        return faultView(printer, code)
+    }
+
+    /**
+     * Why a job failed, from that job's own message and log rather than only from what the printer
+     * reports now. The printer's live state is the fallback when the message names nothing
+     * recognizable. A job that did not fail, or one whose words mean nothing, answers nothing.
+     */
+    override suspend fun explainJobFailure(jobId: String): FaultView? {
+        val job = try {
+            repo.jobs.first().firstOrNull { it.id == jobId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        if (!isFailed(job)) return null
+        refreshSettings()
+        val fromJob = JobFaultMapper.of(listOf(job.message, job.diagnosticLog))
+        val printer = job.printerId?.let { id -> repo.printers.first().firstOrNull { it.id == id } }
+        // The printer record is gone: answer from the rules only, with no printer facts to send anywhere.
+        if (printer == null) return fromJob?.let { rulesFaultView(it) }
+        val code = fromJob ?: faultOf(printer) ?: return null
+        return faultView(printer, code)
+    }
+
+    private fun isFailed(job: com.mtolba.printerhubpro.model.PrintJob): Boolean =
+        job.status.equals(JobStatus.FAILED.name, ignoreCase = true) ||
+            job.lifecycleState.equals(JobStatus.FAILED.name, ignoreCase = true)
+
+    private suspend fun faultView(printer: PrinterDevice, code: FaultCode): FaultView? {
         val capability = resolveCapabilityState(
             printer = printer,
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
@@ -166,6 +211,82 @@ class BrainUiAdapter private constructor(
         return FaultView(result.fault.name, result.actions.map { it.name })
     }
 
+    /** Rules-only answer for a fault whose printer no longer exists. Never reaches the network. */
+    private suspend fun rulesFaultView(code: FaultCode): FaultView? {
+        val request = BrainRequest.ExplainFault(code, goneFacts())
+        val answer = try {
+            RulesProvider().decide(request, emptyList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } as? BrainResult.Fault ?: return null
+        val checked = StructuralGate.validate(request, answer) as? BrainResult.Fault ?: return null
+        if (checked.meta.confidence <= 0f || checked.fault == FaultCode.UNKNOWN) return null
+        return FaultView(checked.fault.name, checked.actions.map { it.name })
+    }
+
+    /** No printer to read: the fault answer needs no capabilities, so nothing is claimed about them. */
+    private fun goneFacts() = PrinterFacts(
+        id = "",
+        supportedPaperSources = "",
+        supportedPaperSizes = "",
+        supportedColorModes = "",
+        supportedDuplexModes = "",
+        supportedQualities = "",
+        online = PrinterOnlineState.UNKNOWN,
+        paperIssue = false,
+        lowToner = false,
+        recommendedProtocol = PrinterProtocol.AUTO,
+        readiness = -1
+    )
+
+    // ------------------------------------------------------------------ typed request
+
+    /**
+     * Reads the user's typed print request on the device and answers with the fields it names.
+     * Local only: [text] goes into a [com.mtolba.printerhubpro.brain.LocalText] and no further. It is
+     * never logged, stored, remembered or sent anywhere, and the answer is only enum names. The
+     * reading still passes the print flow's own gate, so a value the printer cannot do is dropped.
+     * Nothing here submits a print.
+     */
+    override suspend fun interpretRequest(
+        printerId: String,
+        text: String,
+        current: Map<String, String>,
+        fileFormat: String?,
+        pageCount: Int?,
+        kind: String?
+    ): TextInterpretationView? {
+        if (text.isBlank()) return null
+        val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
+        refreshSettings()
+        val capability = resolveCapabilityState(
+            printer = printer,
+            protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
+            hasPdfPageSelection = false
+        )
+        val gate = printFlowGate(capability.support, PrintExecutionPath.DIRECT_BACKEND)
+        val draft = TextRequestReader.draftOf(current, DEFAULT_DRAFT)
+        val hint = if (fileFormat == null && pageCount == null && kind == null) null else DocHint(fileFormat, pageCount, kind)
+        return withContext(Dispatchers.Default) {
+            val request = TextRequestReader.request(BrainFacts.printer(printer), docFacts(hint), draft, text)
+            val result = try {
+                handles.router.routeText(request, gate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withContext null
+            }
+            val changed = TextRequestReader.changedValues(draft, result.suggestion)
+            if (changed.isEmpty()) return@withContext null
+            TextInterpretationView(
+                values = changed,
+                reason = if (result.meta.reason == ReasonKey.FROM_REQUEST) "request" else "printer"
+            )
+        }
+    }
+
     private fun docFacts(h: DocHint?): DocFacts {
         if (h == null) return DocFacts(FileFormat.OTHER, pageCount = 1, fileCount = 1)
         val format = formatOf(h.fileFormat)
@@ -174,18 +295,39 @@ class BrainUiAdapter private constructor(
         return DocFacts(format, pageCount = pages, fileCount = 1, kindHint = kind)
     }
 
-    private fun formatOf(raw: String?): FileFormat {
-        val f = raw?.trim()?.lowercase()?.take(120) ?: return FileFormat.OTHER
-        return when {
-            f == "pdf" -> FileFormat.PDF
-            f in IMAGE_EXT || f.startsWith("image/") -> FileFormat.IMAGE
-            f == "doc" || f == "docx" || f.contains("wordprocessingml") || f == "msword" -> FileFormat.DOCX
-            f == "xls" || f == "xlsx" || f.contains("spreadsheetml") || f == "vnd.ms-excel" -> FileFormat.XLSX
-            f == "ppt" || f == "pptx" || f.contains("presentationml") || f == "vnd.ms-powerpoint" -> FileFormat.PPTX
-            f == "txt" || f == "plain" || f == "text/plain" -> FileFormat.TEXT
-            else -> FileFormat.OTHER
+    /**
+     * What kind of document this is. The app's own hint wins; otherwise the brain classifies it on
+     * the device (rules, then the on-device model, never the cloud) inside a short budget, and a
+     * timeout or an unrecognized answer keeps the format's own kind.
+     */
+    private suspend fun classifyKind(facts: DocFacts, gate: SuggestionGate): DocKind {
+        facts.kindHint?.let { return it }
+        val fromFormat = RulesProvider.kindOf(facts.format)
+        val answer = try {
+            withTimeoutOrNull(CLASSIFY_BUDGET_MS) {
+                handles.router.route(BrainRequest.ClassifyDocument(facts), gate)
+            } as? BrainResult.Classification
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
+        return if (answer != null && answer.meta.confidence > 0f && answer.kind != DocKind.OTHER) answer.kind else fromFormat
     }
+
+    /** The lowercase document kind the UI shows. Only these names ever leave the brain. */
+    private fun kindKey(kind: DocKind?): String = when (kind) {
+        DocKind.PHOTO -> "photo"
+        DocKind.TEXT_DOCUMENT, null -> "document"
+        DocKind.SPREADSHEET -> "spreadsheet"
+        DocKind.SLIDES -> "slides"
+        DocKind.FORM -> "form"
+        DocKind.RECEIPT -> "receipt"
+        DocKind.ID_CARD -> "id_card"
+        DocKind.OTHER -> "other"
+    }
+
+    private fun formatOf(raw: String?): FileFormat = FileKindReader.formatOfToken(raw)
 
     private fun faultOf(p: com.mtolba.printerhubpro.model.PrinterDevice): FaultCode? = when {
         p.onlineState() == PrinterOnlineState.OFFLINE -> FaultCode.PRINTER_OFFLINE
@@ -207,12 +349,18 @@ class BrainUiAdapter private constructor(
      *     printer, calls router.onAccepted. A user edit is learned through the history only. The router
      *     stores only gated CLOUD answers, so a rules or on-device suggestion stores nothing here.
      */
-    fun onPrintSucceeded(printerId: String, payload: PrintPayload) {
+    fun onPrintSucceeded(
+        printerId: String,
+        payload: PrintPayload,
+        fileName: String? = null,
+        mimeType: String? = null,
+        pageCount: Int? = null
+    ) {
         scope.launch {
             try {
                 val p = pending.remove(printerId)?.takeIf { System.currentTimeMillis() - it.atMs <= PENDING_TTL_MS }
-                // The document kind the suggestion was made for (PHOTO for an image), else unknown.
-                val fileKind = p?.request?.doc?.kindHint ?: DocKind.OTHER
+                // The kind of the file that was really submitted, never the last suggestion's kind.
+                val fileKind = submittedKind(fileName, mimeType, pageCount)
                 store.recordSuccessfulPrint(
                     printerId = printerId,
                     fileKind = fileKind.name,
@@ -235,6 +383,28 @@ class BrainUiAdapter private constructor(
                 // Learning is best effort and must never reach the print result.
             }
         }
+    }
+
+    /**
+     * The kind of the file that was submitted. The format comes from its name and MIME type; a PDF or
+     * an unrecognized file is classified on the device inside a short budget, and a timeout keeps the
+     * format's own kind. Only the kind is kept; the file name never is.
+     */
+    private suspend fun submittedKind(fileName: String?, mimeType: String?, pageCount: Int?): DocKind {
+        val format = FileKindReader.formatOf(fileName, mimeType)
+        val fromFormat = RulesProvider.kindOf(format)
+        if (format != FileFormat.PDF && format != FileFormat.OTHER) return fromFormat
+        val facts = DocFacts(format, pageCount?.takeIf { it in 1..9999 } ?: 1, 1)
+        val answer = try {
+            withTimeoutOrNull(CLASSIFY_BUDGET_MS) {
+                handles.router.route(BrainRequest.ClassifyDocument(facts), StructuralGate)
+            } as? BrainResult.Classification
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return if (answer != null && answer.meta.confidence > 0f && answer.kind != DocKind.OTHER) answer.kind else fromFormat
     }
 
     // ------------------------------------------------------------------ saved suggestions
@@ -323,7 +493,7 @@ class BrainUiAdapter private constructor(
 
     companion object {
         private const val PAGE = 200
-        private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "heic", "heif", "webp", "bmp", "gif")
+        private const val CLASSIFY_BUDGET_MS = 400L
         private const val PENDING_TTL_MS = 15 * 60 * 1000L
         private val ID_OK = Regex("^[A-Za-z0-9_.:-]{1,128}$")
         private val CHOICE_KEYS = setOf("paper", "color", "duplex", "quality", "fault", "kind")
@@ -352,8 +522,14 @@ class BrainUiAdapter private constructor(
         }
 
         /** Hook for the bridge's submit path. No-op until [install] ran. */
-        fun notifyPrintSucceeded(printerId: String, payload: PrintPayload) {
-            installed?.onPrintSucceeded(printerId, payload)
+        fun notifyPrintSucceeded(
+            printerId: String,
+            payload: PrintPayload,
+            fileName: String? = null,
+            mimeType: String? = null,
+            pageCount: Int? = null
+        ) {
+            installed?.onPrintSucceeded(printerId, payload, fileName, mimeType, pageCount)
         }
     }
 }

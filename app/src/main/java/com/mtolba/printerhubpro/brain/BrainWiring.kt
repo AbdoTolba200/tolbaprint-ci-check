@@ -75,7 +75,9 @@ object BrainWiring {
             memory = memory,
             env = env,
             budgets = budgets,
-            localText = localText
+            localText = localText,
+            // The cloud is never asked to classify a document: the file's kind is decided on the device.
+            cloudEligible = setOf(TaskType.SUGGEST_SETTINGS, TaskType.EXPLAIN_FAULT)
         )
         return BrainHandles(router, handles.memory)
     }
