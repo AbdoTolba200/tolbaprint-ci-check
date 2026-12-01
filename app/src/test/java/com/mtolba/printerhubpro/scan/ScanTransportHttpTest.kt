@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.scan
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,11 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.net.InetSocketAddress
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 
 /**
  * 16a12: the eSCL transport against a real HTTP server on loopback.
+ *
+ * 16a15: the server is a plain ServerSocket. It used to be com.sun.net.httpserver.HttpServer, which is not on
+ * the Android unit-test classpath, so the whole test source set failed to compile in CI (#81). Nothing about
+ * what the tests assert changed: the transport still talks real HTTP to a real socket on loopback.
  *
  * This is the test that would have caught the double page registration: a flatbed PDF came back as a
  * multi-page job, and an ADF job counted every page twice and hit its page limit at half. The scanner is
@@ -20,10 +27,17 @@ import java.nio.file.Files
  */
 class ScanTransportHttpTest {
 
-    private lateinit var server: HttpServer
+    private lateinit var server: FakeScanner
     private lateinit var dir: File
+
+    // Read from the fake scanner's own thread, so they are volatile rather than merely fields.
+    @Volatile
     private var pagesToServe = 1
+
+    @Volatile
     private var served = 0
+
+    @Volatile
     private var serveEmptyBody = false
     private val pageBody = ByteArray(4096) { 0x11 }
 
@@ -31,63 +45,166 @@ class ScanTransportHttpTest {
     fun start() {
         dir = Files.createTempDirectory("scan-transport").toFile()
         served = 0
-        server = fakeScanner(pagesToServe = { pagesToServe }, body = { pageBody })
+        server = FakeScanner(
+            pagesToServe = { pagesToServe },
+            body = { pageBody },
+            emptyBody = { serveEmptyBody },
+            onPageRequest = { served++ }
+        )
         server.start()
     }
 
     @After
     fun stop() {
-        server.stop(0)
+        server.stop()
         dir.deleteRecursively()
     }
 
-    /** A scanner that accepts one job, then serves [body] for the first [pagesToServe] pages. */
-    private fun fakeScanner(
-        pagesToServe: () -> Int,
-        body: () -> ByteArray
-    ): HttpServer {
-        val fake = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        fake.createContext("/eSCL/ScanJobs") { exchange ->
-            val path = exchange.requestURI.path
-            when {
-                exchange.requestMethod == "POST" && path == "/eSCL/ScanJobs" -> {
-                    exchange.requestBody.readBytes()
-                    exchange.responseHeaders.add(
-                        "Location",
-                        "http://127.0.0.1:${fake.address.port}/eSCL/ScanJobs/1"
-                    )
-                    exchange.sendResponseHeaders(201, -1)
-                    exchange.close()
+    /**
+     * A scanner that accepts one job, then serves [body] for the first [pagesToServe] pages.
+     *
+     * 16a15: a ServerSocket rather than com.sun.net.httpserver. The transport only needs four things from it:
+     * a 201 with a Location on the job, one page per NextDocument, a 404 once the feeder is empty, and a 200
+     * with no bytes for the empty-page case. Everything else answers 404, as the real one does.
+     */
+    private class FakeScanner(
+        private val pagesToServe: () -> Int,
+        private val body: () -> ByteArray,
+        private val emptyBody: () -> Boolean,
+        private val onPageRequest: () -> Unit
+    ) {
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private var pagesServed = 0
+
+        @Volatile
+        private var running = true
+
+        private val worker = Thread { loop() }.apply {
+            isDaemon = true
+            name = "fake-escl-scanner"
+        }
+
+        val port: Int get() = socket.localPort
+
+        fun start() {
+            worker.start()
+        }
+
+        fun stop() {
+            running = false
+            runCatching { socket.close() }
+        }
+
+        private fun loop() {
+            while (running) {
+                val client = try {
+                    socket.accept()
+                } catch (closed: Throwable) {
+                    return
                 }
-                path.endsWith("/NextDocument") -> {
-                    val index = served++
-                    val bytes = body()
-                    // 16a13: a real eSCL feeder answers 404 once the last sheet is gone, and that is the
-                    // end of the job. An empty 200 is a different thing: a page that arrived with no bytes.
-                    if (serveEmptyBody) {
-                        exchange.sendResponseHeaders(200, -1)
-                        exchange.close()
-                    } else if (index >= pagesToServe()) {
-                        exchange.sendResponseHeaders(404, -1)
-                        exchange.close()
-                    } else {
-                        exchange.responseHeaders.add("Content-Type", "image/jpeg")
-                        exchange.sendResponseHeaders(200, bytes.size.toLong())
-                        exchange.responseBody.use { it.write(bytes) }
-                        exchange.close()
-                    }
-                }
-                else -> {
-                    exchange.sendResponseHeaders(404, -1)
-                    exchange.close()
+                try {
+                    handle(client)
+                } catch (failed: Throwable) {
+                    // The assertion that matters is on the transport's result, not on this thread.
+                } finally {
+                    runCatching { client.close() }
                 }
             }
         }
-        return fake
+
+        private fun handle(client: Socket) {
+            client.soTimeout = 2000
+            val input = client.getInputStream().buffered()
+            val requestLine = readLine(input) ?: return
+            var contentLength = 0
+            var chunked = false
+            while (true) {
+                val line = readLine(input) ?: break
+                if (line.isEmpty()) break
+                val name = line.substringBefore(':', "").trim().lowercase()
+                val value = line.substringAfter(':', "").trim()
+                if (name == "content-length") contentLength = value.toIntOrNull() ?: 0
+                if (name == "transfer-encoding" && value.contains("chunked", ignoreCase = true)) chunked = true
+            }
+            // The POST carries the scan settings. Read them so the client is not blocked writing.
+            if (chunked) drainChunked(input) else if (contentLength > 0) drain(input, contentLength)
+
+            val method = requestLine.substringBefore(' ')
+            val path = requestLine.split(' ').getOrNull(1).orEmpty()
+            val out = client.getOutputStream()
+            when {
+                method == "POST" && path == "/eSCL/ScanJobs" -> respond(
+                    out, 201, listOf("Location" to "http://127.0.0.1:$port/eSCL/ScanJobs/1"), null
+                )
+                path.endsWith("/NextDocument") -> {
+                    val index = pagesServed++
+                    onPageRequest()
+                    when {
+                        emptyBody() -> respond(out, 200, listOf("Content-Type" to "image/jpeg"), ByteArray(0))
+                        // 16a13: a real eSCL feeder answers 404 once the last sheet is gone, and that is
+                        // the end of the job. An empty 200 is a different thing: a page with no bytes.
+                        index >= pagesToServe() -> respond(out, 404, emptyList(), null)
+                        else -> respond(out, 200, listOf("Content-Type" to "image/jpeg"), body())
+                    }
+                }
+                method == "DELETE" -> respond(out, 200, emptyList(), null)
+                else -> respond(out, 404, emptyList(), null)
+            }
+        }
+
+        private fun readLine(input: InputStream): String? {
+            val line = StringBuilder()
+            while (true) {
+                val byte = input.read()
+                if (byte == -1) return if (line.isEmpty()) null else line.toString()
+                if (byte == '\n'.code) return line.toString().trimEnd('\r')
+                line.append(byte.toChar())
+            }
+        }
+
+        private fun drain(input: InputStream, length: Int) {
+            var remaining = length
+            val buffer = ByteArray(8192)
+            while (remaining > 0) {
+                val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (read <= 0) return
+                remaining -= read
+            }
+        }
+
+        private fun drainChunked(input: InputStream) {
+            while (true) {
+                val sizeLine = readLine(input) ?: return
+                val size = sizeLine.substringBefore(';').trim().toIntOrNull(16) ?: return
+                if (size == 0) {
+                    readLine(input)
+                    return
+                }
+                drain(input, size)
+                readLine(input)
+            }
+        }
+
+        private fun respond(out: OutputStream, code: Int, headers: List<Pair<String, String>>, body: ByteArray?) {
+            val head = StringBuilder("HTTP/1.1 $code ${reason(code)}\r\n")
+            headers.forEach { (name, value) -> head.append(name).append(": ").append(value).append("\r\n") }
+            head.append("Content-Length: ").append(body?.size ?: 0).append("\r\n")
+            head.append("Connection: close\r\n\r\n")
+            out.write(head.toString().toByteArray(Charsets.ISO_8859_1))
+            if (body != null && body.isNotEmpty()) out.write(body)
+            out.flush()
+        }
+
+        private fun reason(code: Int): String = when (code) {
+            200 -> "OK"
+            201 -> "Created"
+            404 -> "Not Found"
+            else -> "OK"
+        }
     }
 
     private fun scan(
-        server: HttpServer = this.server,
+        server: FakeScanner = this.server,
         outputDir: File = dir,
         useAdf: Boolean,
         maxPages: Int = 50,
@@ -98,7 +215,7 @@ class ScanTransportHttpTest {
         assemblePdf: (List<File>, Int, Int, Int, File) -> String? = { _, _, _, _, _ -> null }
     ): DocumentResult = EslScanTransport.scanDocument(
         host = "127.0.0.1",
-        port = server.address.port,
+        port = server.port,
         outputDir = outputDir,
         request = EslScanPlan.Request(paperSize = "A4", useAdf = useAdf, resolutionDpi = 300),
         caps = null,
@@ -131,7 +248,7 @@ class ScanTransportHttpTest {
         // No hostCheck override: this is the production guard, which refuses 127.0.0.1 since 16a14.
         val result = EslScanTransport.scanDocument(
             host = "127.0.0.1",
-            port = server.address.port,
+            port = server.port,
             outputDir = dir,
             request = EslScanPlan.Request(paperSize = "A4", useAdf = false, resolutionDpi = 300),
             caps = null,
