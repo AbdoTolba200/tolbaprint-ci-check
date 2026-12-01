@@ -632,6 +632,11 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
 
+            FlutterUiBridgeContract.METHOD_IS_DOCUMENT_SCANNER_AVAILABLE ->
+                result.success(isDocumentScannerAvailable())
+
+            FlutterUiBridgeContract.METHOD_SCAN_DOCUMENT_WITH_CAMERA -> scanDocumentWithCamera(result)
+
             FlutterUiBridgeContract.METHOD_OPEN_NATIVE_PRINT -> {
                 startActivity(
                     Intent(this, MainActivity::class.java).apply {
@@ -1530,6 +1535,89 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    // ---- Phase 61a: platform document scanner (ML Kit via Google Play services) ----
+    private var pendingDocScanResult: MethodChannel.Result? = null
+
+    /** True only when Google Play services is usable. Without it the UI hides the entry point. */
+    private fun isDocumentScannerAvailable(): Boolean = runCatching {
+        com.google.android.gms.common.GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(this) == com.google.android.gms.common.ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+
+    private fun docScanReply(code: String): Map<String, Any?> = mapOf("ok" to false, "reason" to code)
+
+    private fun scanDocumentWithCamera(result: MethodChannel.Result) {
+        if (pendingDocScanResult != null) {
+            result.success(docScanReply("SCAN_IN_PROGRESS")); return
+        }
+        if (!isDocumentScannerAvailable()) {
+            result.success(docScanReply("SCANNER_UNAVAILABLE")); return
+        }
+        val options = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(false) // this feature is for photographing a page
+            .setPageLimit(10)
+            .setResultFormats(
+                com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+            )
+            .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        pendingDocScanResult = result
+        com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(options)
+            .getStartScanIntent(this)
+            .addOnSuccessListener { sender ->
+                try {
+                    @Suppress("DEPRECATION")
+                    startIntentSenderForResult(sender, REQUEST_DOCUMENT_SCAN, null, 0, 0, 0)
+                } catch (_: Throwable) {
+                    pendingDocScanResult?.success(docScanReply("SCANNER_UNAVAILABLE"))
+                    pendingDocScanResult = null
+                }
+            }
+            .addOnFailureListener {
+                pendingDocScanResult?.success(docScanReply("SCANNER_UNAVAILABLE"))
+                pendingDocScanResult = null
+            }
+    }
+
+    private fun handleDocumentScanResult(resultCode: Int, data: Intent?) {
+        val result = pendingDocScanResult ?: return
+        pendingDocScanResult = null
+        if (resultCode != Activity.RESULT_OK) {
+            result.success(docScanReply("SCAN_CANCELLED")); return
+        }
+        val scan = com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+            .fromActivityResultIntent(data)
+        val pdf = scan?.pdf
+        if (pdf == null) {
+            result.success(docScanReply("SCAN_FAILED")); return
+        }
+        activityScope.launch(Dispatchers.IO) {
+            val reply: Map<String, Any?> = runCatching {
+                // Copy into cache/scans so FileProvider can serve it (the only served dirs are scans/ and exports/).
+                val out = File(cacheDir, "scans/docscan_${System.currentTimeMillis()}.pdf")
+                out.parentFile?.mkdirs()
+                contentResolver.openInputStream(pdf.uri)?.use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                } ?: error("unreadable")
+                if (out.length() <= 0L) error("empty")
+                val uri = FileProvider.getUriForFile(applicationContext, "${applicationContext.packageName}.fileprovider", out)
+                val session = preparePrintSourceSession(uri)
+                printSourceSession = session
+                mapOf(
+                    "ok" to true,
+                    "reason" to "OK",
+                    "outputPath" to out.absolutePath,
+                    "pageCount" to pdf.pageCount,
+                    "preview" to previewStateMap(session)
+                )
+            }.getOrElse {
+                android.util.Log.w("DocScan", "scan result failed: ${it.javaClass.simpleName}")
+                docScanReply("SCAN_FAILED")
+            }
+            withContext(Dispatchers.Main) { result.success(reply) }
+        }
+    }
+
     private fun captureCameraScan(result: MethodChannel.Result) {
         if (pendingCameraResult != null) {
             result.error("camera_in_progress", "A camera capture is already in progress.", null)
@@ -1674,6 +1762,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         if (requestCode == REQUEST_CAMERA_SCAN) {
             handleCameraResult(resultCode)
+            return
+        }
+        if (requestCode == REQUEST_DOCUMENT_SCAN) {
+            handleDocumentScanResult(resultCode, data)
             return
         }
         // V2 importData: resume the waiting continuation for this requestCode.
@@ -2998,6 +3090,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 !it.lifecycleState.equals("CANCELED", true)
         }
         val lastSuccess = jobs.maxByOrNull { it.createdAt }?.takeIf { it.status.equals("SUCCESS", true) }
+        private const val REQUEST_DOCUMENT_SCAN = 42030
         val message = when {
             printers.isEmpty() -> "لا توجد طابعات محفوظة بعد — ابدأ بالاكتشاف."
             onlineCount > 0 -> "$onlineCount من ${printers.size} طابعة متصلة الآن."

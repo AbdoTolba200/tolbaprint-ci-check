@@ -944,6 +944,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Phase 61a: true only when the platform document scanner (Google Play services)
+  /// is usable. When false, HIDE the entry point (do not offer a worse fallback).
+  Future<bool> isDocumentScannerAvailable() async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isDocumentScannerAvailable') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Phase 61a: photograph a page (edge detection and perspective correction by the
+  /// platform scanner), up to 10 pages as one PDF, and make it the current print
+  /// source. Keys: ok, reason (OK | SCANNER_UNAVAILABLE | SCAN_CANCELLED |
+  /// SCAN_IN_PROGRESS | SCAN_FAILED), pageCount, outputPath, preview (same map as
+  /// the preview state). Quality is the phone camera's, not a scanner's: say so.
+  Future<Map<String, dynamic>> scanDocumentWithCamera() async {
+    if (kIsWeb) return const {'ok': false, 'reason': 'SCANNER_UNAVAILABLE'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('scanDocumentWithCamera');
+      if (raw == null) return const {'ok': false, 'reason': 'SCAN_FAILED'};
+      return Map<String, dynamic>.from(raw);
+    } catch (e) {
+      debugPrint('scanDocumentWithCamera failed: ${e.runtimeType}');
+      return const {'ok': false, 'reason': 'SCAN_FAILED'};
+    }
+  }
+
   Future<Map<String, dynamic>?> captureCameraScan() async {
     if (kIsWeb) return null;
     try {

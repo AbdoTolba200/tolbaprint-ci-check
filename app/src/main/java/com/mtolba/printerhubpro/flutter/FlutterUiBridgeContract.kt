@@ -37,6 +37,9 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PREVIEW_SUMMARY = "getPreviewSummary"
     const val EVENT_TYPE_SHARED_LINK = "shared_link"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
+    // Phase 61a: platform document scanner (GMS). isDocumentScannerAvailable gates the entry point.
+    const val METHOD_IS_DOCUMENT_SCANNER_AVAILABLE = "isDocumentScannerAvailable"
+    const val METHOD_SCAN_DOCUMENT_WITH_CAMERA = "scanDocumentWithCamera"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
     const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"
     const val METHOD_OPEN_PRINTER = "openPrinter"
