@@ -1,3 +1,4 @@
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/diagnostic_row.dart';
 import '../widgets/printer_visual_panel.dart';
+import '../widgets/section_card.dart';
 import '../widgets/status_chip.dart';
 
 /// Spec 7 / audit 19: Printer Capabilities as a STANDALONE page (previously
