@@ -31,6 +31,49 @@ use jni::JNIEnv;
 use net::{lpd_send, tcp_probe, tcp_send};
 use serde_json::{json, Value};
 
+/// A Rust panic that unwinds out of an `extern "system"` function aborts the whole
+/// app process. Run the body of every string-returning JNI entry point through
+/// this guard: a panic becomes the fallback string and the process keeps running.
+fn catch_native<T>(body: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).ok()
+}
+
+fn jni_guard(
+    env: &mut JNIEnv,
+    fallback: &str,
+    body: impl FnOnce(&mut JNIEnv) -> jstring,
+) -> jstring {
+    match catch_native(|| body(env)) {
+        Some(value) => value,
+        None => env
+            .new_string(fallback)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+    }
+}
+
+const PANIC_FALLBACK_JSON: &str =
+    "{\"ok\":false,\"classification\":\"Limited\",\"reason\":\"Native engine error (internal panic caught).\"}";
+
+#[cfg(test)]
+mod jni_guard_tests {
+    use super::catch_native;
+
+    #[test]
+    fn catch_native_returns_the_value_when_the_body_succeeds() {
+        assert_eq!(catch_native(|| 41 + 1), Some(42));
+    }
+
+    #[test]
+    fn catch_native_turns_a_panic_into_none() {
+        let result = catch_native(|| {
+            let missing: Option<i32> = None;
+            missing.unwrap()
+        });
+        assert_eq!(result, None);
+    }
+}
+
 fn to_rust_string(env: &mut JNIEnv, input: JString) -> String {
     env.get_string(&input)
         .map(|s| s.to_string_lossy().into_owned())
@@ -181,9 +224,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     input: JString,
 ) -> jstring {
-    let raw = to_rust_string(&mut env, input);
-    let normalized = normalize_identity(&raw);
-    env.new_string(normalized).unwrap().into_raw()
+    jni_guard(&mut env, "", |env| {
+        let raw = to_rust_string(env, input);
+        let normalized = normalize_identity(&raw);
+        env.new_string(normalized).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -202,9 +247,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     normalized_input: JString,
 ) -> jstring {
-    let text = to_rust_string(&mut env, normalized_input);
-    let vendor = detect_vendor(&text);
-    env.new_string(vendor).unwrap().into_raw()
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, normalized_input);
+        let vendor = detect_vendor(&text);
+        env.new_string(vendor).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -213,9 +260,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     normalized_input: JString,
 ) -> jstring {
-    let text = to_rust_string(&mut env, normalized_input);
-    let model = detect_model_family(&text);
-    env.new_string(model).unwrap().into_raw()
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, normalized_input);
+        let model = detect_model_family(&text);
+        env.new_string(model).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -224,22 +273,24 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     input: JString,
 ) -> jstring {
-    let raw = to_rust_string(&mut env, input);
-    let analysis = analyze_identity(&raw);
-    let json = serde_json::to_string(&analysis).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "normalizedIdentity": normalize_identity(&raw),
-            "vendor": "",
-            "modelFamily": "generic_network",
-            "deviceClass": "Unknown",
-            "confidenceScore": 0,
-            "isLegacy": false,
-            "isVirtual": false,
-            "aliasHits": [],
-            "reasons": ["Rust identity serialization failed."]
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, input);
+        let analysis = analyze_identity(&raw);
+        let json = serde_json::to_string(&analysis).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "normalizedIdentity": normalize_identity(&raw),
+                "vendor": "",
+                "modelFamily": "generic_network",
+                "deviceClass": "Unknown",
+                "confidenceScore": 0,
+                "isLegacy": false,
+                "isVirtual": false,
+                "aliasHits": [],
+                "reasons": ["Rust identity serialization failed."]
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -252,18 +303,20 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     service_type: JString,
     protocol_hint: JString,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let path_value = to_rust_string(&mut env, path);
-    let service_value = to_rust_string(&mut env, service_type);
-    let hint_value = to_rust_string(&mut env, protocol_hint);
-    let json = safe_json_string(endpoint_classification(
-        &host_value,
-        port,
-        &path_value,
-        &service_value,
-        &hint_value,
-    ));
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let path_value = to_rust_string(env, path);
+        let service_value = to_rust_string(env, service_type);
+        let hint_value = to_rust_string(env, protocol_hint);
+        let json = safe_json_string(endpoint_classification(
+            &host_value,
+            port,
+            &path_value,
+            &service_value,
+            &hint_value,
+        ));
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -303,8 +356,10 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     host: JString,
     port: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    env.new_string(last_seen_tls_fingerprint(&host_value, port)).unwrap().into_raw()
+    jni_guard(&mut env, "", |env| {
+        let host_value = to_rust_string(env, host);
+        env.new_string(last_seen_tls_fingerprint(&host_value, port)).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -320,26 +375,28 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     allow_self_signed_tls: jint,
     timeout_ms: jint,
 ) -> jstring {
-    let input = ipp_input(
-        to_rust_string(&mut env, host),
-        port,
-        to_rust_string(&mut env, path),
-        to_rust_string(&mut env, service_type),
-        to_rust_string(&mut env, protocol_hint),
-        timeout_ms,
-        allow_self_signed_tls != 0,
-    );
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let result = get_printer_attributes(input, &trace_id);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "operation": "Get-Printer-Attributes",
-            "classification": "Unsupported",
-            "reason": "Rust JSON serialization failed for Get-Printer-Attributes."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = get_printer_attributes(input, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Get-Printer-Attributes",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Get-Printer-Attributes."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -356,26 +413,28 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     allow_self_signed_tls: jint,
     timeout_ms: jint,
 ) -> jstring {
-    let input = ipp_input(
-        to_rust_string(&mut env, host),
-        port,
-        to_rust_string(&mut env, path),
-        to_rust_string(&mut env, service_type),
-        to_rust_string(&mut env, protocol_hint),
-        timeout_ms,
-        allow_self_signed_tls != 0,
-    );
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let result = get_job_attributes(input, job_id, &trace_id);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "operation": "Get-Job-Attributes",
-            "classification": "Unsupported",
-            "reason": "Rust JSON serialization failed for Get-Job-Attributes."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = get_job_attributes(input, job_id, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Get-Job-Attributes",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Get-Job-Attributes."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -393,27 +452,29 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     allow_self_signed_tls: jint,
     timeout_ms: jint,
 ) -> jstring {
-    let input = ipp_input(
-        to_rust_string(&mut env, host),
-        port,
-        to_rust_string(&mut env, path),
-        to_rust_string(&mut env, service_type),
-        to_rust_string(&mut env, protocol_hint),
-        timeout_ms,
-        allow_self_signed_tls != 0,
-    );
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let message_value = to_rust_string(&mut env, message);
-    let result = cancel_job(input, job_id, &message_value, &trace_id);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "operation": "Cancel-Job",
-            "classification": "Unsupported",
-            "reason": "Rust JSON serialization failed for Cancel-Job."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let trace_id = to_rust_string(env, request_trace_id);
+        let message_value = to_rust_string(env, message);
+        let result = cancel_job(input, job_id, &message_value, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Cancel-Job",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Cancel-Job."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -434,38 +495,40 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     timeout_ms: jint,
     payload: JByteArray,
 ) -> jstring {
-    let input = ipp_input(
-        to_rust_string(&mut env, host),
-        port,
-        to_rust_string(&mut env, path),
-        to_rust_string(&mut env, service_type),
-        to_rust_string(&mut env, protocol_hint),
-        timeout_ms,
-        allow_self_signed_tls != 0,
-    );
-    let payload = load_binary(&mut env, payload);
-    let job_options =
-        serde_json::from_str::<IppJobOptions>(&to_rust_string(&mut env, job_options_json))
-            .unwrap_or_default();
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let result = print_job(
-        input,
-        &to_rust_string(&mut env, document_name),
-        &to_rust_string(&mut env, mime_type),
-        &payload,
-        copies,
-        job_options,
-        &trace_id,
-    );
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "operation": "Print-Job",
-            "classification": "Unsupported",
-            "reason": "Rust JSON serialization failed for Print-Job."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let payload = load_binary(env, payload);
+        let job_options =
+            serde_json::from_str::<IppJobOptions>(&to_rust_string(env, job_options_json))
+                .unwrap_or_default();
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = print_job(
+            input,
+            &to_rust_string(env, document_name),
+            &to_rust_string(env, mime_type),
+            &payload,
+            copies,
+            job_options,
+            &trace_id,
+        );
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Print-Job",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Print-Job."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -477,21 +540,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     request_trace_id: JString,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let community_value = to_rust_string(&mut env, community);
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let result = snmp::probe_printer(&host_value, &community_value, timeout_ms, &trace_id);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "classification": "Limited",
-            "reason": "Rust JSON serialization failed for SNMP probe.",
-            "traceRequestId": trace_id,
-            "host": host_value,
-            "community": community_value
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let community_value = to_rust_string(env, community);
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = snmp::probe_printer(&host_value, &community_value, timeout_ms, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "classification": "Limited",
+                "reason": "Rust JSON serialization failed for SNMP probe.",
+                "traceRequestId": trace_id,
+                "host": host_value,
+                "community": community_value
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -503,20 +568,22 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     request_trace_id: JString,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let trace_id = to_rust_string(&mut env, request_trace_id);
-    let result = pjl::probe(&host_value, port, timeout_ms, &trace_id);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "classification": "Limited",
-            "reason": "Rust JSON serialization failed for PJL probe.",
-            "traceRequestId": trace_id,
-            "host": host_value,
-            "port": port
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = pjl::probe(&host_value, port, timeout_ms, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "classification": "Limited",
+                "reason": "Rust JSON serialization failed for PJL probe.",
+                "traceRequestId": trace_id,
+                "host": host_value,
+                "port": port
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -528,21 +595,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     pjl_result_json: JString,
     request_trace_id: JString,
 ) -> jstring {
-    let ipp_json = to_rust_string(&mut env, ipp_result_json);
-    let snmp_json = to_rust_string(&mut env, snmp_result_json);
-    let pjl_json = to_rust_string(&mut env, pjl_result_json);
-    let trace_id = to_rust_string(&mut env, request_trace_id);
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let ipp_json = to_rust_string(env, ipp_result_json);
+        let snmp_json = to_rust_string(env, snmp_result_json);
+        let pjl_json = to_rust_string(env, pjl_result_json);
+        let trace_id = to_rust_string(env, request_trace_id);
 
-    let merged = merge::merge_capability_status(&ipp_json, &snmp_json, &pjl_json, &trace_id);
-    let json = serde_json::to_string(&merged).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "classification": "Unknown",
-            "reason": "Rust JSON serialization failed for merged capability/status.",
-            "traceRequestId": trace_id
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+        let merged = merge::merge_capability_status(&ipp_json, &snmp_json, &pjl_json, &trace_id);
+        let json = serde_json::to_string(&merged).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "classification": "Unknown",
+                "reason": "Rust JSON serialization failed for merged capability/status.",
+                "traceRequestId": trace_id
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -553,22 +622,24 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     port: jint,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let result = tcp_probe(&host_value, port, timeout_ms);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "host": host_value,
-            "port": port,
-            "timeoutMs": timeout_ms,
-            "reachable": false,
-            "portOpen": false,
-            "latencyMs": 0,
-            "reason": "Rust JSON serialization failed for TCP probe.",
-            "error": "serialization_failed"
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = tcp_probe(&host_value, port, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "host": host_value,
+                "port": port,
+                "timeoutMs": timeout_ms,
+                "reachable": false,
+                "portOpen": false,
+                "latencyMs": 0,
+                "reason": "Rust JSON serialization failed for TCP probe.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -580,21 +651,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     timeout_ms: jint,
     payload: JByteArray,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let payload_bytes = load_binary(&mut env, payload);
-    let result = tcp_send(&host_value, port, &payload_bytes, timeout_ms);
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "host": host_value,
-            "port": port,
-            "timeoutMs": timeout_ms,
-            "bytesSent": 0,
-            "reason": "Rust JSON serialization failed for TCP send.",
-            "error": "serialization_failed"
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let payload_bytes = load_binary(env, payload);
+        let result = tcp_send(&host_value, port, &payload_bytes, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "host": host_value,
+                "port": port,
+                "timeoutMs": timeout_ms,
+                "bytesSent": 0,
+                "reason": "Rust JSON serialization failed for TCP send.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -607,29 +680,31 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     timeout_ms: jint,
     payload: JByteArray,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let queue_value = to_rust_string(&mut env, queue);
-    let job_name_value = to_rust_string(&mut env, job_name);
-    let payload_bytes = load_binary(&mut env, payload);
-    let result = lpd_send(
-        &host_value,
-        &queue_value,
-        &job_name_value,
-        &payload_bytes,
-        timeout_ms,
-    );
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "host": host_value,
-            "queue": queue_value,
-            "timeoutMs": timeout_ms,
-            "bytesSent": 0,
-            "reason": "Rust JSON serialization failed for LPD send.",
-            "error": "serialization_failed"
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let queue_value = to_rust_string(env, queue);
+        let job_name_value = to_rust_string(env, job_name);
+        let payload_bytes = load_binary(env, payload);
+        let result = lpd_send(
+            &host_value,
+            &queue_value,
+            &job_name_value,
+            &payload_bytes,
+            timeout_ms,
+        );
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "host": host_value,
+                "queue": queue_value,
+                "timeoutMs": timeout_ms,
+                "bytesSent": 0,
+                "reason": "Rust JSON serialization failed for LPD send.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 // ============================================================================
@@ -660,24 +735,26 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     port: jint,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    if let Some(reason) = validate_adaptive_probe_args(&host_value, port, timeout_ms) {
-        return env
-            .new_string(safe_json_string(json!({
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        if let Some(reason) = validate_adaptive_probe_args(&host_value, port, timeout_ms) {
+            return env
+                .new_string(safe_json_string(json!({
+                    "ok": false,
+                    "reason": reason
+                })))
+                .unwrap()
+                .into_raw();
+        }
+        let report = adaptive_probe(&host_value, port, timeout_ms);
+        let json = serde_json::to_string(&report).unwrap_or_else(|_| {
+            safe_json_string(json!({
                 "ok": false,
-                "reason": reason
-            })))
-            .unwrap()
-            .into_raw();
-    }
-    let report = adaptive_probe(&host_value, port, timeout_ms);
-    let json = serde_json::to_string(&report).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "reason": "Adaptive probe JSON serialization failed."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+                "reason": "Adaptive probe JSON serialization failed."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 /// Behaviorally classifies many ports of one host with bounded concurrency.
@@ -693,47 +770,49 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     ports_json: JString,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let ports_value = to_rust_string(&mut env, ports_json);
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let ports_value = to_rust_string(env, ports_json);
 
-    if let Some(reason) = validate_adaptive_probe_args(&host_value, 1, timeout_ms) {
-        return env
-            .new_string(safe_json_string(json!({
-                "ok": false,
-                "reason": reason
-            })))
-            .unwrap()
-            .into_raw();
-    }
-
-    let parsed_ports: Result<Vec<Value>, _> =
-        serde_json::from_str::<Vec<Value>>(&ports_value);
-    let ports: Vec<i32> = match parsed_ports {
-        Ok(entries) => entries
-            .iter()
-            .filter_map(|entry| entry.as_i64())
-            .filter(|p| (1..=65535).contains(p))
-            .map(|p| p as i32)
-            .collect(),
-        Err(_) => {
+        if let Some(reason) = validate_adaptive_probe_args(&host_value, 1, timeout_ms) {
             return env
                 .new_string(safe_json_string(json!({
                     "ok": false,
-                    "reason": "portsJson must be a JSON array of port numbers, e.g. [631,9100]."
+                    "reason": reason
                 })))
                 .unwrap()
-                .into_raw()
+                .into_raw();
         }
-    };
 
-    let reports = adaptive_probe_many(&host_value, &ports, timeout_ms);
-    let json = serde_json::to_string(&reports).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "reason": "Adaptive probe JSON serialization failed."
-        }))
-    });
-    env.new_string(json).unwrap().into_raw()
+        let parsed_ports: Result<Vec<Value>, _> =
+            serde_json::from_str::<Vec<Value>>(&ports_value);
+        let ports: Vec<i32> = match parsed_ports {
+            Ok(entries) => entries
+                .iter()
+                .filter_map(|entry| entry.as_i64())
+                .filter(|p| (1..=65535).contains(p))
+                .map(|p| p as i32)
+                .collect(),
+            Err(_) => {
+                return env
+                    .new_string(safe_json_string(json!({
+                        "ok": false,
+                        "reason": "portsJson must be a JSON array of port numbers, e.g. [631,9100]."
+                    })))
+                    .unwrap()
+                    .into_raw()
+            }
+        };
+
+        let reports = adaptive_probe_many(&host_value, &ports, timeout_ms);
+        let json = serde_json::to_string(&reports).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "reason": "Adaptive probe JSON serialization failed."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -746,44 +825,46 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     timeout_ms: jint,
     profile: JString,
 ) -> jstring {
-    let subnet_value = to_rust_string(&mut env, subnet);
-    let profile_value = to_rust_string(&mut env, profile);
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let subnet_value = to_rust_string(env, subnet);
+        let profile_value = to_rust_string(env, profile);
 
-    // Create discovery session
-    let scanner = NetworkScanner::new(
-        subnet_value.clone(),
-        start_host.clamp(1, 254) as u8,
-        end_host.clamp(1, 254) as u8,
-        timeout_ms.clamp(50, 5000),
-    );
+        // Create discovery session
+        let scanner = NetworkScanner::new(
+            subnet_value.clone(),
+            start_host.clamp(1, 254) as u8,
+            end_host.clamp(1, 254) as u8,
+            timeout_ms.clamp(50, 5000),
+        );
 
-    // Spec 42: bounded, paced, private-subnet-only sweep; the profile picks the limits.
-    let discovered_hosts = scanner.ping_sweep_with(
-        discovery::network_scanner::ScanLimits::from_profile_name(&profile_value),
-    );
+        // Spec 42: bounded, paced, private-subnet-only sweep; the profile picks the limits.
+        let discovered_hosts = scanner.ping_sweep_with(
+            discovery::network_scanner::ScanLimits::from_profile_name(&profile_value),
+        );
 
-    let result = json!({
-        "ok": true,
-        "sessionId": uuid::Uuid::new_v4().to_string(),
-        "hostsDiscovered": discovered_hosts.len(),
-        "hosts": discovered_hosts.iter().map(|h| {
-            json!({
-                "ip": h.ip,
-                "hostname": h.hostname,
-                "reachable": h.reachable,
-                "responseTimeMs": h.response_time_ms
-            })
-        }).collect::<Vec<_>>()
-    });
+        let result = json!({
+            "ok": true,
+            "sessionId": uuid::Uuid::new_v4().to_string(),
+            "hostsDiscovered": discovered_hosts.len(),
+            "hosts": discovered_hosts.iter().map(|h| {
+                json!({
+                    "ip": h.ip,
+                    "hostname": h.hostname,
+                    "reachable": h.reachable,
+                    "responseTimeMs": h.response_time_ms
+                })
+            }).collect::<Vec<_>>()
+        });
 
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "error": "JSON serialization failed"
-        }))
-    });
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "error": "JSON serialization failed"
+            }))
+        });
 
-    env.new_string(json).unwrap().into_raw()
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -794,74 +875,76 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     profile: JString,
     timeout_ms: jint,
 ) -> jstring {
-    let host_value = to_rust_string(&mut env, host);
-    let profile_value = to_rust_string(&mut env, profile);
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let profile_value = to_rust_string(env, profile);
 
-    // Determine port scan profile
-    let scan_profile = match profile_value.to_lowercase().as_str() {
-        "fast" => PortScanProfile::Fast,
-        "deep" => PortScanProfile::Deep,
-        _ => PortScanProfile::Balanced,
-    };
+        // Determine port scan profile
+        let scan_profile = match profile_value.to_lowercase().as_str() {
+            "fast" => PortScanProfile::Fast,
+            "deep" => PortScanProfile::Deep,
+            _ => PortScanProfile::Balanced,
+        };
 
-    // Port scanning
-    let port_prober = PortProber::new(host_value.clone(), timeout_ms as u32, scan_profile);
-    let open_ports = port_prober.scan();
+        // Port scanning
+        let port_prober = PortProber::new(host_value.clone(), timeout_ms as u32, scan_profile);
+        let open_ports = port_prober.scan();
 
-    // Protocol detection (behavioral, port-independent where possible)
-    let protocol_detector = ProtocolDetector::new(host_value.clone(), timeout_ms as u32);
-    let detected_protocols = protocol_detector
-        .detect_protocols(&open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>());
-    let host_classification = protocol_detector.classify_host(
-        &open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>(),
-        &detected_protocols,
-    );
+        // Protocol detection (behavioral, port-independent where possible)
+        let protocol_detector = ProtocolDetector::new(host_value.clone(), timeout_ms as u32);
+        let detected_protocols = protocol_detector
+            .detect_protocols(&open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>());
+        let host_classification = protocol_detector.classify_host(
+            &open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>(),
+            &detected_protocols,
+        );
 
-    let result = json!({
-        "ok": true,
-        "host": host_value,
-        "classification": host_classification.classification,
-        "confidenceScore": host_classification.confidence_score,
-        "isLikelyPrinter": host_classification.is_likely_printer,
-        "whyClassified": host_classification.why_classified,
-        "rejectedReasons": host_classification.rejected_reasons,
-        "detectedEndpoints": host_classification.detected_endpoints.iter().map(|ep| {
-            json!({
-                "protocol": ep.protocol,
-                "port": ep.port,
-                "path": ep.path,
-                "confidence": ep.confidence
-            })
-        }).collect::<Vec<_>>(),
-        "openPorts": open_ports.iter().map(|p| {
-            json!({
-                "port": p.port,
-                "open": p.open,
-                "responseTimeMs": p.response_time_ms,
-                "serviceHint": p.service_hint
-            })
-        }).collect::<Vec<_>>(),
-        "detectedProtocols": detected_protocols.iter().map(|p| {
-            json!({
-                "protocol": p.protocol,
-                "detected": p.detected,
-                "port": p.port,
-                "confidence": p.confidence,
-                "reason": p.reason,
-                "endpointPath": p.endpoint_path
-            })
-        }).collect::<Vec<_>>()
-    });
-
-    let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
+        let result = json!({
+            "ok": true,
             "host": host_value,
-            "error": "JSON serialization failed"
-        }))
-    });
+            "classification": host_classification.classification,
+            "confidenceScore": host_classification.confidence_score,
+            "isLikelyPrinter": host_classification.is_likely_printer,
+            "whyClassified": host_classification.why_classified,
+            "rejectedReasons": host_classification.rejected_reasons,
+            "detectedEndpoints": host_classification.detected_endpoints.iter().map(|ep| {
+                json!({
+                    "protocol": ep.protocol,
+                    "port": ep.port,
+                    "path": ep.path,
+                    "confidence": ep.confidence
+                })
+            }).collect::<Vec<_>>(),
+            "openPorts": open_ports.iter().map(|p| {
+                json!({
+                    "port": p.port,
+                    "open": p.open,
+                    "responseTimeMs": p.response_time_ms,
+                    "serviceHint": p.service_hint
+                })
+            }).collect::<Vec<_>>(),
+            "detectedProtocols": detected_protocols.iter().map(|p| {
+                json!({
+                    "protocol": p.protocol,
+                    "detected": p.detected,
+                    "port": p.port,
+                    "confidence": p.confidence,
+                    "reason": p.reason,
+                    "endpointPath": p.endpoint_path
+                })
+            }).collect::<Vec<_>>()
+        });
 
-    env.new_string(json).unwrap().into_raw()
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "host": host_value,
+                "error": "JSON serialization failed"
+            }))
+        });
+
+        env.new_string(json).unwrap().into_raw()
+    })
 }
 
 #[no_mangle]
@@ -870,133 +953,135 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     printer_json: JString,
 ) -> jstring {
-    // Parse input JSON
-    let printer_json_str = match to_rust_string(&mut env, printer_json) {
-        s if !s.is_empty() => s,
-        _ => {
-            return env
-                .new_string(safe_json_string(json!({
-                    "ok": false,
-                    "error": "Invalid printer JSON input"
-                })))
-                .unwrap()
-                .into_raw();
-        }
-    };
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        // Parse input JSON
+        let printer_json_str = match to_rust_string(env, printer_json) {
+            s if !s.is_empty() => s,
+            _ => {
+                return env
+                    .new_string(safe_json_string(json!({
+                        "ok": false,
+                        "error": "Invalid printer JSON input"
+                    })))
+                    .unwrap()
+                    .into_raw();
+            }
+        };
 
-    // Parse printer data
-    let printer_data: Value = match serde_json::from_str(&printer_json_str) {
-        Ok(data) => data,
-        Err(_) => {
-            return env
-                .new_string(safe_json_string(json!({
-                    "ok": false,
-                    "error": "Failed to parse printer JSON"
-                })))
-                .unwrap()
-                .into_raw();
-        }
-    };
+        // Parse printer data
+        let printer_data: Value = match serde_json::from_str(&printer_json_str) {
+            Ok(data) => data,
+            Err(_) => {
+                return env
+                    .new_string(safe_json_string(json!({
+                        "ok": false,
+                        "error": "Failed to parse printer JSON"
+                    })))
+                    .unwrap()
+                    .into_raw();
+            }
+        };
 
-    // Extract printer information
-    let ip = printer_data["ip"].as_str().unwrap_or("").to_string();
-    let hostname = printer_data["hostname"].as_str().unwrap_or("").to_string();
-    let model = printer_data["model"].as_str().unwrap_or("").to_string();
-    let vendor = printer_data["vendor"].as_str().unwrap_or("").to_string();
+        // Extract printer information
+        let ip = printer_data["ip"].as_str().unwrap_or("").to_string();
+        let hostname = printer_data["hostname"].as_str().unwrap_or("").to_string();
+        let model = printer_data["model"].as_str().unwrap_or("").to_string();
+        let vendor = printer_data["vendor"].as_str().unwrap_or("").to_string();
 
-    // Create PrinterDevice (simplified for now)
-    let printer = PrinterDevice {
-        id: uuid::Uuid::new_v4().to_string(),
-        ip,
-        hostname,
-        model,
-        vendor,
-        capabilities: None, // Will be populated by this query
-        last_seen: chrono::Utc::now(),
-        discovery_method: "capability_query".to_string(),
-        confidence_score: 1.0,
-    };
+        // Create PrinterDevice (simplified for now)
+        let printer = PrinterDevice {
+            id: uuid::Uuid::new_v4().to_string(),
+            ip,
+            hostname,
+            model,
+            vendor,
+            capabilities: None, // Will be populated by this query
+            last_seen: chrono::Utc::now(),
+            discovery_method: "capability_query".to_string(),
+            confidence_score: 1.0,
+        };
 
-    // Query capabilities
-    let engine = CapabilityEngine::new();
-    let result = engine.query_printer_capabilities(&printer);
+        // Query capabilities
+        let engine = CapabilityEngine::new();
+        let result = engine.query_printer_capabilities(&printer);
 
-    // Convert result to JSON
-    let response = if let Some(capabilities) = result.capabilities {
-        json!({
-            "ok": true,
-            "printer": {
-                "ip": result.printer.ip,
-                "hostname": result.printer.hostname,
-                "model": result.printer.model,
-                "vendor": result.printer.vendor
-            },
-            "capabilities": {
-                "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
-                    json!({
-                        "name": s.name,
-                        "widthMm": s.width_mm,
-                        "heightMm": s.height_mm,
-                        "isCustom": s.is_custom
-                    })
-                }).collect::<Vec<_>>(),
-                "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| {
-                    match t {
-                        crate::capabilities::models::MediaType::Plain => "Plain",
-                        crate::capabilities::models::MediaType::Glossy => "Glossy",
-                        crate::capabilities::models::MediaType::Matte => "Matte",
-                        crate::capabilities::models::MediaType::Photo => "Photo",
-                        crate::capabilities::models::MediaType::Cardstock => "Cardstock",
-                        crate::capabilities::models::MediaType::Transparency => "Transparency",
-                        crate::capabilities::models::MediaType::Envelope => "Envelope",
-                        crate::capabilities::models::MediaType::Labels => "Labels",
-                        crate::capabilities::models::MediaType::Custom(s) => s,
-                    }
-                }).collect::<Vec<_>>(),
-                "colorSupported": capabilities.is_color_supported(),
-                "duplexSupported": capabilities.is_duplex_supported(),
-                "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
-                    match p {
-                        crate::capabilities::models::Protocol::IPP => "IPP",
-                        crate::capabilities::models::Protocol::RAW => "RAW",
-                        crate::capabilities::models::Protocol::LPD => "LPD",
-                        crate::capabilities::models::Protocol::SNMP => "SNMP",
-                        crate::capabilities::models::Protocol::PJL => "PJL",
-                        crate::capabilities::models::Protocol::HTTP => "HTTP",
-                        crate::capabilities::models::Protocol::HTTPS => "HTTPS",
-                        crate::capabilities::models::Protocol::FTP => "FTP",
-                        crate::capabilities::models::Protocol::SMB => "SMB",
-                        crate::capabilities::models::Protocol::WSPrint => "WS-Print",
-                        crate::capabilities::models::Protocol::Custom(s) => s,
-                    }
-                }).collect::<Vec<_>>(),
-                "confidence": capabilities.confidence,
-                "sourceProtocols": capabilities.source_protocols
-            },
-            "queryTimeMs": result.query_time_ms,
-            "protocolsUsed": result.protocols_used,
-            "errors": result.errors
-        })
-    } else {
-        json!({
-            "ok": false,
-            "printer": {
-                "ip": result.printer.ip,
-                "hostname": result.printer.hostname
-            },
-            "error": "No capabilities discovered",
-            "protocolsUsed": result.protocols_used,
-            "errors": result.errors,
-            "queryTimeMs": result.query_time_ms
-        })
-    };
+        // Convert result to JSON
+        let response = if let Some(capabilities) = result.capabilities {
+            json!({
+                "ok": true,
+                "printer": {
+                    "ip": result.printer.ip,
+                    "hostname": result.printer.hostname,
+                    "model": result.printer.model,
+                    "vendor": result.printer.vendor
+                },
+                "capabilities": {
+                    "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
+                        json!({
+                            "name": s.name,
+                            "widthMm": s.width_mm,
+                            "heightMm": s.height_mm,
+                            "isCustom": s.is_custom
+                        })
+                    }).collect::<Vec<_>>(),
+                    "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| {
+                        match t {
+                            crate::capabilities::models::MediaType::Plain => "Plain",
+                            crate::capabilities::models::MediaType::Glossy => "Glossy",
+                            crate::capabilities::models::MediaType::Matte => "Matte",
+                            crate::capabilities::models::MediaType::Photo => "Photo",
+                            crate::capabilities::models::MediaType::Cardstock => "Cardstock",
+                            crate::capabilities::models::MediaType::Transparency => "Transparency",
+                            crate::capabilities::models::MediaType::Envelope => "Envelope",
+                            crate::capabilities::models::MediaType::Labels => "Labels",
+                            crate::capabilities::models::MediaType::Custom(s) => s,
+                        }
+                    }).collect::<Vec<_>>(),
+                    "colorSupported": capabilities.is_color_supported(),
+                    "duplexSupported": capabilities.is_duplex_supported(),
+                    "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
+                        match p {
+                            crate::capabilities::models::Protocol::IPP => "IPP",
+                            crate::capabilities::models::Protocol::RAW => "RAW",
+                            crate::capabilities::models::Protocol::LPD => "LPD",
+                            crate::capabilities::models::Protocol::SNMP => "SNMP",
+                            crate::capabilities::models::Protocol::PJL => "PJL",
+                            crate::capabilities::models::Protocol::HTTP => "HTTP",
+                            crate::capabilities::models::Protocol::HTTPS => "HTTPS",
+                            crate::capabilities::models::Protocol::FTP => "FTP",
+                            crate::capabilities::models::Protocol::SMB => "SMB",
+                            crate::capabilities::models::Protocol::WSPrint => "WS-Print",
+                            crate::capabilities::models::Protocol::Custom(s) => s,
+                        }
+                    }).collect::<Vec<_>>(),
+                    "confidence": capabilities.confidence,
+                    "sourceProtocols": capabilities.source_protocols
+                },
+                "queryTimeMs": result.query_time_ms,
+                "protocolsUsed": result.protocols_used,
+                "errors": result.errors
+            })
+        } else {
+            json!({
+                "ok": false,
+                "printer": {
+                    "ip": result.printer.ip,
+                    "hostname": result.printer.hostname
+                },
+                "error": "No capabilities discovered",
+                "protocolsUsed": result.protocols_used,
+                "errors": result.errors,
+                "queryTimeMs": result.query_time_ms
+            })
+        };
 
-    let json_str = serde_json::to_string(&response).unwrap_or_else(|_| {
-        safe_json_string(json!({
-            "ok": false,
-            "error": "JSON serialization failed"
-        }))
-    });
+        let json_str = serde_json::to_string(&response).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "error": "JSON serialization failed"
+            }))
+        });
 
-    env.new_string(json_str).unwrap().into_raw()
+        env.new_string(json_str).unwrap().into_raw()
+    })
 }
