@@ -92,6 +92,8 @@ class JobCheckpointJournal(
     private val store: CheckpointStore,
     private val clock: () -> Long = System::currentTimeMillis,
     private val retentionMs: Long = 24L * 60 * 60 * 1000,
+    /** A key acked within this window is a duplicate. Longer would block deliberate reprints of the same document. */
+    private val sentDedupeMs: Long = 7_000L,
     private val maxEntries: Int = 200
 ) {
     private val lock = Any()
@@ -126,7 +128,7 @@ class JobCheckpointJournal(
             when (existing.stage) {
                 CheckpointStage.SENDING -> return BeginDecision.InFlight(existing)
                 CheckpointStage.ACCEPTED, CheckpointStage.COMPLETED ->
-                    if (now - existing.updatedAtMs < retentionMs) return BeginDecision.AlreadySent(existing)
+                    if (now - existing.updatedAtMs < sentDedupeMs) return BeginDecision.AlreadySent(existing)
                 CheckpointStage.INTERRUPTED_UNCERTAIN -> return BeginDecision.NeedsUserConfirmation(existing)
                 else -> {}
             }
@@ -149,6 +151,9 @@ class JobCheckpointJournal(
     fun markSending(key: String) = move(key, CheckpointStage.SENDING, setOf(CheckpointStage.PREPARED))
     fun markAccepted(key: String) = move(key, CheckpointStage.ACCEPTED, setOf(CheckpointStage.SENDING))
     fun markCompleted(key: String) = move(key, CheckpointStage.COMPLETED, setOf(CheckpointStage.SENDING, CheckpointStage.ACCEPTED))
+    /** Transport reported an uncertain outcome (may have printed). Same state a restart would produce. */
+    fun markUncertain(key: String, detail: String) =
+        move(key, CheckpointStage.INTERRUPTED_UNCERTAIN, setOf(CheckpointStage.SENDING), detail)
     fun markFailed(key: String, detail: String) =
         move(key, CheckpointStage.FAILED, setOf(CheckpointStage.PREPARED, CheckpointStage.SENDING, CheckpointStage.ACCEPTED), detail)
 

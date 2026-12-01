@@ -1,0 +1,59 @@
+package com.mtolba.printerhubpro.printing
+
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Wraps one print submission with durable checkpoints (spec 34). Runs inside
+ * PrintSubmissionGuard. Never resends anything by itself.
+ *
+ * - AlreadySent / InFlight: rejected like the guard does.
+ * - NeedsUserConfirmation (an earlier attempt may have printed): this call is refused with
+ *   a plain explanation and the key is released, so pressing print again is the explicit
+ *   confirmation. One speed bump, never a silent resend and never a permanent block.
+ * - Uncertain transport outcome or cancellation during send: stored as "may have printed".
+ */
+suspend fun <T> JobCheckpointJournal.runJournaled(
+    key: String,
+    printerId: String,
+    block: suspend () -> Result<T>
+): Result<T> {
+    when (begin(key, printerId)) {
+        is BeginDecision.Proceed -> Unit
+        is BeginDecision.AlreadySent -> return Result.failure(
+            IllegalStateException("Duplicate print submission blocked: the printer already accepted this same request a moment ago.")
+        )
+        is BeginDecision.InFlight -> return Result.failure(
+            IllegalStateException("Duplicate print submission blocked: the same request is already running.")
+        )
+        is BeginDecision.NeedsUserConfirmation -> {
+            confirmResend(key)
+            return Result.failure(
+                IllegalStateException(
+                    "An earlier attempt of this exact print may already have printed. Check the printer, " +
+                        "then press print again if you want another copy."
+                )
+            )
+        }
+    }
+    markSending(key)
+    val result = try {
+        block()
+    } catch (c: CancellationException) {
+        markUncertain(key, "Canceled while sending")
+        throw c
+    } catch (t: Throwable) {
+        markFailed(key, t.message ?: t.javaClass.simpleName)
+        throw t
+    }
+    result.fold(
+        onSuccess = {
+            markAccepted(key)
+            markCompleted(key)
+        },
+        onFailure = { e ->
+            if (e is PrintOutcomeUncertainException) markUncertain(key, e.message ?: "Uncertain outcome")
+            else markFailed(key, e.message ?: e.javaClass.simpleName)
+        }
+    )
+    return result
+}

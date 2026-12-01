@@ -84,6 +84,9 @@ import com.mtolba.printerhubpro.printing.PresetValidator
 import com.mtolba.printerhubpro.printing.ResolvedPreset
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
+import com.mtolba.printerhubpro.printing.FileCheckpointStore
+import com.mtolba.printerhubpro.printing.JobCheckpointJournal
+import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
 import com.mtolba.printerhubpro.printing.TransportFallbackPolicy
@@ -204,6 +207,11 @@ class PrinterRepository(
         duplicateWindowMs = duplicateGuardWindowMs,
         maxRecentKeys = maxStoredRecentSubmissionKeys
     )
+    // Spec 34: durable per-job checkpoints. Recovery runs here, synchronously, so a job
+    // left in SENDING by a killed process is UNCERTAIN before any new submission starts.
+    private val jobJournal = JobCheckpointJournal(
+        FileCheckpointStore(java.io.File(context.filesDir, "job_checkpoints.json"))
+    ).also { runCatching { it.recoverAfterRestart() } }
     private val pipelineLogTag = "PrintPipeline"
     private val nativeIppGuardLock = Any()
     private val activeNativeIppSubmissionKeys = mutableSetOf<String>()
@@ -3416,7 +3424,8 @@ class PrinterRepository(
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
         // recent-success window rejected, failures never recorded as recent success.
-        return submissionGuard.run(key, block)
+        val printerId = key.split("|").getOrNull(1).orEmpty()
+        return submissionGuard.run(key) { jobJournal.runJournaled(key, printerId, block) }
     }
 
     private fun trimRecentSubmissions(now: Long) {
