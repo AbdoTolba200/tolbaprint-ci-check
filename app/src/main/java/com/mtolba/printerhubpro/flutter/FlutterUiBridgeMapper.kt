@@ -110,17 +110,17 @@ object FlutterUiBridgeMapper {
 
     fun jobFullSummary(job: PrintJob): Map<String, Any?> {
         val totalPages = job.pageCount.takeIf { it > 0 } ?: 1
-        val percent = when {
-            job.progressPercent in 0..100 -> job.progressPercent
-            // COMPLETED and SUCCESS are both terminal-success states in the
-            // stored lifecycle; a completed job must never show 0%.
-            job.status.equals(JobStatus.SUCCESS.name, ignoreCase = true) ||
-                job.status.equals(JobStatus.COMPLETED.name, ignoreCase = true) ||
-                job.lifecycleState.equals(JobStatus.SUCCESS.name, ignoreCase = true) ||
-                job.lifecycleState.equals(JobStatus.COMPLETED.name, ignoreCase = true) -> 100
-            else -> 0
-        }
-        val pagesPrinted = ((totalPages * percent) / 100.0).toInt().coerceIn(0, totalPages)
+        // null = progress NOT reported. 100 is only claimed for a completion the printer
+        // confirmed (same two facts PrinterRepository uses for lastSuccessAt); an estimate or
+        // an app-side "completed" with no reported percent must not look like 100% / all pages.
+        val percent = JobProgress.percent(
+            progressPercent = job.progressPercent,
+            status = job.status,
+            lifecycleState = job.lifecycleState,
+            truthfulEstimate = job.truthfulEstimate,
+            statusSource = job.statusSource
+        )
+        val pagesPrinted = percent?.let { ((totalPages * it) / 100.0).toInt().coerceIn(0, totalPages) }
         val normalizedStatus = normalizeJobStatus(job.lifecycleState.ifBlank { job.status })
         val canCancel = normalizedStatus in setOf("queued", "submitted", "processing", "printing")
         return mapOf(
@@ -134,7 +134,8 @@ object FlutterUiBridgeMapper {
             "createdAtText" to formatJobTimestamp(job.createdAt),
             "pagesPrinted" to pagesPrinted,
             "totalPages" to totalPages,
-            "progress" to percent / 100.0,
+            "progress" to percent?.let { it / 100.0 },
+            "progressReported" to (percent != null),
             "explanation" to job.message,
             "failureReason" to if (normalizedStatus == "failed") job.message else "",
             "canRetry" to (normalizedStatus == "failed"),
