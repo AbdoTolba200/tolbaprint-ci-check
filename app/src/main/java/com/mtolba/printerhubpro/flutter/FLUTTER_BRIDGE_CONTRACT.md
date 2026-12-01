@@ -137,3 +137,13 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - Codes: `PRINTER_CHANGED`, `TRAY_CHANGED`, `DUPLEX_CHANGED`, `COLOR_CHANGED`, `NO_PREVIOUS_DECISION`, plus any new material warning (`STATE_*`, `SUPPLY_LOW_*`, `TRAY_LOW`, `NO_MATCHING_TRAY`, `STALE_STATE`, `TRAY_LEVEL_UNKNOWN`, `PRINTER_OFFLINE`). Warnings the user already saw are not repeated.
 - Read-only: it never sends. The auto-switch policy stays off, so a printer that became busy is reported, not swapped.
 
+### Interrupted send: choose the pages to send again (patch 6m)
+- `planResume(originalRange?, totalPages?, startPage?, isPdf, pageSelection?)` gains `pageSelection`, a page list such as `"3-7, 9"` (Arabic-Indic digits and Arabic comma accepted). With it the plan is:
+  `{ok:true, capability, plan:{type:"pageSelection", range:"3-7,9", pages:[3,4,5,6,7,9], outsideOriginalSelection:[...], totalPagesKnown:bool}}`
+  or, when the selection cannot be used, `{ok:true, capability, plan:{type:"invalidSelection", reason}}` — show `reason`, do not submit.
+  `outsideOriginalSelection` lists selected pages the original job never asked for: warn the user, because those pages were not part of the first attempt.
+  Without `pageSelection` the old `startPage` behaviour is unchanged.
+- `resolveInterruptedSend(submissionKey, choice:"pageSelection", pageSelection:"3-7,9", originalRange?, totalPages?)` closes the interrupted entry for that page list and returns `{ok:true}`; an unusable selection returns `{ok:false, error:"INVALID_SELECTION", reason}`.
+- Order: plan -> submit the new job with `plan.range` as its page range -> `resolveInterruptedSend`. If the new print fails, leave the old entry pending.
+- PDF only: for any other document `capability` stays `RESEND_ALL_ONLY` and the honest choice is the whole document again.
+

@@ -1073,9 +1073,35 @@ class FlutterFrontendActivity : FlutterActivity() {
                         "plan" to mapOf("type" to "unsupported", "reason" to "Only PDFs can continue from a page.")
                     )
                 }
+                val originalRange = call.argument<String>(FlutterUiBridgeContract.ARG_ORIGINAL_RANGE).orEmpty()
+                val totalPages = call.argument<Int>(FlutterUiBridgeContract.ARG_TOTAL_PAGES)
+                val selection = call.argument<String>(FlutterUiBridgeContract.ARG_PAGE_SELECTION).orEmpty()
+                if (selection.isNotBlank()) {
+                    // Page list ("3-7, 9"): validated against the document, never guessed.
+                    val selectionPlan = com.mtolba.printerhubpro.printing.planResumeSelection(
+                        originalRange = originalRange,
+                        totalPages = totalPages,
+                        selection = selection
+                    )
+                    return@respondAsync mapOf(
+                        "ok" to true,
+                        "capability" to capability.name,
+                        "plan" to if (selectionPlan.ok) {
+                            mapOf(
+                                "type" to "pageSelection",
+                                "range" to selectionPlan.range,
+                                "pages" to selectionPlan.pages,
+                                "outsideOriginalSelection" to selectionPlan.outsideOriginalSelection,
+                                "totalPagesKnown" to selectionPlan.totalPagesKnown
+                            )
+                        } else {
+                            mapOf("type" to "invalidSelection", "reason" to (selectionPlan.error ?: ""))
+                        }
+                    )
+                }
                 val plan = com.mtolba.printerhubpro.printing.planContinueFrom(
-                    call.argument<String>(FlutterUiBridgeContract.ARG_ORIGINAL_RANGE).orEmpty(),
-                    call.argument<Int>(FlutterUiBridgeContract.ARG_TOTAL_PAGES),
+                    originalRange,
+                    totalPages,
                     call.argument<Int>(FlutterUiBridgeContract.ARG_START_PAGE) ?: 0
                 )
                 mapOf(
@@ -1096,6 +1122,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "continueFromPage" -> com.mtolba.printerhubpro.printing.InterruptedChoice.ContinueFromPage(
                         call.argument<Int>(FlutterUiBridgeContract.ARG_PAGE) ?: 0
                     )
+                    "pageSelection" -> {
+                        val selectionPlan = com.mtolba.printerhubpro.printing.planResumeSelection(
+                            originalRange = call.argument<String>(FlutterUiBridgeContract.ARG_ORIGINAL_RANGE).orEmpty(),
+                            totalPages = call.argument<Int>(FlutterUiBridgeContract.ARG_TOTAL_PAGES),
+                            selection = call.argument<String>(FlutterUiBridgeContract.ARG_PAGE_SELECTION).orEmpty()
+                        )
+                        if (!selectionPlan.ok) {
+                            return@respondAsync mapOf(
+                                "ok" to false,
+                                "error" to "INVALID_SELECTION",
+                                "reason" to (selectionPlan.error ?: "")
+                            )
+                        }
+                        com.mtolba.printerhubpro.printing.InterruptedChoice.PageSelection(selectionPlan.range!!)
+                    }
                     else -> return@respondAsync mapOf("ok" to false, "error" to "UNKNOWN_CHOICE")
                 }
                 if (repo.resolveInterruptedSend(key, choice)) mapOf("ok" to true)

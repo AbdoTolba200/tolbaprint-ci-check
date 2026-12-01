@@ -31,6 +31,8 @@ sealed class InterruptedChoice {
     object ResendAll : InterruptedChoice()
     /** The caller submits a NEW job for pages N..end; this entry is closed. */
     data class ContinueFromPage(val page: Int) : InterruptedChoice()
+    /** The caller submits a NEW job for exactly [range] ("3-7,9"); this entry is closed. */
+    data class PageSelection(val range: String) : InterruptedChoice()
 }
 
 /** Refused submission: an earlier attempt may already have printed and the user must choose. */
@@ -179,6 +181,14 @@ class JobCheckpointJournal(
                 items[key] = cur.copy(
                     stage = CheckpointStage.FAILED, updatedAtMs = clock(),
                     detail = "User continued from page ${choice.page} as a new job"
+                )
+            }
+            is InterruptedChoice.PageSelection -> {
+                val range = choice.range.trim()
+                if (range.isEmpty()) return false
+                items[key] = cur.copy(
+                    stage = CheckpointStage.FAILED, updatedAtMs = clock(),
+                    detail = "User chose pages $range as a new job"
                 )
             }
         }

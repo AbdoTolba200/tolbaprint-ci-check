@@ -129,6 +129,7 @@ object FlutterUiBridgeContract {
     const val ARG_ORIGINAL_RANGE = "originalRange"
     const val ARG_TOTAL_PAGES = "totalPages"
     const val ARG_START_PAGE = "startPage"
+    const val ARG_PAGE_SELECTION = "pageSelection"
     const val ARG_IS_PDF = "isPdf"
     const val ARG_PAGES = "pages"
     const val ARG_COLOR_CONTENT = "colorContent"
