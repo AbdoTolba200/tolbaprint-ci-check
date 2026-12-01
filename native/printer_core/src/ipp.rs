@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const IPP_VERSION_MAJOR: u8 = 0x01;
 const IPP_VERSION_MINOR: u8 = 0x01;
@@ -1363,6 +1363,10 @@ fn send_http_ipp(
     );
 
     let mut raw = Vec::new();
+    // Per-read timeouts alone let a printer that trickles bytes hold the call
+    // open indefinitely. The deadline is checked between reads, so the worst
+    // case is about three times the per-call timeout.
+    let response_deadline = Instant::now() + timeout.saturating_mul(2);
 
     if endpoint.scheme == "https" {
         rust_trace(trace_request_id, "TLS handshake starting...");
@@ -1435,8 +1439,7 @@ fn send_http_ipp(
                 message: format!("Flush failed (TLS): {e}"),
             })?;
 
-        tls_stream
-            .read_to_end(&mut raw)
+        read_response_bounded(&mut tls_stream, &mut raw, response_deadline, MAX_IPP_RESPONSE_BYTES)
             .map_err(|e| HttpSendError {
                 stage: HttpSendStage::ReadResponse,
                 message: format!("HTTP response read failed (TLS): {e}"),
@@ -1462,8 +1465,7 @@ fn send_http_ipp(
                 message: format!("Flush failed: {e}"),
             })?;
 
-        tcp_stream
-            .read_to_end(&mut raw)
+        read_response_bounded(&mut tcp_stream, &mut raw, response_deadline, MAX_IPP_RESPONSE_BYTES)
             .map_err(|e| HttpSendError {
                 stage: HttpSendStage::ReadResponse,
                 message: format!("HTTP response read failed: {e}"),
@@ -1474,6 +1476,97 @@ fn send_http_ipp(
         stage: HttpSendStage::ReadResponse,
         message: e,
     })
+}
+
+/// Upper bound for one IPP/HTTP response. Real responses are a few KB; this only
+/// stops a misbehaving peer from filling memory.
+const MAX_IPP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Reads until EOF like `read_to_end`, but fails once `deadline` has passed or
+/// the response would exceed `max_bytes`. Errors from the reader (including its
+/// own read timeout) are returned unchanged.
+fn read_response_bounded<R: Read>(
+    reader: &mut R,
+    raw: &mut Vec<u8>,
+    deadline: Instant,
+    max_bytes: usize,
+) -> io::Result<()> {
+    let mut chunk = [0u8; 8192];
+    loop {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "overall response deadline exceeded",
+            ));
+        }
+        match reader.read(&mut chunk) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                if raw.len() + n > max_bytes {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "response exceeds size limit",
+                    ));
+                }
+                raw.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod read_bound_tests {
+    use super::*;
+
+    /// Yields one byte per read after a pause, like a printer that trickles.
+    struct Trickle {
+        remaining: usize,
+        pause: Duration,
+    }
+    impl Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Ok(0);
+            }
+            std::thread::sleep(self.pause);
+            self.remaining -= 1;
+            buf[0] = b'x';
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn bounded_read_returns_everything_for_a_normal_response() {
+        let mut reader = io::Cursor::new(vec![7u8; 20000]);
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        read_response_bounded(&mut reader, &mut raw, deadline, 1 << 20).unwrap();
+        assert_eq!(raw.len(), 20000);
+    }
+
+    #[test]
+    fn bounded_read_stops_a_trickling_peer_at_the_deadline() {
+        let mut reader = Trickle { remaining: 1000, pause: Duration::from_millis(20) };
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_millis(200);
+        let started = Instant::now();
+        let err = read_response_bounded(&mut reader, &mut raw, deadline, 1 << 20).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(raw.len() < 1000);
+    }
+
+    #[test]
+    fn bounded_read_rejects_a_response_over_the_size_limit() {
+        let mut reader = io::Cursor::new(vec![1u8; 10000]);
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let err = read_response_bounded(&mut reader, &mut raw, deadline, 4096).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(raw.len() <= 4096);
+    }
 }
 
 fn parse_http_ipp_response(raw: &[u8]) -> Result<HttpIppResponse, String> {
