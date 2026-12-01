@@ -23,10 +23,19 @@ class SourceFormatPolicyTest {
         assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("x.xlsx", "").status)
         assertTrue(SourceFormatPolicy.classify("x.xlsx", "").label.contains("XLSX"))
         assertTrue(SourceFormatPolicy.classify("old.doc", "").label.contains("DOC"))
-        assertTrue(SourceFormatPolicy.classify("pic.heic", "image/heic").label.contains("HEIC"))
-        assertTrue(SourceFormatPolicy.classify("pic", "image/heic").label.contains("HEIC"))
+        assertTrue(SourceFormatPolicy.classify("pic.svg", "image/svg+xml").label.contains("SVG"))
+        assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("scan.tif", "image/tiff").status)
         assertTrue(SourceFormatPolicy.classify("data.bin", "application/octet-stream").label.contains("BIN"))
         assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("", "").status)
         assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("", "application/octet-stream").status)
+    }
+
+    @Test fun `heic heif avif are converted not refused`() {
+        val heic = SourceFormatPolicy.classify("IMG_1.HEIC", "image/heic")
+        assertEquals(Status.NEEDS_CONVERSION, heic.status)
+        assertTrue(heic.label.contains("HEIC"))
+        assertTrue(heic.note.contains("JPEG"))
+        assertEquals(Status.NEEDS_CONVERSION, SourceFormatPolicy.classify("noext", "image/heif").status)
+        assertEquals(Status.NEEDS_CONVERSION, SourceFormatPolicy.classify("a.avif", "").status)
     }
 }

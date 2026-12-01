@@ -569,7 +569,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_FETCH_URL_FOR_PRINT -> respondAsync(result) {
                 val url = call.argument<String>("url").orEmpty()
-                val r = com.mtolba.printerhubpro.network.UrlPrintFetcher.fetch(url, File(cacheDir, "url_prints"))
+                val r = com.mtolba.printerhubpro.network.UrlPrintFetcher.fetch(url, File(cacheDir, "scans/links"))
                 mapOf(
                     "ok" to r.ok,
                     "reason" to r.reason,
@@ -1672,14 +1672,15 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
-    private fun preparePrintSourceSession(uri: Uri): PrintSourceSession {
+    private fun preparePrintSourceSession(originalUri: Uri): PrintSourceSession {
         runCatching {
             contentResolver.takePersistableUriPermission(
-                uri,
+                originalUri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         }
-        val meta = PrintDocumentHelper.readFileMeta(applicationContext, uri)
+        var uri = originalUri
+        var meta = PrintDocumentHelper.readFileMeta(applicationContext, originalUri)
         // Spec 52b2: any file type may arrive (share sheet, open-with), but only formats
         // the print pipeline really handles become a session. Refuse the rest NOW with
         // the format named, instead of a generic failure at submit time.
@@ -1688,6 +1689,28 @@ class FlutterFrontendActivity : FlutterActivity() {
         )
         if (verdict.status == com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status.UNSUPPORTED) {
             error("UNSUPPORTED_FORMAT: ${verdict.label}")
+        }
+        if (verdict.status == com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status.NEEDS_CONVERSION) {
+            // HEIC/HEIF/AVIF photo: print a JPEG made on the device. The FileProvider serves
+            // cache/scans/, so the converted file lives in cache/scans/converted/.
+            val converted = com.mtolba.printerhubpro.printing.HeicToJpegConverter.convert(
+                applicationContext, originalUri, File(cacheDir, "scans/converted")
+            )
+            val file = converted.file
+            if (!converted.ok || file == null) {
+                error("UNSUPPORTED_FORMAT: ${verdict.label} (تعذر تحويلها على هذا الجهاز: ${converted.reason})")
+            }
+            uri = FileProvider.getUriForFile(
+                applicationContext,
+                "${applicationContext.packageName}.fileprovider",
+                file
+            )
+            val baseName = meta.displayName.substringBeforeLast('.', meta.displayName).ifBlank { "image" }
+            meta = PrintDocumentHelper.FileMeta(
+                displayName = "$baseName.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = file.length()
+            )
         }
         val isPdf = PrintDocumentHelper.isPdf(meta)
         val isImage = PrintDocumentHelper.isImage(meta)

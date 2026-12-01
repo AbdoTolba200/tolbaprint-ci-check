@@ -10,7 +10,11 @@ import java.util.Locale
  * text, and DOCX (text only, formatting lost). Everything else is refused.
  */
 object SourceFormatPolicy {
-    enum class Status { PRINTABLE, PRINTABLE_TEXT_ONLY, UNSUPPORTED }
+    /** NEEDS_CONVERSION: HEIC/HEIF/AVIF photos; converted to JPEG on the device before printing. */
+    enum class Status { PRINTABLE, PRINTABLE_TEXT_ONLY, NEEDS_CONVERSION, UNSUPPORTED }
+
+    const val CONVERSION_NOTE =
+        "تم تحويل الصورة إلى JPEG قبل الطباعة؛ قد تنخفض الجودة قليلاً وتُحذف بيانات الصورة (EXIF)، والملف المطبوع ليس نسخة مطابقة للأصل."
 
     data class Verdict(
         val status: Status,
@@ -20,9 +24,11 @@ object SourceFormatPolicy {
         val note: String = ""
     )
 
+    private val convertibleImages = mapOf(
+        "heic" to "صورة HEIC", "heif" to "صورة HEIF", "avif" to "صورة AVIF"
+    )
     private val undecodableImages = mapOf(
-        "heic" to "صورة HEIC", "heif" to "صورة HEIF", "svg" to "صورة SVG",
-        "tif" to "صورة TIFF", "tiff" to "صورة TIFF", "avif" to "صورة AVIF"
+        "svg" to "صورة SVG", "tif" to "صورة TIFF", "tiff" to "صورة TIFF"
     )
     private val otherUnsupported = mapOf(
         "doc" to "مستند Word القديم (DOC)",
@@ -41,8 +47,16 @@ object SourceFormatPolicy {
     fun classify(fileName: String, mimeType: String): Verdict {
         val ext = extensionOf(fileName)
         val mime = mimeType.trim().lowercase(Locale.US)
+        convertibleImages[ext]?.let { return Verdict(Status.NEEDS_CONVERSION, it, CONVERSION_NOTE) }
+        if (mime in setOf("image/heic", "image/heif", "image/heic-sequence", "image/avif")) {
+            return Verdict(
+                Status.NEEDS_CONVERSION,
+                "صورة ${mime.substringAfter('/').substringBefore('-').uppercase(Locale.US)}",
+                CONVERSION_NOTE
+            )
+        }
         undecodableImages[ext]?.let { return Verdict(Status.UNSUPPORTED, it) }
-        if (mime in setOf("image/heic", "image/heif", "image/svg+xml", "image/tiff", "image/avif")) {
+        if (mime in setOf("image/svg+xml", "image/tiff")) {
             return Verdict(Status.UNSUPPORTED, "صورة ${mime.substringAfter('/').substringBefore('+').uppercase(Locale.US)}")
         }
         if (mime.contains("pdf") || ext == "pdf") return Verdict(Status.PRINTABLE, "PDF")
