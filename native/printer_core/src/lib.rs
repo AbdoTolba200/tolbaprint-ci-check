@@ -1,3 +1,4 @@
+mod label;
 mod capabilities;
 mod discovery;
 mod identity;
