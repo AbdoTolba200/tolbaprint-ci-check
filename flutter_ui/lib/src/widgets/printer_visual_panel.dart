@@ -100,6 +100,13 @@ class PviStrings {
       'pviComponentDetails' => ar ? 'تفاصيل المكون' : 'Component details',
       'pviAdvancedMode' => ar ? 'الوضع المتقدم' : 'Advanced mode',
       'pviDataSource' => ar ? 'مصدر البيانات' : 'Data source',
+      'pviLastUpdatedLabel' => ar ? 'آخر تحديث' : 'Last updated',
+      'pviLevelBasis' => ar ? 'نوع القراءة' : 'Reading type',
+      'pviBasisReported' => ar
+          ? 'قراءة من الطابعة نفسها (الطابعات تقدّر المستوى، فهي تقريبية)'
+          : 'Reported by the printer itself (printers estimate levels, so treat as approximate)',
+      'pviBasisNoLevel' => ar ? 'الطابعة لم تُبلغ بمستوى' : 'The printer did not report a level',
+      'pviBasisCatalog' => ar ? 'وصف من الكتالوج فقط، لا قراءة' : 'Catalog description only, no reading',
       'pviPartNumber' => ar ? 'رقم القطعة' : 'Part number',
       'pviNotes' => ar ? 'ملاحظات' : 'Notes',
       'pviPosition' => ar ? 'الموضع على الصورة' : 'Position on image',
@@ -1289,6 +1296,15 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
           ),
         _sheetMeta(
           context,
+          label: PviStrings.of(context, 'pviLevelBasis'),
+          value: live == null
+              ? PviStrings.of(context, 'pviBasisCatalog')
+              : (live!.level != null
+                  ? PviStrings.of(context, 'pviBasisReported')
+                  : PviStrings.of(context, 'pviBasisNoLevel')),
+        ),
+        _sheetMeta(
+          context,
           label: PviStrings.of(context, 'pviDataSource'),
           value: (live?.source.isNotEmpty ?? false)
               ? live!.source
@@ -1296,7 +1312,7 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
         ),
         _sheetMeta(
           context,
-          label: 'lastUpdated',
+          label: PviStrings.of(context, 'pviLastUpdatedLabel'),
           value: live == null ? PviStrings.of(context, 'stNotReported') : pviFormatLastUpdated(context, live!.lastUpdated),
         ),
         if (component.partNumber.isNotEmpty)
@@ -1696,7 +1712,7 @@ class PviTrayCard extends StatelessWidget {
                 if (live != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    'lastUpdated: ${pviFormatLastUpdated(context, live.lastUpdated)}',
+                    '${PviStrings.of(context, 'pviLastUpdatedLabel')}: ${pviFormatLastUpdated(context, live.lastUpdated)}',
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],
