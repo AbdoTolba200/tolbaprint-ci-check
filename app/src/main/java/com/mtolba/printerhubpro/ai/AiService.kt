@@ -8,7 +8,8 @@ class AiService(
     private val availabilityService: AiAvailabilityService,
     private val promptBuilder: AiPromptBuilder,
     private val responseSanitizer: AiResponseSanitizer,
-    private val auditLogger: AiAuditLogger
+    private val auditLogger: AiAuditLogger,
+    private val consentGate: AiConsentGate = AiConsentGate.DENY
 ) {
 
     suspend fun checkHealth(settings: AppSettings, traceId: String = newAiTraceId("AI_HEALTH")): AiAvailabilitySnapshot {
@@ -18,6 +19,15 @@ class AiService(
         if (!preliminary.enabled || !preliminary.hasApiKey || provider == null) {
             auditLogger.logAvailability(traceId, preliminary)
             return preliminary.copy(lastCheckedAt = System.currentTimeMillis())
+        }
+        if (!consentGate.isAllowed(runtime.providerId, structured = true)) {
+            val denied = preliminary.copy(
+                available = false,
+                healthy = false,
+                reason = "Cloud consent is required."
+            )
+            auditLogger.logAvailability(traceId, denied)
+            return denied
         }
         val apiKey = settingsRepository.readApiKey(runtime.providerId)
         if (apiKey.isBlank()) {
@@ -41,7 +51,10 @@ class AiService(
         traceId: String = newAiTraceId("AI_EXPLAIN")
     ): Result<AiExplainResponse> {
         val prompt = promptBuilder.explain(request)
-        return completeWithRetries(settings, "explain", prompt, traceId, AiResponseMode.JSON)
+        return completeWithRetries(
+            settings, "explain", prompt, traceId, AiResponseMode.JSON,
+            sendsDocumentContent = request.includeRawDocumentContent
+        )
             .map { providerResult ->
                 responseSanitizer.explain(providerResult.content, providerResult.providerId, traceId, providerResult.latencyMs)
             }
@@ -83,12 +96,36 @@ class AiService(
             }
     }
 
+    /**
+     * Entry point for the brain's cloud path. [prompt] must already be built from the
+     * structural allow-list (brain.cloud.CloudAllowList). One attempt, caller-set timeout.
+     */
+    suspend fun completeStructured(
+        settings: AppSettings,
+        requestType: String,
+        prompt: String,
+        timeoutMs: Int,
+        traceId: String = newAiTraceId("AI_BRAIN")
+    ): Result<String> {
+        return completeWithRetries(
+            settings, requestType, prompt, traceId, AiResponseMode.JSON,
+            structured = true,
+            sendsDocumentContent = false,
+            timeoutOverrideMs = timeoutMs,
+            retriesOverride = 0
+        ).map { it.content }
+    }
+
     private suspend fun completeWithRetries(
         settings: AppSettings,
         requestType: String,
         prompt: String,
         traceId: String,
-        responseMode: AiResponseMode
+        responseMode: AiResponseMode,
+        structured: Boolean = false,
+        sendsDocumentContent: Boolean = false,
+        timeoutOverrideMs: Int? = null,
+        retriesOverride: Int? = null
     ): Result<ProviderResponseEnvelope> {
         val runtime = availabilityService.runtimeConfig(settings)
         if (!runtime.enabled) {
@@ -96,22 +133,27 @@ class AiService(
         }
         val provider = providers[runtime.providerId]
             ?: return Result.failure(IllegalStateException("Provider '${runtime.providerId}' not supported."))
+        if (!consentGate.isAllowed(provider.id, structured)) {
+            return Result.failure(IllegalStateException("Cloud consent is required."))
+        }
         val apiKey = settingsRepository.readApiKey(runtime.providerId)
         if (apiKey.isBlank()) {
             return Result.failure(IllegalStateException("API key is missing for provider '${runtime.providerId}'."))
         }
-        if (!runtime.allowRawDocumentContent && prompt.contains("document-content", ignoreCase = true)) {
+        // Structural: the caller declares whether the request carries document content.
+        if (sendsDocumentContent && !runtime.allowRawDocumentContent) {
             return Result.failure(IllegalStateException("Raw document content cannot be sent to AI."))
         }
 
         var lastError = "Unknown AI error"
-        val attempts = runtime.retryCount + 1
+        val attempts = (retriesOverride ?: runtime.retryCount).coerceIn(0, 3) + 1
+        val effectiveTimeoutMs = timeoutOverrideMs?.coerceIn(500, 30_000) ?: runtime.timeoutMs
         for (attempt in 1..attempts) {
-            auditLogger.logRequest(traceId, provider.id, requestType, prompt)
+            auditLogger.logRequest(traceId, provider.id, requestType)
             val completion = provider.complete(
                 apiKey = apiKey,
                 prompt = prompt,
-                timeoutMs = runtime.timeoutMs,
+                timeoutMs = effectiveTimeoutMs,
                 traceId = traceId,
                 responseMode = responseMode
             )

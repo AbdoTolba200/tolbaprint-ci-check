@@ -1,20 +1,19 @@
 package com.mtolba.printerhubpro.ai
 
 import com.mtolba.printerhubpro.core.DiagnosticsEngine
-import java.security.MessageDigest
 
 class AiAuditLogger {
 
-    fun logRequest(traceId: String, providerId: String, requestType: String, prompt: String) {
+    // Privacy rule: prompts and responses are never written here, not even as a hash
+    // or a length. A hash of a short structured prompt can be guessed by trying values.
+    fun logRequest(traceId: String, providerId: String, requestType: String) {
         DiagnosticsEngine.log(
             traceId = traceId,
             layer = "ai-audit",
             message = "AI request",
             data = mapOf(
                 "provider" to providerId,
-                "requestType" to requestType,
-                "promptHash" to sha256(prompt),
-                "promptLength" to prompt.length.toString()
+                "requestType" to requestType
             )
         )
     }
@@ -38,7 +37,7 @@ class AiAuditLogger {
                 "ok" to ok.toString(),
                 "latencyMs" to latencyMs.toString(),
                 "statusCode" to statusCode.toString(),
-                "error" to errorMessage.take(180)
+                "failed" to errorKind(ok, statusCode)
             )
         )
     }
@@ -60,9 +59,13 @@ class AiAuditLogger {
         )
     }
 
-    private fun sha256(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(text.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { byte -> "%02x".format(byte) }.take(24)
+    // Provider error bodies can echo request data, so only a coarse class is logged.
+    private fun errorKind(ok: Boolean, statusCode: Int): String = when {
+        ok -> "none"
+        statusCode == 401 || statusCode == 403 -> "auth"
+        statusCode == 429 -> "rate_limited"
+        statusCode in 500..599 -> "provider_error"
+        statusCode in 400..499 -> "rejected"
+        else -> "network_or_other"
     }
 }

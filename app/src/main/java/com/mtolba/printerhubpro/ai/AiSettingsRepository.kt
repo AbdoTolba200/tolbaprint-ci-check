@@ -12,9 +12,10 @@ class AiSettingsRepository(
 
     fun clearApiKey(providerId: String): Result<Unit> = secureStore.clearApiKey(providerId)
 
+    fun keyState(providerId: String): AiKeyState = secureStore.readKey(providerId)
+
+    // The key is never echoed back, not even partly. Only the fixed dots tell the user a key is saved.
     fun maskedKeyPreview(providerId: String): String {
-        val key = readApiKey(providerId)
-        if (key.length < 8) return ""
-        return "${key.take(4)}••••${key.takeLast(2)}"
+        return if (secureStore.hasApiKey(providerId)) "••••••••" else ""
     }
 }

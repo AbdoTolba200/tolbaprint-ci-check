@@ -10,7 +10,7 @@ class AiAvailabilityService(
     fun runtimeConfig(settings: AppSettings): AiRuntimeConfig {
         return AiRuntimeConfig(
             enabled = settings.aiEnabled,
-            providerId = settings.aiProviderId.ifBlank { DEFAULT_PROVIDER },
+            providerId = settings.aiProviderId.trim().ifBlank { DEFAULT_PROVIDER },
             timeoutMs = settings.aiTimeoutMs.coerceIn(1500, 30_000),
             retryCount = settings.aiRetryCount.coerceIn(0, 3),
             allowRawDocumentContent = settings.aiAllowRawDocumentContent
@@ -31,6 +31,17 @@ class AiAvailabilityService(
                 healthy = false,
                 available = false,
                 reason = "تم إيقاف الذكاء الاصطناعي من إعدادات المستخدم."
+            )
+        }
+        if (runtime.providerId.isBlank()) {
+            return AiAvailabilitySnapshot(
+                enabled = true,
+                optedIn = false,
+                providerId = "",
+                hasApiKey = false,
+                healthy = false,
+                available = false,
+                reason = "لم يتم اختيار مزوّد بعد."
             )
         }
         if (provider == null) {
@@ -80,6 +91,8 @@ class AiAvailabilityService(
     }
 
     companion object {
-        const val DEFAULT_PROVIDER = "deepseek"
+        // No default cloud provider: nothing is preselected before the user picks one and
+        // gives consent. A blank id never matches a provider, so no request can be built.
+        const val DEFAULT_PROVIDER = ""
     }
 }
