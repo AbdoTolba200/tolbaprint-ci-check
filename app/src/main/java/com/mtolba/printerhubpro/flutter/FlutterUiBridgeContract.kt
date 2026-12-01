@@ -320,14 +320,5 @@ object FlutterUiBridgeContract {
     // delete/apply identify the preset by its name.
     const val ARG_PRESET = "preset"
     const val ARG_PRESET_NAME = "presetName"
-
-    // Suggestion layer (handled by brain.ui.BrainUiBridge; names mirrored here
-    // so the Dart side and this contract stay in one place). No "ai" wording.
-    // Consent methods (getCloudConsentStatus, grantCloudConsent,
-    // revokeCloudConsent) are owned by the cloud/consent patch.
-    const val METHOD_SUGGEST_SETTINGS = "suggestSettings"
-    const val METHOD_EXPLAIN_FAULT = "explainFault"
-    const val METHOD_LIST_SAVED_SUGGESTIONS = "listSavedSuggestions"
-    const val METHOD_DELETE_SAVED_SUGGESTION = "deleteSavedSuggestion"
-    const val METHOD_RESET_SAVED_SUGGESTIONS = "resetSavedSuggestions"
+    // Suggestion layer methods live in brain.ui.BrainUiBridge (one source of truth).
 }
