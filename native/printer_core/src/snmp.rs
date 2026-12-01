@@ -683,10 +683,12 @@ fn map_consumable_state(level: i32, max_capacity: i32) -> String {
         }
         return "OK".to_string();
     }
-    if level <= 10 {
-        return "LOW".to_string();
-    }
-    "OK".to_string()
+    // RFC 3805: prtMarkerSuppliesLevel is in prtMarkerSuppliesSupplyUnit
+    // units (pages, grams, ...) unless max capacity is reported, so a raw
+    // level is not a percentage and cannot be compared with the 10% line.
+    // Some supply is present, but its health is not quantified: say UNKNOWN
+    // rather than inventing LOW (or OK) from the raw number.
+    "UNKNOWN".to_string()
 }
 
 fn snmp_get(
@@ -1173,6 +1175,18 @@ mod tests {
     #[test]
     fn consumable_zero_is_empty_and_ratio_drives_low() {
         assert_eq!(map_consumable_state(0, 100), "EMPTY");
+        assert_eq!(map_consumable_state(5, 100), "LOW");
+        assert_eq!(map_consumable_state(60, 100), "OK");
+    }
+
+    #[test]
+    fn unquantified_consumable_level_is_unknown_not_low() {
+        // Without max capacity the level is raw units, not a percentage, so a
+        // small number must not become LOW and a large one must not become OK.
+        assert_eq!(map_consumable_state(5, -1), "UNKNOWN");
+        assert_eq!(map_consumable_state(5, 0), "UNKNOWN");
+        assert_eq!(map_consumable_state(60, -1), "UNKNOWN");
+        // A reported capacity still drives LOW and OK from the ratio.
         assert_eq!(map_consumable_state(5, 100), "LOW");
         assert_eq!(map_consumable_state(60, 100), "OK");
     }
