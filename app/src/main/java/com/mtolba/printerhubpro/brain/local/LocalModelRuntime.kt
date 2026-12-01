@@ -166,6 +166,12 @@ class LocalModelRuntime(
             return LocalOutcome.Unavailable(_state.value)
         }
         if (!inferMutex.tryLock()) return LocalOutcome.Busy
+        // unloadIfIdle may have freed the engine between the read above and the lock: look again under the lock.
+        val stillLive = synchronized(lock) { _state.value == ModelState.Ready && engine === eng }
+        if (!stillLive) {
+            inferMutex.unlock()
+            return LocalOutcome.Unavailable(_state.value)
+        }
         val req = GenerationRequest(
             prompt = task.prompt,
             grammar = task.grammar,
@@ -180,6 +186,7 @@ class LocalModelRuntime(
                 Result.failure(t)
             } finally {
                 inferMutex.unlock()
+                recoverIfStuck(eng)
             }
         }
         try {
@@ -207,6 +214,16 @@ class LocalModelRuntime(
             StopReason.MAX_TOKENS -> LocalOutcome.Output(g.text, false, m)
             StopReason.DEADLINE, StopReason.CANCELLED -> LocalOutcome.TimedOut
             StopReason.CONTEXT_FULL, StopReason.ERROR -> LocalOutcome.Error(g.stop.name)
+        }
+    }
+
+    /** A job that overran and was marked stuck has now returned, so the engine is usable again. */
+    private fun recoverIfStuck(e: LlmEngine) {
+        synchronized(lock) {
+            val s = _state.value
+            if (!closed && engine === e && s is ModelState.Failed && s.reason == FailReason.INFERENCE_STUCK) {
+                _state.value = ModelState.Ready
+            }
         }
     }
 
