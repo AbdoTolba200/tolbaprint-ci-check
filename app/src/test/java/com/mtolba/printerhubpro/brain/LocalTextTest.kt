@@ -190,3 +190,68 @@ class LocalTextCopiesTest {
         assertEquals(3, (PresetGate { it }.validate(req, res) as BrainResult.Settings).suggestion.copies)
     }
 }
+
+class LocalTextRulesRegressionTest {
+    private val opposite = BASE.copy(colorMode = ColorMode.COLOR, duplexMode = DuplexMode.DUPLEX_LONG, quality = PrintQuality.HIGH)
+
+    private fun read(text: String, current: SettingsChoice = BASE) = RulesTextInterpreter.interpret(
+        LocalTextRequest(facts(), DocFacts(FileFormat.PDF, 3, 1), current, LocalText.request(text))
+    )
+
+    /** Read from two different starting drafts so a result that merely keeps the old value cannot pass. */
+    private fun both(text: String) = listOf(BASE, opposite).map { read(text, it).suggestion }
+
+    @Test fun blackAndWhiteWithDefiniteArticleIsMono() {
+        for (t in listOf("اطبعها بالأبيض والأسود", "اطبع الصورة بالأبيض والأسود", "بالأسود والأبيض")) {
+            both(t).forEach { assertEquals(t, ColorMode.MONO, it.colorMode) }
+        }
+    }
+
+    @Test fun donAndLaysaAreNegators() {
+        both("اطبع دون ألوان").forEach { assertEquals(ColorMode.MONO, it.colorMode) }
+        both("اطبع ليس على وجهين").forEach { assertEquals(DuplexMode.SIMPLEX, it.duplexMode) }
+        both("مش على وجهين").forEach { assertEquals(DuplexMode.SIMPLEX, it.duplexMode) }
+    }
+
+    @Test fun negationDoesNotReachTheNextSetting() {
+        both("no color, two sided").forEach {
+            assertEquals(ColorMode.MONO, it.colorMode)
+            assertEquals(DuplexMode.DUPLEX_LONG, it.duplexMode)
+        }
+        both("no duplex, color").forEach {
+            assertEquals(DuplexMode.SIMPLEX, it.duplexMode)
+            assertEquals(ColorMode.COLOR, it.colorMode)
+        }
+        both("بدون ألوان وعلى وجهين").forEach {
+            assertEquals(ColorMode.MONO, it.colorMode)
+            assertEquals(DuplexMode.DUPLEX_LONG, it.duplexMode)
+        }
+    }
+
+    @Test fun paperSizeDigitIsNotACopyCount() {
+        val r = read("A5 نسخة واحدة", BASE.copy(copies = 3))
+        assertEquals(PaperSize.A5, r.suggestion.paperSize)
+        assertEquals(1, r.suggestion.copies)
+        assertEquals(3, read("A4 نسخ 3", BASE.copy(copies = 1)).suggestion.copies)
+        assertEquals(2, read("a4 2 copies", BASE.copy(copies = 1)).suggestion.copies)
+        // No stated count at all: keep the current value, never the digit from the paper size.
+        assertEquals(4, read("اطبع A5", BASE.copy(copies = 4)).suggestion.copies)
+    }
+
+    @Test fun saveInkOnAPhotoIsDraftNotHigh() {
+        for (t in listOf("وفر الحبر في الصورة", "اطبع الصورة وفر الحبر", "print the photo, save ink")) {
+            both(t).forEach { assertEquals(t, PrintQuality.DRAFT, it.quality) }
+        }
+    }
+
+    @Test fun photoAloneStillGetsHighQualityAndColor() {
+        val r = read("اطبع الصورة")
+        assertEquals(PrintQuality.HIGH, r.suggestion.quality)
+        assertEquals(ColorMode.COLOR, r.suggestion.colorMode)
+    }
+
+    @Test fun unknownTextAbstains() {
+        assertEquals(0f, read("اهلا يا باشا").meta.confidence)
+        assertEquals(0f, read("").meta.confidence)
+    }
+}

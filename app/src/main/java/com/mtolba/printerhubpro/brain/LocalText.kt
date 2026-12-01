@@ -67,15 +67,18 @@ interface LocalTextProvider {
  * snippet is ignored here (only a model reads it).
  */
 object RulesTextInterpreter {
-    private val NEGATORS = setOf("مش", "بدون", "بلا", "غير", "no", "without", "not", "dont", "don't")
+    private val NEGATORS = setOf("مش", "بدون", "دون", "بلا", "غير", "ليس", "لا", "no", "without", "not", "dont", "don't")
 
     private val COLOR = listOf("الوان", "ملون", "color", "colour", "colored")
-    private val MONO = listOf("ابيض واسود", "ابيض و اسود", "اسود وابيض", "اسود و ابيض", "black and white", "black white", "bw", "mono", "grayscale", "رمادي")
+    private val MONO = listOf("ابيض واسود", "ابيض والاسود", "ابيض و اسود", "اسود وابيض", "اسود والابيض", "اسود و ابيض", "black and white", "black white", "bw", "mono", "grayscale", "رمادي")
     private val DUPLEX_LONG = listOf("وجهين", "وش وضهر", "وش و ضهر", "ناحيتين", "duplex", "both sides", "two sided", "double sided", "2 sided")
     private val DUPLEX_SHORT = listOf("الحافه القصيره", "short edge")
     private val SIMPLEX = listOf("وجه واحد", "ناحيه واحده", "single sided", "one sided", "one side", "simplex")
     private val HIGH = listOf("جوده عاليه", "جوده عالي", "احسن جوده", "high quality", "best quality")
-    private val DRAFT = listOf("مسوده", "توفير", "draft", "economy")
+    private val DRAFT = listOf(
+        "مسوده", "توفير", "وفر الحبر", "وفر حبر", "وفر في الحبر", "وفر التونر", "draft", "economy",
+        "save ink", "ink saver", "save toner", "toner saver"
+    )
     private val PHOTO = listOf("صوره", "صور", "فوتو", "photo")
 
     fun interpret(request: LocalTextRequest): BrainResult.Settings {
@@ -149,8 +152,8 @@ object RulesTextInterpreter {
     }
 
     const val EXPLICIT_REQUEST_CONFIDENCE = 0.9f
-    private val COPIES_NUMBER = Regex("""(\d{1,3}) ?(نسخ|نسخه|نسخة|copies|copy)""")
-    private val COPIES_NUMBER_AFTER = Regex("""(نسخ|نسخه|copies) ?(\d{1,3})""")
+    private val COPIES_NUMBER = Regex("""(?<![\p{L}\p{N}])(\d{1,3}) ?(نسخ|نسخه|نسخة|copies|copy)""")
+    private val COPIES_NUMBER_AFTER = Regex("""(نسخ|نسخه|copies) ?(\d{1,3})(?![\p{L}\p{N}])""")
 
     /** "3 نسخ", "نسختين", "3 copies", "two copies". 1 to 99, else null. */
     private fun parseCopies(text: String): Int? {
@@ -201,10 +204,26 @@ object RulesTextInterpreter {
 
     private fun hasToken(text: String, key: String) = tokenIndex(text, key) >= 0
 
+    /**
+     * Words that name a setting. A negator never reaches across one of these: in "no color, two sided"
+     * the "no" belongs to color only, so duplex is not negated.
+     */
+    private val SETTING_WORDS = setOf(
+        "الوان", "ملون", "color", "colour", "colored", "ابيض", "اسود", "الابيض", "الاسود", "white", "black",
+        "mono", "bw", "grayscale", "رمادي", "وجهين", "الوجهين", "وش", "وضهر", "ناحيتين", "duplex", "sided", "side",
+        "simplex", "جوده", "مسوده", "توفير", "draft", "economy", "quality", "صوره", "صور", "فوتو", "photo",
+        "نسخ", "نسخه", "copies", "copy"
+    )
+
     private fun isNegated(text: String, at: Int): Boolean {
         // Start from the beginning of the token that holds the match ("الوجهين" matched at "وجهين").
         val tokenStart = text.lastIndexOf(' ', at.coerceIn(0, text.length)) + 1
         val before = text.substring(0, tokenStart).trim().split(" ").filter { it.isNotEmpty() }
-        return before.takeLast(2).any { it in NEGATORS }
+        // Look at the two nearest tokens, nearest first. Stop at the first other setting word.
+        for (t in before.takeLast(2).asReversed()) {
+            if (t in NEGATORS) return true
+            if (t in SETTING_WORDS) return false
+        }
+        return false
     }
 }
