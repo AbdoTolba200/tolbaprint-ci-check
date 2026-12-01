@@ -111,3 +111,10 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
   - Resend all: call this, then print the same request again (same submission key, so it proceeds). May duplicate pages already printed.
   - Continue from page N: call `planResume`, submit a NEW print with `plan.range` as its page range (a different range gives a different submission key), then call `resolveInterruptedSend(key, "continueFromPage", page: N)` to close the old entry. Do the print first: if the new print fails, leave the old entry pending.
 
+### submitPrintPlan: secure-print trace id, and the interrupted-send error (patch 6l0)
+- `submitPrintPlan` takes an optional `requestTraceId` argument. When it is non-blank it becomes the job's payload requestTraceId (and the canonical plan `requestId`), i.e. the id the PIN was registered under with `setSecurePrint`. When it is absent or blank a fresh id is generated as before. Send it only for secure print.
+- When an earlier attempt of the same job may already have printed, `submitPrintPlan` RETURNS this map instead of submitting (it is not a channel error):
+  `{submitted:false, error:"INTERRUPTED_SEND_DECISION_REQUIRED", submissionKey:<key>, message:<text>, pagesPrintedKnown:false, interruptedAtPage:null}`
+  Show the choice dialog straight from this result (no `getInterruptedSends` poll needed): `resolveInterruptedSend(submissionKey, "resendAll")` then print again; or `planResume(...)`, submit a new print with that range, then `resolveInterruptedSend(submissionKey, "continueFromPage", page:N)`.
+  `pagesPrintedKnown` is always false and `interruptedAtPage` always null: the engine does not know how many pages the printer took.
+

@@ -22,6 +22,7 @@ import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeMapper
 import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
+import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
 import com.mtolba.printerhubpro.model.AppSettings
@@ -1789,7 +1790,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             pageRange = normalizedRange,
             scalingMode = call.argument<String>("scalingMode").orEmpty().ifBlank { "Fit" },
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
-            requestTraceId = "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+            // Secure print: the UI registers a PIN under a requestTraceId and must send the SAME
+            // id here, or the PIN never attaches to this job. Every other print keeps a fresh id.
+            requestTraceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID)
+                .orEmpty()
+                .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" }
         )
 
         val needsFiltering = session.pageSelectionSupported &&
@@ -1832,6 +1837,11 @@ class FlutterFrontendActivity : FlutterActivity() {
 
         try {
             repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+        } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
+            // An earlier attempt of this exact print may already have printed. Returned, not thrown:
+            // the UI shows the choice dialog from this result and does not poll getInterruptedSends.
+            lastPreviewFailure = interrupted.message
+            return PrintSubmitResults.interruptedSendDecisionRequired(interrupted.key, interrupted.message)
         } catch (error: Throwable) {
             lastPreviewFailure = error.message
             throw error
