@@ -18,6 +18,11 @@ class SecurePrintStore(
     private val lock = Any()
     private val entries = LinkedHashMap<String, Entry>()
 
+    // Trace ids a secure print was requested for. Unlike `entries` this is NOT purged by the
+    // TTL: a job that waited in the print lane past the TTL must be refused as "credentials
+    // lost", not sent open because the PIN silently vanished. Only an explicit clear removes it.
+    private val requested = LinkedHashSet<String>()
+
     /** Same rules as the Rust encoder: 1..255 printable ASCII, or the PIN is rejected (never altered). */
     fun isValidPin(pin: String): Boolean =
         pin.isNotEmpty() && pin.length <= 255 && pin.all { it.code in 0x20..0x7E }
@@ -33,17 +38,27 @@ class SecurePrintStore(
         entries.remove(traceId)
         entries[traceId] = Entry(pin, holdUntil, clock() + ttlMs)
         while (entries.size > maxEntries) entries.remove(entries.keys.first())
+        requested.remove(traceId)
+        requested.add(traceId)
+        while (requested.size > MAX_REQUESTED) requested.remove(requested.first())
         true
     }
+
+    /** True when [put] succeeded for this trace id and it was not cleared since, even if the entry expired. */
+    fun wasRequested(traceId: String): Boolean = synchronized(lock) { traceId in requested }
 
     fun peek(traceId: String): Entry? = synchronized(lock) {
         purgeExpired()
         entries[traceId]
     }
 
-    fun clear(traceId: String) { synchronized(lock) { entries.remove(traceId) } }
-    fun clearAll() { synchronized(lock) { entries.clear() } }
+    fun clear(traceId: String) { synchronized(lock) { entries.remove(traceId); requested.remove(traceId) } }
+    fun clearAll() { synchronized(lock) { entries.clear(); requested.clear() } }
     fun size(): Int = synchronized(lock) { purgeExpired(); entries.size }
+
+    private companion object {
+        const val MAX_REQUESTED = 200
+    }
 
     private fun purgeExpired() {
         val now = clock()

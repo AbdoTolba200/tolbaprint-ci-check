@@ -101,6 +101,29 @@ object SecurePrintGuard {
         return Decision.Allow(pin, holdUntil)
     }
 
+    /** What the printer announced. `null` = it never said (treated as unsupported). */
+    data class Capabilities(val passwordSupported: Boolean?, val holdSupported: Boolean?)
+
+    /**
+     * Reads `job-password-supported` (integer, maximum PIN length, 0 = none) and
+     * `job-hold-until-supported` (keywords) out of Get-Printer-Attributes attribute
+     * rows (name, one value per row). An absent attribute stays `null`.
+     */
+    fun capabilitiesFrom(attributes: List<Pair<String, String>>, holdUntil: String): Capabilities {
+        fun values(name: String) = attributes
+            .filter { it.first.equals(name, ignoreCase = true) }
+            .map { it.second.trim() }
+            .filter { it.isNotEmpty() }
+        val password = values("job-password-supported")
+        val hold = values("job-hold-until-supported")
+        return Capabilities(
+            passwordSupported = if (password.isEmpty()) null
+            else password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 },
+            holdSupported = if (hold.isEmpty()) null
+            else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) }
+        )
+    }
+
     /** True when this trace id must never be sent through a non-IPP protocol. */
     fun requiresIppOnly(requestedAtSubmit: Boolean, pin: String, holdUntil: String): Boolean =
         requestedAtSubmit || pin.isNotEmpty() || holdUntil.isNotEmpty()

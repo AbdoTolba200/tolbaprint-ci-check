@@ -1183,40 +1183,26 @@ class PrinterRepository(
             RustNetBridge.setIppCredentials(host, port, user, password)
         }
         // Phase 4o: load the user-trusted certificate pin (or clear it) for this endpoint.
-        // The pin belongs to the printer, not to one address: register it for every host the
-        // engine may dial (hostname, resolved IP, printer.ip), otherwise a call that falls
-        // back to the IP has no pin and accepts any certificate.
-        val pinConfig = resolveIppEndpointConfig(printer)
-        if (pinConfig != null && pinConfig.port == port) {
-            TlsPinStore.applyForAliases(pinConfig.host, ippPinAliases(printer, pinConfig), port)
-        } else {
-            TlsPinStore.apply(host, port)
-        }
+        TlsPinStore.apply(host, port)
     }
-
-    /** Every host the endpoint fallback may use for this printer (see buildIppEndpointPlan). */
-    private fun ippPinAliases(printer: PrinterDevice, endpoint: IppEndpointConfig): List<String> =
-        (buildIppEndpointPlan(printer, endpoint).candidates.map { it.host } +
-            listOf(endpoint.resolvedIp, normalizeIpToken(printer.ip)))
-            .filter { it.isNotBlank() }
 
     /** Phase 4o: TLS pin state for a printer's IPP endpoint (for the trust dialog). */
     fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port, ippPinAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port) }
 
     /** Phase 4o: explicit user action. Pins the certificate fingerprint the user was shown. */
     fun trustShownTlsCertificate(printer: PrinterDevice, shownFingerprint: String): TlsPinStore.TrustOutcome =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint, ippPinAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint) }
             ?: TlsPinStore.TrustOutcome.NOT_PRESENTED_NOW
 
     fun clearTlsPin(printer: PrinterDevice) {
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port, ippPinAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
     }
 
     private fun tlsPinMap(printer: PrinterDevice): Map<String, Any?> {
         val endpoint = resolveIppEndpointConfig(printer)
             ?: return mapOf("ok" to true, "available" to false, "state" to "NO_ENDPOINT")
-        val st = TlsPinStore.status(endpoint.host, endpoint.port, ippPinAliases(printer, endpoint))
+        val st = TlsPinStore.status(endpoint.host, endpoint.port)
         return mapOf(
             "ok" to true,
             "available" to true,
@@ -2495,6 +2481,7 @@ class PrinterRepository(
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
+                securePrintRefusal(printer, safePayload)?.let { error(it) }
                 var used: PrinterProtocol? = null
                 var lastError: Throwable? = null
                 var retried = false
@@ -2722,6 +2709,7 @@ class PrinterRepository(
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
+                securePrintRefusal(printer, safePayload)?.let { error(it) }
                 // 7f: past the preflight the document is really going out, so this is the moment the
                 // decision is linked. Update only; a missing record never blocks the print.
                 // 7f9: when the caller named its decision, that exact row is stamped instead of guessing.
@@ -2872,6 +2860,7 @@ class PrinterRepository(
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
+                securePrintRefusal(printer, safePayload)?.let { error(it) }
                 uris.forEachIndexed { index, uri ->
                     val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: error("Cannot read file")
                     val name = guessFileName(uri, index)
@@ -3795,7 +3784,7 @@ class PrinterRepository(
         // not the generated submission id, which differs whenever the payload id was blank.
         val secureEntry = securePrintStore.peek(requestTraceId)
         if (SecurePrintGuard.requiresIppOnly(
-                requestedAtSubmit = secureEntry != null,
+                requestedAtSubmit = secureEntry != null || securePrintStore.wasRequested(requestTraceId),
                 pin = secureEntry?.pin.orEmpty(),
                 holdUntil = secureEntry?.holdUntil.orEmpty()
             )
@@ -3811,6 +3800,83 @@ class PrinterRepository(
         ordered += primary
         supported.forEach { ordered += it }
         return if (!allowFallback) listOf(ordered.first()) else ordered.toList()
+    }
+
+    /**
+     * Spec 43 fail-closed gate, run after the paper preflight on every submit path. Returns
+     * the user-facing refusal (Arabic) or null when the job may go out. It asks the printer
+     * what it supports at this moment (job-password / job-hold-until) because those values
+     * are not stored anywhere; an unreachable printer or a missing attribute is "unknown"
+     * and refuses, never "assume supported".
+     */
+    private fun securePrintRefusal(printer: PrinterDevice, payload: PrintPayload): String? {
+        val traceId = payload.requestTraceId
+        val entry = securePrintStore.peek(traceId)
+        val requested = securePrintStore.wasRequested(traceId)
+        val pin = entry?.pin.orEmpty()
+        val hold = entry?.holdUntil.orEmpty()
+        if (!requested && pin.isEmpty() && hold.isEmpty()) return null
+        val endpoint = resolveIppEndpointConfig(printer)
+        val encrypted = endpoint != null && ippEndpointIsEncrypted(endpoint)
+        val capabilities = if (endpoint != null && (pin.isNotEmpty() || hold.isNotEmpty())) {
+            readSecurePrintCapabilities(printer, endpoint, hold)
+        } else {
+            SecurePrintGuard.Capabilities(null, null)
+        }
+        val decision = SecurePrintGuard.decide(
+            requestedAtSubmit = requested,
+            pin = pin,
+            holdUntil = hold,
+            protocolName = when {
+                endpoint == null -> "RAW"
+                encrypted -> "IPPS"
+                else -> "IPP"
+            },
+            transportEncrypted = encrypted,
+            passwordSupported = capabilities.passwordSupported,
+            holdSupported = capabilities.holdSupported
+        )
+        if (decision is SecurePrintGuard.Decision.Refuse) {
+            android.util.Log.w("PrinterRepository", "secure print refused code=${decision.code}")
+            return decision.message
+        }
+        return null
+    }
+
+    /** Mirrors the engine: it uses TLS when the protocol hint or service type says ipps/https. */
+    private fun ippEndpointIsEncrypted(endpoint: IppEndpointConfig): Boolean {
+        val hint = "${endpoint.protocolHint} ${endpoint.serviceType}".lowercase(Locale.US)
+        return hint.contains("ipps") || hint.contains("https")
+    }
+
+    private fun readSecurePrintCapabilities(
+        printer: PrinterDevice,
+        endpoint: IppEndpointConfig,
+        holdUntil: String
+    ): SecurePrintGuard.Capabilities {
+        val allowSelfSignedTls = runCatching {
+            runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+        }.getOrDefault(false)
+        val traceId = nextSubmissionId("IPP_SECURE_CAPS")
+        return runCatching {
+            val result = runIppOperationWithEndpointFallback(
+                printer = printer,
+                endpoint = endpoint,
+                operationName = "Get-Printer-Attributes",
+                timeoutMs = 4000,
+                bridgeFailureClassification = baseIppClassification(endpoint),
+                traceRequestId = traceId,
+                allowSelfSignedTls = allowSelfSignedTls
+            ) { rustEndpoint, timeout ->
+                RustNetBridge.ippGetPrinterAttributes(
+                    endpoint = rustEndpoint,
+                    timeoutMs = timeout,
+                    requestTraceId = traceId
+                )
+            }
+            if (!result.ok) SecurePrintGuard.Capabilities(null, null)
+            else SecurePrintGuard.capabilitiesFrom(result.attributes.map { it.name to it.value }, holdUntil)
+        }.getOrDefault(SecurePrintGuard.Capabilities(null, null))
     }
 
     private fun paperPreflightMessage(printer: PrinterDevice, payload: PrintPayload): String? {
@@ -5285,6 +5351,12 @@ class PrinterRepository(
         // P-2/P-3 (spec §7,§10): orientation and media type now travel to the IPP
         // engine as well (blank = printer default; mapping lives in the plan builder).
         val plan = buildIppJobAttributePlan(this)
+        // Read the store ONCE: two peeks could straddle the TTL purge and send the PIN with an
+        // empty hold (or no PIN at all). A secure print whose entry is gone fails closed here.
+        val secureEntry = securePrintStore.peek(requestTraceId)
+        if (secureEntry == null && securePrintStore.wasRequested(requestTraceId)) {
+            throw IllegalStateException("SECURE_PRINT_CREDENTIALS_LOST")
+        }
         return RustNetBridge.IppJobOptions(
             media = plan.media,
             mediaSource = plan.mediaSource,
@@ -5296,8 +5368,8 @@ class PrinterRepository(
             marginsPreset = plan.marginsPreset,
             orientation = plan.orientation,
             mediaType = plan.mediaType,
-            jobPassword = securePrintStore.peek(requestTraceId)?.pin.orEmpty(),
-            jobHoldUntil = securePrintStore.peek(requestTraceId)?.holdUntil.orEmpty()
+            jobPassword = secureEntry?.pin.orEmpty(),
+            jobHoldUntil = secureEntry?.holdUntil.orEmpty()
         )
     }
 
