@@ -12,6 +12,8 @@
 //! TLS server stack plus a committed cert/key pair, and printer_core already depends on rustls for
 //! the client side. It is documented in docs/PRINTER-SIMULATOR.md as the one open scenario.
 
+#![allow(dead_code)]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -175,16 +177,27 @@ Content-Length: 0\r\nConnection: close\r\n\r\n";
 
     if scenario == Scenario::DropMidJob && request.operation_id == 0x0002 {
         // Accept the request, send half a response, then vanish.
-        let response = build_response(&request, scenario, false);
+        // Promise a full body in a real HTTP head, send half, then vanish (uncertain outcome).
+        let response = build_response(&request, scenario, true);
         let half = response.len() / 2;
+        let _ = stream.write_all(&http_head(response.len()));
         let _ = stream.write_all(&response[..half]);
         let _ = stream.flush();
         return Ok(());
     }
 
     let response = build_response(&request, scenario, true);
+    stream.write_all(&http_head(response.len()))?;
     stream.write_all(&response)?;
     stream.flush()
+}
+
+/// HTTP/1.1 head for an IPP body of `body_len` bytes. Bare IPP bytes are not an HTTP response.
+fn http_head(body_len: usize) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {body_len}\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes()
 }
 
 fn respond_ipp(
@@ -352,8 +365,23 @@ impl Encoder {
         self.buffer.extend_from_slice(&value.to_be_bytes());
     }
 
+    fn enum_value(&mut self, name: &str, value: i32) {
+        self.buffer.push(0x23);
+        self.buffer.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        self.buffer.extend_from_slice(name.as_bytes());
+        self.buffer.extend_from_slice(&4u16.to_be_bytes());
+        self.buffer.extend_from_slice(&value.to_be_bytes());
+    }
+
+    /// 1setOf keyword: first value carries the name, further values an empty name.
+    fn keywords(&mut self, name: &str, values: &[&str]) {
+        for (index, value) in values.iter().enumerate() {
+            self.text(0x44, if index == 0 { name } else { "" }, value);
+        }
+    }
+
     fn boolean(&mut self, name: &str, value: bool) {
-        self.buffer.push(0x34);
+        self.buffer.push(0x22);
         self.buffer.extend_from_slice(&(name.len() as u16).to_be_bytes());
         self.buffer.extend_from_slice(name.as_bytes());
         self.buffer.extend_from_slice(&1u16.to_be_bytes());
@@ -424,27 +452,30 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
     }
     if request.operation_id == OP_GET_PRINTER_ATTRIBUTES {
         encoder.delimiter(0x04); // printer attributes
-        encoder.keyword("printer-state", "3"); // idle
-        encoder.text(0x41, "printer-state-reasons", "none");
+        let tray_empty = scenario == Scenario::TrayNotReady;
+        // printer-state is an enum: 3 idle, 5 stopped.
+        encoder.enum_value("printer-state", if tray_empty { 5 } else { 3 });
+        encoder.keywords("printer-state-reasons", &[if tray_empty { "media-empty-error" } else { "none" }]);
         encoder.boolean("color-supported", true);
-        encoder.boolean("duplex-supported", true);
-        encoder.keyword("document-format-supported", "application/pdf");
-        encoder.keyword("media-ready", "iso_a4_210x297mm");
-        encoder.keyword("media-ready", "na_letter_8.5x11in");
+        // Duplex is advertised through sides-supported (RFC 8011, from memory).
+        encoder.keywords("sides-supported", &["one-sided", "two-sided-long-edge", "two-sided-short-edge"]);
+        encoder.text(0x49, "document-format-supported", "application/pdf");
+        let ready: &[&str] = if tray_empty { &[] } else { &["iso_a4_210x297mm", "na_letter_8.5x11in"] };
+        encoder.keywords("media-ready", ready);
         encoder.integer("queued-job-count", 0);
-        encoder.boolean("job-password-supported", true);
-        encoder.boolean("job-hold-until-supported", true);
-        if scenario == Scenario::TrayNotReady {
-            // Overwrite semantics are not possible in IPP; the test reads the last value.
-            encoder.text(0x41, "printer-state-reasons", "media-empty");
-        }
+        // PWG 5100.11 shapes from memory: job-password-supported is a max length, job-hold-until-supported
+        // is a keyword list. Verify against the spec text.
+        encoder.integer("job-password-supported", 255);
+        encoder.keywords("job-hold-until-supported", &["no-hold", "indefinite"]);
     } else if complete {
         encoder.delimiter(0x02); // job attributes
         encoder.integer("job-id", 1);
         encoder.text(0x45, "job-uri", "ipp://127.0.0.1/jobs/1");
-        encoder.keyword("job-state", "3"); // pending-held when a password is present
-        let held = request.attribute("job-password").map(|pin| !pin.is_empty()).unwrap_or(false);
-        encoder.keyword("job-state-reasons", if held { "job-incoming" } else { "none" });
+        let held = request.attribute("job-password").map(|pin| !pin.is_empty()).unwrap_or(false)
+            || request.attribute("job-hold-until").map(|h| !h.is_empty() && h != "no-hold").unwrap_or(false);
+        // job-state is an enum: 3 pending, 4 pending-held.
+        encoder.enum_value("job-state", if held { 4 } else { 3 });
+        encoder.keywords("job-state-reasons", &[if held { "job-hold-until-specified" } else { "none" }]);
     }
     encoder.finish()
 }

@@ -182,3 +182,10 @@ fn the_log_records_that_a_job_password_arrived() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn tray_not_ready_lists_no_ready_media() {
+    let response = round_trip(Scenario::TrayNotReady, ipp_request(ipp_sim::OP_GET_PRINTER_ATTRIBUTES, &[], &[]));
+    assert!(contains(&response, "media-empty-error"));
+    assert!(!contains(&response, "iso_a4_210x297mm"), "an empty tray must not list ready media");
+}
