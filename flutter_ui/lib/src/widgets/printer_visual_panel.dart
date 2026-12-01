@@ -186,6 +186,8 @@ class PviStrings {
       'qRegional' => ar ? 'بيانات إقليمية' : 'Regional',
       'qGeneric' => ar ? 'بيانات عامة' : 'Generic',
       // Capabilities / diagnostics tabs
+      'capPageTitle' => ar ? 'قدرات الطابعة' : 'Printer capabilities',
+      'capOpenPage' => ar ? 'فتح كصفحة مستقلة' : 'Open as standalone page',
       'capTitle' => ar ? 'ملخص الثقة' : 'Confidence summary',
       'capSupported' => ar ? 'مدعوم' : 'Supported',
       'capUnsupported' => ar ? 'غير مدعوم' : 'Unsupported',

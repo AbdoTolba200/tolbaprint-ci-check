@@ -1,0 +1,311 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import '../bridge/tolba_bridge.dart';
+import '../models/app_models.dart';
+import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
+import '../widgets/diagnostic_row.dart';
+import '../widgets/printer_visual_panel.dart';
+import '../widgets/section_card.dart';
+import '../widgets/status_chip.dart';
+
+/// Spec 7 / audit 19: Printer Capabilities as a STANDALONE page (previously
+/// only a tab inside printer details). Same honest payload as the tab: the
+/// real getPrinterCapabilities result, grouped supported / unsupported /
+/// unknown, raw JSON behind the advanced switch, and no invented capability
+/// when the core returns nothing.
+class CapabilitiesScreen extends StatefulWidget {
+  const CapabilitiesScreen({
+    super.key,
+    required this.bridge,
+    required this.printerId,
+  });
+
+  final TolbaBridge bridge;
+  final String printerId;
+
+  @override
+  State<CapabilitiesScreen> createState() => _CapabilitiesScreenState();
+}
+
+class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
+  late Future<Map<String, dynamic>?> _future = _load();
+
+  Future<Map<String, dynamic>?> _load() =>
+      widget.bridge.getPrinterCapabilities(widget.printerId);
+
+  void _reload() => setState(() => _future = _load());
+
+  @override
+  Widget build(BuildContext context) {
+    final printer = widget.bridge.printerById(widget.printerId);
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(PviStrings.of(context, 'capPageTitle')),
+            if (printer != null)
+              Text(
+                printer.displayName,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: PviStrings.of(context, 'retry'),
+            onPressed: _reload,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: FutureBuilder<Map<String, dynamic>?>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return CapabilitiesPanel(
+            capabilities: snap.data,
+            legacyRows: const [],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Capabilities — real getPrinterCapabilities payload: supported /
+/// unsupported / unknown grouping of attributes[], confidenceSummary, and the
+/// raw capabilitiesJson behind an advanced-mode switch. No payload → honest
+/// empty note (never invented capabilities).
+class CapabilitiesPanel extends StatefulWidget {
+  const CapabilitiesPanel(
+      {super.key,
+      required this.capabilities,
+      required this.legacyRows,
+      this.onOpenStandalone});
+
+  /// When set (printer details tab), shows an affordance that opens the
+  /// standalone Capabilities page (spec 7).
+  final void Function()? onOpenStandalone;
+
+  final Map<String, dynamic>? capabilities;
+  final List<DiagnosticVm> legacyRows;
+
+  @override
+  State<CapabilitiesPanel> createState() => _CapabilitiesPanelState();
+}
+
+class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
+  bool _advanced = false;
+
+  String get _capsJson =>
+      (widget.capabilities?['capabilitiesJson'] ?? '').toString();
+
+  ({
+    List<Map<String, dynamic>> supported,
+    List<Map<String, dynamic>> unsupported,
+    List<Map<String, dynamic>> unknown
+  }) _grouped() {
+    final raw = (widget.capabilities?['attributes'] as List?) ?? const [];
+    final supported = <Map<String, dynamic>>[];
+    final unsupported = <Map<String, dynamic>>[];
+    final unknown = <Map<String, dynamic>>[];
+    for (final item in raw.whereType<Map>()) {
+      final status =
+          (item['status'] ?? '').toString().toLowerCase().replaceAll('_', '');
+      final map = Map<String, dynamic>.from(item);
+      if (const {'supported', 'confirmed', 'ok', 'true'}.contains(status)) {
+        supported.add(map);
+      } else if (const {'unsupported', 'notsupported', 'disabled', 'false'}
+          .contains(status)) {
+        unsupported.add(map);
+      } else {
+        unknown.add(map);
+      }
+    }
+    return (supported: supported, unsupported: unsupported, unknown: unknown);
+  }
+
+  String _attrName(Map<String, dynamic> attr) =>
+      (attr['name'] ?? attr['label'] ?? attr['id'] ?? '').toString();
+
+  String _attrValue(Map<String, dynamic> attr) =>
+      (attr['value'] ?? attr['detail'] ?? '').toString();
+
+  @override
+  Widget build(BuildContext context) {
+    final grouped = _grouped();
+    final confidence = widget.capabilities?['confidenceSummary'];
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (widget.onOpenStandalone != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: widget.onOpenStandalone,
+              icon: const Icon(Icons.open_in_full_rounded, size: 18),
+              label: Text(PviStrings.of(context, 'capOpenPage')),
+            ),
+          ),
+        // Confidence summary — render whatever the core sent, honestly.
+        SectionCard(
+          title: PviStrings.of(context, 'capTitle'),
+          child: _confidenceBody(context, confidence),
+        ),
+        const SizedBox(height: 14),
+        if (widget.capabilities == null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: InlineBanner(
+              variant: InlineBannerVariant.info,
+              message: PviStrings.of(context, 'capEmpty'),
+            ),
+          ),
+        _attributeGroup(context, PviStrings.of(context, 'capSupported'),
+            grouped.supported, 'success'),
+        _attributeGroup(context, PviStrings.of(context, 'capUnsupported'),
+            grouped.unsupported, 'error'),
+        _attributeGroup(context, PviStrings.of(context, 'capUnknown'),
+            grouped.unknown, 'info'),
+        if (grouped.supported.isEmpty &&
+            grouped.unsupported.isEmpty &&
+            grouped.unknown.isEmpty) ...[
+          const Text('getPrinterCapabilities',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ...widget.legacyRows.map((row) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DiagnosticRow(item: row),
+              )),
+        ],
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _advanced,
+          onChanged: (v) => setState(() => _advanced = v),
+          title: Text(
+            PviStrings.of(context, 'pviAdvancedMode'),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+          ),
+        ),
+        if (_advanced)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? TolbaColors.darkBg
+                  : const Color(0xFFF0F5FC),
+              borderRadius: BorderRadius.circular(TolbaRadius.md),
+              border: Border.all(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? TolbaColors.darkBorder
+                    : TolbaColors.border,
+              ),
+            ),
+            child: SelectableText(
+              _pretty(context),
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontSize: 11, height: 1.4),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _pretty(BuildContext context) {
+    const encoder = JsonEncoder.withIndent('  ');
+    if (_capsJson.trim().isNotEmpty) return _capsJson;
+    if (widget.capabilities == null) return '—';
+    return encoder.convert(widget.capabilities);
+  }
+
+  Widget _confidenceBody(BuildContext context, Object? confidence) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    if (confidence is Map) {
+      final score = (confidence['score'] ??
+          confidence['value'] ??
+          confidence['confidence']) as num?;
+      final label = (confidence['label'] ??
+              confidence['level'] ??
+              confidence['state'] ??
+              '')
+          .toString();
+      return Row(
+        children: [
+          if (score != null)
+            Text(
+              '${(score <= 1 ? score * 100 : score).round()}%',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
+          if (score != null && label.isNotEmpty) const SizedBox(width: 10),
+          if (label.isNotEmpty) StatusChip(label: label, kind: 'info'),
+          if (score == null && label.isEmpty)
+            Text(PviStrings.of(context, 'pviUnknown'),
+                style: TextStyle(color: muted, fontSize: 12)),
+        ],
+      );
+    }
+    final text = confidence?.toString() ?? '';
+    return Text(
+      text.isEmpty ? PviStrings.of(context, 'pviUnknown') : text,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+    );
+  }
+
+  Widget _attributeGroup(BuildContext context, String title,
+      List<Map<String, dynamic>> attrs, String kind) {
+    if (attrs.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: SectionCard(
+        title: '$title (${attrs.length})',
+        child: Column(
+          children: [
+            for (final attr in attrs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _attrName(attr),
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w800),
+                          ),
+                          if (_attrValue(attr).isNotEmpty)
+                            Text(
+                              _attrValue(attr),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusChip(
+                      label: (attr['status'] ?? 'unknown')
+                          .toString()
+                          .toUpperCase(),
+                      kind: kind,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

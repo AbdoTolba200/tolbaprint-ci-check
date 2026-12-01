@@ -16,6 +16,7 @@ import '../widgets/printer_card.dart' show PrinterVisual;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
 import '../widgets/section_card.dart';
+import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
@@ -594,9 +595,19 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                               profile: bundle.profile),
                           _SuppliesTab(
                               printer: printer, profile: bundle.profile),
-                          _CapabilitiesTab(
+                          CapabilitiesPanel(
                             capabilities: bundle.capabilities,
                             legacyRows: bundle.details.capabilities,
+                            onOpenStandalone: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CapabilitiesScreen(
+                                    bridge: widget.bridge,
+                                    printerId: printer.id,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           _DiagnosticsTab(
                             diagnostics: bundle.diagnostics,
@@ -873,221 +884,6 @@ class _SuppliesTab extends StatelessWidget {
       children: [
         SuppliesPanel(printer: printer, profile: profile),
       ],
-    );
-  }
-}
-
-/// Capabilities — real getPrinterCapabilities payload: supported /
-/// unsupported / unknown grouping of attributes[], confidenceSummary, and the
-/// raw capabilitiesJson behind an advanced-mode switch. No payload → honest
-/// empty note (never invented capabilities).
-class _CapabilitiesTab extends StatefulWidget {
-  const _CapabilitiesTab(
-      {required this.capabilities, required this.legacyRows});
-
-  final Map<String, dynamic>? capabilities;
-  final List<DiagnosticVm> legacyRows;
-
-  @override
-  State<_CapabilitiesTab> createState() => _CapabilitiesTabState();
-}
-
-class _CapabilitiesTabState extends State<_CapabilitiesTab> {
-  bool _advanced = false;
-
-  String get _capsJson =>
-      (widget.capabilities?['capabilitiesJson'] ?? '').toString();
-
-  ({
-    List<Map<String, dynamic>> supported,
-    List<Map<String, dynamic>> unsupported,
-    List<Map<String, dynamic>> unknown
-  }) _grouped() {
-    final raw = (widget.capabilities?['attributes'] as List?) ?? const [];
-    final supported = <Map<String, dynamic>>[];
-    final unsupported = <Map<String, dynamic>>[];
-    final unknown = <Map<String, dynamic>>[];
-    for (final item in raw.whereType<Map>()) {
-      final status =
-          (item['status'] ?? '').toString().toLowerCase().replaceAll('_', '');
-      final map = Map<String, dynamic>.from(item);
-      if (const {'supported', 'confirmed', 'ok', 'true'}.contains(status)) {
-        supported.add(map);
-      } else if (const {'unsupported', 'notsupported', 'disabled', 'false'}
-          .contains(status)) {
-        unsupported.add(map);
-      } else {
-        unknown.add(map);
-      }
-    }
-    return (supported: supported, unsupported: unsupported, unknown: unknown);
-  }
-
-  String _attrName(Map<String, dynamic> attr) =>
-      (attr['name'] ?? attr['label'] ?? attr['id'] ?? '').toString();
-
-  String _attrValue(Map<String, dynamic> attr) =>
-      (attr['value'] ?? attr['detail'] ?? '').toString();
-
-  @override
-  Widget build(BuildContext context) {
-    final grouped = _grouped();
-    final confidence = widget.capabilities?['confidenceSummary'];
-
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        // Confidence summary — render whatever the core sent, honestly.
-        SectionCard(
-          title: PviStrings.of(context, 'capTitle'),
-          child: _confidenceBody(context, confidence),
-        ),
-        const SizedBox(height: 14),
-        if (widget.capabilities == null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: InlineBanner(
-              variant: InlineBannerVariant.info,
-              message: PviStrings.of(context, 'capEmpty'),
-            ),
-          ),
-        _attributeGroup(context, PviStrings.of(context, 'capSupported'),
-            grouped.supported, 'success'),
-        _attributeGroup(context, PviStrings.of(context, 'capUnsupported'),
-            grouped.unsupported, 'error'),
-        _attributeGroup(context, PviStrings.of(context, 'capUnknown'),
-            grouped.unknown, 'info'),
-        if (grouped.supported.isEmpty &&
-            grouped.unsupported.isEmpty &&
-            grouped.unknown.isEmpty) ...[
-          const Text('getPrinterCapabilities',
-              style: TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          ...widget.legacyRows.map((row) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: DiagnosticRow(item: row),
-              )),
-        ],
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: _advanced,
-          onChanged: (v) => setState(() => _advanced = v),
-          title: Text(
-            PviStrings.of(context, 'pviAdvancedMode'),
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-          ),
-        ),
-        if (_advanced)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? TolbaColors.darkBg
-                  : const Color(0xFFF0F5FC),
-              borderRadius: BorderRadius.circular(TolbaRadius.md),
-              border: Border.all(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? TolbaColors.darkBorder
-                    : TolbaColors.border,
-              ),
-            ),
-            child: SelectableText(
-              _pretty(context),
-              style: const TextStyle(
-                  fontFamily: 'monospace', fontSize: 11, height: 1.4),
-            ),
-          ),
-      ],
-    );
-  }
-
-  String _pretty(BuildContext context) {
-    const encoder = JsonEncoder.withIndent('  ');
-    if (_capsJson.trim().isNotEmpty) return _capsJson;
-    if (widget.capabilities == null) return '—';
-    return encoder.convert(widget.capabilities);
-  }
-
-  Widget _confidenceBody(BuildContext context, Object? confidence) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    if (confidence is Map) {
-      final score = (confidence['score'] ??
-          confidence['value'] ??
-          confidence['confidence']) as num?;
-      final label = (confidence['label'] ??
-              confidence['level'] ??
-              confidence['state'] ??
-              '')
-          .toString();
-      return Row(
-        children: [
-          if (score != null)
-            Text(
-              '${(score <= 1 ? score * 100 : score).round()}%',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-            ),
-          if (score != null && label.isNotEmpty) const SizedBox(width: 10),
-          if (label.isNotEmpty) StatusChip(label: label, kind: 'info'),
-          if (score == null && label.isEmpty)
-            Text(PviStrings.of(context, 'pviUnknown'),
-                style: TextStyle(color: muted, fontSize: 12)),
-        ],
-      );
-    }
-    final text = confidence?.toString() ?? '';
-    return Text(
-      text.isEmpty ? PviStrings.of(context, 'pviUnknown') : text,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-    );
-  }
-
-  Widget _attributeGroup(BuildContext context, String title,
-      List<Map<String, dynamic>> attrs, String kind) {
-    if (attrs.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: SectionCard(
-        title: '$title (${attrs.length})',
-        child: Column(
-          children: [
-            for (final attr in attrs)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _attrName(attr),
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w800),
-                          ),
-                          if (_attrValue(attr).isNotEmpty)
-                            Text(
-                              _attrValue(attr),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    StatusChip(
-                      label: (attr['status'] ?? 'unknown')
-                          .toString()
-                          .toUpperCase(),
-                      kind: kind,
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
