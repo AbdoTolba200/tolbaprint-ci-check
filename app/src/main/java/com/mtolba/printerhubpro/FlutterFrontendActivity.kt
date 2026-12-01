@@ -212,6 +212,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.install(applicationContext, repo)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             FlutterUiBridgeContract.CHANNEL
@@ -2464,6 +2465,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
+                        com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(printer.id, payload)
                         com.mtolba.printerhubpro.core.UndoDispatchResult.success()
                     } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
                         sendMayHaveHappened = true
@@ -2515,6 +2517,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         var sendMayHaveHappened = false
         try {
             repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
+            com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(printer.id, payload)
         } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
             // 62e: the body reached the printer and the final answer was lost. Returned as its own
             // result so the UI can say the outcome is unknown; nothing is retried automatically.
