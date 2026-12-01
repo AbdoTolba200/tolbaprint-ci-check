@@ -39,6 +39,12 @@ object ScanBounds {
      */
     const val RANGE_NONE = "none"
 
+    /**
+     * 16a8: no scanner publishes a resolution above this. A larger number is a broken or hostile
+     * device, and the candidate walk stops there instead of trusting it.
+     */
+    const val MAX_PUBLISHED_DPI = 9600
+
     /** True when [offeredRange] says no resolution at all is offered. */
     fun rangeIsNone(offeredRange: String?): Boolean =
         offeredRange?.trim()?.equals(RANGE_NONE, ignoreCase = true) == true
@@ -185,7 +191,8 @@ object ScanBounds {
         // 16a7: nothing offered is a refusal, not an unconstrained choice. This has to be decided
         // before planDpi, which cannot refuse and would fall back to the common values.
         if (offeredDpi.none { it > 0 } && rangeIsNone(offeredRange)) {
-            return Plan.Refused("DPI_NOT_OFFERED_FOR_REGION")
+            // suggestedDpi stays null: there is no dpi this scanner offers, so there is none to suggest.
+            return Plan.Refused("DPI_NOT_OFFERED_FOR_REGION", suggestedDpi = null)
         }
         val snapped = planDpi(requestedDpi, offeredDpi, offeredRange).dpi
         val snappedPixels = pixelsForPage(regionWidthMilliInch, regionHeightMilliInch, snapped)

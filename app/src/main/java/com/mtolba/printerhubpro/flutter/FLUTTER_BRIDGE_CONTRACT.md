@@ -155,6 +155,13 @@ Scan reasons (patches 16a, 16a4), in the `reason` of `scanOnePage` / `useScanned
 `NO_PAGES_RECEIVED`, `MULTIPAGE_NEEDS_JPEG`, `PDF_ASSEMBLY_FAILED`, `HOST_NOT_ON_PRIVATE_NETWORK`,
 `SCAN_FAILED`, `DPI_NOT_OFFERED_FOR_REGION`, `REGION_TOO_LARGE`.
 
+The two resolution refusals, in a table because the UI has to act on them:
+
+| code | when | what the UI does |
+| --- | --- | --- |
+| `DPI_NOT_OFFERED_FOR_REGION` | the scanner publishes no resolution for the region and the input source this job uses (the platen's and the feeder's ranges do not have to agree, and the two axes of one range may share no value) | offer the scanner's own resolutions from `getScannerCapabilities` and let the user pick; do not retry the same dpi |
+| `REGION_TOO_LARGE` | the region is larger than the pixel budget at every dpi the scanner offers, so no scan of it can be decoded | ask for a smaller paper size; the scanner is not the problem |
+
 Other results: `SETUP_STATE_UNAVAILABLE` (the print setup state could not be built),
 `NOT_PENDING_OR_INVALID` (a one-shot pending item was already taken or never existed),
 `UNSUPPORTED_FILE_TYPE` (the document reader cannot render the file), and `flutter_bridge_error` (the

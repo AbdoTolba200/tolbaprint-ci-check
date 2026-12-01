@@ -36,16 +36,26 @@ object ScannerCapabilityProbe {
         /** 16a7: what the flatbed publishes, when it publishes its own resolutions. */
         val platenResolutions: SourceResolutions = SourceResolutions(),
         /** 16a7: what the ADF publishes, when it publishes its own resolutions. */
-        val adfResolutions: SourceResolutions = SourceResolutions()
+        val adfResolutions: SourceResolutions = SourceResolutions(),
+        /** 16a8: what the ADF duplexer publishes, when it publishes its own resolutions. */
+        val adfDuplexResolutions: SourceResolutions = SourceResolutions()
     ) {
         /**
          * 16a7: what the input source this job uses actually offers. Platen and ADF can differ, and
          * asking the platen's values of the feeder is how a scan gets refused by the device after the
-         * paper has already moved. Falls back to the document-wide values for a scanner that publishes
-         * its resolutions outside the input-capability blocks.
+         * paper has already moved. A duplex job prefers the duplexer's own block when the scanner
+         * publishes one.
+         *
+         * A source with no resolution block of its own falls back to the document-wide values, which
+         * are the ones the platen publishes: a scanner that splits its capabilities by source always
+         * has a platen block, and one that does not publishes a single document-wide range.
          */
-        fun resolutionsFor(useAdf: Boolean): SourceResolutions {
-            val source = if (useAdf) adfResolutions else platenResolutions
+        fun resolutionsFor(useAdf: Boolean, duplex: Boolean = false): SourceResolutions {
+            val source = when {
+                useAdf && duplex && !adfDuplexResolutions.isEmpty -> adfDuplexResolutions
+                useAdf -> adfResolutions
+                else -> platenResolutions
+            }
             return if (source.isEmpty) SourceResolutions(resolutionsDpi, resolutionRange) else source
         }
     }
@@ -147,7 +157,8 @@ object ScannerCapabilityProbe {
             feederCapacity = intOf(text, "FeederCapacity"),
             resolutionRange = documentResolutions(text).range,
             platenResolutions = sourceResolutions(block(text, "PlatenInputCaps")),
-            adfResolutions = sourceResolutions(adfBlock(text))
+            adfResolutions = sourceResolutions(adfBlock(text)),
+            adfDuplexResolutions = sourceResolutions(block(text, "AdfDuplexInputCaps"))
         )
     }
 
@@ -174,9 +185,8 @@ object ScannerCapabilityProbe {
             .distinct().sorted().toList()
         val offered = offeredValues(block) ?: return SourceResolutions(discrete, "")
         if (offered.isEmpty()) return SourceResolutions(discrete, ScanBounds.RANGE_NONE)
-        val rendered = renderRange(offered)
-        return if (rendered.isNotBlank()) SourceResolutions(discrete, rendered)
-        else SourceResolutions((discrete + offered).distinct().sorted(), "")
+        // Two progressions intersect on one progression or on nothing, so this always renders.
+        return SourceResolutions(discrete, renderRange(offered))
     }
 
     private val DISCRETE_RESOLUTION = Regex(
@@ -185,23 +195,32 @@ object ScannerCapabilityProbe {
     )
 
     /**
-     * 16a7: the values both axes offer. Testing every candidate is the only correct intersection:
+     * 16a7: the values both axes offer. Testing candidates is the only correct intersection:
      * X 100-600 step 100 and Y 150-600 step 150 share 300 and 600 only, while intersecting the min,
      * max and step by arithmetic would claim 150 and 450 as well.
+     *
+     * 16a8: the candidates are generated from the coarser axis and stopped at
+     * [ScanBounds.MAX_PUBLISHED_DPI], never walked over `min..max`. A LAN device that publishes
+     * `Max 2000000000` used to make this allocate two billion integers while only reading
+     * capabilities.
      */
     private fun offeredValues(block: String): List<Int>? {
         val x = axisRange(block, "XResolutionRange")
         val y = axisRange(block, "YResolutionRange")
         if (x == null && y == null) return null
-        val low = listOfNotNull(x?.min, y?.min).max()
-        val high = listOfNotNull(x?.max, y?.max).min()
-        if (high < low) return emptyList()
-        return (low..high).filter { v -> (x == null || x.offers(v)) && (y == null || y.offers(v)) }
+        val driver = listOfNotNull(x, y).maxByOrNull { it.step } ?: return null
+        val other = if (driver === x) y else x
+        val high = minOf(driver.max, ScanBounds.MAX_PUBLISHED_DPI)
+        return generateSequence(driver.min) { it + driver.step }
+            .takeWhile { it <= high }
+            .filter { v -> other == null || other.offers(v) }
+            .toList()
     }
 
     /**
-     * Renders a progression as "min-max" or "min-max-step". Blank when the values are not regular,
-     * because no range string describes them; the caller reports the discrete list instead.
+     * Renders a progression as "min-max" or "min-max-step". The blank branch is a guard, not a path:
+     * the intersection of two progressions is itself a progression, so the caller only ever sees a
+     * rendered range or [ScanBounds.RANGE_NONE].
      */
     private fun renderRange(values: List<Int>): String {
         if (values.isEmpty()) return ""

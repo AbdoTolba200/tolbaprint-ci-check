@@ -26,10 +26,12 @@ class DocumentResultMapTest {
 
     @Test
     fun `a refusal carries its suggested dpi`() {
+        // DPI_TOO_HIGH_FOR_REGION is only an example reason here: it is not in ErrorCodes, because
+        // 16a4 approves a lower dpi instead of refusing. The test is about the field, not the code.
         val map = DocumentResult(
             available = true,
             ok = false,
-            reason = "DPI_NOT_OFFERED_FOR_REGION",
+            reason = "DPI_TOO_HIGH_FOR_REGION",
             suggestedDpi = 300
         ).toBridgeMap()
         assertEquals(300, map[DocumentResult.KEY_SUGGESTED_DPI])

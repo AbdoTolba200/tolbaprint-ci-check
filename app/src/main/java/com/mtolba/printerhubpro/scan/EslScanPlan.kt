@@ -67,7 +67,7 @@ object EslScanPlan {
             ?: return ScanBounds.Plan.Refused("PAPER_SIZE_UNKNOWN", null)
         // 16a7: the values of the input source this job uses. Platen and ADF do not have to agree,
         // and the scan is refused by the device if we ask one for the other's resolutions.
-        val offered = caps?.resolutionsFor(request.useAdf)
+        val offered = caps?.resolutionsFor(request.useAdf, request.duplex)
         return ScanBounds.planPage(
             requestedDpi = request.resolutionDpi,
             offeredDpi = offered?.dpi.orEmpty(),

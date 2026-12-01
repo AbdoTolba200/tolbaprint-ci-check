@@ -46,10 +46,37 @@ class ScannerSourceRangeTest {
     }
 
     @Test
-    fun `an unstepped overlap still keeps its list when it is not a progression`() {
+    fun `two progressions intersect on a coarser progression`() {
         // X offers 100, 200, 300; Y offers 100, 300. The shared values are 100 and 300, a step of 200.
         val caps = capsWith(rangeBlock("PlatenInputCaps", 100, 300, 100, 100, 300, 200))
+        assertEquals("100-300-200", caps.platenResolutions.range)
         assertEquals(listOf(100, 300), ScanBounds.parseResolutionRange(caps.platenResolutions.range)!!.values())
+    }
+
+    @Test(timeout = 2_000)
+    fun `an absurd published maximum cannot exhaust memory`() {
+        // A LAN device can publish anything. The walk is bounded by MAX_PUBLISHED_DPI, so this returns
+        // immediately instead of allocating two billion integers.
+        val caps = capsWith(rangeBlock("PlatenInputCaps", 100, 2_000_000_000, 100, 150, 2_000_000_000, 150))
+        val values = ScanBounds.parseResolutionRange(caps.platenResolutions.range)!!.values()
+        assertTrue(values.isNotEmpty())
+        assertEquals(300, values.first())
+        assertTrue(values.last() <= ScanBounds.MAX_PUBLISHED_DPI)
+    }
+
+    @Test
+    fun `a duplex job reads the duplexer's own block when it publishes one`() {
+        val caps = capsWith(
+            rangeBlock("AdfSimplexInputCaps", 150, 600, 150, 150, 600, 150),
+            rangeBlock("AdfDuplexInputCaps", 300, 600, 300, 300, 600, 300)
+        )
+        assertEquals("150-600-150", caps.resolutionsFor(true, duplex = false).range)
+        assertEquals("300-600-300", caps.resolutionsFor(true, duplex = true).range)
+        val plan = EslScanPlan.plannedScan(
+            EslScanPlan.Request(resolutionDpi = 200, useAdf = true, duplex = true),
+            caps
+        )
+        assertEquals(300, (plan as ScanBounds.Plan.Approved).dpi)
     }
 
     @Test
