@@ -18,14 +18,15 @@ private val Context.dataStore by preferencesDataStore(name = "tolbaprint_setting
 /**
  * I-6 (spec §21): per-event notification gates. `eventNotificationsEnabled` on
  * AppSettings stays the master switch; these four flags are ANDed with it by the
- * notification paths in PrinterRepository. Defaults keep today's behavior:
- * job-completion notifications stay on (jobCompleted=true), the printer-alert
- * notifications are opt-in (false) because they fire from background monitoring.
+ * notification paths in PrinterRepository. Defaults (user decision, 2026-12-01):
+ * all four are ON. A key that was never written (user never touched the
+ * setting) reads as the new default; any explicitly saved value, including an
+ * explicit false, is kept because saveNotificationPrefs writes the key.
  */
 data class NotificationPrefs(
-    val printerOffline: Boolean = false,
-    val paperOut: Boolean = false,
-    val tonerLow: Boolean = false,
+    val printerOffline: Boolean = true,
+    val paperOut: Boolean = true,
+    val tonerLow: Boolean = true,
     val jobCompleted: Boolean = true
 )
 
@@ -97,9 +98,9 @@ class SettingsStore(private val context: Context) {
 
     val notificationPrefs: Flow<NotificationPrefs> = context.dataStore.data.map { prefs ->
         NotificationPrefs(
-            printerOffline = prefs[Keys.notifPrinterOffline] ?: false,
-            paperOut = prefs[Keys.notifPaperOut] ?: false,
-            tonerLow = prefs[Keys.notifTonerLow] ?: false,
+            printerOffline = prefs[Keys.notifPrinterOffline] ?: true,
+            paperOut = prefs[Keys.notifPaperOut] ?: true,
+            tonerLow = prefs[Keys.notifTonerLow] ?: true,
             jobCompleted = prefs[Keys.notifJobCompleted] ?: true
         )
     }
