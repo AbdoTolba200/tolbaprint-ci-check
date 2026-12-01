@@ -545,6 +545,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            FlutterUiBridgeContract.METHOD_DETECT_BLANK_PAGES -> respondAsync(result) {
+                val session = printSourceSession
+                    ?: return@respondAsync mapOf("ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>())
+                val r = com.mtolba.printerhubpro.core.BlankPageDetector.scan(
+                    contentResolver, session.sourceUri, session.isPdf, session.isImage
+                )
+                mapOf(
+                    "ok" to r.ok,
+                    "reason" to r.reason,
+                    "scanned" to r.scanned,
+                    "blankPages" to r.blankPages,
+                    "complete" to r.complete
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_LINK -> {
                 val link = pendingSharedLink
                 pendingSharedLink = null

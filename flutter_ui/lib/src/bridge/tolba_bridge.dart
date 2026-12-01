@@ -860,6 +860,22 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 50: suggests blank pages in the CURRENT print source. Keys: ok,
+  /// reason (OK | NO_SOURCE | UNSUPPORTED_SOURCE | SOURCE_UNREADABLE | ...),
+  /// scanned (int), blankPages (List<int>, 1-based), complete (false when the
+  /// 200-page cap cut the scan short). A suggestion only: never remove a page
+  /// without the user's tap, and say faint pages can be mistaken for blank.
+  Future<Map<String, dynamic>> detectBlankPages() async {
+    if (kIsWeb) return const {'ok': false, 'reason': 'ANDROID_HOST_REQUIRED', 'blankPages': <int>[]};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('detectBlankPages');
+      return raw?.cast<String, dynamic>() ??
+          const {'ok': false, 'reason': 'NO_RESPONSE', 'blankPages': <int>[]};
+    } catch (e) {
+      return {'ok': false, 'reason': e.toString(), 'blankPages': <int>[]};
+    }
+  }
+
   /// Spec 52b: the http(s) link the user shared to the app (or opened a document
   /// URL with it), once. Empty string when none. Also announced on the event
   /// channel as {type: 'shared_link', url}. Then call fetchUrlForPrint(url).
