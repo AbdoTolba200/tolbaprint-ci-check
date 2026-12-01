@@ -10,7 +10,9 @@ class BrainMemoryHandles(
     /** Give this to BrainRouter as `memory`, and to PrintFlowController as the history source. */
     val memory: BrainMemory,
     /** Call from the Flutter bridge for the memory* methods (see MemoryDataApi.handles). */
-    val dataApi: MemoryDataApi
+    val dataApi: MemoryDataApi,
+    /** Typed-request learning. The adapter calls overlay (read) and onFinalChoice / dismiss (write). */
+    val phrases: PhraseLearning
 )
 
 object BrainMemoryFactory {
@@ -24,8 +26,10 @@ object BrainMemoryFactory {
 
     private fun build(context: Context): BrainMemoryHandles {
         val repo = RoomMemoryRepository(BrainMemoryDatabase.get(context))
-        val store = LearningStore(repo, HashedNgramEmbedder())
-        return BrainMemoryHandles(store, BrainMemory(store), MemoryDataApi(store))
+        val embedder = HashedNgramEmbedder()
+        val store = LearningStore(repo, embedder)
+        val phrases = PhraseLearning(repo, embedder, PrefsLearningControls(context))
+        return BrainMemoryHandles(store, BrainMemory(store), MemoryDataApi(store, phrases), phrases)
     }
 
     /** After the user resets everything and also wants the file gone. Rebuilds on the next [get]. */
