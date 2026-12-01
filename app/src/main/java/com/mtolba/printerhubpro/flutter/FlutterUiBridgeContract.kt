@@ -99,6 +99,25 @@ object FlutterUiBridgeContract {
     const val METHOD_PICK_PRINTER_IMAGE = "pickPrinterImage"
     const val METHOD_CLEAR_PRINTER_IMAGE = "clearPrinterImage"
 
+    // Spec 43 / interrupted-send choice (docs: FLUTTER_BRIDGE_CONTRACT.md "Reliability and secure print").
+    const val METHOD_GET_ENGINE_FLAGS = "getEngineFlags"
+    const val METHOD_SET_SECURE_PRINT = "setSecurePrint"
+    const val METHOD_CLEAR_SECURE_PRINT = "clearSecurePrint"
+    const val METHOD_GET_INTERRUPTED_SENDS = "getInterruptedSends"
+    const val METHOD_PLAN_RESUME = "planResume"
+    const val METHOD_RESOLVE_INTERRUPTED_SEND = "resolveInterruptedSend"
+    const val METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE = "setInterruptedSendDialogAvailable"
+    const val ARG_REQUEST_TRACE_ID = "requestTraceId"
+    const val ARG_PIN = "pin"
+    const val ARG_HOLD_UNTIL = "holdUntil"
+    const val ARG_SUBMISSION_KEY = "submissionKey"
+    const val ARG_CHOICE = "choice"
+    const val ARG_PAGE = "page"
+    const val ARG_ORIGINAL_RANGE = "originalRange"
+    const val ARG_TOTAL_PAGES = "totalPages"
+    const val ARG_START_PAGE = "startPage"
+    const val ARG_IS_PDF = "isPdf"
+
     // V2 arguments.
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"

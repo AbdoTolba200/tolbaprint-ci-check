@@ -86,6 +86,8 @@ import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
+import com.mtolba.printerhubpro.printing.InterruptedChoice
+import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.SecurePrintStore
 import com.mtolba.printerhubpro.printing.runJournaled
@@ -224,10 +226,29 @@ class PrinterRepository(
      * Call before submitting. Returns false (nothing stored) if the values are invalid.
      * Only the IPP path sends these; other protocols ignore them (see README).
      */
-    fun setSecurePrint(requestTraceId: String, pin: String, holdUntil: String = ""): Boolean =
-        securePrintStore.put(requestTraceId, pin, holdUntil)
+    /**
+     * Returns null on success or an error code: SECURE_PRINT_REQUIRES_IPP (any protocol other
+     * than IPP chosen: RAW/LPD/AUTO cannot carry the PIN) or INVALID_PIN_OR_HOLD.
+     */
+    fun setSecurePrint(
+        requestTraceId: String,
+        pin: String,
+        holdUntil: String = "",
+        protocol: PrinterProtocol = PrinterProtocol.AUTO
+    ): String? {
+        if (pin.isNotEmpty() && protocol != PrinterProtocol.IPP) return "SECURE_PRINT_REQUIRES_IPP"
+        return if (securePrintStore.put(requestTraceId, pin, holdUntil)) null else "INVALID_PIN_OR_HOLD"
+    }
 
     fun clearSecurePrint(requestTraceId: String) = securePrintStore.clear(requestTraceId)
+    // Interrupted-send choice (user decision): until the UI shows the dialog, the legacy
+    // "first press refused, second press sends" behaviour stays. The bridge flips this to true
+    // when the dialog exists; then only resolveInterruptedSend re-arms a key.
+    @Volatile private var interruptedSendDialogAvailable = false
+    fun setInterruptedSendDialogAvailable(available: Boolean) { interruptedSendDialogAvailable = available }
+    fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
+    fun resolveInterruptedSend(submissionKey: String, choice: InterruptedChoice): Boolean =
+        jobJournal.resolveInterrupted(submissionKey, choice)
     private val pipelineLogTag = "PrintPipeline"
     private val nativeIppGuardLock = Any()
     private val activeNativeIppSubmissionKeys = mutableSetOf<String>()
@@ -2063,7 +2084,7 @@ class PrinterRepository(
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
             JobTrackingEngine.markQueued(submissionId, "Text job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -2280,7 +2301,7 @@ class PrinterRepository(
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -2424,7 +2445,7 @@ class PrinterRepository(
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -3339,7 +3360,17 @@ class PrinterRepository(
         }
     }
 
-    private fun fallbackSequence(printer: PrinterDevice, selected: PrinterProtocol, allowFallback: Boolean): List<PrinterProtocol> {
+    private fun fallbackSequence(
+        printer: PrinterDevice,
+        selected: PrinterProtocol,
+        allowFallback: Boolean,
+        requestTraceId: String = ""
+    ): List<PrinterProtocol> {
+        // Secure print: a PIN can only travel in IPP. Never fall back to RAW/LPD, which would
+        // print the job WITHOUT the PIN. If the printer cannot do IPP the job fails loudly.
+        if (securePrintStore.peek(requestTraceId)?.pin?.isNotEmpty() == true) {
+            return listOf(PrinterProtocol.IPP)
+        }
         val supported = printer.supportedProtocolsOrdered().ifEmpty { listOf(PrinterProtocol.RAW) }
         val primary = printer.resolveRequestedProtocol(selected).takeIf { it != PrinterProtocol.AUTO } ?: supported.first()
         val ordered = linkedSetOf<PrinterProtocol>()
@@ -3444,7 +3475,9 @@ class PrinterRepository(
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.
         return submissionGuard.run(key) {
-            printScheduler.run(printerId) { jobJournal.runJournaled(key, printerId, block) }
+            printScheduler.run(printerId) {
+                jobJournal.runJournaled(key, printerId, secondPressConfirms = !interruptedSendDialogAvailable, block = block)
+            }
         }
     }
 

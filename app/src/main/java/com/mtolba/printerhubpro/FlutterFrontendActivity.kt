@@ -935,6 +935,101 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // ---- Engine flags, secure print, interrupted-send choice (patch 6k) ----
+            FlutterUiBridgeContract.METHOD_GET_ENGINE_FLAGS -> respondAsync(result) {
+                mapOf(
+                    "ok" to true,
+                    "flags" to mapOf(
+                        "securePrintPin" to true,
+                        "securePrintRequiresIpp" to true,
+                        // Whether a given printer honours job-password is NOT known to the engine.
+                        "securePrintPrinterSupportKnown" to false,
+                        "holdUntilJobRelease" to true,
+                        "interruptedSendChoice" to true,
+                        "pagesPrintedKnown" to false,
+                        "resumeFromPageOnlyForPdf" to true,
+                        "perPrinterSerialQueue" to true
+                    )
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_SECURE_PRINT -> respondAsync(result) {
+                val traceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
+                val pin = call.argument<String>(FlutterUiBridgeContract.ARG_PIN).orEmpty()
+                val hold = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_UNTIL).orEmpty()
+                val protocol = runCatching {
+                    PrinterProtocol.valueOf(call.argument<String>(FlutterUiBridgeContract.ARG_PROTOCOL).orEmpty().uppercase())
+                }.getOrDefault(PrinterProtocol.AUTO)
+                val error = repo.setSecurePrint(traceId, pin, hold, protocol)
+                if (error == null) mapOf("ok" to true) else mapOf("ok" to false, "error" to error)
+            }
+
+            FlutterUiBridgeContract.METHOD_CLEAR_SECURE_PRINT -> respondAsync(result) {
+                repo.clearSecurePrint(call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty())
+                mapOf("ok" to true)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_INTERRUPTED_SENDS -> respondAsync(result) {
+                mapOf(
+                    "ok" to true,
+                    "items" to repo.pendingInterruptedSends().map {
+                        mapOf(
+                            "submissionKey" to it.idempotencyKey,
+                            "printerId" to it.printerId,
+                            "attempt" to it.attempt,
+                            "updatedAtMs" to it.updatedAtMs,
+                            "detail" to it.detail,
+                            // The engine cannot know how many pages came out. The UI must ask the user.
+                            "pagesPrintedKnown" to false,
+                            "interruptedAtPage" to null
+                        )
+                    }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_PLAN_RESUME -> respondAsync(result) {
+                val isPdf = call.argument<Boolean>(FlutterUiBridgeContract.ARG_IS_PDF) ?: false
+                val capability = com.mtolba.printerhubpro.printing.ResumePlanner.capability(isPdf)
+                if (capability == com.mtolba.printerhubpro.printing.ResumeCapability.RESEND_ALL_ONLY) {
+                    return@respondAsync mapOf(
+                        "ok" to true, "capability" to capability.name,
+                        "plan" to mapOf("type" to "unsupported", "reason" to "Only PDFs can continue from a page.")
+                    )
+                }
+                val plan = com.mtolba.printerhubpro.printing.planContinueFrom(
+                    call.argument<String>(FlutterUiBridgeContract.ARG_ORIGINAL_RANGE).orEmpty(),
+                    call.argument<Int>(FlutterUiBridgeContract.ARG_TOTAL_PAGES),
+                    call.argument<Int>(FlutterUiBridgeContract.ARG_START_PAGE) ?: 0
+                )
+                mapOf(
+                    "ok" to true,
+                    "capability" to capability.name,
+                    "plan" to when (plan) {
+                        is com.mtolba.printerhubpro.printing.ResumePlan.PageRange -> mapOf("type" to "pageRange", "range" to plan.range)
+                        is com.mtolba.printerhubpro.printing.ResumePlan.NothingLeft -> mapOf("type" to "nothingLeft")
+                        is com.mtolba.printerhubpro.printing.ResumePlan.Unsupported -> mapOf("type" to "unsupported", "reason" to plan.reason)
+                    }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_RESOLVE_INTERRUPTED_SEND -> respondAsync(result) {
+                val key = call.argument<String>(FlutterUiBridgeContract.ARG_SUBMISSION_KEY).orEmpty()
+                val choice = when (call.argument<String>(FlutterUiBridgeContract.ARG_CHOICE)) {
+                    "resendAll" -> com.mtolba.printerhubpro.printing.InterruptedChoice.ResendAll
+                    "continueFromPage" -> com.mtolba.printerhubpro.printing.InterruptedChoice.ContinueFromPage(
+                        call.argument<Int>(FlutterUiBridgeContract.ARG_PAGE) ?: 0
+                    )
+                    else -> return@respondAsync mapOf("ok" to false, "error" to "UNKNOWN_CHOICE")
+                }
+                if (repo.resolveInterruptedSend(key, choice)) mapOf("ok" to true)
+                else mapOf("ok" to false, "error" to "NOT_PENDING_OR_INVALID")
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE -> respondAsync(result) {
+                repo.setInterruptedSendDialogAvailable(call.argument<Boolean>(FlutterUiBridgeContract.ARG_ENABLED) ?: false)
+                mapOf("ok" to true)
+            }
+
             // Phase 2c: save/clear the printer login used for IPP auth.
             FlutterUiBridgeContract.METHOD_SAVE_PRINTER_CREDENTIALS -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)

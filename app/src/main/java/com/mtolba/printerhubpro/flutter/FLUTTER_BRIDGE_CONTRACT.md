@@ -96,3 +96,18 @@ Job states exposed to Flutter are normalized to:
 - `unknown`
 
 No extra synthetic states should be introduced on the Flutter side.
+## Reliability and secure print (patch 6k)
+
+All results are maps with `ok` (bool) and, on failure, `error` (code string). All new, additive.
+
+- `getEngineFlags()` -> `{ok, flags:{securePrintPin, securePrintRequiresIpp, securePrintPrinterSupportKnown:false, holdUntilJobRelease, interruptedSendChoice, pagesPrintedKnown:false, resumeFromPageOnlyForPdf, perPrinterSerialQueue}}`.
+  The UI shows a PIN field only if `securePrintPin` is true AND the chosen protocol is IPP. `securePrintPrinterSupportKnown:false` means the engine cannot tell whether a given printer honours the PIN: say so in the UI.
+- `setSecurePrint(requestTraceId, pin, holdUntil?, protocol)` -> `{ok:true}` or `{ok:false, error}` with `SECURE_PRINT_REQUIRES_IPP` (protocol is not `IPP`) or `INVALID_PIN_OR_HOLD` (PIN must be 1..255 printable ASCII; holdUntil a lowercase keyword such as `indefinite`). Call BEFORE the print call and put the SAME `requestTraceId` in the print payload. PIN is memory only, expires after 10 minutes. With a PIN set, the engine sends IPP only (no RAW/LPD fallback), so a failure is loud rather than printing without the PIN.
+- `clearSecurePrint(requestTraceId)` -> `{ok:true}`. Call when the user cancels or the job ends.
+- `setInterruptedSendDialogAvailable(enabled: bool)` -> `{ok:true}`. Call `true` once the choice dialog exists. While false (default) the old behaviour stays: first press refused, second press sends.
+- `getInterruptedSends()` -> `{ok, items:[{submissionKey, printerId, attempt, updatedAtMs, detail, pagesPrintedKnown:false, interruptedAtPage:null}]}`. Show the dialog for each item. The engine does NOT know how many pages printed ("interrupted at page N of M" cannot be filled by the engine): ask the user to look at the printer and enter N. M comes from the UI's own document.
+- `planResume(originalRange, totalPages?, startPage, isPdf)` -> `{ok, capability:"FROM_PAGE_POSSIBLE"|"RESEND_ALL_ONLY", plan:{type:"pageRange", range} | {type:"nothingLeft"} | {type:"unsupported", reason}}`. Non-PDF documents return `RESEND_ALL_ONLY`: show only "send everything again".
+- `resolveInterruptedSend(submissionKey, choice:"resendAll"|"continueFromPage", page?)` -> `{ok}`.
+  - Resend all: call this, then print the same request again (same submission key, so it proceeds). May duplicate pages already printed.
+  - Continue from page N: call `planResume`, submit a NEW print with `plan.range` as its page range (a different range gives a different submission key), then call `resolveInterruptedSend(key, "continueFromPage", page: N)` to close the old entry. Do the print first: if the new print fails, leave the old entry pending.
+
