@@ -94,6 +94,7 @@ class ScanTransportHttpTest {
         pageCapBytes: Long? = null,
         cancelled: () -> Boolean = { false },
         nowMs: () -> Long = { 0L },
+        hostCheck: (String) -> Boolean = { true },
         assemblePdf: (List<File>, Int, Int, Int, File) -> String? = { _, _, _, _, _ -> null }
     ): DocumentResult = EslScanTransport.scanDocument(
         host = "127.0.0.1",
@@ -106,6 +107,8 @@ class ScanTransportHttpTest {
         cancelled = cancelled,
         nowMs = nowMs,
         pageCapBytes = pageCapBytes,
+        // 16a14: the fake scanner lives on loopback, which the real guard now refuses on purpose.
+        hostCheck = hostCheck,
         assemblePdf = assemblePdf
     )
 
@@ -120,6 +123,27 @@ class ScanTransportHttpTest {
         assertTrue(written.exists())
         // 16a13: the file the caller is handed is the bytes the scanner sent, not a re-encoded copy.
         assertTrue("the page is handed back byte for byte", written.readBytes().contentEquals(pageBody))
+    }
+
+    @Test
+    fun aScanAimedAtLoopbackIsRefusedByTheRealGuard() {
+        pagesToServe = 1
+        // No hostCheck override: this is the production guard, which refuses 127.0.0.1 since 16a14.
+        val result = EslScanTransport.scanDocument(
+            host = "127.0.0.1",
+            port = server.address.port,
+            outputDir = dir,
+            request = EslScanPlan.Request(paperSize = "A4", useAdf = false, resolutionDpi = 300),
+            caps = null,
+            maxPages = 50,
+            timeoutMs = 5000,
+            nowMs = { 0L },
+            assemblePdf = { _, _, _, _, _ -> null }
+        )
+        assertEquals("HOST_NOT_ON_PRIVATE_NETWORK", result.reason)
+        assertFalse(result.ok)
+        assertEquals("a refused host never touches the network", 0, served)
+        assertEquals("and leaves nothing behind", 0, dir.listFiles().orEmpty().size)
     }
 
     @Test

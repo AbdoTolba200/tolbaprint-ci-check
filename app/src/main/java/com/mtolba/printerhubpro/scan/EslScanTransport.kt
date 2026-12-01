@@ -115,6 +115,11 @@ object EslScanTransport {
          */
         startedAtMs: Long = nowMs(),
         /**
+         * 16a14: the private-network check, injectable. Production always uses the real guard; the
+         * transport tests run a fake scanner on loopback, which the guard now refuses on purpose.
+         */
+        hostCheck: (String) -> Boolean = com.mtolba.printerhubpro.network.PrivateNetworkGuard::isPrivateLanHost,
+        /**
          * 16a13: the per-page byte cap, or null for the one the plan implies. It is a parameter so the
          * SCAN_TOO_LARGE branch can be reached with a few kilobytes instead of a 32 MB page.
          */
@@ -128,7 +133,7 @@ object EslScanTransport {
         // Host checks first, so a bad host is still reported as a bad host rather than as a plan refusal.
         val cleanHost = host.trim()
         if (cleanHost.isBlank()) return DocumentResult(false, false, reason = "HOST_MISSING")
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(cleanHost)) {
+        if (!hostCheck(cleanHost)) {
             return DocumentResult(false, false, reason = "HOST_NOT_ON_PRIVATE_NETWORK")
         }
         // Dpi is decided once, here, before any paper moves; the scan uses that value and reports both
