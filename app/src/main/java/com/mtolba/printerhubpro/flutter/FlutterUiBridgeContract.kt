@@ -252,6 +252,9 @@ object FlutterUiBridgeContract {
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"
     const val ARG_SUBMISSION_KEY = "submissionKey"
+
+    /** 7f9: the decision id `recordPrintDecision` returned, so a submission links to that exact decision. */
+    const val ARG_DECISION_ID = "decisionId"
     const val ARG_CHOICE = "choice"
     // ARG_PAGE is declared once, above, and shared by both the page-preview and resume calls.
     // A second identical const val here was a duplicate declaration: Kotlin refuses to compile it.

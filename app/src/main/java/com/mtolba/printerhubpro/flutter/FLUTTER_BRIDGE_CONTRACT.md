@@ -112,6 +112,7 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
   - Continue from page N: call `planResume`, submit a NEW print with `plan.range` as its page range (a different range gives a different submission key), then call `resolveInterruptedSend(key, "continueFromPage", page: N)` to close the old entry. Do the print first: if the new print fails, leave the old entry pending.
 
 ### submitPrintPlan: secure-print trace id, and the interrupted-send error (patch 6l0)
+- `submitPrintPlan` takes an optional `decisionId`: the `id` that `recordPrintDecision` returned. When it is sent, that exact decision is linked to this submission. When it is not, the engine links the newest unsubmitted decision for that printer recorded in the last ten minutes and logs that the link was a guess; an older decision is never linked. Send the id whenever the UI recorded a decision for this print.
 - `submitPrintPlan` takes an optional `requestTraceId` argument. When it is non-blank it becomes the job's payload requestTraceId (and the canonical plan `requestId`), i.e. the id the PIN was registered under with `setSecurePrint`. When it is absent or blank a fresh id is generated as before. Send it only for secure print.
 - When an earlier attempt of the same job may already have printed, `submitPrintPlan` RETURNS this map instead of submitting (it is not a channel error):
   `{submitted:false, error:"INTERRUPTED_SEND_DECISION_REQUIRED", submissionKey:<key>, message:<text>, pagesPrintedKnown:false, interruptedAtPage:null}`
@@ -209,7 +210,7 @@ Decision-engine reason codes are a separate set and arrive in `warnings`/`change
 - `monochromeSuggestion` appears only when the job asks for colour, a colour channel is under the low threshold, and black is fine. The engine never switches by itself: the document has colour, so the choice stays with the user.
 
 ### print decision trail: record and read back (patch 7f, spec 29)
-- `recordPrintDecision(pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?, printerIds?, submissionKey?)` -> `{ok, id, createdAt}`. Call it right before `submitPrintPlan`: it recomputes the decision from current state, then stores it with the inputs it used. The row is write-once; nothing in the engine updates or deletes a recorded decision.
+- `recordPrintDecision(pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?, printerIds?, submissionKey?)` -> `{ok, id, createdAt}`. Call it right before `submitPrintPlan`: it recomputes the decision from current state, then stores it with the inputs it used. The row is written once and never rewritten: the only write after that insert is `submissionKey` going from NULL to a value, exactly once, when the submission it belongs to really goes out. Nothing is ever deleted.
 - `printDecisionHistory(limit?, printerId?)` -> `{ok, items:[{id, printerId, printerName, createdAt, submissionKey, confidence, needsJson, decisionJson, schemaVersion}]}`, newest first, limit capped at 200. Read-only.
 - `needsJson` and `decisionJson` are stored as written (schemaVersion 1): missing values are `null`, never filled in later.
 

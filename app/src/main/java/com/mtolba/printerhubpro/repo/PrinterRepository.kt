@@ -127,6 +127,7 @@ import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -294,8 +295,9 @@ class PrinterRepository(
         return verification to mono
     }
 
-    // Spec §29: write-once decision trail. The row keeps the inputs the decision was built on, so a
-    // job's reasoning survives the process. Nothing ever updates or deletes a recorded decision.
+    // Spec §29: decision trail. The row keeps the inputs the decision was built on, so a job's reasoning
+    // survives the process. The only write after the insert is submissionKey going from NULL to a value,
+    // once, when the submission it belongs to really goes out. Nothing else is updated, nothing is deleted.
     private val printDecisionDao = db.printDecisionDao()
 
     suspend fun recordPrintDecision(
@@ -334,11 +336,82 @@ class PrinterRepository(
      * nothing is written, and this reports false. Bookkeeping never costs a print, so a stamp failure is
      * logged and swallowed for the same reason.
      *
-     * @return true when a recorded decision was linked to this submission.
+     * What the stamp means: submitted, not printed. It is written once the job has passed preflight and is
+     * being handed to the transport, so a job the printer later rejects still carries the decision it was
+     * approved under. It is not a record of ink on paper.
+     *
+     * 7f9: three cases, in order.
+     *  - This submission is already linked: return true and write nothing, so a retry cannot stamp a second
+     *    decision.
+     *  - The caller names its decision ([decisionId]): stamp that exact row. If the row is already linked
+     *    elsewhere, nothing is guessed in its place.
+     *  - The caller cannot say: guess from the newest unsubmitted decision for this printer, refusing
+     *    anything older than [DecisionStamp.MAX_GUESS_AGE_MS] and logging that the link was a guess.
+     *
+     * Cancellation is not bookkeeping: a cancelled or interrupted print rethrows here rather than being
+     * reported as "stamp failed", so the caller's scope stays cancelled.
+     *
+     * @return true when a recorded decision is linked to this submission.
      */
-    suspend fun stampPrintDecisionSubmission(submissionKey: String, printerId: String): Boolean {
+    suspend fun stampPrintDecisionSubmission(
+        submissionKey: String,
+        printerId: String,
+        decisionId: String? = null
+    ): Boolean {
         if (submissionKey.isBlank() || printerId.isBlank()) return false
         return try {
+            val alreadyLinked = printDecisionDao.findBySubmissionKey(submissionKey)
+            if (alreadyLinked != null) {
+                android.util.Log.i(
+                    "PrinterRepository",
+                    "print decision stamp: submission already linked to decision ${alreadyLinked.id}; " +
+                        "nothing written"
+                )
+                true
+            } else if (!decisionId.isNullOrBlank()) {
+                stampKnownDecision(decisionId, submissionKey)
+            } else {
+                stampByGuess(submissionKey, printerId)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
+        } catch (t: Throwable) {
+            android.util.Log.w("PrinterRepository", "print decision stamp failed; printing anyway", t)
+            false
+        }
+    }
+
+    /**
+     * 7f9: stamps the decision the caller named. The `IS NULL` guard still applies: a decision already
+     * linked to another submission is left alone, and nothing is guessed in its place, because a wrong
+     * link is worse than no link.
+     */
+    private suspend fun stampKnownDecision(decisionId: String, submissionKey: String): Boolean {
+        val rows = printDecisionDao.stampSubmissionKey(decisionId, submissionKey)
+        if (rows > 0) {
+            android.util.Log.i(
+                "PrinterRepository",
+                "print decision stamp: decision $decisionId linked to this submission"
+            )
+            return true
+        }
+        android.util.Log.i(
+            "PrinterRepository",
+            "print decision stamp: decision $decisionId is already linked or no longer exists; " +
+                "nothing guessed"
+        )
+        return false
+    }
+
+    /**
+     * 7f9: the fallback for a caller that cannot name its decision. Bounded by the age cap in
+     * [DecisionStamp.choose], so an old decision is never linked to a new print. Retried once with the next
+     * candidate, because two prints of the same document can race for the same newest row.
+     */
+    private suspend fun stampByGuess(submissionKey: String, printerId: String): Boolean {
+        repeat(2) { attempt ->
             val candidates = printDecisionDao.unstampedForPrinter(printerId).map {
                 DecisionStamp.Candidate(
                     id = it.id,
@@ -347,31 +420,37 @@ class PrinterRepository(
                     createdAt = it.createdAt
                 )
             }
-            val chosen = DecisionStamp.choose(candidates, submissionKey, printerId)
-            if (chosen == null) {
+            val choice = DecisionStamp.choose(
+                candidates = candidates,
+                submissionKey = submissionKey,
+                printerId = printerId,
+                nowMs = System.currentTimeMillis()
+            )
+            if (choice == null) {
                 android.util.Log.i(
                     "PrinterRepository",
-                    "print decision stamp: no recorded decision for printer=$printerId; printing anyway, " +
-                        "nothing recorded for this submission"
+                    "print decision stamp: no unsubmitted decision from the last " +
+                        "${DecisionStamp.MAX_GUESS_AGE_MS / 60000} minutes for printer=$printerId; " +
+                        "printing anyway, nothing recorded for this submission"
                 )
-                false
-            } else {
-                val rows = printDecisionDao.stampSubmissionKey(chosen, submissionKey)
-                if (rows == 0) {
-                    android.util.Log.i(
-                        "PrinterRepository",
-                        "print decision stamp: decision $chosen was already linked; printing anyway"
-                    )
-                    false
-                } else {
-                    android.util.Log.i("PrinterRepository", "print decision stamp: decision $chosen linked to this submission")
-                    true
-                }
+                return false
             }
-        } catch (t: Throwable) {
-            android.util.Log.w("PrinterRepository", "print decision stamp failed; printing anyway", t)
-            false
+            val rows = printDecisionDao.stampSubmissionKey(choice.id, submissionKey)
+            if (rows > 0) {
+                android.util.Log.i(
+                    "PrinterRepository",
+                    "print decision stamp: decision ${choice.id} linked to this submission" +
+                        if (choice.guessed) " (guessed: newest unsubmitted decision for this printer)" else ""
+                )
+                return true
+            }
+            android.util.Log.i(
+                "PrinterRepository",
+                "print decision stamp: decision ${choice.id} was linked by another submission meanwhile; " +
+                    "retrying with the next candidate (${attempt + 1}/2)"
+            )
         }
+        return false
     }
 
     private fun decisionNeedsJson(needs: JobNeeds): String = org.json.JSONObject().apply {
@@ -2432,7 +2511,9 @@ class PrinterRepository(
     suspend fun submitCanonicalPrintPlan(
         printer: PrinterDevice,
         plan: CanonicalPrintPlan,
-        currentSettings: AppSettings? = null
+        currentSettings: AppSettings? = null,
+        /** 7f9: the decision the user approved, so the submission links to that row and not a guess. */
+        decisionId: String? = null
     ): Result<Unit> {
         if (plan.printerId != printer.id) {
             return Result.failure(
@@ -2476,7 +2557,9 @@ class PrinterRepository(
             payload = payload,
             currentSettings = currentSettings,
             // 7f: this plan was approved, so the submission it turns into is linked to that decision.
-            recordDecisionSubmission = true
+            recordDecisionSubmission = true,
+            // 7f9: null when the caller could not name it; the repository then falls back to the guess.
+            decisionId = decisionId
         )
     }
 
@@ -2522,7 +2605,9 @@ class PrinterRepository(
         payload: PrintPayload,
         currentSettings: AppSettings? = null,
         /** 7f: link the approved decision to this submission once it is really going out. */
-        recordDecisionSubmission: Boolean = false
+        recordDecisionSubmission: Boolean = false,
+        /** 7f9: the exact decision the caller approved, when it knows it. Null falls back to the guess. */
+        decisionId: String? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -2557,8 +2642,9 @@ class PrinterRepository(
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
                 // 7f: past the preflight the document is really going out, so this is the moment the
                 // decision is linked. Update only; a missing record never blocks the print.
+                // 7f9: when the caller named its decision, that exact row is stamped instead of guessing.
                 if (recordDecisionSubmission) {
-                    stampPrintDecisionSubmission(submissionKey, printer.id)
+                    stampPrintDecisionSubmission(submissionKey, printer.id, decisionId)
                 }
                 files.forEach { file ->
                     val bytes = when {

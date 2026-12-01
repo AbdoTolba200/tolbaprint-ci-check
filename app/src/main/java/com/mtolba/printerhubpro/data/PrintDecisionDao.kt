@@ -32,6 +32,13 @@ interface PrintDecisionDao {
     suspend fun unstampedForPrinter(printerId: String): List<PrintDecisionRecordEntity>
 
     /**
+     * 7f9: the row this submission is already linked to, if any. A retry with the same key must not stamp a
+     * second decision, so this is asked before anything is chosen or guessed.
+     */
+    @Query("SELECT * FROM print_decisions WHERE submissionKey = :submissionKey LIMIT 1")
+    suspend fun findBySubmissionKey(submissionKey: String): PrintDecisionRecordEntity?
+
+    /**
      * 7f: links a recorded decision to the submission that really happened. Update only, and only that
      * column: there is no insert here, so a submission can never create a decision it was not given, and
      * the `IS NULL` guard means an existing link can never be moved to a different submission.

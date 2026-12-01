@@ -7,9 +7,11 @@ import androidx.room.PrimaryKey
 /**
  * Spec §29: the decision a job was printed under, kept as history.
  *
- * Write-once: rows are inserted when a decision is recorded and never updated or rewritten, so a past
- * decision cannot be made to look better after the fact. The JSON columns hold the inputs that
- * produced the decision (document needs, printer facts with source and age) and the decision itself.
+ * Written once: a row is inserted when a decision is recorded and never rewritten, so a past decision
+ * cannot be made to look better after the fact. The one write after that insert is [submissionKey] going
+ * from NULL to a value, exactly once, when the submission this decision belongs to really goes out. The
+ * JSON columns hold the inputs that produced the decision (document needs, printer facts with source and
+ * age) and the decision itself.
  */
 @Entity(
     tableName = "print_decisions",

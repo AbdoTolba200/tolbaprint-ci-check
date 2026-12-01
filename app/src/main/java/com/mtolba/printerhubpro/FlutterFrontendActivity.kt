@@ -2372,6 +2372,12 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
 
+        // 7f9: the decision the user approved, as returned by recordPrintDecision. Sending it makes the
+        // link exact instead of a recency guess. Optional: a UI that does not send it still prints, and the
+        // engine falls back to the newest unsubmitted decision from the last ten minutes.
+        val decisionId = call.argument<String>(FlutterUiBridgeContract.ARG_DECISION_ID)
+            ?.takeIf { it.isNotBlank() }
+
         val needsFiltering = session.pageSelectionSupported &&
             selectedPages.isNotEmpty() &&
             !(selectedPages.size == session.totalPages && (1..session.totalPages).all { it in selectedPages })
@@ -2434,7 +2440,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 onCancel = { cleanupTemp() },
                 dispatch = {
                     try {
-                        repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+                        repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
                         com.mtolba.printerhubpro.core.UndoDispatchResult.success()
                     } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
                         sendMayHaveHappened = true
@@ -2485,7 +2491,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Same rule as the held path: the temp copy survives whenever the send may have happened.
         var sendMayHaveHappened = false
         try {
-            repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+            repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
         } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
             // 62e: the body reached the printer and the final answer was lost. Returned as its own
             // result so the UI can say the outcome is unknown; nothing is retried automatically.
