@@ -87,6 +87,7 @@ fn wrong_paper_is_refused() {
     );
     assert_eq!(0x040B, status(&response));
     assert!(contains(&response, "media not supported"));
+    assert!(!contains(&response, "job-uri"), "a refused job has no job-uri");
 }
 
 #[test]

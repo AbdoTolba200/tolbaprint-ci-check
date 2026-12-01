@@ -473,7 +473,8 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
         // is a keyword list. Verify against the spec text.
         encoder.integer("job-password-supported", 255);
         encoder.keywords("job-hold-until-supported", &["no-hold", "indefinite"]);
-    } else if complete {
+    } else if complete && status == 0x0000 {
+        // A refused job has no job attributes: a printer that said no did not create a job.
         encoder.delimiter(0x02); // job attributes
         encoder.integer("job-id", 1);
         encoder.text(0x45, "job-uri", "ipp://127.0.0.1/jobs/1");
