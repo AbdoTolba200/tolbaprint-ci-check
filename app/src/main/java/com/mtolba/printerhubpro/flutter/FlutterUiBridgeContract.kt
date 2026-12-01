@@ -111,6 +111,8 @@ object FlutterUiBridgeContract {
     const val METHOD_DISMISS_LOST_WAITING_JOBS = "dismissLostWaitingJobs"
     // Spec §29/§30/§31/§35: explainable print decision (which printer, which tray, why).
     const val METHOD_EXPLAIN_PRINT_DECISION = "explainPrintDecision"
+    // Spec §30.2: re-check the shown plan against fresh state before sending.
+    const val METHOD_REVALIDATE_PRINT_DECISION = "revalidatePrintDecision"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"
@@ -127,6 +129,10 @@ object FlutterUiBridgeContract {
     const val ARG_MEDIA_SIZE = "mediaSize"
     const val ARG_MEDIA_TYPE = "mediaType"
     const val ARG_QUALITY = "quality"
+    const val ARG_TRAY_ID = "trayId"
+    const val ARG_TRAY_NAME = "trayName"
+    const val ARG_DUPLEX = "duplex"
+    const val ARG_COLOR = "color"
 
     // V2 arguments.
     const val ARG_NAME = "name"

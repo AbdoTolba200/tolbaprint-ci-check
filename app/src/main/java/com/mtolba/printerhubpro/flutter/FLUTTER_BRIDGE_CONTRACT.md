@@ -130,3 +130,9 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - The job is never moved to another printer automatically: `autoPickAllowed` is false whenever the top printer is busy, unless the user turned on the auto-switch policy.
 - `explanation` is Arabic and already user-facing. `snapshotFacts` is the audit trail (source and age of each fact).
 
+### revalidatePrintDecision: re-check the shown plan before sending (patch 7b, spec 30.2)
+- `revalidatePrintDecision(printerId, trayId?, trayName?, duplex?, color?, pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?)` -> the same object `explainPrintDecision` returns, plus `{valid:bool, mustReaskUser:bool, changes:[{code,text,source}]}`.
+- Call it right before `submitPrintPlan`, with the values currently on the confirm screen. `valid:true` means nothing the user saw has changed and the print may go ahead. `mustReaskUser:true` means show `changes` and let the user confirm again; do not send silently.
+- Codes: `PRINTER_CHANGED`, `TRAY_CHANGED`, `DUPLEX_CHANGED`, `COLOR_CHANGED`, `NO_PREVIOUS_DECISION`, plus any new material warning (`STATE_*`, `SUPPLY_LOW_*`, `TRAY_LOW`, `NO_MATCHING_TRAY`, `STALE_STATE`, `TRAY_LEVEL_UNKNOWN`, `PRINTER_OFFLINE`). Warnings the user already saw are not repeated.
+- Read-only: it never sends. The auto-switch policy stays off, so a printer that became busy is reported, not swapped.
+

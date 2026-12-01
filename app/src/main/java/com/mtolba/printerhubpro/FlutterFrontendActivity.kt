@@ -48,6 +48,8 @@ import com.mtolba.printerhubpro.model.resolveRequestedProtocol
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.JobNeeds
+import com.mtolba.printerhubpro.printing.PrintDecision
+import com.mtolba.printerhubpro.printing.PrintDecisionRevalidation
 import com.mtolba.printerhubpro.printing.OptionAvailability
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintCostEstimator
@@ -998,38 +1000,39 @@ class FlutterFrontendActivity : FlutterActivity() {
                     quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
                 )
                 val printerIds = call.argument<List<String>>(FlutterUiBridgeContract.ARG_PRINTER_IDS)
-                val decision = repo.decidePrintTarget(needs, printerIds)
-                mapOf(
-                    "ok" to true,
-                    "chosenPrinterId" to decision.chosenPrinterId,
-                    "chosenPrinterName" to decision.chosenPrinterName,
-                    "trayId" to decision.tray.trayId,
-                    "trayName" to decision.tray.trayName,
-                    "duplex" to decision.duplex,
-                    "color" to decision.color,
-                    "needsUserConfirmation" to decision.needsUserConfirmation,
-                    "autoPickAllowed" to decision.autoPickAllowed,
-                    "confidence" to decision.confidence.name,
-                    "explanation" to decision.explanation,
-                    "warnings" to decision.warnings.map {
+                printDecisionMap(repo.decidePrintTarget(needs, printerIds))
+            }
+
+            FlutterUiBridgeContract.METHOD_REVALIDATE_PRINT_DECISION -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) error("printerId is required")
+                val needs = JobNeeds(
+                    pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
+                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
+                    wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
+                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
+                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
+                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                )
+                // The decision the user is looking at, rebuilt from the fields the UI holds, then
+                // re-checked against the printer's current stored state (spec §30.2).
+                val previous = PrintDecisionRevalidation.fromUi(
+                    printerId = printerId,
+                    printerName = call.argument<String>(FlutterUiBridgeContract.ARG_NAME),
+                    trayId = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_ID),
+                    trayName = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_NAME),
+                    duplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_DUPLEX) ?: false,
+                    color = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR) ?: false
+                )
+                val fresh = repo.decidePrintTarget(needs, listOf(printerId))
+                val revalidation = PrintDecisionRevalidation.compare(previous, fresh)
+                printDecisionMap(fresh) + mapOf(
+                    "valid" to revalidation.valid,
+                    "mustReaskUser" to revalidation.mustReaskUser,
+                    "changes" to revalidation.changes.map {
                         mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
-                    },
-                    "eligible" to decision.eligible.map {
-                        mapOf(
-                            "printerId" to it.printerId,
-                            "name" to it.displayName,
-                            "score" to it.score,
-                            "reasons" to it.reasons.map { reason -> reason.textAr }
-                        )
-                    },
-                    "rejected" to decision.rejected.map {
-                        mapOf(
-                            "printerId" to it.printerId,
-                            "name" to it.displayName,
-                            "reasons" to it.blockers.map { blocker -> blocker.textAr }
-                        )
-                    },
-                    "snapshotFacts" to decision.snapshotFacts
+                    }
                 )
             }
 
@@ -2260,6 +2263,40 @@ class FlutterFrontendActivity : FlutterActivity() {
         "value" to fact.value,
         "classification" to fact.classification.name,
         "source" to fact.source
+    )
+
+    /** One shape for both print-decision methods, so the UI parses the same object everywhere. */
+    private fun printDecisionMap(decision: PrintDecision): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "chosenPrinterId" to decision.chosenPrinterId,
+        "chosenPrinterName" to decision.chosenPrinterName,
+        "trayId" to decision.tray.trayId,
+        "trayName" to decision.tray.trayName,
+        "duplex" to decision.duplex,
+        "color" to decision.color,
+        "needsUserConfirmation" to decision.needsUserConfirmation,
+        "autoPickAllowed" to decision.autoPickAllowed,
+        "confidence" to decision.confidence.name,
+        "explanation" to decision.explanation,
+        "warnings" to decision.warnings.map {
+            mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+        },
+        "eligible" to decision.eligible.map {
+            mapOf(
+                "printerId" to it.printerId,
+                "name" to it.displayName,
+                "score" to it.score,
+                "reasons" to it.reasons.map { reason -> reason.textAr }
+            )
+        },
+        "rejected" to decision.rejected.map {
+            mapOf(
+                "printerId" to it.printerId,
+                "name" to it.displayName,
+                "reasons" to it.blockers.map { blocker -> blocker.textAr }
+            )
+        },
+        "snapshotFacts" to decision.snapshotFacts
     )
 
     private fun respondAsync(
