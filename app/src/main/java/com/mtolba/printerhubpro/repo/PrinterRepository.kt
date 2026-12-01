@@ -941,6 +941,43 @@ class PrinterRepository(
         resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
     }
 
+    private fun tlsPinMap(printer: PrinterDevice): Map<String, Any?> {
+        val endpoint = resolveIppEndpointConfig(printer)
+            ?: return mapOf("ok" to true, "available" to false, "state" to "NO_ENDPOINT")
+        val st = TlsPinStore.status(endpoint.host, endpoint.port)
+        return mapOf(
+            "ok" to true,
+            "available" to true,
+            "host" to endpoint.host,
+            "port" to endpoint.port,
+            "state" to st.state.name,
+            "pinnedFingerprint" to st.pinned,
+            "presentedFingerprint" to st.presented
+        )
+    }
+
+    /** Bridge shape for getTlsPinStatus (spec 22/42). */
+    suspend fun tlsPinStatusById(printerId: String): Map<String, Any?> {
+        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        return tlsPinMap(printer)
+    }
+
+    /** Bridge shape for trustPrinterTlsCertificate: pins the last presented certificate. */
+    suspend fun trustTlsCertificateById(printerId: String): Map<String, Any?> {
+        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        if (!trustPresentedTlsCertificate(printer)) {
+            return mapOf("ok" to false, "error" to "NO_CERTIFICATE_SEEN")
+        }
+        return tlsPinMap(printer)
+    }
+
+    /** Bridge shape for clearPrinterTlsPin. */
+    suspend fun clearTlsPinById(printerId: String): Map<String, Any?> {
+        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        clearTlsPin(printer)
+        return tlsPinMap(printer)
+    }
+
     private fun encryptCredentialForStorage(value: String): String {
         if (value.isBlank()) return ""
         if (credentialVault.isEncrypted(value)) return value
