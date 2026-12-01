@@ -22,6 +22,7 @@ import com.mtolba.printerhubpro.brain.TextRequestReader
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
 import com.mtolba.printerhubpro.brain.memory.LearningStore
 import com.mtolba.printerhubpro.brain.memory.MemoryKind
+import com.mtolba.printerhubpro.brain.memory.PhraseLearning
 import com.mtolba.printerhubpro.brain.printFlowGate
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.ConsumableState
@@ -76,6 +77,7 @@ class BrainUiAdapter private constructor(
     private val repo: PrinterRepository,
     private val handles: BrainHandles,
     private val store: LearningStore,
+    private val phrases: PhraseLearning,
     private val settingsSource: SettingsSnapshot
 ) : BrainUiPort {
 
@@ -279,7 +281,9 @@ class BrainUiAdapter private constructor(
             } catch (e: Exception) {
                 return@withContext null
             }
-            val changed = TextRequestReader.changedValues(draft, result.suggestion)
+            // Learned phrases (local, opt-out, kill switch): fill only fields the reading left alone, each through the same gate.
+            val merged = phrases.overlay(printerId, request, result, gate)
+            val changed = TextRequestReader.changedValues(draft, merged.suggestion)
             if (changed.isEmpty()) return@withContext null
             TextInterpretationView(
                 values = changed,
@@ -373,6 +377,11 @@ class BrainUiAdapter private constructor(
                     copies = payload.copies,
                     submitSucceeded = true
                 )
+                // The user's final, confirmed choice. Learns the typed phrase only if one was read for this printer.
+                phrases.onFinalChoice(
+                    printerId,
+                    SettingsChoice(payload.paperSize, payload.colorMode, payload.duplexMode, payload.quality, payload.paperSource, payload.copies)
+                )
                 if (p == null) return@launch
                 val s = p.result.suggestion
                 val unedited = s.paperSize == payload.paperSize && s.colorMode == payload.colorMode &&
@@ -458,6 +467,7 @@ class BrainUiAdapter private constructor(
     }
 
     override suspend fun resetSaved(): Boolean = try {
+        phrases.reset()
         store.reset()
         pending.clear()
         true
@@ -521,7 +531,8 @@ class BrainUiAdapter private constructor(
                     app, repo, { snap.aiEnabled }, { snap.aiProviderId },
                     local = lm.provider, localReady = { lm.ready() }, localText = lm.text
                 )
-                val adapter = BrainUiAdapter(repo, handles, BrainMemoryFactory.get(app).store, snap)
+                val mem = BrainMemoryFactory.get(app)
+                val adapter = BrainUiAdapter(repo, handles, mem.store, mem.phrases, snap)
                 BrainUiBridge.port = adapter
                 installed = adapter
                 adapter
