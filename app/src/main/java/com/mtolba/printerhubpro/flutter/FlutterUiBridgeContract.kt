@@ -44,6 +44,101 @@ object FlutterUiBridgeContract {
     const val METHOD_TAKE_DROPPED_UNDO_HOLDS = "takeDroppedUndoHolds"
     const val EVENT_TYPE_SHARED_LINK = "shared_link"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
+    /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
+    const val ARG_COPIES = "copies"
+
+    /**
+     * The stable codes the UI may receive, in one place.
+     *
+     * They were scattered across patches with no list anywhere, so the UI team had to read Kotlin to
+     * find out what it could be handed. The codes here are the stable ones: a code in this object is
+     * not renamed without changing this object too, and the test next to it fails if one drifts.
+     *
+     * Not every string a call returns is here, and that is deliberate. Reasons that carry their detail
+     * in the string itself (`URL_*`, `HTTP_*` from the 52f fetcher) are patterns, not codes. Some codes
+     * are per method: `CANCELLED` means a cancelled fetch from `fetchUrlForPrint` and a hold that was
+     * undone from `undoPrintHold`, and the two are separate constants for that reason.
+     *
+     * Where each code comes out is noted beside it. The scan reasons travel in the `reason` field of
+     * the scan results; the fetch reasons in the `reason` field of `fetchUrlForPrint`; the undo strings
+     * in `state`, `outcome` and `failureCode` of the 62a results.
+     */
+    object ErrorCodes {
+        const val INVALID_REQUEST_TRACE_ID = "INVALID_REQUEST_TRACE_ID"
+        const val SECURE_PRINT_CREDENTIALS_LOST = "SECURE_PRINT_CREDENTIALS_LOST"
+        const val SECURE_PRINT_REQUIRES_IPP = "SECURE_PRINT_REQUIRES_IPP"
+        const val SECURE_PRINT_REQUIRES_TLS = "SECURE_PRINT_REQUIRES_TLS"
+        const val SECURE_PRINT_UNSUPPORTED_BY_PRINTER = "SECURE_PRINT_UNSUPPORTED_BY_PRINTER"
+        const val SECURE_PRINT_CAPABILITY_UNKNOWN = "SECURE_PRINT_CAPABILITY_UNKNOWN"
+        const val JOB_HOLD_UNSUPPORTED = "JOB_HOLD_UNSUPPORTED"
+        const val JOB_HOLD_CAPABILITY_UNKNOWN = "JOB_HOLD_CAPABILITY_UNKNOWN"
+        const val INTERRUPTED_SEND_DECISION_REQUIRED = "INTERRUPTED_SEND_DECISION_REQUIRED"
+        const val JOB_LOCATION_OFF_DEVICE = "JOB_LOCATION_OFF_DEVICE"
+        const val ADF_NEEDS_JPEG = "ADF_NEEDS_JPEG"
+        const val HOST_MISSING = "HOST_MISSING"
+        const val EMPTY_DOCUMENT = "EMPTY_DOCUMENT"
+
+        // 16a, 16a4: scanning refuses at plan time, in the "reason" of scanOnePage / useScannedFile.
+        const val PAPER_SIZE_UNKNOWN = "PAPER_SIZE_UNKNOWN"
+        const val ADF_NOT_ADVERTISED = "ADF_NOT_ADVERTISED"
+        const val DUPLEX_REQUIRES_ADF = "DUPLEX_REQUIRES_ADF"
+        const val DUPLEX_NOT_ADVERTISED = "DUPLEX_NOT_ADVERTISED"
+        const val PAPER_SIZE_EXCEEDS_SCANNER = "PAPER_SIZE_EXCEEDS_SCANNER"
+        const val COLOR_MODE_NOT_SUPPORTED = "COLOR_MODE_NOT_SUPPORTED"
+        const val FORMAT_NOT_SUPPORTED = "FORMAT_NOT_SUPPORTED"
+        const val NO_JOB_LOCATION = "NO_JOB_LOCATION"
+        const val NO_PAGES_RECEIVED = "NO_PAGES_RECEIVED"
+        const val MULTIPAGE_NEEDS_JPEG = "MULTIPAGE_NEEDS_JPEG"
+        const val PDF_ASSEMBLY_FAILED = "PDF_ASSEMBLY_FAILED"
+        const val HOST_NOT_ON_PRIVATE_NETWORK = "HOST_NOT_ON_PRIVATE_NETWORK"
+        const val SCAN_FAILED = "SCAN_FAILED"
+        // 16a4: the region fits but this scanner offers no dpi that does; and the region does not fit
+        // even at the lowest dpi. Both refuse before any paper moves.
+        const val DPI_NOT_OFFERED_FOR_REGION = "DPI_NOT_OFFERED_FOR_REGION"
+        const val REGION_TOO_LARGE = "REGION_TOO_LARGE"
+
+        // Other bridge results. SETUP_STATE_UNAVAILABLE: the print setup state could not be built.
+        // NOT_PENDING_OR_INVALID: a one-shot pending item was already taken or never existed.
+        // UNSUPPORTED_FILE_TYPE: the document reader cannot render this file. flutter_bridge_error is
+        // the Flutter side's own fallback when the platform call throws; it is lowercase in the Dart
+        // code and is pinned here with that spelling on purpose.
+        const val SETUP_STATE_UNAVAILABLE = "SETUP_STATE_UNAVAILABLE"
+        const val NOT_PENDING_OR_INVALID = "NOT_PENDING_OR_INVALID"
+        const val UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
+        const val FLUTTER_BRIDGE_ERROR = "flutter_bridge_error"
+
+        // 52f: fetchUrlForPrint result "reason". CANCELLED, TIMEOUT and NETWORK_ERROR are the three 52f
+        // added; FILE_TOO_LARGE already existed. URL_* and HTTP_* reasons carry the detail in the
+        // string itself, so they are patterns rather than constants.
+        const val FETCH_CANCELLED = "CANCELLED"
+        const val FETCH_TIMEOUT = "TIMEOUT"
+        const val FETCH_NETWORK_ERROR = "NETWORK_ERROR"
+        const val FETCH_FILE_TOO_LARGE = "FILE_TOO_LARGE"
+
+        // 62a: undoPrintHold result "outcome". FAILED_BEFORE_DISPATCH is deliberately not here: state
+        // FAILED means a dispatch was attempted, so a job may have printed, and pinning a code that
+        // says "before dispatch" would be a claim the registry cannot make. 62a needs a distinct
+        // FAILED_AFTER_DISPATCH outcome, or to surface DISPATCH_FAILED as the outcome, before that
+        // string is pinned.
+        const val UNDO_ALREADY_DISPATCHED = "ALREADY_DISPATCHED"
+        const val UNDO_UNKNOWN_HOLD = "UNKNOWN_HOLD"
+        // 62a: a hold that failed while dispatching carries this failure code.
+        const val DISPATCH_FAILED = "DISPATCH_FAILED"
+    }
+
+    /**
+     * 62a: the state strings getUndoHoldState returns. Kept out of ErrorCodes because they say where a
+     * hold is, not what went wrong. CANCELLED appears in both vocabularies on purpose: as a state it
+     * means the hold was undone, as an outcome it means nothing was ever sent.
+     */
+    object UndoHoldState {
+        const val HELD = "HELD"
+        const val DISPATCHING = "DISPATCHING"
+        const val DISPATCHED = "DISPATCHED"
+        const val CANCELLED = "CANCELLED"
+        const val FAILED = "FAILED"
+        const val UNKNOWN_HOLD = "UNKNOWN_HOLD"
+    }
     // Phase 61a: platform document scanner (GMS). isDocumentScannerAvailable gates the entry point.
     const val METHOD_IS_DOCUMENT_SCANNER_AVAILABLE = "isDocumentScannerAvailable"
     const val METHOD_SCAN_DOCUMENT_WITH_CAMERA = "scanDocumentWithCamera"

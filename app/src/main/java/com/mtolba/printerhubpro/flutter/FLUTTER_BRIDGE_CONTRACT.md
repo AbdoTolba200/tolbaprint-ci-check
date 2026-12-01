@@ -130,6 +130,40 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - The job is never moved to another printer automatically: `autoPickAllowed` is false whenever the top printer is busy, unless the user turned on the auto-switch policy.
 - `explanation` is Arabic and already user-facing. `snapshotFacts` is the audit trail (source and age of each fact).
 
+### Error codes
+
+Stable strings, also constants in `FlutterUiBridgeContract.ErrorCodes`. Treat any code not in that object
+as a bridge bug rather than something to match on.
+
+`INVALID_REQUEST_TRACE_ID`, `SECURE_PRINT_CREDENTIALS_LOST`, `SECURE_PRINT_REQUIRES_IPP`,
+`SECURE_PRINT_REQUIRES_TLS`, `SECURE_PRINT_UNSUPPORTED_BY_PRINTER`, `SECURE_PRINT_CAPABILITY_UNKNOWN`,
+`JOB_HOLD_UNSUPPORTED`, `JOB_HOLD_CAPABILITY_UNKNOWN`, `INTERRUPTED_SEND_DECISION_REQUIRED`,
+`JOB_LOCATION_OFF_DEVICE`, `ADF_NEEDS_JPEG`, `HOST_MISSING`, `EMPTY_DOCUMENT`.
+
+Scan reasons (patches 16a, 16a4), in the `reason` of `scanOnePage` / `useScannedFile`:
+`PAPER_SIZE_UNKNOWN`, `ADF_NOT_ADVERTISED`, `DUPLEX_REQUIRES_ADF`, `DUPLEX_NOT_ADVERTISED`,
+`PAPER_SIZE_EXCEEDS_SCANNER`, `COLOR_MODE_NOT_SUPPORTED`, `FORMAT_NOT_SUPPORTED`, `NO_JOB_LOCATION`,
+`NO_PAGES_RECEIVED`, `MULTIPAGE_NEEDS_JPEG`, `PDF_ASSEMBLY_FAILED`, `HOST_NOT_ON_PRIVATE_NETWORK`,
+`SCAN_FAILED`, `DPI_NOT_OFFERED_FOR_REGION`, `REGION_TOO_LARGE`.
+
+Other results: `SETUP_STATE_UNAVAILABLE` (the print setup state could not be built),
+`NOT_PENDING_OR_INVALID` (a one-shot pending item was already taken or never existed),
+`UNSUPPORTED_FILE_TYPE` (the document reader cannot render the file), and `flutter_bridge_error` (the
+Flutter side's own fallback when the platform call throws; lowercase in the Dart code on purpose).
+
+`RESOLUTION_NOT_SUPPORTED` is deliberately absent: 16a4 deleted that refusal, because the dpi is now
+planned from the scanner's own list before the plan is built. Pinning it would keep a dead code alive.
+
+`fetchUrlForPrint` reasons (patch 52f): `CANCELLED`, `TIMEOUT`, `NETWORK_ERROR`, `FILE_TOO_LARGE`; the
+`URL_*` and `HTTP_*` reasons carry their detail in the string and are not constants.
+
+Undo window (patch 62a): `getUndoHoldState` returns `state` from `HELD`, `DISPATCHING`, `DISPATCHED`,
+`CANCELLED`, `FAILED`, `UNKNOWN_HOLD`; `undoPrintHold` returns `outcome` from `CANCELLED`,
+`ALREADY_DISPATCHED`, `UNKNOWN_HOLD`; a hold that failed while dispatching
+carries failure code `DISPATCH_FAILED`. States are constants in `FlutterUiBridgeContract.UndoHoldState`. `FAILED_BEFORE_DISPATCH` is not pinned: state `FAILED` means a dispatch was attempted, so a job may have printed, and 62a needs a distinct `FAILED_AFTER_DISPATCH` outcome (or must surface `DISPATCH_FAILED` as the outcome) before that string can be pinned.
+
+Decision-engine reason codes are a separate set and arrive in `warnings`/`changes`, not as errors.
+
 ### revalidatePrintDecision: re-check the shown plan before sending (patch 7b, spec 30.2)
 - `revalidatePrintDecision(printerId, trayId?, trayName?, duplex?, color?, pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?, shownWarnings?, previouslyNeedsConfirmation?)` -> the same object `explainPrintDecision` returns, plus `{valid:bool, mustReaskUser:bool, changes:[{code,text,source}]}`.
 - `shownWarnings` (patch 7b3) is the list of warnings the user already saw with the plan they confirmed, each as `{printerId, code}`. An entry without a `printerId` is ignored and its warning is shown again: an id-less code is never attributed to the printer the user just switched to. A code only counts as acknowledged for the printer it was shown for, so acknowledging `TRAY_LOW` on printer A does not silence printer B's own low tray. Omitting the list is treated as "nothing acknowledged" and re-asks: noisy, never a silent send. `previouslyNeedsConfirmation` is whether the plan the user confirmed already needed confirmation; omitting it can only cause one extra re-ask.
