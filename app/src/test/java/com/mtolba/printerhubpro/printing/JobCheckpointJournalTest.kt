@@ -14,7 +14,7 @@ class JobCheckpointJournalTest {
     @get:Rule val tmp = TemporaryFolder()
     private var now = 1_000L
     private fun journal(store: CheckpointStore = InMemoryCheckpointStore(), retention: Long = 10_000L, max: Int = 200) =
-        JobCheckpointJournal(store, { now }, retention, max)
+        JobCheckpointJournal(store, { now }, retention, maxEntries = max)
 
     @Test fun happyPathMovesThroughStages() {
         val j = journal()
