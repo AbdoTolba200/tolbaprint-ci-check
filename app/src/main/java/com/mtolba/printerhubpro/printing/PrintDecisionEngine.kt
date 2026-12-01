@@ -16,6 +16,12 @@ package com.mtolba.printerhubpro.printing
  */
 object PrintDecisionEngine {
 
+    /** The only bin state that means "no room". A missing or unparsable state is unknown, not full. */
+    private const val BIN_FULL = "FULL"
+
+    /** Bin states that mean the bin can take paper. Anything else reported is not evidence of room. */
+    private val BIN_ROOM_STATES = setOf("READY", "NEAR_FULL", "OK")
+
     /** Reasons that stop a job on that printer outright. */
     private val HARD_STOP_REASONS = setOf(
         "jam", "media-jam", "media-empty", "media-needed", "cover-open", "door-open",
@@ -142,6 +148,9 @@ object PrintDecisionEngine {
             warnings += Reason("DUPLEX_UNAVAILABLE", "الوجهين غير مدعوم على هذه الطابعة؛ ستُطبع على وجه واحد.", chosenSnapshot.capabilitySource)
         }
         tray.warning?.let { warnings += it }
+        // 6k0-consumers: a partly full output path is a warning, not a stop. The printer has somewhere
+        // to put the sheet; the user should still know one bin is out of room.
+        outputBinWarnings(chosenSnapshot).forEach { warnings += it }
 
         val closeScores = runnerUp != null && (best.score - runnerUp.score) < policy.closeScoreGap
         val topIsBusy = chosenSnapshot.operationalState.trim().uppercase() in setOf("PROCESSING", "BUSY") ||
@@ -241,6 +250,18 @@ object PrintDecisionEngine {
             }
         }
 
+        // 6k0-consumers: the tray JSON has carried one entry per output bin since 6k0, but nothing read
+        // them, so a printer with every bin full was still chosen and the job stalled on the far side. A
+        // bin is full only when the printer says FULL: an unreported bin is unknown, not full and not empty.
+        val reportedBins = snapshot.outputBins.filter { it.state.trim().isNotEmpty() }
+        if (reportedBins.isNotEmpty() && reportedBins.all { it.state.trim().uppercase() == BIN_FULL }) {
+            blockers += Reason(
+                "OUTPUT_BIN_FULL",
+                "كل درجات الإخراج المعلنة ممتلئة (${reportedBins.joinToString("، ") { it.name }})؛ لا مكان للورق. أفرغها ثم أعد المحاولة.",
+                reportedBins.first().source
+            )
+        }
+
         if (blockers.isNotEmpty()) {
             return PrinterEvaluation(snapshot.printerId, snapshot.displayName, false, 0.0, blockers, reasons)
         }
@@ -299,6 +320,37 @@ object PrintDecisionEngine {
         }
         if (tray.ready == false) return false
         return true
+    }
+
+    /**
+     * 6k0-consumers: what the reported output bins say about finishing this job.
+     *
+     * Silence when the printer reports no bin at all: many do not, and inventing a warning for them
+     * would be noise. A bin the printer named but did not describe is reported as unknown, because the
+     * app cannot tell whether there is room.
+     */
+    private fun outputBinWarnings(snapshot: PrinterSnapshot): List<Reason> {
+        val bins = snapshot.outputBins.filter { it.name.isNotBlank() }
+        if (bins.isEmpty()) return emptyList()
+        val full = bins.filter { it.state.trim().uppercase() == BIN_FULL }
+        if (full.isNotEmpty()) {
+            return listOf(
+                Reason(
+                    "OUTPUT_BIN_FULL",
+                    "درج الإخراج ${full.joinToString("، ") { it.name }} ممتلئ؛ ستستخدم الطابعة درجًا آخر إن أمكن.",
+                    full.first().source
+                )
+            )
+        }
+        val usable = bins.any { it.state.trim().uppercase() in BIN_ROOM_STATES }
+        if (usable) return emptyList()
+        return listOf(
+            Reason(
+                "OUTPUT_BIN_UNKNOWN",
+                "حالة درج الإخراج غير معلنة من الطابعة؛ لم أفترض أن به مساحة.",
+                bins.first().source
+            )
+        )
     }
 
     private fun chooseTray(needs: JobNeeds, snapshot: PrinterSnapshot, policy: DecisionPolicy): TrayDecision {
@@ -399,6 +451,10 @@ object PrintDecisionEngine {
         add("trays=${snapshot.trays.joinToString("; ") { "${it.name}:${it.mediaSize ?: "?"}/${it.mediaType ?: "?"}/${it.levelPercent ?: "?"}%" }}")
         add("chosenTray=${tray.trayId ?: "none"}")
         add("supplies=${snapshot.supplies.joinToString("; ") { "${it.channel}:${it.levelPercent ?: "?"}%" }}")
+        // 6k0-consumers: the output bins are part of the facts the decision was built on.
+        if (snapshot.outputBins.isNotEmpty()) {
+            add("outputBins=${snapshot.outputBins.joinToString("; ") { "${it.name}:${it.state}" }}")
+        }
     }
 }
 
