@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io' show File;
 
@@ -15,7 +14,6 @@ import '../widgets/empty_state.dart';
 import '../widgets/printer_card.dart' show PrinterVisual;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
-import '../widgets/section_card.dart';
 import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
