@@ -24,7 +24,15 @@ object PrintDecisionRevalidation {
         trayId: String?,
         trayName: String?,
         duplex: Boolean,
-        color: Boolean
+        color: Boolean,
+        /**
+         * 7b P1: the warning codes the UI actually showed with this decision. Without them the
+         * previous side is always empty, every material warning looks new on every re-check, and a
+         * persistent warning (a low tray, say) re-asks the user forever instead of once.
+         */
+        shownWarningCodes: List<String> = emptyList(),
+        /** Whether the decision the user saw already asked for confirmation. */
+        previouslyNeedsConfirmation: Boolean = false
     ): PrintDecision = PrintDecision(
         chosenPrinterId = printerId,
         chosenPrinterName = printerName,
@@ -33,10 +41,10 @@ object PrintDecisionRevalidation {
         tray = TrayDecision(trayId, trayName, emptyList(), null),
         duplex = duplex,
         color = color,
-        warnings = emptyList(),
+        warnings = shownWarningCodes.map { Reason(it, "", null) },
         explanation = emptyList(),
         snapshotFacts = emptyList(),
-        needsUserConfirmation = false,
+        needsUserConfirmation = previouslyNeedsConfirmation,
         autoPickAllowed = true,
         confidence = FactConfidence.UNKNOWN
     )
