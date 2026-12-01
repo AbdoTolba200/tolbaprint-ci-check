@@ -44,6 +44,12 @@ object UndoHoldRegistry {
         val onCancel: () -> Unit
     ) {
         val state = AtomicReference(State.HELD)
+
+        /** HELD or DISPATCHING: a hold whose dispatch may still run, so it is never replaced. */
+        fun isLive(): Boolean {
+            val current = state.get()
+            return current == State.HELD || current == State.DISPATCHING
+        }
         @Volatile var failureCode: String = ""
         /** The key resolveInterruptedSend needs, when the failure was an interrupted send. */
         @Volatile var failureKey: String = ""
@@ -71,12 +77,12 @@ object UndoHoldRegistry {
         val app = context.applicationContext
         pruneFinished()
         // A duplicate holdId must not overwrite a live entry: the first dispatch would be orphaned and
-        // could still be running while a second one started.
-        entries[holdId]?.let { existing ->
-            if (existing.state.get() == State.HELD || existing.state.get() == State.DISPATCHING) return existing
+        // could still be running while a second one started. The check and the insert are one atomic
+        // step (claim): a read followed by a write lets two concurrent calls both pass the check.
+        val (entry, created) = claim(holdId) {
+            Entry(holdId, label, printerName, SystemClock.elapsedRealtime(), delayMs, onCancel)
         }
-        val entry = Entry(holdId, label, printerName, SystemClock.elapsedRealtime(), delayMs, onCancel)
-        entries[holdId] = entry
+        if (!created) return entry
         persistAdd(app, entry)
         scope.launch {
             delay(delayMs)
@@ -98,6 +104,26 @@ object UndoHoldRegistry {
             }
         }
         return entry
+    }
+
+    /**
+     * The one atomic check-and-put for [holdId]. Returns the entry that owns the id afterwards and
+     * whether this call created it. A live hold (HELD or DISPATCHING) is never replaced: the losing
+     * caller gets that entry back and starts no dispatch, so one id can never orphan a running send.
+     * ConcurrentHashMap.compute holds the bin lock across the whole check-and-put; a read followed by
+     * a write does not, which is how a second hold used to replace a live one.
+     */
+    internal fun claim(holdId: String, factory: () -> Entry): Pair<Entry, Boolean> {
+        var created = false
+        val entry = entries.compute(holdId) { _, existing ->
+            if (existing != null && existing.isLive()) {
+                existing
+            } else {
+                created = true
+                factory()
+            }
+        }!!
+        return entry to created
     }
 
     fun undo(context: Context, holdId: String): UndoOutcome {
