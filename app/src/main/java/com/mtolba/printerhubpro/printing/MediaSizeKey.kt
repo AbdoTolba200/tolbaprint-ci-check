@@ -71,6 +71,21 @@ object MediaSizeKey {
      * True when the two strings name the same size. When either side cannot be understood, this falls
      * back to a loose text comparison and never claims a mismatch it cannot prove.
      */
+    /**
+     * Tri-state comparison for the two printer-level checks: true = same paper, false = provably
+     * different, null = cannot tell. A caller that reads null as a mismatch rejects a printer over a
+     * label it could not parse, which is how an Arabic tray name became NO_TRAY_WITH_SIZE.
+     */
+    fun compatible(need: String?, reported: String?): Boolean? {
+        if (need == null || reported == null) return null
+        val a = canonical(need)
+        val b = canonical(reported)
+        if (a == null || b == null) {
+            return if (reported.trim().equals(need.trim(), ignoreCase = true)) true else null
+        }
+        return a == b
+    }
+
     fun sameSize(one: String?, other: String?): Boolean {
         if (one == null || other == null) return false
         val a = canonical(one)

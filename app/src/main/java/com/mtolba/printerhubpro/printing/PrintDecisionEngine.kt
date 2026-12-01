@@ -216,10 +216,13 @@ object PrintDecisionEngine {
         if (needs.wantsDuplex && snapshot.supportsDuplex == false) {
             blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
         }
-        if (needs.mediaSize != null && snapshot.supportedMediaSizes != null &&
-            snapshot.supportedMediaSizes.none { MediaSizeKey.sameSize(needs.mediaSize, it) }
-        ) {
-            blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
+        // 7a3: block only when the printer's list is readable and really lacks the size. An
+        // unreadable entry is unknown, not a mismatch, so it must not reject the printer.
+        if (needs.mediaSize != null && snapshot.supportedMediaSizes != null) {
+            val verdicts = snapshot.supportedMediaSizes.mapNotNull { MediaSizeKey.compatible(needs.mediaSize, it) }
+            if (verdicts.isNotEmpty() && verdicts.none { it }) {
+                blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
+            }
         }
         if (needs.mediaType != null && snapshot.supportedMediaTypes != null &&
             snapshot.supportedMediaTypes.none { it.equals(needs.mediaType, ignoreCase = true) }
@@ -228,7 +231,8 @@ object PrintDecisionEngine {
         }
         if (needs.mediaSize != null && snapshot.supportedMediaSizes == null) {
             val reportedSizes = snapshot.trays.mapNotNull { it.mediaSize?.trim() }.filter { it.isNotEmpty() }
-            if (reportedSizes.isNotEmpty() && reportedSizes.none { MediaSizeKey.sameSize(needs.mediaSize, it) }) {
+            val verdicts = reportedSizes.mapNotNull { MediaSizeKey.compatible(needs.mediaSize, it) }
+            if (verdicts.isNotEmpty() && verdicts.none { it }) {
                 blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource)
             }
         }
