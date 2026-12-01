@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.brain.ui
 
+import com.mtolba.printerhubpro.brain.LocalText
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -23,6 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 object BrainUiBridge {
     const val METHOD_SUGGEST_SETTINGS = "suggestSettings"
     const val METHOD_EXPLAIN_FAULT = "explainFault"
+    const val METHOD_EXPLAIN_JOB_FAILURE = "explainJobFailure"
+    const val METHOD_INTERPRET_REQUEST = "interpretRequest"
     const val METHOD_LIST_SAVED = "listSavedSuggestions"
     const val METHOD_DELETE_SAVED = "deleteSavedSuggestion"
     const val METHOD_RESET_SAVED = "resetSavedSuggestions"
@@ -30,6 +33,8 @@ object BrainUiBridge {
     val METHODS: Set<String> = setOf(
         METHOD_SUGGEST_SETTINGS,
         METHOD_EXPLAIN_FAULT,
+        METHOD_EXPLAIN_JOB_FAILURE,
+        METHOD_INTERPRET_REQUEST,
         METHOD_LIST_SAVED,
         METHOD_DELETE_SAVED,
         METHOD_RESET_SAVED,
@@ -38,7 +43,19 @@ object BrainUiBridge {
     /** Keys a settings suggestion may carry. Anything else is dropped. */
     val SUGGESTION_KEYS: Set<String> = setOf("paperSize", "colorMode", "duplexMode", "quality")
 
+    /**
+     * Keys a typed-request reading may carry: the suggestion keys, plus paper source (a tray can be
+     * named) and copies (the user's own typed request is the only thing allowed to change it).
+     */
+    val TEXT_KEYS: Set<String> = setOf("paperSize", "colorMode", "duplexMode", "quality", "paperSource", "copies")
+
+    /** Document kinds a reply may name. Any other value is left out. */
+    val DOC_KIND_NAMES: Set<String> = setOf("photo", "document", "spreadsheet", "slides", "form", "receipt", "id_card", "other")
+
     const val SUGGEST_BUDGET_MS = 2_500L
+
+    /** The typed request: the rules answer at once, the on-device model gets the router's own budget. */
+    const val TEXT_BUDGET_MS = 3_500L
     const val LIST_BUDGET_MS = 5_000L
     const val MAX_ITEMS = 500
     const val MAX_LABEL_CHARS = 120
@@ -54,6 +71,8 @@ object BrainUiBridge {
             when (method) {
                 METHOD_SUGGEST_SETTINGS -> suggest(p, args)
                 METHOD_EXPLAIN_FAULT -> explain(p, args)
+                METHOD_EXPLAIN_JOB_FAILURE -> explainJob(p, args)
+                METHOD_INTERPRET_REQUEST -> interpret(p, args)
                 METHOD_LIST_SAVED -> list(p)
                 METHOD_DELETE_SAVED -> delete(p, args)
                 METHOD_RESET_SAVED -> reset(p)
@@ -75,13 +94,58 @@ object BrainUiBridge {
             .filterKeys { it in SUGGESTION_KEYS }
             .filterValues { it.isNotBlank() && it.length <= 64 }
         if (values.isEmpty()) return fail("NONE")
-        return mapOf("ok" to true, "values" to values, "reason" to reasonOf(view.reason))
+        val reply = LinkedHashMap<String, Any?>()
+        reply["ok"] = true
+        reply["values"] = values
+        reply["reason"] = reasonOf(view.reason)
+        docKindOf(view.docKind)?.let { reply["docKind"] = it }
+        return reply
     }
 
     private suspend fun explain(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
         val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
         val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainFault(id) }
             ?: return fail("NONE")
+        return faultReply(view)
+    }
+
+    /** Why a failed job failed, from that job's own words. Same reply shape as explainFault. */
+    private suspend fun explainJob(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
+        val id = plainId(args["jobId"]) ?: return fail("BAD_ARGUMENT")
+        val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainJobFailure(id) }
+            ?: return fail("NONE")
+        return faultReply(view)
+    }
+
+    /**
+     * The user's typed print request. Local only: the text goes to the on-device reader and nowhere
+     * else. It is never logged, stored or echoed, and the reply carries enum names only.
+     */
+    private suspend fun interpret(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
+        val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
+        val text = textOf(args["text"]) ?: return fail("BAD_ARGUMENT")
+        val view = withTimeoutOrNull(TEXT_BUDGET_MS) {
+            p.interpretRequest(
+                id,
+                text,
+                draftOf(args["current"]),
+                fileFormatOf(args["fileFormat"]),
+                pageCountOf(args["pageCount"]),
+                kindOf(args["kind"])
+            )
+        } ?: return fail("NONE")
+        val values = view.values
+            .filterKeys { it in TEXT_KEYS }
+            .filterValues { it.isNotBlank() && it.length <= 32 }
+        if (values.isEmpty()) return fail("NONE")
+        return mapOf(
+            "ok" to true,
+            "values" to values,
+            "reason" to (if (view.reason == "request") "request" else "printer")
+        )
+    }
+
+    private fun faultReply(view: FaultView): Map<String, Any?> {
         if (!KEY_REGEX.matches(view.faultKey)) return fail("NONE")
         val actions = view.actionKeys.filter { KEY_REGEX.matches(it) }.take(5)
         return mapOf("ok" to true, "faultKey" to view.faultKey, "actionKeys" to actions)
@@ -133,6 +197,32 @@ object BrainUiBridge {
         return if (ID_REGEX.matches(s)) s else null
     }
 
+    /** The typed request itself. Capped at the on-device reader's own limit; longer is refused, never cut. */
+    private fun textOf(raw: Any?): String? {
+        val s = (raw as? String)?.trim() ?: return null
+        return s.takeIf { it.isNotEmpty() && it.length <= LocalText.MAX_REQUEST_CHARS }
+    }
+
+    /** The print setup draft, limited to the keys this path may read. Anything else is ignored. */
+    private fun draftOf(raw: Any?): Map<String, String> {
+        val map = raw as? Map<*, *> ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for ((key, value) in map) {
+            val name = key as? String ?: continue
+            if (name !in TEXT_KEYS) continue
+            val text = when (value) {
+                is String -> value.trim().takeIf { it.isNotEmpty() && it.length <= 32 }
+                is Number -> value.toInt().takeIf { it in 1..99 }?.toString()
+                else -> null
+            } ?: continue
+            out[name] = text
+        }
+        return out
+    }
+
+    private fun docKindOf(raw: String?): String? =
+        raw?.trim()?.lowercase()?.takeIf { it in DOC_KIND_NAMES }
+
     private fun fail(code: String): Map<String, Any?> = mapOf("ok" to false, "error" to code)
 }
 
@@ -146,12 +236,33 @@ interface BrainUiPort {
         kind: String?,
     ): SuggestionView?
     suspend fun explainFault(printerId: String): FaultView?
+
+    /** Why a failed job failed, from that job's own message. Null when nothing is recognizable. */
+    suspend fun explainJobFailure(jobId: String): FaultView? = null
+
+    /**
+     * Reads the user's typed print request on the device. [text] is never logged, stored or sent
+     * anywhere; [current] is the print setup draft (keys in TextRequestReader.KEYS). Null means the
+     * request named nothing the draft does not already have.
+     */
+    suspend fun interpretRequest(
+        printerId: String,
+        text: String,
+        current: Map<String, String>,
+        fileFormat: String?,
+        pageCount: Int?,
+        kind: String?,
+    ): TextInterpretationView? = null
+
     suspend fun listSaved(): SavedListView
     suspend fun deleteSaved(id: String): Boolean
     suspend fun resetSaved(): Boolean
 }
 
-data class SuggestionView(val values: Map<String, String>, val reason: String)
+data class SuggestionView(val values: Map<String, String>, val reason: String, val docKind: String? = null)
+
+/** Only enum names and the fields that changed. The request text never comes back. */
+data class TextInterpretationView(val values: Map<String, String>, val reason: String)
 
 data class FaultView(val faultKey: String, val actionKeys: List<String>)
 
