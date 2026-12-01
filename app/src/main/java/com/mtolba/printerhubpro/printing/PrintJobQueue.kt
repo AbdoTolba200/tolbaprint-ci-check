@@ -1,0 +1,96 @@
+package com.mtolba.printerhubpro.printing
+
+enum class QueuedJobState { QUEUED, RUNNING, PAUSED, CANCELED, DONE, FAILED }
+
+enum class JobPriority(val rank: Int) { LOW(0), NORMAL(1), HIGH(2) }
+
+data class QueuedJob(
+    val id: String,
+    val printerId: String,
+    val priority: JobPriority,
+    /** Earliest time the job may start (scheduled print). 0 = now. */
+    val notBeforeMs: Long,
+    val enqueuedSeq: Long,
+    val state: QueuedJobState
+)
+
+/**
+ * Spec 29/33 queue core. Pure state, no threads, no I/O, no sending. A caller asks
+ * [takeNext] and gets at most one job per printer at a time (printers are serial devices).
+ * Ordering: higher priority first, then earlier notBefore, then enqueue order.
+ * Paused printers and paused jobs are skipped; nothing is started before its notBefore.
+ */
+class PrintJobQueue(private val clock: () -> Long = System::currentTimeMillis) {
+    private val lock = Any()
+    private val jobs = LinkedHashMap<String, QueuedJob>()
+    private val pausedPrinters = mutableSetOf<String>()
+    private var seq = 0L
+
+    /** Returns false when [id] already exists (idempotent enqueue). */
+    fun enqueue(id: String, printerId: String, priority: JobPriority = JobPriority.NORMAL, notBeforeMs: Long = 0L): Boolean =
+        synchronized(lock) {
+            if (id.isBlank() || printerId.isBlank() || jobs.containsKey(id)) return false
+            jobs[id] = QueuedJob(id, printerId, priority, notBeforeMs, ++seq, QueuedJobState.QUEUED)
+            true
+        }
+
+    /** Next runnable job for [printerId], marked RUNNING; null if busy, paused, or nothing due. */
+    fun takeNext(printerId: String): QueuedJob? = synchronized(lock) {
+        if (printerId in pausedPrinters) return null
+        if (jobs.values.any { it.printerId == printerId && it.state == QueuedJobState.RUNNING }) return null
+        val now = clock()
+        val next = jobs.values
+            .filter { it.printerId == printerId && it.state == QueuedJobState.QUEUED && it.notBeforeMs <= now }
+            .sortedWith(compareByDescending<QueuedJob> { it.priority.rank }.thenBy { it.notBeforeMs }.thenBy { it.enqueuedSeq })
+            .firstOrNull() ?: return null
+        val running = next.copy(state = QueuedJobState.RUNNING)
+        jobs[next.id] = running
+        running
+    }
+
+    /** Earliest scheduled start among waiting jobs of a printer, for timer wake-ups. */
+    fun nextDueAt(printerId: String): Long? = synchronized(lock) {
+        jobs.values.filter { it.printerId == printerId && it.state == QueuedJobState.QUEUED }
+            .minOfOrNull { it.notBeforeMs }
+    }
+
+    fun complete(id: String): Boolean = finish(id, QueuedJobState.DONE)
+    fun fail(id: String): Boolean = finish(id, QueuedJobState.FAILED)
+
+    /** Cancels a waiting or paused job. A RUNNING job cannot be canceled here: it is already on the wire. */
+    fun cancel(id: String): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.QUEUED && j.state != QueuedJobState.PAUSED) return false
+        jobs[id] = j.copy(state = QueuedJobState.CANCELED)
+        true
+    }
+
+    fun pauseJob(id: String): Boolean = move(id, QueuedJobState.QUEUED, QueuedJobState.PAUSED)
+    fun resumeJob(id: String): Boolean = move(id, QueuedJobState.PAUSED, QueuedJobState.QUEUED)
+    fun pausePrinter(printerId: String) { synchronized(lock) { pausedPrinters += printerId } }
+    fun resumePrinter(printerId: String) { synchronized(lock) { pausedPrinters -= printerId } }
+    fun isPrinterPaused(printerId: String) = synchronized(lock) { printerId in pausedPrinters }
+
+    fun get(id: String): QueuedJob? = synchronized(lock) { jobs[id] }
+    fun snapshot(printerId: String? = null): List<QueuedJob> = synchronized(lock) {
+        jobs.values.filter { printerId == null || it.printerId == printerId }
+    }
+
+    /** Drops finished entries (DONE, FAILED, CANCELED) to bound memory. */
+    fun purgeFinished(): Int = synchronized(lock) {
+        val gone = jobs.values.filter {
+            it.state == QueuedJobState.DONE || it.state == QueuedJobState.FAILED || it.state == QueuedJobState.CANCELED
+        }.map { it.id }
+        gone.forEach { jobs.remove(it) }
+        gone.size
+    }
+
+    private fun finish(id: String, to: QueuedJobState): Boolean = move(id, QueuedJobState.RUNNING, to)
+
+    private fun move(id: String, from: QueuedJobState, to: QueuedJobState): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != from) return false
+        jobs[id] = j.copy(state = to)
+        true
+    }
+}
