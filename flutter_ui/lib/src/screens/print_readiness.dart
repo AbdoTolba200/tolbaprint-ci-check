@@ -8,6 +8,8 @@ import '../models/app_models.dart';
 ///    printer's own option labels for the summary.
 /// 3. [PrintReadiness.looksLikeAuthFailure] spots "printer wants a password"
 ///    errors (Phase 1 reasons) so the UI can offer a direct fix.
+enum JobFailureKind { auth, uncertain, other }
+
 enum ReadinessBlocker { noPrinter, capabilityNotReady, pageCountUnknown }
 
 class PrintReadiness {
@@ -57,5 +59,29 @@ class PrintReadiness {
         m.contains('not-authorized') ||
         m.contains('كلمة المرور') ||
         m.contains('اسم مستخدم');
+  }
+
+  /// Phase 2d: classifies a failed job's reason so the UI can offer the right next step.
+  static JobFailureKind failureKind(String reason) {
+    if (looksLikeAuthFailure(reason)) return JobFailureKind.auth;
+    final m = reason.toLowerCase();
+    if (m.contains('uncertain') || m.contains('غير مؤكد')) return JobFailureKind.uncertain;
+    return JobFailureKind.other;
+  }
+
+  static String failureHint(JobFailureKind kind, String locale) {
+    final ar = locale == 'ar';
+    switch (kind) {
+      case JobFailureKind.auth:
+        return ar
+            ? 'الطابعة طلبت اسم مستخدم وكلمة مرور. احفظهم في صفحة الطابعة وأعد المحاولة.'
+            : 'The printer wants a username and password. Save them on the printer page, then retry.';
+      case JobFailureKind.uncertain:
+        return ar
+            ? 'النتيجة غير مؤكدة: ممكن الطابعة طبعت. شوف الطابعة قبل إعادة المحاولة علشان ما تتكررش الطباعة.'
+            : 'The result is uncertain: the printer may have printed. Check the printer before retrying to avoid a duplicate.';
+      case JobFailureKind.other:
+        return '';
+    }
   }
 }
