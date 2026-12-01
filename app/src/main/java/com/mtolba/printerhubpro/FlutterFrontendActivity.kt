@@ -1009,21 +1009,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val apiKey = call.argument<String>(FlutterUiBridgeContract.ARG_API_KEY)?.trim().orEmpty()
                 if (apiKey.isBlank()) error("apiKey is required")
                 val settings = repo.settings.first()
-                val providerId = settings.aiProviderId.ifBlank { "deepseek" }
+                val providerId = settings.aiProviderId.trim()
                 repo.saveAiApiKey(providerId, apiKey).getOrThrow()
                 mapOf("ok" to true, "providerId" to providerId)
             }
 
             FlutterUiBridgeContract.METHOD_CLEAR_AI_API_KEY -> respondAsync(result) {
                 val settings = repo.settings.first()
-                val providerId = settings.aiProviderId.ifBlank { "deepseek" }
+                val providerId = settings.aiProviderId.trim()
                 repo.clearAiApiKey(providerId).getOrThrow()
                 mapOf("ok" to true, "providerId" to providerId)
             }
 
             FlutterUiBridgeContract.METHOD_GET_AI_KEY_STATUS -> respondAsync(result) {
                 val settings = repo.settings.first()
-                val providerId = settings.aiProviderId.ifBlank { "deepseek" }
+                val providerId = settings.aiProviderId.trim()
                 val hasKey = repo.hasAiApiKey(providerId)
                 val payload = mutableMapOf<String, Any?>(
                     "ok" to true,

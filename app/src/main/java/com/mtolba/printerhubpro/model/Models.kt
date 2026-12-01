@@ -209,7 +209,7 @@ data class AppSettings(
     val ippJobPollingEnabled: Boolean = true,
     val eventNotificationsEnabled: Boolean = true,
     val aiEnabled: Boolean = false,
-    val aiProviderId: String = "deepseek",
+    val aiProviderId: String = "",
     val aiTimeoutMs: Int = 7000,
     val aiRetryCount: Int = 1,
     val aiAllowRawDocumentContent: Boolean = false,

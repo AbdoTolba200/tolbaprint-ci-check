@@ -224,7 +224,7 @@ class SettingsStore(private val context: Context) {
             ippJobPollingEnabled = this[Keys.ippJobPollingEnabled] ?: true,
             eventNotificationsEnabled = this[Keys.eventNotificationsEnabled] ?: true,
             aiEnabled = this[Keys.aiEnabled] ?: false,
-            aiProviderId = this[Keys.aiProviderId] ?: "deepseek",
+            aiProviderId = this[Keys.aiProviderId] ?: "",
             aiTimeoutMs = this[Keys.aiTimeoutMs] ?: 7000,
             aiRetryCount = this[Keys.aiRetryCount] ?: 1,
             aiAllowRawDocumentContent = this[Keys.aiAllowRawDocumentContent] ?: false,

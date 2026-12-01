@@ -5978,7 +5978,7 @@ class PrinterRepository(
             localWebServicePort = optInt("localWebServicePort", 18737),
             localWebServicePairingRequired = optBoolean("localWebServicePairingRequired", true),
             aiEnabled = optBoolean("aiEnabled", false),
-            aiProviderId = optString("aiProviderId", "deepseek"),
+            aiProviderId = optString("aiProviderId", ""),
             aiTimeoutMs = optInt("aiTimeoutMs", 7000),
             aiRetryCount = optInt("aiRetryCount", 1),
             aiAllowRawDocumentContent = optBoolean("aiAllowRawDocumentContent", false),
