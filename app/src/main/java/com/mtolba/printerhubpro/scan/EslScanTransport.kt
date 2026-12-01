@@ -106,7 +106,9 @@ object EslScanTransport {
         /** 16a9: true when the caller wants this scan abandoned. Checked before each page. */
         cancelled: () -> Boolean = { false },
         /** 16a9: when the job started, for the deadline below. Monotonic, never wall clock. */
-        startedAtMs: Long = android.os.SystemClock.elapsedRealtime()
+        startedAtMs: Long = android.os.SystemClock.elapsedRealtime(),
+        /** 16a11: the clock the deadline is read from, so the whole rule can be tested on the JVM. */
+        nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
     ): DocumentResult {
         // Host checks first, so a bad host is still reported as a bad host rather than as a plan refusal.
         val cleanHost = host.trim()
@@ -129,7 +131,7 @@ object EslScanTransport {
         }
         return scanDocumentAt(
             host, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages, timeoutMs,
-            cancelled, startedAtMs
+            cancelled, startedAtMs, nowMs
         )
     }
 
@@ -144,7 +146,8 @@ object EslScanTransport {
         maxPages: Int,
         timeoutMs: Int,
         cancelled: () -> Boolean,
-        startedAtMs: Long
+        startedAtMs: Long,
+        nowMs: () -> Long
     ): DocumentResult {
         fun failed(reason: String, available: Boolean = true): DocumentResult =
             DocumentResult(
@@ -169,6 +172,8 @@ object EslScanTransport {
         // 16a10: the page file the caller is given. Everything else collected here is an intermediate
         // and is deleted on the way out, including a page that arrived before a timeout.
         var keptPath: String? = null
+        // 16a11: tracked so a PDF left half-written by an interrupt is deleted on the way out.
+        var pdfFile: File? = null
         var jobLocation = ""
         // Set only after the Location passed the host, port and scheme check. Only this is ever DELETEd.
         var trustedJob: String? = null
@@ -210,7 +215,7 @@ object EslScanTransport {
             val pageCapBytes = ScanBounds.pageCapBytes(plannedPixels)
             while (pageFiles.size < maxPages) {
                 if (cancelled()) return failed("SCAN_CANCELLED")
-                if (ScanBounds.deadlinePassed(startedAtMs, android.os.SystemClock.elapsedRealtime(), deadlineMs)) {
+                if (ScanBounds.deadlinePassed(startedAtMs, nowMs(), deadlineMs)) {
                     return failed("SCAN_TIMEOUT")
                 }
                 val next = (URL(resolveNextDocument(jobLocation)).openConnection() as HttpURLConnection).apply {
@@ -230,26 +235,24 @@ object EslScanTransport {
                     if (code !in 200..299) {
                         return failed("HTTP_$code")
                     }
+                    // 16a11: what the job already holds, read BEFORE this page is registered.
+                    val jobBytesBefore = pageFiles.sumOf { it.length() }
                     val file = File(outputDir, "scanpage_${UUID.randomUUID()}.$ext")
-                    // 16a10: the copy is one pure function, so its stop rules are tested rather than
-                    // assumed. A partial page is deleted on every way out: cap, deadline, cancel, IO error.
-                    var copied = false
-                    val copy = try {
-                        next.inputStream.use { input ->
-                            file.outputStream().use { output ->
-                                ScanCopy.copyCapped(
-                                    input = input,
-                                    output = output,
-                                    jobBytesBefore = pageFiles.sumOf { it.length() },
-                                    cancelled = cancelled,
-                                    deadlineAtMs = deadlineAtMs,
-                                    nowMs = { android.os.SystemClock.elapsedRealtime() },
-                                    pageCapBytes = pageCapBytes
-                                )
-                            }
-                        }.also { copied = true }
-                    } finally {
-                        if (!copied) file.delete()
+                    // 16a11: registered at creation, so the finally below deletes it on every way out
+                    // unless it is the page the caller is handed. copyToFile deletes it itself when the
+                    // copy did not run to the end, because copyCapped RETURNS on a cap, deadline or
+                    // cancel rather than throwing.
+                    pageFiles += file
+                    val copy = next.inputStream.use { input ->
+                        ScanCopy.copyToFile(
+                            input = input,
+                            file = file,
+                            jobBytesBefore = jobBytesBefore,
+                            cancelled = cancelled,
+                            deadlineAtMs = deadlineAtMs,
+                            nowMs = nowMs,
+                            pageCapBytes = pageCapBytes
+                        )
                     }
                     when (copy.stop) {
                         ScanCopy.Stop.CANCELLED -> return failed("SCAN_CANCELLED")
@@ -277,7 +280,7 @@ object EslScanTransport {
                 keptPath = single.absolutePath
                 return DocumentResult(true, true, single.absolutePath, "application/pdf", single.length(), 1, "SCAN_COMPLETE", plannedDpi, adjustedFrom)
             }
-            val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf")
+            val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf").also { pdfFile = it }
             // Page size from the region at the planned dpi, before any sampling: the decoded bitmap can
             // be half that, and a PDF sized from it would come out half A4.
             // 16a10: the page size always comes from the plan, never from a decoded (and possibly
@@ -304,6 +307,8 @@ object EslScanTransport {
             // page that arrived before a timeout is deleted too, whatever its extension.
             val keep = keptPath
             pageFiles.forEach { f -> if (f.absolutePath != keep) f.delete() }
+            // 16a11: a PDF left half-written by an interrupt is not a document either.
+            pdfFile?.let { if (it.absolutePath != keep) it.delete() }
             val cleanup = trustedJob
             if (cleanup != null) {
                 // Best-effort: tell the scanner the job is finished so it frees the feeder.

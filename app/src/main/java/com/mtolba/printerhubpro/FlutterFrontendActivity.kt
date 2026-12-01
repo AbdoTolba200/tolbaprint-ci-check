@@ -563,6 +563,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                         reason = FlutterUiBridgeContract.ErrorCodes.SCAN_CANCELLED
                     ).toBridgeMap()
                 } catch (cancelled: java.util.concurrent.CancellationException) {
+                    // 16a11: only a scan that was stopped on purpose is SCAN_CANCELLED. If the coroutine
+                    // itself is no longer active, this is a real cancellation and must propagate.
+                    val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                    if (job != null && !job.isActive) throw cancelled
                     return@respondAsync com.mtolba.printerhubpro.scan.DocumentResult(
                         available = true,
                         ok = false,

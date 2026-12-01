@@ -27,6 +27,43 @@ object ScanCopy {
     const val CHUNK_BYTES = 16 * 1024
 
     /**
+     * Copies [input] into [file] and keeps the file only when the copy ran to the end.
+     *
+     * 16a11: [copyCapped] RETURNS on a cap, a deadline or a cancel, so "it came back" is not "the page
+     * is whole". A partial page is deleted here, before the caller can mistake it for a page, and an IO
+     * error deletes it too while still propagating.
+     */
+    fun copyToFile(
+        input: InputStream,
+        file: java.io.File,
+        jobBytesBefore: Long,
+        cancelled: () -> Boolean,
+        deadlineAtMs: Long?,
+        nowMs: () -> Long,
+        pageCapBytes: Long = ScanBounds.MAX_PAGE_BYTES,
+        jobCapBytes: Long = ScanBounds.MAX_JOB_BYTES
+    ): Result {
+        var result: Result? = null
+        try {
+            file.outputStream().use { output ->
+                result = copyCapped(
+                    input = input,
+                    output = output,
+                    jobBytesBefore = jobBytesBefore,
+                    cancelled = cancelled,
+                    deadlineAtMs = deadlineAtMs,
+                    nowMs = nowMs,
+                    pageCapBytes = pageCapBytes,
+                    jobCapBytes = jobCapBytes
+                )
+            }
+        } finally {
+            if (result?.stop != Stop.DONE) file.delete()
+        }
+        return result ?: Result(0L, Stop.CANCELLED)
+    }
+
+    /**
      * Copies [input] into [output], stopping at the first rule that says stop.
      *
      * [jobBytesBefore] is what the job already holds, so the job cap spans pages. [deadlineAtMs] is an

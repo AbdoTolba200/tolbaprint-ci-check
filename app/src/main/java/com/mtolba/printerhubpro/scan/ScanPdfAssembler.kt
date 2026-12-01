@@ -39,8 +39,9 @@ object ScanPdfAssembler {
                 // phone, and the file's own header is what says how big it is.
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
-                // 16a10: a page too large to decode is its own refusal, not a PDF failure.
-                if (!ScanBounds.decodeAllowed(bounds.outWidth, bounds.outHeight)) return "SCAN_TOO_LARGE"
+                // 16a11: an unreadable header is a PDF failure; only a positive size over the decode
+                // cap is SCAN_TOO_LARGE.
+                ScanBounds.decodeVerdict(bounds.outWidth, bounds.outHeight)?.let { return it }
                 val options = BitmapFactory.Options().apply {
                     inSampleSize = ScanBounds.inSampleSizeFor(bounds.outWidth, bounds.outHeight)
                 }

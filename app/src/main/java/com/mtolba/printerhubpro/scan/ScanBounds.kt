@@ -260,10 +260,14 @@ object ScanBounds {
     /**
      * 16a10: the page cap for a planned page. A 600 dpi colour A4 page is about 25 MB, so a flat 32 MB
      * cap sat close to the top end of what a real scanner sends. The cap grows with the planned pixels
-     * (half a byte a pixel, which is generous for JPEG) and stops at [MAX_PAGE_BYTES_HARD].
+     * at about a byte a pixel, with the 32 MB floor and the [MAX_PAGE_BYTES_HARD] ceiling.
+     *
+     * 16a11: a byte a pixel, not half a byte. At half a byte every realistic plan stayed under the
+     * 32 MB floor, so the cap never actually moved: A4 at 600 dpi is 35 megapixels and half of that is
+     * 17 MB, still below the floor.
      */
     fun pageCapBytes(plannedPixels: Long): Long =
-        minOf(MAX_PAGE_BYTES_HARD, maxOf(MAX_PAGE_BYTES, plannedPixels / 2))
+        minOf(MAX_PAGE_BYTES_HARD, maxOf(MAX_PAGE_BYTES, plannedPixels))
 
     /** True when a page of [incomingBytes] may still be written, given what the job already holds. */
     fun pageAllowed(incomingBytes: Long, jobBytesSoFar: Long): Boolean =
@@ -285,6 +289,17 @@ object ScanBounds {
         val page = pageBytesSoFar + chunkBytes
         val job = jobBytesSoFar + chunkBytes
         return page <= pageCapBytes && job <= jobCapBytes
+    }
+
+    /**
+     * 16a11: what to say about a page whose header has been read. A non-positive size means the header
+     * could not be read at all, which is a PDF failure; a positive size over the decode cap is
+     * [SCAN_TOO_LARGE]. Null means the page may be decoded.
+     */
+    fun decodeVerdict(widthPx: Int, heightPx: Int): String? = when {
+        widthPx <= 0 || heightPx <= 0 -> "PDF_ASSEMBLY_FAILED"
+        !decodeAllowed(widthPx, heightPx) -> "SCAN_TOO_LARGE"
+        else -> null
     }
 
     /** True when a declared bitmap size is small enough to decode. Run this before [inSampleSizeFor]. */

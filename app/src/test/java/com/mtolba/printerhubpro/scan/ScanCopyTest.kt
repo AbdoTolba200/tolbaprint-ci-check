@@ -69,13 +69,25 @@ class ScanCopyTest {
     }
 
     @Test
-    fun `a deadline already past stops before reading`() {
-        var reads = 0
-        val result = copy(size = 100_000, deadlineAtMs = 1_000L, nowMs = { 2_000L })
+    fun `a deadline already past never touches the stream`() {
+        // A stream that throws if it is read at all: "stopped before reading" is a claim the stream can
+        // prove, unlike a byte count that a zero-length read would also produce.
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = throw AssertionError("the stream must not be read")
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                throw AssertionError("the stream must not be read")
+        }
+        val output = ByteArrayOutputStream()
+        val result = ScanCopy.copyCapped(
+            input = input,
+            output = output,
+            jobBytesBefore = 0L,
+            cancelled = { false },
+            deadlineAtMs = 1_000L,
+            nowMs = { 2_000L }
+        )
         assertEquals(ScanCopy.Stop.TIMEOUT, result.stop)
-        assertEquals(0L, result.bytes)
-        reads++
-        assertEquals(1, reads)
+        assertEquals(0, output.size())
     }
 
     @Test
@@ -92,20 +104,79 @@ class ScanCopyTest {
     }
 
     @Test
-    fun `an a4 page at 600 dpi gets a cap above 20 MB`() {
+    fun `an a4 page at 600 dpi gets a cap above the 32 MB floor`() {
         val pixels = ScanBounds.pixelsForPage(
             ScanBounds.A4_WIDTH_MILLI_INCH,
             ScanBounds.A4_HEIGHT_MILLI_INCH,
             600
         )
         val cap = ScanBounds.pageCapBytes(pixels)
-        assertTrue("600 dpi A4 must not be refused for its own size", cap > 20L * 1024 * 1024)
+        assertTrue("600 dpi A4 must move the cap, not sit under the floor", cap > ScanBounds.MAX_PAGE_BYTES)
         assertTrue(cap <= ScanBounds.MAX_PAGE_BYTES_HARD)
     }
 
     @Test
-    fun `a small plan keeps the flat floor and an absurd one is capped`() {
-        assertEquals(ScanBounds.MAX_PAGE_BYTES, ScanBounds.pageCapBytes(1_000_000L))
+    fun `an a4 plan at 300 dpi is exactly the floor`() {
+        val pixels = ScanBounds.pixelsForPage(
+            ScanBounds.A4_WIDTH_MILLI_INCH,
+            ScanBounds.A4_HEIGHT_MILLI_INCH,
+            300
+        )
+        assertEquals(ScanBounds.MAX_PAGE_BYTES, ScanBounds.pageCapBytes(pixels))
+    }
+
+    @Test
+    fun `an absurd plan is held at the hard ceiling`() {
         assertEquals(ScanBounds.MAX_PAGE_BYTES_HARD, ScanBounds.pageCapBytes(1_000_000_000L))
+    }
+
+    @Test
+    fun `a page that stops early leaves no file behind`() {
+        val dir = java.nio.file.Files.createTempDirectory("scancopy").toFile()
+        try {
+            val cases = listOf<Pair<String, (java.io.File, ByteArrayInputStream) -> ScanCopy.Result>>(
+                "too large" to { file, input ->
+                    ScanCopy.copyToFile(input, file, 0L, { false }, null, { 0L }, pageCapBytes = 1_024L)
+                },
+                "timeout" to { file, input ->
+                    ScanCopy.copyToFile(input, file, 0L, { false }, 1_000L, { 2_000L })
+                },
+                "cancelled" to { file, input ->
+                    ScanCopy.copyToFile(input, file, 0L, { true }, null, { 0L })
+                }
+            )
+            cases.forEach { (name, run) ->
+                val file = java.io.File(dir, "page-$name.jpg")
+                val result = run(file, ByteArrayInputStream(ByteArray(64 * 1024)))
+                assertTrue("$name must stop early", !result.complete)
+                assertTrue("$name must leave no file", !file.exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a complete copy keeps its file`() {
+        val dir = java.nio.file.Files.createTempDirectory("scancopy").toFile()
+        try {
+            val file = java.io.File(dir, "page.jpg")
+            val result = ScanCopy.copyToFile(
+                ByteArrayInputStream(ByteArray(40_000)), file, 0L, { false }, null, { 0L }
+            )
+            assertEquals(ScanCopy.Stop.DONE, result.stop)
+            assertTrue(file.exists())
+            assertEquals(40_000L, file.length())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a header that cannot be read is a pdf failure and an oversize one is too large`() {
+        assertEquals("PDF_ASSEMBLY_FAILED", ScanBounds.decodeVerdict(0, 100))
+        assertEquals("PDF_ASSEMBLY_FAILED", ScanBounds.decodeVerdict(100, -1))
+        assertEquals("SCAN_TOO_LARGE", ScanBounds.decodeVerdict(20_000, 20_000))
+        assertEquals(null, ScanBounds.decodeVerdict(2_000, 3_000))
     }
 }
