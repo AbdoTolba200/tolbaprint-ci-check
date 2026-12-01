@@ -89,6 +89,7 @@ import com.mtolba.printerhubpro.printing.JobCheckpointJournal
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
+import com.mtolba.printerhubpro.printing.SecurePrintGuard
 import com.mtolba.printerhubpro.printing.WaitingJobInfo
 import com.mtolba.printerhubpro.printing.WaitingJobObserver
 import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
@@ -2207,7 +2208,7 @@ class PrinterRepository(
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
             JobTrackingEngine.markQueued(submissionId, "Text job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -2424,7 +2425,7 @@ class PrinterRepository(
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -2568,7 +2569,7 @@ class PrinterRepository(
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
             val started = System.currentTimeMillis()
-            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, submissionId)
+            val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
@@ -3489,9 +3490,17 @@ class PrinterRepository(
         allowFallback: Boolean,
         requestTraceId: String = ""
     ): List<PrinterProtocol> {
-        // Secure print: a PIN can only travel in IPP. Never fall back to RAW/LPD, which would
-        // print the job WITHOUT the PIN. If the printer cannot do IPP the job fails loudly.
-        if (securePrintStore.peek(requestTraceId)?.pin?.isNotEmpty() == true) {
+        // Secure print: a PIN or a hold-until can only travel in IPP. Never fall back to RAW/LPD,
+        // which would print the job openly. If the printer cannot do IPP the job fails loudly.
+        // The lookup uses the request trace id the store is keyed by (the caller's payload id),
+        // not the generated submission id, which differs whenever the payload id was blank.
+        val secureEntry = securePrintStore.peek(requestTraceId)
+        if (SecurePrintGuard.requiresIppOnly(
+                requestedAtSubmit = secureEntry != null,
+                pin = secureEntry?.pin.orEmpty(),
+                holdUntil = secureEntry?.holdUntil.orEmpty()
+            )
+        ) {
             return listOf(PrinterProtocol.IPP)
         }
         val supported = printer.supportedProtocolsOrdered().ifEmpty { listOf(PrinterProtocol.RAW) }
