@@ -142,6 +142,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     // first bootstrap on an IO dispatcher so the external share path enters
     // the same canonical Flutter print flow as an in-app pick.
     @Volatile private var pendingExternalUris: List<Uri> = emptyList()
+    // Spec 52b: a shared/opened http(s) link waiting for Flutter to take it (one-shot).
+    @Volatile private var pendingSharedLink: String? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -161,6 +163,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingExternalUris = extractExternalUris(intent)
+        pendingSharedLink = extractSharedLink(intent)
         requestNotificationPermissionOnce()
     }
 
@@ -190,6 +193,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingExternalUris = extractExternalUris(intent)
+        extractSharedLink(intent)?.let { link ->
+            pendingSharedLink = link
+            // Push a hint when Flutter is already listening; the pending value stays
+            // until takePendingSharedLink is called, so a missed event loses nothing.
+            eventSink?.success(
+                mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_LINK, "url" to link)
+            )
+        }
         // If the app was already open, restart the Flutter shell so bootstrap
         // consumes the new URI and lands in Preview instead of leaving the
         // shared document stranded in a background activity instance.
@@ -532,6 +543,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "pages" to scan.pages,
                     "reason" to scan.reason
                 )
+            }
+
+            FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_LINK -> {
+                val link = pendingSharedLink
+                pendingSharedLink = null
+                result.success(link.orEmpty())
             }
 
             FlutterUiBridgeContract.METHOD_FETCH_URL_FOR_PRINT -> respondAsync(result) {
@@ -1697,6 +1714,25 @@ class FlutterFrontendActivity : FlutterActivity() {
             userMessage = userMessage,
             technicalMessage = technicalMessage
         )
+    }
+
+    /** Spec 52b: http(s) link from ACTION_SEND text, or ACTION_VIEW of an http(s) document URL. */
+    private fun extractSharedLink(incoming: Intent?): String? {
+        if (incoming == null) return null
+        return when (incoming.action) {
+            Intent.ACTION_SEND -> {
+                if (incoming.type?.startsWith("text/") != true) return null
+                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)
+                com.mtolba.printerhubpro.network.SharedLinkParser.firstLink(text)
+            }
+            Intent.ACTION_VIEW -> {
+                val data = incoming.data?.toString()
+                if (data != null && (data.startsWith("http://", true) || data.startsWith("https://", true))) {
+                    com.mtolba.printerhubpro.network.SharedLinkParser.firstLink(data)
+                } else null
+            }
+            else -> null
+        }
     }
 
     private fun extractExternalUris(incoming: Intent?): List<Uri> {

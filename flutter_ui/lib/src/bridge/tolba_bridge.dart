@@ -860,6 +860,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 52b: the http(s) link the user shared to the app (or opened a document
+  /// URL with it), once. Empty string when none. Also announced on the event
+  /// channel as {type: 'shared_link', url}. Then call fetchUrlForPrint(url).
+  Future<String> takePendingSharedLink() async {
+    if (kIsWeb) return '';
+    try {
+      return (await _channel.invokeMethod<String>('takePendingSharedLink')) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Spec 52: downloads one http(s) PDF/JPEG/PNG into the app cache. Keys: ok,
   /// reason (DOWNLOADED | URL_* | HTTP_* | FILE_TOO_LARGE | UNSUPPORTED_FILE_TYPE
   /// | REDIRECT_DOWNGRADES_TO_HTTP ...), outputPath, bytes, finalUrl, insecure
