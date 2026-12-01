@@ -104,6 +104,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         var selectedPages: Set<Int>,
         var pageRange: String,
         var validationError: String? = null,
+        val formatNote: String = "",
         val userMessage: String,
         val technicalMessage: String,
         val selectedAt: Long = System.currentTimeMillis()
@@ -1679,12 +1680,14 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
         val meta = PrintDocumentHelper.readFileMeta(applicationContext, uri)
-        UnsupportedOfficeFormat.parse(meta.displayName)?.let { unsupported ->
-            // Never pass a format we cannot faithfully render to a printer.
-            // Refuse it before creating a print session so the UI can surface
-            // an explicit, actionable error instead of showing a misleading
-            // preview or sending raw XLS/PPT bytes.
-            error("UNSUPPORTED_FORMAT: ${unsupported.arabicLabel}")
+        // Spec 52b2: any file type may arrive (share sheet, open-with), but only formats
+        // the print pipeline really handles become a session. Refuse the rest NOW with
+        // the format named, instead of a generic failure at submit time.
+        val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(
+            meta.displayName, meta.mimeType
+        )
+        if (verdict.status == com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status.UNSUPPORTED) {
+            error("UNSUPPORTED_FORMAT: ${verdict.label}")
         }
         val isPdf = PrintDocumentHelper.isPdf(meta)
         val isImage = PrintDocumentHelper.isImage(meta)
@@ -1726,6 +1729,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             pageSelectionSupported = supportsSelection,
             selectedPages = selectedPages,
             pageRange = "All",
+            formatNote = verdict.note,
             userMessage = userMessage,
             technicalMessage = technicalMessage
         )
@@ -1825,6 +1829,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             "canSubmit" to (!session.pageSelectionSupported || selectedPages.isNotEmpty()),
             "previewAvailable" to (session.pageSelectionSupported || session.isImage),
             "error" to session.validationError,
+            // Honest limitation for text-only formats (TXT, DOCX); "" when none.
+            "formatNote" to session.formatNote,
             "userMessage" to session.userMessage,
             "technicalMessage" to session.technicalMessage,
             "selectedAt" to session.selectedAt
