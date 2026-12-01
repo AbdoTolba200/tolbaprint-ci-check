@@ -1,0 +1,146 @@
+package com.mtolba.printerhubpro.brain.ui
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrainUiBridgeTest {
+    @After
+    fun reset() {
+        BrainUiBridge.port = null
+    }
+
+    private class FakePort(
+        var suggestion: SuggestionView? = null,
+        var fault: FaultView? = null,
+        var saved: SavedListView = SavedListView(emptyList(), 0),
+        var suggestDelayMs: Long = 0,
+        var throwOnSuggest: Boolean = false,
+    ) : BrainUiPort {
+        val deleted = mutableListOf<String>()
+        var resets = 0
+        var lastHints: Triple<String?, Int?, String?>? = null
+        override suspend fun suggestSettings(
+            printerId: String,
+            fileFormat: String?,
+            pageCount: Int?,
+            kind: String?,
+        ): SuggestionView? {
+            lastHints = Triple(fileFormat, pageCount, kind)
+            if (throwOnSuggest) throw IllegalStateException("secret user data")
+            if (suggestDelayMs > 0) delay(suggestDelayMs)
+            return suggestion
+        }
+        override suspend fun explainFault(printerId: String) = fault
+        override suspend fun listSaved() = saved
+        override suspend fun deleteSaved(id: String): Boolean { deleted += id; return true }
+        override suspend fun resetSaved(): Boolean { resets++; return true }
+    }
+
+    private fun call(method: String, vararg args: Pair<String, Any?>) =
+        runBlocking { BrainUiBridge.handle(method, mapOf(*args)) }
+
+    @Test fun suggestPassesOptionalDocumentHints() {
+        val port = FakePort(suggestion = SuggestionView(mapOf("colorMode" to "MONO"), "history"))
+        BrainUiBridge.port = port
+        call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")
+        assertEquals(Triple(null, null, null), port.lastHints)
+        call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1",
+            "fileFormat" to "PDF", "pageCount" to 3, "kind" to "document")
+        assertEquals(Triple("pdf", 3, "document"), port.lastHints)
+        val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1",
+            "fileFormat" to "../x y", "pageCount" to -4, "kind" to "photo")
+        assertEquals(true, r["ok"])
+        assertEquals(Triple(null, null, null), port.lastHints)
+    }
+
+    @Test fun noPortFailsClosed() {
+        val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")
+        assertEquals(false, r["ok"])
+        assertEquals("UNAVAILABLE", r["error"])
+    }
+
+    @Test fun suggestionKeepsOnlyWhitelistedKeys() {
+        BrainUiBridge.port = FakePort(
+            suggestion = SuggestionView(
+                mapOf("colorMode" to "MONO", "copies" to "999", "paperSize" to "", "quality" to "DRAFT"),
+                "history",
+            ),
+        )
+        val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")
+        assertEquals(true, r["ok"])
+        assertEquals(mapOf("colorMode" to "MONO", "quality" to "DRAFT"), r["values"])
+        assertEquals("history", r["reason"])
+    }
+
+    @Test fun unknownReasonBecomesHistory() {
+        BrainUiBridge.port = FakePort(suggestion = SuggestionView(mapOf("colorMode" to "MONO"), "cloud model said"))
+        assertEquals("history", call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")["reason"])
+    }
+
+    @Test fun badPrinterIdIsRejectedBeforeTheBrainSeesIt() {
+        val port = FakePort(suggestion = SuggestionView(mapOf("colorMode" to "MONO"), "history"))
+        BrainUiBridge.port = port
+        for (bad in listOf("", " ", "a b", "x".repeat(200), "p1; DROP", null, 5)) {
+            val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to bad)
+            assertEquals("BAD_ARGUMENT", r["error"])
+        }
+    }
+
+    @Test fun slowBrainTimesOutAsNone() {
+        BrainUiBridge.port = FakePort(
+            suggestion = SuggestionView(mapOf("colorMode" to "MONO"), "history"),
+            suggestDelayMs = BrainUiBridge.SUGGEST_BUDGET_MS + 1_000,
+        )
+        val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")
+        assertEquals(false, r["ok"])
+        assertEquals("NONE", r["error"])
+    }
+
+    @Test fun throwingBrainNeverLeaksItsMessage() {
+        BrainUiBridge.port = FakePort(throwOnSuggest = true)
+        val r = call(BrainUiBridge.METHOD_SUGGEST_SETTINGS, "printerId" to "p1")
+        assertEquals(mapOf<String, Any?>("ok" to false, "error" to "FAILED"), r)
+    }
+
+    @Test fun faultKeysMustLookLikeKeys() {
+        BrainUiBridge.port = FakePort(fault = FaultView("PAPER_JAMMED", listOf("CLEAR_JAM", "free text here", "REFILL_PAPER")))
+        val r = call(BrainUiBridge.METHOD_EXPLAIN_FAULT, "printerId" to "p1")
+        assertEquals("PAPER_JAMMED", r["faultKey"])
+        assertEquals(listOf("CLEAR_JAM", "REFILL_PAPER"), r["actionKeys"])
+        BrainUiBridge.port = FakePort(fault = FaultView("some long sentence the model wrote", emptyList()))
+        assertEquals(false, call(BrainUiBridge.METHOD_EXPLAIN_FAULT, "printerId" to "p1")["ok"])
+    }
+
+    @Test fun savedListIsCappedAndKindsNormalised() {
+        val items = (1..600).map { SavedItemView("id$it", if (it == 1) "weird" else "term", "x".repeat(500), 1L) }
+        BrainUiBridge.port = FakePort(saved = SavedListView(items, 42))
+        val r = call(BrainUiBridge.METHOD_LIST_SAVED)
+        @Suppress("UNCHECKED_CAST")
+        val out = r["items"] as List<Map<String, Any?>>
+        assertEquals(BrainUiBridge.MAX_ITEMS, out.size)
+        assertEquals("choice", out[0]["kind"])
+        assertEquals(BrainUiBridge.MAX_LABEL_CHARS, (out[0]["label"] as String).length)
+        assertEquals(42L, r["totalBytes"])
+    }
+
+    @Test fun deleteAndResetReachThePort() {
+        val port = FakePort()
+        BrainUiBridge.port = port
+        assertEquals(true, call(BrainUiBridge.METHOD_DELETE_SAVED, "id" to "a1")["ok"])
+        assertEquals(listOf("a1"), port.deleted)
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_DELETE_SAVED, "id" to "../x")["error"])
+        assertEquals(true, call(BrainUiBridge.METHOD_RESET_SAVED)["ok"])
+        assertEquals(1, port.resets)
+    }
+
+    @Test fun methodSetDoesNotCoverConsentOrPrinting() {
+        assertFalse("getCloudConsentStatus" in BrainUiBridge.METHODS)
+        assertFalse("grantCloudConsent" in BrainUiBridge.METHODS)
+        assertTrue(BrainUiBridge.METHODS.none { it.contains("print", ignoreCase = true) || it.contains("submit", ignoreCase = true) })
+    }
+}

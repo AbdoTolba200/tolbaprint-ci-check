@@ -1648,6 +1648,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // ---- Suggestions and saved suggestions (brain UI seam) ----
+            in com.mtolba.printerhubpro.brain.ui.BrainUiBridge.METHODS -> respondAsync(result) {
+                com.mtolba.printerhubpro.brain.ui.BrainUiBridge.handle(
+                    call.method,
+                    call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                )
+            }
+
             else -> result.notImplemented()
         }
     }
