@@ -27,6 +27,12 @@
         <exclude domain="database" path="tolbaprint.db-shm" />
         <exclude domain="file" path="datastore" />
         <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
+        <exclude domain="sharedpref" path="tolbaprint_cloud_consent.xml" />
+        <exclude domain="database" path="tolbaprint_brain.db" />
+        <exclude domain="database" path="tolbaprint_brain.db-wal" />
+        <exclude domain="database" path="tolbaprint_brain.db-shm" />
+        <exclude domain="file" path="brain" />
+        <exclude domain="file" path="models" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="tolbaprint.db" />
@@ -34,5 +40,11 @@
         <exclude domain="database" path="tolbaprint.db-shm" />
         <exclude domain="file" path="datastore" />
         <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
+        <exclude domain="sharedpref" path="tolbaprint_cloud_consent.xml" />
+        <exclude domain="database" path="tolbaprint_brain.db" />
+        <exclude domain="database" path="tolbaprint_brain.db-wal" />
+        <exclude domain="database" path="tolbaprint_brain.db-shm" />
+        <exclude domain="file" path="brain" />
+        <exclude domain="file" path="models" />
     </device-transfer>
 </data-extraction-rules>

@@ -182,6 +182,9 @@ class PrinterRepository(
     private val onlineIdentityResolver = OnlinePrinterIdentityResolver(context, knowledgeCatalog)
     private val localWebServiceBackend by lazy { LocalWebServiceBackend(context, this) }
     private val aiSettingsRepository by lazy { AiSettingsRepository(AiSecureStore(context)) }
+    // Consent for the cloud path. Fails closed; excluded from backup (see backup_rules.xml).
+    private val cloudConsentStore by lazy { com.mtolba.printerhubpro.brain.consent.PrefsConsentStore(context) }
+    val cloudConsent: com.mtolba.printerhubpro.brain.consent.CloudConsentStore get() = cloudConsentStore
     private val aiProviders by lazy {
         listOf(
             DeepSeekAiProvider(),
@@ -210,7 +213,14 @@ class PrinterRepository(
             availabilityService = aiAvailabilityService,
             promptBuilder = AiPromptBuilder(),
             responseSanitizer = AiResponseSanitizer(),
-            auditLogger = AiAuditLogger()
+            auditLogger = AiAuditLogger(),
+            consentGate = AiConsentGate { providerId, structured ->
+                // Free-text requests cannot satisfy the allow-list, so they never go out.
+                structured && cloudConsentStore.isCloudAllowedFor(
+                    providerId,
+                    com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses
+                )
+            }
         )
     }
 
@@ -2264,9 +2274,67 @@ class PrinterRepository(
 
     fun aiMaskedKeyPreview(providerId: String): String = aiSettingsRepository.maskedKeyPreview(providerId)
 
-    fun saveAiApiKey(providerId: String, apiKey: String): Result<Unit> = aiSettingsRepository.saveApiKey(providerId, apiKey)
+    fun saveAiApiKey(providerId: String, apiKey: String): Result<Unit> {
+        val id = providerId.trim()
+        if (id.isEmpty()) return Result.failure(IllegalStateException("Choose a provider first."))
+        // A key is stored only after the user has agreed for this provider (consent first, key second).
+        val consented = cloudConsentStore.isCloudAllowedFor(
+            id,
+            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses
+        )
+        if (!consented) return Result.failure(IllegalStateException("Consent is required before a key is saved."))
+        return aiSettingsRepository.saveApiKey(id, apiKey)
+    }
 
-    fun clearAiApiKey(providerId: String): Result<Unit> = aiSettingsRepository.clearApiKey(providerId)
+    // Removing the key also withdraws consent: the two are one switch for the user.
+    fun clearAiApiKey(providerId: String): Result<Unit> {
+        val cleared = aiSettingsRepository.clearApiKey(providerId)
+        val revoked = cloudConsentStore.revoke()
+        return when {
+            cleared.isFailure -> cleared
+            !revoked -> Result.failure(IllegalStateException("Consent could not be withdrawn."))
+            else -> cleared
+        }
+    }
+
+    /** Records the user's consent for one provider and the data classes on the consent screen. */
+    fun grantCloudConsent(providerId: String): Boolean {
+        val id = providerId.trim()
+        if (id.isEmpty()) return false
+        return cloudConsentStore.grant(
+            id,
+            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses,
+            System.currentTimeMillis()
+        )
+    }
+
+    fun cloudKeyState(providerId: String): AiKeyState = aiSettingsRepository.keyState(providerId)
+
+    /** Builds the gateway the brain's CloudProvider uses. The router supplies the live env checks. */
+    fun createCloudGateway(
+        isEnabled: () -> Boolean,
+        activeProviderId: () -> String,
+        isOnline: () -> Boolean,
+        timeoutMs: Long = 4_000L
+    ): com.mtolba.printerhubpro.brain.cloud.CloudGateway {
+        return com.mtolba.printerhubpro.brain.cloud.CloudGateway(
+            consent = cloudConsentStore,
+            isEnabled = isEnabled,
+            activeProviderId = activeProviderId,
+            keyState = { id ->
+                when (aiSettingsRepository.keyState(id)) {
+                    is AiKeyState.Present -> com.mtolba.printerhubpro.brain.cloud.KeyState.PRESENT
+                    AiKeyState.Absent -> com.mtolba.printerhubpro.brain.cloud.KeyState.ABSENT
+                    AiKeyState.Unreadable -> com.mtolba.printerhubpro.brain.cloud.KeyState.UNREADABLE
+                }
+            },
+            isOnline = isOnline,
+            transport = com.mtolba.printerhubpro.brain.cloud.AiServiceTransport(aiService) {
+                settingsStore.settings.first()
+            },
+            timeoutMs = timeoutMs
+        )
+    }
 
     suspend fun checkAiAvailability(settingsOverride: AppSettings? = null): AiAvailabilitySnapshot {
         val current = settingsOverride ?: settingsStore.settings.first()
