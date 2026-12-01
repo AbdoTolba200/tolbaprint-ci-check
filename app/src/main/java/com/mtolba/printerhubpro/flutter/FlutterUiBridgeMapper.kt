@@ -95,8 +95,12 @@ object FlutterUiBridgeMapper {
         val totalPages = job.pageCount.takeIf { it > 0 } ?: 1
         val percent = when {
             job.progressPercent in 0..100 -> job.progressPercent
+            // COMPLETED and SUCCESS are both terminal-success states in the
+            // stored lifecycle; a completed job must never show 0%.
             job.status.equals(JobStatus.SUCCESS.name, ignoreCase = true) ||
-                job.lifecycleState.equals(JobStatus.SUCCESS.name, ignoreCase = true) -> 100
+                job.status.equals(JobStatus.COMPLETED.name, ignoreCase = true) ||
+                job.lifecycleState.equals(JobStatus.SUCCESS.name, ignoreCase = true) ||
+                job.lifecycleState.equals(JobStatus.COMPLETED.name, ignoreCase = true) -> 100
             else -> 0
         }
         val pagesPrinted = ((totalPages * percent) / 100.0).toInt().coerceIn(0, totalPages)
