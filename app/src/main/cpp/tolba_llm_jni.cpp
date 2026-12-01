@@ -2,6 +2,7 @@
 // Strings cross the boundary as UTF-8 byte arrays (JNI modified UTF-8 is not valid UTF-8 for emoji).
 #include <jni.h>
 
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -26,6 +27,18 @@ std::string to_string(JNIEnv *env, jbyteArray a) {
     return s;
 }
 
+// NewStringUTF needs modified UTF-8 and aborts (CheckJNI) or yields garbage on anything else.
+// Error text can carry arbitrary bytes (file names, library messages), so only printable
+// ASCII crosses; every other byte becomes '?'.
+std::string ascii_only(const std::string &in) {
+    std::string out(in);
+    for (char &ch : out) {
+        unsigned char u = static_cast<unsigned char>(ch);
+        if (u < 0x20 || u > 0x7E) ch = '?';
+    }
+    return out;
+}
+
 }  // namespace
 
 extern "C" {
@@ -35,15 +48,18 @@ JNIEXPORT jlong JNICALL
 Java_com_mtolba_printerhubpro_brain_local_LlamaJni_nativeLoad(
         JNIEnv *env, jobject, jbyteArray path, jbyteArray backend_dir, jint n_ctx, jint n_threads,
         jlongArray metrics) {
-    auto *e = new tolba::Engine();
-    tolba::LoadParams lp;
-    lp.path = to_string(env, path);
-    lp.n_ctx = n_ctx;
-    lp.n_threads = n_threads;
+    // Everything that can throw (allocation, the Engine constructor, string copies) is inside
+    // the try: an exception must not cross the JNI boundary.
+    std::unique_ptr<tolba::Engine> e;
     std::string err;
     int64_t load_ms = 0;
     bool ok = false;
     try {
+        e.reset(new tolba::Engine());
+        tolba::LoadParams lp;
+        lp.path = to_string(env, path);
+        lp.n_ctx = n_ctx;
+        lp.n_threads = n_threads;
         ok = e->load(lp, to_string(env, backend_dir), err, load_ms);
     } catch (const std::exception &ex) {
         err = ex.what();
@@ -52,14 +68,13 @@ Java_com_mtolba_printerhubpro_brain_local_LlamaJni_nativeLoad(
     }
     if (!ok) {
         set_error(err);
-        delete e;
         return 0;
     }
     if (metrics && env->GetArrayLength(metrics) >= 1) {
         jlong v = load_ms;
         env->SetLongArrayRegion(metrics, 0, 1, &v);
     }
-    return reinterpret_cast<jlong>(e);
+    return reinterpret_cast<jlong>(e.release());
 }
 
 // metrics: [0]=promptTokens [1]=newTokens [2]=prefillMs [3]=decodeMs [4]=stopCode
@@ -111,12 +126,12 @@ Java_com_mtolba_printerhubpro_brain_local_LlamaJni_nativeFree(JNIEnv *, jobject,
 JNIEXPORT jstring JNICALL
 Java_com_mtolba_printerhubpro_brain_local_LlamaJni_nativeLastError(JNIEnv *env, jobject) {
     std::lock_guard<std::mutex> l(g_err_mu);
-    return env->NewStringUTF(g_last_error.c_str());
+    return env->NewStringUTF(ascii_only(g_last_error).c_str());
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_mtolba_printerhubpro_brain_local_LlamaJni_nativeSystemInfo(JNIEnv *env, jobject) {
-    return env->NewStringUTF(llama_print_system_info());
+    return env->NewStringUTF(ascii_only(llama_print_system_info()).c_str());
 }
 
 }  // extern "C"
