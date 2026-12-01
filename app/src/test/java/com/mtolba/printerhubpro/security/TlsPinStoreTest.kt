@@ -14,7 +14,7 @@ class TlsPinStoreTest {
         assertEquals(TlsPinStore.State.NOT_PINNED, TlsPinStore.decide("", a))
         assertEquals(TlsPinStore.State.PINNED_MATCH, TlsPinStore.decide(a, a.uppercase()))
         assertEquals(TlsPinStore.State.PINNED_CHANGED, TlsPinStore.decide(a, b))
-        assertEquals(TlsPinStore.State.PINNED_MATCH, TlsPinStore.decide(a, ""))
+        assertEquals(TlsPinStore.State.PINNED_NOT_SEEN, TlsPinStore.decide(a, ""))
     }
 
     @Test fun `fingerprint normalisation and validation`() {

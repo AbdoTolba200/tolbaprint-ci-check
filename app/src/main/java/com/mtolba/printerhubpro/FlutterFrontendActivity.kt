@@ -1227,7 +1227,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_TRUST_PRINTER_TLS_CERT -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
-                repo.trustTlsCertificateById(printerId)
+                // The fingerprint the user was shown; the pin is refused if the printer no longer presents it.
+                val shown = call.argument<String>("fingerprint").orEmpty()
+                repo.trustTlsCertificateById(printerId, shown)
             }
 
             FlutterUiBridgeContract.METHOD_CLEAR_PRINTER_TLS_PIN -> respondAsync(result) {

@@ -1307,24 +1307,27 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Spec 22/42: TLS pin state for a printer. Map keys: ok, available, host,
   /// port, state (NO_ENDPOINT | NO_CERT_SEEN | NOT_PINNED | PINNED_MATCH |
-  /// PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
+  /// PINNED_NOT_SEEN | PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
   Future<Map<String, dynamic>?> getTlsPinStatus(String printerId) =>
       _tlsPinCall('getTlsPinStatus', printerId);
 
-  /// Pins the certificate the printer last presented. Call ONLY after the user
-  /// confirmed the fingerprint shown in a dialog. ok=false + error
-  /// NO_CERTIFICATE_SEEN when no HTTPS handshake has happened yet.
-  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId) =>
-      _tlsPinCall('trustPrinterTlsCertificate', printerId);
+  /// Pins the certificate whose SHA-256 [fingerprint] the user was shown in the
+  /// dialog (presentedFingerprint from getTlsPinStatus). Refused with ok=false and
+  /// error INVALID_FINGERPRINT | NOT_PRESENTED_NOW | CERT_CHANGED_SINCE_SHOWN |
+  /// FINGERPRINT_REQUIRED | STORE_UNAVAILABLE when it does not match what the
+  /// printer presents now. Never call without the user's explicit confirmation.
+  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId, String fingerprint) =>
+      _tlsPinCall('trustPrinterTlsCertificate', printerId, {'fingerprint': fingerprint});
 
   Future<Map<String, dynamic>?> clearPrinterTlsPin(String printerId) =>
       _tlsPinCall('clearPrinterTlsPin', printerId);
 
-  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId) async {
+  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId,
+      [Map<String, dynamic> extra = const {}]) async {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         method,
-        {'printerId': printerId},
+        {'printerId': printerId, ...extra},
       );
       if (raw == null) return null;
       return {for (final e in raw.entries) e.key.toString(): e.value};

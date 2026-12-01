@@ -980,9 +980,10 @@ class PrinterRepository(
     fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
         resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port) }
 
-    /** Phase 4o: explicit user action. Pins the certificate the printer last presented. */
-    fun trustPresentedTlsCertificate(printer: PrinterDevice): Boolean =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustPresented(it.host, it.port) } ?: false
+    /** Phase 4o: explicit user action. Pins the certificate fingerprint the user was shown. */
+    fun trustShownTlsCertificate(printer: PrinterDevice, shownFingerprint: String): TlsPinStore.TrustOutcome =
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint) }
+            ?: TlsPinStore.TrustOutcome.NOT_PRESENTED_NOW
 
     fun clearTlsPin(printer: PrinterDevice) {
         resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
@@ -1009,12 +1010,12 @@ class PrinterRepository(
         return tlsPinMap(printer)
     }
 
-    /** Bridge shape for trustPrinterTlsCertificate: pins the last presented certificate. */
-    suspend fun trustTlsCertificateById(printerId: String): Map<String, Any?> {
+    /** Bridge shape for trustPrinterTlsCertificate: pins the fingerprint the user was shown. */
+    suspend fun trustTlsCertificateById(printerId: String, shownFingerprint: String): Map<String, Any?> {
         val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
-        if (!trustPresentedTlsCertificate(printer)) {
-            return mapOf("ok" to false, "error" to "NO_CERTIFICATE_SEEN")
-        }
+        if (shownFingerprint.isBlank()) return mapOf("ok" to false, "error" to "FINGERPRINT_REQUIRED")
+        val outcome = trustShownTlsCertificate(printer, shownFingerprint)
+        if (outcome != TlsPinStore.TrustOutcome.PINNED) return mapOf("ok" to false, "error" to outcome.name)
         return tlsPinMap(printer)
     }
 
