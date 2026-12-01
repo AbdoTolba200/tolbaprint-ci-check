@@ -19,6 +19,23 @@ object FlutterUiBridgeMapper {
             "vendor" to printer.vendorProfile.ifBlank { printer.brandHint },
             "model" to printer.catalogModelName.ifBlank { printer.modelHint },
             "family" to printer.modelProfileKey,
+            // Troubleshooting guide routing only: which family of guide text fits this printer.
+            // Derived from the stored profile and identity hints, never from live state, and
+            // "generic" whenever nothing identifies the device.
+            "printerCategory" to PrinterCategoryResolver.of(
+                profileKey = printer.modelProfileKey,
+                imageHint = printer.deviceImageHint,
+                vendorProfile = printer.vendorProfile,
+                deviceKind = printer.deviceKind,
+                identity = listOf(
+                    printer.catalogModelName,
+                    printer.modelHint,
+                    printer.brandHint,
+                    printer.name,
+                    printer.customName,
+                    printer.webTitle
+                ).joinToString(" ")
+            ).key,
             "imageUrl" to printer.catalogImageUrl,
             "imageAssetKey" to imageKey,
             "onlineState" to printer.onlineTruth,
