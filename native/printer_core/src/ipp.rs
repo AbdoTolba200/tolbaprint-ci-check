@@ -144,6 +144,19 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// Credentials must not be sent over a TLS connection whose certificate nobody has
+/// verified. With `allow_self_signed_tls` and no stored pin the verifier accepts
+/// any certificate (first-use trust), so a man in the middle would read the
+/// Basic header. Plain `ipp://` is unchanged here: no certificate exists to check
+/// and the app has to warn about it.
+fn credentials_policy(scheme: &str, allow_self_signed_tls: bool, pin_present: bool) -> bool {
+    !(scheme == "https" && allow_self_signed_tls && !pin_present)
+}
+
+fn credentials_may_be_sent(scheme: &str, allow_self_signed_tls: bool, host: &str, port: i32) -> bool {
+    credentials_policy(scheme, allow_self_signed_tls, lookup_tls_pin(host, port).is_some())
+}
+
 fn basic_auth_header(user: &str, password: &str) -> String {
     format!(
         "Authorization: Basic {}\r\n",
@@ -561,8 +574,20 @@ fn execute_ipp_operation(
 
     if http.status_code == 401 || http.status_code == 403 {
         let had_credentials = lookup_ipp_credentials(&normalized.host, normalized.port as i32).is_some();
+        let withheld = had_credentials
+            && !credentials_may_be_sent(
+                &normalized.scheme,
+                input.allow_self_signed_tls,
+                &normalized.host,
+                normalized.port as i32,
+            );
         result.classification = "ReachableButUnconfirmed".to_string();
-        result.reason = if had_credentials {
+        result.reason = if withheld {
+            format!(
+                "Printer requires a username and password (HTTP {}). The saved credentials were not sent because this printer's certificate is not trusted yet. Trust the certificate first.",
+                http.status_code
+            )
+        } else if had_credentials {
             format!(
                 "Printer rejected the saved credentials (HTTP {}). Check the username and password.",
                 http.status_code
@@ -1348,11 +1373,26 @@ fn send_http_ipp(
         format!("{}:{}", endpoint.host, endpoint.port)
     };
 
-    let auth_header = lookup_ipp_credentials(&endpoint.host, endpoint.port as i32)
-        .map(|(user, password)| basic_auth_header(&user, &password))
-        .unwrap_or_default();
+    let may_send_credentials = credentials_may_be_sent(
+        &endpoint.scheme,
+        allow_self_signed_tls,
+        &endpoint.host,
+        endpoint.port as i32,
+    );
+    let auth_header = if may_send_credentials {
+        lookup_ipp_credentials(&endpoint.host, endpoint.port as i32)
+            .map(|(user, password)| basic_auth_header(&user, &password))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     if !auth_header.is_empty() {
         rust_trace(trace_request_id, "HTTP Basic credentials attached (value not logged).");
+    } else if !may_send_credentials {
+        rust_trace(
+            trace_request_id,
+            "HTTP Basic credentials withheld: the TLS certificate is not pinned yet.",
+        );
     }
     let request_header = format!(
         "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: TolbaPrintRust/4A\r\nAccept: application/ipp\r\nContent-Type: application/ipp\r\nConnection: close\r\n{}Content-Length: {}\r\n\r\n",
@@ -1899,6 +1939,28 @@ mod tests {
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
         assert_eq!(base64_encode(b"Aladdin:open sesame"), "QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+    }
+
+    #[test]
+    fn credentials_are_withheld_only_on_unpinned_self_signed_tls() {
+        // https + self-signed allowed + no pin: first-use trust, nothing secret goes out.
+        assert!(!credentials_policy("https", true, false));
+        // pinned, or a normally validated certificate, or plain http (unchanged): sent.
+        assert!(credentials_policy("https", true, true));
+        assert!(credentials_policy("https", false, false));
+        assert!(credentials_policy("http", true, false));
+        assert!(credentials_policy("http", false, false));
+    }
+
+    #[test]
+    fn credentials_follow_the_pin_registry() {
+        let host = "cred-policy-test.local";
+        assert!(!credentials_may_be_sent("https", true, host, 443));
+        let fp = cert_sha256_hex(b"cred-policy-test");
+        assert!(set_tls_pin(host, 443, &fp));
+        assert!(credentials_may_be_sent("https", true, host, 443));
+        assert!(set_tls_pin(host, 443, ""));
+        assert!(!credentials_may_be_sent("https", true, host, 443));
     }
 
     #[test]
