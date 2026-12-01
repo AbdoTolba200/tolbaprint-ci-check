@@ -33,3 +33,16 @@ flutter_ui/.metadata
 # Session tooling state (Phase 1 hygiene): never commit agent/IDE session folders
 **/.mimosa/
 .zcode/
+
+# Cleanup hygiene
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.mimosa/
+.zcode/
+/__codex_*
+/__tmp_old_*
+/*.patch
+/*.diff
+/*.diff.txt
