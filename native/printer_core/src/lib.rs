@@ -747,18 +747,20 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     profile: JString,
 ) -> jstring {
     let subnet_value = to_rust_string(&mut env, subnet);
-    let _profile_value = to_rust_string(&mut env, profile);
+    let profile_value = to_rust_string(&mut env, profile);
 
     // Create discovery session
     let scanner = NetworkScanner::new(
         subnet_value.clone(),
-        start_host as u8,
-        end_host as u8,
-        timeout_ms,
+        start_host.clamp(1, 254) as u8,
+        end_host.clamp(1, 254) as u8,
+        timeout_ms.clamp(50, 5000),
     );
 
-    // Perform ping sweep
-    let discovered_hosts = scanner.ping_sweep();
+    // Spec 42: bounded, paced, private-subnet-only sweep; the profile picks the limits.
+    let discovered_hosts = scanner.ping_sweep_with(
+        discovery::network_scanner::ScanLimits::from_profile_name(&profile_value),
+    );
 
     let result = json!({
         "ok": true,
