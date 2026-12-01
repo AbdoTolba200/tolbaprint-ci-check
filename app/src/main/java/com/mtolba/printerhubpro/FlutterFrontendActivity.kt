@@ -589,7 +589,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "totalPages" to session?.totalPages?.takeIf { it > 0 },
                     "selectedPagesCount" to session?.selectedPages?.size?.takeIf { it > 0 },
                     "sizeBytes" to session?.sizeBytes?.takeIf { it >= 0 },
-                    "estimate" to estimateMap,
+                    "estimate" to (estimateMap + ESTIMATOR_FACTS_UNKNOWN),
                     "blankPages" to blankPagesMap(session)
                 )
             }
@@ -1849,6 +1849,21 @@ class FlutterFrontendActivity : FlutterActivity() {
         printSourceSession = session
         lastPreviewFailure = null
     }
+
+    /**
+     * Stable contract for the engine estimator's facts. NOT computed here: the engine team owns
+     * filling these when its estimator lands. Until then every key is null = unknown (never 0,
+     * never false, never an empty list, because those would claim a fact we do not have).
+     * Types when known: impressions Int, sheets Int, duplexAssumed Bool, lastSheetSingleSided Bool,
+     * pagesUnknown Bool, mixedPageSizes List<String>, scannedPages Int, colourContent Bool,
+     * warnings List<String> (codes). Note: "sheets" also exists in the cost-estimate branch
+     * (pages x copies); the engine value replaces it when present.
+     */
+    private val ESTIMATOR_FACTS_UNKNOWN: Map<String, Any?> = mapOf(
+        "impressions" to null, "duplexAssumed" to null, "lastSheetSingleSided" to null,
+        "pagesUnknown" to null, "mixedPageSizes" to null, "scannedPages" to null,
+        "colourContent" to null, "warnings" to null
+    )
 
     private fun blankPagesMap(session: PrintSourceSession?): Map<String, Any?> {
         if (session == null) {
