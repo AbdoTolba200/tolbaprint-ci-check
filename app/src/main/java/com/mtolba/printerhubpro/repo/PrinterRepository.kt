@@ -328,7 +328,7 @@ class PrinterRepository(
 
     private fun decisionNeedsJson(needs: JobNeeds): String = org.json.JSONObject().apply {
         put("pages", needs.pages ?: org.json.JSONObject.NULL)
-        put("copies", needs.copies)
+        put(com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_COPIES, needs.copies)
         put("colorContent", needs.colorContent ?: org.json.JSONObject.NULL)
         put("wantsDuplex", needs.wantsDuplex)
         put("mediaSize", needs.mediaSize ?: org.json.JSONObject.NULL)
@@ -347,11 +347,15 @@ class PrinterRepository(
         put("needsUserConfirmation", decision.needsUserConfirmation)
         put("autoPickAllowed", decision.autoPickAllowed)
         put("confidence", decision.confidence.name)
-        put("explanation", org.json.JSONArray(decision.explanation))
+        // Built element by element on purpose: JSONArray(Collection) takes the collection's toString
+        // for anything that is not a JSON type, which would write "Reason(code=..., text=...)" into a
+        // write-once row. These are strings today; this makes that a property of the code rather than
+        // of the current types.
+        put("explanation", org.json.JSONArray().apply { decision.explanation.forEach { put(it) } })
         put("warnings", org.json.JSONArray(decision.warnings.map {
             org.json.JSONObject().put("code", it.code).put("text", it.textAr).put("source", it.source)
         }))
-        put("snapshotFacts", org.json.JSONArray(decision.snapshotFacts))
+        put("snapshotFacts", org.json.JSONArray().apply { decision.snapshotFacts.forEach { put(it) } })
         put("eligible", org.json.JSONArray(decision.eligible.map {
             org.json.JSONObject().put("printerId", it.printerId).put("score", it.score)
         }))

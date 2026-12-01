@@ -62,6 +62,8 @@ object FlutterUiBridgeContract {
     const val EVENT_TYPE_MONITORING_SNAPSHOT = "monitoring_snapshot"
 
     const val ARG_PRINTER_ID = "printerId"
+    /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
+    const val ARG_COPIES = "copies"
     const val ARG_PRINTER_IDS = "printerIds"
     const val ARG_JOB_ID = "jobId"
     const val ARG_FILE_URI = "fileUri"
