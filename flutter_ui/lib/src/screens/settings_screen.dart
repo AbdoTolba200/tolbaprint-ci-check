@@ -82,6 +82,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Web service.
   bool _busyWeb = false;
 
+  // Per-event notification switches (null = host does not provide them).
+  Map<String, bool>? _notifPrefs;
+
   // SNMP community (advanced discovery option that exists in the VM).
   late final TextEditingController _snmpField =
       TextEditingController(text: widget.bridge.settings.snmpCommunity);
@@ -91,6 +94,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _refreshKeyStatus();
     _refreshWebState();
+    _loadNotifPrefs();
+  }
+
+  Future<void> _loadNotifPrefs() async {
+    final prefs = await widget.bridge.getNotificationPrefs();
+    if (mounted) setState(() => _notifPrefs = prefs);
+  }
+
+  Future<void> _setNotifPref(String key, bool value) async {
+    final before = _notifPrefs;
+    if (before == null) return;
+    setState(() => _notifPrefs = {...before, key: value});
+    final saved = await widget.bridge.setNotificationPref(key, value);
+    if (!mounted) return;
+    // Failed save: go back to what the device actually holds.
+    setState(() => _notifPrefs = saved ?? before);
+  }
+
+  List<Widget> _notifEventRows(bool ar) {
+    final prefs = _notifPrefs;
+    if (prefs == null) return const <Widget>[];
+    final rows = <(String, String, String)>[
+      ('printerOffline', ar ? 'الطابعة غير متصلة' : 'Printer offline',
+          ar ? 'تنبيه لما الطابعة تفصل' : 'Alert when a printer goes offline'),
+      ('paperOut', ar ? 'نفاد الورق' : 'Out of paper',
+          ar ? 'تنبيه لما الورق يخلص' : 'Alert when paper runs out'),
+      ('tonerLow', ar ? 'الحبر أو التونر منخفض' : 'Ink or toner low',
+          ar ? 'تنبيه لما المستوى ينزل' : 'Alert when a level gets low'),
+      ('jobCompleted', ar ? 'اكتمال الطباعة' : 'Print completed',
+          ar ? 'تنبيه لما المهمة تخلص' : 'Alert when a job finishes'),
+    ];
+    return [
+      for (final r in rows) ...[
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile.adaptive(
+            key: ValueKey('notif-pref-${r.$1}'),
+            contentPadding: const EdgeInsetsDirectional.only(start: 36, end: 16),
+            value: prefs[r.$1] ?? false,
+            onChanged: (v) => _setNotifPref(r.$1, v),
+            title: Text(r.$2, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(r.$3, style: const TextStyle(fontSize: 12)),
+          ),
+        ),
+      ],
+    ];
   }
 
   @override
@@ -702,6 +751,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) =>
                   _saveSetting('eventNotificationsEnabled', {'eventNotificationsEnabled': v}),
             ),
+            if (settings.eventNotificationsEnabled)
+              ..._notifEventRows(Localizations.localeOf(context).languageCode == 'ar'),
             _divider(),
             _toggleRow(
               busyKey: 'ippAllowSelfSignedTls',

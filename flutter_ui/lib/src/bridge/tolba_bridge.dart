@@ -1485,6 +1485,36 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// `getNotificationPrefs` — per-event notification switches (offline, paper
+  /// out, toner low, job completed). Null when the host does not provide them.
+  Future<Map<String, bool>?> getNotificationPrefs() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getNotificationPrefs');
+      final prefs = raw?['prefs'];
+      if (raw?['ok'] != true || prefs is! Map) return null;
+      return {for (final e in prefs.entries) e.key.toString(): e.value == true};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `setNotificationPrefs` — changes one per-event switch. Returns the saved
+  /// prefs, or null on failure.
+  Future<Map<String, bool>?> setNotificationPref(String key, bool value) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'setNotificationPrefs',
+        {key: value},
+      );
+      final prefs = raw?['prefs'];
+      if (raw?['ok'] != true || prefs is! Map) return null;
+      return {for (final e in prefs.entries) e.key.toString(): e.value == true};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<PrinterDetailsVm> detailsFor(String id) async {
     final printer = printerById(id);
     if (printer == null) {

@@ -86,6 +86,7 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_DISCOVERY_HISTORY = "getDiscoveryHistory"
     // I-6 (§21): per-event notification toggles (master = eventNotificationsEnabled).
     const val METHOD_SET_NOTIFICATION_PREFS = "setNotificationPrefs"
+    const val METHOD_GET_NOTIFICATION_PREFS = "getNotificationPrefs"
     // U-1 (§7): per-printer preset CRUD; apply revalidates via PresetValidator.
     const val METHOD_SAVE_PRINTER_PRESET = "savePrinterPreset"
     const val METHOD_DELETE_PRINTER_PRESET = "deletePrinterPreset"

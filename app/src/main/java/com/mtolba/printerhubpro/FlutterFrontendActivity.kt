@@ -933,6 +933,19 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             // I-6 (§21): per-event notification toggles (master switch is
             // eventNotificationsEnabled via saveAppSettings).
+            FlutterUiBridgeContract.METHOD_GET_NOTIFICATION_PREFS -> respondAsync(result) {
+                val current = repo.notificationPrefsOnce()
+                mapOf(
+                    "ok" to true,
+                    "prefs" to mapOf(
+                        "printerOffline" to current.printerOffline,
+                        "paperOut" to current.paperOut,
+                        "tonerLow" to current.tonerLow,
+                        "jobCompleted" to current.jobCompleted
+                    )
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_SET_NOTIFICATION_PREFS -> respondAsync(result) {
                 val current = repo.notificationPrefsOnce()
                 val updated = current.copy(
