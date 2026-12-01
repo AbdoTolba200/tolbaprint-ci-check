@@ -105,10 +105,20 @@ object EslScanTransport {
         timeoutMs: Int = 15_000,
         /** 16a9: true when the caller wants this scan abandoned. Checked before each page. */
         cancelled: () -> Boolean = { false },
-        /** 16a9: when the job started, for the deadline below. Monotonic, never wall clock. */
-        startedAtMs: Long = android.os.SystemClock.elapsedRealtime(),
         /** 16a11: the clock the deadline is read from, so the whole rule can be tested on the JVM. */
-        nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+        nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+        /**
+         * 16a9: when the job started, for the deadline below. Monotonic, never wall clock.
+         *
+         * 16a12: defaulted from [nowMs] rather than from SystemClock, so a caller that passes a test
+         * clock gets a deadline on that same clock and no default here touches Android.
+         */
+        startedAtMs: Long = nowMs(),
+        /**
+         * 16a12: the PDF step, injectable. Assembling needs android.graphics, so without this seam the
+         * whole transport could only be tested on a device; the default is the real assembler.
+         */
+        assemblePdf: (List<File>, Int, Int, Int, File) -> String? = ScanPdfAssembler::assemble
     ): DocumentResult {
         // Host checks first, so a bad host is still reported as a bad host rather than as a plan refusal.
         val cleanHost = host.trim()
@@ -130,13 +140,19 @@ object EslScanTransport {
             is ScanBounds.Plan.Approved -> planned
         }
         return scanDocumentAt(
-            host, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages, timeoutMs,
-            cancelled, startedAtMs, nowMs
+            host, cleanHost, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages,
+            timeoutMs, cancelled, startedAtMs, nowMs, assemblePdf
         )
     }
 
     private fun scanDocumentAt(
         host: String,
+        /**
+         * 16a12: the host already checked above, passed in rather than recomputed. 16a11 split this
+         * function out of [scanDocument] and left the body reading a `cleanHost` that was no longer in
+         * scope, so the file did not compile.
+         */
+        cleanHost: String,
         port: Int,
         outputDir: File,
         request: EslScanPlan.Request,
@@ -147,7 +163,8 @@ object EslScanTransport {
         timeoutMs: Int,
         cancelled: () -> Boolean,
         startedAtMs: Long,
-        nowMs: () -> Long
+        nowMs: () -> Long,
+        assemblePdf: (List<File>, Int, Int, Int, File) -> String? = ScanPdfAssembler::assemble
     ): DocumentResult {
         fun failed(reason: String, available: Boolean = true): DocumentResult =
             DocumentResult(
@@ -260,11 +277,10 @@ object EslScanTransport {
                         ScanCopy.Stop.TOO_LARGE -> return failed("SCAN_TOO_LARGE")
                         ScanCopy.Stop.DONE -> Unit
                     }
-                    if (copy.bytes <= 0L) {
-                        file.delete()
-                        return failed("EMPTY_DOCUMENT")
-                    }
-                    pageFiles += file
+                    // 16a12: no second `pageFiles += file` here. The page was registered before the
+                    // copy, and registering it again counted every page twice: a flatbed PDF looked like
+                    // a multi-page job, and an ADF job hit the page limit and the job cap at half.
+                    if (copy.bytes <= 0L) return failed("EMPTY_DOCUMENT")
                 } finally {
                     next.disconnect()
                 }
@@ -287,7 +303,7 @@ object EslScanTransport {
             // sampled) bitmap, so a sampled page cannot change the PDF's page size.
             val pageWidthPx = (ScanBounds.fromEsclUnits(ready.region.width).toLong() * plannedDpi / 1000).toInt()
             val pageHeightPx = (ScanBounds.fromEsclUnits(ready.region.height).toLong() * plannedDpi / 1000).toInt()
-            val assemblyFailure = ScanPdfAssembler.assemble(pageFiles, plannedDpi, pageWidthPx, pageHeightPx, pdf)
+            val assemblyFailure = assemblePdf(pageFiles, plannedDpi, pageWidthPx, pageHeightPx, pdf)
             if (assemblyFailure != null) {
                 pdf.delete()
                 // 16a10: the assembler names its own refusal, so an oversize page is not reported as a

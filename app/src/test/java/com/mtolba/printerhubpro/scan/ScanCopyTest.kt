@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.scan
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -178,5 +179,35 @@ class ScanCopyTest {
         assertEquals("PDF_ASSEMBLY_FAILED", ScanBounds.decodeVerdict(100, -1))
         assertEquals("SCAN_TOO_LARGE", ScanBounds.decodeVerdict(20_000, 20_000))
         assertEquals(null, ScanBounds.decodeVerdict(2_000, 3_000))
+    }
+
+    /**
+     * 16a12: a stream that breaks halfway. The partial page must not survive, because a short file that
+     * looks like a page is exactly what a half-received scan would otherwise hand to the PDF builder.
+     */
+    @Test
+    fun anIoErrorHalfwayLeavesNoFile() {
+        val file = java.nio.file.Files.createTempFile("scanpage", ".jpg").toFile()
+        file.writeBytes(ByteArray(16))
+        val input = object : java.io.InputStream() {
+            private var sent = 0
+            override fun read(): Int = throw java.io.IOException("boom")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (sent == 0) {
+                    sent = 8
+                    for (i in off until off + 8) b[i] = 1
+                    return 8
+                }
+                throw java.io.IOException("boom")
+            }
+        }
+        var thrown: Throwable? = null
+        try {
+            ScanCopy.copyToFile(input, file, jobBytesBefore = 0L, cancelled = { false }, deadlineAtMs = null, nowMs = { 0L })
+        } catch (t: Throwable) {
+            thrown = t
+        }
+        assertTrue("the IO error still reaches the caller", thrown is java.io.IOException)
+        assertFalse("a partial page is not a page", file.exists())
     }
 }
