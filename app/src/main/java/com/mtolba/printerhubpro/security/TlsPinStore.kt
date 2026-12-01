@@ -58,9 +58,33 @@ object TlsPinStore {
         RustNetBridge.setIppTlsPin(host, port, store.getString(key(host, port), "").orEmpty())
     }
 
-    fun status(host: String, port: Int): Status {
+    /**
+     * Loads the pin stored for [pinHost] into the engine under [pinHost] AND every alias
+     * the engine may dial for the same printer (resolved IP, printer.ip). The engine keys
+     * pins by the exact host it connects to, so a pin set for the hostname did not apply
+     * to a call that went out by IP, and that call accepted any certificate.
+     */
+    fun applyForAliases(pinHost: String, aliases: Collection<String>, port: Int) {
+        if (pinHost.isBlank()) return
+        val store = prefs ?: return
+        val stored = store.getString(key(pinHost, port), "").orEmpty()
+        allHosts(pinHost, aliases, port).forEach { RustNetBridge.setIppTlsPin(it, port, stored) }
+    }
+
+    /** [host] first, then the aliases, one entry per distinct key. */
+    fun allHosts(host: String, aliases: Collection<String>, port: Int): List<String> =
+        (listOf(host) + aliases).filter { it.isNotBlank() }.distinctBy { key(it, port) }
+
+    /** The handshake record is stored under whichever address the call used: first non-blank wins. */
+    fun firstSeen(seenValues: List<String>): String = seenValues.firstOrNull { it.isNotBlank() }.orEmpty()
+
+    /** True when the shown fingerprint is what at least one address presented. */
+    fun anySeenEquals(shown: String, seenValues: List<String>): Boolean =
+        seenValues.any { it.isNotBlank() && normalize(it) == normalize(shown) }
+
+    fun status(host: String, port: Int, aliases: Collection<String> = emptyList()): Status {
         val p = pinned(host, port)
-        val seen = RustNetBridge.lastIppTlsFingerprint(host, port)
+        val seen = firstSeen(allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) })
         return Status(decide(p, seen), p, seen)
     }
 
@@ -72,26 +96,26 @@ object TlsPinStore {
      * still presents exactly that certificate, and the pin stored is [shown], never
      * whatever the printer happens to present at tap time.
      */
-    fun trustShown(host: String, port: Int, shown: String): TrustOutcome {
+    fun trustShown(host: String, port: Int, shown: String, aliases: Collection<String> = emptyList()): TrustOutcome {
         val fp = normalize(shown)
         if (!isValid(fp)) return TrustOutcome.INVALID_FINGERPRINT
-        val current = normalize(RustNetBridge.lastIppTlsFingerprint(host, port))
-        if (current.isEmpty()) return TrustOutcome.NOT_PRESENTED_NOW
-        if (current != fp) return TrustOutcome.CERT_CHANGED_SINCE_SHOWN
-        return if (trust(host, port, fp)) TrustOutcome.PINNED else TrustOutcome.STORE_UNAVAILABLE
+        val seen = allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) }
+        if (seen.none { it.isNotBlank() }) return TrustOutcome.NOT_PRESENTED_NOW
+        if (!anySeenEquals(fp, seen)) return TrustOutcome.CERT_CHANGED_SINCE_SHOWN
+        return if (trust(host, port, fp, aliases)) TrustOutcome.PINNED else TrustOutcome.STORE_UNAVAILABLE
     }
 
-    fun trust(host: String, port: Int, fingerprint: String): Boolean {
+    fun trust(host: String, port: Int, fingerprint: String, aliases: Collection<String> = emptyList()): Boolean {
         val fp = normalize(fingerprint)
         if (!isValid(fp)) return false
         val store = prefs ?: return false
         store.edit().putString(key(host, port), fp).apply()
-        apply(host, port)
+        applyForAliases(host, aliases, port)
         return true
     }
 
-    fun clear(host: String, port: Int) {
+    fun clear(host: String, port: Int, aliases: Collection<String> = emptyList()) {
         prefs?.edit()?.remove(key(host, port))?.apply()
-        apply(host, port)
+        applyForAliases(host, aliases, port)
     }
 }

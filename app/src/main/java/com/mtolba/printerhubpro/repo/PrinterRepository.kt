@@ -1183,26 +1183,40 @@ class PrinterRepository(
             RustNetBridge.setIppCredentials(host, port, user, password)
         }
         // Phase 4o: load the user-trusted certificate pin (or clear it) for this endpoint.
-        TlsPinStore.apply(host, port)
+        // The pin belongs to the printer, not to one address: register it for every host the
+        // engine may dial (hostname, resolved IP, printer.ip), otherwise a call that falls
+        // back to the IP has no pin and accepts any certificate.
+        val pinConfig = resolveIppEndpointConfig(printer)
+        if (pinConfig != null && pinConfig.port == port) {
+            TlsPinStore.applyForAliases(pinConfig.host, ippPinAliases(printer, pinConfig), port)
+        } else {
+            TlsPinStore.apply(host, port)
+        }
     }
+
+    /** Every host the endpoint fallback may use for this printer (see buildIppEndpointPlan). */
+    private fun ippPinAliases(printer: PrinterDevice, endpoint: IppEndpointConfig): List<String> =
+        (buildIppEndpointPlan(printer, endpoint).candidates.map { it.host } +
+            listOf(endpoint.resolvedIp, normalizeIpToken(printer.ip)))
+            .filter { it.isNotBlank() }
 
     /** Phase 4o: TLS pin state for a printer's IPP endpoint (for the trust dialog). */
     fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port, ippPinAliases(printer, it)) }
 
     /** Phase 4o: explicit user action. Pins the certificate fingerprint the user was shown. */
     fun trustShownTlsCertificate(printer: PrinterDevice, shownFingerprint: String): TlsPinStore.TrustOutcome =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint, ippPinAliases(printer, it)) }
             ?: TlsPinStore.TrustOutcome.NOT_PRESENTED_NOW
 
     fun clearTlsPin(printer: PrinterDevice) {
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port, ippPinAliases(printer, it)) }
     }
 
     private fun tlsPinMap(printer: PrinterDevice): Map<String, Any?> {
         val endpoint = resolveIppEndpointConfig(printer)
             ?: return mapOf("ok" to true, "available" to false, "state" to "NO_ENDPOINT")
-        val st = TlsPinStore.status(endpoint.host, endpoint.port)
+        val st = TlsPinStore.status(endpoint.host, endpoint.port, ippPinAliases(printer, endpoint))
         return mapOf(
             "ok" to true,
             "available" to true,
