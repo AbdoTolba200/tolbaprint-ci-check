@@ -1,0 +1,154 @@
+package com.mtolba.printerhubpro.brain
+
+import com.mtolba.printerhubpro.model.ColorMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrainRouterTest {
+    private val env = FakeEnv()
+    private val consent = FakeConsent()
+    private val memory = FakeMemory()
+    private val req = suggest(format = FileFormat.PDF)  // rules default: confidence 0.55 (below the 0.8 bar)
+
+    private fun router(
+        local: DecisionProvider? = null,
+        cloud: DecisionProvider? = null,
+        gate: SuggestionGate = PASS_ALL,
+        rules: DecisionProvider = RulesProvider(),
+        budgets: Budgets = Budgets(localMs = 300, cloudMs = 300, totalMs = 1000)
+    ) = BrainRouter(rules, local, cloud, gate, consent, memory, env, budgets)
+
+    private fun route(r: BrainRouter, request: BrainRequest = req) = runBlocking { r.route(request) }
+
+    @Test fun confidentRulesNeverCallTheModelOrCloud() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.99f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.99f) }
+        val fault = BrainRequest.ExplainFault(FaultCode.PAPER_JAMMED, facts())
+        val out = route(router(local, cloud), fault)
+        assertEquals(BrainSource.RULES, out.meta.source)
+        assertEquals(0, local.calls + cloud.calls)
+    }
+
+    @Test fun localModelRefinesAWeakRulesAnswer() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.9f) }
+        val out = route(router(local = local))
+        assertEquals(BrainSource.LOCAL_MODEL, out.meta.source)
+    }
+
+    @Test fun localTimeoutFallsBackToRulesSilently() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { delay(5_000); settings(BrainSource.LOCAL_MODEL, 0.9f) }
+        val t0 = System.currentTimeMillis()
+        val out = route(router(local = local))
+        assertEquals(BrainSource.RULES, out.meta.source)
+        assertTrue(System.currentTimeMillis() - t0 < 1500)
+    }
+
+    @Test fun providerThrowingOrAbstainingFallsBack() {
+        val boom = FakeProvider(BrainSource.LOCAL_MODEL) { error("jni crash") }
+        assertEquals(BrainSource.RULES, route(router(local = boom)).meta.source)
+        val abstain = FakeProvider(BrainSource.LOCAL_MODEL) { null }
+        assertEquals(BrainSource.RULES, route(router(local = abstain)).meta.source)
+    }
+
+    @Test fun rulesThrowingYieldsNoChangeResult() {
+        val broken = FakeProvider(BrainSource.RULES) { error("bug") }
+        val out = route(router(rules = broken)) as BrainResult.Settings
+        assertEquals(req.current, out.suggestion)
+        assertEquals(0f, out.meta.confidence, 0f)
+    }
+
+    @Test fun gateRejectionDropsTheModelAnswer() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.95f) }
+        val gate = SuggestionGate { _, r -> if (r.meta.source == BrainSource.LOCAL_MODEL) null else r }
+        assertEquals(BrainSource.RULES, route(router(local = local, gate = gate)).meta.source)
+    }
+
+    @Test fun providerCannotSpoofSourceOrTask() {
+        val spoof = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.RULES, 1f) }
+        assertEquals(0.55f, route(router(local = spoof)).meta.confidence, 0.001f)
+        val wrongTask = FakeProvider(BrainSource.LOCAL_MODEL) {
+            BrainResult.Classification(DocKind.PHOTO, BrainMeta(1f, BrainSource.LOCAL_MODEL, ReasonKey.RULE))
+        }
+        assertEquals(BrainSource.RULES, route(router(local = wrongTask)).meta.source)
+    }
+
+    @Test fun cloudNeedsConsentNetworkAndEligibility() {
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.95f) }
+        val r = router(cloud = cloud)
+        consent.allowed = false
+        assertEquals(BrainSource.RULES, route(r).meta.source)
+        consent.allowed = true; env.network = false
+        assertEquals(BrainSource.RULES, route(r).meta.source)
+        assertEquals(0, cloud.calls)
+        env.network = true
+        assertEquals(BrainSource.CLOUD, route(r).meta.source)
+        // NAME_SCAN is not cloud eligible: rules answer (confidence 1.0) wins anyway, and the cloud is not called.
+        val before = cloud.calls
+        route(r, BrainRequest.NameScan(DocKind.FORM, 2026, 1, 1, 1))
+        assertEquals(before, cloud.calls)
+    }
+
+    @Test fun cloudIsTriedAfterALowConfidenceLocalAnswer() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.6f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.9f) }
+        val out = route(router(local, cloud))
+        assertEquals(BrainSource.CLOUD, out.meta.source)
+        assertEquals(1, local.calls)
+    }
+
+    @Test fun localNotReadyIsSkipped() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.9f) }
+        env.localReady = false
+        assertEquals(BrainSource.RULES, route(router(local = local)).meta.source)
+        assertEquals(0, local.calls)
+        env.localReady = true
+    }
+
+    @Test fun memoryFailureDoesNotStopTheModel() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.9f) }
+        val failing = FakeMemory(failOnExamples = true)
+        val r = BrainRouter(RulesProvider(), local, null, PASS_ALL, consent, failing, env, Budgets(300, 300, 1000))
+        assertEquals(BrainSource.LOCAL_MODEL, runBlocking { r.route(req) }.meta.source)
+    }
+
+    @Test fun onlyAcceptedGatedCloudAnswersAreRemembered() {
+        val r = router()
+        val cloudAnswer = settings(BrainSource.CLOUD, 0.9f)
+        runBlocking {
+            r.onAccepted(req, settings(BrainSource.LOCAL_MODEL, 0.9f))
+            r.onAccepted(req, settings(BrainSource.RULES, 0.9f))
+        }
+        assertTrue(memory.recorded.isEmpty())
+        val rejecting = router(gate = SuggestionGate { _, _ -> null })
+        runBlocking { rejecting.onAccepted(req, cloudAnswer) }
+        assertTrue(memory.recorded.isEmpty())
+        runBlocking { r.onAccepted(req, cloudAnswer) }
+        assertEquals(1, memory.recorded.size)
+        assertEquals(ColorMode.COLOR, (memory.recorded[0].second as BrainResult.Settings).suggestion.colorMode)
+    }
+
+    @Test fun totalBudgetStopsSlowChains() {
+        val slow = { s: BrainSource -> FakeProvider(s) { delay(2_000); settings(s, 0.9f) } }
+        val b = Budgets(localMs = 400, cloudMs = 400, totalMs = 500)
+        val t0 = System.currentTimeMillis()
+        val out = route(router(slow(BrainSource.LOCAL_MODEL), slow(BrainSource.CLOUD), budgets = b))
+        assertEquals(BrainSource.RULES, out.meta.source)
+        assertTrue(System.currentTimeMillis() - t0 < 1100)
+    }
+
+    @Test fun examplesGoToTheLocalModelButNotToTheCloudByDefault() {
+        val local = ExampleSpy(BrainSource.LOCAL_MODEL)
+        val cloud = ExampleSpy(BrainSource.CLOUD)
+        val r = BrainRouter(RulesProvider(), local, cloud, PASS_ALL, consent, ExampleMemory(), env, Budgets(300, 300, 1000))
+        runBlocking { r.route(req) }
+        assertEquals(1, local.seenExamples)
+        assertEquals(0, cloud.seenExamples)
+        val optIn = ExampleSpy(BrainSource.CLOUD)
+        val r2 = BrainRouter(RulesProvider(), null, optIn, PASS_ALL, consent, ExampleMemory(), env, Budgets(300, 300, 1000), examplesToCloud = true)
+        runBlocking { r2.route(req) }
+        assertEquals(1, optIn.seenExamples)
+    }
+}
