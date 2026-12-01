@@ -11,6 +11,7 @@ import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
+import 'saved_presets_bar.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -161,6 +162,75 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       final text = locale == 'ar'
           ? 'الطابعة لا تدعم: $names. تم تطبيق الباقي.'
           : 'This printer does not offer: $names. The rest was applied.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  /// Applies one of the user's saved presets. Only values this printer's option
+  /// lists contain are applied; the rest is skipped and reported.
+  void _applySavedPreset(PrintSetupVm setup, Map<String, dynamic> preset) {
+    final locale = AppLocalizations.of(context).localeName;
+    final skipped = <String>[];
+    String? pick(String key, List<OptionItemVm> options) {
+      final wanted = preset[key]?.toString() ?? '';
+      if (wanted.isEmpty) return null;
+      for (final o in options) {
+        if (o.id.toUpperCase() == wanted.toUpperCase()) return o.id;
+      }
+      skipped.add(key);
+      return null;
+    }
+
+    setState(() {
+      final q = pick('quality', setup.qualities);
+      final c = pick('colorMode', setup.colorModes);
+      final d = pick('duplexMode', setup.duplexModes);
+      final p = pick('paperSize', setup.paperSizes);
+      final s = pick('paperSource', setup.inputTrays);
+      final o = pick('orientation', setup.orientations);
+      final m = pick('mediaType', setup.mediaTypes);
+      if (q != null) {
+        _quality = q;
+        widget.bridge.updatePrintDraftValue('quality', q);
+      }
+      if (c != null) {
+        _colorMode = c;
+        widget.bridge.updatePrintDraftValue('colorMode', c);
+      }
+      if (d != null) {
+        _duplexMode = d;
+        widget.bridge.updatePrintDraftValue('duplexMode', d);
+      }
+      if (p != null) {
+        _paperSize = p;
+        widget.bridge.updatePrintDraftValue('paperSize', p);
+      }
+      if (s != null) {
+        _paperSource = s;
+        widget.bridge.updatePrintDraftValue('paperSource', s);
+      }
+      if (o != null) {
+        _orientation = o;
+        widget.bridge.updatePrintDraftValue('orientation', o);
+      }
+      if (m != null) {
+        _mediaType = m;
+        widget.bridge.updatePrintDraftValue('mediaType', m);
+      }
+      final copies = (preset['copies'] as num?)?.toInt() ?? 0;
+      if (copies > 0) {
+        _copies = copies.clamp(1, 999);
+        widget.bridge.updatePrintDraftValue('copies', _copies);
+      }
+      _activePreset = null;
+      _presetEpoch++;
+    });
+    if (skipped.isNotEmpty) {
+      final text = locale == 'ar'
+          ? 'الطابعة لا تدعم بعض خيارات هذا الإعداد، تم تطبيق الباقي.'
+          : 'This printer does not offer some options of that preset. The rest was applied.';
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(text)));
@@ -426,11 +496,36 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                     subtitle: l10n.localeName == 'ar'
                         ? 'اختر وضعًا جاهزًا، وتقدر تعدّل أي خيار بعده'
                         : 'Pick a ready mode, then fine-tune any option',
-                    child: PresetBar(
-                      setup: setup,
-                      locale: l10n.localeName,
-                      activePreset: _activePreset,
-                      onApply: _applyPreset,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PresetBar(
+                          setup: setup,
+                          locale: l10n.localeName,
+                          activePreset: _activePreset,
+                          onApply: _applyPreset,
+                        ),
+                        // Spec 7: the user's own presets for this printer.
+                        if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          SavedPresetsBar(
+                            bridge: widget.bridge,
+                            printerId: widget.bridge.selectedPrinterId!,
+                            locale: l10n.localeName,
+                            currentValues: () => {
+                              'quality': _quality,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'paperSize': _paperSize,
+                              'paperSource': _paperSource,
+                              'orientation': _orientation,
+                              'mediaType': _mediaType,
+                              'copies': _copies,
+                            },
+                            onApply: (preset) => _applySavedPreset(setup, preset),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   const SizedBox(height: 20),

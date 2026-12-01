@@ -89,6 +89,7 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_NOTIFICATION_PREFS = "getNotificationPrefs"
     // U-1 (§7): per-printer preset CRUD; apply revalidates via PresetValidator.
     const val METHOD_SAVE_PRINTER_PRESET = "savePrinterPreset"
+    const val METHOD_GET_PRINTER_PRESETS = "getPrinterPresets"
     const val METHOD_DELETE_PRINTER_PRESET = "deletePrinterPreset"
     const val METHOD_APPLY_PRINTER_PRESET = "applyPrinterPreset"
     // Phase 2c: save/clear the printer login (HTTP auth) used at IPP submit time.

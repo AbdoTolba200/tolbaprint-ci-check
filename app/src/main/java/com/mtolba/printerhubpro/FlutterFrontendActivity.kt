@@ -990,6 +990,17 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             // U-1 (§7): per-printer preset storage + validator-backed application.
+            FlutterUiBridgeContract.METHOD_GET_PRINTER_PRESETS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val presets = runCatching { repo.printerPresets(printerId) }.getOrElse { error ->
+                    return@respondAsync mapOf("ok" to false, "error" to (error.message ?: "PRESET_LIST_FAILED"))
+                }
+                mapOf(
+                    "ok" to true,
+                    "presets" to presets.map(::presetToMap)
+                )
+            }
             FlutterUiBridgeContract.METHOD_SAVE_PRINTER_PRESET -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")

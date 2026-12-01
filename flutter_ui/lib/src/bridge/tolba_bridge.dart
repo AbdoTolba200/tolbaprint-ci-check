@@ -1276,6 +1276,49 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  List<Map<String, dynamic>>? _presetList(Map<dynamic, dynamic>? raw) {
+    if (raw?['ok'] != true) return null;
+    final list = raw?['presets'];
+    if (list is! List) return null;
+    return [
+      for (final item in list)
+        if (item is Map) {for (final e in item.entries) e.key.toString(): e.value},
+    ];
+  }
+
+  /// `getPrinterPresets` — the user's saved presets for one printer, or null if unavailable.
+  Future<List<Map<String, dynamic>>?> getPrinterPresets(String printerId) async {
+    try {
+      return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'getPrinterPresets', {'printerId': printerId}));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `savePrinterPreset` — saves (or overwrites by name) a preset; returns the updated list.
+  Future<List<Map<String, dynamic>>?> savePrinterPreset(
+      String printerId, Map<String, dynamic> preset) async {
+    try {
+      return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'savePrinterPreset', {'printerId': printerId, 'preset': preset}));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `deletePrinterPreset` — removes a preset by name; returns the updated list.
+  Future<List<Map<String, dynamic>>?> deletePrinterPreset(
+      String printerId, String presetName) async {
+    try {
+      return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'deletePrinterPreset',
+          {'printerId': printerId, 'presetName': presetName}));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// `printTestPage` — submits the built-in test page job.
   Future<TestPageResult> printTestPage(String printerId) async {
     final outcome = await _invokeOp('printTestPage', {'printerId': printerId});
