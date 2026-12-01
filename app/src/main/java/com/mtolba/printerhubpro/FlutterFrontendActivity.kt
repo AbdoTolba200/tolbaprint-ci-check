@@ -163,7 +163,8 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingExternalUris = extractExternalUris(intent)
+        // One-shot: a recreate (rotation) must not re-read the same shared file URIs.
+        pendingExternalUris = if (savedInstanceState == null) extractExternalUris(intent) else emptyList()
         // Only a fresh launch reads the link; a recreate (rotation, theme) must not
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
@@ -1786,14 +1787,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         val clipUris = incoming.clipData?.let { clip ->
             (0 until clip.itemCount).mapNotNull { index -> clip.getItemAt(index).uri }
         }.orEmpty()
-        return when (incoming.action) {
-            // http(s) VIEW intents are links (handled by extractSharedLink), not content URIs:
-            // treating them as a file would try to open a web URL as a document and recreate().
-            Intent.ACTION_VIEW -> listOfNotNull(
-                incoming.data?.takeUnless {
-                    it.scheme.equals("http", true) || it.scheme.equals("https", true)
-                }
-            ).ifEmpty { clipUris }
+        val raw = when (incoming.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(incoming.data).ifEmpty { clipUris }
             Intent.ACTION_SEND -> listOfNotNull(
                 if (Build.VERSION.SDK_INT >= 33) {
                     incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -1808,6 +1803,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
             else -> emptyList()
         }.ifEmpty { clipUris }
+        // http(s) links are handled by extractSharedLink, never opened as a document. Filter the
+        // WHOLE result (data, EXTRA_STREAM and ClipData), not just one source.
+        return raw.filterNot {
+            it.scheme.equals("http", true) || it.scheme.equals("https", true)
+        }
     }
 
     private fun consumeExternalSourceIfNeeded() {
