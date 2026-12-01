@@ -1014,6 +1014,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("ok" to true, "providerId" to providerId)
             }
 
+            FlutterUiBridgeContract.METHOD_GET_CLOUD_CONSENT_STATUS -> respondAsync(result) {
+                cloudConsentBridge().status()
+            }
+
+            FlutterUiBridgeContract.METHOD_GRANT_CLOUD_CONSENT -> respondAsync(result) {
+                cloudConsentBridge().grant(
+                    call.argument<String>(FlutterUiBridgeContract.ARG_CONSENT_PROVIDER_ID),
+                    call.argument<Number>(FlutterUiBridgeContract.ARG_CONSENT_VERSION)?.toInt()
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_REVOKE_CLOUD_CONSENT -> respondAsync(result) {
+                cloudConsentBridge().revoke(repo.settings.first().aiProviderId)
+            }
+
             FlutterUiBridgeContract.METHOD_CLEAR_AI_API_KEY -> respondAsync(result) {
                 val settings = repo.settings.first()
                 val providerId = settings.aiProviderId.trim()
@@ -2889,6 +2904,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         },
         "snapshotFacts" to decision.snapshotFacts
+    )
+
+
+    private fun cloudConsentBridge() = com.mtolba.printerhubpro.brain.consent.CloudConsentBridge(
+        store = repo.cloudConsent,
+        saveConsent = { id -> repo.grantCloudConsent(id) },
+        clearKeyAndConsent = { id -> repo.clearAiApiKey(id).isSuccess }
     )
 
     private fun respondAsync(

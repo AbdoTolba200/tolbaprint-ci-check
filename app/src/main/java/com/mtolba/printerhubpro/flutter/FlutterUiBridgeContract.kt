@@ -198,6 +198,9 @@ object FlutterUiBridgeContract {
     const val METHOD_SAVE_AI_API_KEY = "saveAiApiKey"
     const val METHOD_CLEAR_AI_API_KEY = "clearAiApiKey"
     const val METHOD_GET_AI_KEY_STATUS = "getAiKeyStatus"
+    const val METHOD_GET_CLOUD_CONSENT_STATUS = "getCloudConsentStatus"
+    const val METHOD_GRANT_CLOUD_CONSENT = "grantCloudConsent"
+    const val METHOD_REVOKE_CLOUD_CONSENT = "revokeCloudConsent"
     const val METHOD_SET_WEB_SERVICE_ENABLED = "setWebServiceEnabled"
     const val METHOD_GET_WEB_SERVICE_STATE = "getWebServiceState"
     // Printer Visual Intelligence: getPrinterVisualProfile → PVI_DESIGN.md §2 JSON.
@@ -294,6 +297,8 @@ object FlutterUiBridgeContract {
     const val ARG_PROTOCOL = "protocol"
     const val ARG_KIND = "kind"
     const val ARG_API_KEY = "apiKey"
+    const val ARG_CONSENT_PROVIDER_ID = "providerId"
+    const val ARG_CONSENT_VERSION = "version"
     const val ARG_ENABLED = "enabled"
     const val ARG_LANGUAGE_CODE = "languageCode"
 
