@@ -28,7 +28,12 @@ import org.json.JSONObject
 object UndoHoldRegistry {
     enum class State { HELD, DISPATCHING, DISPATCHED, CANCELLED, FAILED }
 
-    enum class UndoOutcome { CANCELLED, ALREADY_DISPATCHED, FAILED_BEFORE_DISPATCH, UNKNOWN_HOLD }
+    /**
+     * FAILED_AFTER_DISPATCH, not FAILED_BEFORE_DISPATCH: state FAILED is only reachable from
+     * DISPATCHING, so a dispatch was attempted and the job may have printed. Saying "before dispatch"
+     * would tell the user nothing was sent when something may have been.
+     */
+    enum class UndoOutcome { CANCELLED, ALREADY_DISPATCHED, FAILED_AFTER_DISPATCH, UNKNOWN_HOLD }
 
     class Entry(
         val holdId: String,
@@ -92,7 +97,7 @@ object UndoHoldRegistry {
         }
         return when (entry.state.get()) {
             State.CANCELLED -> UndoOutcome.CANCELLED // idempotent second tap
-            State.FAILED -> UndoOutcome.FAILED_BEFORE_DISPATCH
+            State.FAILED -> UndoOutcome.FAILED_AFTER_DISPATCH
             else -> UndoOutcome.ALREADY_DISPATCHED
         }
     }

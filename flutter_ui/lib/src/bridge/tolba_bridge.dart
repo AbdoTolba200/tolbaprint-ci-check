@@ -895,7 +895,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<Map<String, dynamic>> getUndoHoldState(String holdId) =>
       _undoCall('getUndoHoldState', holdId);
 
-  /// outcome: CANCELLED (never sent) | ALREADY_DISPATCHED | FAILED_BEFORE_DISPATCH | UNKNOWN_HOLD.
+  /// outcome: CANCELLED (never sent) | ALREADY_DISPATCHED | FAILED_AFTER_DISPATCH | UNKNOWN_HOLD.
   Future<Map<String, dynamic>> undoPrintHold(String holdId) => _undoCall('undoPrintHold', holdId);
 
   Future<Map<String, dynamic>> _undoCall(String method, String holdId) async {
