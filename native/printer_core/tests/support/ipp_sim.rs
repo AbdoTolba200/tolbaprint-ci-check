@@ -88,11 +88,15 @@ pub fn start(config: SimConfig) -> std::io::Result<RunningSim> {
     let counter = requests.clone();
     let log_path = config.log_path.clone();
     let scenario = config.scenario;
+    // The server thread needs its own handle on the log: `RunningSim` below keeps `log_path` so the
+    // test can read the log after the run. Cloning before the move is the fix for E0382 - the old code
+    // moved `log_path` into the closure and then tried to use it to build the return value.
+    let log_path_for_thread = log_path.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
             let counter = counter.clone();
-            let log_path = log_path.clone();
+            let log_path = log_path_for_thread.clone();
             std::thread::spawn(move || {
                 let _ = handle(stream, scenario, &counter, log_path);
             });
