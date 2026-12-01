@@ -548,7 +548,9 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_DETECT_BLANK_PAGES -> respondAsync(result) {
                 val session = printSourceSession
-                    ?: return@respondAsync mapOf("ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>())
+                    ?: return@respondAsync mapOf(
+                        "ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>(), "sourceId" to ""
+                    )
                 val r = com.mtolba.printerhubpro.core.BlankPageDetector.scan(
                     contentResolver, session.sourceUri, session.isPdf, session.isImage
                 )
@@ -557,7 +559,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "reason" to r.reason,
                     "scanned" to r.scanned,
                     "blankPages" to r.blankPages,
-                    "complete" to r.complete
+                    "complete" to r.complete,
+                    // Same id as previewStateMap.sourceId: drop this result if they differ.
+                    "sourceId" to sourceIdOf(session)
                 )
             }
 
@@ -1818,6 +1822,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         lastPreviewFailure = null
     }
 
+    /** Identity of the selected print source; changes whenever the user picks another file. */
+    private fun sourceIdOf(session: PrintSourceSession): String =
+        "${session.selectedAt}:${session.sourceUri.toString().hashCode()}"
+
     private fun previewStateMap(session: PrintSourceSession?): Map<String, Any?> {
         if (session == null) {
             return mapOf(
@@ -1854,6 +1862,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             "error" to session.validationError,
             // Honest limitation for text-only formats (TXT, DOCX); "" when none.
             "formatNote" to session.formatNote,
+            "sourceId" to sourceIdOf(session),
             "userMessage" to session.userMessage,
             "technicalMessage" to session.technicalMessage,
             "selectedAt" to session.selectedAt

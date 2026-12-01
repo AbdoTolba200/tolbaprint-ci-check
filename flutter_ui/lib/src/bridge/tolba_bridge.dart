@@ -861,10 +861,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Spec 50: suggests blank pages in the CURRENT print source. Keys: ok,
-  /// reason (OK | NO_SOURCE | UNSUPPORTED_SOURCE | SOURCE_UNREADABLE | ...),
+  /// reason (stable code: OK | NO_SOURCE | UNSUPPORTED_SOURCE | SOURCE_UNREADABLE |
+  /// SCAN_FAILED | ANDROID_HOST_REQUIRED | NO_RESPONSE; map it, never show it raw),
   /// scanned (int), blankPages (List<int>, 1-based), complete (false when the
-  /// 200-page cap cut the scan short). A suggestion only: never remove a page
-  /// without the user's tap, and say faint pages can be mistaken for blank.
+  /// 200-page cap cut the scan short), sourceId (String; equals the preview
+  /// state's sourceId for the file that was scanned: DISCARD the result when the
+  /// current sourceId differs). A suggestion only: never remove a page without
+  /// the user's tap, and say faint pages can be mistaken for blank.
   Future<Map<String, dynamic>> detectBlankPages() async {
     if (kIsWeb) return const {'ok': false, 'reason': 'ANDROID_HOST_REQUIRED', 'blankPages': <int>[]};
     try {
@@ -872,7 +875,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return raw?.cast<String, dynamic>() ??
           const {'ok': false, 'reason': 'NO_RESPONSE', 'blankPages': <int>[]};
     } catch (e) {
-      return {'ok': false, 'reason': e.toString(), 'blankPages': <int>[]};
+      return const {'ok': false, 'reason': 'SCAN_FAILED', 'blankPages': <int>[]};
     }
   }
 

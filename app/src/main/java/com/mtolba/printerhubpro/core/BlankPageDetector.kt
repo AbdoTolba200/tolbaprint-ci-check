@@ -33,6 +33,9 @@ object BlankPageDetector {
         return ink.toDouble() / pixels.size < MAX_INK_FRACTION
     }
 
+    /**
+     * reason is ALWAYS one of: OK, NO_SOURCE, UNSUPPORTED_SOURCE, SOURCE_UNREADABLE, SCAN_FAILED.
+     */
     data class ScanResult(
         val ok: Boolean,
         val reason: String,
@@ -50,7 +53,9 @@ object BlankPageDetector {
             else -> ScanResult(false, "UNSUPPORTED_SOURCE")
         }
     } catch (t: Throwable) {
-        ScanResult(false, t.javaClass.simpleName.uppercase())
+        // Stable code for the UI; the exception class goes to the log only, never to the UI.
+        android.util.Log.w("BlankPageDetector", "scan failed: ${t.javaClass.simpleName}")
+        ScanResult(false, "SCAN_FAILED")
     }
 
     private fun scanPdf(resolver: ContentResolver, uri: Uri): ScanResult {
