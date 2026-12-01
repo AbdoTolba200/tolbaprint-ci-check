@@ -414,6 +414,7 @@ object PrinterVisualProfileBuilder {
                             "status" to trayStatus(entry.state, entry.levelPercent),
                             "level" to entry.levelPercent.takeIf { it in 0..100 },
                             "capacitySheets" to null,
+                            "mediaName" to entry.mediaName.takeIf { it.isNotBlank() },
                             "source" to telemetrySource,
                             "lastUpdated" to lastUpdated
                         )
@@ -462,7 +463,8 @@ object PrinterVisualProfileBuilder {
     private data class LiveTrayEntry(
         val name: String,
         val state: String,
-        val levelPercent: Int
+        val levelPercent: Int,
+        val mediaName: String = ""
     )
 
     private fun parseInkChannels(printer: PrinterDevice): Map<String, LiveInkEntry> {
@@ -523,7 +525,14 @@ object PrinterVisualProfileBuilder {
                 if (name.isBlank()) continue
                 val state = entry.optString("state", entry.optString("status", "Unknown")).trim()
                 val level = entry.optInt("levelPercent", SENTINEL_NOT_REPORTED).coerceIn(SENTINEL_NOT_REPORTED, 100)
-                add(LiveTrayEntry(name = name, state = state, levelPercent = level))
+                add(
+                    LiveTrayEntry(
+                        name = name,
+                        state = state,
+                        levelPercent = level,
+                        mediaName = entry.optString("mediaName").trim()
+                    )
+                )
             }
         }
     }
@@ -603,6 +612,7 @@ object PrinterVisualProfileBuilder {
                 "status" to trayStatus(entry.state, entry.levelPercent),
                 "level" to entry.levelPercent.takeIf { it in 0..100 },
                 "capacitySheets" to null,
+                "mediaName" to entry.mediaName.takeIf { it.isNotBlank() },
                 "source" to source,
                 "lastUpdated" to lastUpdated
             )

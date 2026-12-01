@@ -8,6 +8,8 @@ pub struct MergedTray {
     pub state: String,
     pub level_percent: i32,
     pub source_protocol: String,
+    /// Paper loaded in this tray as the printer names it (SNMP prtInputMediaName). Empty = not reported.
+    pub media_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,6 +111,7 @@ pub fn merge_capability_status(
                 state: "NOT_REPORTED".to_string(),
                 level_percent: -1,
                 source_protocol: "IPP".to_string(),
+                media_name: String::new(),
             });
         }
     }
@@ -316,11 +319,17 @@ fn parse_snmp_trays(snmp: &Value) -> Vec<MergedTray> {
             } else {
                 -1
             };
+            let media_name = item
+                .get("mediaName")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
             out.push(MergedTray {
                 source,
                 state,
                 level_percent: percent,
                 source_protocol: "SNMP".to_string(),
+                media_name,
             });
         }
     }
@@ -549,6 +558,7 @@ mod tests {
             state: state.to_string(),
             level_percent,
             source_protocol: "SNMP".to_string(),
+            media_name: String::new(),
         }
     }
 

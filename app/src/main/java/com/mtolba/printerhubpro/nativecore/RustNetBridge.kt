@@ -247,7 +247,8 @@ object RustNetBridge {
         val source: String,
         val state: String,
         val levelPercent: Int,
-        val sourceProtocol: String
+        val sourceProtocol: String,
+        val mediaName: String = ""
     )
 
     data class MergedConsumable(
@@ -1180,7 +1181,8 @@ object RustNetBridge {
                         source = item.optString("source"),
                         state = item.optString("state", "NOT_REPORTED"),
                         levelPercent = item.optInt("levelPercent", -1),
-                        sourceProtocol = item.optString("sourceProtocol")
+                        sourceProtocol = item.optString("sourceProtocol"),
+                        mediaName = item.optString("mediaName").trim()
                     )
                 )
             }

@@ -22,6 +22,8 @@ pub struct SnmpTrayState {
     pub capacity: i32,
     pub current_level: i32,
     pub state_code: i32,
+    /// prtInputMediaName (RFC 3805): paper loaded in this tray, e.g. "A4". Empty when not reported.
+    pub media_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -285,6 +287,7 @@ fn collect_trays(
         let max_oid = format!("1.3.6.1.2.1.43.8.2.1.9.{}", index);
         let level_oid = format!("1.3.6.1.2.1.43.8.2.1.10.{}", index);
         let status_oid = format!("1.3.6.1.2.1.43.8.2.1.11.{}", index);
+        let media_oid = format!("1.3.6.1.2.1.43.8.2.1.12.{}", index);
 
         let name = query_optional(
             host,
@@ -329,6 +332,16 @@ fn collect_trays(
         .parse::<i32>()
         .unwrap_or(-1);
 
+        let media_name = query_optional(
+            host,
+            community,
+            &media_oid,
+            timeout,
+            request_count,
+            diagnostics,
+            oid_values,
+        );
+
         if name.is_empty() && capacity < 0 && level < 0 && status_code < 0 {
             continue;
         }
@@ -344,6 +357,7 @@ fn collect_trays(
             capacity,
             current_level: level,
             state_code: status_code,
+            media_name,
         });
     }
     trays

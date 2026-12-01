@@ -92,6 +92,7 @@ object TruthfulStateEngine {
                         put("state", tray.state)
                         put("levelPercent", tray.levelPercent)
                         put("sourceProtocol", tray.sourceProtocol)
+                        if (tray.mediaName.isNotBlank()) put("mediaName", tray.mediaName)
                     }
                 )
             }

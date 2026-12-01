@@ -300,8 +300,11 @@ class PviComponentLiveVm {
     required this.source,
     required this.lastUpdated,
     this.rawJson = '',
+    this.mediaName = '',
   });
 
+  /// Paper the printer says is loaded in this tray (SNMP prtInputMediaName). Empty = not reported.
+  final String mediaName;
   final String status; // OK|LOW|EMPTY|UNKNOWN|NOT_REPORTED|UNSUPPORTED
   /// Percent only when the printer reported it; sentinel/out-of-range → null.
   final int? level;
@@ -318,6 +321,7 @@ class PviComponentLiveVm {
         source: map['source']?.toString() ?? '',
         lastUpdated: (map['lastUpdated'] as num?)?.toInt(),
         rawJson: jsonEncode(map),
+        mediaName: map['mediaName']?.toString().trim() ?? '',
       );
 
   /// -1/-2/-3 sentinels and out-of-range values → null (Unknown), with the

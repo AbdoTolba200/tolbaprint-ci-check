@@ -100,6 +100,7 @@ class PviStrings {
       'pviComponentDetails' => ar ? 'تفاصيل المكون' : 'Component details',
       'pviAdvancedMode' => ar ? 'الوضع المتقدم' : 'Advanced mode',
       'pviDataSource' => ar ? 'مصدر البيانات' : 'Data source',
+      'trayPaperLoaded' => ar ? 'الورق المحمّل: {n} (من الطابعة)' : 'Paper loaded: {n} (reported by printer)',
       'pviLastUpdatedLabel' => ar ? 'آخر تحديث' : 'Last updated',
       'pviLevelBasis' => ar ? 'نوع القراءة' : 'Reading type',
       'pviBasisReported' => ar
@@ -1694,6 +1695,15 @@ class PviTrayCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                if ((live?.mediaName.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    PviStrings.of(context, 'trayPaperLoaded')
+                        .replaceFirst('{n}', live!.mediaName),
+                    key: const ValueKey('tray-paper-loaded'),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
                 if (tray.profileCapacitySheets != null) ...[
                   const SizedBox(height: 4),
                   Text(
