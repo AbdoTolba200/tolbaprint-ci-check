@@ -86,6 +86,7 @@ import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
+import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
@@ -212,6 +213,8 @@ class PrinterRepository(
     private val jobJournal = JobCheckpointJournal(
         FileCheckpointStore(java.io.File(context.filesDir, "job_checkpoints.json"))
     ).also { runCatching { it.recoverAfterRestart() } }
+    // Spec 29/33: one serial lane per printer (priority + arrival order).
+    private val printScheduler = PrintTurnScheduler()
     private val pipelineLogTag = "PrintPipeline"
     private val nativeIppGuardLock = Any()
     private val activeNativeIppSubmissionKeys = mutableSetOf<String>()
@@ -3425,7 +3428,11 @@ class PrinterRepository(
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
         // recent-success window rejected, failures never recorded as recent success.
         val printerId = key.split("|").getOrNull(1).orEmpty()
-        return submissionGuard.run(key) { jobJournal.runJournaled(key, printerId, block) }
+        // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
+        // The journal sits inside the lane so waiting in line never counts as SENDING.
+        return submissionGuard.run(key) {
+            printScheduler.run(printerId) { jobJournal.runJournaled(key, printerId, block) }
+        }
     }
 
     private fun trimRecentSubmissions(now: Long) {
