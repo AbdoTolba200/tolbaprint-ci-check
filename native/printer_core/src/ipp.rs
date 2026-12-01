@@ -460,6 +460,24 @@ fn execute_ipp_operation(
         }
     };
     apply_endpoint_to_result(&mut result, &normalized);
+    if operation == "Print-Job" {
+        if let Some(options) = job_options.as_ref() {
+            let pin_present = lookup_tls_pin(&normalized.host, normalized.port as i32).is_some();
+            if let Err((code, message)) = validate_secure_print_options(
+                options,
+                &normalized.scheme,
+                input.allow_self_signed_tls,
+                pin_present,
+            ) {
+                // Nothing was sent: refuse instead of printing the job openly.
+                result.classification = "Unsupported".to_string();
+                result.reason = message;
+                result.error = code.to_string();
+                result.outcome = "failed".to_string();
+                return result;
+            }
+        }
+    }
     rust_trace(
         &result.trace_request_id,
         &format!(
@@ -1080,14 +1098,51 @@ fn build_print_job_request(
     (out, diag)
 }
 
-/// RFC 8011 5.3.6 `orientation-requested` enum values. Only the two we can map
-/// with certainty from the UI are claimed: 3=landscape, 4=portrait. Empty/AUTO
-/// and any other token (reverse-landscape=5, reverse-portrait=6, unknown text)
-/// return None so the attribute is omitted and the printer default applies.
 /// PIN rules: 1..=255 printable ASCII bytes. Anything else is not sent (never truncated or
 /// altered), so a job is never released with a different PIN than the user typed.
 fn valid_job_password(pin: &str) -> bool {
     !pin.is_empty() && pin.len() <= 255 && pin.bytes().all(|b| (0x20..=0x7E).contains(&b))
+}
+
+/// Secure print must fail closed. A job that carries a PIN or a hold keyword is
+/// never sent unless both can be honoured exactly: an unusable PIN or hold value
+/// would otherwise print the job openly on the tray, a PIN over plain `ipp://`
+/// is readable on the network, and with an unpinned self-signed certificate the
+/// PIN could go to a man in the middle. Returns (error code, reason).
+fn validate_secure_print_options(
+    options: &IppJobOptions,
+    scheme: &str,
+    allow_self_signed_tls: bool,
+    pin_present: bool,
+) -> Result<(), (&'static str, String)> {
+    if !options.job_password.is_empty() {
+        if !valid_job_password(&options.job_password) {
+            return Err((
+                "INVALID_JOB_PASSWORD",
+                "The secure print PIN cannot be sent unchanged (1 to 255 printable ASCII characters). The job was not sent.".to_string(),
+            ));
+        }
+        if scheme != "https" {
+            return Err((
+                "SECURE_PRINT_REQUIRES_IPPS",
+                "Secure print needs an encrypted IPPS connection; the PIN is not sent over plain ipp://. The job was not sent.".to_string(),
+            ));
+        }
+        if allow_self_signed_tls && !pin_present {
+            return Err((
+                "TLS_PIN_REQUIRED_FOR_SECURE_PRINT",
+                "Secure print needs a trusted printer certificate. Trust the printer's certificate first. The job was not sent.".to_string(),
+            ));
+        }
+    }
+    let hold = options.job_hold_until.trim();
+    if !hold.is_empty() && !valid_keyword_token(hold) {
+        return Err((
+            "INVALID_JOB_HOLD_UNTIL",
+            "The job-hold-until value is not a valid keyword, so the job would print immediately instead of being held. The job was not sent.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Keyword syntax guard for values we pass through (lowercase letters, digits, '-').
@@ -1105,6 +1160,10 @@ fn append_attr_octets(out: &mut Vec<u8>, name: &str, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
+/// RFC 8011 5.3.6 `orientation-requested` enum values. Only the two we can map
+/// with certainty from the UI are claimed: 3=landscape, 4=portrait. Empty/AUTO
+/// and any other token (reverse-landscape=5, reverse-portrait=6, unknown text)
+/// return None so the attribute is omitted and the printer default applies.
 fn orientation_requested_enum(token: &str) -> Option<i32> {
     match token.trim().to_ascii_lowercase().as_str() {
         "landscape" => Some(3),
@@ -2145,6 +2204,43 @@ mod tests {
             assert!(!diag.has_job_password);
             assert!(!contains(&request, b"job-password"));
         }
+    }
+
+    #[test]
+    fn invalid_pin_or_hold_is_refused_not_dropped() {
+        let too_long = "9".repeat(256);
+        for bad in ["12\n34", "caf\u{e9}", too_long.as_str()] {
+            let options = IppJobOptions { job_password: bad.to_string(), ..IppJobOptions::default() };
+            let err = validate_secure_print_options(&options, "https", false, true).unwrap_err();
+            assert_eq!(err.0, "INVALID_JOB_PASSWORD");
+        }
+        for bad in ["Indefinite", "a b", "x;y"] {
+            let options = IppJobOptions { job_hold_until: bad.to_string(), ..IppJobOptions::default() };
+            let err = validate_secure_print_options(&options, "http", false, false).unwrap_err();
+            assert_eq!(err.0, "INVALID_JOB_HOLD_UNTIL");
+        }
+        // Blank values mean "not a secure job" / "print now" and stay allowed.
+        for blank in ["", "  "] {
+            let options = IppJobOptions { job_hold_until: blank.to_string(), ..IppJobOptions::default() };
+            assert!(validate_secure_print_options(&options, "http", false, false).is_ok());
+        }
+    }
+
+    #[test]
+    fn pin_needs_ipps_and_a_trusted_certificate() {
+        let options = IppJobOptions { job_password: "4821".to_string(), ..IppJobOptions::default() };
+        assert_eq!(
+            validate_secure_print_options(&options, "http", false, false).unwrap_err().0,
+            "SECURE_PRINT_REQUIRES_IPPS"
+        );
+        assert_eq!(
+            validate_secure_print_options(&options, "https", true, false).unwrap_err().0,
+            "TLS_PIN_REQUIRED_FOR_SECURE_PRINT"
+        );
+        assert!(validate_secure_print_options(&options, "https", true, true).is_ok());
+        assert!(validate_secure_print_options(&options, "https", false, false).is_ok());
+        // A plain job (no PIN, no hold) is never blocked by this check.
+        assert!(validate_secure_print_options(&IppJobOptions::default(), "http", true, false).is_ok());
     }
 
     #[test]
