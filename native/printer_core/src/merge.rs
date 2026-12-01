@@ -76,12 +76,12 @@ pub fn merge_capability_status(
     pjl_result_json: &str,
     trace_request_id: &str,
 ) -> MergedCapabilityStatusResult {
-    let ipp = parse_json_safe(ipp_result_json);
-    let snmp = parse_json_safe(snmp_result_json);
-    let pjl = parse_json_safe(pjl_result_json);
+    let mut diagnostics = Vec::new();
+    let ipp = parse_json_or_note(ipp_result_json, "IPP", &mut diagnostics);
+    let snmp = parse_json_or_note(snmp_result_json, "SNMP", &mut diagnostics);
+    let pjl = parse_json_or_note(pjl_result_json, "PJL", &mut diagnostics);
 
     let ipp_attributes = extract_ipp_attributes(&ipp);
-    let mut diagnostics = Vec::new();
 
     let copies_values = values_of(&ipp_attributes, "copies-supported");
     let paper_sizes = values_of(&ipp_attributes, "media-supported");
@@ -268,8 +268,19 @@ pub fn merge_capability_status(
     }
 }
 
-fn parse_json_safe(raw: &str) -> Value {
-    serde_json::from_str::<Value>(raw).unwrap_or(Value::Null)
+fn parse_json_or_note(raw: &str, source: &str, diagnostics: &mut Vec<String>) -> Value {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        // The protocol did not run; that is not a parse failure.
+        return Value::Null;
+    }
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(value) => value,
+        Err(error) => {
+            diagnostics.push(format!("{} JSON parse failed: {}", source, error));
+            Value::Null
+        }
+    }
 }
 
 fn extract_ipp_attributes(root: &Value) -> Vec<(String, String)> {
@@ -754,6 +765,24 @@ mod tests {
     #[test]
     fn no_supplies_is_not_reported() {
         assert_eq!(derive_consumable_truth(&[]), "NOT_REPORTED");
+    }
+
+    #[test]
+    fn unparsable_protocol_json_is_reported_in_diagnostics() {
+        // Invalid JSON used to look exactly like "not reported"; it is now
+        // visible in diagnostics while the merged result stays usable.
+        let merged = merge_capability_status("{\"attributes\": [", "", "", "trace-bad-json");
+        assert!(merged
+            .diagnostics
+            .iter()
+            .any(|entry| entry.contains("IPP JSON parse failed")));
+
+        // An empty payload means the protocol did not run, not a failure.
+        let skipped = merge_capability_status("", "", "", "trace-skipped");
+        assert!(!skipped
+            .diagnostics
+            .iter()
+            .any(|entry| entry.contains("JSON parse failed")));
     }
 
     #[test]
