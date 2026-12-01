@@ -99,7 +99,6 @@ object FlutterUiBridgeContract {
     const val METHOD_PICK_PRINTER_IMAGE = "pickPrinterImage"
     const val METHOD_CLEAR_PRINTER_IMAGE = "clearPrinterImage"
 
-<<<<<<< ours
     // Spec 43 / interrupted-send choice (docs: FLUTTER_BRIDGE_CONTRACT.md "Reliability and secure print").
     const val METHOD_GET_ENGINE_FLAGS = "getEngineFlags"
     const val METHOD_SET_SECURE_PRINT = "setSecurePrint"
@@ -120,13 +119,12 @@ object FlutterUiBridgeContract {
     const val ARG_TOTAL_PAGES = "totalPages"
     const val ARG_START_PAGE = "startPage"
     const val ARG_IS_PDF = "isPdf"
-=======
+
     // Spec 22/42 (4o2): TLS certificate pinning for a printer's IPPS endpoint.
     // All three take printerId. Pinning only ever happens on the explicit trust call.
     const val METHOD_GET_TLS_PIN_STATUS = "getTlsPinStatus"
     const val METHOD_TRUST_PRINTER_TLS_CERT = "trustPrinterTlsCertificate"
     const val METHOD_CLEAR_PRINTER_TLS_PIN = "clearPrinterTlsPin"
->>>>>>> theirs
 
     // V2 arguments.
     const val ARG_NAME = "name"

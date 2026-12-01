@@ -1066,7 +1066,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
-<<<<<<< ours
             // Spec §5.1: user-chosen printer photo.
             FlutterUiBridgeContract.METHOD_PICK_PRINTER_IMAGE -> {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
@@ -1082,7 +1081,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("printerId is required")
                 PrinterVisualProfileBuilder.clearUserImage(applicationContext, printerId)
                 mapOf("ok" to true)
-=======
+        }
+
             // Spec 22/42 (4o2): TLS pin status / explicit trust / clear.
             FlutterUiBridgeContract.METHOD_GET_TLS_PIN_STATUS -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
@@ -1100,7 +1100,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
                 repo.clearTlsPinById(printerId)
->>>>>>> theirs
             }
 
             // I-5 (§3): newest-first discovery history.
