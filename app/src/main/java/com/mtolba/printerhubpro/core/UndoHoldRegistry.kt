@@ -45,7 +45,11 @@ object UndoHoldRegistry {
     ) {
         val state = AtomicReference(State.HELD)
         @Volatile var failureCode: String = ""
+        /** The key resolveInterruptedSend needs, when the failure was an interrupted send. */
+        @Volatile var failureKey: String = ""
         @Volatile var finishedElapsed: Long = 0L
+        /** True once the UI has read this hold's failure, so it is not pruned before it is seen. */
+        @Volatile var acknowledged: Boolean = false
     }
 
     private const val PREFS = "undo_holds"
@@ -60,10 +64,17 @@ object UndoHoldRegistry {
         printerName: String,
         delayMs: Long,
         onCancel: () -> Unit,
-        dispatch: suspend () -> Unit
+        dispatch: suspend () -> UndoDispatchResult,
+        /** Called off the main thread when a dispatch fails, so a paused UI is told instead of polling. */
+        onFailed: ((holdId: String, failureCode: String) -> Unit)? = null
     ): Entry {
         val app = context.applicationContext
         pruneFinished()
+        // A duplicate holdId must not overwrite a live entry: the first dispatch would be orphaned and
+        // could still be running while a second one started.
+        entries[holdId]?.let { existing ->
+            if (existing.state.get() == State.HELD || existing.state.get() == State.DISPATCHING) return existing
+        }
         val entry = Entry(holdId, label, printerName, SystemClock.elapsedRealtime(), delayMs, onCancel)
         entries[holdId] = entry
         persistAdd(app, entry)
@@ -73,14 +84,16 @@ object UndoHoldRegistry {
                 // Removed BEFORE dispatch: a crash during dispatch must not be reported as "dropped, not printed".
                 persistRemove(app, holdId)
                 try {
-                    dispatch()
-                    entry.state.set(State.DISPATCHED)
+                    applyFinish(entry, finishOf(dispatch()))
                 } catch (t: Throwable) {
+                    // The lambda classifies; a throw that escapes it still has to end honestly.
                     android.util.Log.w("UndoHold", "dispatch failed: ${t.javaClass.simpleName}")
-                    entry.failureCode = "DISPATCH_FAILED"
-                    entry.state.set(State.FAILED)
+                    applyFinish(entry, finishForThrowable())
                 } finally {
                     entry.finishedElapsed = SystemClock.elapsedRealtime()
+                    if (entry.state.get() == State.FAILED) {
+                        runCatching { onFailed?.invoke(holdId, entry.failureCode) }
+                    }
                 }
             }
         }
@@ -102,25 +115,27 @@ object UndoHoldRegistry {
         }
     }
 
+    private fun applyFinish(entry: Entry, finish: UndoFinish) {
+        entry.failureCode = finish.failureCode
+        entry.failureKey = finish.failureKey
+        entry.state.set(if (finish.state == "DISPATCHED") State.DISPATCHED else State.FAILED)
+    }
+
     /** Snapshot for the countdown. remainingMs is 0 once the boundary has passed. */
     fun state(holdId: String): Map<String, Any?> {
-        val e = entries[holdId] ?: return mapOf("state" to "UNKNOWN_HOLD", "remainingMs" to null)
+        val e = entries[holdId]
+            ?: return UndoHoldStateView.of("UNKNOWN_HOLD", "", "", null, "", "")
         val st = e.state.get()
         val remaining = if (st == State.HELD) {
             (e.delayMs - (SystemClock.elapsedRealtime() - e.startedElapsed)).coerceAtLeast(0L)
         } else 0L
-        return mapOf(
-            "state" to st.name,
-            "remainingMs" to remaining,
-            "label" to e.label,
-            "printerName" to e.printerName,
-            "failureCode" to e.failureCode.ifEmpty { null },
-            // true only while undo can still work
-            "undoPossible" to (st == State.HELD && remaining > 0L)
-        )
+        // Reading the state is how the UI learns about a failure, so a read acknowledges it.
+        if (st == State.FAILED) e.acknowledged = true
+        return UndoHoldStateView.of(st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName)
     }
 
     /** Holds that were still HELD when the previous process died. Returned once, then cleared. */
+    @Synchronized
     fun takeDropped(context: Context): List<Map<String, Any?>> {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -145,7 +160,12 @@ object UndoHoldRegistry {
 
     private fun pruneFinished() {
         val now = SystemClock.elapsedRealtime()
-        entries.entries.removeIf { (_, e) -> e.finishedElapsed != 0L && now - e.finishedElapsed > 10 * 60_000L }
+        // A failure carrying a key means an interrupted send the user still has to answer: keep it
+        // until the UI has read it, however long that takes.
+        entries.entries.removeIf { (_, e) ->
+            val stale = e.finishedElapsed != 0L && now - e.finishedElapsed > 10 * 60_000L
+            stale && !(e.failureKey.isNotEmpty() && !e.acknowledged)
+        }
     }
 
     @Synchronized private fun persistAdd(app: Context, e: Entry) {

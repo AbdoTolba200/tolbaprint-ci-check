@@ -32,6 +32,9 @@ object FlutterUiBridgeContract {
     // Phase 52f: optional "token" arg on fetchUrlForPrint enables progress events and cancelUrlFetch(token).
     const val METHOD_CANCEL_URL_FETCH = "cancelUrlFetch"
     const val EVENT_TYPE_URL_FETCH_PROGRESS = "url_fetch_progress"
+    // 62c/62d: a held print failed after its window closed. Carries holdId and failureCode, so a paused
+    // UI is told about an interrupted send instead of polling getUndoHoldState.
+    const val EVENT_TYPE_UNDO_HOLD_FAILED = "undo_hold_failed"
     const val METHOD_FETCH_URL_FOR_PRINT = "fetchUrlForPrint"
     // Spec 52 (52b): link received from the share sheet / a browser "open with" (one-shot).
     const val METHOD_TAKE_PENDING_SHARED_LINK = "takePendingSharedLink"

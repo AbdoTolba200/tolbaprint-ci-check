@@ -2404,6 +2404,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         if (holdSeconds > 0) {
             val holdId = "HOLD_${plan.requestId}"
+            // Set by the dispatch lambda when the send's outcome is uncertain.
+            var interruptedSendSeen = false
             UndoHoldRegistry.hold(
                 context = applicationContext,
                 holdId = holdId,
@@ -2414,8 +2416,33 @@ class FlutterFrontendActivity : FlutterActivity() {
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+                        com.mtolba.printerhubpro.core.UndoDispatchResult.success()
+                    } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
+                        interruptedSendSeen = true
+                        // An earlier attempt of this exact print may already have printed. Carried back
+                        // as the result, so getUndoHoldState hands the UI the same choice it gets on the
+                        // non-held path instead of a bare failure.
+                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed(
+                            FlutterUiBridgeContract.ErrorCodes.INTERRUPTED_SEND_DECISION_REQUIRED,
+                            interrupted.key
+                        )
+                    } catch (error: Throwable) {
+                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed("DISPATCH_FAILED")
                     } finally {
-                        cleanupTemp()
+                        // The temp copy is kept when a send may have happened: a resend reads its
+                        // source, and deleting it here would leave the user nothing to resend.
+                        if (!interruptedSendSeen) cleanupTemp()
+                    }
+                },
+                onFailed = { failedHoldId, failureCode ->
+                    runOnUiThread {
+                        eventSink?.success(
+                            mapOf(
+                                "type" to FlutterUiBridgeContract.EVENT_TYPE_UNDO_HOLD_FAILED,
+                                "holdId" to failedHoldId,
+                                "failureCode" to failureCode
+                            )
+                        )
                     }
                 }
             )
