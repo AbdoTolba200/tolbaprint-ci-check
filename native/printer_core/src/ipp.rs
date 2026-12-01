@@ -18,6 +18,7 @@ const TAG_JOB_ATTRIBUTES: u8 = 0x02;
 const TAG_PRINTER_ATTRIBUTES: u8 = 0x04;
 const TAG_END_OF_ATTRIBUTES: u8 = 0x03;
 
+const TAG_OCTET_STRING: u8 = 0x30;
 const TAG_INTEGER: u8 = 0x21;
 const TAG_BOOLEAN: u8 = 0x22;
 const TAG_ENUM: u8 = 0x23;
@@ -161,7 +162,7 @@ pub struct IppEndpointInput {
     pub allow_self_signed_tls: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct IppJobOptions {
     #[serde(default)]
@@ -188,6 +189,34 @@ pub struct IppJobOptions {
     /// = printer default, attribute omitted.
     #[serde(default)]
     pub media_type: String,
+    /// Spec 43 secure print: PIN sent as the PWG 5100.11 `job-password` (octetString) with
+    /// `job-password-encryption=none`. Empty = not a secure job. SECRET: never logged;
+    /// the manual Debug impl below redacts it.
+    #[serde(default)]
+    pub job_password: String,
+    /// Spec 43 job release: `job-hold-until` keyword, e.g. "indefinite" (held until released
+    /// at the printer). Empty = print now. Only [a-z0-9-] keywords are sent.
+    #[serde(default)]
+    pub job_hold_until: String,
+}
+
+impl std::fmt::Debug for IppJobOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IppJobOptions")
+            .field("media", &self.media)
+            .field("media_source", &self.media_source)
+            .field("sides", &self.sides)
+            .field("print_color_mode", &self.print_color_mode)
+            .field("print_quality", &self.print_quality)
+            .field("print_scaling", &self.print_scaling)
+            .field("page_range", &self.page_range)
+            .field("margins_preset", &self.margins_preset)
+            .field("orientation", &self.orientation)
+            .field("media_type", &self.media_type)
+            .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
+            .field("job_hold_until", &self.job_hold_until)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -301,6 +330,8 @@ struct IppRequestDiagnostics {
     has_page_ranges: bool,
     has_orientation_requested: bool,
     has_media_type: bool,
+    has_job_password: bool,
+    has_job_hold_until: bool,
     orientation_note: String,
     requested_copies: i32,
 }
@@ -1009,6 +1040,15 @@ fn build_print_job_request(
     if append_optional_keyword(&mut out, "media-type", &job_options.media_type) {
         diag.has_media_type = true;
     }
+    if valid_job_password(&job_options.job_password) {
+        append_attr_octets(&mut out, "job-password", job_options.job_password.as_bytes());
+        append_attr_string(&mut out, TAG_KEYWORD, "job-password-encryption", "none");
+        diag.has_job_password = true;
+    }
+    let hold = job_options.job_hold_until.trim();
+    if valid_keyword_token(hold) && append_optional_keyword(&mut out, "job-hold-until", hold) {
+        diag.has_job_hold_until = true;
+    }
 
     out.push(TAG_END_OF_ATTRIBUTES);
     out.extend_from_slice(document);
@@ -1019,6 +1059,27 @@ fn build_print_job_request(
 /// with certainty from the UI are claimed: 3=landscape, 4=portrait. Empty/AUTO
 /// and any other token (reverse-landscape=5, reverse-portrait=6, unknown text)
 /// return None so the attribute is omitted and the printer default applies.
+/// PIN rules: 1..=255 printable ASCII bytes. Anything else is not sent (never truncated or
+/// altered), so a job is never released with a different PIN than the user typed.
+fn valid_job_password(pin: &str) -> bool {
+    !pin.is_empty() && pin.len() <= 255 && pin.bytes().all(|b| (0x20..=0x7E).contains(&b))
+}
+
+/// Keyword syntax guard for values we pass through (lowercase letters, digits, '-').
+fn valid_keyword_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 255
+        && token.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn append_attr_octets(out: &mut Vec<u8>, name: &str, value: &[u8]) {
+    out.push(TAG_OCTET_STRING);
+    write_u16(out, name.len() as u16);
+    out.extend_from_slice(name.as_bytes());
+    write_u16(out, value.len() as u16);
+    out.extend_from_slice(value);
+}
+
 fn orientation_requested_enum(token: &str) -> Option<i32> {
     match token.trim().to_ascii_lowercase().as_str() {
         "landscape" => Some(3),
@@ -1877,6 +1938,101 @@ mod tests {
             let parsed = parse_ipp_response(&request).expect("request should parse");
             assert!(extract_attribute_values(&parsed.attributes, "orientation-requested").is_empty());
         }
+    }
+
+    fn build_with(options: &IppJobOptions) -> (Vec<u8>, IppRequestDiagnostics) {
+        build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            options,
+        )
+    }
+
+    fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
+    #[test]
+    fn secure_print_sends_job_password_octets_and_encryption_none() {
+        let options = IppJobOptions {
+            job_password: "4821".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_with(&options);
+        assert!(diag.has_job_password);
+        // tag 0x30, name "job-password", value length 4, value "4821"
+        let mut expected = vec![0x30, 0x00, 12];
+        expected.extend_from_slice(b"job-password");
+        expected.extend_from_slice(&[0x00, 0x04]);
+        expected.extend_from_slice(b"4821");
+        assert!(contains(&request, &expected));
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-password-encryption"),
+            vec!["none"]
+        );
+    }
+
+    #[test]
+    fn invalid_pin_is_omitted_never_altered() {
+        let too_long = "9".repeat(256);
+        let bad_pins: Vec<&str> = vec!["", "12\n34", "caf\u{e9}", too_long.as_str()];
+        for bad in bad_pins {
+            let options = IppJobOptions {
+                job_password: bad.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (request, diag) = build_with(&options);
+            assert!(!diag.has_job_password);
+            assert!(!contains(&request, b"job-password"));
+        }
+    }
+
+    #[test]
+    fn job_hold_until_keyword_is_sent_only_when_well_formed() {
+        let ok = IppJobOptions {
+            job_hold_until: "indefinite".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_with(&ok);
+        assert!(diag.has_job_hold_until);
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-hold-until"),
+            vec!["indefinite"]
+        );
+        for bad in ["", "  ", "Indefinite", "a b", "x;y"] {
+            let options = IppJobOptions {
+                job_hold_until: bad.to_string(),
+                ..IppJobOptions::default()
+            };
+            let (req, d) = build_with(&options);
+            assert!(!d.has_job_hold_until);
+            assert!(!contains(&req, b"job-hold-until"));
+        }
+    }
+
+    #[test]
+    fn debug_output_never_contains_the_pin() {
+        let options = IppJobOptions {
+            job_password: "s3cr3tPIN".to_string(),
+            ..IppJobOptions::default()
+        };
+        let text = format!("{:?}", options);
+        assert!(!text.contains("s3cr3tPIN"));
+        assert!(text.contains("<redacted>"));
+    }
+
+    #[test]
+    fn default_options_send_no_secure_print_attributes() {
+        let (request, diag) = build_with(&IppJobOptions::default());
+        assert!(!diag.has_job_password && !diag.has_job_hold_until);
+        assert!(!contains(&request, b"job-password"));
+        assert!(!contains(&request, b"job-hold-until"));
     }
 
     #[test]
