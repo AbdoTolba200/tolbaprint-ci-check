@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.text.BidiFormatter
+import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.repo.PrinterAlertKind
 
@@ -30,47 +32,58 @@ object PrinterEventNotifications {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_JOB_EVENTS,
-                "نتائج مهام الطباعة",
+                context.getString(R.string.a60_notif_channel_jobs_name),
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "إشعارات عند بدء الطباعة أو اكتمالها أو فشلها" }
+            ).apply { description = context.getString(R.string.a60_notif_channel_jobs_desc) }
         )
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_PRINTER_ALERTS,
-                "تنبيهات الطابعة",
+                context.getString(R.string.a60_notif_channel_alerts_name),
                 NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "تنبيهات حالة الطابعة العاجلة" }
+            ).apply { description = context.getString(R.string.a60_notif_channel_alerts_desc) }
         )
     }
 
     fun notifyJobTransition(context: Context, current: PrintJob) {
         if (!context.hasPostNotificationsPermission()) return
+        // Names (document, printer, failure reason) can be Latin inside Arabic text; the bidi
+        // isolates keep punctuation and order intact. Placeholders are positional.
+        val doc = context.bidi(current.documentName)
+        val printer = context.bidi(current.printerName)
         val (title, body, alertChannel) = when (current.lifecycleState) {
             "PRINTING" -> Triple(
-                "بدأت الطباعة",
-                "«${current.documentName}» قيد التنفيذ على ${current.printerName}.",
+                context.getString(R.string.a60_notif_job_started_title),
+                context.getString(R.string.a60_notif_job_started_body, doc, printer),
                 false
             )
             "COMPLETED", "SUCCESS" -> {
                 val confirmed = current.statusSource.equals("PRINTER", true) && !current.truthfulEstimate
                 Triple(
-                    if (confirmed) "اكتملت الطباعة (مؤكدة من الطابعة)" else "تم قبول المهمة",
+                    context.getString(
+                        if (confirmed) R.string.a60_notif_job_done_confirmed_title else R.string.a60_notif_job_accepted_title
+                    ),
                     if (confirmed) {
-                        "«${current.documentName}» اكتملت على ${current.printerName}."
+                        context.getString(R.string.a60_notif_job_done_confirmed_body, doc, printer)
                     } else {
-                        "«${current.documentName}» قُبلت؛ لم يتم تأكيد الاكتمال من الطابعة بعد."
+                        context.getString(R.string.a60_notif_job_accepted_body, doc)
                     },
                     confirmed
                 )
             }
             "FAILED" -> Triple(
-                "فشلت المهمة",
-                "«${current.documentName}» على ${current.printerName}: ${current.message.ifBlank { "سبب غير معروف" }}",
+                context.getString(R.string.a60_notif_job_failed_title),
+                context.getString(
+                    R.string.a60_notif_job_failed_body,
+                    doc,
+                    printer,
+                    context.bidi(current.message.ifBlank { context.getString(R.string.a60_unknown_reason) })
+                ),
                 true
             )
             "CANCELED" -> Triple(
-                "أُلغيت المهمة",
-                "«${current.documentName}» على ${current.printerName}.",
+                context.getString(R.string.a60_notif_job_canceled_title),
+                context.getString(R.string.a60_notif_job_canceled_body, doc, printer),
                 false
             )
             else -> return
@@ -99,16 +112,17 @@ object PrinterEventNotifications {
      */
     fun notifyPrinterAlert(context: Context, kind: PrinterAlertKind, printerName: String) {
         if (!context.hasPostNotificationsPermission()) return
+        val name = context.bidi(printerName)
         val (title, body) = when (kind) {
             PrinterAlertKind.PRINTER_OFFLINE ->
-                "الطابعة غير متصلة" to
-                    "الطابعة غير متصلة: $printerName. تحقق من الطاقة والاتصال بالشبكة."
+                context.getString(R.string.a60_alert_offline_title) to
+                    context.getString(R.string.a60_alert_offline_body, name)
             PrinterAlertKind.PAPER_OUT ->
-                "نفد الورق" to
-                    "نفد الورق في الطابعة «$printerName». أعد تحميل الورق للمتابعة."
+                context.getString(R.string.a60_alert_paper_out_title) to
+                    context.getString(R.string.a60_alert_paper_out_body, name)
             PrinterAlertKind.TONER_LOW ->
-                "الحبر منخفض" to
-                    "مستوى الحبر (التونر) منخفض في الطابعة «$printerName». جهّز بديلاً."
+                context.getString(R.string.a60_alert_toner_low_title) to
+                    context.getString(R.string.a60_alert_toner_low_body, name)
         }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(context, CHANNEL_PRINTER_ALERTS)
@@ -122,6 +136,9 @@ object PrinterEventNotifications {
         val id = PRINTER_ALERT_NOTIFICATION_ID_BASE + (kind.name.hashCode() and 0xFFFF)
         runCatching { manager.notify(id, notification) }
     }
+
+    /** Wraps arbitrary text (printer/document names) in bidi isolates for use inside Arabic sentences. */
+    private fun Context.bidi(text: String): String = BidiFormatter.getInstance(true).unicodeWrap(text)
 
     private fun openAppIntent(context: Context): PendingIntent {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)

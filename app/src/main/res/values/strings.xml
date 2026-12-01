@@ -780,4 +780,44 @@
     <string name="color_magenta">أرجواني</string>
     <string name="color_yellow">أصفر</string>
 
+    <!-- Phase 60a: Android-layer strings moved out of Kotlin literals. Placeholders are
+         positional (%1$s) so Arabic word order never depends on argument order. -->
+    <string name="a60_notif_channel_jobs_name">نتائج مهام الطباعة</string>
+    <string name="a60_notif_channel_jobs_desc">إشعارات عند بدء الطباعة أو اكتمالها أو فشلها</string>
+    <string name="a60_notif_channel_alerts_name">تنبيهات الطابعة</string>
+    <string name="a60_notif_channel_alerts_desc">تنبيهات حالة الطابعة العاجلة</string>
+    <string name="a60_notif_job_started_title">بدأت الطباعة</string>
+    <string name="a60_notif_job_started_body">«%1$s» قيد التنفيذ على %2$s.</string>
+    <string name="a60_notif_job_done_confirmed_title">اكتملت الطباعة (مؤكدة من الطابعة)</string>
+    <string name="a60_notif_job_done_confirmed_body">«%1$s» اكتملت على %2$s.</string>
+    <string name="a60_notif_job_accepted_title">تم قبول المهمة</string>
+    <string name="a60_notif_job_accepted_body">«%1$s» قُبلت؛ لم يتم تأكيد الاكتمال من الطابعة بعد.</string>
+    <string name="a60_notif_job_failed_title">فشلت المهمة</string>
+    <string name="a60_notif_job_failed_body">«%1$s» على %2$s: %3$s</string>
+    <string name="a60_unknown_reason">سبب غير معروف</string>
+    <string name="a60_notif_job_canceled_title">أُلغيت المهمة</string>
+    <string name="a60_notif_job_canceled_body">«%1$s» على %2$s.</string>
+    <string name="a60_alert_offline_title">الطابعة غير متصلة</string>
+    <string name="a60_alert_offline_body">الطابعة غير متصلة: %1$s. تحقق من الطاقة والاتصال بالشبكة.</string>
+    <string name="a60_alert_paper_out_title">نفد الورق</string>
+    <string name="a60_alert_paper_out_body">نفد الورق في الطابعة «%1$s». أعد تحميل الورق للمتابعة.</string>
+    <string name="a60_alert_toner_low_title">الحبر منخفض</string>
+    <string name="a60_alert_toner_low_body">مستوى الحبر (التونر) منخفض في الطابعة «%1$s». جهّز بديلاً.</string>
+    <string name="a60_task_title_progress">TolbaPrint - جارٍ الطباعة</string>
+    <string name="a60_task_progress_body">%1$s (%2$d من %3$d)</string>
+    <string name="a60_task_channel_name">مهام TolbaPrint</string>
+    <string name="a60_live_title">TolbaPrint - المراقبة الحية</string>
+    <string name="a60_live_channel_name">المراقبة الحية</string>
+    <string name="a60_live_starting">جارٍ بدء المراقبة الحية للطابعات والمهام...</string>
+    <string name="a60_live_update_failed">تعذر تحديث المراقبة الحية.</string>
+    <string name="a60_ps_processing">قيد المعالجة بواسطة TolbaPrint</string>
+    <string name="a60_ps_no_printer">تعذر تحديد الطابعة لهذه المهمة</string>
+    <string name="a60_ps_printer_not_found">لم يتم العثور على الطابعة داخل TolbaPrint</string>
+    <string name="a60_ps_spool_failed">تعذر قراءة مستند الطباعة من النظام</string>
+    <string name="a60_ps_empty_document">مستند الطباعة فارغ</string>
+    <string name="a60_ps_sending">جارٍ الإرسال إلى الطابعة</string>
+    <string name="a60_ps_sent">تم إرسال المهمة إلى الطابعة</string>
+    <string name="a60_ps_send_failed">فشل إرسال المهمة إلى الطابعة: %1$s</string>
+    <string name="a60_ps_job_failed">فشلت المهمة</string>
+
 </resources>

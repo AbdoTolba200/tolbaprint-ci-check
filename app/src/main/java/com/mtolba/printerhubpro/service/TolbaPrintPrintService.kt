@@ -9,6 +9,7 @@ import android.print.PrinterInfo
 import android.printservice.PrintJob
 import android.printservice.PrintService
 import android.printservice.PrinterDiscoverySession
+import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
@@ -96,32 +97,32 @@ class TolbaPrintPrintService : PrintService() {
         if (printJob.isCancelled) return
         runCatching {
             printJob.start()
-            updateJobState(printJob, progress = 0.05f, status = "قيد المعالجة بواسطة TolbaPrint")
+            updateJobState(printJob, progress = 0.05f, status = getString(R.string.a60_ps_processing))
         }
 
         val frameworkPrinterId = printJob.info.printerId?.localId
         if (frameworkPrinterId.isNullOrBlank()) {
-            failJob(printJob, "تعذر تحديد الطابعة لهذه المهمة")
+            failJob(printJob, getString(R.string.a60_ps_no_printer))
             return
         }
         val printer = db.printerDao().getById(frameworkPrinterId)
         if (printer == null) {
-            failJob(printJob, "لم يتم العثور على الطابعة داخل TolbaPrint")
+            failJob(printJob, getString(R.string.a60_ps_printer_not_found))
             return
         }
 
         var spoolFile: File? = null
         try {
             spoolFile = runCatching { spoolToTempFile(printJob) }.getOrElse {
-                failJob(printJob, "تعذر قراءة مستند الطباعة من النظام")
+                failJob(printJob, getString(R.string.a60_ps_spool_failed))
                 return
             }
             if (printJob.isCancelled) return
             if (!spoolFile.isFile || spoolFile.length() <= 0L) {
-                failJob(printJob, "مستند الطباعة فارغ")
+                failJob(printJob, getString(R.string.a60_ps_empty_document))
                 return
             }
-            updateJobState(printJob, progress = 0.35f, status = "جارٍ الإرسال إلى الطابعة")
+            updateJobState(printJob, progress = 0.35f, status = getString(R.string.a60_ps_sending))
             // Spec §4.3: read the system print dialog's choices (color/duplex/paper/
             // orientation/copies) and route them through the Canonical Print Plan —
             // the plan itself validates everything against the printer's capabilities.
@@ -156,12 +157,12 @@ class TolbaPrintPrintService : PrintService() {
             )
             result.fold(
                 onSuccess = {
-                    updateJobState(printJob, progress = 1f, status = "تم إرسال المهمة إلى الطابعة")
+                    updateJobState(printJob, progress = 1f, status = getString(R.string.a60_ps_sent))
                     runCatching { printJob.complete() }
                     notifyLastJobTransition()
                 },
                 onFailure = { cause ->
-                    failJob(printJob, "فشل إرسال المهمة إلى الطابعة: ${cause.message ?: "سبب غير معروف"}")
+                    failJob(printJob, getString(R.string.a60_ps_send_failed, cause.message ?: getString(R.string.a60_unknown_reason)))
                 }
             )
         } finally {
@@ -192,7 +193,7 @@ class TolbaPrintPrintService : PrintService() {
     }
 
     private fun failJob(printJob: PrintJob, arabicReason: String) {
-        runCatching { updateJobState(printJob, progress = 0f, status = "فشلت المهمة") }
+        runCatching { updateJobState(printJob, progress = 0f, status = getString(R.string.a60_ps_job_failed)) }
         runCatching { printJob.fail(arabicReason) }
     }
 

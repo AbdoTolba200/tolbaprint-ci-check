@@ -46,7 +46,7 @@ class LiveStatusMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("جارٍ بدء المراقبة الحية للطابعات والمهام..."))
+        startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.a60_live_starting)))
         
         if (loopJob?.isActive != true) {
             loopJob = serviceScope.launch {
@@ -70,7 +70,7 @@ class LiveStatusMonitorService : Service() {
                             printersChecked = 0,
                             jobsUpdated = 0,
                             nextDelayMs = 15_000L,
-                            summary = error.message ?: "تعذر تحديث المراقبة الحية."
+                            summary = error.message ?: getString(R.string.a60_live_update_failed)
                         )
                     }
                     updateNotification(snapshot.summary)
@@ -121,7 +121,7 @@ class LiveStatusMonitorService : Service() {
 
     private fun buildNotification(text: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TolbaPrint - المراقبة الحية")
+            .setContentTitle(getString(R.string.a60_live_title))
             .setContentText(text)
             .setSmallIcon(R.drawable.tolbaprint_icon)
             .setOngoing(true)
@@ -133,7 +133,7 @@ class LiveStatusMonitorService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "المراقبة الحية", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, getString(R.string.a60_live_channel_name), NotificationManager.IMPORTANCE_LOW)
             )
         }
     }

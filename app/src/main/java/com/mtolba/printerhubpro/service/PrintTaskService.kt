@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.text.BidiFormatter
 import com.mtolba.printerhubpro.R
 
 class PrintTaskService : Service() {
@@ -41,8 +42,8 @@ class PrintTaskService : Service() {
 
     private fun buildProgressNotification(text: String, progress: Int, total: Int): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TolbaPrint - جارٍ الطباعة")
-            .setContentText("$text ($progress/$total)")
+            .setContentTitle(getString(R.string.a60_task_title_progress))
+            .setContentText(getString(R.string.a60_task_progress_body, BidiFormatter.getInstance(true).unicodeWrap(text), progress, total))
             .setSmallIcon(R.drawable.tolbaprint_icon)
             .setProgress(total, progress, false)
             .setOngoing(true)
@@ -54,7 +55,7 @@ class PrintTaskService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "مهام TolbaPrint", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, getString(R.string.a60_task_channel_name), NotificationManager.IMPORTANCE_LOW)
             )
         }
     }

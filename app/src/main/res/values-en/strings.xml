@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase 60a: English variants for the Android-layer strings. Keys missing here fall back to the default (Arabic) values. -->
+    <string name="shortcut_quick_print_short_label">Quick Print</string>
+    <string name="a60_notif_channel_jobs_name">Print job results</string>
+    <string name="a60_notif_channel_jobs_desc">Notifications when printing starts, finishes or fails</string>
+    <string name="a60_notif_channel_alerts_name">Printer alerts</string>
+    <string name="a60_notif_channel_alerts_desc">Urgent printer status alerts</string>
+    <string name="a60_notif_job_started_title">Printing started</string>
+    <string name="a60_notif_job_started_body">“%1$s” is printing on %2$s.</string>
+    <string name="a60_notif_job_done_confirmed_title">Printing finished (confirmed by the printer)</string>
+    <string name="a60_notif_job_done_confirmed_body">“%1$s” finished on %2$s.</string>
+    <string name="a60_notif_job_accepted_title">Job accepted</string>
+    <string name="a60_notif_job_accepted_body">“%1$s” was accepted; the printer has not confirmed it finished yet.</string>
+    <string name="a60_notif_job_failed_title">Job failed</string>
+    <string name="a60_notif_job_failed_body">“%1$s” on %2$s: %3$s</string>
+    <string name="a60_unknown_reason">Unknown reason</string>
+    <string name="a60_notif_job_canceled_title">Job canceled</string>
+    <string name="a60_notif_job_canceled_body">“%1$s” on %2$s.</string>
+    <string name="a60_alert_offline_title">Printer offline</string>
+    <string name="a60_alert_offline_body">Printer offline: %1$s. Check power and the network connection.</string>
+    <string name="a60_alert_paper_out_title">Out of paper</string>
+    <string name="a60_alert_paper_out_body">Printer “%1$s” is out of paper. Reload paper to continue.</string>
+    <string name="a60_alert_toner_low_title">Ink or toner low</string>
+    <string name="a60_alert_toner_low_body">Ink or toner is low on printer “%1$s”. Have a replacement ready.</string>
+    <string name="a60_task_title_progress">TolbaPrint - printing</string>
+    <string name="a60_task_progress_body">%1$s (%2$d of %3$d)</string>
+    <string name="a60_task_channel_name">TolbaPrint jobs</string>
+    <string name="a60_live_title">TolbaPrint - live monitoring</string>
+    <string name="a60_live_channel_name">Live monitoring</string>
+    <string name="a60_live_starting">Starting live monitoring of printers and jobs...</string>
+    <string name="a60_live_update_failed">Could not update live monitoring.</string>
+    <string name="a60_ps_processing">Being processed by TolbaPrint</string>
+    <string name="a60_ps_no_printer">Could not identify the printer for this job</string>
+    <string name="a60_ps_printer_not_found">Printer not found in TolbaPrint</string>
+    <string name="a60_ps_spool_failed">Could not read the print document from the system</string>
+    <string name="a60_ps_empty_document">The print document is empty</string>
+    <string name="a60_ps_sending">Sending to the printer</string>
+    <string name="a60_ps_sent">Job sent to the printer</string>
+    <string name="a60_ps_send_failed">Sending the job to the printer failed: %1$s</string>
+    <string name="a60_ps_job_failed">Job failed</string>
+</resources>

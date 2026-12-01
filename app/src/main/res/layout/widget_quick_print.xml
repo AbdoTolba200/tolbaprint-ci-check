@@ -9,7 +9,8 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="TolbaPrint"
+        android:text="@string/app_name"
+        android:textDirection="locale"
         android:textStyle="bold"
         android:textColor="#FFFFFF"
         android:textSize="18sp" />
@@ -19,6 +20,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Quick Print"
+        android:text="@string/shortcut_quick_print_short_label"
         android:textAllCaps="false" />
 </LinearLayout>
