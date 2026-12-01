@@ -11,7 +11,10 @@ package com.mtolba.printerhubpro.brain.memory
  * mostly something else), when no content word is left, or when it is longer than [MAX_RAW].
  *
  * The vocabulary is a plain list and can be tuned from real use. The Arabic entries are Egyptian-friendly
- * Modern Standard words and need native review. This reduces risk; it is not an anonymization promise.
+ * Modern Standard words and NEED NATIVE REVIEW. The realistic leak path is a vocabulary word that is also
+ * a common name (or part of one): the cleaner cannot tell them apart. Review the list for that before
+ * release. Already removed for this reason: على/علي (it means "on" and is also the name Ali); a test fails if
+ * any vocabulary word is flagged by the name cleaner. This reduces risk; it is not an anonymization promise.
  */
 object PhraseCleaner {
     const val MAX_RAW = 280
@@ -44,7 +47,7 @@ object PhraseCleaner {
         words.split(' ', '\n').filter { it.isNotBlank() }.flatMap { TextNorm.tokens(it) }.toSet()
 
     private val FUNCTION: Set<String> = fold(
-        "و في على علي من غير مش بدون دون لا زي ده دي اللي عادي المعتاد العاده " +
+        "و في من غير مش بدون دون لا زي ده دي اللي عادي المعتاد العاده " +
             "and in on of with without not no dont the a an to for please like usual regular same"
     )
 
@@ -59,4 +62,7 @@ object PhraseCleaner {
     )
 
     private val VOCAB: Set<String> = CONTENT + FUNCTION
+
+    /** The closed vocabulary, folded. Read-only, for review and tests. */
+    val vocabulary: Set<String> get() = VOCAB
 }

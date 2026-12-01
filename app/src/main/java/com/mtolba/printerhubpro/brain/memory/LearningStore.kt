@@ -270,9 +270,14 @@ class LearningStore(
         audit(AuditEvent.RESET, "all", "USER", 1)
     }
 
-    /** All user-visible data as JSON. Embeddings are left out (they are derived and large). */
+    /**
+     * All user-visible data as JSON. Embeddings are left out (they are derived and large).
+     * Learned typed phrases ([PhraseLearning.TASK] rows) are NEVER included, even when the user approves
+     * an export: they are learned behaviour, not data he chose to export. They are listed and deleted
+     * from the memory screen only.
+     */
     suspend fun exportJson(): String = lock.withLock {
-        val ex = repo.listExamples(Int.MAX_VALUE, 0).map {
+        val ex = repo.listExamples(Int.MAX_VALUE, 0).filter { it.task != PhraseLearning.TASK }.map {
             MiniJson.obj(
                 "id" to MiniJson.str(it.id), "task" to MiniJson.str(it.task), "input" to MiniJson.str(it.inputText),
                 "output" to MiniJson.str(it.outputJson), "source" to MiniJson.str(it.source),
@@ -298,6 +303,7 @@ class LearningStore(
         audit(AuditEvent.EXPORTED, "all", "USER", ex.size + gl.size + pf.size + hs.size)
         MiniJson.obj(
             "format" to MiniJson.str("tolbaprint-memory-v1"),
+            "learnedPhrasesIncluded" to MiniJson.bool(false),
             "exportedAt" to MiniJson.num(now()),
             "examples" to MiniJson.arr(ex), "glossary" to MiniJson.arr(gl), "preferences" to MiniJson.arr(pf),
             "printHistory" to MiniJson.arr(hs)

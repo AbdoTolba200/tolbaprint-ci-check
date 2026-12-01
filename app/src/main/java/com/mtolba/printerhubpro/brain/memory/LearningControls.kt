@@ -2,7 +2,7 @@ package com.mtolba.printerhubpro.brain.memory
 
 /**
  * Two independent off switches for learning from typed requests.
- *  - the user switch: the user's own opt-out from the memory screen (default on, he said yes);
+ *  - the user switch: the user's own opt-out from the memory screen (default on, per the user's own decision);
  *  - the kill switch: set by the app or a dev build, never by the UI. When it is on, the whole
  *    layer behaves as if it did not exist: nothing is read, nothing is written, the answer is the
  *    rules and the on-device model alone.

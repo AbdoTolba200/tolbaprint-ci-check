@@ -157,7 +157,8 @@ class PhraseLearningTest {
 
     @Test fun storedRowsHoldOnlyVocabularyAndEnumNames() {
         val l = learning()
-        round(l, "اطبع لمحمد على الرقم 01012345678 ملون وجهين", draft.copy(colorMode = ColorMode.COLOR, duplexMode = DuplexMode.DUPLEX_LONG))
+        round(l, "اطبع لمحمد 01012345678 ملون وجهين", draft.copy(colorMode = ColorMode.COLOR, duplexMode = DuplexMode.DUPLEX_LONG))
+        assertEquals(1, rows().size)
         for (r in rows()) {
             assertTrue(r.inputText.none { it.isDigit() })
             assertFalse(r.inputText.contains("محمد"))
@@ -309,5 +310,38 @@ class PhraseLearningTest {
         val names = PhraseLearning::class.java.methods.map { it.name.lowercase() } + MemoryDataApi.METHODS.map { it.lowercase() }
         assertTrue(names.none { it.contains("print") || it.contains("submit") || it.contains("send") })
         assertNotEquals(0, names.size)
+    }
+}
+
+class PhraseExportAndVocabularyTest {
+    @Test fun exportNeverIncludesLearnedPhrases() {
+        val repo = FakeMemoryRepository()
+        val controls = MemoryLearningControls()
+        val emb = HashedNgramEmbedder()
+        val l = PhraseLearning(repo, emb, controls)
+        val store = LearningStore(repo, emb)
+        val api = MemoryDataApi(store, l)
+        runBlocking {
+            val draft = SettingsChoice(PaperSize.A4, ColorMode.AUTO, DuplexMode.AUTO, PrintQuality.NORMAL, PaperSource.AUTO)
+            val facts = PrinterFacts("p1", "AUTO", "A4", "AUTO,MONO,COLOR", "AUTO,SIMPLEX", "NORMAL", PrinterOnlineState.ONLINE, false, false, PrinterProtocol.AUTO, 90)
+            val req = LocalTextRequest(facts, DocFacts(FileFormat.PDF, 1, 1), draft, LocalText.request("اطبع ملون وجهين"))
+            l.overlay("p1", req, BrainResult.Settings(draft, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE)), SuggestionGate { _, r -> r })
+            l.onFinalChoice("p1", draft.copy(colorMode = ColorMode.COLOR))
+            assertEquals(1, l.count())
+            val out = api.handle("memoryExport", emptyMap())
+            assertTrue(out.contains("\"learnedPhrasesIncluded\":false"))
+            assertFalse(out.contains("TYPED_PHRASE"))
+            assertFalse(out.contains("COLOR"))
+            assertFalse(store.exportJson().contains("ملون"))
+        }
+    }
+
+    @Test fun noVocabularyWordIsFlaggedAsAName() {
+        val pii = PiiCleaner()
+        val flagged = PhraseCleaner.vocabulary.filter { w ->
+            val r = pii.clean("اطبع $w") as? CleanResult.Clean
+            r != null && r.replacements.isNotEmpty()
+        }
+        assertTrue("vocabulary words the name cleaner flags: " + flagged.joinToString(",") { it.map { c -> "U+%04X".format(c.code) }.joinToString("") }, flagged.isEmpty())
     }
 }
