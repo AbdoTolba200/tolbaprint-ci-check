@@ -20,6 +20,8 @@ chrono = { version = "0.4", features = ["serde"] }
 # bundled C shim fails to link on the Windows host test toolchain and is unused.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "0.26"
+# SHA-256 for the TOFU certificate fingerprint pin (spec 42).
+sha2 = "0.10"
 
 [dev-dependencies]
 # Used only by tests/ to set SO_REUSEADDR on the fake LPD server: the engine

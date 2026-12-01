@@ -68,6 +68,67 @@ fn lookup_ipp_credentials(host: &str, port: i32) -> Option<(String, String)> {
         .and_then(|guard| guard.get(&credential_key(host, port)).cloned())
 }
 
+// ---- Spec 42: TLS TOFU with SHA-256 certificate pinning -------------------
+// Keyed like credentials ("host:port"). `pins` holds fingerprints the app has
+// trusted (loaded from Kotlin storage); `seen` holds the last fingerprint a
+// handshake actually presented so the UI can show it before the user trusts it.
+static IPP_TLS_PINS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static IPP_TLS_SEEN: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn tls_map(cell: &'static OnceLock<Mutex<HashMap<String, String>>>) -> &'static Mutex<HashMap<String, String>> {
+    cell.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Normalizes a fingerprint to 64 lowercase hex chars; None when malformed.
+pub fn normalize_fingerprint(raw: &str) -> Option<String> {
+    let hex: String = raw
+        .chars()
+        .filter(|c| !matches!(c, ':' | ' ' | '-'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(hex)
+    } else {
+        None
+    }
+}
+
+pub fn cert_sha256_hex(der: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(der).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Registers a trusted fingerprint for host:port (empty string clears it).
+/// Returns false when a non-empty value is not a valid SHA-256 hex string.
+pub fn set_tls_pin(host: &str, port: i32, fingerprint: &str) -> bool {
+    let key = credential_key(host, port);
+    let Ok(mut guard) = tls_map(&IPP_TLS_PINS).lock() else { return false };
+    if fingerprint.trim().is_empty() {
+        guard.remove(&key);
+        return true;
+    }
+    match normalize_fingerprint(fingerprint) {
+        Some(fp) => {
+            guard.insert(key, fp);
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn lookup_tls_pin(host: &str, port: i32) -> Option<String> {
+    tls_map(&IPP_TLS_PINS).lock().ok()?.get(&credential_key(host, port)).cloned()
+}
+
+/// Fingerprint the last TLS handshake to host:port presented ("" when none).
+pub fn last_seen_tls_fingerprint(host: &str, port: i32) -> String {
+    tls_map(&IPP_TLS_SEEN)
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&credential_key(host, port)).cloned())
+        .unwrap_or_default()
+}
+
 fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
@@ -1093,37 +1154,66 @@ fn write_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_be_bytes());
 }
 
+/// Spec 42: replaces the old accept-anything verifier. The chain is NOT
+/// validated (self-signed printers), but the leaf certificate is pinned by
+/// SHA-256: with a stored pin any other certificate is rejected; with no pin
+/// (first use) the presented fingerprint is recorded in `seen` and accepted
+/// once so the app can ask the user to trust and persist it. Handshake
+/// signatures ARE verified, so a MITM replaying the real certificate without
+/// its private key still fails.
 #[derive(Debug)]
-struct NoCertificateVerification;
+struct PinnedCertVerifier {
+    key: String,
+    expected: Option<String>,
+}
 
-impl rustls::client::danger::ServerCertVerifier for NoCertificateVerification {
+impl rustls::client::danger::ServerCertVerifier for PinnedCertVerifier {
     fn verify_server_cert(
         &self,
-        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
         _intermediates: &[rustls::pki_types::CertificateDer<'_>],
         _server_name: &rustls::pki_types::ServerName<'_>,
         _ocsp_response: &[u8],
         _now: rustls::pki_types::UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
+        let seen = cert_sha256_hex(end_entity.as_ref());
+        if let Ok(mut guard) = tls_map(&IPP_TLS_SEEN).lock() {
+            guard.insert(self.key.clone(), seen.clone());
+        }
+        match &self.expected {
+            Some(pin) if *pin != seen => Err(rustls::Error::General(format!(
+                "TLS certificate fingerprint mismatch (pinned {pin}, presented {seen})"
+            ))),
+            _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
+        }
     }
 
     fn verify_tls12_signature(
         &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
         &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
@@ -1223,13 +1313,21 @@ fn send_http_ipp(
         .unwrap();
 
         let config = if allow_self_signed_tls {
+            let pin = lookup_tls_pin(&endpoint.host, endpoint.port as i32);
             rust_trace(
                 trace_request_id,
-                "TLS certificate verification SKIPPED (allow-self-signed requested by user setting).",
+                if pin.is_some() {
+                    "TLS self-signed accepted ONLY if the certificate matches the pinned SHA-256 fingerprint."
+                } else {
+                    "TLS self-signed first use (TOFU): fingerprint recorded for the user to trust."
+                },
             );
             builder
                 .dangerous()
-                .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
+                .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
+                    key: credential_key(&endpoint.host, endpoint.port as i32),
+                    expected: pin,
+                }))
                 .with_no_client_auth()
         } else {
             let mut roots = rustls::RootCertStore::empty();
@@ -1612,6 +1710,31 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tls_fingerprint_normalization_and_sha256() {
+        // SHA-256 of empty input (well-known vector).
+        assert_eq!(
+            cert_sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        let colon = "E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55";
+        assert_eq!(normalize_fingerprint(colon).unwrap(), cert_sha256_hex(b""));
+        assert!(normalize_fingerprint("abc").is_none());
+        assert!(normalize_fingerprint(&"z".repeat(64)).is_none());
+    }
+
+    #[test]
+    fn tls_pin_store_set_lookup_clear_and_reject_malformed() {
+        let fp = cert_sha256_hex(b"printer-cert");
+        assert!(set_tls_pin("Printer.Local.", 443, &fp));
+        assert_eq!(lookup_tls_pin("printer.local", 443), Some(fp));
+        assert!(!set_tls_pin("printer.local", 443, "not-hex"));
+        assert!(lookup_tls_pin("printer.local", 443).is_some(), "bad value must not clear the pin");
+        assert!(set_tls_pin("printer.local", 443, ""));
+        assert_eq!(lookup_tls_pin("printer.local", 443), None);
+        assert_eq!(last_seen_tls_fingerprint("never-seen.local", 443), "");
+    }
+
     use super::*;
 
     #[test]

@@ -19,8 +19,8 @@ use identity::{
     analyze_identity, confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
-    cancel_job, get_job_attributes, get_printer_attributes, print_job, set_ipp_credentials,
-    IppEndpointInput, IppJobOptions,
+    cancel_job, get_job_attributes, get_printer_attributes, last_seen_tls_fingerprint, print_job,
+    set_ipp_credentials, set_tls_pin, IppEndpointInput, IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jstring};
@@ -276,6 +276,32 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     let user_value = to_rust_string(&mut env, user);
     let password_value = to_rust_string(&mut env, password);
     set_ipp_credentials(&host_value, port, &user_value, &password_value);
+}
+
+/// Spec 42: register (or clear with "") the trusted TLS fingerprint for host:port.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSetTlsPin(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    fingerprint: JString,
+) -> jint {
+    let host_value = to_rust_string(&mut env, host);
+    let fp_value = to_rust_string(&mut env, fingerprint);
+    if set_tls_pin(&host_value, port, &fp_value) { 1 } else { 0 }
+}
+
+/// Spec 42: SHA-256 fingerprint the last handshake to host:port presented ("" = none).
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLastTlsFingerprint(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+) -> jstring {
+    let host_value = to_rust_string(&mut env, host);
+    env.new_string(last_seen_tls_fingerprint(&host_value, port)).unwrap().into_raw()
 }
 
 #[no_mangle]

@@ -317,6 +317,8 @@ object RustNetBridge {
         user: String,
         password: String
     )
+    private external fun nativeIppSetTlsPin(host: String, port: Int, fingerprint: String): Int
+    private external fun nativeIppLastTlsFingerprint(host: String, port: Int): String
     private external fun nativeIppGetPrinterAttributes(
         host: String,
         port: Int,
@@ -816,6 +818,18 @@ object RustNetBridge {
         if (host.isBlank()) return
         runCatching { nativeIppSetCredentials(host, port, user, password) }
             .onFailure { Log.w(tag, "setIppCredentials failed: ${it.javaClass.simpleName}") }
+    }
+
+    /** Spec 42: trust [fingerprint] (SHA-256 hex) for host:port; blank clears. False when malformed. */
+    fun setIppTlsPin(host: String, port: Int, fingerprint: String): Boolean {
+        if (host.isBlank()) return false
+        return runCatching { nativeIppSetTlsPin(host, port, fingerprint) == 1 }.getOrDefault(false)
+    }
+
+    /** Spec 42: fingerprint the last TLS handshake to host:port presented, "" when none. */
+    fun lastIppTlsFingerprint(host: String, port: Int): String {
+        if (host.isBlank()) return ""
+        return runCatching { nativeIppLastTlsFingerprint(host, port) }.getOrDefault("")
     }
 
     fun ippGetPrinterAttributes(
