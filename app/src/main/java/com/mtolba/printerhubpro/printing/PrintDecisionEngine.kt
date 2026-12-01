@@ -19,15 +19,37 @@ object PrintDecisionEngine {
     /** Reasons that stop a job on that printer outright. */
     private val HARD_STOP_REASONS = setOf(
         "jam", "media-jam", "media-empty", "media-needed", "cover-open", "door-open",
-        "offline", "stopped", "toner-empty", "no-toner", "shutdown", "error"
+        "offline", "stopped", "toner-empty", "no-toner", "shutdown", "error",
+        // 7a P1: the paper-out family the wiring actually emits, in every spelling seen from IPP/SNMP.
+        "paper_out", "paper-out", "paper-out-error", "no_paper", "no-paper", "paper-empty",
+        "input-tray-empty", "out-of-paper", "out_of_paper"
     )
+
+    /**
+     * IPP state reasons carry a severity suffix: -report, -warning, -error. Treating them alike is
+     * what let one empty bypass tray block a printer that had paper. -error stops; -warning and
+     * -report are informational here and never block on their own.
+     */
+    private fun severityOf(reason: String): StateSeverity = when {
+        reason.trim().lowercase().endsWith("-error") -> StateSeverity.ERROR
+        reason.trim().lowercase().endsWith("-warning") -> StateSeverity.WARNING
+        reason.trim().lowercase().endsWith("-report") -> StateSeverity.REPORT
+        else -> StateSeverity.UNKNOWN
+    }
 
     private fun isHardStop(reason: String): Boolean {
         val r = reason.trim().lowercase()
+        when (severityOf(r)) {
+            StateSeverity.REPORT, StateSeverity.WARNING -> return false
+            StateSeverity.ERROR -> return true
+            StateSeverity.UNKNOWN -> {}
+        }
         if (r in HARD_STOP_REASONS) return true
         // IPP/SNMP state strings are not a closed set: catch the usual wordings too.
-        return r.contains("jam") || r.contains("empty") && r.contains("media") ||
-            r.contains("cover") || r.contains("door") || r.contains("offline")
+        return r.contains("jam") || r.contains("cover") || r.contains("door") || r.contains("offline") ||
+            r.contains("empty") && (r.contains("media") || r.contains("paper")) ||
+            r.contains("paper") && (r.contains("out") || r.contains("needed")) ||
+            r == "media-needed" || r == "paper-needed"
     }
 
     private fun protocolWeight(protocol: String): Pair<Double, String> = when (protocol.trim().uppercase()) {
@@ -136,11 +158,10 @@ object PrintDecisionEngine {
             (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) ||
             chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds
 
-        val confidence = when {
-            needsConfirmation -> FactConfidence.REPORTED
-            chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds -> FactConfidence.REPORTED
-            else -> FactConfidence.CONFIRMED
-        }
+        // 7a P1: every input here is something a printer reported or that we inferred from it.
+        // Claiming CONFIRMED told the user a guess was a fact; the highest this engine may claim is
+        // REPORTED. CONFIRMED stays in the enum for callers that verify against the device directly.
+        val confidence = FactConfidence.REPORTED
 
         val explanation = mutableListOf<String>()
         explanation += "الطابعة المختارة: ${chosenSnapshot.displayName}."
@@ -196,7 +217,7 @@ object PrintDecisionEngine {
             blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
         }
         if (needs.mediaSize != null && snapshot.supportedMediaSizes != null &&
-            snapshot.supportedMediaSizes.none { it.equals(needs.mediaSize, ignoreCase = true) }
+            snapshot.supportedMediaSizes.none { MediaSizeKey.sameSize(needs.mediaSize, it) }
         ) {
             blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
         }
@@ -207,7 +228,7 @@ object PrintDecisionEngine {
         }
         if (needs.mediaSize != null && snapshot.supportedMediaSizes == null) {
             val reportedSizes = snapshot.trays.mapNotNull { it.mediaSize?.trim() }.filter { it.isNotEmpty() }
-            if (reportedSizes.isNotEmpty() && reportedSizes.none { it.equals(needs.mediaSize, ignoreCase = true) }) {
+            if (reportedSizes.isNotEmpty() && reportedSizes.none { MediaSizeKey.sameSize(needs.mediaSize, it) }) {
                 blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource)
             }
         }
@@ -227,7 +248,8 @@ object PrintDecisionEngine {
         }
 
         val matchingTrays = snapshot.trays.filter { trayMatches(needs, it) }
-        val bestTray = matchingTrays.maxByOrNull { it.levelPercent ?: -1 }
+        // 7a P1: RFC 3805 says levelPercent 0 is empty. A reported-empty tray must never be chosen.
+        val bestTray = matchingTrays.filter { (it.levelPercent ?: 1) > 0 }.maxByOrNull { it.levelPercent ?: -1 }
         val fill = bestTray?.levelPercent
         if (fill != null) {
             score += (fill.coerceIn(0, 100) / 100.0) * 6.0 * policy.weights.resources
@@ -261,7 +283,7 @@ object PrintDecisionEngine {
     private fun trayMatches(needs: JobNeeds, tray: ReportedTray): Boolean {
         if (needs.mediaSize != null) {
             val size = tray.mediaSize ?: return false
-            if (!size.equals(needs.mediaSize, ignoreCase = true)) return false
+            if (!MediaSizeKey.sameSize(needs.mediaSize, size)) return false
         }
         if (needs.mediaType != null) {
             val type = tray.mediaType ?: return false
@@ -279,6 +301,7 @@ object PrintDecisionEngine {
             )
         }
         val matching = snapshot.trays.filter { trayMatches(needs, it) }
+        val emptied = matching.filter { it.levelPercent != null && it.levelPercent <= 0 }
         if (matching.isEmpty()) {
             val known = snapshot.trays.joinToString("، ") { tray ->
                 "${tray.name}: ${tray.mediaSize ?: "مقاس غير معلن"}"
@@ -288,7 +311,19 @@ object PrintDecisionEngine {
                 Reason("NO_MATCHING_TRAY", "لا درج مطابق للمطلوب. الأدراج المعلنة: $known.", snapshot.stateSource)
             )
         }
-        val chosen = matching.sortedWith(
+        // 7a P1: RFC 3805 levelPercent 0 is empty. Never choose an empty tray, and say so.
+        val usable = matching.filter { (it.levelPercent ?: 1) > 0 }
+        if (usable.isEmpty()) {
+            return TrayDecision(
+                null, null, emptyList(),
+                Reason(
+                    "TRAY_EMPTY",
+                    "كل درج مطابق معلن فارغ: ${matching.joinToString("، ") { it.name }}. أعد التعبئة أو اختر درجًا آخر.",
+                    matching.first().source
+                )
+            )
+        }
+        val chosen = usable.sortedWith(
             compareByDescending<ReportedTray> { it.levelPercent ?: -1 }.thenBy { it.name }
         ).first()
         val reasons = mutableListOf<Reason>()
@@ -301,6 +336,13 @@ object PrintDecisionEngine {
             reasons += Reason("TRAY_LEVEL", "المستوى المعلن ${chosen.levelPercent}%.", chosen.source)
         }
         var warning: Reason? = null
+        if (emptied.isNotEmpty() && emptied.none { it.name == chosen.name }) {
+            reasons += Reason(
+                "TRAY_EMPTY",
+                "درج ${emptied.joinToString(", ") { it.name }} يطابق الطلب لكنه معلن فارغ؛ لم يُختر.",
+                emptied.first().source
+            )
+        }
         if (chosen.levelPercent == null) {
             warning = Reason("TRAY_LEVEL_UNKNOWN", "كمية الورق في ${chosen.name} غير معلنة.", chosen.source)
         } else if (chosen.levelPercent < policy.lowPaperThresholdPercent) {
@@ -354,6 +396,9 @@ object PrintDecisionEngine {
 
 /** Where a fact came from and how much it should be trusted. */
 enum class FactConfidence { CONFIRMED, REPORTED, ESTIMATED, UNKNOWN }
+
+/** IPP severity carried by a state reason's suffix. */
+private enum class StateSeverity { ERROR, WARNING, REPORT, UNKNOWN }
 
 enum class SupplyKind { INK, TONER, DRUM, FUSER, WASTE_TONER, MAINTENANCE_KIT, OTHER }
 
