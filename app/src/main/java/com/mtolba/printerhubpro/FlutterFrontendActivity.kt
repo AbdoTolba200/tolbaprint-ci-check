@@ -1026,12 +1026,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                     color = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR) ?: false,
                     // 7b3: without these the previous side is always empty and a persistent warning
                     // re-asks forever. Absent reads as "nothing acknowledged", which re-asks.
-                    shownWarnings = PrintDecisionRevalidation.ShownWarning.fromBridge(
-                        call.argument<List<*>>(FlutterUiBridgeContract.ARG_SHOWN_WARNINGS),
-                        printerId
+                    // call.arguments is Any?: cast once here rather than passing an Any? into a
+                    // Map<*, *> parameter, which does not compile.
+                    shownWarnings = PrintDecisionRevalidation.RevalidationArgs.shownWarnings(
+                        (call.arguments as? Map<*, *>).orEmpty()
                     ),
-                    previouslyNeedsConfirmation =
-                        call.argument<Boolean>(FlutterUiBridgeContract.ARG_PREVIOUSLY_NEEDS_CONFIRMATION) ?: false
+                    previouslyNeedsConfirmation = PrintDecisionRevalidation.RevalidationArgs.previouslyNeedsConfirmation(
+                        (call.arguments as? Map<*, *>).orEmpty()
+                    )
                 )
                 val fresh = repo.decidePrintTarget(needs, listOf(printerId))
                 val revalidation = PrintDecisionRevalidation.compare(previous, fresh)

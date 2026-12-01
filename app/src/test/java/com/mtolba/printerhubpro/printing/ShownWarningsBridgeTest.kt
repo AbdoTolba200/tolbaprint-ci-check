@@ -30,32 +30,52 @@ class ShownWarningsBridgeTest {
     @Test
     fun `maps with printer ids are parsed`() {
         val parsed = PrintDecisionRevalidation.ShownWarning.fromBridge(
-            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW")),
-            fallbackPrinterId = "pA"
+            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW"))
         )
         assertEquals(listOf(PrintDecisionRevalidation.ShownWarning("pA", "TRAY_LOW")), parsed)
     }
 
     @Test
-    fun `a missing printer id falls back to the printer being revalidated`() {
-        val parsed = PrintDecisionRevalidation.ShownWarning.fromBridge(
-            listOf(mapOf("code" to "TRAY_LOW")),
-            fallbackPrinterId = "pB"
+    fun `an entry without a printer id is dropped, never attributed to the revalidated printer`() {
+        // 7b4: the fallback was the bare-list bug one layer down: the Activity passes the printer the
+        // user just switched to, so an id-less code silenced that printer's own warning.
+        val parsed = PrintDecisionRevalidation.ShownWarning.fromBridge(listOf(mapOf("code" to "TRAY_LOW")))
+        assertTrue(parsed.isEmpty())
+    }
+
+    @Test
+    fun `the Activity reads the real argument keys`() {
+        val args = mapOf(
+            com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_SHOWN_WARNINGS to
+                listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW")),
+            com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_PREVIOUSLY_NEEDS_CONFIRMATION to true
         )
-        assertEquals("pB", parsed.single().printerId)
+        assertEquals(
+            listOf(PrintDecisionRevalidation.ShownWarning("pA", "TRAY_LOW")),
+            PrintDecisionRevalidation.RevalidationArgs.shownWarnings(args)
+        )
+        assertTrue(PrintDecisionRevalidation.RevalidationArgs.previouslyNeedsConfirmation(args))
+    }
+
+    @Test
+    fun `absent arguments read as nothing acknowledged`() {
+        assertTrue(PrintDecisionRevalidation.RevalidationArgs.shownWarnings(emptyMap<Any, Any>()).isEmpty())
+        assertFalse(PrintDecisionRevalidation.RevalidationArgs.previouslyNeedsConfirmation(emptyMap<Any, Any>()))
     }
 
     @Test
     fun `an absent list parses to nothing, which re-asks`() {
-        assertTrue(PrintDecisionRevalidation.ShownWarning.fromBridge(null, "pA").isEmpty())
-        assertTrue(PrintDecisionRevalidation.ShownWarning.fromBridge(emptyList<Any>(), "pA").isEmpty())
+        assertTrue(PrintDecisionRevalidation.ShownWarning.fromBridge(null).isEmpty())
+        assertTrue(PrintDecisionRevalidation.ShownWarning.fromBridge(emptyList<Any>()).isEmpty())
     }
 
     @Test
     fun `entries without a code are dropped, and junk is not fatal`() {
         val parsed = PrintDecisionRevalidation.ShownWarning.fromBridge(
-            listOf(mapOf("printerId" to "pA"), "not a map", mapOf("code" to "  "), mapOf("code" to "TRAY_LOW")),
-            fallbackPrinterId = "pA"
+            listOf(
+                mapOf("printerId" to "pA"), "not a map", mapOf("code" to "  "),
+                mapOf("printerId" to "pA", "code" to "TRAY_LOW")
+            )
         )
         assertEquals(listOf("TRAY_LOW"), parsed.map { it.code })
     }
@@ -63,8 +83,7 @@ class ShownWarningsBridgeTest {
     @Test
     fun `acknowledging a code on printer A does not silence printer B`() {
         val shown = PrintDecisionRevalidation.ShownWarning.fromBridge(
-            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW")),
-            fallbackPrinterId = "pA"
+            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW"))
         )
         val previous = PrintDecisionRevalidation.fromUi(
             printerId = "pB", printerName = "Printer B", trayId = "t1", trayName = "Tray 1",
@@ -78,8 +97,7 @@ class ShownWarningsBridgeTest {
     @Test
     fun `the same printer acknowledged once still does not re-ask`() {
         val shown = PrintDecisionRevalidation.ShownWarning.fromBridge(
-            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW")),
-            fallbackPrinterId = "pA"
+            listOf(mapOf("printerId" to "pA", "code" to "TRAY_LOW"))
         )
         val previous = PrintDecisionRevalidation.fromUi(
             printerId = "pA", printerName = "Printer A", trayId = "t1", trayName = "Tray 1",

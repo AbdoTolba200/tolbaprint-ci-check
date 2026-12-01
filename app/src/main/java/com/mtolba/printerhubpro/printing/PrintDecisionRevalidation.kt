@@ -10,6 +10,21 @@ package com.mtolba.printerhubpro.printing
 object PrintDecisionRevalidation {
 
     /**
+     * 7b4: reads the bridge arguments the same way the Activity does, so a test fails if the
+     * Activity stops reading the key at all. The key names come from the contract, not a literal.
+     */
+    object RevalidationArgs {
+        fun shownWarnings(args: Map<*, *>): List<ShownWarning> =
+            ShownWarning.fromBridge(
+                args[com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_SHOWN_WARNINGS] as? List<*>
+            )
+
+        fun previouslyNeedsConfirmation(args: Map<*, *>): Boolean =
+            args[com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_PREVIOUSLY_NEEDS_CONFIRMATION] as? Boolean
+                ?: false
+    }
+
+    /**
      * 7b3: a warning the user acknowledged, with the printer it belonged to. A bare code is not
      * enough: acknowledge TRAY_LOW on printer A, switch to B, and a bare list would silence B's own
      * low tray. The printer id keeps the acknowledgement local to the plan it came from.
@@ -17,16 +32,19 @@ object PrintDecisionRevalidation {
     data class ShownWarning(val printerId: String, val code: String) {
         companion object {
             /**
-             * Parses the bridge payload: a list of {printerId?, code} maps. A missing printerId falls
-             * back to the printer the call is about; an entry without a code is dropped.
+             * Parses the bridge payload: a list of {printerId, code} maps.
+             *
+             * An entry with no printer id is DROPPED, not attributed to the printer being
+             * revalidated. The fallback was the bare-list bug one layer down: the Activity passes the
+             * printer the user just switched to, so an id-less code would silence that printer's own
+             * warning. Dropping it re-shows the warning, which is the safe direction.
              */
-            fun fromBridge(raw: List<*>?, fallbackPrinterId: String): List<ShownWarning> =
+            fun fromBridge(raw: List<*>?): List<ShownWarning> =
                 raw.orEmpty().mapNotNull { entry ->
                     val map = entry as? Map<*, *> ?: return@mapNotNull null
                     val code = (map["code"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                     val owner = (map["printerId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: fallbackPrinterId.trim()
-                    if (owner.isEmpty()) return@mapNotNull null
+                        ?: return@mapNotNull null
                     ShownWarning(owner, code)
                 }
         }

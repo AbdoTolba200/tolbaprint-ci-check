@@ -124,7 +124,8 @@ object FlutterUiBridgeContract {
     const val ARG_HOLD_UNTIL = "holdUntil"
     const val ARG_SUBMISSION_KEY = "submissionKey"
     const val ARG_CHOICE = "choice"
-    const val ARG_PAGE = "page"
+    // ARG_PAGE is declared once, above, and shared by both the page-preview and resume calls.
+    // A second identical const val here was a duplicate declaration: Kotlin refuses to compile it.
     const val ARG_ORIGINAL_RANGE = "originalRange"
     const val ARG_TOTAL_PAGES = "totalPages"
     const val ARG_START_PAGE = "startPage"
