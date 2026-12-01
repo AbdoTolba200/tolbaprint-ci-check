@@ -201,7 +201,11 @@ object EslScanTransport {
                 return DocumentResult(true, true, single.absolutePath, "application/pdf", single.length(), 1, "SCAN_COMPLETE")
             }
             val pdf = File(outputDir, "scan_${UUID.randomUUID()}.pdf")
-            if (!ScanPdfAssembler.assemble(pageFiles, plannedDpi, pdf)) {
+            // Page size from the region at the planned dpi, before any sampling: the decoded bitmap can
+            // be half that, and a PDF sized from it would come out half A4.
+            val pageWidthPx = (ScanBounds.fromEsclUnits(ready.region.width).toLong() * plannedDpi / 1000).toInt()
+            val pageHeightPx = (ScanBounds.fromEsclUnits(ready.region.height).toLong() * plannedDpi / 1000).toInt()
+            if (!ScanPdfAssembler.assemble(pageFiles, plannedDpi, pageWidthPx, pageHeightPx, pdf)) {
                 pdf.delete()
                 return DocumentResult(true, false, reason = "PDF_ASSEMBLY_FAILED")
             }

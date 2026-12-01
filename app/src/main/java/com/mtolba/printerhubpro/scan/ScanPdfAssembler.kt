@@ -12,7 +12,19 @@ object ScanPdfAssembler {
     /** Page size in PDF points (1/72 in) for a bitmap of [px] pixels scanned at [dpi]. */
     fun pointsFor(px: Int, dpi: Int): Int = ((px * 72.0) / dpi.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 
-    fun assemble(jpegPages: List<File>, dpi: Int, output: File): Boolean {
+    /**
+     * Builds the PDF. [pageWidthPx] and [pageHeightPx] are the page bounds BEFORE any sampling down
+     * (the plan's region at the planned dpi); sizing from the decoded bitmap would make a page that
+     * was sampled at 2 come out half A4. Pass 0 for either to fall back to the bitmap, which is only
+     * right when nothing was sampled.
+     */
+    fun assemble(
+        jpegPages: List<File>,
+        dpi: Int,
+        pageWidthPx: Int,
+        pageHeightPx: Int,
+        output: File
+    ): Boolean {
         if (jpegPages.isEmpty()) return false
         val pdf = PdfDocument()
         return try {
@@ -20,8 +32,10 @@ object ScanPdfAssembler {
             jpegPages.forEachIndexed { index, file ->
                 val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@forEachIndexed
                 try {
+                    val widthPx = if (pageWidthPx > 0) pageWidthPx else bitmap.width
+                    val heightPx = if (pageHeightPx > 0) pageHeightPx else bitmap.height
                     val info = PdfDocument.PageInfo.Builder(
-                        pointsFor(bitmap.width, dpi), pointsFor(bitmap.height, dpi), index + 1
+                        pointsFor(widthPx, dpi), pointsFor(heightPx, dpi), index + 1
                     ).create()
                     val page = pdf.startPage(info)
                     val dest = android.graphics.Rect(0, 0, info.pageWidth, info.pageHeight)
