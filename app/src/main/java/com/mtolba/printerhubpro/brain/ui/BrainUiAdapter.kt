@@ -412,6 +412,9 @@ class BrainUiAdapter private constructor(
     override suspend fun listSaved(): SavedListView {
         val items = ArrayList<SavedItemView?>()
         for (r in store.listExamples(PAGE, 0)) {
+            // A learned typed phrase is not a saved suggestion: the phrases screen lists those
+            // (T3's PhraseLearning), and listing them here would show the same thing twice.
+            if (r.task == TYPED_PHRASE_TASK) continue
             val label = r.outputJson.split(';').mapNotNull { part ->
                 val k = part.substringBefore('=')
                 val v = part.substringAfter('=', "")
@@ -497,6 +500,9 @@ class BrainUiAdapter private constructor(
         private const val PENDING_TTL_MS = 15 * 60 * 1000L
         private val ID_OK = Regex("^[A-Za-z0-9_.:-]{1,128}$")
         private val CHOICE_KEYS = setOf("paper", "color", "duplex", "quality", "fault", "kind")
+
+        /** The task a learned typed phrase is stored under (T3's PhraseLearning). */
+        private const val TYPED_PHRASE_TASK = "TYPED_PHRASE"
         private val DEFAULT_DRAFT = SettingsChoice(
             PaperSize.A4, ColorMode.AUTO, DuplexMode.AUTO, PrintQuality.NORMAL, PaperSource.AUTO
         )
