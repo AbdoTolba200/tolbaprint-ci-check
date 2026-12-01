@@ -1287,6 +1287,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// `getPrinterPresets` — the user's saved presets for one printer, or null if unavailable.
+  /// Spec §3: recorded discovery events, newest first. Returns an empty list
+  /// on any channel failure — the caller renders the honest empty state
+  /// instead of an error banner for a secondary panel.
+  Future<List<DiscoveryRecordVm>> getDiscoveryHistory({int limit = 50}) async {
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>(
+        'getDiscoveryHistory',
+        {'limit': limit},
+      );
+      if (raw == null) return const [];
+      return raw
+          .map((e) => DiscoveryRecordVm.fromMap(e as Map))
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<List<Map<String, dynamic>>?> getPrinterPresets(String printerId) async {
     try {
       return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(

@@ -3,6 +3,38 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+/// Spec §3: one recorded discovery event (bridge getDiscoveryHistory, backed by
+/// the host discovery-history store). Every field is a real recorded value;
+/// [wasNew] is true when the event became a known printer. The UI shows an
+/// honest empty state when the host has recorded nothing yet.
+class DiscoveryRecordVm {
+  const DiscoveryRecordVm({
+    required this.id,
+    required this.name,
+    required this.ip,
+    required this.method,
+    required this.discoveredAtMs,
+    required this.wasNew,
+  });
+
+  final int id;
+  final String name;
+  final String ip;
+  final String method;
+  final int discoveredAtMs;
+  final bool wasNew;
+
+  factory DiscoveryRecordVm.fromMap(Map<dynamic, dynamic> map) =>
+      DiscoveryRecordVm(
+        id: (map['id'] as num?)?.toInt() ?? 0,
+        name: map['name']?.toString() ?? '',
+        ip: map['ip']?.toString() ?? '',
+        method: map['method']?.toString() ?? '',
+        discoveredAtMs: (map['discoveredAt'] as num?)?.toInt() ?? 0,
+        wasNew: map['wasNew'] == true,
+      );
+}
+
 class PrinterSummaryVm {
   const PrinterSummaryVm({
     required this.id,

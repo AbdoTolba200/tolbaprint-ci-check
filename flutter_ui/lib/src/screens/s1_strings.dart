@@ -91,6 +91,19 @@ const Map<String, Map<String, String>> _s = {
     'ar': 'استغرقت العملية وقتًا أطول من المتوقع فأُلغيت محليًا — أعد المحاولة.',
     'en': 'The operation took too long and was cancelled locally — try again.',
   },
+  // Discovery history (spec §3) — recorded discovery events panel.
+  'discHistoryTitle': {
+    'ar': 'سجل البحث',
+    'en': 'Discovery history',
+  },
+  'discHistoryEmpty': {
+    'ar': 'لا يوجد سجل بحث بعد — ستظهر هنا نتائج دورات البحث السابقة.',
+    'en': 'No discovery history yet — events from previous scans appear here.',
+  },
+  'discHistoryNew': {
+    'ar': 'جديدة',
+    'en': 'New',
+  },
   // Alerts — jump action on an alert whose printer was deleted meanwhile.
   'alertsPrinterGone': {
     'ar': 'الطابعة المرتبطة بهذا التنبيه لم تعد موجودة.',

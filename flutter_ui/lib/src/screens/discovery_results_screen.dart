@@ -11,6 +11,7 @@ import '../widgets/banner.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
+import '../widgets/premium_widgets.dart';
 import '../widgets/section_header.dart';
 import 's1_strings.dart';
 
@@ -59,6 +60,11 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
   static const Duration _opTimeout = Duration(seconds: 20);
 
   PrinterCardActions? _cardActions;
+
+  // Spec §3 discovery history: bumped when a scan settles so the history
+  // panel re-fetches the recorded events.
+  int _historyEpoch = 0;
+  bool _wasScanning = false;
 
   PrinterCardActions _makeActions() => PrinterCardActions(
         bridge: widget.bridge,
@@ -122,7 +128,11 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
   }
 
   void _onBridgeChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final scanning = widget.bridge.discovery.phase == 'scanning';
+    if (_wasScanning && !scanning) _historyEpoch++;
+    _wasScanning = scanning;
+    setState(() {});
   }
 
   void _openDetails(PrinterSummaryVm printer) {
@@ -256,7 +266,8 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
     final int tailStart = idx;
     final int tailCount = printersEmpty || filtered.isEmpty ? 1 : filtered.length;
     final int chooseFileIdx = hasSource ? -1 : tailStart + tailCount;
-    final int itemCount = tailStart + tailCount + (chooseFileIdx >= 0 ? 1 : 0) + 1;
+    final int historyIdx = tailStart + tailCount + (chooseFileIdx >= 0 ? 1 : 0);
+    final int itemCount = historyIdx + 1;
 
     Widget item(BuildContext context, int index) {
       switch (index) {
@@ -451,6 +462,20 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
           ),
         );
       }
+      if (index == historyIdx) {
+        // Spec §3: recorded discovery events (real getDiscoveryHistory data),
+        // below the live results. Rebuilt (and re-fetched) when a scan settles.
+        return Column(
+          children: [
+            const SizedBox(height: 24),
+            _DiscoveryHistorySection(
+              key: ValueKey('disc-history-$_historyEpoch'),
+              bridge: widget.bridge,
+            ),
+            const SizedBox(height: 100),
+          ],
+        );
+      }
       return const SizedBox(height: 100);
     }
 
@@ -612,6 +637,159 @@ class _HeroContinueButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Spec §3 — recorded discovery events from the host store (getDiscoveryHistory).
+/// Newest first, method badge, "new" marker for events that became known
+/// printers, absolute time (HH:mm today, dd/MM HH:mm otherwise). Empty store
+/// = honest empty line, never fabricated entries.
+class _DiscoveryHistorySection extends StatefulWidget {
+  const _DiscoveryHistorySection({super.key, required this.bridge});
+
+  final TolbaBridge bridge;
+
+  @override
+  State<_DiscoveryHistorySection> createState() => _DiscoveryHistorySectionState();
+}
+
+class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
+  late final Future<List<DiscoveryRecordVm>> _future =
+      widget.bridge.getDiscoveryHistory();
+
+  static IconData _methodIcon(String method) {
+    final m = method.toLowerCase();
+    if (m.contains('mdns') || m.contains('bonjour')) return Icons.wifi_tethering_rounded;
+    if (m.contains('wifi')) return Icons.wifi_rounded;
+    if (m.contains('bluetooth') || m == 'bt') return Icons.bluetooth_rounded;
+    if (m.contains('usb')) return Icons.usb_rounded;
+    if (m.contains('wsd') || m.contains('subnet') || m.contains('sweep')) return Icons.lan_outlined;
+    return Icons.radar_rounded;
+  }
+
+  static String _timeLabel(int ms) {
+    if (ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final hh = d.hour.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    if (d.year == now.year && d.month == now.month && d.day == now.day) {
+      return '$hh:$mm';
+    }
+    return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')} $hh:$mm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final lang = l10n.localeName;
+    return FutureBuilder<List<DiscoveryRecordVm>>(
+      future: _future,
+      builder: (context, snap) {
+        final records = snap.data ?? const <DiscoveryRecordVm>[];
+        return GlassCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.history_rounded, size: 20, color: TolbaColors.primary),
+                  const SizedBox(width: 8),
+                  Text(
+                    s1(lang, 'discHistoryTitle'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (records.isEmpty)
+                Text(
+                  s1(lang, 'discHistoryEmpty'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else
+                for (var i = 0; i < records.length && i < 8; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 16,
+                      color: TolbaColors.border.withValues(alpha: 0.4),
+                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        _methodIcon(records[i].method),
+                        size: 18,
+                        color: TolbaColors.textSecondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    records[i].name.isNotEmpty
+                                        ? records[i].name
+                                        : records[i].ip,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                if (records[i].wasNew) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: TolbaColors.success.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      s1(lang, 'discHistoryNew'),
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: TolbaColors.success,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Text(
+                              [
+                                if (records[i].ip.isNotEmpty) records[i].ip,
+                                if (records[i].method.isNotEmpty)
+                                  records[i].method.toUpperCase(),
+                              ].join(' · '),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_timeLabel(records[i].discoveredAtMs).isNotEmpty)
+                        Text(
+                          _timeLabel(records[i].discoveredAtMs),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
