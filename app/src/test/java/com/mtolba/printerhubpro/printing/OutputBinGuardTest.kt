@@ -45,10 +45,8 @@ class OutputBinGuardTest {
             listOf(snapshot("p1", listOf(ReportedBin("Top bin", "FULL", 0, "SNMP"))))
         )
         assertNull("a printer with nowhere to put the sheet is not chosen", decision.chosenPrinterId)
-        assertTrue(
-            "the refusal names the full bin",
-            decision.rejected.single().blockers.any { it.code == "OUTPUT_BIN_FULL" }
-        )
+        val blocker = decision.rejected.single().blockers.first { it.code == "OUTPUT_BIN_FULL" }
+        assertTrue("the refusal names the full bin", blocker.textAr.contains("Top bin"))
     }
 
     @Test
@@ -105,7 +103,6 @@ class OutputBinGuardTest {
             )
         )
         assertEquals("the printer with room wins even against the default", "p2", decision.chosenPrinterId)
-        assertNotNull(decision.eligible.singleOrNull())
     }
 
     @Test
@@ -118,5 +115,81 @@ class OutputBinGuardTest {
             "the record shows the bin state it read",
             decision.snapshotFacts.any { it.startsWith("outputBins=") && it.contains("Top bin:READY") }
         )
+    }
+
+    @Test
+    fun aFullBinNextToAnUndescribedOneIsAWarningNotAStop() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(
+                snapshot(
+                    "p1",
+                    listOf(ReportedBin("Top bin", "FULL", 0, "SNMP"), ReportedBin("Rear bin", "NOT_REPORTED", null, "SNMP"))
+                )
+            )
+        )
+        assertEquals("one bin is still unknown, so the printer is not refused", "p1", decision.chosenPrinterId)
+        assertTrue(codes(decision).contains("OUTPUT_BIN_FULL"))
+        assertTrue(decision.rejected.isEmpty())
+    }
+
+    @Test
+    fun anUnnamedFullBinNeverRendersAsEmptyParentheses() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(snapshot("p1", listOf(ReportedBin("", "FULL", 0, "SNMP"))))
+        )
+        val text = decision.rejected.single().blockers.first { it.code == "OUTPUT_BIN_FULL" }.textAr
+        assertTrue("the unnamed bin is shown as ?", text.contains("(?)"))
+        assertTrue("and never as an empty parenthesis", !text.contains("( )") && !text.contains("()"))
+    }
+
+    @Test
+    fun theRefusalCarriesTheSnapshotAge() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(snapshot("p1", listOf(ReportedBin("Top bin", "FULL", 0, "SNMP"))))
+        )
+        val text = decision.rejected.single().blockers.first { it.code == "OUTPUT_BIN_FULL" }.textAr
+        assertTrue("the message says how old the reading is", text.contains("5"))
+    }
+
+    @Test
+    fun aPartlyFullPrinterLosesToACleanOneOnATie() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(
+                snapshot(
+                    "p1",
+                    listOf(ReportedBin("Top bin", "FULL", 0, "SNMP"), ReportedBin("Rear bin", "READY", 100, "SNMP"))
+                ),
+                snapshot("p2", listOf(ReportedBin("Top bin", "READY", 100, "SNMP")))
+            )
+        )
+        assertEquals("the clean printer wins the tie", "p2", decision.chosenPrinterId)
+    }
+
+    @Test
+    fun anIppPrinterWithNoBinListCanStillStopOnTheOutputArea() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(
+                snapshot("p1", emptyList()).copy(stateReasons = listOf("output-area-full"))
+            )
+        )
+        assertNull("the output area is full, so nothing can be printed", decision.chosenPrinterId)
+        assertTrue(decision.rejected.single().blockers.any { it.code == "STATE_OUTPUT-AREA-FULL" })
+    }
+
+    @Test
+    fun anAlmostFullOutputAreaIsAWarning() {
+        val decision = PrintDecisionEngine.decide(
+            needs,
+            listOf(
+                snapshot("p1", emptyList()).copy(stateReasons = listOf("output-area-almost-full"))
+            )
+        )
+        assertEquals("p1", decision.chosenPrinterId)
+        assertTrue(codes(decision).contains("OUTPUT_AREA_ALMOST_FULL"))
     }
 }

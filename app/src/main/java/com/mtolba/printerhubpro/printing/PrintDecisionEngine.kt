@@ -28,7 +28,9 @@ object PrintDecisionEngine {
         "offline", "stopped", "toner-empty", "no-toner", "shutdown", "error",
         // 7a P1: the paper-out family the wiring actually emits, in every spelling seen from IPP/SNMP.
         "paper_out", "paper-out", "paper-out-error", "no_paper", "no-paper", "paper-empty",
-        "input-tray-empty", "out-of-paper", "out_of_paper"
+        "input-tray-empty", "out-of-paper", "out_of_paper",
+        // 6k0b: IPP printers that report no bin list still report the output area itself.
+        "output-area-full"
     )
 
     /**
@@ -151,6 +153,14 @@ object PrintDecisionEngine {
         // 6k0-consumers: a partly full output path is a warning, not a stop. The printer has somewhere
         // to put the sheet; the user should still know one bin is out of room.
         outputBinWarnings(chosenSnapshot).forEach { warnings += it }
+        // 6k0b: an IPP printer may report the output area without a bin list at all.
+        if (chosenSnapshot.stateReasons.any { it.trim().equals("output-area-almost-full", ignoreCase = true) }) {
+            warnings += Reason(
+                "OUTPUT_AREA_ALMOST_FULL",
+                "الطابعة تعلن أن منطقة الإخراج تقترب من الامتلاء؛ أفرغها إن أمكن.",
+                chosenSnapshot.stateSource
+            )
+        }
 
         val closeScores = runnerUp != null && (best.score - runnerUp.score) < policy.closeScoreGap
         val topIsBusy = chosenSnapshot.operationalState.trim().uppercase() in setOf("PROCESSING", "BUSY") ||
@@ -253,12 +263,13 @@ object PrintDecisionEngine {
         // 6k0-consumers: the tray JSON has carried one entry per output bin since 6k0, but nothing read
         // them, so a printer with every bin full was still chosen and the job stalled on the far side. A
         // bin is full only when the printer says FULL: an unreported bin is unknown, not full and not empty.
-        val reportedBins = snapshot.outputBins.filter { it.state.trim().isNotEmpty() }
-        if (reportedBins.isNotEmpty() && reportedBins.all { it.state.trim().uppercase() == BIN_FULL }) {
+        val bins = snapshot.outputBins
+        if (bins.isNotEmpty() && bins.all { it.state.trim().uppercase() == BIN_FULL }) {
             blockers += Reason(
                 "OUTPUT_BIN_FULL",
-                "كل درجات الإخراج المعلنة ممتلئة (${reportedBins.joinToString("، ") { it.name }})؛ لا مكان للورق. أفرغها ثم أعد المحاولة.",
-                reportedBins.first().source
+                "كل درجات الإخراج المذكورة ممتلئة (${bins.joinToString("، ") { binName(it) }})؛ لا مكان للورق. " +
+                    "أفرغها ثم أعد المحاولة. آخر قراءة قبل ${snapshot.snapshotAgeSeconds} ثانية.",
+                bins.first().source
             )
         }
 
@@ -293,6 +304,18 @@ object PrintDecisionEngine {
             reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource)
         } else {
             score += 2.0 * policy.weights.freshness
+        }
+
+        // 6k0b: a partly full output path costs a little score, the way stale state does, because the paper
+        // may be routed into the bin that is already full. It is not a stop: another bin may take it.
+        val fullBins = snapshot.outputBins.filter { it.state.trim().uppercase() == BIN_FULL }
+        if (fullBins.isNotEmpty()) {
+            score -= 2.0 * policy.weights.resources
+            reasons += Reason(
+                "OUTPUT_BIN_FULL",
+                "درج إخراج ممتلئ: ${fullBins.joinToString("، ") { binName(it) }}.",
+                fullBins.first().source
+            )
         }
 
         val (protocolScore, protocolLabel) = protocolWeight(snapshot.protocol)
@@ -330,14 +353,15 @@ object PrintDecisionEngine {
      * app cannot tell whether there is room.
      */
     private fun outputBinWarnings(snapshot: PrinterSnapshot): List<Reason> {
-        val bins = snapshot.outputBins.filter { it.name.isNotBlank() }
+        val bins = snapshot.outputBins
         if (bins.isEmpty()) return emptyList()
         val full = bins.filter { it.state.trim().uppercase() == BIN_FULL }
         if (full.isNotEmpty()) {
             return listOf(
                 Reason(
                     "OUTPUT_BIN_FULL",
-                    "درج الإخراج ${full.joinToString("، ") { it.name }} ممتلئ؛ ستستخدم الطابعة درجًا آخر إن أمكن.",
+                    "درج الإخراج ${full.joinToString("، ") { binName(it) }} ممتلئ؛ قد تتوقف الطابعة إن كان " +
+                        "الدرج الممتلئ هو الذي ستخرج إليه الأوراق.",
                     full.first().source
                 )
             )
@@ -352,6 +376,9 @@ object PrintDecisionEngine {
             )
         )
     }
+
+    /** A bin the printer did not name is still a bin: it must never render as an empty parenthesis. */
+    private fun binName(bin: ReportedBin): String = bin.name.trim().ifBlank { "?" }
 
     private fun chooseTray(needs: JobNeeds, snapshot: PrinterSnapshot, policy: DecisionPolicy): TrayDecision {
         if (snapshot.trays.isEmpty()) {
@@ -453,7 +480,7 @@ object PrintDecisionEngine {
         add("supplies=${snapshot.supplies.joinToString("; ") { "${it.channel}:${it.levelPercent ?: "?"}%" }}")
         // 6k0-consumers: the output bins are part of the facts the decision was built on.
         if (snapshot.outputBins.isNotEmpty()) {
-            add("outputBins=${snapshot.outputBins.joinToString("; ") { "${it.name}:${it.state}" }}")
+            add("outputBins=${snapshot.outputBins.joinToString("; ") { "${binName(it)}:${it.state}" }}")
         }
     }
 }
