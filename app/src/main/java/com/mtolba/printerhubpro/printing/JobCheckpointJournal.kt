@@ -25,6 +25,17 @@ data class JobCheckpoint(
     val detail: String = ""
 )
 
+/** The user's choice after an interrupted or uncertain send. */
+sealed class InterruptedChoice {
+    /** Send the whole job again (may print duplicates of pages already out). */
+    object ResendAll : InterruptedChoice()
+    /** The caller submits a NEW job for pages N..end; this entry is closed. */
+    data class ContinueFromPage(val page: Int) : InterruptedChoice()
+}
+
+/** Refused submission: an earlier attempt may already have printed and the user must choose. */
+class InterruptedSendException(val key: String, message: String) : IllegalStateException(message)
+
 sealed class BeginDecision {
     data class Proceed(val checkpoint: JobCheckpoint) : BeginDecision()
     /** Same key already sent and acknowledged: do not send again. */
@@ -144,6 +155,33 @@ class JobCheckpointJournal(
         val cur = items[key] ?: return false
         if (cur.stage != CheckpointStage.INTERRUPTED_UNCERTAIN) return false
         items[key] = cur.copy(stage = CheckpointStage.PREPARED, attempt = cur.attempt + 1, updatedAtMs = clock(), detail = "User confirmed resend")
+        persist()
+        true
+    }
+
+    /**
+     * Records the user's decision for an INTERRUPTED_UNCERTAIN entry. ResendAll re-arms the key
+     * (same as confirmResend). ContinueFromPage closes the entry: the continuation is a different
+     * job (different page range, so a different submission key) that the caller submits itself.
+     */
+    fun resolveInterrupted(key: String, choice: InterruptedChoice): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        if (cur.stage != CheckpointStage.INTERRUPTED_UNCERTAIN) return false
+        when (choice) {
+            is InterruptedChoice.ResendAll -> {
+                items[key] = cur.copy(
+                    stage = CheckpointStage.PREPARED, attempt = cur.attempt + 1,
+                    updatedAtMs = clock(), detail = "User chose to resend the whole job"
+                )
+            }
+            is InterruptedChoice.ContinueFromPage -> {
+                if (choice.page < 1) return false
+                items[key] = cur.copy(
+                    stage = CheckpointStage.FAILED, updatedAtMs = clock(),
+                    detail = "User continued from page ${choice.page} as a new job"
+                )
+            }
+        }
         persist()
         true
     }

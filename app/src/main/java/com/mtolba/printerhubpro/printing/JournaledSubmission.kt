@@ -15,6 +15,12 @@ import kotlinx.coroutines.CancellationException
 suspend fun <T> JobCheckpointJournal.runJournaled(
     key: String,
     printerId: String,
+    /**
+     * true (legacy): the first press is refused and the second press proceeds. Set false once the
+     * app shows the choice dialog, so only an explicit [JobCheckpointJournal.resolveInterrupted]
+     * re-arms the key.
+     */
+    secondPressConfirms: Boolean = true,
     block: suspend () -> Result<T>
 ): Result<T> {
     when (begin(key, printerId)) {
@@ -26,11 +32,12 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
             IllegalStateException("Duplicate print submission blocked: the same request is already running.")
         )
         is BeginDecision.NeedsUserConfirmation -> {
-            confirmResend(key)
+            if (secondPressConfirms) confirmResend(key)
             return Result.failure(
-                IllegalStateException(
+                InterruptedSendException(
+                    key,
                     "An earlier attempt of this exact print may already have printed. Check the printer, " +
-                        "then press print again if you want another copy."
+                        "then choose: continue from a page, or send the whole job again."
                 )
             )
         }
