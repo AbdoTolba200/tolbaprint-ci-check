@@ -85,3 +85,45 @@ class PrintReadiness {
     }
   }
 }
+
+/// Phase 3: how well the app can print a picked document, decided from its name
+/// before the user spends time on setup. Mirrors the Kotlin side
+/// (DocxTextExtractor / UnsupportedOfficeFormat) so the UI never promises more.
+enum DocumentSupport { full, textOnly, unsupported }
+
+class DocumentSupportInfo {
+  const DocumentSupportInfo(this.level, this.message);
+  final DocumentSupport level;
+  final String message;
+}
+
+class DocumentSupportCheck {
+  static const _unsupported = {
+    'xlsx', 'xlsm', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf', 'doc',
+  };
+
+  static DocumentSupportInfo check(String fileName, String locale) {
+    final ar = locale == 'ar';
+    final name = fileName.trim().toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1);
+    if (ext == 'docx') {
+      return DocumentSupportInfo(
+        DocumentSupport.textOnly,
+        ar
+            ? 'ملف Word: هيتطبع النص فقط بدون التنسيق والصور. لو محتاج الشكل الأصلي احفظه PDF.'
+            : 'Word file: only the text prints, without formatting or images. Save as PDF to keep the layout.',
+      );
+    }
+    if (_unsupported.contains(ext)) {
+      return DocumentSupportInfo(
+        DocumentSupport.unsupported,
+        ar
+            ? 'الصيغة دي مش مدعومة للطباعة المباشرة. افتح الملف في تطبيقه وصدّره PDF، وبعدين اختاره هنا.'
+            : 'This format cannot be printed directly. Open it in its app, export to PDF, then pick it here.',
+      );
+    }
+    return const DocumentSupportInfo(DocumentSupport.full, '');
+  }
+}
+

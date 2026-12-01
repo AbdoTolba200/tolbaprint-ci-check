@@ -10,6 +10,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'print_readiness.dart';
 
 /// Step 1 of the print journey: pick a document.
 ///
@@ -173,12 +174,43 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    PremiumButton(
-                      onPressed: () => widget.setSection(AppSection.preview),
-                      label: l10n.sourceContinuePreview,
-                      icon: Icons.arrow_forward_rounded,
-                    ),
+                    Builder(builder: (context) {
+                      final support =
+                          DocumentSupportCheck.check(preview.fileName, l10n.localeName);
+                      final blocked = support.level == DocumentSupport.unsupported;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (support.message.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  blocked ? Icons.block_rounded : Icons.info_outline_rounded,
+                                  size: 20,
+                                  color: blocked ? Theme.of(context).colorScheme.error : TolbaColors.warning,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    support.message,
+                                    key: const ValueKey('source-support-message'),
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          PremiumButton(
+                            onPressed: blocked ? null : () => widget.setSection(AppSection.preview),
+                            label: l10n.sourceContinuePreview,
+                            icon: Icons.arrow_forward_rounded,
+                          ),
+                        ],
+                      );
+                    }),
                   ],
                 ),
               ),

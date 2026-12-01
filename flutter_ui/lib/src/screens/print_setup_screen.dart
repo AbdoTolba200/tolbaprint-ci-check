@@ -579,10 +579,19 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 decoration: InputDecoration(
                                   labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
                                 ),
-                                items: const [
-                                  DropdownMenuItem(value: 'Fit', child: Text('Fit')),
-                                  DropdownMenuItem(value: 'Fill', child: Text('Fill')),
-                                  DropdownMenuItem(value: 'Actual', child: Text('Actual')),
+                                items: [
+                                  DropdownMenuItem(
+                                    value: 'Fit',
+                                    child: Text(l10n.localeName == 'ar' ? 'ملاءمة (الصفحة كاملة)' : 'Fit (whole page)'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'Fill',
+                                    child: Text(l10n.localeName == 'ar' ? 'تعبئة الصفحة (قد تُقصّ الأطراف)' : 'Fill page (edges may crop)'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'Actual',
+                                    child: Text(l10n.localeName == 'ar' ? 'الحجم الفعلي' : 'Actual size'),
+                                  ),
                                 ],
                                 onChanged: (v) {
                                   if (v == null) return;
