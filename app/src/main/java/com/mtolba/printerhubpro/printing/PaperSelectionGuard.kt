@@ -1,0 +1,130 @@
+package com.mtolba.printerhubpro.printing
+
+/**
+ * Spec §31.1 / §31.2: paper and ink intelligence around a manual choice.
+ *
+ * - A tray the user picked by hand is re-checked against the job before sending, instead of trusting
+ *   that the choice still fits.
+ * - A media type that came from the printer's declared configuration is labelled as declared: the
+ *   app has no sensor proof that the paper physically in the tray is that type.
+ * - When a colour job would run into a low colour supply while black is fine, the engine can suggest
+ *   monochrome as an option. It never switches by itself: the document has colour, so dropping it is
+ *   the user's decision.
+ */
+data class TrayVerification(
+    val compatible: Boolean,
+    val reasons: List<Reason>,
+    val warnings: List<Reason>
+)
+
+object PaperSelectionGuard {
+
+    fun verifyManualTray(needs: JobNeeds, tray: ReportedTray?): TrayVerification {
+        if (tray == null) {
+            return TrayVerification(
+                compatible = false,
+                reasons = listOf(Reason("TRAY_UNKNOWN", "لم أجد هذا الدرج في آخر قراءة للطابعة.", null)),
+                warnings = emptyList()
+            )
+        }
+        val reasons = mutableListOf<Reason>()
+        val warnings = mutableListOf<Reason>()
+
+        if (needs.mediaSize != null) {
+            val size = tray.mediaSize
+            if (size == null) {
+                warnings += Reason(
+                    "TRAY_SIZE_UNKNOWN",
+                    "${tray.name}: مقاس الورق غير معلن من الطابعة؛ تحقق منه بنفسك.",
+                    tray.source
+                )
+            } else if (!size.equals(needs.mediaSize, ignoreCase = true)) {
+                return TrayVerification(
+                    compatible = false,
+                    reasons = listOf(
+                        Reason(
+                            "TRAY_SIZE_MISMATCH",
+                            "${tray.name} معلن بمقاس $size والمطلوب ${needs.mediaSize}.",
+                            tray.source
+                        )
+                    ),
+                    warnings = emptyList()
+                )
+            } else {
+                reasons += Reason("TRAY_SIZE_OK", "${tray.name}: المقاس $size مطابق.", tray.source)
+            }
+        }
+
+        if (needs.mediaType != null) {
+            val type = tray.mediaType
+            if (type == null) {
+                warnings += Reason(
+                    "TRAY_TYPE_UNKNOWN",
+                    "${tray.name}: نوع الوسيط غير معلن؛ لا أفترض أنه ${needs.mediaType}.",
+                    tray.source
+                )
+            } else if (!type.equals(needs.mediaType, ignoreCase = true)) {
+                return TrayVerification(
+                    compatible = false,
+                    reasons = listOf(
+                        Reason(
+                            "TRAY_TYPE_MISMATCH",
+                            "${tray.name} معلن بنوع $type والمطلوب ${needs.mediaType}.",
+                            tray.source
+                        )
+                    ),
+                    warnings = emptyList()
+                )
+            } else {
+                reasons += Reason(
+                    "TRAY_TYPE_DECLARED",
+                    "${tray.name}: النوع $type كما تعلنه الطابعة (إعداد معلن، وليس تحققًا ماديًا من الورق).",
+                    tray.source
+                )
+            }
+        }
+
+        if (tray.ready == false) {
+            return TrayVerification(
+                compatible = false,
+                reasons = listOf(Reason("TRAY_NOT_READY", "${tray.name} ليست جاهزة الآن.", tray.source)),
+                warnings = emptyList()
+            )
+        }
+        if (tray.ready == null) {
+            warnings += Reason("TRAY_STATE_UNKNOWN", "${tray.name}: حالة الدرج غير معلنة.", tray.source)
+        }
+        when {
+            tray.levelPercent == null -> warnings += Reason(
+                "TRAY_LEVEL_UNKNOWN", "${tray.name}: كمية الورق غير معلنة.", tray.source
+            )
+            tray.levelPercent < 15 -> warnings += Reason(
+                "TRAY_LOW", "${tray.name}: الورق منخفض (${tray.levelPercent}%).", tray.source
+            )
+            else -> reasons += Reason("TRAY_LEVEL", "${tray.name}: ${tray.levelPercent}% معلن.", tray.source)
+        }
+        return TrayVerification(compatible = true, reasons = reasons, warnings = warnings)
+    }
+
+    /**
+     * Suggests monochrome when the job asks for colour, a colour channel is low, and black is not.
+     * Returns null when there is nothing honest to suggest.
+     */
+    fun suggestMonochrome(needs: JobNeeds, snapshot: PrinterSnapshot, lowThresholdPercent: Int = 10): Reason? {
+        if (needs.colorContent != true) return null
+        val colourLow = snapshot.supplies
+            .filter { it.channel.uppercase() !in setOf("K", "BLACK", "BK") }
+            .filter { it.levelPercent != null && it.levelPercent!! < lowThresholdPercent }
+            .minByOrNull { it.levelPercent ?: 100 }
+            ?: return null
+        val black = snapshot.supplies.firstOrNull { it.channel.uppercase() in setOf("K", "BLACK", "BK") }
+        val blackLevel = black?.levelPercent
+        if (blackLevel != null && blackLevel < lowThresholdPercent) return null
+        return Reason(
+            "MONO_FALLBACK_AVAILABLE",
+            "${colourLow.channel}: ${colourLow.levelPercent}% فقط. يمكنك الطباعة بالأبيض والأسود بدلًا من ذلك؛ " +
+                "المستند ملوّن، فالقرار لك وليس للتطبيق.",
+            colourLow.source
+        )
+    }
+}

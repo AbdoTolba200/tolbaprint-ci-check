@@ -1143,6 +1143,38 @@ class FlutterFrontendActivity : FlutterActivity() {
                 else mapOf("ok" to false, "error" to "NOT_PENDING_OR_INVALID")
             }
 
+            FlutterUiBridgeContract.METHOD_VERIFY_TRAY_FOR_JOB -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) error("printerId is required")
+                val needs = JobNeeds(
+                    pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
+                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
+                    wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
+                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
+                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
+                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                )
+                val (verification, mono) = repo.verifyTrayForJob(
+                    printerId = printerId,
+                    trayId = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_ID),
+                    needs = needs
+                )
+                mapOf(
+                    "ok" to true,
+                    "compatible" to verification.compatible,
+                    "reasons" to verification.reasons.map {
+                        mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+                    },
+                    "warnings" to verification.warnings.map {
+                        mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+                    },
+                    "monochromeSuggestion" to mono?.let {
+                        mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+                    }
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE -> respondAsync(result) {
                 repo.setInterruptedSendDialogAvailable(call.argument<Boolean>(FlutterUiBridgeContract.ARG_ENABLED) ?: false)
                 mapOf("ok" to true)

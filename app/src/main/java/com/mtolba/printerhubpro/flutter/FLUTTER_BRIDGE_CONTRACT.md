@@ -147,3 +147,9 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - Order: plan -> submit the new job with `plan.range` as its page range -> `resolveInterruptedSend`. If the new print fails, leave the old entry pending.
 - PDF only: for any other document `capability` stays `RESEND_ALL_ONLY` and the honest choice is the whole document again.
 
+### verifyTrayForJob: paper and ink check around a manual tray choice (patch 7c, spec 31)
+- `verifyTrayForJob(printerId, trayId?, pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?)` -> `{ok, compatible:bool, reasons:[{code,text,source}], warnings:[{code,text,source}], monochromeSuggestion?:{code,text,source}}`
+- Call it when the user picks a tray by hand, before sending. `compatible:false` means the choice does not fit the job (size/type mismatch, tray not ready, tray unknown) and `reasons` says why; do not send with that tray.
+- A media type that matches is labelled `TRAY_TYPE_DECLARED`: it is the printer's declared configuration, not proof of what paper is physically in the tray. Unreported size/type/level are warnings, never invented values.
+- `monochromeSuggestion` appears only when the job asks for colour, a colour channel is under the low threshold, and black is fine. The engine never switches by itself: the document has colour, so the choice stays with the user.
+

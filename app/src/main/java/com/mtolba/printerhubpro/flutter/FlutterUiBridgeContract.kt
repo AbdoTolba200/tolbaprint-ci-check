@@ -113,6 +113,8 @@ object FlutterUiBridgeContract {
     const val METHOD_EXPLAIN_PRINT_DECISION = "explainPrintDecision"
     // Spec §30.2: re-check the shown plan against fresh state before sending.
     const val METHOD_REVALIDATE_PRINT_DECISION = "revalidatePrintDecision"
+    // Spec §31: re-check a hand-picked tray and offer a monochrome fallback.
+    const val METHOD_VERIFY_TRAY_FOR_JOB = "verifyTrayForJob"
 
     /** 7b3: the warnings the user already saw with the confirmed plan, each with its printer. */
     const val ARG_SHOWN_WARNINGS = "shownWarnings"

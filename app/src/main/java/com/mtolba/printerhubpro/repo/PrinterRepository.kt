@@ -98,6 +98,9 @@ import com.mtolba.printerhubpro.printing.JobNeeds
 import com.mtolba.printerhubpro.printing.PrintDecision
 import com.mtolba.printerhubpro.printing.PrintDecisionEngine
 import com.mtolba.printerhubpro.printing.PrintDecisionInputs
+import com.mtolba.printerhubpro.printing.PaperSelectionGuard
+import com.mtolba.printerhubpro.printing.TrayVerification
+import com.mtolba.printerhubpro.printing.Reason
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
@@ -266,6 +269,26 @@ class PrinterRepository(
             .filter { printerIds == null || printerIds.contains(it.id) }
         val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
         return PrintDecisionEngine.decide(needs, snapshots, printDecisionPolicy)
+    }
+
+    /**
+     * Spec §31: re-check a tray the user picked by hand against the job before sending, and offer a
+     * monochrome fallback when a colour supply is low and black is fine. Read-only.
+     */
+    suspend fun verifyTrayForJob(
+        printerId: String,
+        trayId: String?,
+        needs: JobNeeds
+    ): Pair<TrayVerification, Reason?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
+            ?: return PaperSelectionGuard.verifyManualTray(needs, null) to null
+        val snapshot = PrintDecisionInputs.snapshot(printer)
+        val tray = snapshot.trays.firstOrNull { it.id == trayId }
+        val verification = PaperSelectionGuard.verifyManualTray(needs, tray)
+        val mono = PaperSelectionGuard.suggestMonochrome(
+            needs, snapshot, printDecisionPolicy.lowSupplyThresholdPercent
+        )
+        return verification to mono
     }
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
