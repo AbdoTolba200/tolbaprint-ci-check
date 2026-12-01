@@ -1,0 +1,182 @@
+package com.mtolba.printerhubpro.printing
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Spec 34: per-job checkpoints so a crash or kill never causes a silent resend. */
+enum class CheckpointStage {
+    PREPARED,               // document built, nothing sent yet: safe to resume
+    SENDING,                // bytes may have left the device
+    ACCEPTED,               // printer acknowledged the job
+    COMPLETED,
+    FAILED,                 // provably failed before/while sending: user may retry
+    INTERRUPTED_UNCERTAIN;  // app died during SENDING: may or may not have printed
+
+    val terminal: Boolean get() = this == COMPLETED || this == FAILED
+}
+
+data class JobCheckpoint(
+    val idempotencyKey: String,
+    val printerId: String,
+    val stage: CheckpointStage,
+    val attempt: Int,
+    val updatedAtMs: Long,
+    val detail: String = ""
+)
+
+sealed class BeginDecision {
+    data class Proceed(val checkpoint: JobCheckpoint) : BeginDecision()
+    /** Same key already sent and acknowledged: do not send again. */
+    data class AlreadySent(val checkpoint: JobCheckpoint) : BeginDecision()
+    /** Same key is being sent right now by this process. */
+    data class InFlight(val checkpoint: JobCheckpoint) : BeginDecision()
+    /** Previous attempt died mid-send. Only an explicit user choice may resend. */
+    data class NeedsUserConfirmation(val checkpoint: JobCheckpoint) : BeginDecision()
+}
+
+interface CheckpointStore {
+    fun load(): List<JobCheckpoint>
+    fun save(items: List<JobCheckpoint>)
+}
+
+class InMemoryCheckpointStore : CheckpointStore {
+    private var items: List<JobCheckpoint> = emptyList()
+    override fun load() = items
+    override fun save(items: List<JobCheckpoint>) { this.items = items }
+}
+
+/** JSON file store; writes to a temp file then renames, so a crash never leaves a half file. */
+class FileCheckpointStore(private val file: File) : CheckpointStore {
+    override fun load(): List<JobCheckpoint> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(file.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val stage = runCatching { CheckpointStage.valueOf(o.optString("stage")) }.getOrNull() ?: continue
+                    val key = o.optString("key")
+                    if (key.isBlank()) continue
+                    add(
+                        JobCheckpoint(
+                            key, o.optString("printerId"), stage,
+                            o.optInt("attempt", 1), o.optLong("updatedAtMs"), o.optString("detail")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList()) // corrupt file: start clean, never crash printing
+    }
+
+    override fun save(items: List<JobCheckpoint>) {
+        val arr = JSONArray()
+        items.forEach {
+            arr.put(
+                JSONObject().put("key", it.idempotencyKey).put("printerId", it.printerId)
+                    .put("stage", it.stage.name).put("attempt", it.attempt)
+                    .put("updatedAtMs", it.updatedAtMs).put("detail", it.detail)
+            )
+        }
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(arr.toString())
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            check(tmp.renameTo(file)) { "checkpoint rename failed" }
+        }
+    }
+}
+
+class JobCheckpointJournal(
+    private val store: CheckpointStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val retentionMs: Long = 24L * 60 * 60 * 1000,
+    private val maxEntries: Int = 200
+) {
+    private val lock = Any()
+    private val items = LinkedHashMap<String, JobCheckpoint>()
+
+    init {
+        store.load().forEach { items[it.idempotencyKey] = it }
+    }
+
+    /** Call once at process start. SENDING becomes INTERRUPTED_UNCERTAIN; nothing is resent. */
+    fun recoverAfterRestart(): List<JobCheckpoint> = synchronized(lock) {
+        val now = clock()
+        val changed = mutableListOf<JobCheckpoint>()
+        items.values.toList().forEach {
+            if (it.stage == CheckpointStage.SENDING) {
+                val u = it.copy(
+                    stage = CheckpointStage.INTERRUPTED_UNCERTAIN, updatedAtMs = now,
+                    detail = "App stopped while sending. The job may or may not have printed."
+                )
+                items[it.idempotencyKey] = u
+                changed += u
+            }
+        }
+        persist()
+        changed
+    }
+
+    fun begin(key: String, printerId: String): BeginDecision = synchronized(lock) {
+        val existing = items[key]
+        val now = clock()
+        if (existing != null) {
+            when (existing.stage) {
+                CheckpointStage.SENDING -> return BeginDecision.InFlight(existing)
+                CheckpointStage.ACCEPTED, CheckpointStage.COMPLETED ->
+                    if (now - existing.updatedAtMs < retentionMs) return BeginDecision.AlreadySent(existing)
+                CheckpointStage.INTERRUPTED_UNCERTAIN -> return BeginDecision.NeedsUserConfirmation(existing)
+                else -> {}
+            }
+        }
+        val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, (existing?.attempt ?: 0) + 1, now)
+        items[key] = cp
+        persist()
+        BeginDecision.Proceed(cp)
+    }
+
+    /** Explicit user decision to resend an uncertain job. Returns false if the key is not uncertain. */
+    fun confirmResend(key: String): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        if (cur.stage != CheckpointStage.INTERRUPTED_UNCERTAIN) return false
+        items[key] = cur.copy(stage = CheckpointStage.PREPARED, attempt = cur.attempt + 1, updatedAtMs = clock(), detail = "User confirmed resend")
+        persist()
+        true
+    }
+
+    fun markSending(key: String) = move(key, CheckpointStage.SENDING, setOf(CheckpointStage.PREPARED))
+    fun markAccepted(key: String) = move(key, CheckpointStage.ACCEPTED, setOf(CheckpointStage.SENDING))
+    fun markCompleted(key: String) = move(key, CheckpointStage.COMPLETED, setOf(CheckpointStage.SENDING, CheckpointStage.ACCEPTED))
+    fun markFailed(key: String, detail: String) =
+        move(key, CheckpointStage.FAILED, setOf(CheckpointStage.PREPARED, CheckpointStage.SENDING, CheckpointStage.ACCEPTED), detail)
+
+    fun get(key: String): JobCheckpoint? = synchronized(lock) { items[key] }
+    fun pendingUserDecisions(): List<JobCheckpoint> = synchronized(lock) {
+        items.values.filter { it.stage == CheckpointStage.INTERRUPTED_UNCERTAIN }
+    }
+    fun resumable(): List<JobCheckpoint> = synchronized(lock) {
+        items.values.filter { it.stage == CheckpointStage.PREPARED }
+    }
+
+    private fun move(key: String, to: CheckpointStage, from: Set<CheckpointStage>, detail: String = ""): Boolean =
+        synchronized(lock) {
+            val cur = items[key] ?: return false
+            if (cur.stage !in from) return false
+            items[key] = cur.copy(stage = to, updatedAtMs = clock(), detail = detail.ifBlank { cur.detail })
+            persist()
+            true
+        }
+
+    private fun persist() {
+        val now = clock()
+        items.values.removeAll { it.stage.terminal && now - it.updatedAtMs >= retentionMs }
+        while (items.size > maxEntries) {
+            val oldest = items.values.filter { it.stage.terminal }.minByOrNull { it.updatedAtMs }
+                ?: items.values.minByOrNull { it.updatedAtMs } ?: break
+            items.remove(oldest.idempotencyKey)
+        }
+        store.save(items.values.toList())
+    }
+}
