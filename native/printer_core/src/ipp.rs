@@ -2195,6 +2195,10 @@ mod tests {
         );
     }
 
+    /// Encoder-level guarantee only: an unusable PIN or hold value is never altered.
+    /// The send path refuses such a job before this runs (validate_secure_print_options),
+    /// so this omission is defence in depth, not the contract: a secure job is never sent
+    /// without its PIN.
     #[test]
     fn invalid_pin_is_omitted_never_altered() {
         let too_long = "9".repeat(256);
