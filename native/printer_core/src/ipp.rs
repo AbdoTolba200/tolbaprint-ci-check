@@ -874,6 +874,10 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "document-format-supported",
         "media-supported",
         "sides-supported",
+        // Secure print (spec 43): the app must know the printer really supports a job
+        // PIN and holding before it sends one, never assume.
+        "job-password-supported",
+        "job-hold-until-supported",
         // Device-supplied imagery (RFC 8011): lets the app show the printer's
         // OWN icon before any catalog/online lookup. Values arrive as ordinary
         // URI attributes; the app validates scheme/host before fetching them.
@@ -2368,7 +2372,13 @@ mod tests {
         assert_eq!(u16::from_be_bytes([request[2], request[3]]), OP_GET_PRINTER_ATTRIBUTES);
         let parsed = parse_ipp_response(&request).expect("request should parse");
         let requested = extract_attribute_values(&parsed.attributes, "requested-attributes");
-        for expected in ["printer-icons", "printer-more-info", "printer-make-and-model"] {
+        for expected in [
+            "printer-icons",
+            "printer-more-info",
+            "printer-make-and-model",
+            "job-password-supported",
+            "job-hold-until-supported",
+        ] {
             assert!(
                 requested.iter().any(|value| value == expected),
                 "requested-attributes should include {expected}"
