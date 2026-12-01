@@ -93,6 +93,11 @@ import com.mtolba.printerhubpro.printing.WaitingJobInfo
 import com.mtolba.printerhubpro.printing.WaitingJobObserver
 import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
 import com.mtolba.printerhubpro.printing.SecurePrintStore
+import com.mtolba.printerhubpro.printing.DecisionPolicy
+import com.mtolba.printerhubpro.printing.JobNeeds
+import com.mtolba.printerhubpro.printing.PrintDecision
+import com.mtolba.printerhubpro.printing.PrintDecisionEngine
+import com.mtolba.printerhubpro.printing.PrintDecisionInputs
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
@@ -242,6 +247,24 @@ class PrinterRepository(
         return queuedJobDao.listLost()
     }
     suspend fun dismissLostWaitingJobs(): Int = queuedJobDao.dismissLost()
+
+    // Spec §29/§30/§31/§35: one explainable decision for a job across the known printers
+    // (printing/PrintDecisionEngine.kt). Auto-switching a job to another printer stays off until the
+    // user chooses that policy (spec §30.2); this only ranks and explains.
+    var printDecisionPolicy: DecisionPolicy = DecisionPolicy()
+
+    /**
+     * Ranks the saved printers for [needs] and explains the choice. Read-only: it never sends.
+     * [printerIds] limits the candidates; null means every saved printer that is not ignored.
+     */
+    suspend fun decidePrintTarget(needs: JobNeeds, printerIds: List<String>? = null): PrintDecision {
+        val now = System.currentTimeMillis()
+        val candidates = printerDao.getAllOnce()
+            .filter { !it.ignored }
+            .filter { printerIds == null || printerIds.contains(it.id) }
+        val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
+        return PrintDecisionEngine.decide(needs, snapshots, printDecisionPolicy)
+    }
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
 

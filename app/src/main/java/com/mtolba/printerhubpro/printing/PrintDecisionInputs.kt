@@ -1,0 +1,194 @@
+package com.mtolba.printerhubpro.printing
+
+import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.model.ReachabilityTruth
+import com.mtolba.printerhubpro.model.TrayTelemetryState
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Maps what the app already stores on a printer into the inputs of [PrintDecisionEngine].
+ *
+ * Tolerant on purpose: a value that is missing, blank or -1 becomes `null` ("not reported"), so the
+ * engine can say "unknown" instead of inventing 0, 100 or "supported". No network, no probing: this
+ * only reads the last stored snapshot, and the snapshot's age travels with it.
+ */
+object PrintDecisionInputs {
+
+    private val PROBLEM_STATE_TOKENS = listOf(
+        "ERROR", "JAM", "OFFLINE", "STOPPED", "COVER", "DOOR", "NO_PAPER", "PAPER_OUT", "TONER"
+    )
+
+    private val INK_KEYS = listOf("K", "C", "M", "Y", "photoBlack", "gray", "lightCyan", "lightMagenta")
+
+    fun snapshot(printer: PrinterDevice, nowMs: Long = System.currentTimeMillis()): PrinterSnapshot {
+        val trays = mutableListOf<ReportedTray>()
+        val bins = mutableListOf<ReportedBin>()
+        readTrays(printer.trayStatusJson, trays, bins)
+        return PrinterSnapshot(
+            printerId = printer.id,
+            displayName = printer.customName.ifBlank { printer.name },
+            protocol = printer.defaultProtocol,
+            reachable = reachable(printer),
+            operationalState = operationalState(printer),
+            stateReasons = stateReasons(printer),
+            trays = trays,
+            outputBins = bins,
+            supplies = readSupplies(printer.inkLevelsJson),
+            supportedMediaSizes = tokens(printer.supportedPaperSizes),
+            supportedMediaTypes = tokens(printer.supportedMediaTypes),
+            supportsColor = colorSupport(printer),
+            supportsDuplex = duplexSupport(printer),
+            // Queue depth is not stored today. Claiming 0 would be a guess, so it stays unknown.
+            queuedJobs = null,
+            isDefault = printer.isDefault,
+            stateSource = "PrinterDevice.status/onlineTruth/reachabilityTruth (lastSeen)",
+            capabilitySource = "PrinterDevice.supported* lists",
+            snapshotAgeSeconds = ((nowMs - printer.lastSeen).coerceAtLeast(0L)) / 1000L
+        )
+    }
+
+    // ---- trays ---------------------------------------------------------------------------
+
+    private fun readTrays(json: String, trays: MutableList<ReportedTray>, bins: MutableList<ReportedBin>) {
+        val array = runCatching { JSONArray(json.ifBlank { "[]" }) }.getOrNull() ?: return
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            if (entry.optString("kind").equals("output", ignoreCase = true)) {
+                bins += ReportedBin(
+                    name = entry.optString("name").ifBlank { "output-${index + 1}" },
+                    state = entry.optString("state").ifBlank { "NOT_REPORTED" },
+                    freePercent = percentOrNull(entry, "freePercent"),
+                    source = entry.optString("sourceProtocol")
+                )
+                continue
+            }
+            val source = entry.optString("source").ifBlank { "tray-${index + 1}" }
+            val state = entry.optString("state").trim().uppercase()
+            trays += ReportedTray(
+                id = source,
+                name = source,
+                mediaSize = entry.optString("mediaName").takeIf { it.isNotBlank() },
+                mediaType = entry.optString("mediaType").takeIf { it.isNotBlank() },
+                levelPercent = percentOrNull(entry, "levelPercent"),
+                ready = when (state) {
+                    "READY", "LOW" -> true
+                    "", "UNKNOWN", "NOT_REPORTED" -> null
+                    else -> false
+                },
+                source = entry.optString("sourceProtocol")
+            )
+        }
+    }
+
+    // ---- supplies ------------------------------------------------------------------------
+
+    private fun readSupplies(json: String): List<ReportedSupply> {
+        val root = runCatching { JSONObject(json.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
+        val out = mutableListOf<ReportedSupply>()
+        val channels = root.optJSONArray("channels")
+        if (channels != null) {
+            for (index in 0 until channels.length()) {
+                val entry = channels.optJSONObject(index) ?: continue
+                val level = percentOrNull(entry, "level") ?: continue
+                out += ReportedSupply(
+                    channel = entry.optString("channel").ifBlank {
+                        entry.optString("colorChannel").ifBlank { "channel-${index + 1}" }
+                    },
+                    kind = supplyKind(entry.optString("kind")),
+                    levelPercent = level,
+                    source = entry.optString("source").ifBlank { "inkLevelsJson" }
+                )
+            }
+        }
+        if (out.isEmpty()) {
+            INK_KEYS.forEach { key ->
+                val level = percentOrNull(root, key) ?: return@forEach
+                out += ReportedSupply(
+                    channel = key,
+                    kind = SupplyKind.INK,
+                    levelPercent = level,
+                    source = "inkLevelsJson"
+                )
+            }
+        }
+        return out
+    }
+
+    private fun supplyKind(raw: String): SupplyKind = when (raw.trim().lowercase()) {
+        "toner" -> SupplyKind.TONER
+        "drum", "photoconductor" -> SupplyKind.DRUM
+        "fuser" -> SupplyKind.FUSER
+        "waste", "waste_toner", "waste-toner" -> SupplyKind.WASTE_TONER
+        "maintenance", "maintenance_kit" -> SupplyKind.MAINTENANCE_KIT
+        "ink", "" -> SupplyKind.INK
+        else -> SupplyKind.OTHER
+    }
+
+    // ---- live state and capabilities -----------------------------------------------------
+
+    private fun reachable(printer: PrinterDevice): Boolean? = when (printer.reachabilityTruth) {
+        ReachabilityTruth.REACHABLE.name -> true
+        ReachabilityTruth.UNREACHABLE.name -> false
+        else -> if (printer.onlineTruth == PrinterOnlineState.OFFLINE.name) false else null
+    }
+
+    private fun operationalState(printer: PrinterDevice): String {
+        val status = printer.status.trim().uppercase()
+        if (status.isNotEmpty() && status != "UNKNOWN") return status
+        return when (printer.onlineTruth) {
+            PrinterOnlineState.ONLINE.name -> "IDLE"
+            PrinterOnlineState.BUSY.name -> "PROCESSING"
+            PrinterOnlineState.OFFLINE.name -> "OFFLINE"
+            PrinterOnlineState.DEGRADED.name -> "DEGRADED"
+            else -> "UNKNOWN"
+        }
+    }
+
+    private fun stateReasons(printer: PrinterDevice): List<String> {
+        val out = mutableListOf<String>()
+        val status = printer.status.trim().uppercase()
+        if (status.isNotEmpty() && PROBLEM_STATE_TOKENS.any { status.contains(it) }) out += status.lowercase()
+        if (printer.trayTruth == TrayTelemetryState.EMPTY.name) out += "media-empty"
+        if (printer.onlineTruth == PrinterOnlineState.OFFLINE.name) out += "offline"
+        return out.distinct()
+    }
+
+    private fun colorSupport(printer: PrinterDevice): Boolean? {
+        val values = tokens(printer.supportedColorModes)?.map { it.uppercase() } ?: return null
+        val colour = values.any {
+            it.contains("COLOR") || it.contains("COLOUR") || it == "RGB" || it == "CMYK"
+        }
+        val mono = values.any { it.contains("MONO") || it.contains("GRAY") || it.contains("GREY") }
+        return when {
+            colour -> true
+            mono -> false
+            else -> null
+        }
+    }
+
+    private fun duplexSupport(printer: PrinterDevice): Boolean? {
+        val values = tokens(printer.supportedDuplexModes)?.map { it.uppercase() } ?: return null
+        val duplex = values.any {
+            it.contains("DUPLEX") || it.contains("TWO_SIDED") || it.contains("SHORT_EDGE") || it.contains("LONG_EDGE")
+        }
+        val simplex = values.any { it.contains("SIMPLEX") || it.contains("ONE_SIDED") }
+        return when {
+            duplex -> true
+            simplex -> false
+            else -> null
+        }
+    }
+
+    private fun tokens(raw: String): List<String>? = raw
+        .split(',', ';', '|', '\n')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .takeIf { it.isNotEmpty() }
+
+    private fun percentOrNull(entry: JSONObject, key: String): Int? {
+        if (!entry.has(key)) return null
+        return entry.optInt(key, -1).takeIf { it in 0..100 }
+    }
+}

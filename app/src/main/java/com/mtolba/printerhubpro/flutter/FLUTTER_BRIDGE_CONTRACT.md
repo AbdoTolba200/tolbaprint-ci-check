@@ -122,3 +122,11 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - `getLostWaitingJobs()` -> `{ok, items:[{id, submissionKey, printerId, kind, enqueuedAt}]}`. These prints were waiting behind another job when the app was killed. NOTHING was sent for them (no pages printed, no duplicate risk). Show "N prints were waiting and were not sent. Print them again." The engine keeps no document, so it cannot resend them for the user.
 - `dismissLostWaitingJobs()` -> `{ok, dismissed:int}`. Call after the user has seen the notice.
 
+### explainPrintDecision: which printer, which tray, and why (patch 7a1, spec 29/30/31/35)
+- `explainPrintDecision(pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?, printerIds?)` -> `{ok, chosenPrinterId, chosenPrinterName, trayId, trayName, duplex, color, needsUserConfirmation, autoPickAllowed, confidence, explanation:[string], warnings:[{code,text,source}], eligible:[{printerId,name,score,reasons}], rejected:[{printerId,name,reasons}], snapshotFacts:[string]}`
+- Read-only: it never sends anything. Call it on the confirm screen to show the plan and its reasons before the user presses print.
+- `pages`, `colorContent`, `mediaSize`, `mediaType`, `quality` may be omitted: a missing value stays unknown and is shown as unknown, never guessed.
+- `needsUserConfirmation:true` means the engine will not pick silently (tie between printers, missing tray, unconfirmed capability, stale state). `autoPickAllowed:false` with a chosen printer means "show the choice", not "blocked".
+- The job is never moved to another printer automatically: `autoPickAllowed` is false whenever the top printer is busy, unless the user turned on the auto-switch policy.
+- `explanation` is Arabic and already user-facing. `snapshotFacts` is the audit trail (source and age of each fact).
+

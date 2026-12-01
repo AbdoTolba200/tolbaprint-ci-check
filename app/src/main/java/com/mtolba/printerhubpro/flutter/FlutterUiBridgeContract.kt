@@ -109,6 +109,8 @@ object FlutterUiBridgeContract {
     const val METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE = "setInterruptedSendDialogAvailable"
     const val METHOD_GET_LOST_WAITING_JOBS = "getLostWaitingJobs"
     const val METHOD_DISMISS_LOST_WAITING_JOBS = "dismissLostWaitingJobs"
+    // Spec §29/§30/§31/§35: explainable print decision (which printer, which tray, why).
+    const val METHOD_EXPLAIN_PRINT_DECISION = "explainPrintDecision"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"
@@ -119,6 +121,12 @@ object FlutterUiBridgeContract {
     const val ARG_TOTAL_PAGES = "totalPages"
     const val ARG_START_PAGE = "startPage"
     const val ARG_IS_PDF = "isPdf"
+    const val ARG_PAGES = "pages"
+    const val ARG_COLOR_CONTENT = "colorContent"
+    const val ARG_WANTS_DUPLEX = "wantsDuplex"
+    const val ARG_MEDIA_SIZE = "mediaSize"
+    const val ARG_MEDIA_TYPE = "mediaType"
+    const val ARG_QUALITY = "quality"
 
     // V2 arguments.
     const val ARG_NAME = "name"
