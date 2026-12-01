@@ -60,6 +60,11 @@ object EslScanPlan {
         val sizeKey = request.paperSize.trim().uppercase(Locale.US)
         val region = paperRegions[sizeKey] ?: return Plan.Refused("PAPER_SIZE_UNKNOWN")
         if (request.useAdf && caps != null && !caps.adf) return Plan.Refused("ADF_NOT_ADVERTISED")
+        // A multi-sheet ADF job needs JPEG pages to assemble one PDF. A PDF-only scanner would feed the
+        // whole stack and then the result is thrown away, so refuse before any paper moves.
+        if (request.useAdf && caps != null && caps.supportedFormats.isNotEmpty() &&
+            caps.supportedFormats.none { it.equals("image/jpeg", true) }
+        ) return Plan.Refused("ADF_NEEDS_JPEG")
         if (request.duplex && !request.useAdf) return Plan.Refused("DUPLEX_REQUIRES_ADF")
         if (request.duplex && caps != null && !caps.adfDuplexer) return Plan.Refused("DUPLEX_NOT_ADVERTISED")
         val maxW = if (request.useAdf) caps?.adfMaxWidth ?: 0 else caps?.platenMaxWidth ?: 0

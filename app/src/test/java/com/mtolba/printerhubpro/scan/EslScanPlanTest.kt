@@ -76,4 +76,11 @@ class EslScanPlanTest {
     @Test fun `pdf point size follows dpi`() {
         assertEquals(595, ScanPdfAssembler.pointsFor(2480, 300))
     }
+
+    @Test fun `adf on a pdf only scanner is refused before scanning`() {
+        assertEquals(
+            EslScanPlan.Plan.Refused("ADF_NEEDS_JPEG"),
+            EslScanPlan.plan(EslScanPlan.Request(useAdf = true), caps.copy(supportedFormats = listOf("application/pdf")))
+        )
+    }
 }

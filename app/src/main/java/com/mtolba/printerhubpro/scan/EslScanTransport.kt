@@ -130,6 +130,8 @@ object EslScanTransport {
         outputDir.mkdirs()
         val pageFiles = mutableListOf<File>()
         var jobLocation = ""
+        // Set only after the Location passed the host, port and scheme check. Only this is ever DELETEd.
+        var trustedJob: String? = null
         try {
             val create = (URL("$base/eSCL/ScanJobs").openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeout
@@ -148,10 +150,10 @@ object EslScanTransport {
                 create.disconnect()
             }
             if (jobLocation.isBlank()) return DocumentResult(true, false, reason = "NO_JOB_LOCATION")
-            if (jobLocation.startsWith("/")) jobLocation = base + jobLocation
-            // Never follow a Location that points off the scanner.
-            val locHost = runCatching { URL(jobLocation).host }.getOrDefault("")
-            if (!locHost.equals(cleanHost, true)) return DocumentResult(true, false, reason = "JOB_LOCATION_OFF_DEVICE")
+            val accepted = EslJobLocation.accept(base, jobLocation, cleanHost, port.coerceIn(1, 65535))
+                ?: return DocumentResult(true, false, reason = "JOB_LOCATION_OFF_DEVICE")
+            jobLocation = accepted
+            trustedJob = accepted
             val ext = if (format == "image/jpeg") "jpg" else "pdf"
             var busyRetries = 0
             while (pageFiles.size < maxPages) {
@@ -207,10 +209,12 @@ object EslScanTransport {
                 // Page files are intermediates when a PDF was assembled; keep single PDFs only.
                 pageFiles.forEach { f -> if (f.name.endsWith(".jpg") || f.exists() && !f.name.endsWith(".pdf")) f.delete() }
             }
-            if (jobLocation.startsWith("http://")) {
+            val cleanup = trustedJob
+            if (cleanup != null) {
                 // Best-effort: tell the scanner the job is finished so it frees the feeder.
                 runCatching {
-                    (URL(jobLocation).openConnection() as HttpURLConnection).apply {
+                    (URL(cleanup).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
                         connectTimeout = 2000; readTimeout = 2000; requestMethod = "DELETE"
                     }.also { it.responseCode; it.disconnect() }
                 }
