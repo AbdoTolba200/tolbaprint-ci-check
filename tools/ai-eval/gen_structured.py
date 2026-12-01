@@ -10,6 +10,11 @@ T1 (IPP reason lookup) and T4 (party-name slug) from the 120 set are dropped: th
 Usage: gen_structured.py tolbaprint_eval120.jsonl > tolbaprint_eval_v2.jsonl"""
 import json, sys
 
+# Product DocKind has 8 labels. The 10-label T3 gold is mapped onto them (decision: no new kinds).
+T3_MAP = {"INVOICE": "RECEIPT", "CONTRACT": "TEXT_DOCUMENT", "LETTER": "TEXT_DOCUMENT",
+          "BOOK_PAGE": "TEXT_DOCUMENT", "BOARD_NOTES": "TEXT_DOCUMENT"}
+T3_VOCAB = "PHOTO|TEXT_DOCUMENT|SPREADSHEET|SLIDES|FORM|RECEIPT|ID_CARD|OTHER"
+
 KINDS = {  # kind -> (format, pages, (paperSize, color, duplex, quality, paperSource))
  "PHOTO": ("IMAGE", 1, ("A4", "COLOR", "SIMPLEX", "HIGH", "AUTO")),
  "TEXT_DOCUMENT": ("PDF", 12, ("A4", "MONO", "DUPLEX_LONG", "NORMAL", "AUTO")),
@@ -30,7 +35,10 @@ def main(src):
     out = []
     for it in base:
         if it["task"] in ("T2", "T3"):
-            it = dict(it); it["local_text"] = True; out.append(it)
+            it = dict(it); it["local_text"] = True
+            if it["task"] == "T3":
+                it["gold"] = T3_MAP.get(it["gold"], it["gold"]); it["vocab"] = T3_VOCAB
+            out.append(it)
     nid = 0
     for k, (fmt, pages, g) in KINDS.items():
         for n in (1, 2):
