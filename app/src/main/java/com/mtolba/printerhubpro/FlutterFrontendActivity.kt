@@ -248,6 +248,19 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onStop()
     }
 
+    /**
+     * Bridge arguments as plain String keys. A memory method reads only kind, id, limit, offset and
+     * confirm; anything else the UI sends is dropped here instead of reaching the store.
+     */
+    private fun memoryArgs(call: MethodCall): Map<String, Any?> {
+        val raw = call.arguments as? Map<*, *> ?: return emptyMap()
+        val out = LinkedHashMap<String, Any?>()
+        for ((key, value) in raw) {
+            if (key is String) out[key] = value
+        }
+        return out
+    }
+
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             FlutterUiBridgeContract.METHOD_GET_BOOTSTRAP -> respondAsync(result) {
@@ -1659,6 +1672,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                     call.method,
                     call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                 )
+            }
+
+            // ---- Memory data controls (T3): stats, list, delete, reset, export ----
+            // The reply is the JSON string MemoryDataApi builds: counts, enum kinds and ids, never free
+            // text from a document. A reset needs confirm = true, which the UI asks for first.
+            in com.mtolba.printerhubpro.brain.memory.MemoryDataApi.METHODS -> respondAsync(result) {
+                com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory.get(applicationContext)
+                    .dataApi.handle(call.method, memoryArgs(call))
             }
 
             else -> result.notImplemented()
