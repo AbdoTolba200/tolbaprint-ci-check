@@ -151,6 +151,7 @@ class RuntimeCoreOrchestrator {
     private fun registerPrinterCredentials(printer: PrinterDevice, host: String, port: Int) {
         val password = credentialVault.decrypt(printer.authPassword)
         RustNetBridge.setIppCredentials(host, port, printer.authUser, password)
+        com.mtolba.printerhubpro.security.TlsPinStore.apply(host, port)
     }
 
     private fun resolveIppEndpoint(printer: PrinterDevice, allowSelfSignedTls: Boolean): RustNetBridge.IppEndpoint? {

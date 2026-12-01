@@ -1305,6 +1305,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 22/42: TLS pin state for a printer. Map keys: ok, available, host,
+  /// port, state (NO_ENDPOINT | NO_CERT_SEEN | NOT_PINNED | PINNED_MATCH |
+  /// PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
+  Future<Map<String, dynamic>?> getTlsPinStatus(String printerId) =>
+      _tlsPinCall('getTlsPinStatus', printerId);
+
+  /// Pins the certificate the printer last presented. Call ONLY after the user
+  /// confirmed the fingerprint shown in a dialog. ok=false + error
+  /// NO_CERTIFICATE_SEEN when no HTTPS handshake has happened yet.
+  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId) =>
+      _tlsPinCall('trustPrinterTlsCertificate', printerId);
+
+  Future<Map<String, dynamic>?> clearPrinterTlsPin(String printerId) =>
+      _tlsPinCall('clearPrinterTlsPin', printerId);
+
+  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        method,
+        {'printerId': printerId},
+      );
+      if (raw == null) return null;
+      return {for (final e in raw.entries) e.key.toString(): e.value};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Map<String, dynamic>>?> getPrinterPresets(String printerId) async {
     try {
       return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(

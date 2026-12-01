@@ -134,6 +134,12 @@ object FlutterUiBridgeContract {
     const val ARG_DUPLEX = "duplex"
     const val ARG_COLOR = "color"
 
+    // Spec 22/42 (4o2): TLS certificate pinning for a printer's IPPS endpoint.
+    // All three take printerId. Pinning only ever happens on the explicit trust call.
+    const val METHOD_GET_TLS_PIN_STATUS = "getTlsPinStatus"
+    const val METHOD_TRUST_PRINTER_TLS_CERT = "trustPrinterTlsCertificate"
+    const val METHOD_CLEAR_PRINTER_TLS_PIN = "clearPrinterTlsPin"
+
     // V2 arguments.
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"
