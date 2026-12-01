@@ -3209,7 +3209,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 !it.lifecycleState.equals("CANCELED", true)
         }
         val lastSuccess = jobs.maxByOrNull { it.createdAt }?.takeIf { it.status.equals("SUCCESS", true) }
-        private const val REQUEST_DOCUMENT_SCAN = 42030
         val message = when {
             printers.isEmpty() -> "لا توجد طابعات محفوظة بعد — ابدأ بالاكتشاف."
             onlineCount > 0 -> "$onlineCount من ${printers.size} طابعة متصلة الآن."
@@ -3269,6 +3268,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020
+        private const val REQUEST_DOCUMENT_SCAN = 42030
         private const val UI_PREFS_NAME = "flutter_ui_prefs"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
         private const val KEY_SIMPLE_MODE = "simple_mode"
