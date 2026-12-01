@@ -2352,6 +2352,43 @@ class FlutterFrontendActivity : FlutterActivity() {
             requestId = payload.requestTraceId
         )
 
+        // Phase 62a: optional undo window. Default 0 = unchanged immediate dispatch.
+        val holdSeconds = (call.argument<Int>("holdSeconds") ?: 0).coerceIn(0, 30)
+        fun cleanupTemp() {
+            prepared.tempFile?.let { temp ->
+                if (needsFiltering && temp.exists()) {
+                    runCatching { temp.delete() }
+                }
+            }
+        }
+        if (holdSeconds > 0) {
+            val holdId = "HOLD_${plan.requestId}"
+            UndoHoldRegistry.hold(
+                context = applicationContext,
+                holdId = holdId,
+                label = session.displayName,
+                printerName = printer.customName.ifBlank { printer.name },
+                delayMs = holdSeconds * 1000L,
+                onCancel = { cleanupTemp() },
+                dispatch = {
+                    try {
+                        repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+                    } finally {
+                        cleanupTemp()
+                    }
+                }
+            )
+            return mapOf(
+                "submitted" to false,
+                "held" to true,
+                "holdId" to holdId,
+                "holdSeconds" to holdSeconds,
+                "requestId" to plan.requestId,
+                "normalizedPageRange" to normalizedRange,
+                "selectedPages" to selectedPages.toList().sorted()
+            )
+        }
+
         try {
             repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
         } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
@@ -2363,11 +2400,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             lastPreviewFailure = error.message
             throw error
         } finally {
-            prepared.tempFile?.let { temp ->
-                if (needsFiltering && temp.exists()) {
-                    runCatching { temp.delete() }
-                }
-            }
+            cleanupTemp()
         }
 
         val latestJobs = repo.jobs.first()
