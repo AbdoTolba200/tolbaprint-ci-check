@@ -85,26 +85,23 @@ class BrainUiAdapter private constructor(
 
     // ------------------------------------------------------------------ suggestions
 
-    override suspend fun suggestSettings(printerId: String): SuggestionView? = suggest(printerId, null)
+    override suspend fun suggestSettings(
+        printerId: String,
+        fileFormat: String?,
+        pageCount: Int?,
+        kind: String?
+    ): SuggestionView? =
+        suggest(printerId, if (fileFormat == null && pageCount == null && kind == null) null else DocHint(fileFormat, pageCount, kind))
 
     /**
-     * What the UI may tell us about the document. Bridge args (all optional): fileFormat (lowercase extension such as
-     * "pdf" or "jpg", or a mime subtype), pageCount (int, only when > 0), kind ("image" or "document"). Anything
+     * What the UI may tell us about the document (already sanitized by the bridge): fileFormat (lowercase extension
+     * such as "pdf" or "jpg"), pageCount (int, only when > 0), kind ("image" or "document"). Anything
      * missing or unreadable falls back to "unknown document, 1 page", which is what the first version did.
      * kind "image" is read as a PHOTO hint (rules: color, high quality); "document" adds no hint.
      */
-    class DocHint(val fileFormat: String? = null, val pageCount: Int? = null, val kind: String? = null) {
-        companion object {
-            /** Reads the three optional bridge args. Wrong types are ignored. */
-            fun fromArgs(args: Map<*, *>): DocHint = DocHint(
-                fileFormat = args["fileFormat"] as? String,
-                pageCount = (args["pageCount"] as? Number)?.toInt(),
-                kind = args["kind"] as? String
-            )
-        }
-    }
+    class DocHint(val fileFormat: String? = null, val pageCount: Int? = null, val kind: String? = null)
 
-    /** [hint] comes from the bridge arguments (T5's optional suggestSettings args). Null behaves as before. */
+    /** [hint] is null when the app sent no document hints. That behaves like the first version. */
     suspend fun suggest(printerId: String, hint: DocHint?): SuggestionView? {
         val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
         refreshSettings()
@@ -213,9 +210,12 @@ class BrainUiAdapter private constructor(
     fun onPrintSucceeded(printerId: String, payload: PrintPayload) {
         scope.launch {
             try {
+                val p = pending.remove(printerId)?.takeIf { System.currentTimeMillis() - it.atMs <= PENDING_TTL_MS }
+                // The document kind the suggestion was made for (PHOTO for an image), else unknown.
+                val fileKind = p?.request?.doc?.kindHint ?: DocKind.OTHER
                 store.recordSuccessfulPrint(
                     printerId = printerId,
-                    fileKind = DocKind.OTHER.name,
+                    fileKind = fileKind.name,
                     paper = payload.paperSize.name,
                     color = payload.colorMode.name,
                     duplex = payload.duplexMode.name,
@@ -224,8 +224,7 @@ class BrainUiAdapter private constructor(
                     copies = payload.copies,
                     submitSucceeded = true
                 )
-                val p = pending.remove(printerId) ?: return@launch
-                if (System.currentTimeMillis() - p.atMs > PENDING_TTL_MS) return@launch
+                if (p == null) return@launch
                 val s = p.result.suggestion
                 val unedited = s.paperSize == payload.paperSize && s.colorMode == payload.colorMode &&
                     s.duplexMode == payload.duplexMode && s.quality == payload.quality
