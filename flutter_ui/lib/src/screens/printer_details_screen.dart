@@ -194,6 +194,54 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
   // Actions (real bridge methods, real results/errors in snackbars)
   // -----------------------------------------------------------------------
 
+  /// Spec §5.1: let the user set (or remove) their own photo of the printer.
+  Future<void> _photoMenu(BuildContext context, PrinterSummaryVm printer) async {
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('printer-photo-pick'),
+              leading: const Icon(Icons.photo_library_rounded),
+              title: Text(ar ? 'اختيار صورة من المعرض' : 'Choose a photo from gallery'),
+              onTap: () => Navigator.of(ctx).pop('pick'),
+            ),
+            ListTile(
+              key: const ValueKey('printer-photo-clear'),
+              leading: const Icon(Icons.auto_fix_high_rounded),
+              title: Text(ar ? 'استخدام الصورة التلقائية' : 'Use the automatic image'),
+              onTap: () => Navigator.of(ctx).pop('clear'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    if (choice == 'clear') {
+      await widget.bridge.clearPrinterImage(printer.id);
+      if (mounted) _invalidate();
+      return;
+    }
+    final r = await widget.bridge.pickPrinterImage(printer.id);
+    if (!mounted) return;
+    if (r.ok) {
+      _invalidate();
+      if (context.mounted) {
+        _snack(context, ar ? 'تم حفظ صورة الطابعة' : 'Printer photo saved');
+      }
+    } else if (!r.cancelled && context.mounted) {
+      final msg = switch (r.error) {
+        'IMAGE_TOO_LARGE' => ar ? 'الصورة كبيرة جدًا (الحد 6 ميجا)' : 'The image is too large (6 MB max)',
+        'NOT_AN_IMAGE' => ar ? 'الملف ده مش صورة صالحة' : 'That file is not a valid image',
+        _ => ar ? 'تعذّر حفظ الصورة' : 'Could not save the photo',
+      };
+      _snack(context, msg);
+    }
+  }
+
   Future<void> _refresh(BuildContext context, PrinterSummaryVm printer) async {
     setState(() => _busy.add('refresh'));
     PrinterMutationResult result;
@@ -627,6 +675,13 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 busy: busyRefresh,
                 onPressed:
                     busyRefresh ? null : () => _refresh(context, printer),
+              ),
+              _HeroAction(
+                label: Localizations.localeOf(context).languageCode == 'ar'
+                    ? 'صورة الطابعة'
+                    : 'Printer photo',
+                icon: Icons.add_a_photo_rounded,
+                onPressed: () => _photoMenu(context, printer),
               ),
               _HeroAction(
                 label: PviStrings.of(context, 'actionPrint'),

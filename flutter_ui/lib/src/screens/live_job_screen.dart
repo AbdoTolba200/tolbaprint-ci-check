@@ -14,6 +14,7 @@ import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'print_readiness.dart';
 
 /// Step 5 of the print journey: live job monitor.
 ///
@@ -365,10 +366,34 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 if (active.status.toLowerCase() == 'failed' ||
                     active.failureReason.isNotEmpty) ...[
                   const SizedBox(height: 24),
-                  InlineBanner(
-                    variant: InlineBannerVariant.critical,
-                    message: _humanReadableError(l10n, active.failureReason, active.explanation),
-                  ),
+                  Builder(builder: (context) {
+                    // Phase 2d: next-step hint for password and uncertain failures.
+                    final kind = PrintReadiness.failureKind('${active.failureReason} ${active.explanation}');
+                    final hint = PrintReadiness.failureHint(kind, l10n.localeName);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InlineBanner(
+                          variant: InlineBannerVariant.critical,
+                          message: _humanReadableError(l10n, active.failureReason, active.explanation),
+                        ),
+                        if (hint.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          InlineBanner(
+                            variant: InlineBannerVariant.warning,
+                            dense: true,
+                            message: hint,
+                            actionLabel: kind == JobFailureKind.auth && widget.setSection != null
+                                ? (l10n.localeName == 'ar' ? 'إدخال بيانات الطابعة' : 'Enter printer credentials')
+                                : null,
+                            onAction: kind == JobFailureKind.auth && widget.setSection != null
+                                ? () => widget.setSection!(AppSection.printerDetails)
+                                : null,
+                          ),
+                        ],
+                      ],
+                    );
+                  }),
                 ] else if (active.explanation.isNotEmpty && !isTerminal) ...[
                   const SizedBox(height: 24),
                   InlineBanner(

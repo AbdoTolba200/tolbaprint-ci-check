@@ -94,6 +94,10 @@ object FlutterUiBridgeContract {
     // Phase 2c: save/clear the printer login (HTTP auth) used at IPP submit time.
     const val METHOD_SAVE_PRINTER_CREDENTIALS = "savePrinterCredentials"
 
+    // Spec §5.1: user-chosen printer photo (SAF picker) and revert to automatic image.
+    const val METHOD_PICK_PRINTER_IMAGE = "pickPrinterImage"
+    const val METHOD_CLEAR_PRINTER_IMAGE = "clearPrinterImage"
+
     // V2 arguments.
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"

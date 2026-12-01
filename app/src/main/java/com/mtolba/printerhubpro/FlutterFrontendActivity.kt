@@ -116,6 +116,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var eventSink: EventChannel.EventSink? = null
 
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingPrinterImageResult: MethodChannel.Result? = null
+    private var pendingPrinterImageId: String? = null
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
 
@@ -922,6 +924,23 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // Spec §5.1: user-chosen printer photo.
+            FlutterUiBridgeContract.METHOD_PICK_PRINTER_IMAGE -> {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                if (printerId.isNullOrBlank()) {
+                    result.error("bad_args", "printerId is required", null)
+                } else {
+                    pickPrinterImage(printerId, result)
+                }
+            }
+
+            FlutterUiBridgeContract.METHOD_CLEAR_PRINTER_IMAGE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                PrinterVisualProfileBuilder.clearUserImage(applicationContext, printerId)
+                mapOf("ok" to true)
+            }
+
             // I-5 (§3): newest-first discovery history.
             FlutterUiBridgeContract.METHOD_GET_DISCOVERY_HISTORY -> respondAsync(result) {
                 val limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 50
@@ -1186,9 +1205,49 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    private fun pickPrinterImage(printerId: String, result: MethodChannel.Result) {
+        if (pendingPrinterImageResult != null) {
+            result.error("pick_in_progress", "A photo pick is already in progress.", null)
+            return
+        }
+        pendingPrinterImageResult = result
+        pendingPrinterImageId = printerId
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, REQUEST_PICK_PRINTER_IMAGE)
+        } catch (error: Throwable) {
+            pendingPrinterImageResult = null
+            pendingPrinterImageId = null
+            result.error("picker_failed", error.message ?: "Failed to open the photo picker", null)
+        }
+    }
+
+    private fun handlePickedPrinterImage(uri: Uri?) {
+        val result = pendingPrinterImageResult ?: return
+        val printerId = pendingPrinterImageId
+        pendingPrinterImageResult = null
+        pendingPrinterImageId = null
+        if (uri == null || printerId == null) {
+            result.success(mapOf("ok" to false, "cancelled" to true))
+            return
+        }
+        respondAsync(result) {
+            val failure = PrinterVisualProfileBuilder.saveUserImage(applicationContext, printerId, uri)
+            if (failure == null) mapOf("ok" to true) else mapOf("ok" to false, "error" to failure)
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_PICK_PRINTER_IMAGE) {
+            handlePickedPrinterImage(if (resultCode == Activity.RESULT_OK) data?.data else null)
+            return
+        }
         if (requestCode == REQUEST_PICK_PRINT_SOURCE) {
             if (resultCode != Activity.RESULT_OK) {
                 handlePickedDocument(null)
@@ -2433,6 +2492,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     companion object {
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
         private const val REQUEST_CAMERA_SCAN = 42021
+        private const val REQUEST_PICK_PRINTER_IMAGE = 42022
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020

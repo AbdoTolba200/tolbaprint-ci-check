@@ -10,6 +10,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'print_readiness.dart';
 
 /// Step 1 of the print journey: pick a document.
 ///
@@ -29,6 +30,25 @@ class PrintSourceScreen extends StatefulWidget {
 
 class _PrintSourceScreenState extends State<PrintSourceScreen> {
   bool _picking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Phase 2e: fewer taps. With no printer chosen yet, use the printer the user
+    // flagged as default (their explicit setting). Never printers.first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = widget.bridge.selectedPrinterId ?? '';
+      if (current.isNotEmpty && widget.bridge.printerById(current) != null) return;
+      for (final p in widget.bridge.printers) {
+        if (p.isDefault) {
+          widget.bridge.selectPrinter(p.id);
+          if (mounted) setState(() {});
+          return;
+        }
+      }
+    });
+  }
 
   Future<void> _pick() async {
     setState(() => _picking = true);
@@ -68,6 +88,8 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           const PrintFlowStepper(current: PrintFlowStep.source),
+          const SizedBox(height: 12),
+          _TargetPrinterRow(bridge: widget.bridge, setSection: widget.setSection),
           const SizedBox(height: 20),
           SectionHeader(
             title: l10n.sourceTitle,
@@ -152,12 +174,43 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    PremiumButton(
-                      onPressed: () => widget.setSection(AppSection.preview),
-                      label: l10n.sourceContinuePreview,
-                      icon: Icons.arrow_forward_rounded,
-                    ),
+                    Builder(builder: (context) {
+                      final support =
+                          DocumentSupportCheck.check(preview.fileName, l10n.localeName);
+                      final blocked = support.level == DocumentSupport.unsupported;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (support.message.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  blocked ? Icons.block_rounded : Icons.info_outline_rounded,
+                                  size: 20,
+                                  color: blocked ? Theme.of(context).colorScheme.error : TolbaColors.warning,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    support.message,
+                                    key: const ValueKey('source-support-message'),
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          PremiumButton(
+                            onPressed: blocked ? null : () => widget.setSection(AppSection.preview),
+                            label: l10n.sourceContinuePreview,
+                            icon: Icons.arrow_forward_rounded,
+                          ),
+                        ],
+                      );
+                    }),
                   ],
                 ),
               ),
@@ -286,6 +339,47 @@ class _SupportRow extends StatelessWidget {
             text,
             style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Phase 2e: always-visible "printing to ..." row with a one-tap change, so the
+/// printer choice is explicit from the first step of the print flow.
+class _TargetPrinterRow extends StatelessWidget {
+  const _TargetPrinterRow({required this.bridge, required this.setSection});
+
+  final TolbaBridge bridge;
+  final void Function(AppSection) setSection;
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final printer = bridge.printerById(bridge.selectedPrinterId ?? '');
+    final text = printer == null
+        ? (ar ? 'لم تختر طابعة بعد' : 'No printer chosen yet')
+        : (ar ? 'الطباعة على: ${printer.displayName}' : 'Printing to: ${printer.displayName}');
+    return Row(
+      children: [
+        Icon(
+          printer == null ? Icons.print_disabled_rounded : Icons.print_rounded,
+          size: 20,
+          color: printer == null ? TolbaColors.warning : TolbaColors.primary,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('source-change-printer'),
+          onPressed: () => setSection(AppSection.discoveryResults),
+          child: Text(printer == null ? (ar ? 'اختر' : 'Choose') : (ar ? 'تغيير' : 'Change')),
         ),
       ],
     );

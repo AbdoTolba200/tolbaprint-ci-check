@@ -8,6 +8,8 @@ import '../models/app_models.dart';
 ///    printer's own option labels for the summary.
 /// 3. [PrintReadiness.looksLikeAuthFailure] spots "printer wants a password"
 ///    errors (Phase 1 reasons) so the UI can offer a direct fix.
+enum JobFailureKind { auth, uncertain, other }
+
 enum ReadinessBlocker { noPrinter, capabilityNotReady, pageCountUnknown }
 
 class PrintReadiness {
@@ -58,4 +60,70 @@ class PrintReadiness {
         m.contains('كلمة المرور') ||
         m.contains('اسم مستخدم');
   }
+
+  /// Phase 2d: classifies a failed job's reason so the UI can offer the right next step.
+  static JobFailureKind failureKind(String reason) {
+    if (looksLikeAuthFailure(reason)) return JobFailureKind.auth;
+    final m = reason.toLowerCase();
+    if (m.contains('uncertain') || m.contains('غير مؤكد')) return JobFailureKind.uncertain;
+    return JobFailureKind.other;
+  }
+
+  static String failureHint(JobFailureKind kind, String locale) {
+    final ar = locale == 'ar';
+    switch (kind) {
+      case JobFailureKind.auth:
+        return ar
+            ? 'الطابعة طلبت اسم مستخدم وكلمة مرور. احفظهم في صفحة الطابعة وأعد المحاولة.'
+            : 'The printer wants a username and password. Save them on the printer page, then retry.';
+      case JobFailureKind.uncertain:
+        return ar
+            ? 'النتيجة غير مؤكدة: ممكن الطابعة طبعت. شوف الطابعة قبل إعادة المحاولة علشان ما تتكررش الطباعة.'
+            : 'The result is uncertain: the printer may have printed. Check the printer before retrying to avoid a duplicate.';
+      case JobFailureKind.other:
+        return '';
+    }
+  }
 }
+
+/// Phase 3: how well the app can print a picked document, decided from its name
+/// before the user spends time on setup. Mirrors the Kotlin side
+/// (DocxTextExtractor / UnsupportedOfficeFormat) so the UI never promises more.
+enum DocumentSupport { full, textOnly, unsupported }
+
+class DocumentSupportInfo {
+  const DocumentSupportInfo(this.level, this.message);
+  final DocumentSupport level;
+  final String message;
+}
+
+class DocumentSupportCheck {
+  static const _unsupported = {
+    'xlsx', 'xlsm', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf', 'doc',
+  };
+
+  static DocumentSupportInfo check(String fileName, String locale) {
+    final ar = locale == 'ar';
+    final name = fileName.trim().toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1);
+    if (ext == 'docx') {
+      return DocumentSupportInfo(
+        DocumentSupport.textOnly,
+        ar
+            ? 'ملف Word: هيتطبع النص فقط بدون التنسيق والصور. لو محتاج الشكل الأصلي احفظه PDF.'
+            : 'Word file: only the text prints, without formatting or images. Save as PDF to keep the layout.',
+      );
+    }
+    if (_unsupported.contains(ext)) {
+      return DocumentSupportInfo(
+        DocumentSupport.unsupported,
+        ar
+            ? 'الصيغة دي مش مدعومة للطباعة المباشرة. افتح الملف في تطبيقه وصدّره PDF، وبعدين اختاره هنا.'
+            : 'This format cannot be printed directly. Open it in its app, export to PDF, then pick it here.',
+      );
+    }
+    return const DocumentSupportInfo(DocumentSupport.full, '');
+  }
+}
+
