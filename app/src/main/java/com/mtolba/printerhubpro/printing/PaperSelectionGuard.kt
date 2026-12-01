@@ -112,12 +112,15 @@ object PaperSelectionGuard {
      */
     fun suggestMonochrome(needs: JobNeeds, snapshot: PrinterSnapshot, lowThresholdPercent: Int = 10): Reason? {
         if (needs.colorContent != true) return null
-        val colourLow = snapshot.supplies
-            .filter { it.channel.uppercase() !in setOf("K", "BLACK", "BK") }
+        // 7c P1: only consumables that put colour on paper can justify monochrome. A low drum or
+        // fuser is a maintenance item, not a reason to print a colour document in black and white.
+        val colourants = snapshot.supplies.filter { isColourant(it) }
+        val colourLow = colourants
+            .filter { !isBlackChannel(it.channel) }
             .filter { it.levelPercent != null && it.levelPercent!! < lowThresholdPercent }
             .minByOrNull { it.levelPercent ?: 100 }
             ?: return null
-        val black = snapshot.supplies.firstOrNull { it.channel.uppercase() in setOf("K", "BLACK", "BK") }
+        val black = colourants.firstOrNull { isBlackChannel(it.channel) }
         val blackLevel = black?.levelPercent
         if (blackLevel != null && blackLevel < lowThresholdPercent) return null
         return Reason(
@@ -126,5 +129,25 @@ object PaperSelectionGuard {
                 "المستند ملوّن، فالقرار لك وليس للتطبيق.",
             colourLow.source
         )
+    }
+
+    /** Ink or toner only: drums, fusers, waste boxes and maintenance kits never carry colour content. */
+    private fun isColourant(supply: ReportedSupply): Boolean {
+        if (supply.kind != SupplyKind.INK && supply.kind != SupplyKind.TONER) return false
+        // Belt and braces: some sources report a drum under the default kind.
+        val c = supply.channel.trim().lowercase()
+        return !(c.contains("drum") || c.contains("fuser") || c.contains("waste") ||
+            c.contains("maintenance") || c.contains("kit") || c.contains("belt"))
+    }
+
+    /**
+     * Black is a family, not the letter K: printers report K, BK, Black, "Black Toner", and localised
+     * labels. A black supply whose channel string was not literally K used to count as a colour
+     * channel, so a nearly-empty black cartridge looked like a colour problem.
+     */
+    private fun isBlackChannel(channel: String): Boolean {
+        val c = channel.trim().uppercase()
+        return c == "K" || c == "BK" || c == "BLACK" || c.startsWith("BLACK") || c.contains("BLACK") ||
+            c == "اسود" || c == "أسود"
     }
 }
