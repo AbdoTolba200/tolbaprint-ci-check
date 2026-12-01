@@ -82,6 +82,17 @@ object TruthfulStateEngine {
             put("mergedClassification", merged.classification)
             put("mergedReason", merged.reason)
             put("traceRequestId", merged.traceRequestId)
+            // Spec 8 honesty: the Rust Get-Printer-Attributes request already asks
+            // for document-format-supported, but the merge never persisted it, so
+            // nothing could warn BEFORE printing that an image/PDF will be rejected.
+            // Persist the raw list now; absent attribute = not written (never
+            // claim support the printer did not report).
+            val documentFormats = documentFormatsFromIppAttributes(ippResult?.attributes)
+            if (documentFormats.isNotEmpty()) {
+                put("ippDocumentFormats", JSONArray(documentFormats))
+                put("ippDocumentFormatsSource", "IPP_GET_PRINTER_ATTRIBUTES")
+                put("ippDocumentFormatsVerifiedAt", System.currentTimeMillis())
+            }
         }.toString()
 
         val trayStatusJson = JSONArray().apply {
@@ -144,6 +155,23 @@ object TruthfulStateEngine {
             recommendationLines = merged.recommendations,
             inkLevelsJson = inkLevelsJson
         )
+    }
+
+    /**
+     * Spec 8: extract the `document-format-supported` values a real
+     * Get-Printer-Attributes answer carried. Multi-valued IPP attributes arrive as
+     * repeated entries; values are kept verbatim (MIME strings, no normalization)
+     * and de-duplicated. Empty when the printer did not report the attribute.
+     */
+    fun documentFormatsFromIppAttributes(attributes: List<RustNetBridge.IppAttribute>?): List<String> {
+        if (attributes.isNullOrEmpty()) return emptyList()
+        return attributes
+            .asSequence()
+            .filter { it.name.equals("document-format-supported", ignoreCase = true) }
+            .map { it.value.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toList()
     }
 
     fun applySnapshot(printer: PrinterDevice, snapshot: CoreStatusSnapshot): PrinterDevice {

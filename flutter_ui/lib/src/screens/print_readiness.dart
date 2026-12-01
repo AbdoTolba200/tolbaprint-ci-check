@@ -110,7 +110,48 @@ class DocumentSupportCheck {
     'xlsx', 'xlsm', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf', 'doc',
   };
 
-  static DocumentSupportInfo check(String fileName, String locale) {
+  static const _imageExts = {
+    'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff',
+  };
+
+  /// The MIME type the host core actually submits for [ext]; the document
+  /// picker's own [mimeType] wins when it provides one.
+  static String mimeFor(String ext, String mimeType) {
+    if (mimeType.isNotEmpty) return mimeType.toLowerCase();
+    switch (ext) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'gif':
+        return 'image/gif';
+      case 'bmp':
+        return 'image/bmp';
+      case 'webp':
+        return 'image/webp';
+      case 'tif':
+      case 'tiff':
+        return 'image/tiff';
+    }
+    return '';
+  }
+
+  /// [documentFormats]: the formats the selected printer REPORTED via IPP
+  /// document-format-supported (persisted in capabilitiesJson). Empty = the
+  /// printer never reported formats, so nothing extra is claimed. When it is
+  /// non-empty and the file's actual format is not listed, a warn-not-block
+  /// note is added: the printer may reject the file, PDF is the reliable
+  /// choice. application/octet-stream counts as "accepts raw streams" (no
+  /// conclusion drawn); image/urf (AirPrint raster) counts as JPEG/PNG.
+  static DocumentSupportInfo check(
+    String fileName,
+    String locale, {
+    List<String> documentFormats = const [],
+    String mimeType = '',
+  }) {
     final ar = locale == 'ar';
     final name = fileName.trim().toLowerCase();
     final dot = name.lastIndexOf('.');
@@ -130,6 +171,22 @@ class DocumentSupportCheck {
             ? 'الصيغة دي مش مدعومة للطباعة المباشرة. افتح الملف في تطبيقه وصدّره PDF، وبعدين اختاره هنا.'
             : 'This format cannot be printed directly. Open it in its app, export to PDF, then pick it here.',
       );
+    }
+    if (documentFormats.isNotEmpty && (ext == 'pdf' || _imageExts.contains(ext))) {
+      final formats = documentFormats.map((f) => f.toLowerCase()).toSet();
+      if (!formats.contains('application/octet-stream')) {
+        final actual = mimeFor(ext, mimeType);
+        final urfCoversImage = (actual == 'image/jpeg' || actual == 'image/png') &&
+            formats.contains('image/urf');
+        if (!formats.contains(actual) && !urfCoversImage) {
+          return DocumentSupportInfo(
+            DocumentSupport.textOnly,
+            ar
+                ? 'لم تبلغ الطابعة عن قبول صيغة هذا الملف ضمن صيغها المعلنة (${documentFormats.take(4).join('، ')}). قد ترفض الملف أو تطبع ناتجاً غير صالح؛ PDF هو الخيار المضمون.'
+                : "The printer's reported formats (${documentFormats.take(4).join(', ')}) do not list this file's format. It may reject the file or print invalid output; PDF is the reliable choice.",
+          );
+        }
+      }
     }
     return const DocumentSupportInfo(DocumentSupport.full, '');
   }

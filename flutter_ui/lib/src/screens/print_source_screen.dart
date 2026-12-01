@@ -175,8 +175,16 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                       ),
                     ],
                     Builder(builder: (context) {
-                      final support =
-                          DocumentSupportCheck.check(preview.fileName, l10n.localeName);
+                      // Spec 8: when the selected printer reported its accepted
+                      // formats, warn before printing a file it did not list.
+                      final targetPrinter = widget.bridge
+                          .printerById(widget.bridge.selectedPrinterId ?? '');
+                      final support = DocumentSupportCheck.check(
+                        preview.fileName,
+                        l10n.localeName,
+                        documentFormats: targetPrinter?.documentFormats ?? const [],
+                        mimeType: preview.mimeType,
+                      );
                       final blocked = support.level == DocumentSupport.unsupported;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

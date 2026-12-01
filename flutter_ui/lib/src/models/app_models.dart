@@ -45,6 +45,8 @@ class PrinterSummaryVm {
     this.macHint = '',
     this.hostName = '',
     this.lastStatusDetails = '',
+    this.capabilitiesJson = '',
+    this.documentFormats = const [],
     this.hotspots = const [],
   });
 
@@ -90,6 +92,11 @@ class PrinterSummaryVm {
   final String macHint;
   final String hostName;
   final String lastStatusDetails;
+  /// Raw capabilities payload as persisted after the last probe (may be blank).
+  final String capabilitiesJson;
+  /// Formats the printer REPORTED via IPP document-format-supported (spec 8).
+  /// Empty when the printer never reported them; never inferred.
+  final List<String> documentFormats;
   // Printer Visual Intelligence (spec §3) — catalog-provided component hotspots.
   final List<ComponentHotspotVm> hotspots;
 
@@ -134,8 +141,27 @@ class PrinterSummaryVm {
         macHint: map['macHint']?.toString() ?? '',
         hostName: map['hostName']?.toString() ?? '',
         lastStatusDetails: map['lastStatusDetails']?.toString() ?? '',
+        capabilitiesJson: map['capabilitiesJson']?.toString() ?? '',
+        documentFormats:
+            _parseDocumentFormats(map['capabilitiesJson']?.toString() ?? ''),
         hotspots: ComponentHotspotVm.listFrom(map['hotspots']),
       );
+
+  static List<String> _parseDocumentFormats(String capabilitiesJson) {
+    if (capabilitiesJson.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(capabilitiesJson);
+      if (decoded is! Map) return const [];
+      final raw = decoded['ippDocumentFormats'];
+      if (raw is! List) return const [];
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
 }
 
 /// Printer Visual Intelligence (spec §3) — one interactive marker on the model
