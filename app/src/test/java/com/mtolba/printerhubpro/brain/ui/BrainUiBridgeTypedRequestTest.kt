@@ -57,6 +57,23 @@ class BrainUiBridgeTypedRequestTest {
         assertEquals("request", r["reason"])
     }
 
+    @Test fun interpretRefusesStaplingOutLoudAndNeverReachesThePort() {
+        val port = FakePort(reading = TextInterpretationView(mapOf("copies" to "2"), "request"))
+        BrainUiBridge.port = port
+        val r = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "اطبع نسختين ودبسهم")
+        assertEquals(false, r["ok"])
+        assertEquals(listOf(mapOf("key" to "staple", "code" to "NOT_SUPPORTED")), r["refusals"])
+        assertEquals(null, port.lastText)
+        val e = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "2 copies stapled")
+        assertEquals(listOf(mapOf("key" to "staple", "code" to "NOT_SUPPORTED")), e["refusals"])
+    }
+
+    @Test fun interpretStillAnswersAnOrdinaryRequest() {
+        BrainUiBridge.port = FakePort(reading = TextInterpretationView(mapOf("copies" to "2"), "request"))
+        val r = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "2 copies")
+        assertEquals(true, r["ok"])
+    }
+
     @Test fun interpretDropsKeysThatAreNotDraftFields() {
         val port = FakePort(
             reading = TextInterpretationView(

@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.brain.ui
 
 import com.mtolba.printerhubpro.brain.LocalText
+import com.mtolba.printerhubpro.brain.UnsupportedFinishing
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -124,6 +125,14 @@ object BrainUiBridge {
     private suspend fun interpret(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
         val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
         val text = textOf(args["text"]) ?: return fail("BAD_ARGUMENT")
+        // Stapling, punching and binding cannot be requested from this app: refuse the whole request
+        // out loud, before any reader sees it, instead of dropping the word or faking success.
+        UnsupportedFinishing.detect(text)?.let {
+            return mapOf(
+                "ok" to false,
+                "refusals" to listOf(mapOf("key" to it.key, "code" to "NOT_SUPPORTED"))
+            )
+        }
         val view = withTimeoutOrNull(TEXT_BUDGET_MS) {
             p.interpretRequest(
                 id,
