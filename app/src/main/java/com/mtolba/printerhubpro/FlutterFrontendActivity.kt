@@ -151,6 +151,29 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingExternalUris = extractExternalUris(intent)
+        requestNotificationPermissionOnce()
+    }
+
+    /**
+     * Android 13+ shows no notification (job done, printer offline, paper out,
+     * toner low) without the POST_NOTIFICATIONS runtime permission. The Flutter
+     * shell is the launcher and never asked for it (only the legacy Compose
+     * MainActivity did). Ask once per install; if the user declines, the system
+     * and Settings own any later change, so the app does not nag.
+     */
+    private fun requestNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val prefs = getSharedPreferences("tolba_runtime_flags", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("notif_permission_asked", false)) return
+        prefs.edit().putBoolean("notif_permission_asked", true).apply()
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_POST_NOTIFICATIONS
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -2509,6 +2532,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     companion object {
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
+        private const val REQUEST_POST_NOTIFICATIONS = 42022
         private const val REQUEST_CAMERA_SCAN = 42021
         private const val REQUEST_PICK_PRINTER_IMAGE = 42022
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
