@@ -175,52 +175,147 @@ object TruthfulStateEngine {
     }
 
     /**
-     * I-3 (spec §5.3): maps real consumable entries from a Rust merge result into the
-     * legacy {"K","C","M","Y"} inkLevelsJson, matched by consumable name keywords
-     * (black/cyan/magenta/yellow; generic "toner"/"ink" names map to the black channel
-     * of mono printers). Non-channel supplies are retained under a normalized name key
-     * so drum/fuser/waste/maintenance telemetry is not silently discarded. Percent = round(level/max*100) as computed
-     * by mergeCapabilityStatus (only for entries with real level AND maxCapacity —
-     * sentinels -2/-3 stay negative), clamped 0..100 here. Unmatched channels stay -1.
-     * Returns "" when no channel carries a real value, so callers can preserve the
-     * printer's existing inkLevelsJson instead of writing all-sentinel data.
+     * I-3 (spec §5.3): maps real consumable entries from a Rust merge result into
+     * inkLevelsJson. The legacy flat {"K","C","M","Y"} keys are still written
+     * (plus flat keys for non-channel supplies) so existing readers keep working.
+     * Alongside them a "v2" object (PVI_DESIGN.md §3) carries the FULL channel
+     * set — photoBlack/gray/lightCyan/lightMagenta included — and per-supply
+     * entries with level|sentinel(-1/-2/-3), status and source. Sentinels are
+     * never mapped to 0 or 100. The legacy flat channel keys keep legacy
+     * semantics (real percents only, unmatched = -1); the v2 object preserves
+     * UNKNOWN/UNSUPPORTED per channel. Percent = round(level/max*100) as computed
+     * by mergeCapabilityStatus, clamped 0..100 upstream. Returns "" when no entry
+     * carries a real value, so callers can preserve the printer's existing
+     * inkLevelsJson instead of writing all-sentinel data.
      */
     fun inkLevelsJsonFromConsumables(consumables: List<RustNetBridge.MergedConsumable>): String {
-        val levels = linkedMapOf("K" to -1, "C" to -1, "M" to -1, "Y" to -1)
+        val legacyLevels = linkedMapOf("K" to -1, "C" to -1, "M" to -1, "Y" to -1)
+        val channelLevels = linkedMapOf<String, Int>() // colorChannel -> level or sentinel
         val otherLevels = linkedMapOf<String, Int>()
+        val supplyEntries = mutableListOf<Triple<String, String, Int>>() // name, type, level
         consumables.forEach { consumable ->
             val name = consumable.name.trim().lowercase(Locale.US)
             if (name.isBlank()) return@forEach
-            val percent = consumable.levelPercent.takeIf { it in 0..100 } ?: return@forEach
+            val percent = consumable.levelPercent
+            // Real levels are 0..100; -1/-2/-3 are sentinels; anything else is junk.
+            if (percent < -3 || percent > 100) return@forEach
             // Names such as "waste toner" must remain a maintenance supply;
-            // the generic toner keyword must not misclassify them as K.
+            // the generic toner keyword must not misclassify them as black.
             val nonChannel = listOf("waste", "drum", "fuser", "maintenance", "adf", "roller")
                 .any { name.contains(it) }
-            val channel = when {
+            // Order matters: "photo black" before "black", "light cyan" before "cyan".
+            val colorChannel = when {
                 nonChannel -> null
-                name.contains("cyan") -> "C"
-                name.contains("magenta") -> "M"
-                name.contains("yellow") -> "Y"
-                name.contains("black") || name.contains("toner") || name.contains("ink") -> "K"
+                name.contains("photo") && name.contains("black") -> "photoBlack"
+                name.contains("gray") || name.contains("grey") -> "gray"
+                name.contains("light") && name.contains("cyan") -> "lightCyan"
+                name.contains("light") && name.contains("magenta") -> "lightMagenta"
+                name.contains("cyan") -> "cyan"
+                name.contains("magenta") -> "magenta"
+                name.contains("yellow") -> "yellow"
+                name.contains("black") || name.contains("toner") || name.contains("ink") -> "black"
                 else -> null
             }
-            if (channel != null) {
-                if (levels[channel] == -1) levels[channel] = percent
+            if (colorChannel != null) {
+                if (colorChannel !in channelLevels) channelLevels[colorChannel] = percent
+                if (percent in 0..100) {
+                    legacyKeyForColorChannel(colorChannel)?.let { legacyKey ->
+                        if (legacyLevels[legacyKey] == -1) legacyLevels[legacyKey] = percent
+                    }
+                }
             } else {
                 val key = name.replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { return@forEach }
+                supplyEntries.add(Triple(name, supplyTypeFor(name), percent))
                 // JSONObject keys are stable across probes and preserve the raw
                 // telemetry value for non-ink visual-profile components.
-                otherLevels.putIfAbsent(key, percent)
+                if (percent in 0..100) otherLevels.putIfAbsent(key, percent)
             }
         }
-        if (levels.values.none { it >= 0 } && otherLevels.isEmpty()) return ""
+        if (legacyLevels.values.none { it >= 0 } &&
+            channelLevels.values.none { it >= 0 } &&
+            otherLevels.isEmpty()
+        ) {
+            return ""
+        }
+        val v2 = JSONObject()
+            .put(
+                "channels",
+                JSONArray().apply {
+                    channelLevels.forEach { (colorChannel, level) ->
+                        put(
+                            JSONObject()
+                                .put("channel", channelCodeFor(colorChannel))
+                                .put("colorChannel", colorChannel)
+                                .put("level", level)
+                                .put("status", statusForInkLevel(level))
+                                .put("source", "PRINTER_TELEMETRY")
+                        )
+                    }
+                }
+            )
+            .put(
+                "consumables",
+                JSONArray().apply {
+                    supplyEntries.forEach { (name, type, level) ->
+                        put(
+                            JSONObject()
+                                .put("name", name)
+                                .put("type", type)
+                                .put("level", level)
+                                .put("status", statusForInkLevel(level))
+                                .put("source", "PRINTER_TELEMETRY")
+                        )
+                    }
+                }
+            )
         return JSONObject()
-            .put("K", levels.getValue("K"))
-            .put("C", levels.getValue("C"))
-            .put("M", levels.getValue("M"))
-            .put("Y", levels.getValue("Y"))
+            .put("K", legacyLevels.getValue("K"))
+            .put("C", legacyLevels.getValue("C"))
+            .put("M", legacyLevels.getValue("M"))
+            .put("Y", legacyLevels.getValue("Y"))
             .apply { otherLevels.forEach { (key, value) -> put(key, value) } }
+            .put("v2", v2)
             .toString()
+    }
+
+    private fun legacyKeyForColorChannel(colorChannel: String): String? = when (colorChannel) {
+        "black" -> "K"
+        "cyan" -> "C"
+        "magenta" -> "M"
+        "yellow" -> "Y"
+        else -> null
+    }
+
+    private fun channelCodeFor(colorChannel: String): String = when (colorChannel) {
+        "black" -> "K"
+        "cyan" -> "C"
+        "magenta" -> "M"
+        "yellow" -> "Y"
+        "photoBlack" -> "PK"
+        "gray" -> "GY"
+        "lightCyan" -> "LC"
+        "lightMagenta" -> "LM"
+        else -> colorChannel
+    }
+
+    /** Sentinel-safe status; -1/-2/-3 are never mapped to 0 or 100. */
+    private fun statusForInkLevel(level: Int): String = when {
+        level == 0 -> "EMPTY"
+        level in 1..15 -> "LOW"
+        level in 16..100 -> "OK"
+        level == -2 -> "UNKNOWN"
+        level == -3 -> "UNSUPPORTED"
+        else -> "NOT_REPORTED"
+    }
+
+    private fun supplyTypeFor(name: String): String = when {
+        name.contains("waste") -> "waste"
+        name.contains("drum") -> "drum"
+        name.contains("fuser") -> "fuser"
+        name.contains("maintenance") -> "maintenance"
+        name.contains("adf") -> "adf"
+        name.contains("roller") -> "roller"
+        else -> "other"
     }
 
     private fun RustNetBridge.IppOperationResult.toJson(): JSONObject {

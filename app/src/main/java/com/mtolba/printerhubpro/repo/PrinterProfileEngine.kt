@@ -293,12 +293,20 @@ object PrinterProfileEngine {
         val c = obj.optInt("C", obj.optInt("c", -1))
         val m = obj.optInt("M", obj.optInt("m", -1))
         val y = obj.optInt("Y", obj.optInt("y", -1))
-        return JSONObject()
+        val normalized = JSONObject()
             .put("K", k)
             .put("C", c)
             .put("M", m)
             .put("Y", y)
-            .toString()
+        // Preserve extended telemetry written by TruthfulStateEngine (spec §5.3):
+        // flat non-channel supply keys and the v2 object survive profiling.
+        obj.keys().forEach { key ->
+            if (key in setOf("K", "C", "M", "Y", "k", "c", "m", "y", "v2")) return@forEach
+            val level = obj.optInt(key, Int.MIN_VALUE)
+            if (level != Int.MIN_VALUE) normalized.put(key, level)
+        }
+        obj.optJSONObject("v2")?.let { normalized.put("v2", it) }
+        return normalized.toString()
     }
 
     private fun normalizeTrayTelemetry(value: String): String {

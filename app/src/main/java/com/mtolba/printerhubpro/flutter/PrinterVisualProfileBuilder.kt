@@ -469,7 +469,7 @@ object PrinterVisualProfileBuilder {
             !(printer.trayTruth.equals("NOT_REPORTED", true) || printer.trayTruth.equals("UNSUPPORTED", true))
 
         val components = mutableListOf<Map<String, Any?>>()
-        val coveredInkChannels = mutableSetOf<String>()
+        val coveredColorChannels = mutableSetOf<String>()
         val lastUpdated = printer.lastCapabilitiesSync.takeIf { it > 0 }
         // The persisted model does not record the transport (IPP/SNMP/PJL)
         // per component.  Keep the provenance truthful without guessing a
@@ -487,9 +487,7 @@ object PrinterVisualProfileBuilder {
                 lastUpdated = lastUpdated,
                 source = telemetrySource
             )
-            if (component.colorChannel in legacyInkChannelKeys.values) {
-                legacyInkChannelKeys[component.colorChannel]?.let { coveredInkChannels.add(it) }
-            }
+            coveredColorChannels.add(component.colorChannel)
             components.add(
                 componentMap(
                     id = component.id,
@@ -510,16 +508,15 @@ object PrinterVisualProfileBuilder {
 
         // Live consumables with no profile entry → list-only, telemetry-named.
         if (profile == null || consumablesProbed) {
-            legacyInkChannelKeys.forEach { (colorChannel, legacyKey) ->
-                if (legacyKey in coveredInkChannels) return@forEach
-                val entry = ink[legacyKey] ?: return@forEach
+            ink.forEach { (colorChannel, entry) ->
+                if (colorChannel in coveredColorChannels) return@forEach
                 val reported = entry.level != null
                 val meaningful = reported || entry.status !in setOf(STATUS_NOT_REPORTED, STATUS_UNSUPPORTED)
                 if (!consumablesProbed && !reported) return@forEach
                 if (!meaningful) return@forEach
                 components.add(
                     componentMap(
-                        id = "live-$legacyKey",
+                        id = "live-$colorChannel",
                         type = consumableTypeFor(printer),
                         name = colorChannelName(colorChannel),
                         colorChannel = colorChannel,
@@ -619,39 +616,76 @@ object PrinterVisualProfileBuilder {
         val mediaName: String = ""
     )
 
+    /**
+     * Ink/toner channels keyed by colorChannel (camelCase). v2 payloads
+     * (inkLevelsJson.v2.channels, spec §5.3) carry the full set — photoBlack,
+     * gray, lightCyan, lightMagenta included — with sentinels preserved.
+     * Legacy flat K/C/M/Y payloads map to black/cyan/magenta/yellow.
+     */
     private fun parseInkChannels(printer: PrinterDevice): Map<String, LiveInkEntry> {
         if (printer.inkLevelsJson.isBlank()) return emptyMap()
         val obj = runCatching { JSONObject(printer.inkLevelsJson) }.getOrNull() ?: return emptyMap()
-        val map = mutableMapOf<String, LiveInkEntry>()
-        for (channel in legacyInkChannelKeys.values) {
-            if (!obj.has(channel)) continue
-            val value = obj.optInt(channel, SENTINEL_NOT_REPORTED)
-            val (level, status) = when (value) {
-                in 0..100 -> {
-                    val level = value
-                    level to when {
-                        level == 0 -> STATUS_EMPTY
-                        level <= 15 -> STATUS_LOW
-                        else -> STATUS_OK
-                    }
-                }
-                SENTINEL_UNKNOWN -> null to STATUS_UNKNOWN
-                SENTINEL_UNSUPPORTED -> null to STATUS_UNSUPPORTED
-                SENTINEL_NOT_REPORTED -> null to STATUS_NOT_REPORTED
-                else -> null to STATUS_UNKNOWN
+        val v2 = obj.optJSONObject("v2")
+        if (v2 != null) {
+            val map = mutableMapOf<String, LiveInkEntry>()
+            val arr = v2.optJSONArray("channels") ?: return map
+            for (i in 0 until arr.length()) {
+                val entry = arr.optJSONObject(i) ?: continue
+                val colorChannel = entry.optString("colorChannel").trim()
+                if (colorChannel.isBlank()) continue
+                map[colorChannel] = liveInkEntryFromRaw(entry.optInt("level", SENTINEL_NOT_REPORTED))
             }
-            map[channel] = LiveInkEntry(level, status)
+            return map
+        }
+        val map = mutableMapOf<String, LiveInkEntry>()
+        for ((colorChannel, legacyKey) in legacyInkChannelKeys) {
+            if (!obj.has(legacyKey)) continue
+            map[colorChannel] = liveInkEntryFromRaw(obj.optInt(legacyKey, SENTINEL_NOT_REPORTED))
         }
         return map
     }
 
-    /** Parses non-channel consumables retained in the legacy JSON envelope. */
+    /** Sentinel-safe level/status; -1/-2/-3 are never mapped to 0 or 100. */
+    private fun liveInkEntryFromRaw(value: Int): LiveInkEntry {
+        val (level, status) = when (value) {
+            in 0..100 -> {
+                val level = value
+                level to when {
+                    level == 0 -> STATUS_EMPTY
+                    level <= 15 -> STATUS_LOW
+                    else -> STATUS_OK
+                }
+            }
+            SENTINEL_UNKNOWN -> null to STATUS_UNKNOWN
+            SENTINEL_UNSUPPORTED -> null to STATUS_UNSUPPORTED
+            SENTINEL_NOT_REPORTED -> null to STATUS_NOT_REPORTED
+            else -> null to STATUS_UNKNOWN
+        }
+        return LiveInkEntry(level, status)
+    }
+
+    /** Parses non-channel consumables (drum, fuser, waste, ...) from the JSON envelope. */
     private fun parseOtherConsumables(printer: PrinterDevice): Map<String, LiveInkEntry> {
         if (printer.inkLevelsJson.isBlank()) return emptyMap()
         val obj = runCatching { JSONObject(printer.inkLevelsJson) }.getOrNull() ?: return emptyMap()
+        val v2 = obj.optJSONObject("v2")
+        if (v2 != null) {
+            // v2 payload: supplies live in the consumables array with their raw
+            // names; the flat legacy duplicates are ignored to avoid double-counting.
+            val result = mutableMapOf<String, LiveInkEntry>()
+            val arr = v2.optJSONArray("consumables") ?: return result
+            for (i in 0 until arr.length()) {
+                val entry = arr.optJSONObject(i) ?: continue
+                val key = entry.optString("name").trim()
+                    .lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                if (key.isBlank()) continue
+                result[key] = liveInkEntryFromRaw(entry.optInt("level", SENTINEL_NOT_REPORTED))
+            }
+            return result
+        }
         val result = mutableMapOf<String, LiveInkEntry>()
         obj.keys().forEach { key ->
-            if (key in legacyInkChannelKeys.values) return@forEach
+            if (key in legacyInkChannelKeys.values || key == "v2") return@forEach
             val value = obj.optInt(key, SENTINEL_NOT_REPORTED)
             val level = value.takeIf { it in 0..100 }
             val status = when {
@@ -708,8 +742,9 @@ object PrinterVisualProfileBuilder {
     ): Map<String, Any?>? {
         val isConsumable = component.type in setOf("toner", "ink", "inkTank", "ribbon")
         if (isConsumable) {
-            val legacyKey = legacyInkChannelKeys[component.colorChannel]
-            val entry = legacyKey?.let { ink[it] }
+            // Channels are keyed by colorChannel (v2 covers photoBlack/gray/
+            // lightCyan/lightMagenta; legacy K/C/M/Y map to the base four).
+            val entry = ink[component.colorChannel]
             val probed = consumablesProbed || entry?.level != null
             if (!probed) return null
             val (level, status) = when {
@@ -825,6 +860,10 @@ object PrinterVisualProfileBuilder {
         "cyan" -> "#009FE3"
         "magenta" -> "#E5007D"
         "yellow" -> "#FFD500"
+        "photoBlack" -> "#3A3A3A"
+        "gray" -> "#8A8A8A"
+        "lightCyan" -> "#7FD4F0"
+        "lightMagenta" -> "#F08AC8"
         else -> null
     }
 
