@@ -42,7 +42,7 @@ Published SHA-256 (IFM/Jais-3-0.9B-GGUF, read from the Hugging Face API on 2026-
 | `FlatJson` | strict reader for the one answer shape the model may produce: a flat object of plain strings, small integers and string arrays. No escapes, no duplicates, no trailing text |
 | `BrainTaskCodec` | Team 1's `TaskCodec`: builds the prompt and grammar for SuggestSettings, ExplainFault and ClassifyDocument, and decodes the answer back into `BrainResult`. NameScan is not a model job and abstains. Up to four past answers of the same task go into the prompt, dropped one by one until the prompt fits 5000 characters |
 | `LocalModelProvider` | adapter to Team 1's `DecisionProvider`, on top of `BrainTaskCodec`. Every failure path abstains (null) |
-| `LocalTextInterpreter` | Team 1's `LocalTextProvider`: reads a short request (Arabic, Egyptian or English) plus an optional OCR snippet, on the device, and returns settings. The words are sanitized and never logged; the answer is enum names only plus a copy count |
+| `LocalTextInterpreter` | Team 1's `LocalTextProvider`: reads a short request (Arabic, Egyptian or English) on the device and returns settings. The prompt is byte for byte the fine-tuned model's training layout (short system text, one `current:` line, one `request:` line, no few-shot, no printer, document or OCR lines; OCR text is not sent). The words are sanitized and never logged; the answer is enum names only plus a copy count. Changing the prompt requires retraining |
 | `LocalModelFactory` | builds the runtime from a `Context` |
 
 Call `runtime.startLoad()` once from `Application.onCreate` (it does nothing on the caller thread)
