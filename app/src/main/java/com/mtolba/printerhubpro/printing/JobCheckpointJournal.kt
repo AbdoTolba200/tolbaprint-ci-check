@@ -146,7 +146,16 @@ class JobCheckpointJournal(
                 else -> {}
             }
         }
-        val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, (existing?.attempt ?: 0) + 1, now)
+        // A PREPARED entry has already counted this attempt: resolveInterrupted/confirmResend bump
+        // the counter when the user re-arms the key, and begin() used to bump it again, so one
+        // resend was recorded as attempt 3. Nothing was sent for a PREPARED entry, so the number
+        // stays as it is; a FAILED/ACCEPTED/COMPLETED entry starts a genuinely new attempt.
+        val attempt = if (existing?.stage == CheckpointStage.PREPARED) {
+            existing.attempt
+        } else {
+            (existing?.attempt ?: 0) + 1
+        }
+        val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, attempt, now)
         items[key] = cp
         persist()
         BeginDecision.Proceed(cp)

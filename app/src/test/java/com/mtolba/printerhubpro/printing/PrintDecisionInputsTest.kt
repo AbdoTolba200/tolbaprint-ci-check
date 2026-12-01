@@ -125,7 +125,13 @@ class PrintDecisionInputsTest {
     fun `snapshot age comes from lastSeen`() {
         val snapshot = PrintDecisionInputs.snapshot(device(lastSeen = 1_000L), nowMs = 61_000L)
         assertEquals(60L, snapshot.snapshotAgeSeconds)
-        val decision = PrintDecisionEngine.decide(JobNeeds(pages = 1), listOf(snapshot))
+        // The engine's default threshold is 120s; the point here is that the age it scores comes
+        // from lastSeen, so the policy is tightened instead of moving the clock.
+        val decision = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1),
+            listOf(snapshot),
+            DecisionPolicy(staleAfterSeconds = 30)
+        )
         assertTrue(decision.warnings.any { it.code == "STALE_STATE" })
     }
 

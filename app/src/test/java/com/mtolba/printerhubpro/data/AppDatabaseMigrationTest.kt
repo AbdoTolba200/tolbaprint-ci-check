@@ -19,7 +19,8 @@ import java.io.File
 import java.io.FileInputStream
 
 /**
- * Room migration tests for AppDatabase v8 → v9 (unified printer history).
+ * Room migration tests for AppDatabase v8 → v9 (unified printer history), and the whole
+ * v8 → current chain opened through Room itself.
  *
  * Path taken (documented honestly): schema export was DISABLED historically
  * (`exportSchema = false`, no `room.schemaLocation` kapt arg), so NO exported
@@ -48,7 +49,7 @@ import java.io.FileInputStream
  * compared against `TableInfo.read` (room-runtime) — reading the exported 9.json
  * from `app/schemas/` on disk. Test 2 additionally opens the migrated database
  * through Room itself, which re-validates the whole schema against the
- * compiled-in v9 entities and proves the HistoryDao wiring works.
+ * compiled-in entities of the current version and proves the HistoryDao wiring works.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -308,12 +309,14 @@ class AppDatabaseMigrationTest {
             AppDatabase::class.java,
             TEST_DB
         )
-            .addMigrations(AppDatabase.MIGRATION_8_9)
+            // The compiled-in version is 11, so opening the v8 fixture runs the whole chain.
+            // Registering only 8→9 left 9→10 and 10→11 unfound and Room refused to open it.
+            .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
         try {
             // Opening through Room validates the migrated schema against the
-            // compiled-in v9 entities; a schema mismatch would throw here.
+            // compiled-in entities; a schema mismatch would throw here.
             val seeded = kotlinx.coroutines.runBlocking {
                 db.printerDao().getById(SEED_PRINTER_ID)
             }
@@ -338,6 +341,12 @@ class AppDatabaseMigrationTest {
                 assertEquals(1, events.size)
                 assertEquals("trace-1", events.first().traceId)
             }
+
+            // The chain must have run to the end, not stopped at v9: print_decisions is the v11 table.
+            assertTrue(
+                "print_decisions (v11) must exist after the full migration chain",
+                tableExists(db.openHelper.writableDatabase, "print_decisions")
+            )
         } finally {
             db.close()
         }
