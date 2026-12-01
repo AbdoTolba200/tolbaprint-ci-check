@@ -1,0 +1,100 @@
+1	T2	عايز أطبع صورة العيلة بأحسن جودة
+2	T3	فاتورة رقم 4471 الإجمالي 1250 جنيه ضريبة القيمة المضافة 14%
+3	T2	أريد طباعة صورة عائلية بأعلى جودة
+4	T3	فاتورة ضريبية رقم 4471 الإجمالي 1250 جنيهًا ضريبة القيمة المضافة 14%
+5	T2	Print the family photo at best quality
+6	T3	Tax invoice No. 4471 total EGP 1,250 VAT 14%
+7	T2	عقد ٢٠ صفحة، وفرلي ورق وبالأبيض والأسود
+8	T3	شكرا لزيارتكم، كاشير 3، المبلغ المدفوع نقدي 85 جنيه
+9	T2	عقد من عشرين صفحة، أريد توفير الورق وبالأبيض والأسود
+10	T3	شكرًا لزيارتكم، أمين الصندوق 3، المدفوع نقدًا 85 جنيهًا
+11	T2	20-page contract, save paper, black and white
+12	T3	Thank you for shopping, cashier 3, paid cash EGP 85
+13	T2	مسودة سريعة للمذكرة، مش مهم الجودة
+14	T3	جمهورية مصر العربية بطاقة تحقيق الشخصية الرقم القومي 29801011234567
+15	T2	مسودة سريعة للمذكرة، الجودة غير مهمة
+16	T3	جمهورية مصر العربية بطاقة تحقيق الشخصية الرقم القومي 29801011234567
+17	T2	Quick draft of my notes, quality does not matter
+18	T3	Arab Republic of Egypt national ID card number 29801011234567
+19	T2	اطبع الفاتورة على الوش والضهر
+20	T3	عقد إيجار بين الطرف الأول والطرف التاني مدة العقد سنة
+21	T2	اطبع الفاتورة على الوجهين
+22	T3	عقد إيجار بين الطرف الأول والطرف الثاني مدة العقد سنة واحدة
+23	T2	Print the invoice on both sides
+24	T3	Lease agreement between the first party and the second party, term one year
+25	T2	اطبع الفاتورة على الوش والضهر
+26	T3	[صورة فوتوغرافية، مفيش نص]
+27	T2	اطبع الفاتورة على الوجهين
+28	T3	[صورة فوتوغرافية، لا يوجد نص]
+29	T2	Print the invoice on both sides
+30	T3	[photograph, no text detected]
+31	T2	ملف تقويم بالألوان، بيتقلب من فوق زي النتيجة
+32	T3	استمارة طلب التحاق: الاسم ____ تاريخ الميلاد ____ التوقيع ____
+33	T2	تقويم ملوّن يُقلب من الأعلى
+34	T3	استمارة طلب التحاق: الاسم ____ تاريخ الميلاد ____ التوقيع ____
+35	T2	Colour wall calendar that flips from the top
+36	T3	Application form: Name ____ Date of birth ____ Signature ____
+37	T2	بطاقة الرقم القومي، الوش بس، بالألوان
+38	T3	السيد المدير المحترم، تحية طيبة وبعد، أتقدم بطلب إجازة
+39	T2	بطاقة الهوية، وجه واحد فقط، بالألوان
+40	T3	السيد المدير المحترم، تحية طيبة وبعد، أتقدم بطلب إجازة
+41	T2	ID card copy, one side only, in colour
+42	T3	Dear Manager, I am writing to request a leave of absence. Sincerely,
+43	T2	تقرير ٤٠ صفحة للمراجعة، وفر حبر وورق
+44	T3	الفصل الثالث ... وفي صباح اليوم التالي خرج إلى السوق ... صفحة 57
+45	T2	تقرير من أربعين صفحة للمراجعة، وفّر الحبر والورق
+46	T3	الفصل الثالث ... وفي صباح اليوم التالي خرج إلى السوق ... صفحة 57
+47	T2	40-page report for review, save ink and paper
+48	T3	Chapter 3 ... the next morning he walked to the market ... page 57
+49	T2	البوستر ده للعرض، عايزه مبهر
+50	T3	محاضرة ٥ - معادلات - ملحوظات بخط اليد وأسهم
+51	T2	هذا الملصق للعرض، أريده بأفضل مظهر
+52	T3	محاضرة ٥ - معادلات - ملاحظات بخط اليد وأسهم
+53	T2	This poster is for display, make it look its best
+54	T3	Lecture 5 - equations - handwritten notes with arrows
+55	T2	اطبع الجدول بالأبيض والأسود
+56	T3	قائمة مشتريات: عيش، لبن، جبنة
+57	T2	اطبع الجدول بالأبيض والأسود
+58	T3	قائمة مشتريات: خبز، حليب، جبن
+59	T2	Print the spreadsheet in black and white
+60	T3	Shopping list: bread, milk, cheese
+61	S1	IMAGE	1	1	PHOTO	A4,AUTO,AUTO,NORMAL,AUTO	PHOTO,A4,COLOR,SIMPLEX,HIGH,AUTO
+62	S1	IMAGE	1	1	PHOTO	A4,AUTO,AUTO,NORMAL,AUTO	PHOTO,A4,MONO,SIMPLEX,HIGH,AUTO
+63	S1	IMAGE	1	1	PHOTO	A4,AUTO,AUTO,NORMAL,AUTO	PHOTO,A4,COLOR,SIMPLEX,HIGH,AUTO;PHOTO,A4,COLOR,SIMPLEX,HIGH,AUTO
+64	S1	IMAGE	1	1	PHOTO	A4,AUTO,AUTO,NORMAL,AUTO	PHOTO,A4,MONO,SIMPLEX,HIGH,AUTO;PHOTO,A4,MONO,SIMPLEX,HIGH,AUTO
+65	S1	IMAGE	1	1	PHOTO	A4,AUTO,AUTO,NORMAL,AUTO	PHOTO,A4,COLOR,SIMPLEX,HIGH,AUTO;PHOTO,A4,COLOR,SIMPLEX,HIGH,AUTO
+66	S1	PDF	12	1	TEXT_DOCUMENT	A4,AUTO,AUTO,NORMAL,AUTO	TEXT_DOCUMENT,A4,MONO,DUPLEX_LONG,NORMAL,AUTO
+67	S1	PDF	12	1	TEXT_DOCUMENT	A4,AUTO,AUTO,NORMAL,AUTO	TEXT_DOCUMENT,A4,COLOR,DUPLEX_LONG,NORMAL,AUTO
+68	S1	PDF	12	1	TEXT_DOCUMENT	A4,AUTO,AUTO,NORMAL,AUTO	TEXT_DOCUMENT,A4,MONO,DUPLEX_LONG,NORMAL,AUTO;TEXT_DOCUMENT,A4,MONO,DUPLEX_LONG,NORMAL,AUTO
+69	S1	PDF	12	1	TEXT_DOCUMENT	A4,AUTO,AUTO,NORMAL,AUTO	TEXT_DOCUMENT,A4,COLOR,DUPLEX_LONG,NORMAL,AUTO;TEXT_DOCUMENT,A4,COLOR,DUPLEX_LONG,NORMAL,AUTO
+70	S1	PDF	12	1	TEXT_DOCUMENT	A4,AUTO,AUTO,NORMAL,AUTO	TEXT_DOCUMENT,A4,MONO,DUPLEX_LONG,NORMAL,AUTO;TEXT_DOCUMENT,A4,MONO,DUPLEX_LONG,NORMAL,AUTO
+71	S1	XLSX	3	1	SPREADSHEET	A4,AUTO,AUTO,NORMAL,AUTO	SPREADSHEET,A4,MONO,SIMPLEX,DRAFT,AUTO
+72	S1	XLSX	3	1	SPREADSHEET	A4,AUTO,AUTO,NORMAL,AUTO	SPREADSHEET,A4,COLOR,SIMPLEX,DRAFT,AUTO
+73	S1	XLSX	3	1	SPREADSHEET	A4,AUTO,AUTO,NORMAL,AUTO	SPREADSHEET,A4,MONO,SIMPLEX,DRAFT,AUTO;SPREADSHEET,A4,MONO,SIMPLEX,DRAFT,AUTO
+74	S1	XLSX	3	1	SPREADSHEET	A4,AUTO,AUTO,NORMAL,AUTO	SPREADSHEET,A4,COLOR,SIMPLEX,DRAFT,AUTO;SPREADSHEET,A4,COLOR,SIMPLEX,DRAFT,AUTO
+75	S1	XLSX	3	1	SPREADSHEET	A4,AUTO,AUTO,NORMAL,AUTO	SPREADSHEET,A4,MONO,SIMPLEX,DRAFT,AUTO;SPREADSHEET,A4,MONO,SIMPLEX,DRAFT,AUTO
+76	S1	PPTX	20	1	SLIDES	A4,AUTO,AUTO,NORMAL,AUTO	SLIDES,A4,COLOR,DUPLEX_SHORT,NORMAL,AUTO
+77	S1	PPTX	20	1	SLIDES	A4,AUTO,AUTO,NORMAL,AUTO	SLIDES,A4,MONO,DUPLEX_SHORT,NORMAL,AUTO
+78	S1	PPTX	20	1	SLIDES	A4,AUTO,AUTO,NORMAL,AUTO	SLIDES,A4,COLOR,DUPLEX_SHORT,NORMAL,AUTO;SLIDES,A4,COLOR,DUPLEX_SHORT,NORMAL,AUTO
+79	S1	PPTX	20	1	SLIDES	A4,AUTO,AUTO,NORMAL,AUTO	SLIDES,A4,MONO,DUPLEX_SHORT,NORMAL,AUTO;SLIDES,A4,MONO,DUPLEX_SHORT,NORMAL,AUTO
+80	S1	PPTX	20	1	SLIDES	A4,AUTO,AUTO,NORMAL,AUTO	SLIDES,A4,COLOR,DUPLEX_SHORT,NORMAL,AUTO;SLIDES,A4,COLOR,DUPLEX_SHORT,NORMAL,AUTO
+81	S1	PDF	2	1	FORM	A4,AUTO,AUTO,NORMAL,AUTO	FORM,A4,MONO,SIMPLEX,NORMAL,TRAY1
+82	S1	PDF	2	1	FORM	A4,AUTO,AUTO,NORMAL,AUTO	FORM,A4,COLOR,SIMPLEX,NORMAL,TRAY1
+83	S1	PDF	2	1	FORM	A4,AUTO,AUTO,NORMAL,AUTO	FORM,A4,MONO,SIMPLEX,NORMAL,TRAY1;FORM,A4,MONO,SIMPLEX,NORMAL,TRAY1
+84	S1	PDF	2	1	FORM	A4,AUTO,AUTO,NORMAL,AUTO	FORM,A4,COLOR,SIMPLEX,NORMAL,TRAY1;FORM,A4,COLOR,SIMPLEX,NORMAL,TRAY1
+85	S1	PDF	2	1	FORM	A4,AUTO,AUTO,NORMAL,AUTO	FORM,A4,MONO,SIMPLEX,NORMAL,TRAY1;FORM,A4,MONO,SIMPLEX,NORMAL,TRAY1
+86	S1	IMAGE	1	1	RECEIPT	A4,AUTO,AUTO,NORMAL,AUTO	RECEIPT,A4,MONO,SIMPLEX,DRAFT,AUTO
+87	S1	IMAGE	1	1	RECEIPT	A4,AUTO,AUTO,NORMAL,AUTO	RECEIPT,A4,COLOR,SIMPLEX,DRAFT,AUTO
+88	S1	IMAGE	1	1	RECEIPT	A4,AUTO,AUTO,NORMAL,AUTO	RECEIPT,A4,MONO,SIMPLEX,DRAFT,AUTO;RECEIPT,A4,MONO,SIMPLEX,DRAFT,AUTO
+89	S1	IMAGE	1	1	RECEIPT	A4,AUTO,AUTO,NORMAL,AUTO	RECEIPT,A4,COLOR,SIMPLEX,DRAFT,AUTO;RECEIPT,A4,COLOR,SIMPLEX,DRAFT,AUTO
+90	S1	IMAGE	1	1	RECEIPT	A4,AUTO,AUTO,NORMAL,AUTO	RECEIPT,A4,MONO,SIMPLEX,DRAFT,AUTO;RECEIPT,A4,MONO,SIMPLEX,DRAFT,AUTO
+91	S2	PRINTER_OFFLINE
+92	S2	PAPER_EMPTY
+93	S2	PAPER_JAMMED
+94	S2	TONER_LOW
+95	S2	TONER_EMPTY
+96	S2	TRAY_MISMATCH
+97	S2	SLOW_RESPONSE
+98	S2	UNKNOWN
+99	S2	PAPER_EMPTY
+100	S2	TONER_EMPTY
