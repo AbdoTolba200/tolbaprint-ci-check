@@ -16,6 +16,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the task is eligible. Cloud answers are remembered only through [onAccepted], after the gate
  * and after the user accepted them.
  */
+/**
+ * The two thresholds that decide how far a route goes. Order stays rules, then on-device model, then cloud.
+ * To make the cloud ask even after a confident on-device answer (cloud as a second opinion), set
+ * [LOCAL_SUFFICIENT] above 1f. Until the user chooses, a local answer at or above 0.7 ends the route.
+ */
+object RouterDefaults {
+    const val RULES_SUFFICIENT = 0.8f
+    const val LOCAL_SUFFICIENT = 0.7f
+}
+
 class BrainRouter(
     private val rules: DecisionProvider,
     private val local: DecisionProvider?,
@@ -25,7 +35,7 @@ class BrainRouter(
     private val memory: MemoryStore,
     private val env: RouterEnv,
     private val budgets: Budgets = Budgets(),
-    private val sufficientConfidence: Float = 0.8f,
+    private val sufficientConfidence: Float = RouterDefaults.RULES_SUFFICIENT,
     private val cloudEligible: Set<TaskType> = setOf(
         TaskType.SUGGEST_SETTINGS,
         TaskType.EXPLAIN_FAULT,
@@ -34,7 +44,9 @@ class BrainRouter(
     /** Memory examples are for the on-device model. Send them to the cloud only if the consent screen says so. */
     private val examplesToCloud: Boolean = false,
     /** On-device reader for [LocalTextRequest]. There is deliberately no cloud counterpart. */
-    private val localText: LocalTextProvider? = null
+    private val localText: LocalTextProvider? = null,
+    /** An on-device answer at or above this ends the route, so the cloud is not asked after it. */
+    private val localSufficientConfidence: Float = RouterDefaults.LOCAL_SUFFICIENT
 ) {
     /** [callGate] overrides the constructor gate for this call (the print flow passes one built from the live printer state). */
     suspend fun route(request: BrainRequest, callGate: SuggestionGate = gate): BrainResult {
@@ -48,6 +60,7 @@ class BrainRouter(
             val r = attempt(local, request, callGate, minOf(budgets.localMs, remaining()), withExamples = true)
             if (r != null && r.meta.confidence > best.meta.confidence) best = r
             if (best.meta.confidence >= sufficientConfidence) return best
+            if (best.meta.source == BrainSource.LOCAL_MODEL && best.meta.confidence >= localSufficientConfidence) return best
         }
 
         val cloudOk = cloud != null &&

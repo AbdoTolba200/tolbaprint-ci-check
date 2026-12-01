@@ -151,4 +151,32 @@ class BrainRouterTest {
         runBlocking { r2.route(req) }
         assertEquals(1, optIn.seenExamples)
     }
+
+    @Test fun acceptedOnDeviceAnswerEndsTheRouteBeforeTheCloud() {
+        consent.allowed = true
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.70f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.99f) }
+        val out = route(router(local, cloud))
+        assertEquals(BrainSource.LOCAL_MODEL, out.meta.source)
+        assertEquals(1, local.calls)
+        assertEquals(0, cloud.calls)
+    }
+
+    @Test fun weakOnDeviceAnswerStillEscalatesToTheCloud() {
+        consent.allowed = true
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.60f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.95f) }
+        val out = route(router(local, cloud))
+        assertEquals(BrainSource.CLOUD, out.meta.source)
+        assertEquals(1, cloud.calls)
+    }
+
+    @Test fun raisingTheLocalThresholdAboveOneAlwaysAsksTheCloud() {
+        consent.allowed = true
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.75f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.95f) }
+        val r = BrainRouter(RulesProvider(), local, cloud, PASS_ALL, consent, memory, env, Budgets(300, 300, 1000), localSufficientConfidence = 1.1f)
+        runBlocking { r.route(req) }
+        assertEquals(1, cloud.calls)
+    }
 }
