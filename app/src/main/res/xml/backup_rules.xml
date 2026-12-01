@@ -25,4 +25,6 @@
     <exclude domain="database" path="tolbaprint_brain.db-shm" />
     <exclude domain="file" path="brain" />
     <exclude domain="file" path="models" />
+    <exclude domain="sharedpref" path="tolbaprint_brain_controls.xml" />
+    <exclude domain="file" path="job_checkpoints.json" />
 </full-backup-content>
