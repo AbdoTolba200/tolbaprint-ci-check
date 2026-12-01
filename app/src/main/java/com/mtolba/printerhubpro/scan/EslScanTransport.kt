@@ -115,6 +115,11 @@ object EslScanTransport {
          */
         startedAtMs: Long = nowMs(),
         /**
+         * 16a13: the per-page byte cap, or null for the one the plan implies. It is a parameter so the
+         * SCAN_TOO_LARGE branch can be reached with a few kilobytes instead of a 32 MB page.
+         */
+        pageCapBytes: Long? = null,
+        /**
          * 16a12: the PDF step, injectable. Assembling needs android.graphics, so without this seam the
          * whole transport could only be tested on a device; the default is the real assembler.
          */
@@ -140,17 +145,17 @@ object EslScanTransport {
             is ScanBounds.Plan.Approved -> planned
         }
         return scanDocumentAt(
-            host, cleanHost, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages,
-            timeoutMs, cancelled, startedAtMs, nowMs, assemblePdf
+            cleanHost, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages,
+            timeoutMs, cancelled, startedAtMs, nowMs, pageCapBytes, assemblePdf
         )
     }
 
     private fun scanDocumentAt(
-        host: String,
         /**
-         * 16a12: the host already checked above, passed in rather than recomputed. 16a11 split this
-         * function out of [scanDocument] and left the body reading a `cleanHost` that was no longer in
-         * scope, so the file did not compile.
+         * 16a13: the host already checked by [scanDocument], passed in rather than recomputed. 16a11 split
+         * this function out of [scanDocument] and left the body reading a `cleanHost` that was no longer
+         * in scope, so the file did not compile. The raw `host` is gone: nothing below uses it, and a
+         * second, unchecked copy of the host is exactly how the two drift apart.
          */
         cleanHost: String,
         port: Int,
@@ -164,7 +169,9 @@ object EslScanTransport {
         cancelled: () -> Boolean,
         startedAtMs: Long,
         nowMs: () -> Long,
-        assemblePdf: (List<File>, Int, Int, Int, File) -> String? = ScanPdfAssembler::assemble
+        pageCapOverride: Long?,
+        /** 16a13: no default here: this function is private and always receives the caller's step. */
+        assemblePdf: (List<File>, Int, Int, Int, File) -> String?
     ): DocumentResult {
         fun failed(reason: String, available: Boolean = true): DocumentResult =
             DocumentResult(
@@ -229,7 +236,7 @@ object EslScanTransport {
                 ScanBounds.fromEsclUnits(ready.region.height),
                 plannedDpi
             )
-            val pageCapBytes = ScanBounds.pageCapBytes(plannedPixels)
+            val pageCapBytes = pageCapOverride ?: ScanBounds.pageCapBytes(plannedPixels)
             while (pageFiles.size < maxPages) {
                 if (cancelled()) return failed("SCAN_CANCELLED")
                 if (ScanBounds.deadlinePassed(startedAtMs, nowMs(), deadlineMs)) {
