@@ -2401,8 +2401,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         if (holdSeconds > 0) {
             val holdId = "HOLD_${plan.requestId}"
-            // Set by the dispatch lambda when the send's outcome is uncertain.
-            var interruptedSendSeen = false
+            // Set by the dispatch lambda when the send may have happened. The temp copy is then kept:
+            // a resend submits the prepared files (submitCanonicalPrintPlan -> preparedFilesForSubmit),
+            // so deleting the temp would leave the user nothing to resend.
+            var sendMayHaveHappened = false
             UndoHoldRegistry.hold(
                 context = applicationContext,
                 holdId = holdId,
@@ -2414,8 +2416,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
                         com.mtolba.printerhubpro.core.UndoDispatchResult.success()
+                    } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
+                        sendMayHaveHappened = true
+                        // 62e: the body reached the printer and the answer was lost. Its own code, so
+                        // the UI shows "uncertain" instead of a plain dispatch failure, and nothing is
+                        // retried by itself.
+                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed(
+                            FlutterUiBridgeContract.ErrorCodes.OUTCOME_UNCERTAIN
+                        )
                     } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
-                        interruptedSendSeen = true
+                        sendMayHaveHappened = true
                         // An earlier attempt of this exact print may already have printed. Carried back
                         // as the result, so getUndoHoldState hands the UI the same choice it gets on the
                         // non-held path instead of a bare failure.
@@ -2426,9 +2436,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     } catch (error: Throwable) {
                         com.mtolba.printerhubpro.core.UndoDispatchResult.failed("DISPATCH_FAILED")
                     } finally {
-                        // The temp copy is kept when a send may have happened: a resend reads its
-                        // source, and deleting it here would leave the user nothing to resend.
-                        if (!interruptedSendSeen) cleanupTemp()
+                        if (!sendMayHaveHappened) cleanupTemp()
                     }
                 },
                 onFailed = { failedHoldId, failureCode ->
@@ -2454,18 +2462,27 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
 
+        // Same rule as the held path: the temp copy survives whenever the send may have happened.
+        var sendMayHaveHappened = false
         try {
             repo.submitCanonicalPrintPlan(printer, plan).getOrThrow()
+        } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
+            // 62e: the body reached the printer and the final answer was lost. Returned as its own
+            // result so the UI can say the outcome is unknown; nothing is retried automatically.
+            sendMayHaveHappened = true
+            lastPreviewFailure = uncertain.message
+            return PrintSubmitResults.outcomeUncertain(uncertain.message)
         } catch (interrupted: com.mtolba.printerhubpro.printing.InterruptedSendException) {
             // An earlier attempt of this exact print may already have printed. Returned, not thrown:
             // the UI shows the choice dialog from this result and does not poll getInterruptedSends.
+            sendMayHaveHappened = true
             lastPreviewFailure = interrupted.message
             return PrintSubmitResults.interruptedSendDecisionRequired(interrupted.key, interrupted.message)
         } catch (error: Throwable) {
             lastPreviewFailure = error.message
             throw error
         } finally {
-            cleanupTemp()
+            if (!sendMayHaveHappened) cleanupTemp()
         }
 
         val latestJobs = repo.jobs.first()

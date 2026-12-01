@@ -21,4 +21,20 @@ object PrintSubmitResults {
         "pagesPrintedKnown" to false,
         "interruptedAtPage" to null
     )
+
+    /** 62e: the payload reached the printer and no final answer came back. */
+    const val ERROR_OUTCOME_UNCERTAIN = "OUTCOME_UNCERTAIN"
+
+    /**
+     * `submitPrintPlan` could not tell whether the job printed: the body reached the printer and the
+     * final response was lost. Never retried automatically. The UI says the outcome is unknown and
+     * tells the user to check the printer before sending again.
+     */
+    fun outcomeUncertain(message: String?): Map<String, Any?> = mapOf(
+        "submitted" to false,
+        "error" to ERROR_OUTCOME_UNCERTAIN,
+        "message" to (message ?: ""),
+        // The engine cannot know how much paper came out; only the user can say.
+        "pagesPrintedKnown" to false
+    )
 }

@@ -147,7 +147,7 @@ as a bridge bug rather than something to match on.
 `INVALID_REQUEST_TRACE_ID`, `SECURE_PRINT_CREDENTIALS_LOST`, `SECURE_PRINT_REQUIRES_IPP`,
 `SECURE_PRINT_REQUIRES_TLS`, `SECURE_PRINT_UNSUPPORTED_BY_PRINTER`, `SECURE_PRINT_CAPABILITY_UNKNOWN`,
 `JOB_HOLD_UNSUPPORTED`, `JOB_HOLD_CAPABILITY_UNKNOWN`, `INTERRUPTED_SEND_DECISION_REQUIRED`,
-`JOB_LOCATION_OFF_DEVICE`, `ADF_NEEDS_JPEG`, `HOST_MISSING`, `EMPTY_DOCUMENT`.
+`JOB_LOCATION_OFF_DEVICE`, `ADF_NEEDS_JPEG`, `HOST_MISSING`, `EMPTY_DOCUMENT`, `OUTCOME_UNCERTAIN`.
 
 Scan reasons (patches 16a, 16a4), in the `reason` of `scanOnePage` / `useScannedFile`:
 `PAPER_SIZE_UNKNOWN`, `ADF_NOT_ADVERTISED`, `DUPLEX_REQUIRES_ADF`, `DUPLEX_NOT_ADVERTISED`,
@@ -180,7 +180,7 @@ planned from the scanner's own list before the plan is built. Pinning it would k
 Undo window (patch 62a): `getUndoHoldState` returns `state` from `HELD`, `DISPATCHING`, `DISPATCHED`,
 `CANCELLED`, `FAILED`, `UNKNOWN_HOLD`; `undoPrintHold` returns `outcome` from `CANCELLED`,
 `ALREADY_DISPATCHED`, `UNKNOWN_HOLD`; a hold that failed while dispatching
-carries failure code `DISPATCH_FAILED`. States are constants in `FlutterUiBridgeContract.UndoHoldState`. `FAILED_BEFORE_DISPATCH` is not pinned: state `FAILED` means a dispatch was attempted, so a job may have printed, and 62a needs a distinct `FAILED_AFTER_DISPATCH` outcome (or must surface `DISPATCH_FAILED` as the outcome) before that string can be pinned.
+carries failure code `DISPATCH_FAILED`, or `OUTCOME_UNCERTAIN` when the body reached the printer and the final answer was lost. `OUTCOME_UNCERTAIN` is not a failure and not a success: the job may have printed, so the UI must show the uncertain wording ("the print may have gone through - check the printer before sending again") and must not offer an automatic retry. On the immediate path the same code comes back from `submitPrintPlan` as `error: "OUTCOME_UNCERTAIN"` with `submitted:false` and `pagesPrintedKnown:false`. States are constants in `FlutterUiBridgeContract.UndoHoldState`. `FAILED_BEFORE_DISPATCH` is not pinned: state `FAILED` means a dispatch was attempted, so a job may have printed, and 62a needs a distinct `FAILED_AFTER_DISPATCH` outcome (or must surface `DISPATCH_FAILED` as the outcome) before that string can be pinned.
 
 Decision-engine reason codes are a separate set and arrive in `warnings`/`changes`, not as errors.
 

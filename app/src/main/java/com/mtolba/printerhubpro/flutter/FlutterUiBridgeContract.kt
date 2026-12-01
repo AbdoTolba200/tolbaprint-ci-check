@@ -131,6 +131,9 @@ object FlutterUiBridgeContract {
         const val UNDO_UNKNOWN_HOLD = "UNKNOWN_HOLD"
         // 62a: a hold that failed while dispatching carries this failure code.
         const val DISPATCH_FAILED = "DISPATCH_FAILED"
+        // 62e: the body reached the printer and the final answer was lost. Not a failure and not a
+        // success: the job may have printed, so nothing is retried automatically.
+        const val OUTCOME_UNCERTAIN = "OUTCOME_UNCERTAIN"
     }
 
     /**
