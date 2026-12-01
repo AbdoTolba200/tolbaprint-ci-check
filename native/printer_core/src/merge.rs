@@ -433,19 +433,33 @@ fn derive_online_truth(
     accepting_jobs: &str,
 ) -> String {
     let token = ipp_state.trim().to_ascii_lowercase();
+    // The printer answered IPP, so it is reachable, but its own state reasons
+    // may still say something is offline. ONLINE would contradict the printer,
+    // so an idle or busy state with an offline reason is DEGRADED: reachability
+    // is verified, health is not.
+    let offline_reason = ipp_reasons
+        .iter()
+        .any(|reason| reason.to_ascii_lowercase().contains("offline"));
     if token == "3" || token.contains("idle") {
-        return "ONLINE".to_string();
+        return if offline_reason {
+            "DEGRADED"
+        } else {
+            "ONLINE"
+        }
+        .to_string();
     }
     if token == "4" || token.contains("processing") || token.contains("print") {
-        return "BUSY".to_string();
+        return if offline_reason {
+            "DEGRADED"
+        } else {
+            "BUSY"
+        }
+        .to_string();
     }
     if token == "5" || token.contains("stopped") {
         return "DEGRADED".to_string();
     }
-    if ipp_reasons
-        .iter()
-        .any(|r| r.to_ascii_lowercase().contains("offline"))
-    {
+    if offline_reason {
         return "OFFLINE".to_string();
     }
     if accepting_jobs.eq_ignore_ascii_case("false") {
@@ -740,6 +754,19 @@ mod tests {
     #[test]
     fn no_supplies_is_not_reported() {
         assert_eq!(derive_consumable_truth(&[]), "NOT_REPORTED");
+    }
+
+    #[test]
+    fn offline_reason_outranks_idle_and_busy() {
+        let reasons = vec!["offline-report".to_string()];
+        assert_eq!(derive_online_truth("3", &reasons, "", "true"), "DEGRADED");
+        assert_eq!(derive_online_truth("idle", &reasons, "", "true"), "DEGRADED");
+        assert_eq!(derive_online_truth("4", &reasons, "", "true"), "DEGRADED");
+        // Without an offline reason the existing answers stand.
+        assert_eq!(derive_online_truth("3", &[], "", "true"), "ONLINE");
+        assert_eq!(derive_online_truth("4", &[], "", "true"), "BUSY");
+        // A reason on its own still reports OFFLINE.
+        assert_eq!(derive_online_truth("", &reasons, "", "true"), "OFFLINE");
     }
 
     #[test]
