@@ -886,6 +886,42 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Phase 62a undo window. submitPrintPlan accepts holdSeconds (0..30, default 0 = no
+  /// hold). When > 0 the reply has held=true and holdId and NOTHING is sent yet.
+  /// getUndoHoldState(holdId): {state: HELD | DISPATCHING | DISPATCHED | CANCELLED |
+  /// FAILED | UNKNOWN_HOLD, remainingMs (null if unknown), undoPossible, label,
+  /// printerName, failureCode}. Show the Undo button only while undoPossible is true;
+  /// afterwards say plainly the job was sent to the printer.
+  Future<Map<String, dynamic>> getUndoHoldState(String holdId) =>
+      _undoCall('getUndoHoldState', holdId);
+
+  /// outcome: CANCELLED (never sent) | ALREADY_DISPATCHED | FAILED_BEFORE_DISPATCH | UNKNOWN_HOLD.
+  Future<Map<String, dynamic>> undoPrintHold(String holdId) => _undoCall('undoPrintHold', holdId);
+
+  Future<Map<String, dynamic>> _undoCall(String method, String holdId) async {
+    if (kIsWeb) return const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(method, {'holdId': holdId});
+      return raw == null ? const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD'} : Map<String, dynamic>.from(raw);
+    } catch (e) {
+      debugPrint('$method failed: ${e.runtimeType}');
+      return const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD', 'reason': 'BRIDGE_ERROR'};
+    }
+  }
+
+  /// Holds that were still waiting when the app process died: they were NOT printed
+  /// (dropped, never sent later). Call once at startup and tell the user. Returns each
+  /// record once. Empty list when none (or on bridge failure).
+  Future<List<Map<String, dynamic>>> takeDroppedUndoHolds() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('takeDroppedUndoHolds');
+      return (raw ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<Map<String, dynamic>> detectBlankPages() async {
     if (kIsWeb) return const {'ok': false, 'reason': 'ANDROID_HOST_REQUIRED', 'blankPages': <int>[]};
     try {
@@ -1133,6 +1169,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required String scalingMode,
     required String mediaType,
     required String pageRange,
+    // Phase 62a: 0 = send now (default). 1..30 = hold in the app; reply has held=true + holdId.
+    int holdSeconds = 0,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
@@ -1149,6 +1187,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'scalingMode': scalingMode,
         'mediaType': mediaType,
         'pageRange': pageRange,
+        'holdSeconds': holdSeconds,
       },
     );
     await _tick();

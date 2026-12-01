@@ -1,0 +1,163 @@
+package com.mtolba.printerhubpro.core
+
+import android.content.Context
+import android.os.SystemClock
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Phase 62a: undo window. A print can be held in the APP for a short, visible time before it
+ * is dispatched to the printer. Undo exists ONLY while the state is HELD.
+ *
+ * Hard boundary: the single compare-and-set HELD -> DISPATCHING. Whoever wins it decides:
+ * undo wins = nothing is ever sent; the timer wins = the job is dispatched and undo is refused
+ * (ALREADY_DISPATCHED). After that point only the printer/cancelJob can stop it, and only
+ * if the protocol supports it.
+ *
+ * Process death: holds live in memory and in a small prefs record. If the process dies while a
+ * job is HELD, the job is DROPPED (never sent later). On next start takeDropped() returns
+ * those records exactly once so the UI can tell the user "this was NOT printed".
+ */
+object UndoHoldRegistry {
+    enum class State { HELD, DISPATCHING, DISPATCHED, CANCELLED, FAILED }
+
+    enum class UndoOutcome { CANCELLED, ALREADY_DISPATCHED, FAILED_BEFORE_DISPATCH, UNKNOWN_HOLD }
+
+    class Entry(
+        val holdId: String,
+        val label: String,
+        val printerName: String,
+        val startedElapsed: Long,
+        val delayMs: Long,
+        val onCancel: () -> Unit
+    ) {
+        val state = AtomicReference(State.HELD)
+        @Volatile var failureCode: String = ""
+        @Volatile var finishedElapsed: Long = 0L
+    }
+
+    private const val PREFS = "undo_holds"
+    private const val KEY = "held"
+    private val entries = ConcurrentHashMap<String, Entry>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun hold(
+        context: Context,
+        holdId: String,
+        label: String,
+        printerName: String,
+        delayMs: Long,
+        onCancel: () -> Unit,
+        dispatch: suspend () -> Unit
+    ): Entry {
+        val app = context.applicationContext
+        pruneFinished()
+        val entry = Entry(holdId, label, printerName, SystemClock.elapsedRealtime(), delayMs, onCancel)
+        entries[holdId] = entry
+        persistAdd(app, entry)
+        scope.launch {
+            delay(delayMs)
+            if (entry.state.compareAndSet(State.HELD, State.DISPATCHING)) {
+                // Removed BEFORE dispatch: a crash during dispatch must not be reported as "dropped, not printed".
+                persistRemove(app, holdId)
+                try {
+                    dispatch()
+                    entry.state.set(State.DISPATCHED)
+                } catch (t: Throwable) {
+                    android.util.Log.w("UndoHold", "dispatch failed: ${t.javaClass.simpleName}")
+                    entry.failureCode = "DISPATCH_FAILED"
+                    entry.state.set(State.FAILED)
+                } finally {
+                    entry.finishedElapsed = SystemClock.elapsedRealtime()
+                }
+            }
+        }
+        return entry
+    }
+
+    fun undo(context: Context, holdId: String): UndoOutcome {
+        val entry = entries[holdId] ?: return UndoOutcome.UNKNOWN_HOLD
+        if (entry.state.compareAndSet(State.HELD, State.CANCELLED)) {
+            persistRemove(context.applicationContext, holdId)
+            entry.finishedElapsed = SystemClock.elapsedRealtime()
+            runCatching { entry.onCancel() }
+            return UndoOutcome.CANCELLED
+        }
+        return when (entry.state.get()) {
+            State.CANCELLED -> UndoOutcome.CANCELLED // idempotent second tap
+            State.FAILED -> UndoOutcome.FAILED_BEFORE_DISPATCH
+            else -> UndoOutcome.ALREADY_DISPATCHED
+        }
+    }
+
+    /** Snapshot for the countdown. remainingMs is 0 once the boundary has passed. */
+    fun state(holdId: String): Map<String, Any?> {
+        val e = entries[holdId] ?: return mapOf("state" to "UNKNOWN_HOLD", "remainingMs" to null)
+        val st = e.state.get()
+        val remaining = if (st == State.HELD) {
+            (e.delayMs - (SystemClock.elapsedRealtime() - e.startedElapsed)).coerceAtLeast(0L)
+        } else 0L
+        return mapOf(
+            "state" to st.name,
+            "remainingMs" to remaining,
+            "label" to e.label,
+            "printerName" to e.printerName,
+            "failureCode" to e.failureCode.ifEmpty { null },
+            // true only while undo can still work
+            "undoPossible" to (st == State.HELD && remaining > 0L)
+        )
+    }
+
+    /** Holds that were still HELD when the previous process died. Returned once, then cleared. */
+    fun takeDropped(context: Context): List<Map<String, Any?>> {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY, null) ?: return emptyList()
+        val live = entries.keys
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        val dropped = mutableListOf<Map<String, Any?>>()
+        val keep = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("holdId") in live) { keep.put(o); continue } // still held in THIS process
+            dropped += mapOf(
+                "holdId" to o.optString("holdId"),
+                "label" to o.optString("label"),
+                "printerName" to o.optString("printerName"),
+                "printed" to false
+            )
+        }
+        prefs.edit().putString(KEY, keep.toString()).apply()
+        return dropped
+    }
+
+    private fun pruneFinished() {
+        val now = SystemClock.elapsedRealtime()
+        entries.entries.removeIf { (_, e) -> e.finishedElapsed != 0L && now - e.finishedElapsed > 10 * 60_000L }
+    }
+
+    @Synchronized private fun persistAdd(app: Context, e: Entry) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(prefs.getString(KEY, "[]")) }.getOrDefault(JSONArray())
+        arr.put(JSONObject().put("holdId", e.holdId).put("label", e.label).put("printerName", e.printerName))
+        prefs.edit().putString(KEY, arr.toString()).commit()
+    }
+
+    @Synchronized private fun persistRemove(app: Context, holdId: String) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(prefs.getString(KEY, "[]")) }.getOrDefault(JSONArray())
+        val keep = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("holdId") != holdId) keep.put(o)
+        }
+        prefs.edit().putString(KEY, keep.toString()).commit()
+    }
+}

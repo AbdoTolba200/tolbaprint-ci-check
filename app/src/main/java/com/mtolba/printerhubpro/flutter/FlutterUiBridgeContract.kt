@@ -38,6 +38,10 @@ object FlutterUiBridgeContract {
     // Spec 50 (50b): suggest blank pages in the current print source (never removes any).
     const val METHOD_DETECT_BLANK_PAGES = "detectBlankPages"
     const val METHOD_GET_PREVIEW_SUMMARY = "getPreviewSummary"
+    // Phase 62a: undo window. submitPrintPlan(holdSeconds>0) returns held=true + holdId.
+    const val METHOD_UNDO_PRINT_HOLD = "undoPrintHold"
+    const val METHOD_GET_UNDO_HOLD_STATE = "getUndoHoldState"
+    const val METHOD_TAKE_DROPPED_UNDO_HOLDS = "takeDroppedUndoHolds"
     const val EVENT_TYPE_SHARED_LINK = "shared_link"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
     // Phase 61a: platform document scanner (GMS). isDocumentScannerAvailable gates the entry point.

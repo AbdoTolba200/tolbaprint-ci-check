@@ -54,6 +54,7 @@ import com.mtolba.printerhubpro.printing.PrintDecisionRevalidation
 import com.mtolba.printerhubpro.printing.OptionAvailability
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintCostEstimator
+import com.mtolba.printerhubpro.core.UndoHoldRegistry
 import com.mtolba.printerhubpro.printing.UnsupportedOfficeFormat
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.resolveCapabilityState
@@ -438,6 +439,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                         "explanation" to estimate.explanation
                     )
                 }
+            }
+
+            FlutterUiBridgeContract.METHOD_UNDO_PRINT_HOLD -> respondAsync(result) {
+                val id = call.argument<String>("holdId").orEmpty()
+                val outcome = UndoHoldRegistry.undo(applicationContext, id)
+                mapOf("outcome" to outcome.name, "hold" to UndoHoldRegistry.state(id))
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_UNDO_HOLD_STATE ->
+                result.success(UndoHoldRegistry.state(call.argument<String>("holdId").orEmpty()))
+
+            FlutterUiBridgeContract.METHOD_TAKE_DROPPED_UNDO_HOLDS -> respondAsync(result) {
+                UndoHoldRegistry.takeDropped(applicationContext)
             }
 
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_PLAN -> respondAsync(result) {
