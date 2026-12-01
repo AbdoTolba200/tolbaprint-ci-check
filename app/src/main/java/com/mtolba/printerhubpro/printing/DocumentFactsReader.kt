@@ -36,6 +36,9 @@ object DocumentFactsReader {
     private const val MAX_COLOUR_SAMPLED_PAGES = 40
     private const val SAMPLE_SIZE_PX = 48
     private const val MAX_PROBE_BYTES = 8 * 1024 * 1024
+    private val FONT_MARKER = "/Font".toByteArray(Charsets.US_ASCII)
+    private val OBJSTM_MARKER = "/ObjStm".toByteArray(Charsets.US_ASCII)
+    private val ENCRYPT_MARKER = "/Encrypt".toByteArray(Charsets.US_ASCII)
 
     fun read(context: Context, uri: Uri): DocumentReadResult {
         val notes = mutableListOf<String>()
@@ -54,7 +57,10 @@ object DocumentFactsReader {
                 try {
                     val name = PageSizeClassifier.classify(page.width, page.height)
                     if (name == null) {
+                        // 7e P1: keep the unknown page in the list. Dropping it made a document of
+                        // mixed A4 and an unknown size look uniform, so the mixed-size warning vanished.
                         notes += "الصفحة ${index + 1}: مقاس غير معروف (${page.width}×${page.height} نقطة)."
+                        sizes += UNKNOWN_PAGE_SIZE
                     } else {
                         sizes += name
                     }
@@ -64,25 +70,36 @@ object DocumentFactsReader {
             }
 
             val sampled = minOf(pageCount, MAX_COLOUR_SAMPLED_PAGES)
-            var colourPages = 0
+            val colourPerPage = mutableListOf<Boolean?>()
             for (index in 0 until sampled) {
-                if (pageHasColour(renderer, index)) colourPages += 1
+                colourPerPage += pageHasColour(renderer, index)
             }
             if (sampled < pageCount) {
                 notes += "تم فحص لون $sampled صفحة من $pageCount؛ الباقي غير مفحوص، فالعدد الكلي غير معلن."
             }
-            val colourKnown = sampled == pageCount
+            if (colourPerPage.any { it == null }) {
+                notes += "بعض الصفحات لم تُعرض، فلا يمكن الحكم على ألوانها."
+            }
+            val colourPages = ColourSampleAggregator.colourPages(colourPerPage, sampled, pageCount)
 
-            val scannedPages: Int? = when (val fonts = containsFontResource(context, uri)) {
-                false -> {
-                    notes += "الملف لا يحتوي أي خط مضمن، أي لا نص قابل للاختيار: كل الصفحات صور."
+            // 7e P1: never claim "scanned". A vector page has no fonts and is not a scan, and fonts
+            // inside object streams are invisible to a byte scan. Only a fully read file with no
+            // fonts, no object streams and no encryption supports "no text layer found".
+            val scannedPages: Int? = when (val layer = probeTextLayer(context, uri, notes)) {
+                TextLayerProbe.TextLayer.NO_TEXT_LAYER -> {
+                    notes += "لم يُعثر على نص قابل للاختيار في الملف كاملًا؛ الصفحات قد تكون صورًا، " +
+                        "وقد تكون رسومًا متجهة بلا نص. لا ندّعي أنها ممسوحة."
                     pageCount
                 }
-                true -> {
-                    notes += "وجود الخطوط لا يعني نصًا في كل صفحة؛ تحديد الصفحات الممسوحة يحتاج مكتبة نص PDF غير موجودة في المشروع."
+                TextLayerProbe.TextLayer.FONTS_PRESENT -> {
+                    notes += "الملف يحتوي خطوطًا، أي نص قابل للاختيار. تحديد الصفحات التي لا نص فيها يحتاج " +
+                        "مكتبة نص PDF غير موجودة في المشروع."
                     null
                 }
-                null -> null
+                TextLayerProbe.TextLayer.UNKNOWN -> {
+                    notes += "تعذّر فحص طبقة النص في هذا الملف (ضغط كائنات أو تشفير أو حد القراءة)، فالطبقة غير معروفة."
+                    null
+                }
             }
 
             return DocumentReadResult(
@@ -93,7 +110,7 @@ object DocumentFactsReader {
                     duplex = false,
                     pageSizes = sizes,
                     scannedPages = scannedPages,
-                    colourPages = if (colourKnown) colourPages else null
+                    colourPages = colourPages
                 ),
                 notes = notes
             )
@@ -110,7 +127,7 @@ object DocumentFactsReader {
         return DocumentReadResult(facts = DocumentFacts(totalPages = null), notes = notes)
     }
 
-    private fun pageHasColour(renderer: PdfRenderer, index: Int): Boolean {
+    private fun pageHasColour(renderer: PdfRenderer, index: Int): Boolean? {
         val page = renderer.openPage(index)
         return try {
             val bitmap = Bitmap.createBitmap(SAMPLE_SIZE_PX, SAMPLE_SIZE_PX, Bitmap.Config.ARGB_8888)
@@ -121,8 +138,9 @@ object DocumentFactsReader {
             bitmap.recycle()
             ColourSampleDetector.isColour(pixels)
         } catch (error: Throwable) {
-            // A page that will not render tells us nothing about its colour.
-            false
+            // 7e P1: a page that will not render tells us nothing about its colour, so unknown, not
+            // grey. Returning false claimed a colour-free page we never looked at.
+            null
         } finally {
             page.close()
         }
@@ -132,28 +150,50 @@ object DocumentFactsReader {
      * Cheap structural probe: does the PDF declare any font at all? Reads at most [MAX_PROBE_BYTES]
      * and never claims more than that. Returns null when the file could not be read.
      */
-    private fun containsFontResource(context: Context, uri: Uri): Boolean? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            val needle = "/Font".toByteArray(Charsets.US_ASCII)
-            val buffer = ByteArray(64 * 1024)
-            var total = 0
-            var carry = ByteArray(0)
-            while (true) {
-                val read = stream.read(buffer)
-                if (read <= 0) break
-                total += read
-                val chunk = carry + buffer.copyOf(read)
-                if (indexOf(chunk, needle) >= 0) return@use true
-                carry = if (chunk.size >= needle.size) {
-                    chunk.copyOfRange(chunk.size - needle.size, chunk.size)
-                } else {
-                    chunk
+    private fun probeTextLayer(context: Context, uri: Uri, notes: MutableList<String>): TextLayerProbe.TextLayer {
+        var hitCap = false
+        var foundFont = false
+        var foundObjectStream = false
+        var encrypted = false
+        val readOk = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0
+                var carry = ByteArray(0)
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    val chunk = carry + buffer.copyOf(read)
+                    if (!foundFont && indexOf(chunk, FONT_MARKER) >= 0) foundFont = true
+                    if (!foundObjectStream && indexOf(chunk, OBJSTM_MARKER) >= 0) foundObjectStream = true
+                    if (!encrypted && indexOf(chunk, ENCRYPT_MARKER) >= 0) encrypted = true
+                    carry = if (chunk.size >= FONT_MARKER.size) {
+                        chunk.copyOfRange(chunk.size - FONT_MARKER.size, chunk.size)
+                    } else {
+                        chunk
+                    }
+                    if (total > MAX_PROBE_BYTES) {
+                        hitCap = true
+                        break
+                    }
                 }
-                if (total > MAX_PROBE_BYTES) return@use false
-            }
-            false
-        }
-    }.getOrNull()
+                true
+            } ?: false
+        }.getOrDefault(false)
+
+        val layer = TextLayerProbe.classify(
+            readError = !readOk,
+            hitByteCap = hitCap,
+            foundFont = foundFont,
+            foundObjectStream = foundObjectStream,
+            encrypted = encrypted
+        )
+        if (hitCap) notes += "تم فحص أول ${MAX_PROBE_BYTES / (1024 * 1024)} ميغابايت فقط من الملف."
+        if (foundObjectStream) notes += "الملف يستخدم كائنات مضغوطة (ObjStm)، فقد تكون الخطوط داخلها."
+        if (encrypted) notes += "الملف مشفّر، فلا يمكن فحص محتواه."
+        return layer
+    }
 
     private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {
         if (needle.isEmpty() || haystack.size < needle.size) return -1

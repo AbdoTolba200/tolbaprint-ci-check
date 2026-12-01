@@ -84,11 +84,24 @@ object DocumentPlanEstimator {
             )
         }
 
-        if (facts.pageSizes.distinct().size > 1) {
+        // 7e P1: an unclassified page is not a size. It is reported as unknown, and it must not turn
+        // a uniform document into a "mixed sizes" warning by being counted as a size of its own.
+        val unknownSizePages = facts.pageSizes.count { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+        val knownSizes = facts.pageSizes
+            .filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+            .distinct()
+        if (knownSizes.size > 1) {
             warnings += Reason(
                 "MIXED_PAGE_SIZES",
-                "المستند يحتوي مقاسات صفحات مختلفة: ${facts.pageSizes.distinct().joinToString("، ")}. " +
+                "المستند يحتوي مقاسات صفحات مختلفة: ${knownSizes.joinToString("، ")}. " +
                     "الدرج المختار يجب أن يطابق المقاس المطلوب، وقد لا يناسب الباقي.",
+                null
+            )
+        }
+        if (unknownSizePages > 0) {
+            warnings += Reason(
+                "PAGE_SIZE_UNKNOWN",
+                "$unknownSizePages صفحة بمقاس غير معروف؛ قد لا يناسبها الدرج المختار.",
                 null
             )
         }

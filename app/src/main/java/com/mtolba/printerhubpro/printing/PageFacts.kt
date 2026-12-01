@@ -1,6 +1,12 @@
 package com.mtolba.printerhubpro.printing
 
 /**
+ * Marker the reader puts in `pageSizes` for a page whose size it could not classify, so the
+ * estimator can see that something was unknown instead of the page silently disappearing.
+ */
+const val UNKNOWN_PAGE_SIZE = "UNKNOWN"
+
+/**
  * Pure helpers behind the document reader (spec §32). Kept free of Android so they can be tested on
  * the JVM: the reader itself only renders pages and hands the pixels here.
  */
@@ -52,5 +58,58 @@ object ColourSampleDetector {
             if (max - min >= channelSpreadThreshold) return true
         }
         return false
+    }
+}
+
+/**
+ * 7e P1: what a structural probe can honestly conclude about a PDF's text layer.
+ *
+ * The bug this replaces: a raw scan for "/Font" in the first 8 MB. A PDF 1.5+ keeps font
+ * dictionaries inside compressed object streams, so a document full of text scanned as "no fonts"
+ * and the reader reported every page as image-only. A vector-only page has no fonts either and is not
+ * a scan. So the probe answers three ways and the reader never claims "scanned".
+ */
+object TextLayerProbe {
+
+    enum class TextLayer {
+        /** Fonts were found: the document has a text layer, per page unknown. */
+        FONTS_PRESENT,
+
+        /** The whole file was read, with no fonts, no object streams and no encryption. */
+        NO_TEXT_LAYER,
+
+        /** The file could not be inspected far enough to say anything. */
+        UNKNOWN
+    }
+
+    fun classify(
+        readError: Boolean = false,
+        hitByteCap: Boolean = false,
+        foundFont: Boolean = false,
+        foundObjectStream: Boolean = false,
+        encrypted: Boolean = false
+    ): TextLayer = when {
+        readError -> TextLayer.UNKNOWN
+        foundFont -> TextLayer.FONTS_PRESENT
+        // Fonts inside compressed object streams are invisible to a byte scan.
+        foundObjectStream -> TextLayer.UNKNOWN
+        encrypted -> TextLayer.UNKNOWN
+        // Stopped at the cap: the rest of the file was never looked at.
+        hitByteCap -> TextLayer.UNKNOWN
+        else -> TextLayer.NO_TEXT_LAYER
+    }
+}
+
+/** 7e P1: colour can only be reported when every sampled page rendered. */
+object ColourSampleAggregator {
+
+    /**
+     * @param perPage one entry per sampled page: true = colour found, false = grey, null = the page
+     *   did not render, so nothing is known about it.
+     */
+    fun colourPages(perPage: List<Boolean?>, sampledPages: Int, totalPages: Int): Int? {
+        if (sampledPages < totalPages) return null
+        if (perPage.any { it == null }) return null
+        return perPage.count { it == true }
     }
 }
