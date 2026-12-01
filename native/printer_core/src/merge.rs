@@ -159,6 +159,7 @@ pub fn merge_capability_status(
         || !duplex_modes.is_empty()
         || !color_modes.is_empty()
         || !quality_modes.is_empty()
+        || !media_types.is_empty()
     {
         "AVAILABLE".to_string()
     } else if !copies_values.is_empty() {
@@ -739,5 +740,21 @@ mod tests {
     #[test]
     fn no_supplies_is_not_reported() {
         assert_eq!(derive_consumable_truth(&[]), "NOT_REPORTED");
+    }
+
+    #[test]
+    fn media_type_support_alone_counts_as_capability_available() {
+        // A printer that only reported media-type-supported still described
+        // what it can load, so it is not NOT_REPORTED.
+        let ipp = serde_json::json!({"attributes": [
+            {"name": "media-type-supported", "value": "stationery"}
+        ]})
+        .to_string();
+        let merged = merge_capability_status(&ipp, "", "", "trace-media-type");
+        assert_eq!(merged.capability_truth, "AVAILABLE");
+
+        // Nothing reported at all stays NOT_REPORTED.
+        let empty = merge_capability_status("", "", "", "trace-empty");
+        assert_eq!(empty.capability_truth, "NOT_REPORTED");
     }
 }
