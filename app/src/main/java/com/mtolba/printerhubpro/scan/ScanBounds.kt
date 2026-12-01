@@ -33,6 +33,17 @@ object ScanBounds {
     const val TARGET_DECODE_PIXELS: Long = 16_000_000L
 
     /**
+     * 16a7: "the scanner publishes no resolution this region can be scanned at". It is not the same
+     * as an empty range, which means "the scanner published nothing" and leaves the common values
+     * usable; treating the two alike planned a dpi the device had already said it would not take.
+     */
+    const val RANGE_NONE = "none"
+
+    /** True when [offeredRange] says no resolution at all is offered. */
+    fun rangeIsNone(offeredRange: String?): Boolean =
+        offeredRange?.trim()?.equals(RANGE_NONE, ignoreCase = true) == true
+
+    /**
      * Resolutions we ask for when the scanner publishes nothing, in DPI.
      *
      * 1200 is deliberately absent. A4 at 1200 dpi is about 139 megapixels, so any pixel budget that
@@ -121,6 +132,9 @@ object ScanBounds {
      * range, with an optional step. With neither, the user's value is used only when it is one of the
      * common values, otherwise 300 with [DpiChoice.adjustedFrom] saying what was asked for.
      *
+     * [offeredRange] of [RANGE_NONE] is "nothing offered", which this function cannot express as a
+     * choice; [planPage] refuses it before calling here.
+     *
      * Never returns null: every input has an answer.
      */
     fun planDpi(
@@ -168,6 +182,11 @@ object ScanBounds {
         regionWidthMilliInch: Int = A4_WIDTH_MILLI_INCH,
         regionHeightMilliInch: Int = A4_HEIGHT_MILLI_INCH
     ): Plan {
+        // 16a7: nothing offered is a refusal, not an unconstrained choice. This has to be decided
+        // before planDpi, which cannot refuse and would fall back to the common values.
+        if (offeredDpi.none { it > 0 } && rangeIsNone(offeredRange)) {
+            return Plan.Refused("DPI_NOT_OFFERED_FOR_REGION")
+        }
         val snapped = planDpi(requestedDpi, offeredDpi, offeredRange).dpi
         val snappedPixels = pixelsForPage(regionWidthMilliInch, regionHeightMilliInch, snapped)
         if (snappedPixels in 1..MAX_PAGE_PIXELS) {
@@ -199,6 +218,7 @@ object ScanBounds {
     private fun candidateDpis(offeredDpi: List<Int>, offeredRange: String?): List<Int> {
         val listed = offeredDpi.filter { it > 0 }.distinct()
         if (listed.isNotEmpty()) return listed.sortedDescending()
+        if (rangeIsNone(offeredRange)) return emptyList()
         parseResolutionRange(offeredRange)?.let { range ->
             val pool = if (range.step == 1) {
                 COMMON_DPI.filter { it in range.min..range.max } + range.min

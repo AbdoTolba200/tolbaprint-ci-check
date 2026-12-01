@@ -265,6 +265,13 @@ object FlutterUiBridgeContract {
     const val ARG_COLOR = "color"
     const val ARG_LIMIT = "limit"
 
+    // 16a7: the scan result keys that say which dpi the scan really used. dpiUsed is 0 when nothing
+    // was planned; adjustedFrom is non-null only when a different dpi was used; suggestedDpi is
+    // advice carried by a refusal. Same literals as DocumentResult.KEY_*.
+    const val ARG_DPI_USED = "dpiUsed"
+    const val ARG_ADJUSTED_FROM = "adjustedFrom"
+    const val ARG_SUGGESTED_DPI = "suggestedDpi"
+
     // Spec 22/42 (4o2): TLS certificate pinning for a printer's IPPS endpoint.
     // All three take printerId. Pinning only ever happens on the explicit trust call.
     const val METHOD_GET_TLS_PIN_STATUS = "getTlsPinStatus"

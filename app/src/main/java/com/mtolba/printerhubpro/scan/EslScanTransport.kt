@@ -89,20 +89,6 @@ object EslScanTransport {
         }.getOrElse { unavailable(it.javaClass.simpleName.uppercase()) }
     }
 
-    data class DocumentResult(
-        val available: Boolean,
-        val ok: Boolean,
-        val outputPath: String = "",
-        val contentType: String = "",
-        val bytes: Long = 0,
-        val pages: Int = 0,
-        val reason: String = "",
-        /** The dpi the scan actually used. 0 when nothing was planned (host checks failed first). */
-        val dpiUsed: Int = 0,
-        /** What the user asked for, when it is not what the scanner was asked to do. */
-        val adjustedFrom: Int? = null
-    )
-
     /**
      * Phase 16: capability-aware scan. Flatbed = one page; ADF = every sheet the
      * feeder delivers (up to [maxPages]), optionally duplex, assembled into one
@@ -126,14 +112,19 @@ object EslScanTransport {
         }
         // Dpi is decided once, here, before any paper moves; the scan uses that value and reports both
         // it and what the user asked for, so the UI can say "scanning at 300 instead of 600".
-        val planned = EslScanPlan.plannedScan(request, caps)
-        val plannedDpi = when (planned) {
-            is ScanBounds.Plan.Refused -> return DocumentResult(true, false, reason = planned.reason)
-            is ScanBounds.Plan.Approved -> planned.dpi
+        val approved = when (val planned = EslScanPlan.plannedScan(request, caps)) {
+            // 16a item 3: the refusal carries its advice, so the UI can offer the dpi the scanner
+            // does take instead of only saying no.
+            is ScanBounds.Plan.Refused -> return DocumentResult(
+                available = true,
+                ok = false,
+                reason = planned.reason,
+                suggestedDpi = planned.suggestedDpi
+            )
+            is ScanBounds.Plan.Approved -> planned
         }
-        val adjustedFrom = (planned as ScanBounds.Plan.Approved).adjustedFrom
         return scanDocumentAt(
-            host, port, outputDir, request, caps, plannedDpi, adjustedFrom, maxPages, timeoutMs
+            host, port, outputDir, request, caps, approved.dpi, approved.adjustedFrom, maxPages, timeoutMs
         )
     }
 
@@ -149,12 +140,19 @@ object EslScanTransport {
         timeoutMs: Int
     ): DocumentResult {
         fun failed(reason: String, available: Boolean = true): DocumentResult =
-            DocumentResult(available, false, reason = reason, dpiUsed = plannedDpi, adjustedFrom = adjustedFrom)
+            DocumentResult(
+                available = available,
+                ok = false,
+                reason = reason,
+                dpiUsed = plannedDpi,
+                adjustedFrom = adjustedFrom
+            )
 
         val format = EslScanPlan.chooseFormat(request.useAdf, caps)
         val plan = EslScanPlan.plan(request.copy(documentFormat = format), caps, plannedDpi)
         val ready = when (plan) {
-            is EslScanPlan.Plan.Refused -> return DocumentResult(true, false, reason = plan.reason)
+            // 16a item 5: a refusal after planning still reports the dpi that was planned.
+            is EslScanPlan.Plan.Refused -> return failed(plan.reason)
             is EslScanPlan.Plan.Ready -> plan
         }
         val base = "http://$cleanHost:${port.coerceIn(1, 65535)}"

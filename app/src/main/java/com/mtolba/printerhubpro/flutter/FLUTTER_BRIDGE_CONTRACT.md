@@ -130,6 +130,15 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - The job is never moved to another printer automatically: `autoPickAllowed` is false whenever the top printer is busy, unless the user turned on the auto-switch policy.
 - `explanation` is Arabic and already user-facing. `snapshotFacts` is the audit trail (source and age of each fact).
 
+### Scanning on the printer's scanner (patches 16a, 16a6, 16a7)
+- `scanOnePage(printerId, resolutionDpi?, colorMode?, paperSize?, useAdf?, duplex?)` -> `{available, ok, outputPath, contentType, bytes, pages, reason, dpiUsed, adjustedFrom, suggestedDpi}`. Every branch returns all ten keys.
+- `dpiUsed` is the dpi the scanner was actually asked for. It is `0` when nothing was planned, which is what happens when the host checks fail first (`HOST_MISSING`, `HOST_NOT_ON_PRIVATE_NETWORK`) or the scanner did not answer.
+- `adjustedFrom` is the dpi the user asked for, and is non-null only when a different one was used. Show it ("scanning at 300 instead of 600"); never quietly change the user's choice back.
+- `suggestedDpi` is advice attached to a refusal: a dpi this scanner does offer. It is null when a refusal carries none, and it is never a value the scanner did not publish.
+- The dpi is planned from the resolutions the scanner publishes for the input source the job uses (platen or ADF), not from a fixed list. A range is turned into the values both axes actually offer, so a scanner whose X and Y steps differ cannot be asked for a value only one axis offers.
+- A scanner whose axes share no value is refused with `DPI_NOT_OFFERED_FOR_REGION` before any paper moves. That is a refusal, not "no range published": an unpublished range leaves the common values usable, an empty one does not.
+- Keys are constants in `FlutterUiBridgeContract` (`ARG_DPI_USED`, `ARG_ADJUSTED_FROM`, `ARG_SUGGESTED_DPI`); the Dart reader is `ScanOnePageResult` in `tolba_bridge.dart`.
+
 ### Error codes
 
 Stable strings, also constants in `FlutterUiBridgeContract.ErrorCodes`. Treat any code not in that object

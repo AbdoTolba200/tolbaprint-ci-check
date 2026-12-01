@@ -531,10 +531,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // Phase 16: re-probe so the scan only asks for what the scanner advertises.
                 val caps = ScannerCapabilityProbe.probeFirst(host, ports, timeoutMs = 1500)
                 if (!caps.available) {
-                    return@respondAsync mapOf(
-                        "available" to false, "ok" to false, "outputPath" to "", "contentType" to "",
-                        "bytes" to 0, "pages" to 0, "reason" to caps.reason
-                    )
+                    // 16a7: the same map the scan itself builds, so the UI never sees a key missing
+                    // just because the probe failed first.
+                    return@respondAsync com.mtolba.printerhubpro.scan.DocumentResult(
+                        available = false,
+                        ok = false,
+                        reason = caps.reason
+                    ).toBridgeMap()
                 }
                 val port = Regex(":(\\d+)/").find(caps.sourceUrl)?.groupValues?.get(1)?.toIntOrNull() ?: ports.first()
                 val scan = EslScanTransport.scanDocument(
@@ -550,18 +553,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ),
                     caps = caps
                 )
-                mapOf(
-                    "available" to scan.available,
-                    "ok" to scan.ok,
-                    "outputPath" to scan.outputPath,
-                    "contentType" to scan.contentType,
-                    "bytes" to scan.bytes,
-                    "pages" to scan.pages,
-                    "reason" to scan.reason,
-                    // The dpi the scan used and, when it differs, the one the user asked for.
-                    "dpiUsed" to scan.dpiUsed,
-                    "adjustedFrom" to scan.adjustedFrom
-                )
+                // One builder for every scan result: dpiUsed, adjustedFrom and suggestedDpi always
+                // arrive, whatever branch produced the result.
+                scan.toBridgeMap()
             }
 
             FlutterUiBridgeContract.METHOD_DETECT_BLANK_PAGES -> respondAsync(result) {

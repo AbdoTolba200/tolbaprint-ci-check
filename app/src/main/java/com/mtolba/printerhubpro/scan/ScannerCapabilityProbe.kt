@@ -30,10 +30,37 @@ object ScannerCapabilityProbe {
         /**
          * The published resolution range as "min-max-step" (or "min-max" when the step is 1), or "" when
          * the scanner publishes a list instead. X and Y are intersected: a dpi outside either is not
-         * offered.
+         * offered. [ScanBounds.RANGE_NONE] means the axes share no value at all.
          */
-        val resolutionRange: String = ""
-    )
+        val resolutionRange: String = "",
+        /** 16a7: what the flatbed publishes, when it publishes its own resolutions. */
+        val platenResolutions: SourceResolutions = SourceResolutions(),
+        /** 16a7: what the ADF publishes, when it publishes its own resolutions. */
+        val adfResolutions: SourceResolutions = SourceResolutions()
+    ) {
+        /**
+         * 16a7: what the input source this job uses actually offers. Platen and ADF can differ, and
+         * asking the platen's values of the feeder is how a scan gets refused by the device after the
+         * paper has already moved. Falls back to the document-wide values for a scanner that publishes
+         * its resolutions outside the input-capability blocks.
+         */
+        fun resolutionsFor(useAdf: Boolean): SourceResolutions {
+            val source = if (useAdf) adfResolutions else platenResolutions
+            return if (source.isEmpty) SourceResolutions(resolutionsDpi, resolutionRange) else source
+        }
+    }
+
+    /**
+     * 16a7: the resolutions one input source publishes. A scanner may publish a discrete list, a range,
+     * or both; [range] is rendered from the values both axes offer.
+     */
+    data class SourceResolutions(
+        val dpi: List<Int> = emptyList(),
+        /** "min-max", "min-max-step", [ScanBounds.RANGE_NONE], or "" when no range is published. */
+        val range: String = ""
+    ) {
+        val isEmpty: Boolean get() = dpi.isEmpty() && range.isBlank()
+    }
 
     /**
      * Phase 16: eSCL is normally on port 80 (or the _uscan port). The IPP port
@@ -118,37 +145,85 @@ object ScannerCapabilityProbe {
             adfDuplexer = text.contains("AdfDuplexInputCaps", true) || text.contains("<AdfDuplex>true", true) ||
                 Regex("""<(?:\w+:)?AdfDuplex>\s*true""", RegexOption.IGNORE_CASE).containsMatchIn(text),
             feederCapacity = intOf(text, "FeederCapacity"),
-            resolutionRange = resolutionRangeOf(text)
+            resolutionRange = documentResolutions(text).range,
+            platenResolutions = sourceResolutions(block(text, "PlatenInputCaps")),
+            adfResolutions = sourceResolutions(adfBlock(text))
         )
     }
 
-    /**
-     * Reads the X and Y ResolutionRange blocks, intersects them (the higher min, the lower max, the
-     * coarser step) and renders "min-max-step". Empty when the scanner publishes no range.
-     */
-    private fun resolutionRangeOf(text: String): String {
-        val x = axisRange(text, "XResolutionRange")
-        val y = axisRange(text, "YResolutionRange")
-        val chosen = when {
-            x != null && y != null -> Triple(maxOf(x.first, y.first), minOf(x.second, y.second), maxOf(x.third, y.third))
-            x != null -> x
-            y != null -> y
-            else -> null
-        } ?: return ""
-        val (min, max, step) = chosen
-        if (min <= 0 || max < min || step <= 0) return ""
-        return if (step == 1) "$min-$max" else "$min-$max-$step"
+    /** The ADF's capability block. Simplex first: a duplexer publishes both. */
+    private fun adfBlock(text: String): String =
+        block(text, "AdfSimplexInputCaps").ifBlank { block(text, "AdfInputCaps") }
+
+    /** The document-wide range, for a scanner that publishes no per-source resolutions. */
+    private fun documentResolutions(text: String): SourceResolutions {
+        val offered = offeredValues(text) ?: return SourceResolutions()
+        if (offered.isEmpty()) return SourceResolutions(emptyList(), ScanBounds.RANGE_NONE)
+        return SourceResolutions(emptyList(), renderRange(offered))
     }
 
-    private fun axisRange(text: String, element: String): Triple<Int, Int, Int>? {
-        val block = Regex(
+    /**
+     * 16a7: the resolutions one input source publishes. A discrete list is read as-is. A range is
+     * turned into the values it actually offers, so a range that is not a regular progression is
+     * reported as a list rather than as a step it does not have.
+     */
+    private fun sourceResolutions(block: String): SourceResolutions {
+        if (block.isBlank()) return SourceResolutions()
+        val discrete = DISCRETE_RESOLUTION.findAll(block)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+            .distinct().sorted().toList()
+        val offered = offeredValues(block) ?: return SourceResolutions(discrete, "")
+        if (offered.isEmpty()) return SourceResolutions(discrete, ScanBounds.RANGE_NONE)
+        val rendered = renderRange(offered)
+        return if (rendered.isNotBlank()) SourceResolutions(discrete, rendered)
+        else SourceResolutions((discrete + offered).distinct().sorted(), "")
+    }
+
+    private val DISCRETE_RESOLUTION = Regex(
+        "<(?:\\w+:)?(?:DiscreteResolution|Resolution)[^>]*>\\s*(?:<(?:\\w+:)?XResolution>)?(\\d+)",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * 16a7: the values both axes offer. Testing every candidate is the only correct intersection:
+     * X 100-600 step 100 and Y 150-600 step 150 share 300 and 600 only, while intersecting the min,
+     * max and step by arithmetic would claim 150 and 450 as well.
+     */
+    private fun offeredValues(block: String): List<Int>? {
+        val x = axisRange(block, "XResolutionRange")
+        val y = axisRange(block, "YResolutionRange")
+        if (x == null && y == null) return null
+        val low = listOfNotNull(x?.min, y?.min).max()
+        val high = listOfNotNull(x?.max, y?.max).min()
+        if (high < low) return emptyList()
+        return (low..high).filter { v -> (x == null || x.offers(v)) && (y == null || y.offers(v)) }
+    }
+
+    /**
+     * Renders a progression as "min-max" or "min-max-step". Blank when the values are not regular,
+     * because no range string describes them; the caller reports the discrete list instead.
+     */
+    private fun renderRange(values: List<Int>): String {
+        if (values.isEmpty()) return ""
+        if (values.size == 1) return "${values[0]}-${values[0]}"
+        val step = values[1] - values[0]
+        if (step <= 0 || values.zipWithNext().any { (a, b) -> b - a != step }) return ""
+        return if (step == 1) "${values.first()}-${values.last()}" else "${values.first()}-${values.last()}-$step"
+    }
+
+    private data class AxisRange(val min: Int, val max: Int, val step: Int) {
+        fun offers(value: Int): Boolean = value in min..max && (value - min) % step == 0
+    }
+
+    private fun axisRange(text: String, element: String): AxisRange? {
+        val body = Regex(
             "<(?:\\w+:)?$element[^>]*>(.*?)</(?:\\w+:)?$element>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         ).find(text)?.groupValues?.getOrNull(1) ?: return null
-        val min = intOf(block, "Min").takeIf { it > 0 } ?: return null
-        val max = intOf(block, "Max").takeIf { it > 0 } ?: return null
-        val step = intOf(block, "Step").takeIf { it > 0 } ?: 1
-        return Triple(min, max, step)
+        val min = intOf(body, "Min").takeIf { it > 0 } ?: return null
+        val max = intOf(body, "Max").takeIf { it > 0 } ?: return null
+        val step = intOf(body, "Step").takeIf { it > 0 } ?: 1
+        return AxisRange(min, max, step)
     }
 
     private fun unavailable(reason: String) = Capabilities(

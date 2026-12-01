@@ -826,6 +826,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// One page from the printer's own scanner. Keys: available, ok, outputPath,
+  /// contentType, bytes, pages, reason, dpiUsed, adjustedFrom, suggestedDpi.
+  /// dpiUsed is the dpi the scanner was actually asked for and is 0 when
+  /// nothing was planned. adjustedFrom is the dpi the user asked for and is
+  /// non-null only when a different one was used: show it. suggestedDpi is
+  /// advice carried by a refusal. Read the map with [ScanOnePageResult].
   Future<Map<String, dynamic>> scanOnePage(
     String printerId, {
     int resolutionDpi = 300,
@@ -2300,6 +2306,56 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _eventsSub = null;
     super.dispose();
   }
+}
+
+/// Typed view of one `scanOnePage` result (patches 16a6, 16a7).
+/// [dpiUsed] is the dpi the scanner was asked for and is 0 when nothing was
+/// planned. [adjustedFrom] is the dpi the user asked for, non-null only when a
+/// different one was used. [suggestedDpi] is advice carried by a refusal.
+/// Read the keys here rather than by string, so a missing key is zero or null
+/// instead of a crash.
+class ScanOnePageResult {
+  const ScanOnePageResult({
+    required this.available,
+    required this.ok,
+    this.outputPath = '',
+    this.contentType = '',
+    this.bytes = 0,
+    this.pages = 0,
+    this.reason = '',
+    this.dpiUsed = 0,
+    this.adjustedFrom,
+    this.suggestedDpi,
+  });
+
+  factory ScanOnePageResult.fromMap(Map<String, dynamic> raw) {
+    return ScanOnePageResult(
+      available: raw['available'] == true,
+      ok: raw['ok'] == true,
+      outputPath: (raw['outputPath'] as String?) ?? '',
+      contentType: (raw['contentType'] as String?) ?? '',
+      bytes: (raw['bytes'] as num?)?.toInt() ?? 0,
+      pages: (raw['pages'] as num?)?.toInt() ?? 0,
+      reason: (raw['reason'] as String?) ?? '',
+      dpiUsed: (raw['dpiUsed'] as num?)?.toInt() ?? 0,
+      adjustedFrom: (raw['adjustedFrom'] as num?)?.toInt(),
+      suggestedDpi: (raw['suggestedDpi'] as num?)?.toInt(),
+    );
+  }
+
+  final bool available;
+  final bool ok;
+  final String outputPath;
+  final String contentType;
+  final int bytes;
+  final int pages;
+  final String reason;
+  final int dpiUsed;
+  final int? adjustedFrom;
+  final int? suggestedDpi;
+
+  /// True when the scan used a dpi other than the one the user asked for.
+  bool get dpiAdjusted => adjustedFrom != null && dpiUsed > 0;
 }
 
 /// Structured outcome of a manual host probe (manual add screen).
