@@ -1,0 +1,197 @@
+package com.mtolba.printerhubpro.brain
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Rules (always on), then the on-device model, then the cloud model, each tried only when the
+ * previous answer is not confident enough. Every answer passes the gate. Any failure, timeout,
+ * abstention or rejected answer is silent: the caller gets the best gated answer so far, and in
+ * the worst case the rules answer or an explicit "no change" result. route() does not throw
+ * (except for the caller's own cancellation).
+ *
+ * The cloud is used only when a provider is installed, consent is stored, the network is up and
+ * the task is eligible. Cloud answers are remembered only through [onAccepted], after the gate
+ * and after the user accepted them.
+ */
+class BrainRouter(
+    private val rules: DecisionProvider,
+    private val local: DecisionProvider?,
+    private val cloud: DecisionProvider?,
+    private val gate: SuggestionGate,
+    private val consent: ConsentStore,
+    private val memory: MemoryStore,
+    private val env: RouterEnv,
+    private val budgets: Budgets = Budgets(),
+    private val sufficientConfidence: Float = 0.8f,
+    private val cloudEligible: Set<TaskType> = setOf(
+        TaskType.SUGGEST_SETTINGS,
+        TaskType.EXPLAIN_FAULT,
+        TaskType.CLASSIFY_DOCUMENT
+    ),
+    /** Memory examples are for the on-device model. Send them to the cloud only if the consent screen says so. */
+    private val examplesToCloud: Boolean = false,
+    /** On-device reader for [LocalTextRequest]. There is deliberately no cloud counterpart. */
+    private val localText: LocalTextProvider? = null
+) {
+    /** [callGate] overrides the constructor gate for this call (the print flow passes one built from the live printer state). */
+    suspend fun route(request: BrainRequest, callGate: SuggestionGate = gate): BrainResult {
+        val start = env.nowMs()
+        var best = rulesAnswer(request, callGate)
+        if (best.meta.confidence >= sufficientConfidence) return best
+
+        fun remaining(): Long = budgets.totalMs - (env.nowMs() - start)
+
+        if (local != null && runCatchingFlag { env.localModelReady() }) {
+            val r = attempt(local, request, callGate, minOf(budgets.localMs, remaining()), withExamples = true)
+            if (r != null && r.meta.confidence > best.meta.confidence) best = r
+            if (best.meta.confidence >= sufficientConfidence) return best
+        }
+
+        val cloudOk = cloud != null &&
+            request.task in cloudEligible &&
+            runCatchingFlag { consent.isCloudAllowed() } &&
+            runCatchingFlag { env.networkAvailable() }
+        if (cloudOk) {
+            val r = attempt(cloud!!, request, callGate, minOf(budgets.cloudMs, remaining()), withExamples = examplesToCloud)
+            if (r != null && r.meta.confidence > best.meta.confidence) best = r
+        }
+        return best
+    }
+
+    /**
+     * Understands a short typed request on-device. Rules first; then the local text model when it
+     * is installed and ready. The cloud is never involved: [LocalTextRequest] is not a
+     * [BrainRequest], and this path has no cloud parameter. No example from memory is passed
+     * and nothing is remembered, so the text is not stored anywhere. The answer goes through the
+     * same gate as any settings suggestion. Silent fallback: worst case is "no change".
+     */
+    suspend fun routeText(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult.Settings {
+        val structured = request.structuredRequest()
+        val noChange = BrainResult.Settings(request.current, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE))
+        if (request.text.isBlank) return noChange
+        val start = env.nowMs()
+        var best: BrainResult.Settings = try {
+            val r = RulesTextInterpreter.interpret(request)
+            (callGate.validate(structured, r) as? BrainResult.Settings) ?: noChange
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            noChange
+        } catch (e: Exception) {
+            noChange
+        }
+        if (best.meta.confidence >= sufficientConfidence) return best
+        val model = localText ?: return best
+        if (!runCatchingFlag { env.localModelReady() }) return best
+        val timeoutMs = minOf(budgets.localMs, budgets.totalMs - (env.nowMs() - start))
+        if (timeoutMs <= 0L) return best
+        val answer = try {
+            withTimeoutOrNull(timeoutMs) { model.interpret(request) }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: Exception) {
+            null
+        } ?: return best
+        if (answer.meta.source != BrainSource.LOCAL_MODEL) return best
+        val gated = try {
+            callGate.validate(structured, answer) as? BrainResult.Settings
+        } catch (e: Exception) {
+            null
+        } ?: return best
+        if (gated.meta.confidence > best.meta.confidence) best = gated
+        return best
+    }
+
+    /** Call when the user accepts a suggestion. Only a gated cloud answer is stored. */
+    suspend fun onAccepted(request: BrainRequest, result: BrainResult, callGate: SuggestionGate = gate) {
+        if (result.meta.source != BrainSource.CLOUD) return
+        val checked = try {
+            callGate.validate(request, result)
+        } catch (e: Exception) {
+            null
+        } ?: return
+        try {
+            memory.recordAccepted(request, checked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Memory is best effort. The accepted suggestion is already applied.
+        }
+    }
+
+    private suspend fun rulesAnswer(request: BrainRequest, callGate: SuggestionGate): BrainResult {
+        val answered = try {
+            rules.decide(request)?.takeIf { it.meta.source == BrainSource.RULES && it.task == request.task }
+                ?.let { callGate.validate(request, it) }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: Exception) {
+            null
+        }
+        return answered ?: fallback(request)
+    }
+
+    private suspend fun attempt(
+        provider: DecisionProvider,
+        request: BrainRequest,
+        callGate: SuggestionGate,
+        timeoutMs: Long,
+        withExamples: Boolean
+    ): BrainResult? {
+        if (timeoutMs <= 0L) return null
+        val answer = try {
+            withTimeoutOrNull(timeoutMs) {
+                val examples = if (!withExamples) emptyList() else try {
+                    memory.examples(request, MAX_EXAMPLES).take(MAX_EXAMPLES)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                provider.decide(request, examples)
+            }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        // A provider may not claim another source or answer another task.
+        if (answer.meta.source != provider.source || answer.task != request.task) return null
+        return try {
+            callGate.validate(request, answer)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun runCatchingFlag(block: () -> Boolean): Boolean = try {
+        block()
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun fallback(request: BrainRequest): BrainResult {
+        val meta = BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE)
+        return when (request) {
+            is BrainRequest.SuggestSettings -> BrainResult.Settings(request.current, meta)
+            is BrainRequest.ExplainFault -> BrainResult.Fault(request.fault, listOf(ActionKey.RETRY_LATER), meta)
+            is BrainRequest.ClassifyDocument -> BrainResult.Classification(DocKind.OTHER, meta)
+            is BrainRequest.NameScan -> BrainResult.ScanName("Scan_%04d-%02d-%02d_%03d".format(
+                java.util.Locale.ROOT,
+                request.year.coerceIn(2000, 2999),
+                request.month.coerceIn(1, 12),
+                request.day.coerceIn(1, 31),
+                request.sequence.coerceIn(0, 999)
+            ), meta)
+        }
+    }
+
+    private companion object {
+        const val MAX_EXAMPLES = 4
+    }
+}
