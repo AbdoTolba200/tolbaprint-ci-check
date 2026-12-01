@@ -87,6 +87,7 @@ import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
+import com.mtolba.printerhubpro.printing.SecurePrintStore
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
@@ -215,6 +216,18 @@ class PrinterRepository(
     ).also { runCatching { it.recoverAfterRestart() } }
     // Spec 29/33: one serial lane per printer (priority + arrival order).
     private val printScheduler = PrintTurnScheduler()
+    // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
+    private val securePrintStore = SecurePrintStore()
+
+    /**
+     * Register a PIN and/or hold-until for the print whose payload carries [requestTraceId].
+     * Call before submitting. Returns false (nothing stored) if the values are invalid.
+     * Only the IPP path sends these; other protocols ignore them (see README).
+     */
+    fun setSecurePrint(requestTraceId: String, pin: String, holdUntil: String = ""): Boolean =
+        securePrintStore.put(requestTraceId, pin, holdUntil)
+
+    fun clearSecurePrint(requestTraceId: String) = securePrintStore.clear(requestTraceId)
     private val pipelineLogTag = "PrintPipeline"
     private val nativeIppGuardLock = Any()
     private val activeNativeIppSubmissionKeys = mutableSetOf<String>()
@@ -4815,7 +4828,9 @@ class PrinterRepository(
             pageRange = plan.pageRange,
             marginsPreset = plan.marginsPreset,
             orientation = plan.orientation,
-            mediaType = plan.mediaType
+            mediaType = plan.mediaType,
+            jobPassword = securePrintStore.peek(requestTraceId)?.pin.orEmpty(),
+            jobHoldUntil = securePrintStore.peek(requestTraceId)?.holdUntil.orEmpty()
         )
     }
 

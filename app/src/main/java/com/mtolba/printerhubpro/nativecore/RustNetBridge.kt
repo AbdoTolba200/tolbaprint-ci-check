@@ -55,8 +55,19 @@ object RustNetBridge {
         /** "landscape" | "portrait"; empty/AUTO = omitted (printer default). RFC 8011 enum 3/4. */
         val orientation: String = "",
         /** PWG 5100.13 media-type keyword (e.g. "stationery"); empty = omitted. */
-        val mediaType: String = ""
-    )
+        val mediaType: String = "",
+        /** Spec 43 secure print PIN. SECRET: memory only, never logged (toString redacts it). */
+        val jobPassword: String = "",
+        /** Spec 43 `job-hold-until` keyword, e.g. "indefinite"; empty = print now. */
+        val jobHoldUntil: String = ""
+    ) {
+        override fun toString(): String =
+            "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
+                "printColorMode=$printColorMode, printQuality=$printQuality, printScaling=$printScaling, " +
+                "pageRange=$pageRange, marginsPreset=$marginsPreset, orientation=$orientation, " +
+                "mediaType=$mediaType, jobPassword=${if (jobPassword.isEmpty()) "" else "<redacted>"}, " +
+                "jobHoldUntil=$jobHoldUntil)"
+    }
 
     data class IppOperationResult(
         val ok: Boolean,
@@ -923,6 +934,8 @@ object RustNetBridge {
             put("marginsPreset", jobOptions.marginsPreset)
             put("orientation", jobOptions.orientation)
             put("mediaType", jobOptions.mediaType)
+            if (jobOptions.jobPassword.isNotEmpty()) put("jobPassword", jobOptions.jobPassword)
+            if (jobOptions.jobHoldUntil.isNotEmpty()) put("jobHoldUntil", jobOptions.jobHoldUntil)
         }.toString()
         val responseJson = nativeIppPrintJob(
             host = endpoint.host,
