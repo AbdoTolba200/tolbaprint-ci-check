@@ -16,7 +16,6 @@ import com.mtolba.printerhubpro.brain.PastPrint
 import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
 import com.mtolba.printerhubpro.brain.SettingsChoice
-import com.mtolba.printerhubpro.brain.TaskType
 import com.mtolba.printerhubpro.brain.consent.CloudConsentStore
 import com.mtolba.printerhubpro.brain.consent.CloudDataClass
 import com.mtolba.printerhubpro.brain.consent.ConsentPolicy
@@ -286,7 +285,9 @@ class CloudGatewayTest {
         val e = Env()
         e.reply = { "{\"paperSize\":\"LETTER\",\"colorMode\":\"MONO\",\"duplexMode\":\"DUPLEX_LONG\",\"quality\":\"HIGH\",\"paperSource\":\"TRAY1\"}" }
         val p = CloudProvider(gw(consented(), e))
-        val ex = MemoryExample(TaskType.SUGGEST_SETTINGS, "EXAMPLE-KEY-777", BrainResult.Settings(choice, BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.RULE)))
+        val ex = MemoryExample(
+            BrainRequest.SuggestSettings(printer, DocFacts(FileFormat.PDF, 1, 1), listOf(PastPrint("EXAMPLE-KEY-777", DocKind.TEXT_DOCUMENT, choice, 1_000L, true)), choice),
+            BrainResult.Settings(choice, BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.RULE)))
         val r = runBlocking { p.decide(suggest, listOf(ex)) } as BrainResult.Settings
         assertEquals(BrainSource.CLOUD, r.meta.source)
         assertEquals(SettingsChoice(PaperSize.LETTER, ColorMode.MONO, DuplexMode.DUPLEX_LONG, PrintQuality.HIGH, PaperSource.TRAY1), r.suggestion)
