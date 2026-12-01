@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brain_reason_recent_prints">Based on your last prints</string>
+    <string name="brain_reason_doc_default">Usual setting for this kind of file</string>
+    <string name="brain_reason_printer_limits">Adjusted to what this printer supports</string>
+    <string name="brain_reason_request">As you asked</string>
+
+    <string name="brain_fault_printer_offline">The printer is not responding.</string>
+    <string name="brain_fault_paper_empty">The printer is out of paper.</string>
+    <string name="brain_fault_paper_jammed">Paper is jammed in the printer.</string>
+    <string name="brain_fault_toner_low">Ink or toner is running low.</string>
+    <string name="brain_fault_toner_empty">Ink or toner has run out.</string>
+    <string name="brain_fault_tray_mismatch">The selected tray does not match the paper loaded.</string>
+    <string name="brain_fault_slow_response">The printer is slow to respond.</string>
+    <string name="brain_fault_unknown">The printer reported a problem.</string>
+
+    <string name="brain_action_check_power_and_network">Check that the printer is on and on the same network.</string>
+    <string name="brain_action_refill_paper">Load paper into the tray.</string>
+    <string name="brain_action_clear_jam">Open the printer and clear the jammed paper.</string>
+    <string name="brain_action_replace_toner">Replace the ink or toner.</string>
+    <string name="brain_action_switch_tray">Choose a different tray.</string>
+    <string name="brain_action_retry_later">Try again in a moment.</string>
+    <string name="brain_action_use_another_printer">Use another printer.</string>
+</resources>
