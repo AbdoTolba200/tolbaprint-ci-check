@@ -158,7 +158,6 @@ object FlutterUiBridgeContract {
 
     const val ARG_PRINTER_ID = "printerId"
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
-    const val ARG_COPIES = "copies"
     const val ARG_PRINTER_IDS = "printerIds"
     const val ARG_JOB_ID = "jobId"
     const val ARG_FILE_URI = "fileUri"
@@ -286,7 +285,6 @@ object FlutterUiBridgeContract {
     const val ARG_AUTH_PASSWORD = "authPassword"
     const val ARG_CLEAR = "clear"
     // getDiscoveryHistory: limit (default 50, newest first).
-    const val ARG_LIMIT = "limit"
     // setNotificationPrefs per-event toggles (keys mirror SettingsStore/DataStore).
     const val ARG_PRINTER_OFFLINE = "printerOffline"
     const val ARG_PAPER_OUT = "paperOut"
