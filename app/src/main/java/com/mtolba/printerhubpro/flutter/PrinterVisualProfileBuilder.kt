@@ -470,6 +470,8 @@ object PrinterVisualProfileBuilder {
 
         val components = mutableListOf<Map<String, Any?>>()
         val coveredColorChannels = mutableSetOf<String>()
+        // Telemetry supply keys a non-cartridge profile component already shows (see liveForComponent).
+        val coveredSupplyKeys = mutableSetOf<String>()
         val lastUpdated = printer.lastCapabilitiesSync.takeIf { it > 0 }
         // The persisted model does not record the transport (IPP/SNMP/PJL)
         // per component.  Keep the provenance truthful without guessing a
@@ -488,6 +490,10 @@ object PrinterVisualProfileBuilder {
                 source = telemetrySource
             )
             coveredColorChannels.add(component.colorChannel)
+            if (component.type !in setOf("toner", "ink", "inkTank", "ribbon")) {
+                SupplyNames.tokens(component.id, component.name, component.partNumber)
+                    .filterTo(coveredSupplyKeys) { it in otherConsumables }
+            }
             components.add(
                 componentMap(
                     id = component.id,
@@ -537,6 +543,39 @@ object PrinterVisualProfileBuilder {
                     )
                 )
             }
+        }
+
+        // Live non-cartridge supplies (drum, fuser, waste bottle, ...) that no profile component
+        // shows → list-only, named from telemetry. Without this a drum reported at 80% was
+        // invisible whenever the model profile had no drum entry.
+        otherConsumables.forEach { (key, entry) ->
+            if (key in coveredSupplyKeys) return@forEach
+            if (!SupplyNames.isListOnlySupply(key)) return@forEach
+            val meaningful = entry.level != null ||
+                entry.status !in setOf(STATUS_NOT_REPORTED, STATUS_UNSUPPORTED)
+            if (!meaningful) return@forEach
+            components.add(
+                componentMap(
+                    id = "live-supply-$key",
+                    type = "supply",
+                    name = SupplyNames.displayName(key),
+                    colorChannel = "none",
+                    colorHex = null,
+                    partNumber = null,
+                    hotspot = null,
+                    dataQuality = "generic",
+                    notes = "Reported by printer telemetry; no model profile entry for this supply.",
+                    capacitySheets = null,
+                    capacityPages = null,
+                    live = mapOf(
+                        "status" to entry.status,
+                        "level" to entry.level,
+                        "capacitySheets" to null,
+                        "source" to telemetrySource,
+                        "lastUpdated" to lastUpdated
+                    )
+                )
+            )
         }
 
         // Live trays with no profile entry → list-only, telemetry-named.
