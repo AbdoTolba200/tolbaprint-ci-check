@@ -10,6 +10,19 @@ pub struct MergedTray {
     pub source_protocol: String,
     /// Paper loaded in this tray as the printer names it (SNMP prtInputMediaName). Empty = not reported.
     pub media_name: String,
+    /// Paper type loaded (SNMP prtInputMediaType). Empty = not reported.
+    pub media_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedOutputTray {
+    pub name: String,
+    /// READY, NEAR_FULL, FULL, UNKNOWN or NOT_REPORTED. Never FULL without a reported zero.
+    pub state: String,
+    /// Free space percent; -1 when capacity or remaining is not reported.
+    pub free_percent: i32,
+    pub source_protocol: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +63,7 @@ pub struct MergedCapabilityStatusResult {
     pub capability_truth: String,
     pub capabilities: CapabilityModel,
     pub trays: Vec<MergedTray>,
+    pub output_trays: Vec<MergedOutputTray>,
     pub consumables: Vec<MergedConsumable>,
     pub errors: Vec<String>,
     pub recommendations: Vec<String>,
@@ -112,9 +126,11 @@ pub fn merge_capability_status(
                 level_percent: -1,
                 source_protocol: "IPP".to_string(),
                 media_name: String::new(),
+                media_type: String::new(),
             });
         }
     }
+    let output_trays = parse_snmp_output_trays(&snmp);
 
     let mut consumables = Vec::new();
     consumables.extend(snmp_consumables);
@@ -243,6 +259,7 @@ pub fn merge_capability_status(
             capability_truth,
         },
         trays,
+        output_trays,
         consumables,
         errors,
         recommendations,
@@ -330,6 +347,43 @@ fn parse_snmp_trays(snmp: &Value) -> Vec<MergedTray> {
                 level_percent: percent,
                 source_protocol: "SNMP".to_string(),
                 media_name,
+                media_type: item
+                    .get("mediaType")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    out
+}
+
+fn parse_snmp_output_trays(snmp: &Value) -> Vec<MergedOutputTray> {
+    let mut out = Vec::new();
+    if let Some(items) = snmp.get("outputTrays").and_then(Value::as_array) {
+        for item in items {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Output")
+                .to_string();
+            let state = item
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("NOT_REPORTED")
+                .to_uppercase();
+            let max = item.get("maxCapacity").and_then(Value::as_i64).unwrap_or(-1);
+            let remaining = item.get("remaining").and_then(Value::as_i64).unwrap_or(-1);
+            let free_percent = if max > 0 && remaining >= 0 {
+                (((remaining as f64 / max as f64) * 100.0).round() as i32).min(100)
+            } else {
+                -1
+            };
+            out.push(MergedOutputTray {
+                name,
+                state,
+                free_percent,
+                source_protocol: "SNMP".to_string(),
             });
         }
     }
@@ -559,6 +613,7 @@ mod tests {
             level_percent,
             source_protocol: "SNMP".to_string(),
             media_name: String::new(),
+            media_type: String::new(),
         }
     }
 
@@ -569,6 +624,33 @@ mod tests {
             level_percent,
             source_protocol: "SNMP".to_string(),
         }
+    }
+
+    #[test]
+    fn tray_media_type_is_carried_through() {
+        let snmp = serde_json::json!({"trays": [
+            {"name": "Tray 1", "state": "READY", "currentLevel": 50, "capacity": 100,
+             "mediaName": "A4", "mediaType": " photo "},
+            {"name": "Tray 2", "state": "READY"}
+        ]});
+        let trays = parse_snmp_trays(&snmp);
+        assert_eq!(trays[0].media_type, "photo");
+        assert_eq!(trays[1].media_type, "");
+    }
+
+    #[test]
+    fn output_tray_parsing_keeps_state_and_computes_free_percent() {
+        let snmp = serde_json::json!({"outputTrays": [
+            {"name": "Top bin", "state": "full", "maxCapacity": 150, "remaining": 0},
+            {"name": "Rear", "state": "READY", "maxCapacity": 200, "remaining": 100},
+            {"name": "Side", "state": "UNKNOWN", "maxCapacity": -1, "remaining": -2}
+        ]});
+        let bins = parse_snmp_output_trays(&snmp);
+        assert_eq!(bins.len(), 3);
+        assert_eq!((bins[0].state.as_str(), bins[0].free_percent), ("FULL", 0));
+        assert_eq!(bins[1].free_percent, 50);
+        assert_eq!(bins[2].free_percent, -1);
+        assert!(parse_snmp_output_trays(&serde_json::Value::Null).is_empty());
     }
 
     #[test]

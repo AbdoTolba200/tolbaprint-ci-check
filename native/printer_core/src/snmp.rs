@@ -24,6 +24,20 @@ pub struct SnmpTrayState {
     pub state_code: i32,
     /// prtInputMediaName (RFC 3805): paper loaded in this tray, e.g. "A4". Empty when not reported.
     pub media_name: String,
+    /// prtInputMediaType (RFC 3805): paper type loaded, e.g. "plain", "photo". Empty when not reported.
+    pub media_type: String,
+}
+
+/// Output bin (prtOutputTable, RFC 3805). `remaining` is prtOutputRemainingCapacity:
+/// -1 other, -2 unknown, -3 "some remaining space", 0 full, >0 units free.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnmpOutputTrayState {
+    pub index: i32,
+    pub name: String,
+    pub state: String,
+    pub max_capacity: i32,
+    pub remaining: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +72,7 @@ pub struct SnmpProbeResult {
     pub error_state: String,
     pub tray_count: i32,
     pub trays: Vec<SnmpTrayState>,
+    pub output_trays: Vec<SnmpOutputTrayState>,
     pub consumables: Vec<SnmpConsumableState>,
     pub oid_values: Vec<SnmpValueEntry>,
     pub diagnostics: Vec<String>,
@@ -100,6 +115,7 @@ pub fn probe_printer(
             error_state: "NOT_REPORTED".to_string(),
             tray_count: 0,
             trays: vec![],
+            output_trays: vec![],
             consumables: vec![],
             oid_values: vec![],
             diagnostics,
@@ -155,6 +171,14 @@ pub fn probe_printer(
     }
 
     let trays = collect_trays(
+        host_clean.as_str(),
+        community,
+        timeout,
+        &mut request_count,
+        &mut diagnostics,
+        &mut oid_values,
+    );
+    let output_trays = collect_output_trays(
         host_clean.as_str(),
         community,
         timeout,
@@ -218,6 +242,7 @@ pub fn probe_printer(
         || !printer_name.is_empty()
         || !hr_device_descr.is_empty()
         || !trays.is_empty()
+        || !output_trays.is_empty()
         || !consumables.is_empty();
 
     let (ok, classification, reason, reachable, error) = if has_any_data {
@@ -266,6 +291,7 @@ pub fn probe_printer(
         error_state,
         tray_count: trays.len() as i32,
         trays,
+        output_trays,
         consumables,
         oid_values,
         diagnostics,
@@ -288,6 +314,8 @@ fn collect_trays(
         let level_oid = format!("1.3.6.1.2.1.43.8.2.1.10.{}", index);
         let status_oid = format!("1.3.6.1.2.1.43.8.2.1.11.{}", index);
         let media_oid = format!("1.3.6.1.2.1.43.8.2.1.12.{}", index);
+        // prtInputMediaType (RFC 3805, column 21).
+        let media_type_oid = format!("1.3.6.1.2.1.43.8.2.1.21.{}", index);
 
         let name = query_optional(
             host,
@@ -342,6 +370,16 @@ fn collect_trays(
             oid_values,
         );
 
+        let media_type = clean_media_type(&query_optional(
+            host,
+            community,
+            &media_type_oid,
+            timeout,
+            request_count,
+            diagnostics,
+            oid_values,
+        ));
+
         if name.is_empty() && capacity < 0 && level < 0 && status_code < 0 {
             continue;
         }
@@ -358,9 +396,80 @@ fn collect_trays(
             current_level: level,
             state_code: status_code,
             media_name,
+            media_type,
         });
     }
     trays
+}
+
+/// Walks prtOutputTable rows 1..=4. Columns (RFC 3805): 4 MaxCapacity,
+/// 5 RemainingCapacity, 7 Name. Rows with no data at all are skipped.
+fn collect_output_trays(
+    host: &str,
+    community: &str,
+    timeout: Duration,
+    request_count: &mut i32,
+    diagnostics: &mut Vec<String>,
+    oid_values: &mut Vec<SnmpValueEntry>,
+) -> Vec<SnmpOutputTrayState> {
+    let mut bins = Vec::new();
+    for index in 1..=4 {
+        let mut get = |column: u32| {
+            query_optional(
+                host,
+                community,
+                &format!("1.3.6.1.2.1.43.9.2.1.{}.{}", column, index),
+                timeout,
+                request_count,
+                diagnostics,
+                oid_values,
+            )
+        };
+        let max_capacity = get(4).parse::<i32>().unwrap_or(-1);
+        let remaining = get(5).parse::<i32>().unwrap_or(-1);
+        let name = get(7);
+        if name.is_empty() && max_capacity < 0 && remaining == -1 {
+            continue;
+        }
+        bins.push(SnmpOutputTrayState {
+            index,
+            name: if name.is_empty() {
+                format!("Output {}", index)
+            } else {
+                name
+            },
+            state: map_output_state(remaining, max_capacity),
+            max_capacity,
+            remaining,
+        });
+    }
+    bins
+}
+
+/// Trims and strips control characters from an SNMP text value.
+fn clean_media_type(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn map_output_state(remaining: i32, max_capacity: i32) -> String {
+    // A bin is FULL only on a real zero. -1/-2 are "other"/"unknown": never guess.
+    match remaining {
+        0 => "FULL".to_string(),
+        -3 => "READY".to_string(),
+        r if r > 0 => {
+            if max_capacity > 0 && (r as f64 / max_capacity as f64) <= 0.1 {
+                "NEAR_FULL".to_string()
+            } else {
+                "READY".to_string()
+            }
+        }
+        -2 => "UNKNOWN".to_string(),
+        _ => "NOT_REPORTED".to_string(),
+    }
 }
 
 fn collect_consumables(
@@ -953,6 +1062,27 @@ impl<'a> BerReader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_bin_zero_remaining_is_full_and_unknowns_are_not_full() {
+        assert_eq!(map_output_state(0, 100), "FULL");
+        assert_eq!(map_output_state(-2, 100), "UNKNOWN");
+        assert_eq!(map_output_state(-1, -1), "NOT_REPORTED");
+        assert_eq!(map_output_state(-3, -1), "READY");
+    }
+
+    #[test]
+    fn output_bin_near_full_uses_ratio_only_with_known_capacity() {
+        assert_eq!(map_output_state(5, 100), "NEAR_FULL");
+        assert_eq!(map_output_state(60, 100), "READY");
+        assert_eq!(map_output_state(5, -1), "READY");
+    }
+
+    #[test]
+    fn media_type_strips_control_chars_and_whitespace() {
+        assert_eq!(clean_media_type("  plain\u{0}\r\n "), "plain");
+        assert_eq!(clean_media_type(""), "");
+    }
 
     #[test]
     fn failed_or_unknown_level_query_is_not_empty() {
