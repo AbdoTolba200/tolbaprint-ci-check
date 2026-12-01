@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod perf_budget;
 mod label;
 mod capabilities;
 mod discovery;
