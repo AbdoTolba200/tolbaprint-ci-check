@@ -568,7 +568,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_SUMMARY -> respondAsync(result) {
                 val session = printSourceSession
                 val pages = session?.let { it.selectedPages.size.takeIf { n -> n > 0 } ?: it.totalPages.takeIf { n -> n > 0 } }
-                val copies = call.argument<Int>("copies") ?: 1
+                val copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1
                 val estimateMap: Map<String, Any?> = if (session == null) {
                     mapOf("available" to false, "reason" to "NO_SOURCE")
                 } else if (pages == null) {
@@ -1150,7 +1150,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_EXPLAIN_PRINT_DECISION -> respondAsync(result) {
                 val needs = JobNeeds(
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
-                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
                     mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
@@ -1166,7 +1166,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 if (printerId.isBlank()) error("printerId is required")
                 val needs = JobNeeds(
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
-                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
                     mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
@@ -1306,7 +1306,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 if (printerId.isBlank()) error("printerId is required")
                 val needs = JobNeeds(
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
-                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
                     mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
@@ -1336,7 +1336,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_RECORD_PRINT_DECISION -> respondAsync(result) {
                 val needs = JobNeeds(
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
-                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
                     mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },

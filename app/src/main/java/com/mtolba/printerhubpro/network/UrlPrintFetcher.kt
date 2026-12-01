@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.network
 
+import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -59,6 +60,15 @@ object UrlPrintFetcher {
             "URL_HOST_NOT_ALLOWED" else null
     }
 
+    /**
+     * One place that turns a transport exception into the code the UI sees, so a timeout is never
+     * reported as a generic network error. Tested directly: a live timeout needs a reachable host.
+     */
+    fun failureReason(t: Throwable): String = when (t) {
+        is java.net.SocketTimeoutException -> FlutterUiBridgeContract.ErrorCodes.FETCH_TIMEOUT
+        else -> FlutterUiBridgeContract.ErrorCodes.FETCH_NETWORK_ERROR
+    }
+
     /** File kind from the first bytes; the server's Content-Type is only a hint. */
     fun sniffExtension(head: ByteArray): String? = when {
         head.size >= 5 && String(head, 0, 5, Charsets.ISO_8859_1) == "%PDF-" -> "pdf"
@@ -84,7 +94,7 @@ object UrlPrintFetcher {
         val timeout = timeoutMs.coerceIn(1_000, 60_000)
         outputDir.mkdirs()
         repeat(MAX_REDIRECTS + 1) { hop ->
-            if (isCancelled()) return Result(false, "CANCELLED")
+            if (isCancelled()) return Result(false, FlutterUiBridgeContract.ErrorCodes.FETCH_CANCELLED)
             rejectReason(current)?.let { return Result(false, it) }
             runCatching { URI(current).host }.getOrNull()?.let { h ->
                 resolvedHostRejectReason(h)?.let { return Result(false, it) }
@@ -113,7 +123,7 @@ object UrlPrintFetcher {
                 }
                 if (code !in 200..299) return Result(false, "HTTP_$code")
                 val declared = conn.contentLengthLong
-                if (declared > MAX_BYTES) return Result(false, "FILE_TOO_LARGE")
+                if (declared > MAX_BYTES) return Result(false, FlutterUiBridgeContract.ErrorCodes.FETCH_FILE_TOO_LARGE)
                 val tmp = File(outputDir, "url_${UUID.randomUUID()}.part")
                 var total = 0L
                 val deadline = System.currentTimeMillis() + 120_000L
@@ -129,7 +139,7 @@ object UrlPrintFetcher {
                             if (n < 0) break
                             if (isCancelled()) {
                                 tmp.delete()
-                                return Result(false, "CANCELLED")
+                                return Result(false, FlutterUiBridgeContract.ErrorCodes.FETCH_CANCELLED)
                             }
                             if (head.size < 16) head = (head + buf.copyOf(minOf(n, 16 - head.size)))
                             total += n
@@ -139,7 +149,7 @@ object UrlPrintFetcher {
                             }
                             if (total > MAX_BYTES) {
                                 tmp.delete()
-                                return Result(false, "FILE_TOO_LARGE")
+                                return Result(false, FlutterUiBridgeContract.ErrorCodes.FETCH_FILE_TOO_LARGE)
                             }
                             out.write(buf, 0, n)
                             val now = System.currentTimeMillis()
@@ -175,10 +185,7 @@ object UrlPrintFetcher {
                 )
             } catch (t: Throwable) {
                 // Stable code only; the exception class never reaches the UI.
-                return Result(
-                    false,
-                    if (t is java.net.SocketTimeoutException) "TIMEOUT" else "NETWORK_ERROR"
-                )
+                return Result(false, failureReason(t))
             } finally {
                 conn.disconnect()
             }
