@@ -207,6 +207,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               key: const ValueKey('printer-photo-pick'),
               leading: const Icon(Icons.photo_library_rounded),
               title: Text(ar ? 'اختيار صورة من المعرض' : 'Choose a photo from gallery'),
+              subtitle: Text(ar
+                  ? 'تُعرض صورتك عندما لا يجد التطبيق صورة تلقائيًا'
+                  : 'Shown when the app cannot find an image automatically'),
               onTap: () => Navigator.of(ctx).pop('pick'),
             ),
             ListTile(

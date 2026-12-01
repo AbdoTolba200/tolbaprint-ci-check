@@ -1341,8 +1341,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// `generateTestPagePreview` — returns the rasterized page-1 PNG bytes plus
   /// truth keys (pageCount / filePath / isColor / imageSource / variant).
-  /// `imageSource ∈ official|trusted|user|representative|none` is surfaced so
-  /// the UI can badge the preview honestly (no near-model image, ever).
+  /// `imageSource ∈ official|trusted|user|representative|device|none` is
+  /// surfaced so the UI can badge the preview honestly (no near-model image,
+  /// ever). `device` = the printer's own icon, never the verified model.
   Future<TestPagePreviewVm> generateTestPagePreview(
       String printerId, String variant) async {
     final outcome = await _invokeOp('generateTestPagePreview', {

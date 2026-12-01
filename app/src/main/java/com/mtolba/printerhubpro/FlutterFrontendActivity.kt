@@ -872,11 +872,18 @@ class FlutterFrontendActivity : FlutterActivity() {
                         "error" to "PRINTER_NOT_FOUND"
                     )
                 } else {
+                    // Phase 4g: ask the device itself for an icon first (IPP
+                    // printer-icons / web-UI favicon); the builder falls back
+                    // to the catalog/online image and then the user's photo.
+                    val deviceIconCandidates = runCatching {
+                        repo.probePrinterDeviceIconCandidates(printer)
+                    }.getOrElse { emptyList() }
                     PrinterVisualProfileBuilder.build(
                         context = applicationContext,
                         printer = printer,
                         knowledgeCatalog = knowledgeCatalog,
-                        profilesCatalog = modelProfilesCatalog
+                        profilesCatalog = modelProfilesCatalog,
+                        deviceIconCandidates = deviceIconCandidates
                     )
                 }
             }

@@ -248,7 +248,7 @@ class PviImageVm {
 
   final String? localPath;
   final String? remoteUrl;
-  final String source; // official|trusted|user|representative|none
+  final String source; // official|trusted|user|representative|device|none
   final double? matchConfidence;
   final bool isVerifiedModel;
   final bool isRepresentative;
@@ -1291,7 +1291,7 @@ class TestPageResult {
 // Branded Test Page (TolbaPrint Intelligent Printer Test & Diagnostic Report).
 // Additive V2-style VMs for generateTestPagePreview / printBrandedTestPage.
 // `bytes` is the PdfRenderer-rasterized page-1 PNG from the native side.
-// `imageSource` ∈ official|trusted|user|representative|none — displayed as-is.
+// `imageSource` ∈ official|trusted|user|representative|device|none — displayed as-is.
 // ---------------------------------------------------------------------------
 
 /// `generateTestPagePreview` → `{ok, bytes, pageCount, filePath, printerName,

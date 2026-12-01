@@ -4258,6 +4258,144 @@ class PrinterRepository(
         )
     }
 
+    // ---------------------------------------------------- device icon (phase 4g)
+
+    private val deviceIconCacheLock = Any()
+    private val deviceIconCandidatesByPrinter = HashMap<String, Pair<Long, List<String>>>()
+    private val deviceIconCacheTtlMs = 10 * 60_000L
+    private val deviceIconCacheMaxEntries = 32
+
+    /**
+     * Phase 4g (spec §5.1): ask the DEVICE ITSELF for its image before any
+     * catalog/online lookup. Reads the IPP `printer-icons` attribute (RFC 8011)
+     * and falls back to the embedded web UI favicon. Only http(s) URLs on the
+     * printer's own host (or a private-network literal) are returned, so a
+     * device response can never send the app fetching from an arbitrary
+     * internet host. Results are cached briefly so reopening the details
+     * screen does not re-probe the printer every time.
+     */
+    fun probePrinterDeviceIconCandidates(
+        printer: PrinterDevice,
+        timeoutMs: Int = 4000
+    ): List<String> {
+        val now = System.currentTimeMillis()
+        synchronized(deviceIconCacheLock) {
+            val cached = deviceIconCandidatesByPrinter[printer.id]
+            if (cached != null && now - cached.first < deviceIconCacheTtlMs) {
+                return cached.second
+            }
+        }
+        val candidates = runCatching {
+            probePrinterDeviceIconCandidatesUncached(printer, timeoutMs)
+        }.getOrElse { emptyList() }
+        synchronized(deviceIconCacheLock) {
+            deviceIconCandidatesByPrinter[printer.id] = now to candidates
+            // One insert per call, so evicting the single eldest entry keeps
+            // the cache bounded without a loop.
+            val eldest = deviceIconCandidatesByPrinter
+                .takeIf { it.size > deviceIconCacheMaxEntries }
+                ?.minByOrNull { it.value.first }
+                ?.key
+            if (eldest != null) deviceIconCandidatesByPrinter.remove(eldest)
+        }
+        return candidates
+    }
+
+    private fun probePrinterDeviceIconCandidatesUncached(
+        printer: PrinterDevice,
+        timeoutMs: Int
+    ): List<String> {
+        val endpoint = resolveIppEndpointConfig(printer) ?: return emptyList()
+        val hostTokens = listOf(
+            endpoint.host,
+            endpoint.resolvedIp,
+            normalizeIpToken(printer.ip)
+        ).map { normalizeHostToken(it).lowercase(Locale.US) }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val iconValues = runCatching {
+            val result = runIppOperationWithEndpointFallback(
+                printer = printer,
+                endpoint = endpoint,
+                operationName = "Get-Printer-Attributes",
+                timeoutMs = timeoutMs,
+                bridgeFailureClassification = baseIppClassification(endpoint),
+                traceRequestId = nextSubmissionId("IPP_ICON")
+            ) { rustEndpoint, timeout ->
+                RustNetBridge.ippGetPrinterAttributes(
+                    endpoint = rustEndpoint,
+                    timeoutMs = timeout,
+                    requestTraceId = "IPP_ICON"
+                )
+            }
+            result.attributes
+                .filter { it.name.equals("printer-icons", true) }
+                .map { it.value.trim() }
+                .filter { it.isNotBlank() }
+        }.getOrElse { emptyList() }
+
+        val fromDevice = iconValues.mapNotNull { sanitizeDeviceIconUrl(it, endpoint, hostTokens) }
+        // The web-UI favicon is the on-device fallback source; it points at the
+        // printer's own host by construction.
+        return (fromDevice + deviceWebFaviconCandidates(endpoint)).distinct().take(4)
+    }
+
+    /** http(s) only, no credentials in the URL, host must be the printer or private. */
+    private fun sanitizeDeviceIconUrl(
+        raw: String,
+        endpoint: IppEndpointConfig,
+        hostTokens: Set<String>
+    ): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank() || trimmed.length > 2048) return null
+        val scheme = if (endpoint.protocolHint.equals("IPPS", true)) "https" else "http"
+        // Some firmware answers with a relative path ("/icons/printer.png");
+        // resolve it against the printer's own endpoint, never a public host.
+        val resolvedText = if (trimmed.startsWith("/")) {
+            "$scheme://${endpoint.host}:${endpoint.port}$trimmed"
+        } else {
+            trimmed
+        }
+        val uri = runCatching { URI(resolvedText) }.getOrNull() ?: return null
+        val uriScheme = uri.scheme?.lowercase(Locale.US) ?: return null
+        if (uriScheme != "http" && uriScheme != "https") return null
+        if (!uri.userInfo.isNullOrBlank()) return null
+        val host = normalizeHostToken(uri.host.orEmpty()).lowercase(Locale.US)
+        if (host.isBlank()) return null
+        if (host !in hostTokens && !isPrivateNetworkLiteral(host)) return null
+        return uri.toASCIIString()
+    }
+
+    /** Private/loopback/link-local IP literals only; DNS names are not resolved here. */
+    private fun isPrivateNetworkLiteral(host: String): Boolean {
+        if (!isLiteralIpAddress(host)) return false
+        if (host.contains(':')) {
+            val lower = host.lowercase(Locale.US)
+            return lower == "::1" || lower.startsWith("fe80:") ||
+                lower.startsWith("fc") || lower.startsWith("fd")
+        }
+        val parts = host.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        return when (parts[0]) {
+            10, 127 -> true
+            169 -> parts[1] == 254
+            172 -> parts[1] in 16..31
+            192 -> parts[1] == 168
+            else -> false
+        }
+    }
+
+    private fun deviceWebFaviconCandidates(endpoint: IppEndpointConfig): List<String> {
+        val scheme = if (endpoint.protocolHint.equals("IPPS", true)) "https" else "http"
+        val defaultPort = if (scheme == "https") 443 else 80
+        val urls = mutableListOf("$scheme://${endpoint.host}/favicon.ico")
+        if (endpoint.port > 0 && endpoint.port != defaultPort) {
+            urls += "$scheme://${endpoint.host}:${endpoint.port}/favicon.ico"
+        }
+        return urls
+    }
+
     private fun parseCopiesSupportedMax(raw: String): Int? {
         val token = raw.trim()
         if (token.isBlank()) return null

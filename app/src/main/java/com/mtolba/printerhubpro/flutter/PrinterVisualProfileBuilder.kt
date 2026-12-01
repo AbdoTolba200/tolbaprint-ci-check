@@ -27,6 +27,11 @@ import org.json.JSONObject
  *  - No hotspot without a profile position (hotspot=null → list-only).
  *  - Image cache survives restart (filesDir/printer_images) and is registered in
  *    SharedPreferences `pvi_image_registry`; offline always shows the cached copy.
+ *  - Image acquisition is automatic-first: a cached automatic image wins, then
+ *    the printer's OWN icon (IPP `printer-icons` / web-UI favicon, source
+ *    "device"), then the model-matched catalog/online image, then the user's
+ *    own photo as the fallback, then "none". A device icon is never presented
+ *    as the verified model image.
  *
  * The response uses plain Kotlin maps with explicit nulls (StandardMessageCodec
  * encodes null safely); org.json is used only for parsing inputs — JSONObject.NULL
@@ -39,6 +44,7 @@ object PrinterVisualProfileBuilder {
     private const val REGISTRY_KEY = "entries"
     private const val DOWNLOAD_TIMEOUT_MS = 6000
     private const val MAX_IMAGE_BYTES = 6L * 1024L * 1024L
+    private const val AUTO_RETRY_AFTER_MS = 6L * 60L * 60L * 1000L
 
     // Ink level sentinel values (legacy v1 inkLevelsJson / RFC 3805 mapping).
     private const val SENTINEL_NOT_REPORTED = -1
@@ -56,10 +62,11 @@ object PrinterVisualProfileBuilder {
         context: Context,
         printer: PrinterDevice,
         knowledgeCatalog: PrinterKnowledgeCatalog?,
-        profilesCatalog: ModelProfilesCatalog
+        profilesCatalog: ModelProfilesCatalog,
+        deviceIconCandidates: List<String> = emptyList()
     ): Map<String, Any?> {
         return runCatching {
-            buildInternal(context, printer, knowledgeCatalog, profilesCatalog)
+            buildInternal(context, printer, knowledgeCatalog, profilesCatalog, deviceIconCandidates)
         }.getOrElse { error ->
             mapOf(
                 "ok" to false,
@@ -73,11 +80,12 @@ object PrinterVisualProfileBuilder {
         context: Context,
         printer: PrinterDevice,
         knowledgeCatalog: PrinterKnowledgeCatalog?,
-        profilesCatalog: ModelProfilesCatalog
+        profilesCatalog: ModelProfilesCatalog,
+        deviceIconCandidates: List<String>
     ): Map<String, Any?> {
         val match = profilesCatalog.match(printer, knowledgeCatalog)
         val profile = match.profile
-        val image = resolveImage(context, printer, match)
+        val image = resolveImage(context, printer, match, deviceIconCandidates)
 
         val imageMap = mapOf(
             "localPath" to image.localPath,
@@ -120,59 +128,107 @@ object PrinterVisualProfileBuilder {
     )
 
     /**
-     * Image source mapping (honest, derived from the stored catalog evidence):
-     * EXACT_MODEL → official (verified), ONLINE/FAMILY_MATCH → trusted,
-     * VENDOR_CLASS_MATCH → representative badge, otherwise none. When no local
-     * copy is confirmed the candidate remote URL still rides along so the UI can
-     * badge/retry, but source stays "none".
+     * Automatic-first acquisition chain (user requirement, 2026-12-01):
+     *  1) a cached AUTOMATIC image wins (survives restart, offline-safe);
+     *  2) the printer's OWN icon (IPP `printer-icons` / web-UI favicon),
+     *     labeled source "device" and never presented as the verified model;
+     *  3) the model-matched catalog/online image (EXACT_MODEL → official,
+     *     ONLINE/FAMILY_MATCH → trusted, VENDOR_CLASS_MATCH → representative);
+     *  4) the user's own photo — the fallback when no automatic image exists;
+     *  5) "none" (an unconfirmed candidate URL may still ride along so the UI
+     *     can badge/retry).
+     * After an automatic miss the chain rests for [AUTO_RETRY_AFTER_MS] so
+     * reopening the screen does not hammer the printer or the network.
      */
     private fun resolveImage(
         context: Context,
         printer: PrinterDevice,
-        match: ModelProfilesCatalog.MatchResult
+        match: ModelProfilesCatalog.MatchResult,
+        deviceIconCandidates: List<String>
     ): ImageResolution {
         val registry = loadRegistryEntry(context, printer.id)
         val candidateUrl = printer.catalogImageUrl.trim().takeIf { it.isNotBlank() }
+        val registryPath = registry?.optString("path").orEmpty()
+        val registrySource = registry?.let {
+            normalizeRegistrySource(it.optString("source"), printer)
+        }.orEmpty()
+        val registryFileOk = registryPath.isNotBlank() && File(registryPath).isFile
 
-        // 1) Cached copy wins (survives restart, offline-safe).
-        registry?.optString("path")?.let { cachedPath ->
-            if (cachedPath.isNotBlank() && File(cachedPath).isFile) {
-                val source = normalizeRegistrySource(registry.optString("source"), printer)
-                return ImageResolution(
-                    localPath = cachedPath,
-                    remoteUrl = candidateUrl,
-                    source = source,
-                    isVerifiedModel = registry.optBoolean("isVerifiedModel", false),
-                    isRepresentative = source == "representative"
-                )
-            }
+        // 1) Cached automatic image (device/official/trusted/representative).
+        if (registryFileOk && registrySource.isNotEmpty() &&
+            registrySource != "user" && registrySource != "none"
+        ) {
+            return ImageResolution(
+                localPath = registryPath,
+                remoteUrl = candidateUrl,
+                source = registrySource,
+                isVerifiedModel = registry?.optBoolean("isVerifiedModel", false) == true,
+                isRepresentative = registrySource == "representative"
+            )
         }
 
-        // 2) Download once from the catalog-resolved URL.
-        if (candidateUrl != null) {
-            val downloaded = runCatching { downloadImage(context, printer.id, candidateUrl) }.getOrNull()
-            if (downloaded != null) {
-                val source = imageSourceForCatalog(printer.catalogSource)
-                val verified = source == "official"
+        val autoMissAt = registry?.optLong("autoMissAt", 0L) ?: 0L
+        val throttled = autoMissAt > 0L &&
+            System.currentTimeMillis() - autoMissAt < AUTO_RETRY_AFTER_MS
+
+        if (!throttled) {
+            // 2) The printer's own icon (device-supplied; validated on download).
+            for (iconUrl in deviceIconCandidates) {
+                val downloaded = runCatching {
+                    downloadImage(context, printer.id, iconUrl)
+                }.getOrNull() ?: continue
                 saveRegistryEntry(
-                    context,
-                    printer.id,
-                    downloaded.absolutePath,
-                    source,
-                    match.matchConfidence,
-                    verified
+                    context, printer.id, downloaded.absolutePath,
+                    source = "device", matchConfidence = 0.0, isVerifiedModel = false
                 )
                 return ImageResolution(
                     localPath = downloaded.absolutePath,
-                    remoteUrl = candidateUrl,
-                    source = source,
-                    isVerifiedModel = verified,
-                    isRepresentative = source == "representative"
+                    remoteUrl = iconUrl,
+                    source = "device",
+                    isVerifiedModel = false,
+                    isRepresentative = false
                 )
             }
+
+            // 3) Download once from the catalog-resolved URL.
+            if (candidateUrl != null) {
+                val downloaded = runCatching { downloadImage(context, printer.id, candidateUrl) }.getOrNull()
+                if (downloaded != null) {
+                    val source = imageSourceForCatalog(printer.catalogSource)
+                    val verified = source == "official"
+                    saveRegistryEntry(
+                        context,
+                        printer.id,
+                        downloaded.absolutePath,
+                        source,
+                        match.matchConfidence,
+                        verified
+                    )
+                    return ImageResolution(
+                        localPath = downloaded.absolutePath,
+                        remoteUrl = candidateUrl,
+                        source = source,
+                        isVerifiedModel = verified,
+                        isRepresentative = source == "representative"
+                    )
+                }
+            }
+
+            markAutoMiss(context, printer.id)
         }
 
-        // 3) No confirmed image: source "none"; candidate URL may still travel.
+        // 4) The user's own photo: the fallback when nothing automatic exists.
+        if (registryFileOk && registrySource == "user") {
+            return ImageResolution(
+                localPath = registryPath,
+                remoteUrl = candidateUrl,
+                source = "user",
+                isVerifiedModel = registry?.optBoolean("isVerifiedModel", true) != false,
+                isRepresentative = false
+            )
+        }
+
+        // 5) No confirmed image: source "none"; candidate URL may still travel.
         return ImageResolution(
             localPath = null,
             remoteUrl = candidateUrl,
@@ -182,9 +238,28 @@ object PrinterVisualProfileBuilder {
         )
     }
 
+    /**
+     * Records that the automatic chain found nothing right now. Any existing
+     * user photo is kept; only the retry timestamp is added.
+     */
+    private fun markAutoMiss(context: Context, printerId: String) {
+        val prefs = context.getSharedPreferences(REGISTRY_PREFS, Context.MODE_PRIVATE)
+        val root = runCatching {
+            JSONObject(prefs.getString(REGISTRY_KEY, null) ?: "{}")
+        }.getOrElse { JSONObject() }
+        val entry = root.optJSONObject(printerId) ?: JSONObject()
+            .put("path", "")
+            .put("source", "none")
+            .put("matchConfidence", 0.0)
+            .put("isVerifiedModel", false)
+        entry.put("autoMissAt", System.currentTimeMillis())
+        root.put(printerId, entry)
+        prefs.edit().putString(REGISTRY_KEY, root.toString()).apply()
+    }
+
     private fun normalizeRegistrySource(rawSource: String, printer: PrinterDevice): String {
         val source = rawSource.trim().lowercase(Locale.US)
-        return if (source in setOf("official", "trusted", "user", "representative", "none")) {
+        return if (source in setOf("official", "trusted", "user", "representative", "device", "none")) {
             source
         } else {
             imageSourceForCatalog(printer.catalogSource)
@@ -250,6 +325,15 @@ object PrinterVisualProfileBuilder {
                 temp.delete()
                 return null
             }
+            // Never cache bytes that cannot decode: a corrupt download or an
+            // icon format the platform cannot render must fall through to the
+            // next source instead of showing a broken tile.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(temp.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                temp.delete()
+                return null
+            }
             if (target.exists()) target.delete()
             if (!temp.renameTo(target)) {
                 temp.delete()
@@ -265,8 +349,9 @@ object PrinterVisualProfileBuilder {
      * Spec §5.1: the user may pick their own photo of the printer. It is copied into
      * filesDir/printer_images under a fresh name (so Flutter's image cache never shows
      * a stale file), validated as a decodable image under [MAX_IMAGE_BYTES], and
-     * registered with source "user" (explicitly user-verified, wins over the
-     * automatic image). Returns null on success or a short error code.
+     * registered with source "user" (explicitly user-verified; shown as the
+     * fallback when no automatic image is available). Returns null on success
+     * or a short error code.
      */
     fun saveUserImage(context: Context, printerId: String, uri: Uri): String? {
         val dir = File(context.filesDir, IMAGE_DIR_NAME).apply { mkdirs() }

@@ -739,6 +739,11 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "document-format-supported",
         "media-supported",
         "sides-supported",
+        // Device-supplied imagery (RFC 8011): lets the app show the printer's
+        // OWN icon before any catalog/online lookup. Values arrive as ordinary
+        // URI attributes; the app validates scheme/host before fetching them.
+        "printer-icons",
+        "printer-more-info",
     ];
     append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
     for value in requested.iter().skip(1) {
@@ -1819,6 +1824,21 @@ mod tests {
             "job-impressions-completed",
             "job-media-sheets-completed",
         ] {
+            assert!(
+                requested.iter().any(|value| value == expected),
+                "requested-attributes should include {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_printer_attributes_request_includes_device_icon_attributes() {
+        let request = build_get_printer_attributes_request("ipp://192.168.1.50:631/ipp/print", 9);
+        assert_eq!(&request[0..2], &[0x01, 0x01]);
+        assert_eq!(u16::from_be_bytes([request[2], request[3]]), OP_GET_PRINTER_ATTRIBUTES);
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        let requested = extract_attribute_values(&parsed.attributes, "requested-attributes");
+        for expected in ["printer-icons", "printer-more-info", "printer-make-and-model"] {
             assert!(
                 requested.iter().any(|value| value == expected),
                 "requested-attributes should include {expected}"

@@ -94,6 +94,9 @@ class PviStrings {
           : 'Tap any marker for component details. Only live-reported values show a percentage.',
       'pviApproximatePosition' => ar ? 'موضع تقريبي' : 'Approximate position',
       'pviRepresentativeImage' => ar ? 'صورة تمثيلية' : 'Representative image',
+      'pviDeviceIconImage' =>
+          ar ? 'أيقونة من الطابعة نفسها' : 'Icon from the printer itself',
+      'pviUserImage' => ar ? 'صورة من اختيارك' : 'Your photo',
       'pviNotReported' => ar ? 'لم تُبلَّغ' : 'Not reported',
       'pviUnknown' => ar ? 'غير معروف' : 'Unknown',
       'pviLayoutUnknown' => ar ? 'التخطيط غير معروف' : 'Layout unknown',
@@ -656,6 +659,12 @@ class _PviCanvas extends StatelessWidget {
       ((profile.image!.localPath?.isNotEmpty ?? false) ||
           (profile.image!.remoteUrl?.isNotEmpty ?? false));
 
+  /// Positioned markers ride only on images that can carry them honestly: the
+  /// catalog/model art and the user's own photo. A device icon is a generic
+  /// glyph — profile coordinates would be invented positions on it.
+  bool get _showsPositionedMarkers =>
+      _hasConfirmedImage && profile.image!.source.toLowerCase() != 'device';
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -688,7 +697,7 @@ class _PviCanvas extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     if (_hasConfirmedImage) _buildImage(context) else const _FallbackPrinterArt(),
-                    if (_hasConfirmedImage)
+                    if (_showsPositionedMarkers)
                       for (var i = 0; i < positioned.length; i++)
                         Positioned.fill(
                           child: LayoutBuilder(
@@ -721,6 +730,18 @@ class _PviCanvas extends StatelessWidget {
                         label: PviStrings.of(context, 'pviRepresentativeImage'),
                         color: TolbaColors.accent,
                         icon: Icons.image_outlined,
+                      ),
+                    if (image != null && image.source.toLowerCase() == 'device')
+                      PviBadge(
+                        label: PviStrings.of(context, 'pviDeviceIconImage'),
+                        color: TolbaColors.primary,
+                        icon: Icons.print_outlined,
+                      ),
+                    if (image != null && image.source.toLowerCase() == 'user')
+                      PviBadge(
+                        label: PviStrings.of(context, 'pviUserImage'),
+                        color: TolbaColors.accent,
+                        icon: Icons.person_outline_rounded,
                       ),
                     if (showApproximateBadge)
                       PviBadge(
