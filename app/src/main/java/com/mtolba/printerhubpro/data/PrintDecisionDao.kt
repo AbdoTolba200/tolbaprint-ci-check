@@ -38,18 +38,4 @@ interface PrintDecisionDao {
      */
     @Query("UPDATE print_decisions SET submissionKey = :submissionKey WHERE id = :id AND submissionKey IS NULL")
     suspend fun stampSubmissionKey(id: String, submissionKey: String): Int
-
-    /**
-     * 7f: the decisions a submission could belong to: this printer's rows with no submission yet.
-     * Bounded because the choice is always the newest, never a scan of the whole history.
-     */
-    @Query("SELECT * FROM print_decisions WHERE printerId = :printerId AND submittedAt IS NULL ORDER BY createdAt DESC LIMIT 20")
-    suspend fun unstampedForPrinter(printerId: String): List<PrintDecisionRecordEntity>
-
-    /**
-     * 7f: links a recorded decision to the submission that really happened. Update only: there is no
-     * insert here, so a submission can never create a decision it was never given.
-     */
-    @Query("UPDATE print_decisions SET submissionKey = :submissionKey, submittedAt = :submittedAt WHERE id = :id")
-    suspend fun stampById(id: String, submissionKey: String, submittedAt: Long): Int
 }
