@@ -35,14 +35,28 @@ object UrlPrintFetcher {
         val scheme = uri.scheme?.lowercase(Locale.US) ?: return "URL_SCHEME_NOT_ALLOWED"
         if (scheme != "http" && scheme != "https") return "URL_SCHEME_NOT_ALLOWED"
         if (!uri.rawUserInfo.isNullOrEmpty()) return "URL_HAS_CREDENTIALS"
-        val host = uri.host?.lowercase(Locale.US).orEmpty()
+        // Trailing dot ("localhost.") and IPv6 brackets must not dodge the checks below.
+        val host = uri.host?.lowercase(Locale.US).orEmpty().trimEnd('.').removePrefix("[").removeSuffix("]")
         if (host.isEmpty()) return "URL_INVALID"
         if (host == "localhost" || host.endsWith(".localhost") || host == "0.0.0.0" ||
-            host.startsWith("127.") || host == "::1" || host == "[::1]"
+            host.startsWith("127.") || host == "::1" || host == "::" || host.startsWith("::ffff:")
         ) return "URL_HOST_NOT_ALLOWED"
         // Cloud metadata / link-local endpoints are never a document.
         if (host.startsWith("169.254.")) return "URL_HOST_NOT_ALLOWED"
         return null
+    }
+
+    /**
+     * Resolves the host and refuses loopback, wildcard, link-local (169.254/16, fe80::/10) and
+     * multicast targets, so decimal/hex IPs and DNS names that point at them are caught too.
+     * Private LAN ranges stay allowed on purpose (documents on a home server or NAS).
+     * Must run off the main thread. An unresolvable host is refused.
+     */
+    fun resolvedHostRejectReason(host: String): String? {
+        val addresses = runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull()
+            ?: return "URL_HOST_UNRESOLVED"
+        return if (addresses.any { it.isLoopbackAddress || it.isAnyLocalAddress || it.isLinkLocalAddress || it.isMulticastAddress })
+            "URL_HOST_NOT_ALLOWED" else null
     }
 
     /** File kind from the first bytes; the server's Content-Type is only a hint. */
@@ -60,6 +74,9 @@ object UrlPrintFetcher {
         outputDir.mkdirs()
         repeat(MAX_REDIRECTS + 1) { hop ->
             rejectReason(current)?.let { return Result(false, it) }
+            runCatching { URI(current).host }.getOrNull()?.let { h ->
+                resolvedHostRejectReason(h)?.let { return Result(false, it) }
+            }
             val startedHttps = current.startsWith("https://", ignoreCase = true)
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeout
@@ -87,6 +104,7 @@ object UrlPrintFetcher {
                 if (declared > MAX_BYTES) return Result(false, "FILE_TOO_LARGE")
                 val tmp = File(outputDir, "url_${UUID.randomUUID()}.part")
                 var total = 0L
+                val deadline = System.currentTimeMillis() + 120_000L
                 var head = ByteArray(0)
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out ->
@@ -96,6 +114,10 @@ object UrlPrintFetcher {
                             if (n < 0) break
                             if (head.size < 16) head = (head + buf.copyOf(minOf(n, 16 - head.size)))
                             total += n
+                            if (System.currentTimeMillis() > deadline) {
+                                tmp.delete()
+                                return Result(false, "DOWNLOAD_TOO_SLOW")
+                            }
                             if (total > MAX_BYTES) {
                                 tmp.delete()
                                 return Result(false, "FILE_TOO_LARGE")
