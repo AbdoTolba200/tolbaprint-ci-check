@@ -98,6 +98,10 @@ object FlutterUiBridgeContract {
         // 16a4: the region fits but this scanner offers no dpi that does; and the region does not fit
         // even at the lowest dpi. Both refuse before any paper moves.
         const val DPI_NOT_OFFERED_FOR_REGION = "DPI_NOT_OFFERED_FOR_REGION"
+        // 16a9: the scan stopped itself rather than the device failing.
+        const val SCAN_TOO_LARGE = "SCAN_TOO_LARGE"
+        const val SCAN_TIMEOUT = "SCAN_TIMEOUT"
+        const val SCAN_CANCELLED = "SCAN_CANCELLED"
         const val REGION_TOO_LARGE = "REGION_TOO_LARGE"
 
         // Other bridge results. SETUP_STATE_UNAVAILABLE: the print setup state could not be built.

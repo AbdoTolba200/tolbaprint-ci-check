@@ -30,7 +30,16 @@ object ScanPdfAssembler {
         return try {
             var written = 0
             jpegPages.forEachIndexed { index, file ->
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@forEachIndexed
+                // 16a9: read the declared size first and refuse anything too large to decode, then
+                // sample down to the target. A 40 MP page decoded at full size is a 160 MB bitmap on a
+                // phone, and the file's own header is what says how big it is.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (!ScanBounds.decodeAllowed(bounds.outWidth, bounds.outHeight)) return false
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = ScanBounds.inSampleSizeFor(bounds.outWidth, bounds.outHeight)
+                }
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return@forEachIndexed
                 try {
                     val widthPx = if (pageWidthPx > 0) pageWidthPx else bitmap.width
                     val heightPx = if (pageHeightPx > 0) pageHeightPx else bitmap.height
@@ -49,7 +58,10 @@ object ScanPdfAssembler {
             if (written != jpegPages.size) return false
             output.outputStream().use { pdf.writeTo(it) }
             output.length() > 0
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            // 16a9: an interrupt is not a failed assembly. Rethrow it so a cancelled scan is not
+            // reported as a PDF error.
+            if (t is InterruptedException || t is java.util.concurrent.CancellationException) throw t
             false
         } finally {
             pdf.close()
