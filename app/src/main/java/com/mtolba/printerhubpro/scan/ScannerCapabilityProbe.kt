@@ -26,7 +26,13 @@ object ScannerCapabilityProbe {
         val adfMaxWidth: Int = 0,
         val adfMaxHeight: Int = 0,
         val adfDuplexer: Boolean = false,
-        val feederCapacity: Int = 0
+        val feederCapacity: Int = 0,
+        /**
+         * The published resolution range as "min-max-step" (or "min-max" when the step is 1), or "" when
+         * the scanner publishes a list instead. X and Y are intersected: a dpi outside either is not
+         * offered.
+         */
+        val resolutionRange: String = ""
     )
 
     /**
@@ -111,8 +117,38 @@ object ScannerCapabilityProbe {
             adfMaxHeight = intOf(block(text, "AdfSimplexInputCaps"), "MaxHeight"),
             adfDuplexer = text.contains("AdfDuplexInputCaps", true) || text.contains("<AdfDuplex>true", true) ||
                 Regex("""<(?:\w+:)?AdfDuplex>\s*true""", RegexOption.IGNORE_CASE).containsMatchIn(text),
-            feederCapacity = intOf(text, "FeederCapacity")
+            feederCapacity = intOf(text, "FeederCapacity"),
+            resolutionRange = resolutionRangeOf(text)
         )
+    }
+
+    /**
+     * Reads the X and Y ResolutionRange blocks, intersects them (the higher min, the lower max, the
+     * coarser step) and renders "min-max-step". Empty when the scanner publishes no range.
+     */
+    private fun resolutionRangeOf(text: String): String {
+        val x = axisRange(text, "XResolutionRange")
+        val y = axisRange(text, "YResolutionRange")
+        val chosen = when {
+            x != null && y != null -> Triple(maxOf(x.first, y.first), minOf(x.second, y.second), maxOf(x.third, y.third))
+            x != null -> x
+            y != null -> y
+            else -> null
+        } ?: return ""
+        val (min, max, step) = chosen
+        if (min <= 0 || max < min || step <= 0) return ""
+        return if (step == 1) "$min-$max" else "$min-$max-$step"
+    }
+
+    private fun axisRange(text: String, element: String): Triple<Int, Int, Int>? {
+        val block = Regex(
+            "<(?:\\w+:)?$element[^>]*>(.*?)</(?:\\w+:)?$element>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        ).find(text)?.groupValues?.getOrNull(1) ?: return null
+        val min = intOf(block, "Min").takeIf { it > 0 } ?: return null
+        val max = intOf(block, "Max").takeIf { it > 0 } ?: return null
+        val step = intOf(block, "Step").takeIf { it > 0 } ?: 1
+        return Triple(min, max, step)
     }
 
     private fun unavailable(reason: String) = Capabilities(

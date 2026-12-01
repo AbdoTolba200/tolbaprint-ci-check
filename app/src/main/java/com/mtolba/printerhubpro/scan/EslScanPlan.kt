@@ -68,6 +68,7 @@ object EslScanPlan {
         return ScanBounds.planPage(
             requestedDpi = request.resolutionDpi,
             offeredDpi = caps?.resolutionsDpi.orEmpty(),
+            offeredRange = caps?.resolutionRange?.takeIf { it.isNotBlank() },
             regionWidthMilliInch = ScanBounds.fromEsclUnits(region.width),
             regionHeightMilliInch = ScanBounds.fromEsclUnits(region.height)
         )

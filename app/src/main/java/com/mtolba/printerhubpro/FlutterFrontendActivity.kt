@@ -557,7 +557,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "contentType" to scan.contentType,
                     "bytes" to scan.bytes,
                     "pages" to scan.pages,
-                    "reason" to scan.reason
+                    "reason" to scan.reason,
+                    // The dpi the scan used and, when it differs, the one the user asked for.
+                    "dpiUsed" to scan.dpiUsed,
+                    "adjustedFrom" to scan.adjustedFrom
                 )
             }
 
