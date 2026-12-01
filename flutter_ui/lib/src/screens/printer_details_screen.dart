@@ -242,6 +242,49 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     }
   }
 
+  /// Spec §15: rename the printer (the user's own display name).
+  Future<void> _rename(BuildContext context, PrinterSummaryVm printer) async {
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final controller = TextEditingController(text: printer.displayName);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ar ? 'تغيير اسم الطابعة' : 'Rename printer'),
+        content: TextField(
+          key: const ValueKey('printer-rename-field'),
+          controller: controller,
+          autofocus: true,
+          maxLength: 60,
+          decoration: InputDecoration(labelText: ar ? 'الاسم' : 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(ar ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('printer-rename-save'),
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: Text(ar ? 'حفظ' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || name == printer.displayName) return;
+    final result = await widget.bridge.renamePrinter(printer.id, name);
+    if (!mounted || !context.mounted) return;
+    if (result.ok) {
+      _invalidate();
+      _snack(context, ar ? 'تم تغيير الاسم' : 'Printer renamed');
+    } else {
+      _reportFailure(context,
+          available: result.available,
+          error: result.error,
+          message: result.message);
+    }
+  }
+
   Future<void> _refresh(BuildContext context, PrinterSummaryVm printer) async {
     setState(() => _busy.add('refresh'));
     PrinterMutationResult result;
@@ -703,6 +746,13 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 onPressed: busyFavorite
                     ? null
                     : () => _toggleFavorite(context, printer),
+              ),
+              _HeroAction(
+                label: Localizations.localeOf(context).languageCode == 'ar'
+                    ? 'تغيير الاسم'
+                    : 'Rename',
+                icon: Icons.edit_rounded,
+                onPressed: () => _rename(context, printer),
               ),
               if (!isDefault)
                 _HeroAction(

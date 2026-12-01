@@ -1259,6 +1259,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  /// `renamePrinter` — sets the user's own display name for a printer.
+  Future<PrinterMutationResult> renamePrinter(
+      String printerId, String newName) async {
+    final outcome = await _invokeOp(
+        'renamePrinter', {'printerId': printerId, 'newName': newName});
+    if (!outcome.available) {
+      return PrinterMutationResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
+    }
+    final result = PrinterMutationResult.fromMap(outcome.payload);
+    if (result.ok) await _tick();
+    return result;
+  }
+
   /// `printTestPage` — submits the built-in test page job.
   Future<TestPageResult> printTestPage(String printerId) async {
     final outcome = await _invokeOp('printTestPage', {'printerId': printerId});
