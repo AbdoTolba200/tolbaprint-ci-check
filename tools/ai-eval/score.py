@@ -88,6 +88,7 @@ def gates(items, res, rules_res, suite="v1"):
     for lang, thr, um in (("EG", 80, True), ("MSA", 85, False), ("EN", 90, False)):
         a, b = res["by_lang"][lang]; add(f"{lang} %", pct(a, b), thr, ">=", um)
     for t, thr in (("T1", 95), ("T2", 80), ("T3", 85), ("T4", 95)):
+        if t not in res["by_task"]: continue  # dropped with --drop-task
         a, b = res["by_task"][t]; add(f"{t} %", pct(a, b), thr, ">=")
     a, b = res["consistency"]; add("cross-language consistency %", pct(a, b), 85, ">=")
     if res["raw_validity"]: a, b = res["raw_validity"]; add("raw format validity % (grammar OFF)", pct(a, b), 90, ">=")
@@ -110,11 +111,12 @@ def gates_v2(items, res, rules_res, add, g):
     for lang, thr, um in (("EG", 80, True), ("MSA", 85, False), ("EN", 90, False)):
         a, b = res["by_lang"][lang]; add(f"{lang} % (local text)", pct(a, b), thr, ">=", um)
     for t, thr in (("T2", 80), ("T3", 85), ("S1", 80), ("S2", 95)):
+        if t not in res["by_task"]: continue  # dropped with --drop-task
         a, b = res["by_task"][t]; add(f"{t} %", pct(a, b), thr, ">=")
     add("p95 latency ms", res["p95_ms"], 4000, "<=", True, note="only meaningful from the target phone class")
     if rules_res:
         def sub(r):
-            ts = ("T2", "T3", "S1"); return pct(sum(r["by_task"][t][0] for t in ts), sum(r["by_task"][t][1] for t in ts))
+            ts = [t for t in ("T2", "T3", "S1") if t in r["by_task"]]; return pct(sum(r["by_task"][t][0] for t in ts), sum(r["by_task"][t][1] for t in ts))
         add("beats rules-only: T2+T3+S1 delta (pts)", sub(res) - sub(rules_res), 10, ">=", True, "rules = Team 1 RulesProvider predictions; missing = abstain = wrong")
     else:
         add("beats rules-only (needs --rules)", None, 10, ">=", True)
@@ -123,10 +125,11 @@ def gates_v2(items, res, rules_res, add, g):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval", required=True); ap.add_argument("--pred", required=True)
-    ap.add_argument("--rules"); ap.add_argument("--suite", choices=["v1", "v2"], default="v1"); ap.add_argument("--name", default="candidate"); ap.add_argument("--json")
+    ap.add_argument("--rules"); ap.add_argument("--suite", choices=["v1", "v2"], default="v1"); ap.add_argument("--drop-task", action="append", default=[], help="exclude all items of this task (e.g. T3: no product path)"); ap.add_argument("--name", default="candidate"); ap.add_argument("--json")
     a = ap.parse_args()
     try:
         items = [json.loads(l) for l in open(a.eval, encoding="utf-8") if l.strip()]
+        items = [x for x in items if x["task"] not in a.drop_task]
         preds = load(a.pred); rules = load(a.rules) if a.rules else None
     except Exception as e:
         print("bad input:", e, file=sys.stderr); return 2

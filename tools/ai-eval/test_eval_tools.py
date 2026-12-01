@@ -60,5 +60,20 @@ class V2(unittest.TestCase):
         g2 = {x["gate"]: x for x in score.gates(items, r, score.evaluate(items, rules), "v2")}
         self.assertTrue(g2["beats rules-only: T2+T3+S1 delta (pts)"]["pass"])
 
+    def test_v2_drop_task_removes_t3_and_still_scores(self):
+        import json, subprocess, sys, tempfile, os
+        d = os.path.dirname(os.path.abspath(__file__))
+        items = [json.loads(l) for l in open(os.path.join(d, "tolbaprint_eval_v2.jsonl"), encoding="utf-8") if l.strip()]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
+            for it in items:
+                f.write(json.dumps({"id": it["id"], "output": it["gold"], "latency_ms": 100}, ensure_ascii=False) + "\n")
+        r = subprocess.run([sys.executable, os.path.join(d, "score.py"), "--eval", os.path.join(d, "tolbaprint_eval_v2.jsonl"),
+                            "--pred", f.name, "--suite", "v2", "--drop-task", "T3"], capture_output=True, text=True)
+        os.unlink(f.name)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("== candidate: 70/70", r.stdout)
+        self.assertNotIn("T3 %", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
