@@ -1159,6 +1159,44 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  /// `pickPrinterImage` — opens the system photo picker and stores the chosen
+  /// image as this printer's photo (spec §5.1). Returns `ok`, `cancelled`, or an
+  /// error code (IMAGE_TOO_LARGE, NOT_AN_IMAGE, ...).
+  Future<({bool ok, bool cancelled, String? error})> pickPrinterImage(
+      String printerId) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'pickPrinterImage',
+        {'printerId': printerId},
+      );
+      final ok = raw?['ok'] == true;
+      return (
+        ok: ok,
+        cancelled: raw?['cancelled'] == true,
+        error: raw?['error']?.toString(),
+      );
+    } on MissingPluginException {
+      return (ok: false, cancelled: false, error: 'UNAVAILABLE');
+    } on PlatformException catch (e) {
+      return (ok: false, cancelled: false, error: e.code);
+    } catch (e) {
+      return (ok: false, cancelled: false, error: e.toString());
+    }
+  }
+
+  /// `clearPrinterImage` — removes the user's photo; the automatic image returns.
+  Future<bool> clearPrinterImage(String printerId) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'clearPrinterImage',
+        {'printerId': printerId},
+      );
+      return raw?['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// `deletePrinter` — removes the printer and its history from the core.
   Future<BridgeOpResult> deletePrinter(String printerId) async {
     final outcome = await _invokeOp('deletePrinter', {'printerId': printerId});

@@ -1,6 +1,8 @@
 package com.mtolba.printerhubpro.flutter
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.io.File
@@ -257,6 +259,71 @@ object PrinterVisualProfileBuilder {
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * Spec §5.1: the user may pick their own photo of the printer. It is copied into
+     * filesDir/printer_images under a fresh name (so Flutter's image cache never shows
+     * a stale file), validated as a decodable image under [MAX_IMAGE_BYTES], and
+     * registered with source "user" (explicitly user-verified, wins over the
+     * automatic image). Returns null on success or a short error code.
+     */
+    fun saveUserImage(context: Context, printerId: String, uri: Uri): String? {
+        val dir = File(context.filesDir, IMAGE_DIR_NAME).apply { mkdirs() }
+        val safeId = printerId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val target = File(dir, "${safeId}_user_${System.currentTimeMillis()}.img")
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: return "IMAGE_UNREADABLE"
+            var total = 0L
+            input.use { src ->
+                target.outputStream().use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = src.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_IMAGE_BYTES) {
+                            target.delete()
+                            return "IMAGE_TOO_LARGE"
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                }
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(target.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                target.delete()
+                return "NOT_AN_IMAGE"
+            }
+        } catch (error: Throwable) {
+            target.delete()
+            return "IMAGE_SAVE_FAILED"
+        }
+        removeUserImageFile(context, printerId)
+        saveRegistryEntry(context, printerId, target.absolutePath, "user", 1.0, true)
+        return null
+    }
+
+    /** Drops the user's photo; the next build falls back to the automatic image. */
+    fun clearUserImage(context: Context, printerId: String) {
+        removeUserImageFile(context, printerId)
+        val prefs = context.getSharedPreferences(REGISTRY_PREFS, Context.MODE_PRIVATE)
+        val root = runCatching {
+            JSONObject(prefs.getString(REGISTRY_KEY, null) ?: "{}")
+        }.getOrElse { JSONObject() }
+        val entry = root.optJSONObject(printerId)
+        if (entry != null && entry.optString("source") == "user") {
+            root.remove(printerId)
+            prefs.edit().putString(REGISTRY_KEY, root.toString()).apply()
+        }
+    }
+
+    private fun removeUserImageFile(context: Context, printerId: String) {
+        val entry = loadRegistryEntry(context, printerId) ?: return
+        if (entry.optString("source") != "user") return
+        val path = entry.optString("path")
+        if (path.isNotBlank()) runCatching { File(path).delete() }
     }
 
     private fun loadRegistryEntry(context: Context, printerId: String): JSONObject? {
