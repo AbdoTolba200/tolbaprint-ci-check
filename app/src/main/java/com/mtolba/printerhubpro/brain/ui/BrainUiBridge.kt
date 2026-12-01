@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.brain.ui
 
+import com.mtolba.printerhubpro.brain.AmbiguousDuplex
 import com.mtolba.printerhubpro.brain.LocalText
 import com.mtolba.printerhubpro.brain.UnsupportedFinishing
 import kotlinx.coroutines.withTimeoutOrNull
@@ -132,6 +133,12 @@ object BrainUiBridge {
                 "ok" to false,
                 "refusals" to listOf(mapOf("key" to it.key, "code" to "NOT_SUPPORTED"))
             )
+        }
+        // Duplex with no edge named: nobody may guess the edge (the rules never infer it and the
+        // model's schema has no "unspecified"), so the request pauses here and the UI asks. Nothing
+        // is applied. An edge word anywhere, or a negated mention, goes through to the readers.
+        if (AmbiguousDuplex.detect(text)) {
+            return mapOf("ok" to false, "clarify" to "duplexMode")
         }
         val view = withTimeoutOrNull(TEXT_BUDGET_MS) {
             p.interpretRequest(

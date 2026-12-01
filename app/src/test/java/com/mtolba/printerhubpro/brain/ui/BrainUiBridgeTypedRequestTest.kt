@@ -68,6 +68,27 @@ class BrainUiBridgeTypedRequestTest {
         assertEquals(listOf(mapOf("key" to "staple", "code" to "NOT_SUPPORTED")), e["refusals"])
     }
 
+    @Test fun interpretAsksForTheDuplexEdgeAndNeverReachesThePort() {
+        val port = FakePort(reading = TextInterpretationView(mapOf("duplexMode" to "DUPLEX_LONG"), "request"))
+        BrainUiBridge.port = port
+        val r = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "print duplex")
+        assertEquals(false, r["ok"])
+        assertEquals("duplexMode", r["clarify"])
+        assertEquals(null, port.lastText)
+        val a = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "عايز دوبلكس")
+        assertEquals(false, a["ok"])
+        assertEquals("duplexMode", a["clarify"])
+        assertEquals(null, port.lastText)
+    }
+
+    @Test fun interpretStillReadsDuplexWhenTheEdgeIsNamed() {
+        val port = FakePort(reading = TextInterpretationView(mapOf("duplexMode" to "DUPLEX_SHORT"), "request"))
+        BrainUiBridge.port = port
+        val r = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "duplex short edge")
+        assertEquals(true, r["ok"])
+        assertEquals(mapOf("duplexMode" to "DUPLEX_SHORT"), r["values"])
+    }
+
     @Test fun interpretStillAnswersAnOrdinaryRequest() {
         BrainUiBridge.port = FakePort(reading = TextInterpretationView(mapOf("copies" to "2"), "request"))
         val r = call(BrainUiBridge.METHOD_INTERPRET_REQUEST, "printerId" to "p1", "text" to "2 copies")
