@@ -9,6 +9,29 @@ package com.mtolba.printerhubpro.printing
  */
 object PrintDecisionRevalidation {
 
+    /**
+     * 7b3: a warning the user acknowledged, with the printer it belonged to. A bare code is not
+     * enough: acknowledge TRAY_LOW on printer A, switch to B, and a bare list would silence B's own
+     * low tray. The printer id keeps the acknowledgement local to the plan it came from.
+     */
+    data class ShownWarning(val printerId: String, val code: String) {
+        companion object {
+            /**
+             * Parses the bridge payload: a list of {printerId?, code} maps. A missing printerId falls
+             * back to the printer the call is about; an entry without a code is dropped.
+             */
+            fun fromBridge(raw: List<*>?, fallbackPrinterId: String): List<ShownWarning> =
+                raw.orEmpty().mapNotNull { entry ->
+                    val map = entry as? Map<*, *> ?: return@mapNotNull null
+                    val code = (map["code"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val owner = (map["printerId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: fallbackPrinterId.trim()
+                    if (owner.isEmpty()) return@mapNotNull null
+                    ShownWarning(owner, code)
+                }
+        }
+    }
+
     /** Warning codes that make a previously fine plan worth re-confirming. */
     private val MATERIAL_WARNING_PREFIXES = listOf("STATE_", "SUPPLY_LOW_", "TRAY_LOW", "NO_MATCHING_TRAY")
     private val MATERIAL_WARNING_CODES = setOf("STALE_STATE", "TRAY_LEVEL_UNKNOWN", "PRINTER_OFFLINE", "NO_ELIGIBLE_PRINTER")
@@ -26,11 +49,13 @@ object PrintDecisionRevalidation {
         duplex: Boolean,
         color: Boolean,
         /**
-         * 7b P1: the warning codes the UI actually showed with this decision. Without them the
-         * previous side is always empty, every material warning looks new on every re-check, and a
-         * persistent warning (a low tray, say) re-asks the user forever instead of once.
+         * 7b P1 / 7b3: the warnings the UI actually showed, each with the printer it belonged to.
+         * Without them the previous side is always empty, every material warning looks new on every
+         * re-check, and a persistent warning re-asks forever. With them, a code only counts as known
+         * for the printer it was shown for. An absent list means "nothing known", which re-asks:
+         * noisy, never silent.
          */
-        shownWarningCodes: List<String> = emptyList(),
+        shownWarnings: List<ShownWarning> = emptyList(),
         /** Whether the decision the user saw already asked for confirmation. */
         previouslyNeedsConfirmation: Boolean = false
     ): PrintDecision = PrintDecision(
@@ -41,7 +66,10 @@ object PrintDecisionRevalidation {
         tray = TrayDecision(trayId, trayName, emptyList(), null),
         duplex = duplex,
         color = color,
-        warnings = shownWarningCodes.map { Reason(it, "", null) },
+        warnings = shownWarnings
+            .filter { it.printerId.trim() == printerId?.trim() }
+            .map { Reason(it.code, "", null) }
+            .distinctBy { it.code },
         explanation = emptyList(),
         snapshotFacts = emptyList(),
         needsUserConfirmation = previouslyNeedsConfirmation,

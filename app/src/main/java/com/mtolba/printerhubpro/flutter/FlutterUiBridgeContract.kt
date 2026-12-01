@@ -113,6 +113,12 @@ object FlutterUiBridgeContract {
     const val METHOD_EXPLAIN_PRINT_DECISION = "explainPrintDecision"
     // Spec §30.2: re-check the shown plan against fresh state before sending.
     const val METHOD_REVALIDATE_PRINT_DECISION = "revalidatePrintDecision"
+
+    /** 7b3: the warnings the user already saw with the confirmed plan, each with its printer. */
+    const val ARG_SHOWN_WARNINGS = "shownWarnings"
+
+    /** 7b3: whether the plan the user confirmed already needed confirmation. */
+    const val ARG_PREVIOUSLY_NEEDS_CONFIRMATION = "previouslyNeedsConfirmation"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"

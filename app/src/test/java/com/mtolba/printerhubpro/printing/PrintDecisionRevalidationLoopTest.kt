@@ -37,7 +37,7 @@ class PrintDecisionRevalidationLoopTest {
         // The UI showed that warning when the user confirmed.
         val previous = PrintDecisionRevalidation.fromUi(
             printerId = "p1", printerName = "Printer 1", trayId = "t1", trayName = "Tray 1",
-            duplex = false, color = false, shownWarningCodes = listOf("TRAY_LOW")
+            duplex = false, color = false, shownWarnings = listOf(PrintDecisionRevalidation.ShownWarning("p1", "TRAY_LOW"))
         )
         val result = PrintDecisionRevalidation.compare(previous, fresh)
         assertTrue(result.valid)
@@ -53,7 +53,7 @@ class PrintDecisionRevalidationLoopTest {
         ))
         val previous = PrintDecisionRevalidation.fromUi(
             printerId = "p1", printerName = "Printer 1", trayId = "t1", trayName = "Tray 1",
-            duplex = false, color = false, shownWarningCodes = listOf("TRAY_LOW")
+            duplex = false, color = false, shownWarnings = listOf(PrintDecisionRevalidation.ShownWarning("p1", "TRAY_LOW"))
         )
         val result = PrintDecisionRevalidation.compare(previous, fresh)
         assertTrue(result.mustReaskUser)

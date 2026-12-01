@@ -1023,7 +1023,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                     trayId = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_ID),
                     trayName = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_NAME),
                     duplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_DUPLEX) ?: false,
-                    color = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR) ?: false
+                    color = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR) ?: false,
+                    // 7b3: without these the previous side is always empty and a persistent warning
+                    // re-asks forever. Absent reads as "nothing acknowledged", which re-asks.
+                    shownWarnings = PrintDecisionRevalidation.ShownWarning.fromBridge(
+                        call.argument<List<*>>(FlutterUiBridgeContract.ARG_SHOWN_WARNINGS),
+                        printerId
+                    ),
+                    previouslyNeedsConfirmation =
+                        call.argument<Boolean>(FlutterUiBridgeContract.ARG_PREVIOUSLY_NEEDS_CONFIRMATION) ?: false
                 )
                 val fresh = repo.decidePrintTarget(needs, listOf(printerId))
                 val revalidation = PrintDecisionRevalidation.compare(previous, fresh)
