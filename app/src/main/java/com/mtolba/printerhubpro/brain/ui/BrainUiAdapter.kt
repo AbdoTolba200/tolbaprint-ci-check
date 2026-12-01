@@ -90,7 +90,9 @@ class BrainUiAdapter private constructor(
     private data class Pending(
         val request: BrainRequest.SuggestSettings,
         val result: BrainResult.Settings,
-        val atMs: Long
+        val atMs: Long,
+        /** The gate this answer passed. onAccepted must re-validate with the same gate, not the router default. */
+        val gate: SuggestionGate
     )
 
     private val pending = ConcurrentHashMap<String, Pending>()
@@ -151,7 +153,7 @@ class BrainUiAdapter private constructor(
             }
             if (result.meta.confidence <= 0f) return@withContext null
             val s = result.suggestion
-            pending[printerId] = Pending(request, result, System.currentTimeMillis())
+            pending[printerId] = Pending(request, result, System.currentTimeMillis(), gate)
             SuggestionView(
                 values = mapOf(
                     "paperSize" to s.paperSize.name,
@@ -386,7 +388,7 @@ class BrainUiAdapter private constructor(
                 val s = p.result.suggestion
                 val unedited = s.paperSize == payload.paperSize && s.colorMode == payload.colorMode &&
                     s.duplexMode == payload.duplexMode && s.quality == payload.quality
-                if (unedited) handles.router.onAccepted(p.request, p.result)
+                if (unedited) handles.router.onAccepted(p.request, p.result, p.gate)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
