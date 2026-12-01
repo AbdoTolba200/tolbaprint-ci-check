@@ -23,6 +23,7 @@ import com.mtolba.printerhubpro.core.RuntimeCoreOrchestrator
 import com.mtolba.printerhubpro.core.web.LocalWebBackendApi
 import com.mtolba.printerhubpro.core.web.LocalWebServiceBackend
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.data.DecisionStamp
 import com.mtolba.printerhubpro.data.HistoryRecordMapper
 import com.mtolba.printerhubpro.data.NotificationPrefs
 import com.mtolba.printerhubpro.data.PrinterPreset
@@ -324,6 +325,53 @@ class PrinterRepository(
         val safeLimit = limit.coerceIn(1, 200)
         return if (printerId.isNullOrBlank()) printDecisionDao.recent(safeLimit)
         else printDecisionDao.forPrinter(printerId, safeLimit)
+    }
+
+    /**
+     * 7f: links the decision the user approved to the submission that actually goes out.
+     *
+     * Update only. It never inserts a decision: when nothing recorded matches, the print still goes ahead,
+     * nothing is written, and this reports false. Bookkeeping never costs a print, so a stamp failure is
+     * logged and swallowed for the same reason.
+     *
+     * @return true when a recorded decision was linked to this submission.
+     */
+    suspend fun stampPrintDecisionSubmission(submissionKey: String, printerId: String): Boolean {
+        if (submissionKey.isBlank() || printerId.isBlank()) return false
+        return try {
+            val candidates = printDecisionDao.unstampedForPrinter(printerId).map {
+                DecisionStamp.Candidate(
+                    id = it.id,
+                    printerId = it.printerId,
+                    submissionKey = it.submissionKey,
+                    createdAt = it.createdAt
+                )
+            }
+            val chosen = DecisionStamp.choose(candidates, submissionKey, printerId)
+            if (chosen == null) {
+                android.util.Log.i(
+                    "PrinterRepository",
+                    "print decision stamp: no recorded decision for printer=$printerId; printing anyway, " +
+                        "nothing recorded for this submission"
+                )
+                false
+            } else {
+                val rows = printDecisionDao.stampSubmissionKey(chosen, submissionKey)
+                if (rows == 0) {
+                    android.util.Log.i(
+                        "PrinterRepository",
+                        "print decision stamp: decision $chosen was already linked; printing anyway"
+                    )
+                    false
+                } else {
+                    android.util.Log.i("PrinterRepository", "print decision stamp: decision $chosen linked to this submission")
+                    true
+                }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("PrinterRepository", "print decision stamp failed; printing anyway", t)
+            false
+        }
     }
 
     private fun decisionNeedsJson(needs: JobNeeds): String = org.json.JSONObject().apply {
@@ -2426,7 +2474,9 @@ class PrinterRepository(
             files = preparedFiles,
             protocol = resolvedProtocol,
             payload = payload,
-            currentSettings = currentSettings
+            currentSettings = currentSettings,
+            // 7f: this plan was approved, so the submission it turns into is linked to that decision.
+            recordDecisionSubmission = true
         )
     }
 
@@ -2470,7 +2520,9 @@ class PrinterRepository(
         files: List<PreparedPrintFile>,
         protocol: PrinterProtocol,
         payload: PrintPayload,
-        currentSettings: AppSettings? = null
+        currentSettings: AppSettings? = null,
+        /** 7f: link the approved decision to this submission once it is really going out. */
+        recordDecisionSubmission: Boolean = false
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -2503,6 +2555,11 @@ class PrinterRepository(
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
+                // 7f: past the preflight the document is really going out, so this is the moment the
+                // decision is linked. Update only; a missing record never blocks the print.
+                if (recordDecisionSubmission) {
+                    stampPrintDecisionSubmission(submissionKey, printer.id)
+                }
                 files.forEach { file ->
                     val bytes = when {
                         file.tempFile != null -> file.tempFile.readBytes()
