@@ -26,7 +26,7 @@ use ipp::{
     set_ipp_credentials, set_tls_pin, IppEndpointInput, IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jint, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use net::{lpd_send, tcp_probe, tcp_send};
 use serde_json::{json, Value};
@@ -372,7 +372,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     service_type: JString,
     protocol_hint: JString,
     request_trace_id: JString,
-    allow_self_signed_tls: jint,
+    allow_self_signed_tls: jboolean,
     timeout_ms: jint,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
@@ -410,7 +410,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     protocol_hint: JString,
     request_trace_id: JString,
     job_id: jint,
-    allow_self_signed_tls: jint,
+    allow_self_signed_tls: jboolean,
     timeout_ms: jint,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
@@ -449,7 +449,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     request_trace_id: JString,
     job_id: jint,
     message: JString,
-    allow_self_signed_tls: jint,
+    allow_self_signed_tls: jboolean,
     timeout_ms: jint,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
@@ -491,7 +491,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     mime_type: JString,
     copies: jint,
     job_options_json: JString,
-    allow_self_signed_tls: jint,
+    allow_self_signed_tls: jboolean,
     timeout_ms: jint,
     payload: JByteArray,
 ) -> jstring {
