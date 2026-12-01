@@ -86,6 +86,10 @@ struct SnmpDecodedValue {
     value: Vec<u8>,
 }
 
+/// Consecutive failed base-OID requests (with no success yet) after which the
+/// probe gives up on the host.
+const SNMP_SILENT_HOST_BAIL_AFTER: i32 = 3;
+
 pub fn probe_printer(
     host: &str,
     community: &str,
@@ -140,6 +144,12 @@ pub fn probe_printer(
 
     let mut value_map = BTreeMap::new();
     let mut first_error = String::new();
+    // An offline printer used to cost one full timeout for every OID (60+ requests).
+    // If the first few base OIDs all fail with nothing answered, the host is not
+    // speaking SNMP: stop and report it instead of probing trays and consumables.
+    let mut consecutive_failures = 0;
+    let mut any_success = false;
+    let mut host_silent = false;
 
     for oid in base_oids {
         request_count += 1;
@@ -154,8 +164,11 @@ pub fn probe_printer(
                     reported: true,
                 });
                 value_map.insert(decoded.oid, value_text);
+                consecutive_failures = 0;
+                any_success = true;
             }
             Err(error) => {
+                consecutive_failures += 1;
                 if first_error.is_empty() {
                     first_error = error.clone();
                 }
@@ -166,10 +179,21 @@ pub fn probe_printer(
                     value_type: "Missing".to_string(),
                     reported: false,
                 });
+                if !any_success && consecutive_failures >= SNMP_SILENT_HOST_BAIL_AFTER {
+                    diagnostics.push(format!(
+                        "No SNMP answer after {} requests; skipping the remaining OIDs.",
+                        consecutive_failures
+                    ));
+                    host_silent = true;
+                    break;
+                }
             }
         }
     }
 
+    let (trays, output_trays, consumables) = if host_silent {
+        (Vec::new(), Vec::new(), Vec::new())
+    } else {
     let trays = collect_trays(
         host_clean.as_str(),
         community,
@@ -194,6 +218,8 @@ pub fn probe_printer(
         &mut diagnostics,
         &mut oid_values,
     );
+    (trays, output_trays, consumables)
+    };
 
     let sys_descr = value_map
         .get("1.3.6.1.2.1.1.1.0")
@@ -1062,6 +1088,24 @@ impl<'a> BerReader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_host_stops_after_three_requests_and_reports_limited() {
+        // 127.0.0.1:161 has no SNMP agent in the test environment. Before the
+        // bail-out the probe sent 60+ requests; now it must stop after 3.
+        let result = probe_printer("127.0.0.1", "public", 900, "test-silent");
+        assert_eq!(result.request_count, 3);
+        assert!(!result.ok);
+        assert!(!result.reachable);
+        assert_eq!(result.classification, "Limited");
+        assert!(result.trays.is_empty());
+        assert!(result.output_trays.is_empty());
+        assert!(result.consumables.is_empty());
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|line| line.contains("skipping the remaining OIDs")));
+    }
 
     #[test]
     fn output_bin_zero_remaining_is_full_and_unknowns_are_not_full() {
