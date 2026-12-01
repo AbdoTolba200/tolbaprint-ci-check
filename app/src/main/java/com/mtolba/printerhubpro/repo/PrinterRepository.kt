@@ -4305,16 +4305,21 @@ class PrinterRepository(
         printer: PrinterDevice,
         timeoutMs: Int
     ): List<String> {
-        val endpoint = resolveIppEndpointConfig(printer) ?: return emptyList()
+        val endpoint = resolveIppEndpointConfig(printer)
         val hostTokens = listOf(
-            endpoint.host,
-            endpoint.resolvedIp,
+            endpoint?.host.orEmpty(),
+            endpoint?.resolvedIp.orEmpty(),
             normalizeIpToken(printer.ip)
         ).map { normalizeHostToken(it).lowercase(Locale.US) }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && it != "0.0.0.0" }
             .toSet()
+        if (hostTokens.isEmpty()) return emptyList()
 
-        val iconValues = runCatching {
+        // Phase 4r: non-IPP sources run for EVERY printer (RAW/LPD-only ones
+        // included); the IPP printer-icons read below only when an IPP endpoint exists.
+        val extraCandidates = probeNonIppDeviceIconCandidates(printer, hostTokens, timeoutMs)
+
+        val iconValues = if (endpoint == null) emptyList() else runCatching {
             val result = runIppOperationWithEndpointFallback(
                 printer = printer,
                 endpoint = endpoint,
@@ -4335,10 +4340,70 @@ class PrinterRepository(
                 .filter { it.isNotBlank() }
         }.getOrElse { emptyList() }
 
-        val fromDevice = iconValues.mapNotNull { sanitizeDeviceIconUrl(it, endpoint, hostTokens) }
-        // The web-UI favicon is the on-device fallback source; it points at the
-        // printer's own host by construction.
-        return (fromDevice + deviceWebFaviconCandidates(endpoint)).distinct().take(4)
+        val fromDevice = if (endpoint == null) emptyList()
+        else iconValues.mapNotNull { sanitizeDeviceIconUrl(it, endpoint, hostTokens) }
+        // Order: IPP printer-icons, then the other protocols' explicit icons,
+        // then the bare favicon.ico guess last. Every entry is printer-local
+        // and is decode-validated downstream before it can be shown.
+        val favicons = if (endpoint == null) emptyList() else deviceWebFaviconCandidates(endpoint)
+        return (fromDevice + extraCandidates + favicons).distinct().take(8)
+    }
+
+    /**
+     * Phase 4r: mDNS TXT (representation/icon/adminurl), unicast SSDP + UPnP
+     * description iconList, and the printer's web landing page links. All URLs
+     * are kept only when their host is the printer itself or a private-network
+     * literal, so a device response cannot send the app to an arbitrary host.
+     * HTTPS pages are not fetched here (self-signed trust is a separate,
+     * explicit setting); only the image URL may be https.
+     */
+    private fun probeNonIppDeviceIconCandidates(
+        printer: PrinterDevice,
+        hostTokens: Set<String>,
+        timeoutMs: Int
+    ): List<String> {
+        fun isLocal(url: String): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+            if (scheme != "http" && scheme != "https") return false
+            if (!uri.userInfo.isNullOrBlank() || url.length > 2048) return false
+            val host = normalizeHostToken(uri.host.orEmpty()).lowercase(Locale.US)
+            return host.isNotBlank() && (host in hostTokens || isPrivateNetworkLiteral(host))
+        }
+        val host = hostTokens.firstOrNull { isLiteralIpAddress(it) } ?: hostTokens.first()
+        val budget = timeoutMs.coerceIn(800, 2500)
+        val images = mutableListOf<String>()
+
+        // 1) mDNS TXT already stored with the printer.
+        val txt = DeviceIconSources.txtHints(DeviceIconSources.parseTxt(printer.endpointTxtRecords))
+        val pages = linkedSetOf<String>()
+        txt.imageUrls.forEach { if (isLocal(it)) images += it }
+        txt.pageUrls.forEach { if (isLocal(it)) pages += it }
+
+        // 2) UPnP / SSDP description icons.
+        DeviceIconSources.ssdpUnicastLocations(host, budget)
+            .filter { isLocal(it) }
+            .take(2)
+            .forEach { location ->
+                val xml = DeviceIconSources.fetchText(location, budget) ?: return@forEach
+                val base = DeviceIconSources.upnpUrlBase(xml).ifBlank { location }
+                DeviceIconSources.upnpIconPaths(xml).take(3)
+                    .mapNotNull { DeviceIconSources.resolve(base, it) ?: DeviceIconSources.resolve(location, it) }
+                    .filter { isLocal(it) }
+                    .forEach { images += it }
+            }
+
+        // 3) Web landing page: stored webUrl, TXT adminurl, then the root.
+        if (printer.webUrl.isNotBlank() && isLocal(printer.webUrl)) pages += printer.webUrl
+        pages += "http://$host/"
+        pages.filter { it.startsWith("http://", ignoreCase = true) }.take(3).forEach { page ->
+            val html = DeviceIconSources.fetchText(page, budget) ?: return@forEach
+            DeviceIconSources.htmlIconLinks(html).take(5)
+                .mapNotNull { DeviceIconSources.resolve(page, it) }
+                .filter { isLocal(it) }
+                .forEach { images += it }
+        }
+        return images.distinct()
     }
 
     /** http(s) only, no credentials in the URL, host must be the printer or private. */
