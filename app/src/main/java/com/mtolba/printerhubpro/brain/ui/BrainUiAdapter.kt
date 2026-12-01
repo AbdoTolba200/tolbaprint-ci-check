@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
  * Saved suggestions (memory store -> T5 list items). Item id = "<tag>:<value>" so a delete knows the kind:
  *   e:<exampleId>   MemoryKind.EXAMPLE  -> kind "choice"  label "A4 · COLOR · SIMPLEX · NORMAL" (enum names, no free text)
  *   g:<glossaryId>  MemoryKind.GLOSSARY -> kind "term"    label "<term> = <canonical>" (the user's own words)
- *   p:<hex>         MemoryKind.PREF     -> kind "habit"   label "<printer scope> paper: A4"; hex = UTF-8 of "scope|key"
+ *   p:<hex>         MemoryKind.PREF     -> kind "habit"   label "<printer name> · paper: A4" (no printer id; the name is left out if the printer is gone); hex = UTF-8 of "scope|key"
  *   h:<historyId>   MemoryKind.HISTORY  -> kind "habit"   label "A4 · MONO · SIMPLEX · NORMAL"
  * Items whose id would not pass the bridge id check (A-Z a-z 0-9 _ . : -, up to 128) are left out of the list.
  * The audit log and the cache are not listed. "Delete all" calls LearningStore.reset(), which clears everything
@@ -85,7 +85,27 @@ class BrainUiAdapter private constructor(
 
     // ------------------------------------------------------------------ suggestions
 
-    override suspend fun suggestSettings(printerId: String): SuggestionView? {
+    override suspend fun suggestSettings(printerId: String): SuggestionView? = suggest(printerId, null)
+
+    /**
+     * What the UI may tell us about the document. Bridge args (all optional): fileFormat (lowercase extension such as
+     * "pdf" or "jpg", or a mime subtype), pageCount (int, only when > 0), kind ("image" or "document"). Anything
+     * missing or unreadable falls back to "unknown document, 1 page", which is what the first version did.
+     * kind "image" is read as a PHOTO hint (rules: color, high quality); "document" adds no hint.
+     */
+    class DocHint(val fileFormat: String? = null, val pageCount: Int? = null, val kind: String? = null) {
+        companion object {
+            /** Reads the three optional bridge args. Wrong types are ignored. */
+            fun fromArgs(args: Map<*, *>): DocHint = DocHint(
+                fileFormat = args["fileFormat"] as? String,
+                pageCount = (args["pageCount"] as? Number)?.toInt(),
+                kind = args["kind"] as? String
+            )
+        }
+    }
+
+    /** [hint] comes from the bridge arguments (T5's optional suggestSettings args). Null behaves as before. */
+    suspend fun suggest(printerId: String, hint: DocHint?): SuggestionView? {
         val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
         refreshSettings()
         val capability = resolveCapabilityState(
@@ -106,7 +126,7 @@ class BrainUiAdapter private constructor(
             // The port only gets a printer id, so the document is unknown here and the draft is the plain default.
             val request = BrainRequest.SuggestSettings(
                 printer = facts,
-                doc = DocFacts(FileFormat.OTHER, pageCount = 1, fileCount = 1),
+                doc = docFacts(hint),
                 history = past,
                 current = DEFAULT_DRAFT
             )
@@ -147,6 +167,27 @@ class BrainUiAdapter private constructor(
         if (result.meta.confidence <= 0f || result.fault == FaultCode.UNKNOWN) return null
         // Keys are the brain's own enum names (FaultCode, ActionKey). The UI maps them to text.
         return FaultView(result.fault.name, result.actions.map { it.name })
+    }
+
+    private fun docFacts(h: DocHint?): DocFacts {
+        if (h == null) return DocFacts(FileFormat.OTHER, pageCount = 1, fileCount = 1)
+        val format = formatOf(h.fileFormat)
+        val kind = if (h.kind?.trim()?.lowercase() == "image") DocKind.PHOTO else null
+        val pages = h.pageCount?.takeIf { it in 1..9999 } ?: 1
+        return DocFacts(format, pageCount = pages, fileCount = 1, kindHint = kind)
+    }
+
+    private fun formatOf(raw: String?): FileFormat {
+        val f = raw?.trim()?.lowercase()?.take(120) ?: return FileFormat.OTHER
+        return when {
+            f == "pdf" -> FileFormat.PDF
+            f in IMAGE_EXT || f.startsWith("image/") -> FileFormat.IMAGE
+            f == "doc" || f == "docx" || f.contains("wordprocessingml") || f == "msword" -> FileFormat.DOCX
+            f == "xls" || f == "xlsx" || f.contains("spreadsheetml") || f == "vnd.ms-excel" -> FileFormat.XLSX
+            f == "ppt" || f == "pptx" || f.contains("presentationml") || f == "vnd.ms-powerpoint" -> FileFormat.PPTX
+            f == "txt" || f == "plain" || f == "text/plain" -> FileFormat.TEXT
+            else -> FileFormat.OTHER
+        }
     }
 
     private fun faultOf(p: com.mtolba.printerhubpro.model.PrinterDevice): FaultCode? = when {
@@ -210,8 +251,18 @@ class BrainUiAdapter private constructor(
             items += item("e", r.id, "choice", label.ifBlank { r.task }, r.createdAt)
         }
         for (r in store.listGlossary(PAGE, 0)) items += item("g", r.id, "term", "${r.term} = ${r.canonical}", r.updatedAt)
+        // The pref scope is a printer id. The user sees the printer's name, never the id.
+        val names = try {
+            repo.printers.first().associate { it.id to it.customName.ifBlank { it.name } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
+        }
         for (r in store.listPrefs(PAGE, 0)) {
-            items += item("p", hex(r.scope + "|" + r.prefKey), "habit", "${r.scope} ${r.prefKey}: ${r.prefValue}", r.updatedAt)
+            val printerName = names[r.scope]?.takeIf { it.isNotBlank() }
+            val label = (if (printerName != null) "$printerName · " else "") + "${r.prefKey}: ${r.prefValue}"
+            items += item("p", hex(r.scope + "|" + r.prefKey), "habit", label, r.updatedAt)
         }
         for (r in store.listHistory(PAGE, 0)) {
             items += item("h", r.id.toString(), "habit", listOf(r.paper, r.color, r.duplex, r.quality).joinToString(" · "), r.ts)
@@ -273,6 +324,7 @@ class BrainUiAdapter private constructor(
 
     companion object {
         private const val PAGE = 200
+        private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "heic", "heif", "webp", "bmp", "gif")
         private const val PENDING_TTL_MS = 15 * 60 * 1000L
         private val ID_OK = Regex("^[A-Za-z0-9_.:-]{1,128}$")
         private val CHOICE_KEYS = setOf("paper", "color", "duplex", "quality", "fault", "kind")
@@ -288,7 +340,11 @@ class BrainUiAdapter private constructor(
             installed ?: run {
                 val app = context.applicationContext
                 val snap = SettingsSnapshot()
-                val handles = BrainWiring.create(app, repo, { snap.aiEnabled }, { snap.aiProviderId })
+                val lm = BrainWiring.localModel(app)
+                val handles = BrainWiring.create(
+                    app, repo, { snap.aiEnabled }, { snap.aiProviderId },
+                    local = lm.provider, localReady = { lm.ready() }, localText = lm.text
+                )
                 val adapter = BrainUiAdapter(repo, handles, BrainMemoryFactory.get(app).store, snap)
                 BrainUiBridge.port = adapter
                 installed = adapter
