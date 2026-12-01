@@ -26,6 +26,7 @@
         <exclude domain="database" path="tolbaprint.db-wal" />
         <exclude domain="database" path="tolbaprint.db-shm" />
         <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="job_checkpoints.json" />
         <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
         <exclude domain="sharedpref" path="tolbaprint_cloud_consent.xml" />
         <exclude domain="database" path="tolbaprint_brain.db" />
@@ -39,6 +40,7 @@
         <exclude domain="database" path="tolbaprint.db-wal" />
         <exclude domain="database" path="tolbaprint.db-shm" />
         <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="job_checkpoints.json" />
         <exclude domain="sharedpref" path="tolbaprint_ai_secure.xml" />
         <exclude domain="sharedpref" path="tolbaprint_cloud_consent.xml" />
         <exclude domain="database" path="tolbaprint_brain.db" />
