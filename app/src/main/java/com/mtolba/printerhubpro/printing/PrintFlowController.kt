@@ -5,6 +5,15 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mtolba.printerhubpro.brain.BrainFacts
+import com.mtolba.printerhubpro.brain.BrainRequest
+import com.mtolba.printerhubpro.brain.BrainResult
+import com.mtolba.printerhubpro.brain.BrainRouter
+import com.mtolba.printerhubpro.brain.LocalText
+import com.mtolba.printerhubpro.brain.LocalTextRequest
+import com.mtolba.printerhubpro.brain.PrintHistorySource
+import com.mtolba.printerhubpro.brain.SettingsProposal
+import com.mtolba.printerhubpro.brain.printFlowGate
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
@@ -20,6 +29,7 @@ import com.mtolba.printerhubpro.model.resolveRequestedProtocol
 import com.mtolba.printerhubpro.model.safeProtocol
 import com.mtolba.printerhubpro.model.supportedProtocolsOrdered
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -387,6 +397,87 @@ class PrintFlowController(
             support = state.capabilityState.support,
             requestId = requestId
         )
+    }
+
+    /**
+     * Asks the decision layer for default settings. Returns a proposal only: nothing is applied and
+     * nothing is submitted. Every answer has already passed PresetValidator and enforceCanonicalPayload
+     * inside the router gate. Runs off the main thread. A failing history source means "no history",
+     * not an error, so the rules still answer. Returns null when there is no printer or the printer
+     * changed while waiting. The proposal carries its own baseline, so concurrent calls do not mix.
+     */
+    suspend fun suggestSettings(router: BrainRouter, history: PrintHistorySource): SettingsProposal? {
+        val snapshot = state
+        val printer = snapshot.printer ?: return null
+        val baseline = BrainFacts.current(snapshot)
+        val printerFacts = BrainFacts.printer(printer)
+        val docFacts = BrainFacts.doc(snapshot)
+        val path = if (snapshot.useFrameworkPath) PrintExecutionPath.ANDROID_FRAMEWORK else PrintExecutionPath.DIRECT_BACKEND
+        val gate = printFlowGate(snapshot.capabilityState.support, path)
+        val proposal = withContext(Dispatchers.Default) {
+            val past = try {
+                history.recent(printer.id, 60)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val request = BrainRequest.SuggestSettings(
+                printer = printerFacts,
+                doc = docFacts,
+                history = past,
+                current = baseline
+            )
+            val result = router.route(request, gate) as? BrainResult.Settings ?: return@withContext null
+            SettingsProposal(request, result, baseline)
+        } ?: return null
+        if (state.printer?.id != printer.id) return null
+        return proposal
+    }
+
+    /**
+     * Reads a short typed print request ("بالألوان على الوجهين", "3 copies b&w") on this device only.
+     * The text and the optional OCR snippet go to BrainRouter.routeText, which has no cloud path.
+     * Returns a proposal under the same rules as [suggestSettings]. Do not log the text.
+     */
+    suspend fun interpretRequestText(
+        router: BrainRouter,
+        requestText: LocalText,
+        ocrSnippet: LocalText? = null
+    ): SettingsProposal? {
+        val snapshot = state
+        val printer = snapshot.printer ?: return null
+        val baseline = BrainFacts.current(snapshot)
+        val request = LocalTextRequest(
+            printer = BrainFacts.printer(printer),
+            doc = BrainFacts.doc(snapshot),
+            current = baseline,
+            text = requestText,
+            ocrSnippet = ocrSnippet
+        )
+        val path = if (snapshot.useFrameworkPath) PrintExecutionPath.ANDROID_FRAMEWORK else PrintExecutionPath.DIRECT_BACKEND
+        val gate = printFlowGate(snapshot.capabilityState.support, path)
+        val result = withContext(Dispatchers.Default) { router.routeText(request, gate) }
+        if (state.printer?.id != printer.id) return null
+        return SettingsProposal(request.structuredRequest(), result, baseline)
+    }
+
+    /**
+     * Applies a proposal through the normal setters, which refuse anything outside the printer's
+     * capabilities. A field the user changed since the request is left alone. Does nothing if the
+     * printer is no longer the one the proposal was made for.
+     */
+    fun applySuggestion(proposal: SettingsProposal) {
+        if (state.printer?.id != proposal.request.printer.id) return
+        if (proposal.result.meta.confidence <= 0f) return
+        val baseline = proposal.baseline
+        val s = proposal.result.suggestion
+        if (state.paperSource == baseline.paperSource) setPaperSource(s.paperSource)
+        if (state.paperSize == baseline.paperSize) setPaperSize(s.paperSize)
+        if (state.quality == baseline.quality) setQuality(s.quality)
+        if (state.colorMode == baseline.colorMode) setColorMode(s.colorMode)
+        if (state.duplexMode == baseline.duplexMode) setDuplexMode(s.duplexMode)
+        if (state.copies == baseline.copies) setCopies(s.copies.toString())
     }
 
     private fun applyPageSelection(selection: PageSelectionState) {
