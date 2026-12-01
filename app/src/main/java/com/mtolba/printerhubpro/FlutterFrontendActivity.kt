@@ -25,6 +25,7 @@ import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
+import com.mtolba.printerhubpro.printing.TraceIdRules
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
@@ -1964,6 +1965,18 @@ class FlutterFrontendActivity : FlutterActivity() {
                 .orEmpty()
                 .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" }
         )
+
+        // 6l0: a UI-supplied trace id is a lookup key (secure-print PINs are registered under it),
+        // so an unusable one is refused, never rewritten or truncated: rewriting it would orphan
+        // the PIN silently. Blank means "generate one", which the line above already did.
+        val suppliedTraceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
+        if (suppliedTraceId.isNotBlank() && !TraceIdRules.isValid(suppliedTraceId)) {
+            return mapOf(
+                "submitted" to false,
+                "error" to "INVALID_REQUEST_TRACE_ID",
+                "message" to "معرّف الطلب غير صالح: المسموح من 1 إلى 64 حرفًا من A-Z و a-z و 0-9 و _ و - فقط."
+            )
+        }
 
         val needsFiltering = session.pageSelectionSupported &&
             selectedPages.isNotEmpty() &&

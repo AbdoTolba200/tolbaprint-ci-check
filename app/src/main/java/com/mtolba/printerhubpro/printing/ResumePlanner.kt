@@ -41,8 +41,11 @@ fun planContinueFrom(originalRange: String, totalPages: Int?, startPage: Int): R
             val p = part.trim()
             val m = Regex("^(\\d+)(?:\\s*-\\s*(\\d+))?$").matchEntire(p)
                 ?: return ResumePlan.Unsupported("Page range '$token' is not understood.")
-            val a = m.groupValues[1].toInt()
-            val b = m.groupValues[2].ifEmpty { m.groupValues[1] }.toInt()
+            // toIntOrNull: a digit run longer than Int.MAX_VALUE must be rejected, not crash.
+            val a = m.groupValues[1].toIntOrNull()
+                ?: return ResumePlan.Unsupported("Page range '$token' is not understood.")
+            val b = m.groupValues[2].ifEmpty { m.groupValues[1] }.toIntOrNull()
+                ?: return ResumePlan.Unsupported("Page range '$token' is not understood.")
             if (a < 1 || b < a) return ResumePlan.Unsupported("Page range '$token' is not understood.")
             segments += a to b
         }
