@@ -17,6 +17,7 @@ import com.mtolba.printerhubpro.brain.ReasonKey
 import com.mtolba.printerhubpro.brain.RulesProvider
 import com.mtolba.printerhubpro.brain.SettingsChoice
 import com.mtolba.printerhubpro.brain.StructuralGate
+import com.mtolba.printerhubpro.brain.SuggestionGate
 import com.mtolba.printerhubpro.brain.TextRequestReader
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
 import com.mtolba.printerhubpro.brain.memory.LearningStore
