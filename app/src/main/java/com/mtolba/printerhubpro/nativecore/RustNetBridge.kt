@@ -248,7 +248,8 @@ object RustNetBridge {
         val state: String,
         val levelPercent: Int,
         val sourceProtocol: String,
-        val mediaName: String = ""
+        val mediaName: String = "",
+        val mediaType: String = ""
     )
 
     data class MergedConsumable(
@@ -275,7 +276,8 @@ object RustNetBridge {
         val consumables: List<MergedConsumable>,
         val errors: List<String>,
         val recommendations: List<String>,
-        val diagnostics: List<String>
+        val diagnostics: List<String>,
+        val outputTrays: List<MergedOutputTray> = emptyList()
     )
 
     private data class LoadState(
@@ -1196,7 +1198,8 @@ object RustNetBridge {
                         state = item.optString("state", "NOT_REPORTED"),
                         levelPercent = item.optInt("levelPercent", -1),
                         sourceProtocol = item.optString("sourceProtocol"),
-                        mediaName = item.optString("mediaName").trim()
+                        mediaName = item.optString("mediaName").trim(),
+                        mediaType = item.optString("mediaType").trim()
                     )
                 )
             }
@@ -1234,7 +1237,8 @@ object RustNetBridge {
             consumables = consumables,
             errors = obj.optJSONArray("errors").jsonStringList(),
             recommendations = obj.optJSONArray("recommendations").jsonStringList(),
-            diagnostics = obj.optJSONArray("diagnostics").jsonStringList()
+            diagnostics = obj.optJSONArray("diagnostics").jsonStringList(),
+            outputTrays = parseMergedOutputTrays(obj.optJSONArray("outputTrays"))
         )
     }
 
