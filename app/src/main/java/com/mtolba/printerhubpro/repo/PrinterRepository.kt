@@ -102,6 +102,7 @@ import com.mtolba.printerhubpro.printing.PrintDecisionInputs
 import com.mtolba.printerhubpro.printing.PaperSelectionGuard
 import com.mtolba.printerhubpro.printing.TrayVerification
 import com.mtolba.printerhubpro.printing.Reason
+import com.mtolba.printerhubpro.model.PrintDecisionRecordEntity
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
@@ -291,6 +292,74 @@ class PrinterRepository(
         )
         return verification to mono
     }
+
+    // Spec §29: write-once decision trail. The row keeps the inputs the decision was built on, so a
+    // job's reasoning survives the process. Nothing ever updates or deletes a recorded decision.
+    private val printDecisionDao = db.printDecisionDao()
+
+    suspend fun recordPrintDecision(
+        needs: JobNeeds,
+        printerIds: List<String>? = null,
+        submissionKey: String? = null
+    ): PrintDecisionRecordEntity {
+        val decision = decidePrintTarget(needs, printerIds)
+        val record = PrintDecisionRecordEntity(
+            id = java.util.UUID.randomUUID().toString(),
+            printerId = decision.chosenPrinterId.orEmpty(),
+            printerName = decision.chosenPrinterName.orEmpty(),
+            createdAt = System.currentTimeMillis(),
+            submissionKey = submissionKey?.takeIf { it.isNotBlank() },
+            needsJson = decisionNeedsJson(needs),
+            decisionJson = decisionJson(decision),
+            confidence = decision.confidence.name
+        )
+        printDecisionDao.insert(record)
+        return record
+    }
+
+    suspend fun printDecisionHistory(
+        limit: Int = 50,
+        printerId: String? = null
+    ): List<PrintDecisionRecordEntity> {
+        val safeLimit = limit.coerceIn(1, 200)
+        return if (printerId.isNullOrBlank()) printDecisionDao.recent(safeLimit)
+        else printDecisionDao.forPrinter(printerId, safeLimit)
+    }
+
+    private fun decisionNeedsJson(needs: JobNeeds): String = org.json.JSONObject().apply {
+        put("pages", needs.pages ?: org.json.JSONObject.NULL)
+        put("copies", needs.copies)
+        put("colorContent", needs.colorContent ?: org.json.JSONObject.NULL)
+        put("wantsDuplex", needs.wantsDuplex)
+        put("mediaSize", needs.mediaSize ?: org.json.JSONObject.NULL)
+        put("mediaType", needs.mediaType ?: org.json.JSONObject.NULL)
+        put("quality", needs.quality ?: org.json.JSONObject.NULL)
+        put("selectedPages", needs.selectedPages ?: org.json.JSONObject.NULL)
+    }.toString()
+
+    private fun decisionJson(decision: PrintDecision): String = org.json.JSONObject().apply {
+        put("chosenPrinterId", decision.chosenPrinterId ?: org.json.JSONObject.NULL)
+        put("chosenPrinterName", decision.chosenPrinterName ?: org.json.JSONObject.NULL)
+        put("trayId", decision.tray.trayId ?: org.json.JSONObject.NULL)
+        put("trayName", decision.tray.trayName ?: org.json.JSONObject.NULL)
+        put("duplex", decision.duplex)
+        put("color", decision.color)
+        put("needsUserConfirmation", decision.needsUserConfirmation)
+        put("autoPickAllowed", decision.autoPickAllowed)
+        put("confidence", decision.confidence.name)
+        put("explanation", org.json.JSONArray(decision.explanation))
+        put("warnings", org.json.JSONArray(decision.warnings.map {
+            org.json.JSONObject().put("code", it.code).put("text", it.textAr).put("source", it.source)
+        }))
+        put("snapshotFacts", org.json.JSONArray(decision.snapshotFacts))
+        put("eligible", org.json.JSONArray(decision.eligible.map {
+            org.json.JSONObject().put("printerId", it.printerId).put("score", it.score)
+        }))
+        put("rejected", org.json.JSONArray(decision.rejected.map {
+            org.json.JSONObject().put("printerId", it.printerId)
+                .put("blockers", org.json.JSONArray(it.blockers.map { blocker -> blocker.code }))
+        }))
+    }.toString()
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
 

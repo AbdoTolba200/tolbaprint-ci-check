@@ -1333,6 +1333,47 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            FlutterUiBridgeContract.METHOD_RECORD_PRINT_DECISION -> respondAsync(result) {
+                val needs = JobNeeds(
+                    pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
+                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 999),
+                    colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
+                    wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
+                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
+                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
+                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                )
+                val record = repo.recordPrintDecision(
+                    needs = needs,
+                    printerIds = call.argument<List<String>>(FlutterUiBridgeContract.ARG_PRINTER_IDS),
+                    submissionKey = call.argument<String>(FlutterUiBridgeContract.ARG_SUBMISSION_KEY)
+                )
+                mapOf("ok" to true, "id" to record.id, "createdAt" to record.createdAt)
+            }
+
+            FlutterUiBridgeContract.METHOD_PRINT_DECISION_HISTORY -> respondAsync(result) {
+                val items = repo.printDecisionHistory(
+                    limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 50,
+                    printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                )
+                mapOf(
+                    "ok" to true,
+                    "items" to items.map {
+                        mapOf(
+                            "id" to it.id,
+                            "printerId" to it.printerId,
+                            "printerName" to it.printerName,
+                            "createdAt" to it.createdAt,
+                            "submissionKey" to it.submissionKey,
+                            "confidence" to it.confidence,
+                            "needsJson" to it.needsJson,
+                            "decisionJson" to it.decisionJson,
+                            "schemaVersion" to it.schemaVersion
+                        )
+                    }
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE -> respondAsync(result) {
                 repo.setInterruptedSendDialogAvailable(call.argument<Boolean>(FlutterUiBridgeContract.ARG_ENABLED) ?: false)
                 mapOf("ok" to true)

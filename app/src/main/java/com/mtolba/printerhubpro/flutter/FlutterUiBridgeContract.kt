@@ -115,6 +115,9 @@ object FlutterUiBridgeContract {
 
     // Spec §5.1: user-chosen printer photo (SAF picker) and revert to automatic image.
     const val METHOD_PICK_PRINTER_IMAGE = "pickPrinterImage"
+    // Spec §29: write-once decision trail (record + read-only history).
+    const val METHOD_RECORD_PRINT_DECISION = "recordPrintDecision"
+    const val METHOD_PRINT_DECISION_HISTORY = "printDecisionHistory"
     const val METHOD_CLEAR_PRINTER_IMAGE = "clearPrinterImage"
 
     // Spec 43 / interrupted-send choice (docs: FLUTTER_BRIDGE_CONTRACT.md "Reliability and secure print").
@@ -161,6 +164,7 @@ object FlutterUiBridgeContract {
     const val ARG_TRAY_NAME = "trayName"
     const val ARG_DUPLEX = "duplex"
     const val ARG_COLOR = "color"
+    const val ARG_LIMIT = "limit"
 
     // Spec 22/42 (4o2): TLS certificate pinning for a printer's IPPS endpoint.
     // All three take printerId. Pinning only ever happens on the explicit trust call.

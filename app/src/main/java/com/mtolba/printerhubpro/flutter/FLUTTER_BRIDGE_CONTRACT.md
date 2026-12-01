@@ -153,3 +153,8 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
 - A media type that matches is labelled `TRAY_TYPE_DECLARED`: it is the printer's declared configuration, not proof of what paper is physically in the tray. Unreported size/type/level are warnings, never invented values.
 - `monochromeSuggestion` appears only when the job asks for colour, a colour channel is under the low threshold, and black is fine. The engine never switches by itself: the document has colour, so the choice stays with the user.
 
+### print decision trail: record and read back (patch 7f, spec 29)
+- `recordPrintDecision(pages?, copies?, colorContent?, wantsDuplex?, mediaSize?, mediaType?, quality?, printerIds?, submissionKey?)` -> `{ok, id, createdAt}`. Call it right before `submitPrintPlan`: it recomputes the decision from current state, then stores it with the inputs it used. The row is write-once; nothing in the engine updates or deletes a recorded decision.
+- `printDecisionHistory(limit?, printerId?)` -> `{ok, items:[{id, printerId, printerName, createdAt, submissionKey, confidence, needsJson, decisionJson, schemaVersion}]}`, newest first, limit capped at 200. Read-only.
+- `needsJson` and `decisionJson` are stored as written (schemaVersion 1): missing values are `null`, never filled in later.
+
