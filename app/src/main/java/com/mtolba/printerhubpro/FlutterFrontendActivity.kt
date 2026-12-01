@@ -575,8 +575,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ).toBridgeMap()
                 }
                 // One builder for every scan result: dpiUsed, adjustedFrom and suggestedDpi always
-                // arrive, whatever branch produced the result.
-                scan.toBridgeMap()
+                // arrive, whatever branch produced the result. A scan that really produced a file is
+                // renamed to the rules' scan name, and the name travels with it so the UI never has to
+                // show a random id.
+                val named = com.mtolba.printerhubpro.brain.ScanNaming.renameScanned(scan.outputPath)
+                scan.copy(outputPath = named).toBridgeMap() +
+                    ("fileName" to com.mtolba.printerhubpro.brain.ScanNaming.fileNameOf(named))
             }
 
             FlutterUiBridgeContract.METHOD_DETECT_BLANK_PAGES -> respondAsync(result) {
@@ -1721,7 +1725,17 @@ class FlutterFrontendActivity : FlutterActivity() {
         activityScope.launch(Dispatchers.IO) {
             val reply: Map<String, Any?> = runCatching {
                 // Copy into cache/scans so FileProvider can serve it (the only served dirs are scans/ and exports/).
-                val out = File(cacheDir, "scans/docscan_${System.currentTimeMillis()}.pdf")
+                // Named the way the rules name a scan, so two scans on the same day never overwrite each other.
+                val scansDir = File(cacheDir, "scans")
+                val out = File(
+                    scansDir,
+                    com.mtolba.printerhubpro.brain.ScanNaming.next(
+                        scansDir,
+                        com.mtolba.printerhubpro.brain.DocKind.TEXT_DOCUMENT,
+                        System.currentTimeMillis(),
+                        "pdf"
+                    )
+                )
                 out.parentFile?.mkdirs()
                 contentResolver.openInputStream(pdf.uri)?.use { input ->
                     out.outputStream().use { input.copyTo(it) }
@@ -1734,6 +1748,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "ok" to true,
                     "reason" to "OK",
                     "outputPath" to out.absolutePath,
+                    "fileName" to out.name,
                     "pageCount" to pdf.pageCount,
                     "preview" to previewStateMap(session)
                 )
@@ -1750,7 +1765,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             result.error("camera_in_progress", "A camera capture is already in progress.", null)
             return
         }
-        val output = File(cacheDir, "scans/camera_${System.currentTimeMillis()}.jpg")
+        val scansDir = File(cacheDir, "scans")
+        val output = File(
+            scansDir,
+            com.mtolba.printerhubpro.brain.ScanNaming.next(
+                scansDir,
+                com.mtolba.printerhubpro.brain.DocKind.PHOTO,
+                System.currentTimeMillis(),
+                "jpg"
+            )
+        )
         output.parentFile?.mkdirs()
         val authority = "${applicationContext.packageName}.fileprovider"
         val uri = FileProvider.getUriForFile(applicationContext, authority, output)
@@ -2465,7 +2489,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
-                        com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(printer.id, payload)
+                        // The file that was really submitted, so history records its kind (not the last suggestion's).
+                        com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
+                            printer.id,
+                            payload,
+                            session.displayName,
+                            session.mimeType,
+                            session.totalPages
+                        )
                         com.mtolba.printerhubpro.core.UndoDispatchResult.success()
                     } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
                         sendMayHaveHappened = true
@@ -2517,7 +2548,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         var sendMayHaveHappened = false
         try {
             repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
-            com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(printer.id, payload)
+            // The file that was really submitted, so history records its kind (not the last suggestion's).
+            com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
+                printer.id,
+                payload,
+                session.displayName,
+                session.mimeType,
+                session.totalPages
+            )
         } catch (uncertain: com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException) {
             // 62e: the body reached the printer and the final answer was lost. Returned as its own
             // result so the UI can say the outcome is unknown; nothing is retried automatically.
