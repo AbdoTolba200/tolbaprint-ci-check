@@ -70,7 +70,9 @@ fn print_job_is_accepted_when_everything_matches() {
         ),
     );
     assert_eq!(0x0000, status(&response));
+    assert!(contains(&response, "job-id"));
     assert!(contains(&response, "job-uri"));
+    assert!(contains(&response, "job-state-reasons"));
 }
 
 #[test]

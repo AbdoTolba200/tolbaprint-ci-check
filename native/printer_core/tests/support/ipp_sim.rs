@@ -210,14 +210,16 @@ fn respond_ipp(
     scenario: Scenario,
     _http: bool,
 ) -> std::io::Result<()> {
+    // `complete` means "the job attributes are in the body". A raw Print-Job answer needs them (job-id,
+    // job-uri, job-state) exactly as the HTTP answer does; only the drop scenario cuts the body short.
     if scenario == Scenario::DropMidJob && request.operation_id == 0x0002 {
-        let response = build_response(request, scenario, false);
+        let response = build_response(request, scenario, true);
         let half = response.len() / 2;
         stream.write_all(&response[..half])?;
         stream.flush()?;
         return Ok(());
     }
-    let response = build_response(request, scenario, false);
+    let response = build_response(request, scenario, true);
     stream.write_all(&response)?;
     stream.flush()
 }
