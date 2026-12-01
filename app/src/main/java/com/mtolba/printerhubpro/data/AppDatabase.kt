@@ -11,6 +11,7 @@ import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
 import com.mtolba.printerhubpro.model.SupplySnapshotEntity
 
 /**
@@ -43,15 +44,17 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         JobEventEntity::class,
         SupplySnapshotEntity::class,
         DiagnosticRunEntity::class,
-        DiscoveryRecordEntity::class
+        DiscoveryRecordEntity::class,
+        QueuedPrintJobEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun printerDao(): PrinterDao
     abstract fun printJobDao(): PrintJobDao
     abstract fun historyDao(): HistoryDao
+    abstract fun queuedJobDao(): QueuedJobDao
 
     companion object {
         /**
@@ -104,6 +107,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 -> v10 (waiting print jobs, spec 29/33): only ADDS the `queued_print_jobs` table and
+         * its index. Existing tables are untouched. SQL mirrors Room's generated schema for
+         * [QueuedPrintJobEntity] (column order, affinity, NOT NULL, no defaults).
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `queued_print_jobs` (`id` TEXT NOT NULL, " +
+                        "`submissionKey` TEXT NOT NULL, `printerId` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`enqueuedAt` INTEGER NOT NULL, `state` TEXT NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_queued_print_jobs_printerId` ON `queued_print_jobs` (`printerId`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -116,7 +137,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                     // S-5 (spec §25-1): no fallbackToDestructiveMigration — an
                     // un-migrated upgrade must fail loudly, never wipe user data.
-                    .addMigrations(MIGRATION_8_9)
+                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                     .also { INSTANCE = it }
             }

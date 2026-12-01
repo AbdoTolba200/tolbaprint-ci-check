@@ -970,6 +970,22 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("ok" to true)
             }
 
+            FlutterUiBridgeContract.METHOD_GET_LOST_WAITING_JOBS -> respondAsync(result) {
+                mapOf(
+                    "ok" to true,
+                    "items" to repo.lostWaitingJobs().map {
+                        mapOf(
+                            "id" to it.id, "submissionKey" to it.submissionKey, "printerId" to it.printerId,
+                            "kind" to it.kind, "enqueuedAt" to it.enqueuedAt
+                        )
+                    }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_DISMISS_LOST_WAITING_JOBS -> respondAsync(result) {
+                mapOf("ok" to true, "dismissed" to repo.dismissLostWaitingJobs())
+            }
+
             FlutterUiBridgeContract.METHOD_GET_INTERRUPTED_SENDS -> respondAsync(result) {
                 mapOf(
                     "ok" to true,

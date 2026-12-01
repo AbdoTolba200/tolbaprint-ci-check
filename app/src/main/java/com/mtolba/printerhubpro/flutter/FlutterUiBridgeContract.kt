@@ -107,6 +107,8 @@ object FlutterUiBridgeContract {
     const val METHOD_PLAN_RESUME = "planResume"
     const val METHOD_RESOLVE_INTERRUPTED_SEND = "resolveInterruptedSend"
     const val METHOD_SET_INTERRUPTED_DIALOG_AVAILABLE = "setInterruptedSendDialogAvailable"
+    const val METHOD_GET_LOST_WAITING_JOBS = "getLostWaitingJobs"
+    const val METHOD_DISMISS_LOST_WAITING_JOBS = "dismissLostWaitingJobs"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"

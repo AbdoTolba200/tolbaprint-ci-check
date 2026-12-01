@@ -89,6 +89,9 @@ import com.mtolba.printerhubpro.printing.JobCheckpointJournal
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
+import com.mtolba.printerhubpro.printing.WaitingJobInfo
+import com.mtolba.printerhubpro.printing.WaitingJobObserver
+import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
 import com.mtolba.printerhubpro.printing.SecurePrintStore
 import com.mtolba.printerhubpro.printing.runJournaled
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
@@ -217,7 +220,28 @@ class PrinterRepository(
         FileCheckpointStore(java.io.File(context.filesDir, "job_checkpoints.json"))
     ).also { runCatching { it.recoverAfterRestart() } }
     // Spec 29/33: one serial lane per printer (priority + arrival order).
-    private val printScheduler = PrintTurnScheduler()
+    private val processStartMs = System.currentTimeMillis()
+    private val queuedJobDao = db.queuedJobDao()
+    private val printScheduler = PrintTurnScheduler(
+        observer = object : WaitingJobObserver {
+            override suspend fun onWaiting(jobId: String, info: WaitingJobInfo) {
+                queuedJobDao.insert(
+                    QueuedPrintJobEntity(
+                        id = jobId, submissionKey = info.submissionKey, printerId = info.printerId,
+                        kind = info.kind, enqueuedAt = System.currentTimeMillis(), state = "WAITING"
+                    )
+                )
+            }
+            override suspend fun onLeftQueue(jobId: String) = queuedJobDao.delete(jobId)
+        }
+    )
+
+    /** Prints that were still waiting for their turn when the app last died (nothing was sent). */
+    suspend fun lostWaitingJobs(): List<QueuedPrintJobEntity> {
+        queuedJobDao.markStaleWaitingAsLost(processStartMs)
+        return queuedJobDao.listLost()
+    }
+    suspend fun dismissLostWaitingJobs(): Int = queuedJobDao.dismissLost()
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
 
@@ -3475,7 +3499,10 @@ class PrinterRepository(
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.
         return submissionGuard.run(key) {
-            printScheduler.run(printerId) {
+            printScheduler.run(
+                printerId,
+                info = WaitingJobInfo(key, printerId, key.substringBefore('|'))
+            ) {
                 jobJournal.runJournaled(key, printerId, secondPressConfirms = !interruptedSendDialogAvailable, block = block)
             }
         }

@@ -118,3 +118,7 @@ All results are maps with `ok` (bool) and, on failure, `error` (code string). Al
   Show the choice dialog straight from this result (no `getInterruptedSends` poll needed): `resolveInterruptedSend(submissionKey, "resendAll")` then print again; or `planResume(...)`, submit a new print with that range, then `resolveInterruptedSend(submissionKey, "continueFromPage", page:N)`.
   `pagesPrintedKnown` is always false and `interruptedAtPage` always null: the engine does not know how many pages the printer took.
 
+### Waiting prints lost on restart (patch 6l)
+- `getLostWaitingJobs()` -> `{ok, items:[{id, submissionKey, printerId, kind, enqueuedAt}]}`. These prints were waiting behind another job when the app was killed. NOTHING was sent for them (no pages printed, no duplicate risk). Show "N prints were waiting and were not sent. Print them again." The engine keeps no document, so it cannot resend them for the user.
+- `dismissLostWaitingJobs()` -> `{ok, dismissed:int}`. Call after the user has seen the notice.
+
