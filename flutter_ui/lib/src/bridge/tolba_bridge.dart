@@ -860,6 +860,25 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 52: downloads one http(s) PDF/JPEG/PNG into the app cache. Keys: ok,
+  /// reason (DOWNLOADED | URL_* | HTTP_* | FILE_TOO_LARGE | UNSUPPORTED_FILE_TYPE
+  /// | REDIRECT_DOWNGRADES_TO_HTTP ...), outputPath, bytes, finalUrl, insecure
+  /// (true = plain http; warn the user). Then pass outputPath to useScannedFile.
+  Future<Map<String, dynamic>> fetchUrlForPrint(String url) async {
+    if (url.trim().isEmpty || kIsWeb) {
+      return const {'ok': false, 'reason': 'URL_INVALID'};
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'fetchUrlForPrint',
+        {'url': url.trim()},
+      );
+      return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
+    } catch (e) {
+      return {'ok': false, 'reason': e.toString()};
+    }
+  }
+
   Future<Map<String, dynamic>?> useScannedFile(String outputPath) async {
     if (outputPath.trim().isEmpty || kIsWeb) return null;
     try {

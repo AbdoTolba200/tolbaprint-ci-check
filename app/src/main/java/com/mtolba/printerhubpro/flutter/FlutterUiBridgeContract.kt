@@ -28,6 +28,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_SCANNER_CAPABILITIES = "getScannerCapabilities"
     const val METHOD_SCAN_ONE_PAGE = "scanOnePage"
     const val METHOD_USE_SCANNED_FILE = "useScannedFile"
+    // Spec 52 (52a): download one http(s) document for printing; then call useScannedFile with outputPath.
+    const val METHOD_FETCH_URL_FOR_PRINT = "fetchUrlForPrint"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
     const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"

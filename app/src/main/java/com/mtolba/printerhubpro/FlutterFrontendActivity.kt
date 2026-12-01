@@ -534,6 +534,20 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            FlutterUiBridgeContract.METHOD_FETCH_URL_FOR_PRINT -> respondAsync(result) {
+                val url = call.argument<String>("url").orEmpty()
+                val r = com.mtolba.printerhubpro.network.UrlPrintFetcher.fetch(url, File(cacheDir, "url_prints"))
+                mapOf(
+                    "ok" to r.ok,
+                    "reason" to r.reason,
+                    "outputPath" to r.outputPath,
+                    "contentType" to r.contentType,
+                    "bytes" to r.bytes,
+                    "finalUrl" to r.finalUrl,
+                    "insecure" to r.insecure
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_USE_SCANNED_FILE -> respondAsync(result) {
                 val path = call.argument<String>("outputPath")?.trim().orEmpty()
                 val file = File(path)
