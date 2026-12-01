@@ -577,7 +577,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     if (e == null) {
                         mapOf("available" to false, "reason" to "NO_USER_PRICE_OR_MEASURED_CONSUMPTION")
                     } else mapOf(
-                        "available" to true, "currency" to e.currency, "sheets" to e.sheets,
+                        "available" to true, "currency" to e.currency,
+                        // sheets: pages x copies is not a sheet count (duplex, odd pages); engine fills it.
+                        "sheets" to null,
                         "total" to e.total, "basis" to e.basis.name,
                         "breakdown" to e.breakdown, "explanation" to e.explanation
                     )
@@ -1856,11 +1858,10 @@ class FlutterFrontendActivity : FlutterActivity() {
      * never false, never an empty list, because those would claim a fact we do not have).
      * Types when known: impressions Int, sheets Int, duplexAssumed Bool, lastSheetSingleSided Bool,
      * pagesUnknown Bool, mixedPageSizes List<String>, scannedPages Int, colourContent Bool,
-     * warnings List<String> (codes). Note: "sheets" also exists in the cost-estimate branch
-     * (pages x copies); the engine value replaces it when present.
+     * warnings List<String> (codes). "sheets" is also always null here.
      */
     private val ESTIMATOR_FACTS_UNKNOWN: Map<String, Any?> = mapOf(
-        "impressions" to null, "duplexAssumed" to null, "lastSheetSingleSided" to null,
+        "impressions" to null, "sheets" to null, "duplexAssumed" to null, "lastSheetSingleSided" to null,
         "pagesUnknown" to null, "mixedPageSizes" to null, "scannedPages" to null,
         "colourContent" to null, "warnings" to null
     )
