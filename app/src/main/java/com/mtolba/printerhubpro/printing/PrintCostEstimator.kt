@@ -15,7 +15,10 @@ object PrintCostEstimator {
     data class Input(
         val pages: Int,
         val copies: Int,
-        val colorPages: Int = 0,
+        /** Colour impressions in ONE copy. null = unknown, which makes the colour cost incomplete. */
+        val colorPages: Int? = null,
+        /** Physical sheets from the engine (duplex and odd pages counted). null = unknown. */
+        val sheets: Int? = null,
         val paperCostPerSheet: Double? = null,
         val pageCost: Double? = null,
         val colorSurchargePerPage: Double? = null,
@@ -31,26 +34,51 @@ object PrintCostEstimator {
         val total: Double,
         val basis: Basis,
         val breakdown: Map<String, Double>,
-        val explanation: String
+        val explanation: String,
+        /** Cost parts that could not be computed ("paper", "color"). Non-empty means total is a lower bound. */
+        val incomplete: List<String> = emptyList()
     )
 
+    private fun badPrice(value: Double?): Boolean = value != null && (!value.isFinite() || value < 0.0)
+
     fun estimate(input: Input): Result? {
-        val pages = input.pages.coerceAtLeast(0)
-        val copies = input.copies.coerceIn(1, 999)
-        val sheets = pages * copies
-        val colorPages = input.colorPages.coerceIn(0, pages) * copies
-        val paper = input.paperCostPerSheet?.takeIf { it >= 0.0 }?.let { it * sheets } ?: 0.0
-        val base = input.pageCost?.takeIf { it >= 0.0 }?.let { it * sheets } ?: 0.0
-        val color = input.colorSurchargePerPage?.takeIf { it >= 0.0 }?.let { it * colorPages } ?: 0.0
+        // Unknown or invalid inputs give no estimate. A silent clamp (copies 0 -> 1, 5000 -> 999) or a
+        // negative or NaN price read as "free" presents a made-up total.
+        if (input.pages <= 0 || input.copies !in 1..999) return null
+        if (input.currency.isBlank()) return null
+        if (listOf(
+                input.paperCostPerSheet, input.pageCost, input.colorSurchargePerPage,
+                input.tonerCostPerPercent, input.measuredTonerPercentPerPage
+            ).any(::badPrice)
+        ) return null
+        val pages = input.pages
+        val copies = input.copies
+        // Impressions: right for per-page prices, wrong for paper (duplex puts two on a sheet).
+        val impressions = pages.toLong() * copies
+        val incomplete = mutableListOf<String>()
+        val sheets = input.sheets?.takeIf { it > 0 }
+        val paper = when {
+            input.paperCostPerSheet == null -> 0.0
+            sheets == null -> { incomplete += "paper"; 0.0 }
+            else -> input.paperCostPerSheet * sheets
+        }
+        val base = input.pageCost?.let { it * impressions } ?: 0.0
+        val color = when {
+            input.colorSurchargePerPage == null -> 0.0
+            input.colorPages == null -> { incomplete += "color"; 0.0 }
+            else -> input.colorSurchargePerPage * (input.colorPages.coerceIn(0, pages).toLong() * copies)
+        }
         val toner = if (input.tonerCostPerPercent != null && input.measuredTonerPercentPerPage != null) {
-            val price = input.tonerCostPerPercent.takeIf { it >= 0.0 } ?: return null
-            val usage = input.measuredTonerPercentPerPage.takeIf { it >= 0.0 } ?: return null
-            price * usage * sheets
+            input.tonerCostPerPercent * input.measuredTonerPercentPerPage * impressions
         } else 0.0
         if (input.paperCostPerSheet == null && input.pageCost == null &&
             input.colorSurchargePerPage == null && toner == 0.0) return null
+        val total = paper + base + color + toner
+        // A total with nothing computable in it is not an estimate.
+        if (!total.isFinite() || (total <= 0.0 && incomplete.isNotEmpty())) return null
         val basis = when {
-            input.actualConsumptionMeasured && toner > 0.0 -> Basis.ACTUAL
+            // ACTUAL only when nothing in the total is a user-entered price.
+            input.actualConsumptionMeasured && toner > 0.0 && paper == 0.0 && base == 0.0 && color == 0.0 -> Basis.ACTUAL
             input.tonerCostPerPercent != null && input.measuredTonerPercentPerPage != null -> Basis.ESTIMATED
             input.paperCostPerSheet != null || input.pageCost != null || input.colorSurchargePerPage != null -> Basis.USER_DEFINED
             else -> Basis.ESTIMATED
@@ -62,10 +90,11 @@ object PrintCostEstimator {
         if (toner > 0.0) breakdown["toner"] = toner
         return Result(
             currency = input.currency.trim(),
-            sheets = sheets,
-            total = max(0.0, paper + base + color + toner),
+            sheets = sheets ?: 0,
+            total = max(0.0, total),
             basis = basis,
             breakdown = breakdown,
+            incomplete = incomplete.toList(),
             explanation = when (basis) {
                 Basis.ACTUAL -> "Actual cost from measured consumption."
                 Basis.ESTIMATED -> "Estimated cost; actual output may differ."
