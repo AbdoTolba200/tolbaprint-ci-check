@@ -18,7 +18,12 @@ object SecurePrintGuard {
         object NotSecure : Decision()
 
         /** Send with these values attached. */
-        data class Allow(val pin: String, val holdUntil: String) : Decision()
+        data class Allow(val pin: String, val holdUntil: String) : Decision() {
+            // A data class generates a toString that prints every property, so any log, crash report
+            // or debug print of the decision leaked the PIN. Redacted on purpose.
+            override fun toString(): String =
+                "Allow(pin=${if (pin.isEmpty()) "<none>" else "<redacted>"}, holdUntil=${if (holdUntil.isEmpty()) "<none>" else "<set>"})"
+        }
 
         /** Do not send. [code] is stable for the UI, [message] is user-facing Arabic. */
         data class Refuse(val code: String, val message: String) : Decision()
