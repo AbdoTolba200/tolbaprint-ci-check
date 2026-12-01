@@ -68,11 +68,23 @@ object UrlPrintFetcher {
         else -> null
     }
 
-    fun fetch(rawUrl: String, outputDir: File, timeoutMs: Int = 15_000): Result {
+    /**
+     * onProgress(bytesSoFar, declaredTotalOrNull) is throttled to ~4/s. isCancelled is polled
+     * before each hop and between reads; a cancelled fetch deletes its partial file and returns
+     * reason CANCELLED. Both default to off so existing callers are unchanged.
+     */
+    fun fetch(
+        rawUrl: String,
+        outputDir: File,
+        timeoutMs: Int = 15_000,
+        onProgress: ((Long, Long?) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false }
+    ): Result {
         var current = rawUrl.trim()
         val timeout = timeoutMs.coerceIn(1_000, 60_000)
         outputDir.mkdirs()
         repeat(MAX_REDIRECTS + 1) { hop ->
+            if (isCancelled()) return Result(false, "CANCELLED")
             rejectReason(current)?.let { return Result(false, it) }
             runCatching { URI(current).host }.getOrNull()?.let { h ->
                 resolvedHostRejectReason(h)?.let { return Result(false, it) }
@@ -106,12 +118,19 @@ object UrlPrintFetcher {
                 var total = 0L
                 val deadline = System.currentTimeMillis() + 120_000L
                 var head = ByteArray(0)
+                var lastEmit = 0L
+                val totalOrNull = declared.takeIf { it > 0 }
+                onProgress?.invoke(0L, totalOrNull)
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(8192)
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
+                            if (isCancelled()) {
+                                tmp.delete()
+                                return Result(false, "CANCELLED")
+                            }
                             if (head.size < 16) head = (head + buf.copyOf(minOf(n, 16 - head.size)))
                             total += n
                             if (System.currentTimeMillis() > deadline) {
@@ -123,6 +142,11 @@ object UrlPrintFetcher {
                                 return Result(false, "FILE_TOO_LARGE")
                             }
                             out.write(buf, 0, n)
+                            val now = System.currentTimeMillis()
+                            if (onProgress != null && now - lastEmit >= 250) {
+                                lastEmit = now
+                                onProgress(total, totalOrNull)
+                            }
                         }
                     }
                 }
@@ -150,7 +174,11 @@ object UrlPrintFetcher {
                     insecure = current.startsWith("http://", ignoreCase = true)
                 )
             } catch (t: Throwable) {
-                return Result(false, t.javaClass.simpleName.uppercase(Locale.US))
+                // Stable code only; the exception class never reaches the UI.
+                return Result(
+                    false,
+                    if (t is java.net.SocketTimeoutException) "TIMEOUT" else "NETWORK_ERROR"
+                )
             } finally {
                 conn.disconnect()
             }

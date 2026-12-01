@@ -602,9 +602,39 @@ class FlutterFrontendActivity : FlutterActivity() {
                 result.success(link.orEmpty())
             }
 
+            FlutterUiBridgeContract.METHOD_CANCEL_URL_FETCH -> {
+                val token = call.argument<String>("token").orEmpty()
+                val flag = urlFetchCancel[token]
+                flag?.set(true)
+                result.success(mapOf("found" to (flag != null)))
+            }
+
             FlutterUiBridgeContract.METHOD_FETCH_URL_FOR_PRINT -> respondAsync(result) {
                 val url = call.argument<String>("url").orEmpty()
-                val r = com.mtolba.printerhubpro.network.UrlPrintFetcher.fetch(url, File(cacheDir, "scans/links"))
+                // Optional token: without it the call behaves exactly as before (no events, no cancel).
+                val token = call.argument<String>("token")?.takeIf { it.isNotBlank() }
+                val cancelFlag = token?.let { java.util.concurrent.atomic.AtomicBoolean(false).also { f -> urlFetchCancel[it] = f } }
+                val r = try {
+                    com.mtolba.printerhubpro.network.UrlPrintFetcher.fetch(
+                        url,
+                        File(cacheDir, "scans/links"),
+                        onProgress = if (token == null) null else { bytes, total ->
+                            runOnUiThread {
+                                eventSink?.success(
+                                    mapOf(
+                                        "type" to FlutterUiBridgeContract.EVENT_TYPE_URL_FETCH_PROGRESS,
+                                        "token" to token,
+                                        "bytes" to bytes,
+                                        "total" to total // null = server did not say; never 0
+                                    )
+                                )
+                            }
+                        },
+                        isCancelled = { cancelFlag?.get() == true }
+                    )
+                } finally {
+                    token?.let { urlFetchCancel.remove(it) }
+                }
                 mapOf(
                     "ok" to r.ok,
                     "reason" to r.reason,
@@ -1537,6 +1567,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     // ---- Phase 61a: platform document scanner (ML Kit via Google Play services) ----
     private var pendingDocScanResult: MethodChannel.Result? = null
+    private val urlFetchCancel = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
 
     /** True only when Google Play services is usable. Without it the UI hides the entry point. */
     private fun isDocumentScannerAvailable(): Boolean = runCatching {

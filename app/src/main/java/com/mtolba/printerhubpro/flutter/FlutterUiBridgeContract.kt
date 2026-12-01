@@ -29,6 +29,9 @@ object FlutterUiBridgeContract {
     const val METHOD_SCAN_ONE_PAGE = "scanOnePage"
     const val METHOD_USE_SCANNED_FILE = "useScannedFile"
     // Spec 52 (52a): download one http(s) document for printing; then call useScannedFile with outputPath.
+    // Phase 52f: optional "token" arg on fetchUrlForPrint enables progress events and cancelUrlFetch(token).
+    const val METHOD_CANCEL_URL_FETCH = "cancelUrlFetch"
+    const val EVENT_TYPE_URL_FETCH_PROGRESS = "url_fetch_progress"
     const val METHOD_FETCH_URL_FOR_PRINT = "fetchUrlForPrint"
     // Spec 52 (52b): link received from the share sheet / a browser "open with" (one-shot).
     const val METHOD_TAKE_PENDING_SHARED_LINK = "takePendingSharedLink"

@@ -915,14 +915,28 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// reason (DOWNLOADED | URL_* | HTTP_* | FILE_TOO_LARGE | UNSUPPORTED_FILE_TYPE
   /// | REDIRECT_DOWNGRADES_TO_HTTP ...), outputPath, bytes, finalUrl, insecure
   /// (true = plain http; warn the user). Then pass outputPath to useScannedFile.
-  Future<Map<String, dynamic>> fetchUrlForPrint(String url) async {
+  Future<bool> cancelUrlFetch(String token) async {
+    if (kIsWeb) return false;
+    try {
+      final r = await _channel.invokeMethod<Map<dynamic, dynamic>>('cancelUrlFetch', {'token': token});
+      return r?['found'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Phase 52f: pass a unique [token] to get `url_fetch_progress` events on the jobs
+  /// event stream ({type, token, bytes, total|null}) and to cancel with
+  /// cancelUrlFetch(token); a cancelled download completes with reason CANCELLED.
+  /// Without a token nothing changes. Other reasons now also include TIMEOUT and NETWORK_ERROR.
+  Future<Map<String, dynamic>> fetchUrlForPrint(String url, {String? token}) async {
     if (url.trim().isEmpty || kIsWeb) {
       return const {'ok': false, 'reason': 'URL_INVALID'};
     }
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'fetchUrlForPrint',
-        {'url': url.trim()},
+        {'url': url.trim(), if (token != null) 'token': token},
       );
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
