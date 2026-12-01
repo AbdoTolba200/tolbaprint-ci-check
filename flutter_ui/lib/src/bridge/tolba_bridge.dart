@@ -644,7 +644,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       _alerts = _deriveAlertsFromLiveState();
     } catch (e) {
-      bootstrapMessage = 'تعذر تحديث الحالة الحية: $e';
+      bootstrapMessage = 'تعذر تحديث الحالة الحية.';
     }
     _scheduleNotify();
   }
@@ -665,7 +665,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _channel.invokeMethod('startDiscovery');
       } catch (e) {
-        bootstrapMessage = 'فشل بدء الاكتشاف: $e';
+        bootstrapMessage = 'فشل بدء الاكتشاف.';
       }
     }
 
@@ -722,7 +722,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       _scheduleNotify();
       return _preview.hasSource;
     } catch (e) {
-      bootstrapMessage = 'تعذر اختيار الملف: $e';
+      bootstrapMessage = 'تعذر اختيار الملف.';
       _scheduleNotify();
       return false;
     }
@@ -741,7 +741,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (e) {
       if (!silent) {
-        bootstrapMessage = 'تعذر تحميل حالة المعاينة: $e';
+        bootstrapMessage = 'تعذر تحميل حالة المعاينة.';
       }
     }
     _scheduleNotify();
@@ -856,7 +856,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return result?.cast<String, dynamic>() ??
           const {'available': false, 'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
-      return {'available': true, 'ok': false, 'reason': e.toString()};
+      debugPrint('scanOnePage failed: ${e.runtimeType}');
+      return const {'available': true, 'ok': false, 'reason': 'BRIDGE_ERROR'};
     }
   }
 
@@ -868,6 +869,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// state's sourceId for the file that was scanned: DISCARD the result when the
   /// current sourceId differs). A suggestion only: never remove a page without
   /// the user's tap, and say faint pages can be mistaken for blank.
+  /// One call for the preview: {sourceId, hasSource, totalPages|null,
+  /// selectedPagesCount|null, sizeBytes|null (null = unknown, never 0),
+  /// estimate:{available, reason|...cost fields}, blankPages:{same as detectBlankPages}}.
+  /// Pass the user's own prices; no price means estimate.available == false.
+  /// Discard the whole result when sourceId differs from the current preview's.
+  Future<Map<String, dynamic>> getPreviewSummary([Map<String, dynamic> args = const {}]) async {
+    if (kIsWeb) return const {'hasSource': false, 'sourceId': '', 'reason': 'ANDROID_HOST_REQUIRED'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPreviewSummary', args);
+      if (raw == null) return const {'hasSource': false, 'sourceId': '', 'reason': 'NO_RESPONSE'};
+      return Map<String, dynamic>.from(raw);
+    } catch (e) {
+      debugPrint('getPreviewSummary failed: ${e.runtimeType}');
+      return const {'hasSource': false, 'sourceId': '', 'reason': 'BRIDGE_ERROR'};
+    }
+  }
+
   Future<Map<String, dynamic>> detectBlankPages() async {
     if (kIsWeb) return const {'ok': false, 'reason': 'ANDROID_HOST_REQUIRED', 'blankPages': <int>[]};
     try {
@@ -908,7 +926,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       );
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
-      return {'ok': false, 'reason': e.toString()};
+      debugPrint('fetchUrlForPrint failed: ${e.runtimeType}');
+      return const {'ok': false, 'reason': 'BRIDGE_ERROR'};
     }
   }
 
@@ -965,7 +984,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       return setup;
     } catch (e) {
-      return _emptySetup('Failed to load print setup state: $e');
+      return _emptySetup('SETUP_STATE_UNAVAILABLE');
     }
   }
 
@@ -1152,7 +1171,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           available: true, error: e.code, message: e.message ?? '');
     } catch (e) {
       return _OpOutcome(
-          available: true, error: 'BRIDGE_ERROR', message: e.toString());
+          available: true, error: 'BRIDGE_ERROR', message: '');
     }
   }
 
@@ -1234,7 +1253,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       return (ok: false, cancelled: false, error: e.code);
     } catch (e) {
-      return (ok: false, cancelled: false, error: e.toString());
+      return (ok: false, cancelled: false, error: 'BRIDGE_ERROR');
     }
   }
 
@@ -1683,7 +1702,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       return VisualProfileVm.unavailable(printerId, e.code);
     } catch (e) {
-      return VisualProfileVm.unavailable(printerId, e.toString());
+      return VisualProfileVm.unavailable(printerId, 'BRIDGE_ERROR');
     }
   }
 
@@ -2043,7 +2062,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return HostProbeResult(
         available: true,
         reachable: false,
-        message: 'تعذر فحص الاتصال: $e',
+        message: 'تعذر فحص الاتصال',
       );
     }
   }
@@ -2140,7 +2159,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         _scheduleNotify();
       }
     } catch (e) {
-      bootstrapMessage = 'تعذر حفظ الإعدادات: $e';
+      bootstrapMessage = 'تعذر حفظ الإعدادات.';
       _scheduleNotify();
     }
   }

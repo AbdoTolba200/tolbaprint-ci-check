@@ -548,21 +548,49 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_DETECT_BLANK_PAGES -> respondAsync(result) {
+                blankPagesMap(printSourceSession)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_PREVIEW_SUMMARY -> respondAsync(result) {
                 val session = printSourceSession
-                    ?: return@respondAsync mapOf(
-                        "ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>(), "sourceId" to ""
+                val pages = session?.let { it.selectedPages.size.takeIf { n -> n > 0 } ?: it.totalPages.takeIf { n -> n > 0 } }
+                val copies = call.argument<Int>("copies") ?: 1
+                val estimateMap: Map<String, Any?> = if (session == null) {
+                    mapOf("available" to false, "reason" to "NO_SOURCE")
+                } else if (pages == null) {
+                    mapOf("available" to false, "reason" to "PAGE_COUNT_UNKNOWN")
+                } else {
+                    val e = PrintCostEstimator.estimate(
+                        PrintCostEstimator.Input(
+                            pages = pages,
+                            copies = copies,
+                            colorPages = call.argument<Int>("colorPages") ?: 0,
+                            paperCostPerSheet = call.argument<Number>("paperCostPerSheet")?.toDouble(),
+                            pageCost = call.argument<Number>("pageCost")?.toDouble(),
+                            colorSurchargePerPage = call.argument<Number>("colorSurchargePerPage")?.toDouble(),
+                            tonerCostPerPercent = call.argument<Number>("tonerCostPerPercent")?.toDouble(),
+                            measuredTonerPercentPerPage = call.argument<Number>("measuredTonerPercentPerPage")?.toDouble(),
+                            actualConsumptionMeasured = call.argument<Boolean>("actualConsumptionMeasured") == true,
+                            currency = call.argument<String>("currency").orEmpty()
+                        )
                     )
-                val r = com.mtolba.printerhubpro.core.BlankPageDetector.scan(
-                    contentResolver, session.sourceUri, session.isPdf, session.isImage
-                )
+                    if (e == null) {
+                        mapOf("available" to false, "reason" to "NO_USER_PRICE_OR_MEASURED_CONSUMPTION")
+                    } else mapOf(
+                        "available" to true, "currency" to e.currency, "sheets" to e.sheets,
+                        "total" to e.total, "basis" to e.basis.name,
+                        "breakdown" to e.breakdown, "explanation" to e.explanation
+                    )
+                }
                 mapOf(
-                    "ok" to r.ok,
-                    "reason" to r.reason,
-                    "scanned" to r.scanned,
-                    "blankPages" to r.blankPages,
-                    "complete" to r.complete,
-                    // Same id as previewStateMap.sourceId: drop this result if they differ.
-                    "sourceId" to sourceIdOf(session)
+                    "sourceId" to (session?.let { sourceIdOf(it) } ?: ""),
+                    "hasSource" to (session != null),
+                    // null = unknown, never 0
+                    "totalPages" to session?.totalPages?.takeIf { it > 0 },
+                    "selectedPagesCount" to session?.selectedPages?.size?.takeIf { it > 0 },
+                    "sizeBytes" to session?.sizeBytes?.takeIf { it >= 0 },
+                    "estimate" to estimateMap,
+                    "blankPages" to blankPagesMap(session)
                 )
             }
 
@@ -1820,6 +1848,24 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         printSourceSession = session
         lastPreviewFailure = null
+    }
+
+    private fun blankPagesMap(session: PrintSourceSession?): Map<String, Any?> {
+        if (session == null) {
+            return mapOf("ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>(), "sourceId" to "")
+        }
+        val r = com.mtolba.printerhubpro.core.BlankPageDetector.scan(
+            contentResolver, session.sourceUri, session.isPdf, session.isImage
+        )
+        return mapOf(
+            "ok" to r.ok,
+            "reason" to r.reason,
+            "scanned" to r.scanned,
+            "blankPages" to r.blankPages,
+            "complete" to r.complete,
+            // Same id as previewStateMap.sourceId: drop this result if they differ.
+            "sourceId" to sourceIdOf(session)
+        )
     }
 
     /** Identity of the selected print source; changes whenever the user picks another file. */
