@@ -105,6 +105,9 @@ import com.mtolba.printerhubpro.printing.JobNeeds
 import com.mtolba.printerhubpro.printing.PrintDecision
 import com.mtolba.printerhubpro.printing.PrintDecisionEngine
 import com.mtolba.printerhubpro.printing.PrintDecisionInputs
+import com.mtolba.printerhubpro.printing.PrintDecisionRevalidation
+import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
+import com.mtolba.printerhubpro.printing.ShownDecisionRegistry
 import com.mtolba.printerhubpro.printing.PaperSelectionGuard
 import com.mtolba.printerhubpro.printing.TrayVerification
 import com.mtolba.printerhubpro.printing.Reason
@@ -329,6 +332,13 @@ class PrinterRepository(
     // once, when the submission it belongs to really goes out. Nothing else is updated, nothing is deleted.
     private val printDecisionDao = db.printDecisionDao()
 
+    /**
+     * Spec §30.2: the decisions this process showed, so the send path can check one again before
+     * the pages go out. Memory only, keyed by the decision record written when it was shown -
+     * see [ShownDecisionRegistry] for why the object and not the JSON.
+     */
+    private val shownDecisions = ShownDecisionRegistry()
+
     suspend fun recordPrintDecision(
         needs: JobNeeds,
         printerIds: List<String>? = null,
@@ -346,6 +356,9 @@ class PrinterRepository(
             confidence = decision.confidence.name
         )
         printDecisionDao.insert(record)
+        // 30.10: keep what was on screen so the send path can compare it with a fresh decision.
+        // The record is the durable trail; this is the object compare() needs.
+        shownDecisions.remember(record.id, needs, decision)
         return record
     }
 
@@ -2751,7 +2764,7 @@ class PrinterRepository(
             "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
-        return runWithSubmissionGuard(submissionKey) {
+        return runWithSubmissionGuard(submissionKey, decisionId = decisionId) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
             val started = System.currentTimeMillis()
@@ -4090,6 +4103,12 @@ class PrinterRepository(
 
     private suspend fun <T> runWithSubmissionGuard(
         key: String,
+        /**
+         * 30.10: the decision the user approved, when the caller knows which one. Null for the
+         * paths that never showed a decision (a text job, a reprint), and a decision that was
+         * not recorded in this process simply has nothing to compare against.
+         */
+        decisionId: String? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -4098,6 +4117,38 @@ class PrinterRepository(
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.
         return submissionGuard.run(key) {
+            // 30.10: the last chance to notice that the plan the user approved stopped holding.
+            // Before the lane, because a stopped send must not take a printer's turn, and before
+            // anything is written as queued. Fail OPEN on absence: if this process did not show the
+            // decision there is nothing to compare, and the send proceeds with a log line. The only
+            // case that stops a send is one where the decision the user saw AND a fresh decision for
+            // the same needs both exist and materially differ. Never the reverse - a build where
+            // "no entry" means "refuse" would stop printing on every printer after a restart.
+            val shown = shownDecisions.get(decisionId)
+            if (shown != null) {
+                val (needs, shownDecision) = shown
+                val fresh = runCatching { decidePrintTarget(needs) }.getOrNull()
+                if (fresh == null) {
+                    logPipeline(key, "decision recheck unavailable: decidePrintTarget failed; sending on the approved plan")
+                } else {
+                    val revalidation = PrintDecisionRevalidation.compare(shownDecision, fresh)
+                    if (revalidation.mustReaskUser) {
+                        logPipeline(
+                            key,
+                            "send stopped: the approved decision changed since it was shown codes=${
+                                revalidation.changes.joinToString(",") { it.code }
+                            }"
+                        )
+                        return@run Result.failure<T>(PrintDecisionChangedException(revalidation))
+                    }
+                    logPipeline(key, "decision recheck passed: the approved plan still holds")
+                }
+            } else if (decisionId != null) {
+                logPipeline(
+                    key,
+                    "decision recheck skipped: decisionId=$decisionId was not shown by this process, so there is no decision object to compare"
+                )
+            }
             printScheduler.run(
                 printerId,
                 info = WaitingJobInfo(key, printerId, key.substringBefore('|'))

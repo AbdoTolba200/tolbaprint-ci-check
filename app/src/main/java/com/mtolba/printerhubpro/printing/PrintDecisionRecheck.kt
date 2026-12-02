@@ -1,0 +1,62 @@
+package com.mtolba.printerhubpro.printing
+
+/**
+ * Spec §30.2 / row 30.10: the decision the user was shown, kept just long enough to check it
+ * again before the pages go out.
+ *
+ * [PrintDecisionRevalidation.compare] needs the decision object itself, not a copy of its JSON:
+ * it compares the tray, the duplex and colour intent, and the warning set the user read. So the
+ * object is kept here, in memory, keyed by the decision record this process wrote when it showed
+ * the choice.
+ *
+ * Memory only, deliberately, and the limit is stated rather than hidden: a decision recorded
+ * before the process died has no entry here, and the caller says it could not re-check instead
+ * of pretending the plan still holds. The record itself still carries what was decided and on
+ * what inputs (needsJson / decisionJson) - that is what the decision trail is for.
+ *
+ * Bounded like the other in-memory maps in this app: the newest [maxEntries] are kept and the
+ * oldest dropped. A decision nobody sent within a few prints is not one this will save.
+ */
+class ShownDecisionRegistry(private val maxEntries: Int = 8) {
+
+    private data class Shown(val needs: JobNeeds, val decision: PrintDecision)
+
+    private val byRecordId = LinkedHashMap<String, Shown>()
+
+    fun remember(recordId: String, needs: JobNeeds, decision: PrintDecision) {
+        if (recordId.isBlank()) return
+        synchronized(byRecordId) {
+            // Re-remembering the same record moves it to the newest position rather than
+            // duplicating it: LinkedHashMap keeps insertion order, so removal first is what
+            // makes the pruning below drop the right entry.
+            byRecordId.remove(recordId)
+            byRecordId[recordId] = Shown(needs, decision)
+            while (byRecordId.size > maxEntries) {
+                val eldest = byRecordId.keys.firstOrNull() ?: break
+                byRecordId.remove(eldest)
+            }
+        }
+    }
+
+    /** The needs and the decision that were on screen for [recordId], or null if this process did not show it. */
+    fun get(recordId: String?): Pair<JobNeeds, PrintDecision>? {
+        val id = recordId?.takeIf { it.isNotBlank() } ?: return null
+        return synchronized(byRecordId) { byRecordId[id]?.let { it.needs to it.decision } }
+    }
+}
+
+/**
+ * Thrown instead of sending when the plan the user approved no longer holds: the printer went
+ * offline, lost its tray, or gained a warning that was not on the screen he tapped.
+ *
+ * The reasons are carried in his language, because the caller's job is to put them back in front
+ * of him - not to report "print failed". The message is those reasons joined, so a caller that
+ * only knows how to show a message still shows the true one.
+ */
+class PrintDecisionChangedException(
+    val revalidation: Revalidation
+) : IllegalStateException(
+    "PRINT_DECISION_CHANGED: " +
+        revalidation.changes.joinToString(" ") { it.textAr } +
+        " لن تُرسل المهمة الآن. تحقّق من الطابعة ثم أعد المحاولة."
+)
