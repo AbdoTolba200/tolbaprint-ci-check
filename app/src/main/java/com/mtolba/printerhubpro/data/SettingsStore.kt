@@ -6,9 +6,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mtolba.printerhubpro.model.AppSettings
+import com.mtolba.printerhubpro.printing.DecisionPolicy
+import com.mtolba.printerhubpro.printing.DecisionWeights
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,7 +30,13 @@ data class NotificationPrefs(
     val printerOffline: Boolean = true,
     val paperOut: Boolean = true,
     val tonerLow: Boolean = true,
-    val jobCompleted: Boolean = true
+    val jobCompleted: Boolean = true,
+    /**
+     * Critical printer errors (jam, service call, hardware fault). On by default by the
+     * user's instruction of 2026-12-01 to turn alerts on; the switch exists so it can be
+     * turned off, not so it ships off.
+     */
+    val criticalError: Boolean = true
 )
 
 class SettingsStore(private val context: Context) {
@@ -68,6 +77,17 @@ class SettingsStore(private val context: Context) {
         val notifPaperOut = booleanPreferencesKey("notifPaperOut")
         val notifTonerLow = booleanPreferencesKey("notifTonerLow")
         val notifJobCompleted = booleanPreferencesKey("notifJobCompleted")
+        val notifCriticalError = booleanPreferencesKey("a60_alert_critical_enabled")
+        val policyAllowAutoSwitch = booleanPreferencesKey("decisionAllowAutoSwitchWhenBusy")
+        val policyLowSupply = intPreferencesKey("decisionLowSupplyThresholdPercent")
+        val policyLowPaper = intPreferencesKey("decisionLowPaperThresholdPercent")
+        val policyCloseScoreGap = doublePreferencesKey("decisionCloseScoreGap")
+        val policyStaleAfter = longPreferencesKey("decisionStaleAfterSeconds")
+        val weightQueue = doublePreferencesKey("decisionWeightQueue")
+        val weightResources = doublePreferencesKey("decisionWeightResources")
+        val weightFreshness = doublePreferencesKey("decisionWeightFreshness")
+        val weightReliability = doublePreferencesKey("decisionWeightReliability")
+        val weightPreference = doublePreferencesKey("decisionWeightPreference")
         val aiEnabled = booleanPreferencesKey("aiEnabled")
         val aiProviderId = stringPreferencesKey("aiProviderId")
         val aiTimeoutMs = intPreferencesKey("aiTimeoutMs")
@@ -101,7 +121,8 @@ class SettingsStore(private val context: Context) {
             printerOffline = prefs[Keys.notifPrinterOffline] ?: true,
             paperOut = prefs[Keys.notifPaperOut] ?: true,
             tonerLow = prefs[Keys.notifTonerLow] ?: true,
-            jobCompleted = prefs[Keys.notifJobCompleted] ?: true
+            jobCompleted = prefs[Keys.notifJobCompleted] ?: true,
+            criticalError = prefs[Keys.notifCriticalError] ?: true
         )
     }
 
@@ -113,7 +134,55 @@ class SettingsStore(private val context: Context) {
             store[Keys.notifPaperOut] = prefs.paperOut
             store[Keys.notifTonerLow] = prefs.tonerLow
             store[Keys.notifJobCompleted] = prefs.jobCompleted
+            store[Keys.notifCriticalError] = prefs.criticalError
         }
+    }
+
+    /**
+     * The decision policy slice 5's engine scores with (spec §30). Storage only: the
+     * meaning of every field lives in DecisionPolicy, and the defaults come from
+     * DecisionPolicy() itself so there is one source of truth for them.
+     */
+    val decisionPolicy: Flow<DecisionPolicy> = context.dataStore.data.map { prefs ->
+        prefs.toDecisionPolicy()
+    }
+
+    suspend fun decisionPolicyOnce(): DecisionPolicy = decisionPolicy.first()
+
+    suspend fun saveDecisionPolicy(policy: DecisionPolicy) {
+        context.dataStore.edit { store ->
+            store[Keys.policyAllowAutoSwitch] = policy.allowAutoSwitchWhenBusy
+            store[Keys.policyLowSupply] = policy.lowSupplyThresholdPercent
+            store[Keys.policyLowPaper] = policy.lowPaperThresholdPercent
+            store[Keys.policyCloseScoreGap] = policy.closeScoreGap
+            store[Keys.policyStaleAfter] = policy.staleAfterSeconds
+            store[Keys.weightQueue] = policy.weights.queue
+            store[Keys.weightResources] = policy.weights.resources
+            store[Keys.weightFreshness] = policy.weights.freshness
+            store[Keys.weightReliability] = policy.weights.reliability
+            store[Keys.weightPreference] = policy.weights.preference
+        }
+    }
+
+    private fun Preferences.toDecisionPolicy(): DecisionPolicy {
+        val defaults = DecisionPolicy()
+        return DecisionPolicy(
+            allowAutoSwitchWhenBusy = this[Keys.policyAllowAutoSwitch]
+                ?: defaults.allowAutoSwitchWhenBusy,
+            lowSupplyThresholdPercent = this[Keys.policyLowSupply]
+                ?: defaults.lowSupplyThresholdPercent,
+            lowPaperThresholdPercent = this[Keys.policyLowPaper]
+                ?: defaults.lowPaperThresholdPercent,
+            closeScoreGap = this[Keys.policyCloseScoreGap] ?: defaults.closeScoreGap,
+            staleAfterSeconds = this[Keys.policyStaleAfter] ?: defaults.staleAfterSeconds,
+            weights = DecisionWeights(
+                queue = this[Keys.weightQueue] ?: defaults.weights.queue,
+                resources = this[Keys.weightResources] ?: defaults.weights.resources,
+                freshness = this[Keys.weightFreshness] ?: defaults.weights.freshness,
+                reliability = this[Keys.weightReliability] ?: defaults.weights.reliability,
+                preference = this[Keys.weightPreference] ?: defaults.weights.preference
+            )
+        )
     }
 
     suspend fun save(settings: AppSettings) {
