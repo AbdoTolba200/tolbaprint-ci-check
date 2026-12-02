@@ -601,8 +601,15 @@ data class ReportedBin(
 /**
  * Live state and confirmed capabilities for one printer, as last read.
  * `null` capabilities mean the printer/protocol never told us; the engine then refuses to assume.
+ *
+ * Built in exactly one place, [PrintDecisionInputs.snapshot], which maps the stored device into this
+ * shape and is where the capability trust and the queue estimate land. The constructor is internal so
+ * no other module can build one: a second builder is how two plans end up computed from two different
+ * shapes of the same printer. Kotlin has no package-private, so inside this module the single builder
+ * is held by review and by a one-line check, `rg 'PrinterSnapshot\(' app/src`, which should only ever
+ * match that builder and the tests in this package.
  */
-data class PrinterSnapshot(
+data class PrinterSnapshot internal constructor(
     val printerId: String,
     val displayName: String,
     val protocol: String = "",
