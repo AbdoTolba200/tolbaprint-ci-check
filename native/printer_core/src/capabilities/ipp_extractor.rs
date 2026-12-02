@@ -2,17 +2,203 @@
 //!
 //! This module extracts printer capabilities using the IPP protocol.
 //! IPP is the most reliable and feature-rich protocol for modern printers.
+//!
+//! Values are read by their IPP value tag, never guessed from their text: a boolean is
+//! tag 0x22, a set is repeated rows sharing a tag, a range is 0x33, a resolution is
+//! 0x32, a collection is 0x34 .. 0x37 with member names in 0x4A. Reading them as
+//! strings is what made this module report the model's defaults for every printer:
+//! `as_bool()` and `as_array()` are always `None` on a string, so every structured
+//! attribute came back empty and the defaults in `PrinterCapabilities` stood in for
+//! values the device had actually sent.
 
 use crate::capabilities::models::*;
 use crate::capabilities::provenance::{attribute, CapabilitySource};
-use crate::ipp::{get_printer_attributes, IppEndpointInput};
+use crate::ipp::{get_printer_attributes, IppAttributeEntry, IppEndpointInput};
 use std::collections::HashMap;
+
+// IPP value tags (RFC 8011 4.5). Repeated here deliberately: ipp.rs keeps its
+// constants private, and the tags this extractor understands are part of its contract.
+const TAG_INTEGER: u8 = 0x21;
+const TAG_BOOLEAN: u8 = 0x22;
+const TAG_ENUM: u8 = 0x23;
+const TAG_RESOLUTION: u8 = 0x32;
+const TAG_RANGE: u8 = 0x33;
+const TAG_BEGIN_COLLECTION: u8 = 0x34;
+const TAG_END_COLLECTION: u8 = 0x37;
+const TAG_MEMBER_ATTR_NAME: u8 = 0x4A;
+
+/// One attribute exactly as the printer reported it, value tag kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportedAttribute {
+    pub name: String,
+    pub tag: u8,
+    pub value: String,
+    pub group: String,
+}
+
+impl ReportedAttribute {
+    /// Out-of-band values (0x10..0x17) carry no payload: 'unsupported', 'unknown',
+    /// 'no-value' and friends. They say the device could not answer, and they must
+    /// never be read as a value.
+    fn is_out_of_band(&self) -> bool {
+        (0x10..=0x17).contains(&self.tag)
+    }
+
+    fn is_text(&self) -> bool {
+        matches!(self.tag, 0x41 | 0x42 | 0x44 | 0x45 | 0x47 | 0x48 | 0x49 | 0x30)
+    }
+
+    fn integer(&self) -> Option<i64> {
+        if self.tag == TAG_INTEGER || self.tag == TAG_ENUM {
+            self.value.trim().parse::<i64>().ok()
+        } else {
+            None
+        }
+    }
+}
+
+/// The attributes of one IPP response, in the order the device sent them, repeats
+/// kept. A `HashMap` collected from repeated names keeps only the last value, which
+/// is how `media-supported` and `sides-supported` used to lose everything but one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReportedAttributes {
+    attributes: Vec<ReportedAttribute>,
+}
+
+impl ReportedAttributes {
+    pub fn from_entries(entries: &[IppAttributeEntry]) -> Self {
+        let attributes = entries
+            .iter()
+            .filter(|entry| !entry.name.is_empty() && entry.name != "(unnamed)")
+            .map(|entry| ReportedAttribute {
+                name: entry.name.clone(),
+                tag: parse_value_tag(&entry.value_tag),
+                value: entry.value.clone(),
+                group: entry.group.clone(),
+            })
+            .collect();
+        Self { attributes }
+    }
+
+    pub fn len(&self) -> usize {
+        self.attributes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.attributes.is_empty()
+    }
+
+    /// Every row with this name, including collection markers and out-of-band values,
+    /// in wire order. Needed by collection readers; ordinary readers use `all`.
+    pub fn rows(&self, name: &str) -> Vec<&ReportedAttribute> {
+        self.attributes
+            .iter()
+            .filter(|a| a.name.eq_ignore_ascii_case(name))
+            .collect()
+    }
+
+    /// Every usable value for this name. Out-of-band rows are dropped: a device that
+    /// answered 'unsupported' did not answer.
+    pub fn all(&self, name: &str) -> Vec<&ReportedAttribute> {
+        self.rows(name)
+            .into_iter()
+            .filter(|a| !a.is_out_of_band())
+            .collect()
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        !self.all(name).is_empty()
+    }
+
+    /// Keyword/text values, one per row. A set keeps all of them.
+    pub fn keywords(&self, name: &str) -> Vec<String> {
+        self.all(name)
+            .into_iter()
+            .filter(|a| a.is_text())
+            .map(|a| a.value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect()
+    }
+
+    pub fn integers(&self, name: &str) -> Vec<i64> {
+        self.all(name).into_iter().filter_map(|a| a.integer()).collect()
+    }
+
+    pub fn boolean(&self, name: &str) -> Option<bool> {
+        self.all(name)
+            .into_iter()
+            .find(|a| a.tag == TAG_BOOLEAN)
+            .and_then(|a| match a.value.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" => Some(true),
+                "false" | "0" => Some(false),
+                _ => None,
+            })
+    }
+
+    pub fn range(&self, name: &str) -> Option<(i64, i64)> {
+        self.all(name)
+            .into_iter()
+            .find(|a| a.tag == TAG_RANGE)
+            .and_then(|a| {
+                let (low, high) = a.value.split_once('-')?;
+                Some((low.trim().parse().ok()?, high.trim().parse().ok()?))
+            })
+    }
+
+    /// Resolutions as (x, y, units) with the units field kept: 3 is dots per inch,
+    /// 4 is dots per centimetre. Treating 236 dpcm as 236 dpi is the failure this
+    /// keeps visible instead of smoothing over.
+    pub fn resolutions(&self, name: &str) -> Vec<(u32, u32, u8)> {
+        self.all(name)
+            .into_iter()
+            .filter(|a| a.tag == TAG_RESOLUTION)
+            .filter_map(|a| parse_resolution_value(&a.value))
+            .collect()
+    }
+}
+
+fn parse_value_tag(raw: &str) -> u8 {
+    let trimmed = raw.trim();
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    u8::from_str_radix(hex, 16).unwrap_or(0)
+}
+
+/// "600x600dpi" / "236x236dpcm" as written by the IPP parser.
+fn parse_resolution_value(raw: &str) -> Option<(u32, u32, u8)> {
+    let text = raw.trim().to_ascii_lowercase();
+    let (dimensions, units) = if let Some(rest) = text.strip_suffix("dpcm") {
+        (rest, 4u8)
+    } else if let Some(rest) = text.strip_suffix("dpi") {
+        (rest, 3u8)
+    } else {
+        (text.as_str(), 3u8)
+    };
+    let (x, y) = dimensions.split_once('x')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?, units))
+}
+
+/// Convert a resolution to dots per inch, keeping the reported value when it is
+/// already dpi. A dpcm value cannot convert exactly (236 dpcm is 599.44 dpi), so the
+/// result is rounded and the original units are lost with it: callers that must show
+/// the device's own words should read the attribute, not this.
+fn to_dpi(value: u32, units: u8) -> u32 {
+    if units == 4 {
+        ((value as f64) * 2.54).round() as u32
+    } else {
+        value
+    }
+}
 
 /// IPP-specific capability extraction result
 #[derive(Debug, Clone)]
 pub struct IppCapabilityResult {
     pub capabilities: PrinterCapabilities,
     pub confidence: f32,
+    /// Every reported attribute as name to value, kept for diagnostics. Repeats are
+    /// joined with a comma so a set is still visible here.
     pub raw_attributes: HashMap<String, serde_json::Value>,
 }
 
@@ -66,22 +252,13 @@ impl IppCapabilityExtractor {
         // Get printer attributes via IPP
         let attributes = get_printer_attributes(endpoint, "capability_query");
         if attributes.ok {
-            // Convert attributes to HashMap for parsing
-            let attr_map: HashMap<String, serde_json::Value> = attributes
-                .attributes
-                .into_iter()
-                .map(|attr| (attr.name, serde_json::Value::String(attr.value)))
-                .collect();
-            Some(self.parse_attributes(attr_map))
+            Some(self.parse_attributes(ReportedAttributes::from_entries(&attributes.attributes)))
         } else {
             None
         }
     }
 
-    fn parse_attributes(
-        &self,
-        attributes: HashMap<String, serde_json::Value>,
-    ) -> IppCapabilityResult {
+    fn parse_attributes(&self, attributes: ReportedAttributes) -> IppCapabilityResult {
         let mut capabilities = PrinterCapabilities::new();
         let mut confidence = 0.0f32;
 
@@ -223,276 +400,343 @@ impl IppCapabilityExtractor {
         IppCapabilityResult {
             capabilities,
             confidence,
-            raw_attributes: attributes,
+            raw_attributes: raw_attribute_map(&attributes),
         }
     }
 
-    fn parse_media_sizes(
-        &self,
-        attributes: &HashMap<String, serde_json::Value>,
-    ) -> Option<Vec<MediaSize>> {
-        // IPP media-size attribute parsing
-        // This would parse actual IPP media-size collections
-        // For now, return common sizes if we have IPP connectivity
-        if attributes.contains_key("media-size") {
-            Some(vec![
-                MediaSize {
-                    name: "A4".to_string(),
-                    width_mm: 210,
-                    height_mm: 297,
-                    is_custom: false,
-                },
-                MediaSize {
-                    name: "Letter".to_string(),
-                    width_mm: 216,
-                    height_mm: 279,
-                    is_custom: false,
-                },
-                MediaSize {
-                    name: "Legal".to_string(),
-                    width_mm: 216,
-                    height_mm: 356,
-                    is_custom: false,
-                },
-            ])
-        } else {
+    /// `media-size-supported` is a set of collections: 0x34 begins one, 0x4A names a
+    /// member, the member's own tag carries its value, 0x37 ends it. Dimensions are in
+    /// hundredths of a millimetre (RFC 8011 5.2.4).
+    fn parse_media_sizes(&self, attributes: &ReportedAttributes) -> Option<Vec<MediaSize>> {
+        let mut sizes: Vec<MediaSize> = Vec::new();
+        let mut current: Option<MediaSize> = None;
+        let mut member = String::new();
+        let mut named = false;
+
+        for row in attributes.rows("media-size-supported") {
+            match row.tag {
+                TAG_BEGIN_COLLECTION => {
+                    current = Some(MediaSize {
+                        name: String::new(),
+                        width_mm: 0,
+                        height_mm: 0,
+                        is_custom: true,
+                    });
+                    member.clear();
+                    named = false;
+                }
+                TAG_END_COLLECTION => {
+                    if let Some(size) = current.take() {
+                        if size.width_mm > 0 && size.height_mm > 0 {
+                            let mut size = size;
+                            if !named {
+                                size.name = format!("{}x{}mm", size.width_mm, size.height_mm);
+                            }
+                            if !sizes.contains(&size) {
+                                sizes.push(size);
+                            }
+                        }
+                    }
+                }
+                TAG_MEMBER_ATTR_NAME => {
+                    member = row.value.trim().to_ascii_lowercase();
+                }
+                _ => {
+                    if let Some(size) = current.as_mut() {
+                        match member.as_str() {
+                            "x-dimension" => {
+                                if let Some(value) = row.integer() {
+                                    if value > 0 {
+                                        size.width_mm = (value / 100) as u32;
+                                    }
+                                }
+                            }
+                            "y-dimension" => {
+                                if let Some(value) = row.integer() {
+                                    if value > 0 {
+                                        size.height_mm = (value / 100) as u32;
+                                    }
+                                }
+                            }
+                            "media-size-name" => {
+                                let name = row.value.trim();
+                                if !name.is_empty() {
+                                    size.name = name.to_string();
+                                    size.is_custom = false;
+                                    named = true;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        if sizes.is_empty() {
             None
+        } else {
+            Some(sizes)
         }
     }
 
     fn parse_media_types(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<MediaType>> {
-        // Parse media-type-supported attribute
-        if attributes.contains_key("media-type") {
-            Some(vec![
-                MediaType::Plain,
-                MediaType::Glossy,
-                MediaType::Cardstock,
-            ])
-        } else {
+        let mut types: Vec<MediaType> = Vec::new();
+        for keyword in attributes.keywords("media-type-supported") {
+            let media_type = match keyword.to_ascii_lowercase().as_str() {
+                "stationery" | "stationery-letterhead" | "stationery-preprinted"
+                | "stationery-prepunched" | "stationery-colored" => MediaType::Plain,
+                "photographic-glossy" | "photographic-high-gloss" => MediaType::Glossy,
+                "photographic-matte" | "photographic-satin" => MediaType::Matte,
+                "photographic" => MediaType::Photo,
+                "cardstock" | "stationery-heavyweight" => MediaType::Cardstock,
+                "transparency" => MediaType::Transparency,
+                "envelope" => MediaType::Envelope,
+                "labels" => MediaType::Labels,
+                other => MediaType::Custom(other.to_string()),
+            };
+            if !types.contains(&media_type) {
+                types.push(media_type);
+            }
+        }
+        if types.is_empty() {
             None
+        } else {
+            Some(types)
         }
     }
 
     fn parse_color_modes(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<ColorMode>> {
-        // Parse color-supported attribute
-        if let Some(color_supported) = attributes.get("color-supported") {
-            if color_supported.as_bool().unwrap_or(false) {
-                Some(vec![ColorMode::Monochrome, ColorMode::Color])
-            } else {
-                Some(vec![ColorMode::Monochrome])
+        // print-color-mode-supported is the modern, unambiguous answer.
+        let modes = attributes.keywords("print-color-mode-supported");
+        if !modes.is_empty() {
+            let mut out = Vec::new();
+            if modes.iter().any(|m| m.eq_ignore_ascii_case("monochrome")) {
+                out.push(ColorMode::Monochrome);
             }
-        } else {
-            None
+            if modes.iter().any(|m| m.eq_ignore_ascii_case("color")) {
+                out.push(ColorMode::Color);
+            }
+            if !out.is_empty() {
+                return Some(out);
+            }
+        }
+        // color-supported is a boolean, and it is read as one.
+        match attributes.boolean("color-supported") {
+            Some(true) => Some(vec![ColorMode::Monochrome, ColorMode::Color]),
+            Some(false) => Some(vec![ColorMode::Monochrome]),
+            None => None,
         }
     }
 
     fn parse_duplex_modes(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<DuplexMode>> {
-        // Parse sides-supported attribute
-        if let Some(sides) = attributes.get("sides-supported") {
-            if let Some(sides_array) = sides.as_array() {
-                let mut modes = vec![DuplexMode::None];
-                if sides_array.contains(&serde_json::json!("two-sided-long-edge"))
-                    || sides_array.contains(&serde_json::json!("two-sided-short-edge"))
-                {
-                    modes.push(DuplexMode::Auto);
-                }
-                Some(modes)
-            } else {
-                None
-            }
-        } else {
-            None
+        let sides = attributes.keywords("sides-supported");
+        if sides.is_empty() {
+            return None;
         }
+        let mut modes = vec![DuplexMode::None];
+        if sides
+            .iter()
+            .any(|side| side.to_ascii_lowercase().starts_with("two-sided"))
+        {
+            modes.push(DuplexMode::Auto);
+        }
+        Some(modes)
     }
 
     fn parse_resolutions(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<Resolution>> {
-        // Parse printer-resolution-supported attribute
-        if attributes.contains_key("printer-resolution") {
-            Some(vec![
-                Resolution {
-                    horizontal_dpi: 300,
-                    vertical_dpi: 300,
-                    is_default: true,
-                },
-                Resolution {
-                    horizontal_dpi: 600,
-                    vertical_dpi: 600,
-                    is_default: false,
-                },
-            ])
-        } else {
+        let reported = attributes.resolutions("printer-resolution-supported");
+        if reported.is_empty() {
+            return None;
+        }
+        let mut out: Vec<Resolution> = Vec::new();
+        for (index, (x, y, units)) in reported.into_iter().enumerate() {
+            let resolution = Resolution {
+                horizontal_dpi: to_dpi(x, units),
+                vertical_dpi: to_dpi(y, units),
+                is_default: index == 0,
+            };
+            if !out.contains(&resolution) {
+                out.push(resolution);
+            }
+        }
+        if out.is_empty() {
             None
+        } else {
+            Some(out)
         }
     }
 
     fn parse_print_qualities(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<PrintQuality>> {
-        // Parse print-quality-supported attribute
-        if attributes.contains_key("print-quality") {
-            Some(vec![
-                PrintQuality::Draft,
-                PrintQuality::Normal,
-                PrintQuality::High,
-            ])
-        } else {
+        let mut out: Vec<PrintQuality> = Vec::new();
+        for value in attributes.integers("print-quality-supported") {
+            let quality = match value {
+                3 => PrintQuality::Draft,
+                4 => PrintQuality::Normal,
+                5 => PrintQuality::High,
+                6 => PrintQuality::Photo,
+                other => PrintQuality::Custom(other.to_string()),
+            };
+            if !out.contains(&quality) {
+                out.push(quality);
+            }
+        }
+        if out.is_empty() {
             None
+        } else {
+            Some(out)
         }
     }
 
     fn parse_finishing_options(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<FinishingOption>> {
-        // Parse finishings-supported attribute
-        if let Some(finishings) = attributes.get("finishings-supported") {
-            if let Some(finishings_array) = finishings.as_array() {
-                let mut options = Vec::new();
-                for finishing in finishings_array {
-                    if let Some(finishing_str) = finishing.as_str() {
-                        match finishing_str {
-                            "staple" => options.push(FinishingOption::Staple),
-                            "punch" => options.push(FinishingOption::Punch),
-                            "fold" => options.push(FinishingOption::Fold),
-                            "trim" => options.push(FinishingOption::Trim),
-                            _ => {}
-                        }
-                    }
-                }
-                if !options.is_empty() {
-                    return Some(options);
-                }
+        // finishings-supported is a set of enums (RFC 8011 5.2.6), not keywords.
+        let mut out: Vec<FinishingOption> = Vec::new();
+        for value in attributes.integers("finishings-supported") {
+            let option = match value {
+                3 => continue, // none: no finishing to report
+                4 | 20..=27 => FinishingOption::Staple,
+                5 | 50..=59 => FinishingOption::Punch,
+                10 | 60..=69 => FinishingOption::Fold,
+                11 | 70..=79 => FinishingOption::Trim,
+                8 => FinishingOption::SaddleStitch,
+                13 => FinishingOption::Booklet,
+                _ => continue,
+            };
+            if !out.contains(&option) {
+                out.push(option);
             }
         }
-        None
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
     }
 
     fn parse_input_trays(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<InputTray>> {
-        // Parse media-source-supported attribute
-        if let Some(media_sources) = attributes.get("media-source-supported") {
-            if let Some(sources_array) = media_sources.as_array() {
-                let mut trays = Vec::new();
-                for (i, source) in sources_array.iter().enumerate() {
-                    if let Some(source_name) = source.as_str() {
-                        trays.push(InputTray {
-                            id: format!("tray-{}", i + 1),
-                            name: source_name.to_string(),
-                            capacity: Some(250), // Default capacity
-                            current_level: None,
-                            supported_media_types: vec![MediaType::Plain],
-                            supported_media_sizes: vec![MediaSize {
-                                name: "A4".to_string(),
-                                width_mm: 210,
-                                height_mm: 297,
-                                is_custom: false,
-                            }],
-                        });
-                    }
-                }
-                if !trays.is_empty() {
-                    return Some(trays);
-                }
-            }
+        let sources = attributes.keywords("media-source-supported");
+        if sources.is_empty() {
+            return None;
         }
-        None
+        let trays = sources
+            .into_iter()
+            .enumerate()
+            .map(|(index, source)| InputTray {
+                id: format!("tray-{}", index + 1),
+                name: source,
+                // The device did not say. A guessed capacity is a number the app would
+                // then show as if the printer had reported it.
+                capacity: None,
+                current_level: None,
+                supported_media_types: Vec::new(),
+                supported_media_sizes: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        if trays.is_empty() {
+            None
+        } else {
+            Some(trays)
+        }
     }
 
     fn parse_output_trays(
         &self,
-        attributes: &HashMap<String, serde_json::Value>,
+        attributes: &ReportedAttributes,
     ) -> Option<Vec<OutputTray>> {
-        // Parse output-bin-supported attribute
-        if let Some(output_bins) = attributes.get("output-bin-supported") {
-            if let Some(bins_array) = output_bins.as_array() {
-                let mut trays = Vec::new();
-                for (i, bin) in bins_array.iter().enumerate() {
-                    if let Some(bin_name) = bin.as_str() {
-                        trays.push(OutputTray {
-                            id: format!("output-{}", i + 1),
-                            name: bin_name.to_string(),
-                            capacity: Some(100), // Default capacity
-                        });
-                    }
-                }
-                if !trays.is_empty() {
-                    return Some(trays);
-                }
-            }
+        let bins = attributes.keywords("output-bin-supported");
+        if bins.is_empty() {
+            return None;
         }
-        None
+        let trays = bins
+            .into_iter()
+            .enumerate()
+            .map(|(index, bin)| OutputTray {
+                id: format!("output-{}", index + 1),
+                name: bin,
+                capacity: None,
+            })
+            .collect::<Vec<_>>();
+        if trays.is_empty() {
+            None
+        } else {
+            Some(trays)
+        }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ipp_extractor_creation() {
-        let extractor = IppCapabilityExtractor::new();
-        assert_eq!(extractor.timeout_ms, 5000);
+impl Default for IppCapabilityExtractor {
+    fn default() -> Self {
+        Self::new()
     }
+}
 
-    #[test]
-    fn test_custom_timeout() {
-        let extractor = IppCapabilityExtractor::with_timeout(10000);
-        assert_eq!(extractor.timeout_ms, 10000);
+/// Diagnostics view: one entry per attribute name, repeats joined with a comma so a
+/// set stays visible in the JSON the app logs.
+fn raw_attribute_map(attributes: &ReportedAttributes) -> HashMap<String, serde_json::Value> {
+    let mut map: HashMap<String, serde_json::Value> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for row in &attributes.attributes {
+        if row.is_out_of_band() {
+            continue;
+        }
+        if !map.contains_key(&row.name) {
+            order.push(row.name.clone());
+            map.insert(row.name.clone(), serde_json::Value::String(String::new()));
+        }
     }
-
-    #[test]
-    fn test_parse_color_modes() {
-        let mut attributes = HashMap::new();
-        attributes.insert("color-supported".to_string(), serde_json::json!(true));
-
-        let extractor = IppCapabilityExtractor::new();
-        let color_modes = extractor.parse_color_modes(&attributes).unwrap();
-        assert!(color_modes.contains(&ColorMode::Color));
-        assert!(color_modes.contains(&ColorMode::Monochrome));
+    for name in order {
+        let joined = attributes
+            .all(&name)
+            .into_iter()
+            .map(|row| row.value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join(",");
+        if !joined.is_empty() {
+            map.insert(name, serde_json::Value::String(joined));
+        }
     }
-
-    #[test]
-    fn test_parse_duplex_modes() {
-        let mut attributes = HashMap::new();
-        attributes.insert(
-            "sides-supported".to_string(),
-            serde_json::json!(["one-sided", "two-sided-long-edge"]),
-        );
-
-        let extractor = IppCapabilityExtractor::new();
-        let duplex_modes = extractor.parse_duplex_modes(&attributes).unwrap();
-        assert!(duplex_modes.contains(&DuplexMode::None));
-        assert!(duplex_modes.contains(&DuplexMode::Auto));
-    }
+    map
 }
 
 #[cfg(test)]
 mod production_shape_tests {
     use super::*;
 
-    /// Exactly how try_extract_from_port builds the map today: every value is a
-    /// String, because IppAttributeEntry.value is a String.
-    fn reported(rows: Vec<(&'static str, u8, &'static str)>) -> HashMap<String, serde_json::Value> {
-        rows.into_iter()
-            .map(|(name, _tag, value)| {
-                (name.to_string(), serde_json::Value::String(value.to_string()))
+    /// Exactly how the parser hands the response over: one entry per value, its IPP
+    /// value tag kept, repeats in wire order.
+    fn reported(rows: Vec<(&'static str, u8, &'static str)>) -> ReportedAttributes {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
             })
-            .collect()
+            .collect();
+        ReportedAttributes::from_entries(&entries)
     }
 
     /// The rows a real Get-Printer-Attributes response carries for a device that is

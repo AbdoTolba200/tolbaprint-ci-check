@@ -22,6 +22,7 @@ const TAG_OCTET_STRING: u8 = 0x30;
 const TAG_INTEGER: u8 = 0x21;
 const TAG_BOOLEAN: u8 = 0x22;
 const TAG_ENUM: u8 = 0x23;
+const TAG_RESOLUTION: u8 = 0x32;
 const TAG_RANGE_OF_INTEGER: u8 = 0x33;
 const TAG_TEXT_WITHOUT_LANGUAGE: u8 = 0x41;
 const TAG_NAME_WITHOUT_LANGUAGE: u8 = 0x42;
@@ -1880,6 +1881,7 @@ fn decode_ipp_value(tag: u8, value: &[u8]) -> String {
             .map(|v| v.to_string())
             .unwrap_or_else(|| "0".to_string()),
         TAG_RANGE_OF_INTEGER => parse_range_of_integer(value),
+        TAG_RESOLUTION => parse_resolution(value),
         TAG_BOOLEAN => {
             if value.first().copied().unwrap_or(0) == 0 {
                 "false".to_string()
@@ -1921,6 +1923,27 @@ fn parse_int(value: &[u8]) -> Option<i32> {
         buf[4 - value.len()..].copy_from_slice(value);
     }
     Some(i32::from_be_bytes(buf))
+}
+
+/// RFC 8011 5.2.11: a resolution value is three int32s, x, y and units, where units
+/// is 3 for dots per inch and 4 for dots per centimetre. The units field is carried in
+/// the text because dropping it turns a printer's honest 236 dpcm into "236 dpi", a
+/// number the app would then show as if the device had reported dpi.
+fn parse_resolution(value: &[u8]) -> String {
+    if value.len() != 9 {
+        return String::new();
+    }
+    let x = i32::from_be_bytes([value[0], value[1], value[2], value[3]]);
+    let y = i32::from_be_bytes([value[4], value[5], value[6], value[7]]);
+    let units = value[8];
+    if x <= 0 || y <= 0 {
+        return String::new();
+    }
+    match units {
+        3 => format!("{x}x{y}dpi"),
+        4 => format!("{x}x{y}dpcm"),
+        _ => String::new(),
+    }
 }
 
 fn parse_range_of_integer(value: &[u8]) -> String {
@@ -1986,6 +2009,21 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_resolution_value_keeps_its_units() {
+        // 600 x 600, units 3 = dots per inch. Literal bytes, not encoder output: the
+        // point is to check the decoder against the wire format, not against itself.
+        let dpi = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x03];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpi), "600x600dpi");
+        // 236 x 236, units 4 = dots per centimetre. This must not read as 236 dpi.
+        let dpcm = [0x00, 0x00, 0x00, 0xEC, 0x00, 0x00, 0x00, 0xEC, 0x04];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpcm), "236x236dpcm");
+        // An unknown units value is not guessed at.
+        let unknown = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x09];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &unknown), "");
+        // A truncated value is not a resolution.
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &[0x00, 0x02, 0x58]), "");
+    }
     #[test]
     fn tls_fingerprint_normalization_and_sha256() {
         // SHA-256 of empty input (well-known vector).
