@@ -8,6 +8,11 @@
 
 mod support;
 
+// The engine modules reach the shared duplicate-suppression answer through
+// `crate::duplicate_suppression`, so this binary declares the same module.
+#[path = "../src/duplicate_suppression.rs"]
+pub mod duplicate_suppression;
+
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use support::{lpd_send, LpdScript};
@@ -37,6 +42,10 @@ fn lpd_happy_path_delivers_job() {
     assert_eq!(result.bytes_sent as usize, PAYLOAD.len());
     // The outcome field only matters on failure paths; success keeps the default.
     assert_eq!(result.outcome, "failed");
+    // Spec 34.21: LPD cannot suppress a duplicate, and the result says so rather than
+    // leaving the field out, because a caller that reads silence as safe is the defect.
+    assert_eq!(result.duplicate_suppression.level, "none");
+    assert_eq!(result.duplicate_suppression.protocol, "lpd");
 
     // The fake server must have seen a real RFC-1179 exchange.
     assert_eq!(

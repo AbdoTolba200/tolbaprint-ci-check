@@ -9,6 +9,7 @@ use crate::capabilities::ipp_extractor::{
     job_hold_until_supported, job_password_support, ReportedAttributes,
 };
 use crate::capabilities::models::JobPasswordSupport;
+use crate::duplicate_suppression::{duplicate_suppression_for, DuplicateSuppression};
 
 const IPP_VERSION_MAJOR: u8 = 0x01;
 const IPP_VERSION_MINOR: u8 = 0x01;
@@ -225,6 +226,17 @@ pub struct IppJobOptions {
     /// name(127) operation attribute `job-accounting-user-id`. Empty = not sent.
     #[serde(default)]
     pub job_accounting_user_id: String,
+    /// Spec 34.20: the planner's key for the unit this job is. Empty = the caller is
+    /// not tracking units. It is never sent on the wire (IPP has no idempotency
+    /// attribute); the sender uses it to refuse a second attempt whose predecessor's
+    /// outcome is unknown. See the idempotency guard below.
+    #[serde(default)]
+    pub idempotency_key: String,
+    /// Spec 34.20/34.22: send even though the last attempt with this key ended with an
+    /// unknown outcome. Only the caller may set this, and only after the user has been
+    /// shown that the printer cannot suppress a duplicate.
+    #[serde(default)]
+    pub resend_uncertain: bool,
 }
 
 impl std::fmt::Debug for IppJobOptions {
@@ -244,8 +256,112 @@ impl std::fmt::Debug for IppJobOptions {
             .field("job_hold_until", &self.job_hold_until)
             .field("job_account_id", &self.job_account_id)
             .field("job_accounting_user_id", &self.job_accounting_user_id)
+            .field("idempotency_key", &self.idempotency_key)
+            .field("resend_uncertain", &self.resend_uncertain)
             .finish()
     }
+}
+
+/// The token for an IPP operation, taken from the endpoint scheme the result
+/// already carries: ipps is the same protocol over TLS, with the same answer.
+fn protocol_for_scheme(scheme: &str) -> &'static str {
+    if scheme.trim().eq_ignore_ascii_case("https") {
+        "ipps"
+    } else {
+        "ipp"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Spec 34.20: the sender consumes the planner's idempotency key.
+//
+// The planner mints a key per unit and nothing downstream used it, so a unit whose
+// outcome is unknown could be sent again with nothing at the sending end to notice.
+// No transport here can suppress a duplicate (see DuplicateSuppression above), so the
+// only place the key can do work is here: a key whose last attempt against this
+// endpoint ended "uncertain" is refused, because the job may already have printed.
+// The refusal is not a new policy - `outcome: "uncertain"` already says callers must
+// not auto-retry - it is that rule enforced where the bytes leave.
+//
+// The key is not carried on the wire: IPP has no idempotency attribute (RFC 8011 has
+// job-name, and that is the hint 34.21 reports). What it buys is that the same unit
+// cannot go to the same printer twice by accident, and that a resend to a different
+// printer is not blocked, because that is a new job on a new device (spec 34.19).
+// ---------------------------------------------------------------------------
+
+/// How many unresolved keys are remembered. A key leaves the table as soon as an
+/// attempt ends with a definitive outcome, so this only fills up when printers keep
+/// leaving outcomes unknown.
+const MAX_UNRESOLVED_PRINT_KEYS: usize = 256;
+
+/// key -> (host, port, insertion sequence). The endpoint is stored because a resend
+/// to a different printer is a different job, not a duplicate.
+static UNRESOLVED_PRINT_KEYS: OnceLock<Mutex<HashMap<String, (String, u16, u64)>>> = OnceLock::new();
+
+fn unresolved_print_keys() -> &'static Mutex<HashMap<String, (String, u16, u64)>> {
+    UNRESOLVED_PRINT_KEYS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn lock_unresolved() -> std::sync::MutexGuard<'static, HashMap<String, (String, u16, u64)>> {
+    unresolved_print_keys()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// True when this key's last attempt against this endpoint ended with an outcome
+/// nobody can vouch for.
+fn unresolved_attempt(key: &str, host: &str, port: u16) -> bool {
+    let map = lock_unresolved();
+    match map.get(key) {
+        Some((seen_host, seen_port, _)) => seen_host == host && *seen_port == port,
+        None => false,
+    }
+}
+
+fn remember_unresolved(key: &str, host: &str, port: u16) {
+    let mut map = lock_unresolved();
+    if map.len() >= MAX_UNRESOLVED_PRINT_KEYS && !map.contains_key(key) {
+        // Drop the oldest entry rather than grow without bound. Losing a key can only
+        // make the guard permissive again, never make it refuse something it should send.
+        if let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, (_, _, sequence))| *sequence)
+            .map(|(key, _)| key.clone())
+        {
+            map.remove(&oldest);
+        }
+    }
+    let sequence = map.values().map(|(_, _, sequence)| *sequence).max().unwrap_or(0) + 1;
+    map.insert(key.to_string(), (host.to_string(), port, sequence));
+}
+
+fn resolve_unresolved(key: &str, host: &str, port: u16) {
+    let mut map = lock_unresolved();
+    let matches = matches!(map.get(key), Some((seen_host, seen_port, _)) if seen_host == host && *seen_port == port);
+    if matches {
+        map.remove(key);
+    }
+}
+
+/// Spec 34.20: may this Print-Job go out? An empty key means the caller is not
+/// tracking units, and an explicit resend is the caller's decision (spec 34.22
+/// records the user's answer); everything else is refused while the last attempt
+/// against this endpoint is unresolved.
+fn may_send_print_job(key: &str, host: &str, port: u16, resend_uncertain: bool) -> bool {
+    if key.is_empty() || resend_uncertain {
+        return true;
+    }
+    !unresolved_attempt(key, host, port)
+}
+
+#[cfg(test)]
+fn unresolved_count() -> usize {
+    lock_unresolved().len()
+}
+
+#[cfg(test)]
+fn clear_unresolved() {
+    lock_unresolved().clear();
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -312,6 +428,13 @@ pub struct IppOperationResult {
     /// MUST NOT auto-retry (duplicate-print risk).
     pub outcome: String,
     pub error: String,
+    /// Spec 34.21: what this transport can actually do about a resent job, reported
+    /// per protocol instead of assumed. A result that never reached a transport keeps
+    /// the no-claim default, so silence cannot be read as protection.
+    pub duplicate_suppression: DuplicateSuppression,
+    /// Spec 34.20: the idempotency key this attempt was made under, echoed back so a
+    /// caller can match a refusal to the unit it asked about. Empty when none was given.
+    pub idempotency_key: String,
 }
 
 #[derive(Debug, Clone)]
@@ -449,7 +572,28 @@ pub fn print_job(
     trace_request_id: &str,
 ) -> IppOperationResult {
     let operation = "Print-Job";
-    execute_ipp_operation(
+    // Spec 34.20: read the key before the options move into the operation.
+    let key = job_options.idempotency_key.trim().to_string();
+    let resend_uncertain = job_options.resend_uncertain;
+    let endpoint = normalize_endpoint(&input).ok().map(|e| (e.host, e.port));
+    if let Some((host, port)) = endpoint.as_ref() {
+        if !may_send_print_job(&key, host, *port, resend_uncertain) {
+            let mut refused = base_result(operation, &input, trace_request_id);
+            refused.idempotency_key = key;
+            refused.classification = "PossiblyAlreadyPrinted".to_string();
+            refused.reason = format!(
+                "Refusing to send this job to {host}:{port} again: the previous attempt with this idempotency key ended with an unknown outcome, so it may already have printed. Nothing was sent."
+            );
+            refused.error = refused.reason.clone();
+            refused.outcome = "failed".to_string();
+            rust_trace(
+                &refused.trace_request_id,
+                &format!("idempotencyKey blocked a resend to {host}:{port}; nothing was sent"),
+            );
+            return refused;
+        }
+    }
+    let mut result = execute_ipp_operation(
         input,
         operation,
         Some(document_name),
@@ -460,7 +604,16 @@ pub fn print_job(
         None,
         None,
         trace_request_id,
-    )
+    );
+    result.idempotency_key = key.clone();
+    if let (Some((host, port)), false) = (endpoint.as_ref(), key.is_empty()) {
+        if result.outcome == "uncertain" {
+            remember_unresolved(&key, host, *port);
+        } else {
+            resolve_unresolved(&key, host, *port);
+        }
+    }
+    result
 }
 
 fn execute_ipp_operation(
@@ -784,11 +937,14 @@ fn base_result(
         job_state: -1,
         outcome: "failed".to_string(),
         error: String::new(),
+        duplicate_suppression: DuplicateSuppression::default(),
+        idempotency_key: String::new(),
     }
 }
 
 fn apply_endpoint_to_result(result: &mut IppOperationResult, endpoint: &NormalizedEndpoint) {
     result.scheme = endpoint.scheme.clone();
+    result.duplicate_suppression = duplicate_suppression_for(protocol_for_scheme(&endpoint.scheme));
     result.host = endpoint.host.clone();
     result.port = endpoint.port;
     result.path = endpoint.path.clone();
@@ -2811,4 +2967,199 @@ mod tests {
         );
     }
 
+    #[test]
+    fn ipp_and_ipps_report_the_job_name_hint_and_never_a_confirmation() {
+        for token in ["ipp", "ipps", "IPP"] {
+            let answer = duplicate_suppression_for(token);
+            assert_eq!(answer.level, "hint-only", "token {token}");
+            assert_eq!(answer.mechanism, "job-name", "token {token}");
+            assert!(
+                !answer.device_confirmed,
+                "no protocol can confirm a device: {token}"
+            );
+            assert!(
+                answer.note.contains("may ignore"),
+                "note must not overclaim: {}",
+                answer.note
+            );
+        }
+    }
+
+    #[test]
+    fn lpd_raw_and_pjl_report_no_suppression() {
+        for token in ["lpd", "raw", "raw-9100", "9100", "pjl"] {
+            let answer = duplicate_suppression_for(token);
+            assert_eq!(answer.level, "none", "token {token}");
+            assert_eq!(answer.mechanism, "", "token {token}");
+            assert!(!answer.device_confirmed, "token {token}");
+            assert!(
+                answer.note.contains("no duplicate suppression"),
+                "token {token}: {}",
+                answer.note
+            );
+            assert!(
+                !answer.note.contains("job-name"),
+                "only IPP has the hint: {token}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_protocol_claims_nothing() {
+        for token in ["", "  ", "socket", "usb"] {
+            let answer = duplicate_suppression_for(token);
+            assert_eq!(answer.protocol, "unknown", "token {token}");
+            assert_eq!(answer.level, "none", "token {token}");
+            assert_eq!(answer.mechanism, "", "token {token}");
+            assert!(!answer.device_confirmed, "token {token}");
+        }
+    }
+
+    #[test]
+    fn the_default_answer_is_no_claim() {
+        // A result that never reached a transport must not read as protected.
+        let answer = DuplicateSuppression::default();
+        assert_eq!(answer.protocol, "unknown");
+        assert_eq!(answer.level, "none");
+        assert_eq!(answer.mechanism, "");
+    }
+
+    #[test]
+    fn the_scheme_selects_the_protocol_token() {
+        assert_eq!(protocol_for_scheme("http"), "ipp");
+        assert_eq!(protocol_for_scheme("https"), "ipps");
+        assert_eq!(protocol_for_scheme(" HTTPS "), "ipps");
+        assert_eq!(protocol_for_scheme(""), "ipp");
+    }
+
+    #[test]
+    fn the_answer_serializes_with_the_keys_the_app_reads() {
+        let value = serde_json::to_value(duplicate_suppression_for("ipp")).expect("serializes");
+        let object = value.as_object().expect("an object");
+        let mut keys: Vec<&str> = object.keys().map(|k| k.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["deviceConfirmed", "level", "mechanism", "note", "protocol"]
+        );
+        assert_eq!(object["level"], "hint-only");
+    }
+
+    #[test]
+    fn only_the_hint_level_names_a_mechanism() {
+        for token in ["ipp", "ipps", "lpd", "raw", "pjl", "", "usb"] {
+            let answer = duplicate_suppression_for(token);
+            let names_mechanism = !answer.mechanism.is_empty();
+            assert_eq!(
+                names_mechanism,
+                answer.level == "hint-only",
+                "token {token}"
+            );
+        }
+    }
+    /// The registry is process-wide, so the tests that use it take turns.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        let guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        clear_unresolved();
+        guard
+    }
+
+    #[test]
+    fn a_key_whose_attempt_is_unknown_blocks_the_same_printer() {
+        let _turn = exclusive();
+        assert!(may_send_print_job("unit-1", "10.0.0.5", 631, false));
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        assert!(
+            !may_send_print_job("unit-1", "10.0.0.5", 631, false),
+            "the same unit must not be sent twice to the printer that may already have printed it"
+        );
+    }
+
+    #[test]
+    fn a_different_printer_is_not_blocked() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        // A different host, and the same host on a different port, are both new jobs.
+        assert!(may_send_print_job("unit-1", "10.0.0.6", 631, false));
+        assert!(may_send_print_job("unit-1", "10.0.0.5", 9100, false));
+    }
+
+    #[test]
+    fn a_definitive_outcome_clears_the_block() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        resolve_unresolved("unit-1", "10.0.0.5", 631);
+        assert!(
+            may_send_print_job("unit-1", "10.0.0.5", 631, false),
+            "a definitive outcome means nothing printed, so a resend is not a duplicate"
+        );
+    }
+
+    #[test]
+    fn resolving_another_printer_leaves_the_block_in_place() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        resolve_unresolved("unit-1", "10.0.0.6", 631);
+        resolve_unresolved("unit-1", "10.0.0.5", 9100);
+        assert!(
+            !may_send_print_job("unit-1", "10.0.0.5", 631, false),
+            "another printer's outcome says nothing about this one"
+        );
+    }
+
+    #[test]
+    fn an_empty_key_never_blocks() {
+        let _turn = exclusive();
+        remember_unresolved("", "10.0.0.5", 631);
+        assert!(
+            may_send_print_job("", "10.0.0.5", 631, false),
+            "a caller that is not tracking units is not guarded"
+        );
+    }
+
+    #[test]
+    fn a_forced_resend_is_allowed() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        assert!(
+            may_send_print_job("unit-1", "10.0.0.5", 631, true),
+            "an explicit resend is the caller's decision, not the guard's"
+        );
+    }
+
+    #[test]
+    fn different_keys_do_not_block_each_other() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        assert!(may_send_print_job("unit-2", "10.0.0.5", 631, false));
+    }
+
+    #[test]
+    fn the_table_is_bounded_and_drops_the_oldest() {
+        let _turn = exclusive();
+        for index in 0..(MAX_UNRESOLVED_PRINT_KEYS + 1) {
+            remember_unresolved(&format!("unit-{index}"), "10.0.0.5", 631);
+        }
+        assert_eq!(unresolved_count(), MAX_UNRESOLVED_PRINT_KEYS);
+        assert!(
+            may_send_print_job("unit-0", "10.0.0.5", 631, false),
+            "the oldest entry is the one dropped"
+        );
+        assert!(!may_send_print_job(
+            &format!("unit-{}", MAX_UNRESOLVED_PRINT_KEYS),
+            "10.0.0.5",
+            631,
+            false
+        ));
+    }
+
+    #[test]
+    fn remembering_the_same_key_twice_does_not_grow_the_table() {
+        let _turn = exclusive();
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        remember_unresolved("unit-1", "10.0.0.5", 631);
+        assert_eq!(unresolved_count(), 1);
+    }
 }

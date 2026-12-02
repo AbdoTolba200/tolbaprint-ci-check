@@ -116,7 +116,9 @@ impl HttpCapabilityExtractor {
         }
     }
 
-    fn fetch_page(&self, base_url: &str, path: &str) -> Option<String> {
+    /// Fetch one page over plain HTTP. Shared with the PPD extractor, which retrieves
+    /// the queue's PPD from the same web interface.
+    pub(crate) fn fetch_page(&self, base_url: &str, path: &str) -> Option<String> {
         let (scheme, host, port) = parse_base_url(base_url)?;
         if !scheme.eq_ignore_ascii_case("http") {
             // HTTPS probing is handled elsewhere in discovery/protocol logic.
@@ -170,7 +172,7 @@ impl HttpCapabilityExtractor {
     fn analyze_main_page(
         &self,
         content: &str,
-        capabilities: &mut PrinterCapabilities,
+        _capabilities: &mut PrinterCapabilities,
     ) -> Option<f32> {
         let mut confidence = 0.0;
 
@@ -179,19 +181,9 @@ impl HttpCapabilityExtractor {
             confidence += 0.2;
         }
 
-        // Look for color capability
-        if content.to_lowercase().contains("color") {
-            capabilities.color_modes.push(ColorMode::Color);
-            confidence += 0.15;
-        }
-
-        // Look for duplex capability
-        if content.to_lowercase().contains("duplex")
-            || content.to_lowercase().contains("double-sided")
-        {
-            capabilities.duplex_modes.push(DuplexMode::Auto);
-            confidence += 0.15;
-        }
+        // Colour and duplex are NOT read from page text: a word on a web page (a menu item, an
+        // upsell, a help link) is not a capability report. Only the IPP, PPD and PJL extractors,
+        // which read what the device itself reports, set color_modes and duplex_modes.
 
         if confidence > 0.0 {
             Some(confidence)
@@ -234,54 +226,14 @@ impl HttpCapabilityExtractor {
 
     fn analyze_config_page(
         &self,
-        content: &str,
-        capabilities: &mut PrinterCapabilities,
+        _content: &str,
+        _capabilities: &mut PrinterCapabilities,
     ) -> Option<f32> {
-        let mut confidence = 0.0;
-
-        // Look for supported media sizes
-        if content.contains("A4") {
-            capabilities.supported_media_sizes.push(MediaSize {
-                name: "A4".to_string(),
-                width_mm: 210,
-                height_mm: 297,
-                is_custom: false,
-            });
-            confidence += 0.1;
-        }
-
-        if content.contains("Letter") {
-            capabilities.supported_media_sizes.push(MediaSize {
-                name: "Letter".to_string(),
-                width_mm: 216,
-                height_mm: 279,
-                is_custom: false,
-            });
-            confidence += 0.1;
-        }
-
-        // Look for resolution information
-        let res_regex = Regex::new(r"(\d+)\s*x\s*(\d+)\s*dpi").unwrap();
-        for capture in res_regex.captures_iter(content) {
-            if let (Some(x), Some(y)) = (capture.get(1), capture.get(2)) {
-                if let (Ok(x_dpi), Ok(y_dpi)) =
-                    (x.as_str().parse::<u32>(), y.as_str().parse::<u32>())
-                {
-                    capabilities.resolutions.push(Resolution {
-                        horizontal_dpi: x_dpi,
-                        vertical_dpi: y_dpi,
-                        is_default: false,
-                    });
-                    confidence += 0.1;
-                }
-            }
-        }
-
-        if confidence > 0.0 {
-            Some(confidence)
-        } else {
-            None
-        }
+        // Nothing is read from page text. Media sizes ("A4", "Letter") and resolutions ("600x600
+        // dpi") written anywhere in HTML (a label, a CSS class, help text, one print mode) do not
+        // mean the printer reports them as supported. A page that asserts nothing adds no
+        // confidence.
+        None
     }
 }
 
@@ -316,8 +268,12 @@ mod tests {
         assert_eq!(extractor.user_agent, "Custom Agent");
     }
 
+    // A word on a web page is not a capability report. The page text below mentions colour,
+    // duplex, A4 and Letter; none of that may become a supported-capability claim.
+    // The model name still counts as identity evidence (confidence), nothing else does.
+
     #[test]
-    fn test_analyze_main_page() {
+    fn test_analyze_main_page_model_name_is_identity_evidence_only() {
         let extractor = HttpCapabilityExtractor::new();
         let mut capabilities = PrinterCapabilities::new();
 
@@ -334,8 +290,37 @@ mod tests {
             .analyze_main_page(html, &mut capabilities)
             .unwrap();
         assert!(confidence > 0.0);
-        assert!(capabilities.is_color_supported());
-        assert!(capabilities.is_duplex_supported());
+        assert!(capabilities.color_modes.is_empty());
+        assert!(capabilities.duplex_modes.is_empty());
+    }
+
+    #[test]
+    fn test_analyze_main_page_without_a_model_name_asserts_nothing() {
+        let extractor = HttpCapabilityExtractor::new();
+        let mut capabilities = PrinterCapabilities::new();
+        let html = "<p>Upgrade to colour. Duplex unit sold separately. double-sided guide</p>";
+        assert!(extractor.analyze_main_page(html, &mut capabilities).is_none());
+        assert!(capabilities.color_modes.is_empty());
+        assert!(capabilities.duplex_modes.is_empty());
+    }
+
+    #[test]
+    fn test_analyze_config_page_media_names_on_a_page_are_not_supported_sizes() {
+        let extractor = HttpCapabilityExtractor::new();
+        let mut capabilities = PrinterCapabilities::new();
+        let html = "<html><head><style>.a4{width:210mm}</style></head><body>Letter A4 settings</body></html>";
+        let _ = extractor.analyze_config_page(html, &mut capabilities);
+        assert!(capabilities.supported_media_sizes.is_empty());
+    }
+
+    #[test]
+    fn test_analyze_config_page_dpi_text_on_a_page_is_not_a_supported_resolution() {
+        let extractor = HttpCapabilityExtractor::new();
+        let mut capabilities = PrinterCapabilities::new();
+        let html = "<html><body>Print at 600 x 600 dpi or 1200x1200 dpi</body></html>";
+        let confidence = extractor.analyze_config_page(html, &mut capabilities);
+        assert!(capabilities.resolutions.is_empty());
+        assert_eq!(confidence, None, "a page that asserts nothing adds no confidence");
     }
 
     #[test]

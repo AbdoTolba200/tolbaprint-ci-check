@@ -111,13 +111,6 @@ object PrinterProfileEngine {
     private fun hpOfficeProfile() = ModelProfile(
         key = "hp_office",
         vendorProfile = "HP Smart Office",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Photo,Labels,Envelope",
         recommendation = "IPP أولًا للطابعات الحديثة من HP ثم RAW كخطة بديلة.",
         notes = "يفضل تحديث Firmware للحصول على قراءة أدق لحالة الأدراج والحبر.",
         deviceImageHint = "laser-office"
@@ -126,13 +119,6 @@ object PrinterProfileEngine {
     private fun brotherOfficeProfile() = ModelProfile(
         key = "brother_office",
         vendorProfile = "Brother Business",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Labels,Envelope",
         recommendation = "للطابعات القديمة من Brother: RAW غالبًا أكثر ثباتًا من IPP.",
         notes = "تحقق من إعدادات Sleep deep لأن بعض الموديلات تتأخر في الاستجابة.",
         deviceImageHint = "cube-office"
@@ -141,13 +127,6 @@ object PrinterProfileEngine {
     private fun canonEnterpriseProfile() = ModelProfile(
         key = "canon_enterprise",
         vendorProfile = "Canon Enterprise MFP",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Photo,Labels,Envelope",
         recommendation = "imageRUNNER عادةً أكثر ثباتًا عبر IPP، ويفضل تفعيل duplex_long للمستندات.",
         notes = "راجع إعدادات درج الإدخال في لوحة الطابعة لضمان التطابق مع التطبيق.",
         deviceImageHint = "mfp-enterprise"
@@ -156,13 +135,6 @@ object PrinterProfileEngine {
     private fun canonPhotoProfile() = ModelProfile(
         key = "canon_photo",
         vendorProfile = "Canon PIXMA/Photo",
-        paperSources = "AUTO,TRAY1,MP",
-        paperSizes = "A4,LETTER,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Photo,Labels",
         recommendation = "للطباعة الملونة: Photo + High + MP Tray لنتيجة أفضل.",
         notes = "بعض موديلات PIXMA تتطلب تنظيف رأس الطباعة عند ظهور خطوط بالألوان.",
         deviceImageHint = "photo-pixma"
@@ -171,13 +143,6 @@ object PrinterProfileEngine {
     private fun epsonProfile() = ModelProfile(
         key = "epson_ink",
         vendorProfile = "Epson InkTank",
-        paperSources = "AUTO,TRAY1,MP",
-        paperSizes = "A4,LETTER,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Photo,Labels",
         recommendation = "للصور: MP + High + Color، وللنصوص: Mono + Draft.",
         notes = "راقب مستوى C/M/Y لأن النقص في لون واحد يؤثر جودة الصورة بالكامل.",
         deviceImageHint = "inktank"
@@ -186,13 +151,6 @@ object PrinterProfileEngine {
     private fun xeroxProfile() = ModelProfile(
         key = "xerox_workcentre",
         vendorProfile = "Xerox WorkCentre/Phaser",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Labels,Envelope,Photo",
         recommendation = "في Xerox الحديثة: IPP مستقر غالبًا، RAW بديل للطباعة الكثيفة.",
         notes = "تابع حالة Tray2 في الطابعات متعددة الأدراج لتفادي توقف المهام.",
         deviceImageHint = "xerox-mfp"
@@ -201,13 +159,6 @@ object PrinterProfileEngine {
     private fun ricohProfile() = ModelProfile(
         key = "ricoh_mp",
         vendorProfile = "Ricoh MP Series",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Labels,Envelope",
         recommendation = "موديلات Ricoh MP تتعامل جيدًا مع duplex_long للطباعة المكتبية.",
         notes = "راجع إسناد الورق لكل Tray من شاشة الطابعة نفسها لثبات النتائج.",
         deviceImageHint = "ricoh-mfp"
@@ -216,13 +167,6 @@ object PrinterProfileEngine {
     private fun kyoceraProfile() = ModelProfile(
         key = "kyocera_ecosys",
         vendorProfile = "Kyocera ECOSYS",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Labels,Envelope",
         recommendation = "ECOSYS غالبًا ممتازة في RAW للطباعة النصية السريعة.",
         notes = "تحقق من حالة وحدة الدرام عند انخفاض جودة الطباعة الطويلة.",
         deviceImageHint = "kyocera-office"
@@ -231,13 +175,6 @@ object PrinterProfileEngine {
     private fun lexmarkProfile() = ModelProfile(
         key = "lexmark_ms_cx",
         vendorProfile = "Lexmark Office",
-        paperSources = "AUTO,TRAY1,TRAY2,MP",
-        paperSizes = "A4,LETTER,LEGAL,A5",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "AUTO,MONO,COLOR",
-        duplexModes = "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Labels,Envelope",
         recommendation = "جرّب IPP أولًا ثم RAW عند المهام الضخمة.",
         notes = "بعض موديلات Lexmark تحتاج تحديث تعريف الدرج بعد تغيير الورق.",
         deviceImageHint = "lexmark-office"
@@ -246,13 +183,6 @@ object PrinterProfileEngine {
     private fun labelProfile() = ModelProfile(
         key = "label_printer",
         vendorProfile = "Label/Receipt Printer",
-        paperSources = "AUTO,MP",
-        paperSizes = "A4,LETTER,A5",
-        qualities = "NORMAL,HIGH",
-        colorModes = "MONO",
-        duplexModes = "SIMPLEX",
-        resolutions = "203,300,600",
-        mediaTypes = "Labels,Plain",
         recommendation = "طابعات الملصقات غالبًا Mono + Simplex فقط. اختر MediaType=Labels.",
         notes = "تأكد من مقاس الليبل الفعلي لتجنب القص الخاطئ.",
         deviceImageHint = "label-thermal"
@@ -261,13 +191,6 @@ object PrinterProfileEngine {
     private fun samsungLegacyProfile() = ModelProfile(
         key = "samsung_legacy",
         vendorProfile = "Samsung Legacy Laser",
-        paperSources = "AUTO,TRAY1,MP",
-        paperSizes = "A4,LETTER,LEGAL",
-        qualities = "DRAFT,NORMAL,HIGH",
-        colorModes = "MONO,AUTO",
-        duplexModes = "SIMPLEX,AUTO",
-        resolutions = "300,600,1200",
-        mediaTypes = "Plain,Envelope,Labels",
         recommendation = "للطابعات القديمة من Samsung يفضّل RAW مع إعدادات بسيطة.",
         notes = "راجع sleep mode لأن بعض الموديلات تحتاج wake-up قبل كل مهمة.",
         deviceImageHint = "legacy-samsung"
@@ -276,13 +199,6 @@ object PrinterProfileEngine {
     private fun genericProfile(printer: PrinterDevice) = ModelProfile(
         key = "generic_network",
         vendorProfile = "Generic Network Printer",
-        paperSources = printer.supportedPaperSources.ifBlank { "AUTO,TRAY1,TRAY2,MP" },
-        paperSizes = printer.supportedPaperSizes.ifBlank { "A4,LETTER,LEGAL,A5" },
-        qualities = printer.supportedQualities.ifBlank { "DRAFT,NORMAL,HIGH" },
-        colorModes = printer.supportedColorModes.ifBlank { "AUTO,MONO,COLOR" },
-        duplexModes = printer.supportedDuplexModes.ifBlank { "AUTO,SIMPLEX,DUPLEX_LONG,DUPLEX_SHORT" },
-        resolutions = printer.supportedResolutions.ifBlank { "300,600,1200" },
-        mediaTypes = printer.supportedMediaTypes.ifBlank { "Plain,Photo,Labels,Envelope" },
         recommendation = "ابدأ بـ IPP عند توفره، وإلا استخدم RAW ثم LPD.",
         notes = "هذا ملف تعريف عام، ويمكن تحسينه بعد أول Refresh SNMP/Web.",
         deviceImageHint = "generic-printer"
@@ -333,13 +249,6 @@ object PrinterProfileEngine {
 private data class ModelProfile(
     val key: String,
     val vendorProfile: String,
-    val paperSources: String,
-    val paperSizes: String,
-    val qualities: String,
-    val colorModes: String,
-    val duplexModes: String,
-    val resolutions: String,
-    val mediaTypes: String,
     val recommendation: String,
     val notes: String,
     val deviceImageHint: String

@@ -30,6 +30,11 @@ class TolbaPrintDocumentAdapter(
     private var latestAttributes: PrintAttributes? = null
     private var sourcePageCount: Int = PrintDocumentInfo.PAGE_COUNT_UNKNOWN
 
+    /** Spec §8.1: what this file is, decided from its own first bytes, so no format is turned away. */
+    private val sourcePlan: DocumentTypeRouter.Plan by lazy {
+        DocumentTypeRouter.plan(file.name, "", readSignature(64))
+    }
+
     override fun onLayout(
         oldAttributes: PrintAttributes?,
         newAttributes: PrintAttributes?,
@@ -45,7 +50,7 @@ class TolbaPrintDocumentAdapter(
         sourcePageCount = when {
             isPdfSource() -> detectPdfPageCount() ?: PrintDocumentInfo.PAGE_COUNT_UNKNOWN
             isImageSource() || isTextSource() -> 1
-            else -> PrintDocumentInfo.PAGE_COUNT_UNKNOWN
+            else -> extractedPageCount()
         }
         val info = PrintDocumentInfo.Builder(displayName)
             .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
@@ -69,7 +74,9 @@ class TolbaPrintDocumentAdapter(
                 isPdfSource() -> writePdfSource(pages, destination, cancellationSignal)
                 isImageSource() -> writeImageSource(pages, destination, cancellationSignal)
                 isTextSource() -> writeTextSource(pages, destination, cancellationSignal)
-                else -> error("Unsupported source type for Android print framework path.")
+                // Spec §8.30/§8.37: office documents, archives and unknown bytes print their text
+                // instead of failing the job. No format is turned away.
+                else -> writeExtractedSource(pages, destination, cancellationSignal)
             }
         }.onSuccess {
             callback.onWriteFinished(it)
@@ -149,9 +156,22 @@ class TolbaPrintDocumentAdapter(
         }
         if (cancellationSignal.isCanceled) error("Canceled")
 
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: error("Failed to decode image")
+        // Spec §8.23: read the declared size first, then sample while decoding. A 50 MP photo decoded
+        // at full size is an out-of-memory crash on a phone, and the page cannot use those pixels.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Failed to decode image")
         val attrs = latestAttributes
-        val pageSize = resolvePageSize(attrs, bitmap.width, bitmap.height)
+        val pageSize = resolvePageSize(attrs, bounds.outWidth, bounds.outHeight)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = ImageDownsampler.sampleSizeFor(
+                sourceWidth = bounds.outWidth,
+                sourceHeight = bounds.outHeight,
+                pageWidthPoints = pageSize.first,
+                pageHeightPoints = pageSize.second
+            )
+        }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: error("Failed to decode image")
         val margins = resolveMargins(attrs, pageSize.first, pageSize.second)
         val contentWidth = max(pageSize.first - margins.left - margins.right, 1)
         val contentHeight = max(pageSize.second - margins.top - margins.bottom, 1)
@@ -182,11 +202,63 @@ class TolbaPrintDocumentAdapter(
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
         cancellationSignal: CancellationSignal
+    ): Array<PageRange> = writeTextPages(decodeTextFile(file), requestedRanges, destination, cancellationSignal)
+
+    /**
+     * Spec §8.30/§8.37: the text of a document this adapter cannot render (Word, Excel, PowerPoint,
+     * OpenDocument, EPUB, RTF, HTML, an archive listing, or the readable runs of unknown bytes) laid
+     * out on pages. A file with no readable text fails the write with its reason; it never prints a
+     * blank page and never claims success.
+     */
+    private fun writeExtractedSource(
+        requestedRanges: Array<PageRange>,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal
     ): Array<PageRange> {
-        val text = decodeTextFile(file)
-        val attrs = latestAttributes
-        val pageSize = resolvePageSize(attrs, 595, 842)
-        val margins = resolveMargins(attrs, pageSize.first, pageSize.second)
+        val extracted = extractSourceText()
+        if (!extracted.ok) error(extracted.reason.ifBlank { "لا يوجد نص قابل للطباعة في هذا الملف." })
+        return writeTextPages(extracted.text, requestedRanges, destination, cancellationSignal)
+    }
+
+    private fun extractSourceText(): DocumentTextExtractor.TextResult {
+        if (file.length() > MAX_EXTRACTION_BYTES) {
+            return DocumentTextExtractor.TextResult(
+                ok = false,
+                text = "",
+                blocks = 0,
+                reason = "الملف أكبر من ${MAX_EXTRACTION_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف."
+            )
+        }
+        val bytes = runCatching { file.readBytes() }.getOrElse { error ->
+            return DocumentTextExtractor.TextResult(
+                ok = false,
+                text = "",
+                blocks = 0,
+                reason = "تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
+        return DocumentTextExtractor.extract(sourcePlan.kind, bytes)
+    }
+
+    /** Page count for the confirm sheet: how many pages this text makes, or unknown when unreadable. */
+    private fun extractedPageCount(): Int {
+        val extracted = extractSourceText()
+        if (!extracted.ok) return PrintDocumentInfo.PAGE_COUNT_UNKNOWN
+        return layoutText(extracted.text, latestAttributes).pages.size
+    }
+
+    /** One laid-out text document: the geometry and the lines that fit on each page. */
+    private data class TextLayout(
+        val pageWidth: Int,
+        val pageHeight: Int,
+        val margins: MarginsQuad,
+        val lineHeight: Int,
+        val pages: List<List<String>>
+    )
+
+    private fun layoutText(text: String, attributes: PrintAttributes?): TextLayout {
+        val pageSize = resolvePageSize(attributes, 595, 842)
+        val margins = resolveMargins(attributes, pageSize.first, pageSize.second)
         val contentHeight = max(pageSize.second - margins.top - margins.bottom, 1)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 12f
@@ -194,24 +266,36 @@ class TolbaPrintDocumentAdapter(
         }
         val lineHeight = max((paint.fontSpacing * 1.15f).toInt(), 14)
         val maxLinesPerPage = max(contentHeight / lineHeight, 1)
-        val lines = text.replace("\r\n", "\n").split('\n')
-        val pagedLines = if (lines.isEmpty()) listOf(listOf("")) else lines.chunked(maxLinesPerPage)
-        val selectedPages = expandRequestedPages(requestedRanges, pagedLines.size)
+        val pages = TextPageSplitter.split(text, maxLinesPerPage)
+        return TextLayout(pageSize.first, pageSize.second, margins, lineHeight, pages)
+    }
+
+    private fun writeTextPages(
+        text: String,
+        requestedRanges: Array<PageRange>,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal
+    ): Array<PageRange> {
+        val layout = layoutText(text, latestAttributes)
+        val selectedPages = expandRequestedPages(requestedRanges, layout.pages.size)
         if (selectedPages.isEmpty()) {
             destination.fileDescriptor.syncSafe()
             return emptyArray()
         }
-
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 12f
+            color = Color.BLACK
+        }
         val document = PdfDocument()
         try {
             selectedPages.forEachIndexed { outputIndex, sourcePage ->
                 if (cancellationSignal.isCanceled) error("Canceled")
-                val pageInfo = PdfDocument.PageInfo.Builder(pageSize.first, pageSize.second, outputIndex + 1).create()
+                val pageInfo = PdfDocument.PageInfo.Builder(layout.pageWidth, layout.pageHeight, outputIndex + 1).create()
                 val page = document.startPage(pageInfo)
-                var y = margins.top.toFloat() + lineHeight
-                pagedLines[sourcePage - 1].forEach { line ->
-                    page.canvas.drawText(line.ifBlank { " " }, margins.left.toFloat(), y, paint)
-                    y += lineHeight
+                var y = layout.margins.top.toFloat() + layout.lineHeight
+                layout.pages[sourcePage - 1].forEach { line ->
+                    page.canvas.drawText(line.ifBlank { " " }, layout.margins.left.toFloat(), y, paint)
+                    y += layout.lineHeight
                 }
                 document.finishPage(page)
             }
@@ -354,6 +438,11 @@ class TolbaPrintDocumentAdapter(
                 if (read <= 0) ByteArray(0) else buffer.copyOf(read)
             }
         }.getOrDefault(ByteArray(0))
+    }
+
+    private companion object {
+        /** Reading a whole file to extract its text: 64 MB is far above any printable document. */
+        const val MAX_EXTRACTION_BYTES = 64L * 1024 * 1024
     }
 
     private fun java.io.FileDescriptor.syncSafe() {

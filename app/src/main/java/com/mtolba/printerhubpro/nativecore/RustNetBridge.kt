@@ -98,14 +98,18 @@ object RustNetBridge {
         /** Spec 43 secure print PIN. SECRET: memory only, never logged (toString redacts it). */
         val jobPassword: String = "",
         /** Spec 43 `job-hold-until` keyword, e.g. "indefinite"; empty = print now. */
-        val jobHoldUntil: String = ""
+        val jobHoldUntil: String = "",
+        /** Content-derived key of one user submission. Empty = the job is not keyed (today's behaviour). */
+        val idempotencyKey: String = "",
+        /** True only for a send the user confirmed after an uncertain-outcome refusal. */
+        val resendUncertain: Boolean = false
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
                 "printColorMode=$printColorMode, printQuality=$printQuality, printScaling=$printScaling, " +
                 "pageRange=$pageRange, marginsPreset=$marginsPreset, orientation=$orientation, " +
                 "mediaType=$mediaType, jobPassword=${if (jobPassword.isEmpty()) "" else "<redacted>"}, " +
-                "jobHoldUntil=$jobHoldUntil)"
+                "jobHoldUntil=$jobHoldUntil, idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
 
     data class IppOperationResult(
@@ -1035,19 +1039,8 @@ object RustNetBridge {
         return parsePullPrintSupport(nativeIppPullPrintSupport(attributesJson))
     }
 
-    fun ippPrintJob(
-        endpoint: IppEndpoint,
-        documentName: String,
-        mimeType: String,
-        copies: Int,
-        jobOptions: IppJobOptions = IppJobOptions(),
-        payload: ByteArray,
-        timeoutMs: Int,
-        requestTraceId: String = ""
-    ): IppOperationResult {
-        requireRuntimeActive()
-        val traceId = requestTraceId.ifBlank { "IPP_PRINT_${System.currentTimeMillis()}" }
-        val optionsJson = JSONObject().apply {
+    /** The job-options object sent to the native layer. Optional fields are absent unless set. */
+    internal fun ippJobOptionsJson(jobOptions: IppJobOptions): String = JSONObject().apply {
             put("media", jobOptions.media)
             put("mediaSource", jobOptions.mediaSource)
             put("sides", jobOptions.sides)
@@ -1060,7 +1053,23 @@ object RustNetBridge {
             put("mediaType", jobOptions.mediaType)
             if (jobOptions.jobPassword.isNotEmpty()) put("jobPassword", jobOptions.jobPassword)
             if (jobOptions.jobHoldUntil.isNotEmpty()) put("jobHoldUntil", jobOptions.jobHoldUntil)
+            if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
+            if (jobOptions.resendUncertain) put("resendUncertain", true)
         }.toString()
+
+    fun ippPrintJob(
+        endpoint: IppEndpoint,
+        documentName: String,
+        mimeType: String,
+        copies: Int,
+        jobOptions: IppJobOptions = IppJobOptions(),
+        payload: ByteArray,
+        timeoutMs: Int,
+        requestTraceId: String = ""
+    ): IppOperationResult {
+        requireRuntimeActive()
+        val traceId = requestTraceId.ifBlank { "IPP_PRINT_${System.currentTimeMillis()}" }
+        val optionsJson = ippJobOptionsJson(jobOptions)
         val responseJson = nativeIppPrintJob(
             host = endpoint.host,
             port = endpoint.port,

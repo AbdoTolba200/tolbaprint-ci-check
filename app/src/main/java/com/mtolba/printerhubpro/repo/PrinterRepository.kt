@@ -129,6 +129,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -142,6 +143,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val CONFIRMED_RESEND_TTL_MS = 60_000L
+
+/**
+ * The printer-side guard refused a job because the last attempt for its key ended with an unknown
+ * outcome. [message] is the guard's own reason text (it says "may already have printed", never
+ * "duplicate"), surfaced as is. A plain IllegalStateException on purpose: TransportFallbackPolicy
+ * allows no fallback for it, and nothing was sent, so no UNCERTAIN row is recorded for it.
+ */
+class UncertainResendRefused(val submissionKey: String, reason: String) : IllegalStateException(reason)
+
+private const val NO_PROTOCOL_KNOWN_MESSAGE =
+    "No print protocol is known for this printer (it reported none of IPP, RAW or LPD). Refresh the printer or choose a protocol manually."
 
 class PrinterRepository(
     private val context: Context,
@@ -537,6 +551,26 @@ class PrinterRepository(
         jobJournal.resolveInterrupted(submissionKey, choice)
     private val pipelineLogTag = "PrintPipeline"
     private val nativeIppGuardLock = Any()
+
+    /**
+     * Resend confirmations: submission key -> expiry (epoch millis). [confirmUncertainResend] is the
+     * ONLY writer, called from the user's tap on the "may already have printed" refusal. Nothing in
+     * this class calls it, so no retry loop or fallback can set the flag. [consumeConfirmedResend]
+     * removes the entry, so a confirmation is good for one send only.
+     */
+    private val confirmedResends = ConcurrentHashMap<String, Long>()
+
+    /** The user, told the earlier job may have printed, chose to send again. Valid for 60 s, once. */
+    fun confirmUncertainResend(submissionKey: String) {
+        if (submissionKey.isBlank()) return
+        confirmedResends[submissionKey] = System.currentTimeMillis() + CONFIRMED_RESEND_TTL_MS
+    }
+
+    internal fun consumeConfirmedResend(submissionKey: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (submissionKey.isBlank()) return false
+        val expiresAt = confirmedResends.remove(submissionKey) ?: return false
+        return expiresAt >= now
+    }
     private val activeNativeIppSubmissionKeys = mutableSetOf<String>()
     private val recentNativeIppSuccessAt = linkedMapOf<String, Long>()
     private val nativeIppDuplicateWindowMs = 7000L
@@ -2488,6 +2522,7 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
+                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
                 securePrintRefusal(printer, safePayload)?.let { error(it) }
                 var used: PrinterProtocol? = null
@@ -2501,7 +2536,7 @@ class PrinterRepository(
                             submissionId,
                             "protocol selected attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                         )
-                        sendTextByProtocol(printer, candidate, text, trackedPayload, submissionId)
+                        sendTextByProtocol(printer, candidate, text, trackedPayload, submissionId, submissionKey)
                         used = candidate
                         logPipeline(submissionId, "protocol completed protocol=${candidate.name} success=true")
                         break
@@ -2568,7 +2603,7 @@ class PrinterRepository(
                         registerFailure(
                             printer,
                             "Text",
-                            protocols.first(),
+                            protocols.firstOrNull(),
                             "text/plain",
                             trackedPayload.copies,
                             cause.message ?: "Failed",
@@ -2716,6 +2751,7 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
+                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
                 securePrintRefusal(printer, safePayload)?.let { error(it) }
                 // 7f: past the preflight the document is really going out, so this is the moment the
@@ -2751,7 +2787,7 @@ class PrinterRepository(
                                 submissionId,
                                 "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                             )
-                            sendFileByProtocol(printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId)
+                            sendFileByProtocol(printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey)
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=${file.displayName} protocol=${candidate.name} success=true")
                             break
@@ -2815,7 +2851,7 @@ class PrinterRepository(
                         registerFailure(
                             printer,
                             "Prepared files",
-                            protocols.first(),
+                            protocols.firstOrNull(),
                             "mixed",
                             trackedPayload.copies,
                             cause.message ?: "Failed",
@@ -2877,6 +2913,7 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
+                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
                 paperPreflightMessage(printer, safePayload)?.let { error(it) }
                 securePrintRefusal(printer, safePayload)?.let { error(it) }
                 uris.forEachIndexed { index, uri ->
@@ -2893,7 +2930,7 @@ class PrinterRepository(
                                 submissionId,
                                 "protocol selected file=$name attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                             )
-                            sendFileByProtocol(printer, candidate, bytes, trackedPayload, name, submissionId)
+                            sendFileByProtocol(printer, candidate, bytes, trackedPayload, name, submissionId, submissionKey)
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=$name protocol=${candidate.name} success=true")
                             break
@@ -2957,7 +2994,7 @@ class PrinterRepository(
                         registerFailure(
                             printer,
                             "Files",
-                            protocols.first(),
+                            protocols.firstOrNull(),
                             "mixed",
                             trackedPayload.copies,
                             cause.message ?: "Failed",
@@ -3579,7 +3616,7 @@ class PrinterRepository(
     private suspend fun registerFailure(
         printer: PrinterDevice,
         documentName: String,
-        protocol: PrinterProtocol,
+        protocol: PrinterProtocol?,
         fileType: String,
         copies: Int,
         message: String,
@@ -3623,7 +3660,7 @@ class PrinterRepository(
                 printerName = printer.customName.ifBlank { printer.name },
                 printerIp = printer.ip,
                 documentName = documentName,
-                protocolUsed = protocol.name,
+                protocolUsed = protocol?.name.orEmpty(),
                 createdAt = System.currentTimeMillis(),
                 status = JobStatus.FAILED.name,
                 lifecycleState = failedEvent?.state?.name ?: JobStatus.FAILED.name,
@@ -3801,7 +3838,7 @@ class PrinterRepository(
         }
     }
 
-    private fun fallbackSequence(
+    internal fun fallbackSequence(
         printer: PrinterDevice,
         selected: PrinterProtocol,
         allowFallback: Boolean,
@@ -3820,7 +3857,10 @@ class PrinterRepository(
         ) {
             return listOf(PrinterProtocol.IPP)
         }
-        val supported = printer.supportedProtocolsOrdered().ifEmpty { listOf(PrinterProtocol.RAW) }
+        // Empty means the printer reported no protocol: unknown, not RAW. Callers fail the job
+        // with an explicit message instead of sending to port 9100 on a guess.
+        val supported = printer.supportedProtocolsOrdered()
+        if (supported.isEmpty()) return emptyList()
         val primary = printer.resolveRequestedProtocol(selected).takeIf { it != PrinterProtocol.AUTO } ?: supported.first()
         val ordered = linkedSetOf<PrinterProtocol>()
         if (selected != PrinterProtocol.AUTO && printer.supportsProtocol(selected)) {
@@ -4106,7 +4146,8 @@ class PrinterRepository(
         protocol: PrinterProtocol,
         text: String,
         payload: PrintPayload,
-        submissionId: String
+        submissionId: String,
+        submissionKey: String = ""
     ) {
         android.util.Log.d("PrinterRepository", "Sending text via $protocol to ${printer.ip}")
         JobTrackingEngine.markPreparing(submissionId, 10, message = "Preparing text payload for ${protocol.name}")
@@ -4257,7 +4298,8 @@ class PrinterRepository(
                     timeoutMs = 5000,
                     copies = copies,
                     payloadOptions = payload,
-                    submissionId = submissionId
+                    submissionId = submissionId,
+                    idempotencyKey = submissionKey
                 )
                 if (!result.ok) {
                     if (result.outcome == "uncertain") {
@@ -4298,7 +4340,8 @@ class PrinterRepository(
                             timeoutMs = 5000,
                             copies = 1,
                             payloadOptions = payload.copy(copies = 1),
-                            submissionId = "$submissionId-C$copyIndex"
+                            submissionId = "$submissionId-C$copyIndex",
+                            idempotencyKey = submissionKey
                         )
                         if (!fallbackResult.ok) {
                             throw IllegalStateException(
@@ -4325,7 +4368,8 @@ class PrinterRepository(
         bytes: ByteArray,
         payload: PrintPayload,
         name: String,
-        submissionId: String
+        submissionId: String,
+        submissionKey: String = ""
     ) {
         // Honest DOCX/.doc handling before any protocol dispatch: raw .docx bytes are not a
         // printable format for any transport (printers render them as garbage pages), and the
@@ -4348,7 +4392,7 @@ class PrinterRepository(
             )
             // Existing text path: builds (text + "\n\u000c") bytes, text/plain, job record
             // keeps the original document name.
-            sendTextByProtocol(printer, protocol, extraction.text, payload, submissionId)
+            sendTextByProtocol(printer, protocol, extraction.text, payload, submissionId, submissionKey)
             return
         }
         if (name.trim().lowercase(Locale.US).endsWith(".doc")) {
@@ -4461,7 +4505,8 @@ class PrinterRepository(
                     timeoutMs = 7000,
                     copies = copies,
                     payloadOptions = payload,
-                    submissionId = submissionId
+                    submissionId = submissionId,
+                    idempotencyKey = submissionKey
                 ) { curr, total ->
                     progressCallback(0, curr, total)
                 }
@@ -4503,7 +4548,8 @@ class PrinterRepository(
                             timeoutMs = 7000,
                             copies = 1,
                             payloadOptions = payload.copy(copies = 1),
-                            submissionId = "$submissionId-C$copyIndex"
+                            submissionId = "$submissionId-C$copyIndex",
+                            idempotencyKey = submissionKey
                         ) { curr, total ->
                             progressCallback(copyIndex - 1, curr, total)
                         }
@@ -4633,10 +4679,19 @@ class PrinterRepository(
         copies: Int = 1,
         payloadOptions: PrintPayload? = null,
         submissionId: String = nextSubmissionId("IPP_INTERNAL"),
+        // Content-derived key of the whole submission (buildSubmissionKey). Identical for every copy
+        // of one submission and for a retry of it. Never suffixed: the per-copy "-C<n>" goes into the
+        // job name and the trace id only.
+        idempotencyKey: String = "",
         onProgress: ((Long, Long) -> Unit)? = null
     ): RustNetBridge.IppOperationResult {
         val safeCopies = sanitizeCopies(copies)
-        val ippJobOptions = payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()
+        // The only place resendUncertain is set: from a user confirmation consumed here, once.
+        val resendConfirmed = idempotencyKey.isNotEmpty() && consumeConfirmedResend(idempotencyKey)
+        val ippJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
+            idempotencyKey = idempotencyKey,
+            resendUncertain = resendConfirmed
+        )
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
         }.getOrDefault(false)
@@ -4761,6 +4816,9 @@ class PrinterRepository(
                 activeNativeIppSubmissionKeys -= nativeCallKey
             }
         }
+        // TODO(slice 4): when the guard refuses (classification "PossiblyAlreadyPrinted", key echoed),
+        // throw UncertainResendRefused(idempotencyKey, result.reason). Waits on confirmation that the
+        // Rust side lands with that literal; no string is matched until then.
         var finalResult = result
         if (safeCopies > 1 && effectiveCopies == 1 && result.ok) {
             finalResult = result.copy(
@@ -5641,24 +5699,6 @@ class PrinterRepository(
             text.contains("wifi", true) || text.contains("wireless", true) || text.contains("wlan", true) -> "Wi-Fi"
             printer.mdnsName.isNotBlank() || printer.hostName.isNotBlank() -> "Ethernet"
             else -> "Manual"
-        }
-    }
-
-    private fun inferTonerStatus(details: List<String>, capabilities: String): String {
-        val textBlock = (details + capabilities).joinToString(" ")
-        return when {
-            textBlock.contains("low toner", true) -> "Low"
-            textBlock.contains("toner", true) -> "OK"
-            else -> "Unknown"
-        }
-    }
-
-    private fun inferPaperStatus(details: List<String>, capabilities: String): String {
-        val textBlock = (details + capabilities).joinToString(" ")
-        return when {
-            textBlock.contains("out of paper", true) || textBlock.contains("paper empty", true) -> "Empty"
-            textBlock.contains("paper", true) -> "OK"
-            else -> "Unknown"
         }
     }
 

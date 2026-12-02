@@ -81,11 +81,14 @@ impl PjlCapabilityExtractor {
             raw_responses.insert("INFO CONFIG".to_string(), config.clone());
 
             // Parse configuration for capabilities
-            if config.contains("COLOR") || config.contains("CMYK") {
+            // Only a value the printer states counts. The word alone asserts nothing, and a
+            // printer that says OFF or NOT INSTALLED adds nothing to the lists.
+            let features = parse_config_features(&config);
+            if features.color == Some(true) {
                 capabilities.color_modes.push(ColorMode::Color);
             }
 
-            if config.contains("DUPLEX") {
+            if features.duplex == Some(true) {
                 capabilities.duplex_modes.push(DuplexMode::Auto);
             }
 
@@ -153,6 +156,47 @@ impl PjlCapabilityExtractor {
     }
 }
 
+/// What `@PJL INFO CONFIG` stated about colour and duplex. `None` means nothing parsable was stated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct PjlConfigFeatures {
+    color: Option<bool>,
+    duplex: Option<bool>,
+}
+
+/// Reads `KEY=VALUE` lines. The key must be exactly COLOR or CMYK (colour) or DUPLEX. Value ON,
+/// INSTALLED or a non-zero integer is supported; OFF, NOT INSTALLED or 0 is not supported. Any
+/// other value, or a line with no `=`, asserts nothing. If a key repeats with conflicting values
+/// the first parsable one is kept.
+fn parse_config_features(config: &str) -> PjlConfigFeatures {
+    let mut out = PjlConfigFeatures::default();
+    for line in config.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().to_ascii_uppercase();
+        let parsed = match value.as_str() {
+            "ON" | "INSTALLED" => Some(true),
+            "OFF" | "NOT INSTALLED" => Some(false),
+            other => other.parse::<u64>().ok().map(|n| n != 0),
+        };
+        let Some(parsed) = parsed else { continue };
+        match key.trim().to_ascii_uppercase().as_str() {
+            "COLOR" | "CMYK" => {
+                if out.color.is_none() {
+                    out.color = Some(parsed);
+                }
+            }
+            "DUPLEX" => {
+                if out.duplex.is_none() {
+                    out.duplex = Some(parsed);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +211,40 @@ mod tests {
     fn test_custom_timeout() {
         let extractor = PjlCapabilityExtractor::with_timeout(10000);
         assert_eq!(extractor.timeout_ms, 10000);
+    }
+    #[test]
+    fn config_value_on_or_installed_means_supported() {
+        let f = parse_config_features("COLOR=ON\r\nDUPLEX=INSTALLED\r\n");
+        assert_eq!(f.color, Some(true));
+        assert_eq!(f.duplex, Some(true));
+    }
+
+    #[test]
+    fn config_value_off_or_not_installed_or_zero_means_not_supported() {
+        let f = parse_config_features("COLOR=OFF\r\nDUPLEX=NOT INSTALLED\r\n");
+        assert_eq!(f.color, Some(false));
+        assert_eq!(f.duplex, Some(false));
+        let z = parse_config_features("DUPLEX=0\r\n");
+        assert_eq!(z.duplex, Some(false));
+    }
+
+    #[test]
+    fn config_nonzero_count_means_supported() {
+        let f = parse_config_features("DUPLEX=2\r\n");
+        assert_eq!(f.duplex, Some(true));
+    }
+
+    #[test]
+    fn config_word_without_a_parsable_value_asserts_nothing() {
+        // The word alone, an unknown value, and the word inside another key or value are not reports.
+        let f = parse_config_features("COLOR\r\nDUPLEX=MAYBE\r\nNOTE=NO COLOR DUPLEX HERE\r\nCMYK_LEVEL=high\r\n");
+        assert_eq!(f.color, None);
+        assert_eq!(f.duplex, None);
+    }
+
+    #[test]
+    fn config_cmyk_key_is_read_like_color() {
+        assert_eq!(parse_config_features("CMYK=ON").color, Some(true));
+        assert_eq!(parse_config_features("CMYK=OFF").color, Some(false));
     }
 }

@@ -1,0 +1,102 @@
+package com.mtolba.printerhubpro.printing
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Spec §32.7. The expected sheet content is written out here by hand, as a person reading the confirm
+ * screen would check it; nothing is copied from PrintPlanBuilder.
+ */
+class PrintPlanTest {
+
+    private val fullSettings = PrintSettings(
+        printerName = "HP LaserJet M404",
+        trayName = "Tray 2",
+        mediaSize = "A4",
+        mediaType = "عادي",
+        colour = PrintColour.MONO,
+        quality = PrintQuality.NORMAL,
+        duplex = true,
+        staple = false,
+        copies = 1,
+        selectedPages = null
+    )
+
+    @Test
+    fun `a fully chosen plan is ready and lists all ten settings`() {
+        val plan = PrintPlanBuilder.plan(fullSettings, DocumentFacts(totalPages = 10))
+        assertTrue(plan.ready)
+        assertEquals(10, plan.lines.size)
+        assertEquals("الطابعة", plan.lines[0].label)
+        assertEquals("HP LaserJet M404", plan.lines[0].value)
+        assertEquals("A4", plan.lines[2].value)
+        assertEquals("ملون", PrintColour.COLOUR.label)
+        assertEquals("أبيض وأسود", plan.lines[4].value)
+        assertEquals("نعم", plan.lines[6].value)
+        assertEquals("بدون", plan.lines[7].value)
+        assertEquals("كل الصفحات (10)", plan.lines[9].value)
+    }
+
+    @Test
+    fun `an unchosen setting is shown as not chosen and blocks readiness`() {
+        val plan = PrintPlanBuilder.plan(PrintSettings(mediaSize = "A4"), DocumentFacts(totalPages = 4))
+        assertFalse(plan.ready)
+        assertEquals(listOf("الطابعة", "درج الورق", "نوع الورق", "اللون", "الجودة"), plan.missing)
+        assertEquals(PrintPlanBuilder.NOT_CHOSEN, plan.lines[0].value)
+        assertFalse(plan.lines[0].chosen)
+        assertTrue(plan.lines[2].chosen)
+    }
+
+    @Test
+    fun `a blank printer name is not chosen either`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(printerName = "   "), DocumentFacts(totalPages = 2))
+        assertEquals(listOf("الطابعة"), plan.missing)
+        assertEquals("غير محدد", plan.lines[0].value)
+    }
+
+    @Test
+    fun `zero copies becomes one copy and says so`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(copies = 0), DocumentFacts(totalPages = 6))
+        assertEquals(1, plan.copies)
+        assertEquals("1", plan.lines[8].value)
+        assertTrue(plan.warnings.any { it.code == "COPIES_INVALID" })
+    }
+
+    @Test
+    fun `the sheet count comes from the same estimator as the print path`() {
+        val plan = PrintPlanBuilder.plan(
+            fullSettings.copy(selectedPages = listOf(1, 2, 3), copies = 2),
+            DocumentFacts(totalPages = 10)
+        )
+        assertEquals(6, plan.impressions)
+        assertEquals(4, plan.sheets)
+        assertEquals("1,2,3", plan.lines[9].value)
+    }
+
+    @Test
+    fun `a page outside the document is warned about on the sheet`() {
+        val plan = PrintPlanBuilder.plan(
+            fullSettings.copy(selectedPages = listOf(1, 12)),
+            DocumentFacts(totalPages = 10)
+        )
+        assertEquals(1, plan.impressions)
+        assertTrue(plan.warnings.any { it.code == "SELECTION_OUTSIDE_DOCUMENT" })
+    }
+
+    @Test
+    fun `staple is shown as the finishing when it is on`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(staple = true), DocumentFacts(totalPages = 2))
+        assertEquals("تدبيس", plan.lines[7].value)
+        assertTrue(plan.staple)
+    }
+
+    @Test
+    fun `an unknown page count is said out loud instead of being counted`() {
+        val plan = PrintPlanBuilder.plan(fullSettings, DocumentFacts(totalPages = null))
+        assertEquals("كل الصفحات (العدد غير معروف)", plan.lines[9].value)
+        assertEquals(null, plan.impressions)
+        assertTrue(plan.warnings.any { it.code == "PAGES_UNKNOWN" })
+    }
+}

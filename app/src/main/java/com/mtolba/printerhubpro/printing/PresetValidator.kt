@@ -287,3 +287,57 @@ object PresetValidator {
         }
     }
 }
+
+// ---- Job-level settings (spec 7.1 / 7.2): copies, pages per sheet, collation ----
+
+/**
+ * What the printer reported for job-level settings. Every field is three-state:
+ * null means the printer gave no evidence, so nothing is claimed either way.
+ * Typed on purpose: these are not positional strings a caller can swap.
+ */
+data class JobSettingLimits(
+    val copiesMin: Int?,
+    val copiesMax: Int?,
+    val pagesPerSheetSupported: List<Int>?,
+    val collationSupported: Boolean?
+)
+
+data class JobSettingsRequest(
+    val copies: Int,
+    val pagesPerSheet: Int,
+    val collate: Boolean
+)
+
+data class JobSettingViolation(
+    val field: String,
+    val reason: String
+)
+
+object JobSettingsValidator {
+
+    /** Rejects, never adjusts: the caller shows the reason and the user picks a value. */
+    fun validate(request: JobSettingsRequest, limits: JobSettingLimits): List<JobSettingViolation> = buildList {
+        // Zero or negative copies is wrong whatever the printer reports.
+        if (request.copies < 1) {
+            add(JobSettingViolation("copies", "عدد النسخ يجب أن يكون 1 على الأقل."))
+        } else {
+            val min = limits.copiesMin
+            val max = limits.copiesMax
+            if (min != null && request.copies < min) {
+                add(JobSettingViolation("copies", "الحد الأدنى لعدد النسخ في هذه الطابعة هو $min."))
+            } else if (max != null && request.copies > max) {
+                add(JobSettingViolation("copies", "الحد الأقصى لعدد النسخ في هذه الطابعة هو $max."))
+            }
+        }
+
+        // 1 page per sheet means no n-up, so it is always allowed.
+        val nUp = limits.pagesPerSheetSupported
+        if (nUp != null && request.pagesPerSheet != 1 && request.pagesPerSheet !in nUp) {
+            add(JobSettingViolation("pagesPerSheet", "هذه الطابعة لا تدعم ${request.pagesPerSheet} صفحات في الورقة الواحدة."))
+        }
+
+        if (request.collate && limits.collationSupported == false) {
+            add(JobSettingViolation("collate", "هذه الطابعة لا تُبلّغ عن دعم ترتيب النسخ."))
+        }
+    }
+}

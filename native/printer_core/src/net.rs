@@ -3,6 +3,8 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::duplicate_suppression::{duplicate_suppression_for, DuplicateSuppression};
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TcpProbeResult {
@@ -27,6 +29,10 @@ pub struct TcpSendResult {
     pub bytes_sent: i32,
     pub reason: String,
     pub error: String,
+    /// Spec 34.21: this sender writes raw bytes, which is what RAW printing over port
+    /// 9100 is, and RAW has no duplicate suppression at all: a resent payload prints
+    /// again. Always present, never absent, so a caller cannot read silence as safe.
+    pub duplicate_suppression: DuplicateSuppression,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,6 +43,9 @@ pub struct LpdSendResult {
     pub queue: String,
     pub timeout_ms: i32,
     pub bytes_sent: i32,
+    /// Spec 34.21: LPD has no duplicate suppression at all, so a resent job prints
+    /// again. Always present, never absent.
+    pub duplicate_suppression: DuplicateSuppression,
     /// "failed" | "uncertain" — uncertain means the data body reached the wire
     /// but the final LPD ack was lost; callers must not auto-retry.
     pub outcome: String,
@@ -117,6 +126,7 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
         bytes_sent: 0,
         reason: String::new(),
         error: String::new(),
+        duplicate_suppression: duplicate_suppression_for("raw"),
     };
 
     if safe_host.is_empty() {
@@ -202,6 +212,7 @@ pub fn lpd_send(
         outcome: "failed".to_string(),
         reason: String::new(),
         error: String::new(),
+        duplicate_suppression: duplicate_suppression_for("lpd"),
     };
 
     if safe_host.is_empty() {

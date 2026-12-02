@@ -9,6 +9,8 @@
 //! The capabilities module consists of:
 //! - `models.rs`: Canonical data structures for printer capabilities
 //! - `ipp_extractor.rs`: IPP (Internet Printing Protocol) capability extraction
+//! - `ppd_extractor.rs`: PPD (PostScript Printer Description) capability extraction
+//! - `provenance.rs`: per-attribute value/source/confidence/age
 //! - `snmp_extractor.rs`: SNMP MIB-based capability extraction
 //! - `pjl_extractor.rs`: PJL (Printer Job Language) capability extraction
 //! - `http_extractor.rs`: HTTP-based web interface capability extraction
@@ -18,6 +20,7 @@ pub mod http_extractor;
 pub mod ipp_extractor;
 pub mod models;
 pub mod pjl_extractor;
+pub mod ppd_extractor;
 pub mod provenance;
 pub mod snmp_extractor;
 
@@ -103,6 +106,22 @@ impl CapabilityEngine {
             protocol_count += 1;
         } else {
             errors.push("IPP query failed".to_string());
+        }
+
+        // PPD next: the manufacturer's own description of this model, including the
+        // finishing and tray detail a terse IPP answer omits. Provenance decides per
+        // attribute whether the PPD or the IPP answer owns it.
+        if let Some(ppd_caps) = self.try_ppd_extraction(printer) {
+            protocols_used.push("PPD".to_string());
+            if let Some(ppd_cap) = ppd_caps.capabilities {
+                if let Some(ref mut caps) = capabilities {
+                    caps.merge(ppd_cap);
+                } else {
+                    capabilities = Some(ppd_cap);
+                }
+            }
+            total_confidence += ppd_caps.confidence;
+            protocol_count += 1;
         }
 
         // Try SNMP if IPP didn't work or for additional info
@@ -243,6 +262,26 @@ impl CapabilityEngine {
         }
     }
 
+    fn try_ppd_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
+        let started = Instant::now();
+        let extractor = ppd_extractor::PpdCapabilityExtractor::with_config(
+            self.config.query_timeout_ms,
+            "Mozilla/5.0 (compatible; PrinterDiscovery/1.0)".to_string(),
+        );
+        if let Some(result) = extractor.extract_capabilities(printer) {
+            Some(CapabilityQueryResult {
+                printer: printer.clone(),
+                capabilities: Some(result.capabilities),
+                query_time_ms: started.elapsed().as_millis() as u64,
+                confidence: result.confidence,
+                protocols_used: vec!["PPD".to_string()],
+                errors: vec![],
+            })
+        } else {
+            None
+        }
+    }
+
     fn try_snmp_extraction(&self, printer: &PrinterDevice) -> Option<CapabilityQueryResult> {
         let started = Instant::now();
         let extractor = snmp_extractor::SnmpCapabilityExtractor::with_config(
@@ -324,4 +363,48 @@ mod tests {
         assert!(engine.config.aggressive_mode);
         assert_eq!(engine.config.query_timeout_ms, 10000);
     }
+    #[test]
+    fn ppd_evidence_survives_the_merge_into_an_ipp_snapshot() {
+        use crate::capabilities::provenance::attribute;
+
+        // What IPP answered: sizes and duplex, no finishing, no trays.
+        let mut ipp = PrinterCapabilities::new();
+        ipp.confidence = 0.6;
+        ipp.supported_media_sizes = vec![MediaSize {
+            name: "A4".to_string(),
+            width_mm: 210,
+            height_mm: 297,
+            is_custom: false,
+        }];
+        ipp.record_attribute(
+            attribute::MEDIA_SIZES,
+            serde_json::json!(["A4"]),
+            crate::capabilities::provenance::CapabilitySource::Ipp,
+            0.9,
+        );
+
+        // What the model's PPD knows on top of that.
+        let extractor = ppd_extractor::PpdCapabilityExtractor::new();
+        let ppd = extractor
+            .parse(
+                "*PPD-Adobe: \"4.3\"\n*OpenUI *Staple: Boolean\n*Staple True: \"\"\n*CloseUI: *Staple\n*InputSlot Tray2/Tray 2: \"\"\n",
+                None,
+            )
+            .expect("ppd parsed");
+
+        ipp.merge(ppd.capabilities);
+
+        assert!(ipp.stapling_supported);
+        assert_eq!(ipp.input_trays.len(), 1);
+        assert_eq!(
+            ipp.attribute_source(attribute::FINISHING_OPTIONS),
+            Some(crate::capabilities::provenance::CapabilitySource::Ppd)
+        );
+        // IPP still owns the size claim it answered itself.
+        assert_eq!(
+            ipp.attribute_source(attribute::MEDIA_SIZES),
+            Some(crate::capabilities::provenance::CapabilitySource::Ipp)
+        );
+    }
+
 }

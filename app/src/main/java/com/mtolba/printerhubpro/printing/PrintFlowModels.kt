@@ -695,10 +695,15 @@ fun enforceCanonicalPayload(
         frameworkManaged -> requestedPayload.duplexMode
         support.duplex.isSelectable() -> requestedPayload.duplexMode
         else -> {
-            if (requestedPayload.duplexMode != DuplexMode.SIMPLEX) {
-                limitations += "الطباعة على الوجهين غير متاحة في هذا المسار؛ سيتم الإرسال على وجه واحد."
+            // The printer never reported duplex, so the app does not pick one-sided for it: AUTO
+            // sends no sides attribute and the device uses its own default. SIMPLEX is the app's
+            // default request, so only a two-sided request is worth telling the user about.
+            if (requestedPayload.duplexMode == DuplexMode.DUPLEX_LONG ||
+                requestedPayload.duplexMode == DuplexMode.DUPLEX_SHORT
+            ) {
+                limitations += "الطباعة على الوجهين غير متاحة في هذا المسار؛ سيتم الإرسال بإعداد الطابعة الافتراضي."
             }
-            DuplexMode.SIMPLEX
+            DuplexMode.AUTO
         }
     }
 

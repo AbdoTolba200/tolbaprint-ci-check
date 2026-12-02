@@ -4,6 +4,11 @@
 
 mod support;
 
+// The engine modules reach the shared duplicate-suppression answer through
+// `crate::duplicate_suppression`, so this binary declares the same module.
+#[path = "../src/duplicate_suppression.rs"]
+pub mod duplicate_suppression;
+
 use support::{
     http_ipp_error, http_ipp_ok, http_ipp_ok_chunked, http_ipp_ok_truncated, ipp_endpoint,
     ipp_error_body, print_job, print_job_success_body, printer_attributes_body,

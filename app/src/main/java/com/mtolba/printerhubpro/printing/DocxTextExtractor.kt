@@ -286,8 +286,10 @@ object DocumentTextExtractor {
             DocumentTypeRouter.Kind.HTML -> extractHtml(bytes)
             DocumentTypeRouter.Kind.SVG_IMAGE -> extractSvg(bytes)
             DocumentTypeRouter.Kind.ARCHIVE -> listArchive(bytes)
-            DocumentTypeRouter.Kind.TEXT, DocumentTypeRouter.Kind.MEDIA ->
-                fromPlainText(decodeText(bytes), blocks = 0, note = "")
+            DocumentTypeRouter.Kind.TEXT, DocumentTypeRouter.Kind.MEDIA -> {
+                val decoded = TextDecoder.decode(bytes)
+                fromPlainText(decoded.text, blocks = 0, note = decoded.note)
+            }
             DocumentTypeRouter.Kind.PDF,
             DocumentTypeRouter.Kind.IMAGE,
             DocumentTypeRouter.Kind.HEIC_IMAGE,
@@ -576,22 +578,7 @@ object DocumentTextExtractor {
         )
     }
 
-    /** UTF-8 unless the bytes carry a BOM, or decode as UTF-8 badly enough to be some other charset. */
-    private fun decodeText(bytes: ByteArray): String {
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-        }
-        val utf8 = String(bytes, Charsets.UTF_8)
-        val broken = utf8.count { it == '\uFFFD' }
-        if (broken == 0 || broken * 100 <= utf8.length) return utf8
-        return String(bytes, Charsets.ISO_8859_1)
-    }
+    private fun decodeText(bytes: ByteArray): String = TextDecoder.decode(bytes).text
 
     /** Readable runs of at least four printable characters, for bytes we cannot parse. */
     private fun readableRuns(bytes: ByteArray): String {
@@ -711,4 +698,104 @@ object DocumentTextExtractor {
         }
         return out.toString()
     }
+}
+
+/**
+ * Spec §8.41: which charset a text file is in, and what the user is told when it is not UTF-8.
+ *
+ * A .txt from an Arabic Windows machine is Windows-1256, not UTF-8, and reading it as UTF-8 turns the
+ * whole page into question marks. The BOM decides when there is one; otherwise the bytes are checked
+ * against UTF-8 strictly, then Windows-1256 when they carry Arabic letters, then Latin-1. Whatever is
+ * guessed is said out loud in [Decoded.note], because a wrong guess shows on paper.
+ */
+object TextDecoder {
+
+    data class Decoded(
+        val text: String,
+        /** The charset the bytes were read with, e.g. "UTF-8", "UTF-16LE", "windows-1256". */
+        val charset: String,
+        /** True when the file started with a byte order mark that was stripped. */
+        val hadBom: Boolean,
+        /** Replacement characters left in the text: letters the chosen charset could not map. */
+        val substituted: Int,
+        /** What the user must be told about the reading; empty when the file was plain UTF-8. */
+        val note: String
+    )
+
+    private const val NOTE_ARABIC_FALLBACK =
+        "الملف ليس بترميز UTF-8؛ قُرئ بترميز Windows-1256 لأن بايتاته عربية، وقد تظهر بعض الحروف غير صحيحة."
+    private const val NOTE_LATIN_FALLBACK =
+        "الملف ليس بترميز UTF-8؛ قُرئ بترميز Latin-1، وقد تظهر بعض الحروف غير صحيحة."
+    private const val NOTE_SUBSTITUTED =
+        "بعض الحروف لم يُتعرَّف عليها في ترميز الملف، فطُبعت كعلامة بديلة."
+
+    fun decode(bytes: ByteArray): Decoded {
+        if (bytes.isEmpty()) return Decoded("", "UTF-8", false, 0, "")
+
+        if (startsWith(bytes, 0xEF, 0xBB, 0xBF)) {
+            return finish(String(bytes, 3, bytes.size - 3, Charsets.UTF_8), "UTF-8", true, "")
+        }
+        if (startsWith(bytes, 0xFF, 0xFE)) {
+            return finish(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), "UTF-16LE", true, "")
+        }
+        if (startsWith(bytes, 0xFE, 0xFF)) {
+            return finish(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), "UTF-16BE", true, "")
+        }
+
+        if (isStrictUtf8(bytes)) {
+            return finish(String(bytes, Charsets.UTF_8), "UTF-8", false, "")
+        }
+
+        val arabic = decodeOrNull(bytes, "windows-1256")
+        if (arabic != null && containsArabic(arabic)) {
+            return finish(arabic, "windows-1256", false, NOTE_ARABIC_FALLBACK)
+        }
+        return finish(String(bytes, Charsets.ISO_8859_1), "ISO-8859-1", false, NOTE_LATIN_FALLBACK)
+    }
+
+    private fun finish(text: String, charset: String, hadBom: Boolean, note: String): Decoded {
+        val substituted = text.count { it == '\uFFFD' }
+        val all = when {
+            substituted == 0 -> note
+            note.isBlank() -> NOTE_SUBSTITUTED
+            else -> "$note $NOTE_SUBSTITUTED"
+        }
+        return Decoded(text, charset, hadBom, substituted, all)
+    }
+
+    private fun startsWith(bytes: ByteArray, vararg prefix: Int): Boolean {
+        if (bytes.size < prefix.size) return false
+        return prefix.indices.all { (bytes[it].toInt() and 0xFF) == prefix[it] }
+    }
+
+    /** True only when every byte sequence is a well formed UTF-8 sequence: no guessing, no repairs. */
+    fun isStrictUtf8(bytes: ByteArray): Boolean {
+        var index = 0
+        while (index < bytes.size) {
+            val first = bytes[index].toInt() and 0xFF
+            val extra = when {
+                first <= 0x7F -> 0
+                first in 0xC2..0xDF -> 1
+                first in 0xE0..0xEF -> 2
+                first in 0xF0..0xF4 -> 3
+                else -> return false
+            }
+            if (index + extra >= bytes.size) return false
+            for (offset in 1..extra) {
+                val next = bytes[index + offset].toInt() and 0xFF
+                if (next < 0x80 || next > 0xBF) return false
+            }
+            index += extra + 1
+        }
+        return true
+    }
+
+    private fun decodeOrNull(bytes: ByteArray, charsetName: String): String? =
+        runCatching { String(bytes, charset(charsetName)) }.getOrNull()
+
+    private fun charset(name: String): java.nio.charset.Charset = java.nio.charset.Charset.forName(name)
+
+    /** True when the text has at least one Arabic letter, so Windows-1256 is the better guess than Latin-1. */
+    private fun containsArabic(text: String): Boolean =
+        text.any { it in '\u0600'..'\u06FF' || it in '\u0750'..'\u077F' }
 }

@@ -2,10 +2,13 @@ package com.mtolba.printerhubpro.printing
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 /**
  * Spec §32: reads what a PDF can actually tell us, and nothing more.
@@ -27,8 +30,20 @@ import android.os.ParcelFileDescriptor
 data class DocumentReadResult(
     val facts: DocumentFacts,
     /** Plain-language notes about what could not be read, for the confirm screen. */
-    val notes: List<String>
-)
+    val notes: List<String>,
+    /** Arabic name of the format, so the confirm screen can say what the file is (spec §8.1). */
+    val label: String = ""
+) {
+    /** Spec §29.2: whether duplex changes this document at all. One page cannot. */
+    val duplexRelevant: Boolean get() = (facts.totalPages ?: 0) > 1
+
+    /** Spec §29.2: the paper this document asks for; empty when it does not constrain the tray. */
+    val mediaNeeds: List<String>
+        get() = facts.pageSizes.filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }.distinct()
+
+    /** Spec §29.2: colour need; null when the reader could not tell, never a guess. */
+    val colourNeed: Boolean? get() = facts.colourPages?.let { it > 0 }
+}
 
 object DocumentFactsReader {
 
@@ -40,8 +55,120 @@ object DocumentFactsReader {
     private val OBJSTM_MARKER = "/ObjStm".toByteArray(Charsets.US_ASCII)
     private val ENCRYPT_MARKER = "/Encrypt".toByteArray(Charsets.US_ASCII)
 
-    fun read(context: Context, uri: Uri): DocumentReadResult {
+    /** Reading more than this into memory to extract text is not worth it on a phone. */
+    private const val MAX_TEXT_SOURCE_BYTES = 64 * 1024 * 1024
+    private const val HEAD_BYTES = 512
+
+    /**
+     * Spec §8.1/§32.2: the facts for any file, not only a PDF.
+     *
+     * The format is named from the file's own first bytes, then the file is read the way that format
+     * is read: PDF through PdfRenderer, an image through the bitmap decoder, everything else through
+     * the text extractor. A format the platform cannot render still gets facts, from its text.
+     */
+    fun read(context: Context, uri: Uri, fileName: String = "", mimeType: String = ""): DocumentReadResult {
         val notes = mutableListOf<String>()
+        val name = fileName.ifBlank { uri.lastPathSegment?.substringAfterLast('/').orEmpty() }
+        val mime = mimeType.ifBlank {
+            runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        }
+        val plan = DocumentTypeRouter.plan(name, mime, readHead(context, uri))
+        return when (plan.primary) {
+            DocumentTypeRouter.Route.PDF_RENDER -> readPdf(context, uri, notes)
+            DocumentTypeRouter.Route.IMAGE_RENDER,
+            DocumentTypeRouter.Route.IMAGE_CONVERT -> readImage(context, uri, plan, notes)
+            else -> readText(context, uri, plan, notes)
+        }
+    }
+
+    /** Spec §8.18/§8.22: an image is one page, and its pixels are not a paper size. */
+    private fun readImage(
+        context: Context,
+        uri: Uri,
+        plan: DocumentTypeRouter.Plan,
+        notes: MutableList<String>
+    ): DocumentReadResult {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val decoded = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            bounds.outWidth > 0 && bounds.outHeight > 0
+        }.getOrDefault(false)
+        if (!decoded) {
+            notes += "تعذّر فكّ ${plan.kind.label} على هذا الجهاز؛ سأقرأ ما يمكن قراءته من محتواها النصي."
+            return readText(context, uri, plan, notes)
+        }
+        if (plan.kind == DocumentTypeRouter.Kind.HEIC_IMAGE) notes += SourceFormatPolicy.CONVERSION_NOTE
+        notes += "الصورة صفحة واحدة (${bounds.outWidth}×${bounds.outHeight} بكسل) وستُحجَّم لتناسب الورقة المختارة."
+        return DocumentReadResult(
+            facts = DocumentFacts(
+                totalPages = 1,
+                selectedPages = null,
+                copies = 1,
+                duplex = false,
+                // Pixels are not a paper size, so the paper is the user's choice, not a reading.
+                pageSizes = emptyList(),
+                scannedPages = null,
+                colourPages = null
+            ),
+            notes = notes,
+            label = plan.kind.label
+        )
+    }
+
+    /** Spec §8.30/§32.2: facts for a document whose text we can read but whose layout we cannot render. */
+    private fun readText(
+        context: Context,
+        uri: Uri,
+        plan: DocumentTypeRouter.Plan,
+        notes: MutableList<String>
+    ): DocumentReadResult {
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { readCapped(it, MAX_TEXT_SOURCE_BYTES) }
+        }.getOrNull()
+        if (bytes == null) {
+            return unknown(
+                "الملف أكبر من ${MAX_TEXT_SOURCE_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.",
+                notes
+            )
+        }
+        if (bytes.isEmpty()) return unknown("الملف فارغ.", notes)
+        val extracted = DocumentTextExtractor.extract(plan.kind, bytes)
+        if (!extracted.ok) return unknown(extracted.reason, notes)
+        if (extracted.note.isNotBlank()) notes += extracted.note
+        notes += "يُطبع النص على ورق A4 بهوامش افتراضية؛ التنسيق الأصلي غير محفوظ."
+        return DocumentReadResult(
+            facts = TextDocumentFacts.factsFor(extracted.text),
+            notes = notes,
+            label = plan.kind.label
+        )
+    }
+
+    private fun readHead(context: Context, uri: Uri): ByteArray {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(HEAD_BYTES)
+                val read = stream.read(buffer)
+                if (read <= 0) ByteArray(0) else buffer.copyOf(read)
+            }
+        }.getOrNull() ?: ByteArray(0)
+    }
+
+    /** Reads at most [maxBytes]; null when the file is bigger, so nothing is silently truncated. */
+    private fun readCapped(stream: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readPdf(context: Context, uri: Uri, notes: MutableList<String>): DocumentReadResult {
         var descriptor: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
         try {

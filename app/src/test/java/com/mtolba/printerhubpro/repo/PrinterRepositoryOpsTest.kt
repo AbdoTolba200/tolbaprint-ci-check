@@ -9,6 +9,7 @@ import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterProtocol
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -209,5 +210,46 @@ class PrinterRepositoryOpsTest {
 
         repo.deletePrinter(savedPrinterByIp(repo, "192.168.99.11").id)
         repo.deletePrinter(savedPrinterByIp(repo, "192.168.99.12").id)
+    }
+
+    // ---- §46: an empty protocol list is "unknown", never RAW ----
+    // PrinterDevice.supportedProtocolsOrdered() is empty when no flag, endpoint or service type
+    // names a protocol. The old code turned that silence into RAW (port 9100) and tried it.
+    // COMPILE-RED before the fix: fallbackSequence is private; the fix makes it internal.
+
+    @Test
+    fun `fallbackSequence returns empty when the printer reports no protocol`() {
+        val repo = newRepo()
+        val silent = PrinterDevice(name = "Silent", ip = "192.168.98.1")
+        assertTrue(repo.fallbackSequence(silent, PrinterProtocol.AUTO, true, "").isEmpty())
+        assertTrue(repo.fallbackSequence(silent, PrinterProtocol.RAW, true, "").isEmpty())
+        // allowFallback=false used to take ordered.first(); it must not invent one either.
+        assertTrue(repo.fallbackSequence(silent, PrinterProtocol.AUTO, false, "").isEmpty())
+    }
+
+    @Test
+    fun `fallbackSequence still lists only protocols the printer reported`() {
+        val repo = newRepo()
+        val lpdOnly = PrinterDevice(name = "LPD", ip = "192.168.98.2", lpdSupported = true)
+        assertEquals(listOf(PrinterProtocol.LPD), repo.fallbackSequence(lpdOnly, PrinterProtocol.AUTO, true, ""))
+        val raw = PrinterDevice(name = "RAW", ip = "192.168.98.3", rawSupported = true)
+        assertEquals(listOf(PrinterProtocol.RAW), repo.fallbackSequence(raw, PrinterProtocol.AUTO, true, ""))
+    }
+
+    // ---- §46: the profile engine adds no capability sets of its own ----
+    // Characterization test, GREEN before and after the dead-field deletion: apply() on a printer
+    // that reported nothing leaves every supported* list blank (unknown), not a vendor default.
+
+    @Test
+    fun `profile engine leaves unreported capability lists blank`() {
+        val bare = PrinterDevice(name = "Bare", ip = "192.168.98.9")
+        val profiled = com.mtolba.printerhubpro.repo.PrinterProfileEngine.apply(bare)
+        assertEquals("", profiled.supportedPaperSources)
+        assertEquals("", profiled.supportedPaperSizes)
+        assertEquals("", profiled.supportedQualities)
+        assertEquals("", profiled.supportedColorModes)
+        assertEquals("", profiled.supportedDuplexModes)
+        assertEquals("", profiled.supportedResolutions)
+        assertEquals("", profiled.supportedMediaTypes)
     }
 }

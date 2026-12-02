@@ -11,11 +11,22 @@ object EslScanPlan {
     /** Size in 1/300 inch, as eSCL ThreeHundredthsOfInches. */
     data class Region(val width: Int, val height: Int)
 
+    /**
+     * Spec §16.1: the paper a scanner can be asked for, in eSCL ThreeHundredthsOfInches.
+     *
+     * A size that is missing here is refused before the lamp lights, so the list is the whole set of
+     * ISO A and B series sizes plus the North American ones a flatbed or ADF actually carries. Values
+     * are the paper's own size at 1/300 inch; the scan is then clamped to what the device advertises.
+     */
     val paperRegions: Map<String, Region> = mapOf(
+        "A3" to Region(3508, 4961),
         "A4" to Region(2480, 3508),
         "A5" to Region(1748, 2480),
+        "A6" to Region(1240, 1748),
+        "B5" to Region(2079, 2953),
         "LETTER" to Region(2550, 3300),
-        "LEGAL" to Region(2550, 4200)
+        "LEGAL" to Region(2550, 4200),
+        "TABLOID" to Region(3300, 5100)
     )
 
     data class Request(

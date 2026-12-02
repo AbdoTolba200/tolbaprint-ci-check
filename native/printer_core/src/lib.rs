@@ -3,6 +3,7 @@ mod perf_budget;
 mod label;
 mod capabilities;
 mod discovery;
+mod duplicate_suppression;
 mod identity;
 mod ipp;
 mod merge;
@@ -1024,19 +1025,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                             "isCustom": s.is_custom
                         })
                     }).collect::<Vec<_>>(),
-                    "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| {
-                        match t {
-                            crate::capabilities::models::MediaType::Plain => "Plain",
-                            crate::capabilities::models::MediaType::Glossy => "Glossy",
-                            crate::capabilities::models::MediaType::Matte => "Matte",
-                            crate::capabilities::models::MediaType::Photo => "Photo",
-                            crate::capabilities::models::MediaType::Cardstock => "Cardstock",
-                            crate::capabilities::models::MediaType::Transparency => "Transparency",
-                            crate::capabilities::models::MediaType::Envelope => "Envelope",
-                            crate::capabilities::models::MediaType::Labels => "Labels",
-                            crate::capabilities::models::MediaType::Custom(s) => s,
-                        }
-                    }).collect::<Vec<_>>(),
+                    "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| t.bridge_label()).collect::<Vec<_>>(),
                     "colorSupported": capabilities.is_color_supported(),
                     "duplexSupported": capabilities.is_duplex_supported(),
                     "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {

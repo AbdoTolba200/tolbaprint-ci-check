@@ -1,13 +1,15 @@
 package com.mtolba.printerhubpro.printing
 
-import java.util.Locale
-
 /**
- * Phase 52b2: decides at SELECTION time whether a file the app received (share
- * sheet, "open with", picker) can be printed, so an unsupported format is named
- * to the user immediately instead of failing later with a generic error.
- * Mirrors what the print pipeline really does: PDF, PNG/JPEG/WEBP images, plain
- * text, and DOCX (text only, formatting lost). Everything else is refused.
+ * Spec §8.1/§8.46: the verdict a file gets when it arrives, before anything is printed.
+ *
+ * This used to be a refusal list: html, csv, epub, tiff, svg, doc/xls/ppt, zip and every unknown type
+ * came back UNSUPPORTED and the bridge stopped the flow. The router now names every format and gives
+ * it a route, so this policy only translates that route into what the user is told. Every format is
+ * printable.
+ *
+ * [Status.UNSUPPORTED] stays in the enum because the bridge compares against it; [classify] never
+ * returns it.
  */
 object SourceFormatPolicy {
     /** NEEDS_CONVERSION: HEIC/HEIF/AVIF photos; converted to JPEG on the device before printing. */
@@ -24,62 +26,116 @@ object SourceFormatPolicy {
         val note: String = ""
     )
 
-    private val convertibleImages = mapOf(
-        "heic" to "صورة HEIC", "heif" to "صورة HEIF", "avif" to "صورة AVIF"
-    )
-    private val undecodableImages = mapOf(
-        "svg" to "صورة SVG", "tif" to "صورة TIFF", "tiff" to "صورة TIFF"
-    )
-    private val otherUnsupported = mapOf(
-        "doc" to "مستند Word القديم (DOC)",
-        "zip" to "ملف مضغوط (ZIP)", "rar" to "ملف مضغوط (RAR)", "7z" to "ملف مضغوط (7Z)",
-        "html" to "صفحة ويب (HTML)", "htm" to "صفحة ويب (HTML)",
-        "csv" to "ملف جدول (CSV)", "epub" to "كتاب إلكتروني (EPUB)", "apk" to "حزمة تطبيق (APK)",
-        "mp3" to "ملف صوت (MP3)", "mp4" to "ملف فيديو (MP4)"
-    )
+    fun extensionOf(fileName: String): String = DocumentTypeRouter.extensionOf(fileName)
 
-    fun extensionOf(fileName: String): String {
-        val token = fileName.trim().lowercase(Locale.US)
-        val dot = token.lastIndexOf('.')
-        return if (dot < 0 || dot == token.length - 1) "" else token.substring(dot + 1)
+    /**
+     * The verdict for one file. [head] is the first bytes when the caller has them: a container
+     * signature outranks a file name that may be missing or wrong.
+     */
+    fun classify(fileName: String, mimeType: String, head: ByteArray = ByteArray(0)): Verdict {
+        val plan = DocumentTypeRouter.plan(fileName, mimeType, head)
+        val status = when (plan.primary) {
+            DocumentTypeRouter.Route.PDF_RENDER,
+            DocumentTypeRouter.Route.IMAGE_RENDER ->
+                // TIFF has no guaranteed decoder on Android, so it is promised as text-only.
+                if (plan.kind == DocumentTypeRouter.Kind.TIFF_IMAGE) Status.PRINTABLE_TEXT_ONLY else Status.PRINTABLE
+            DocumentTypeRouter.Route.IMAGE_CONVERT -> Status.NEEDS_CONVERSION
+            else -> Status.PRINTABLE_TEXT_ONLY
+        }
+        return Verdict(status = status, label = plan.kind.label, note = noteFor(plan.kind))
     }
 
-    fun classify(fileName: String, mimeType: String): Verdict {
-        val ext = extensionOf(fileName)
-        val mime = mimeType.trim().lowercase(Locale.US)
-        convertibleImages[ext]?.let { return Verdict(Status.NEEDS_CONVERSION, it, CONVERSION_NOTE) }
-        if (mime in setOf("image/heic", "image/heif", "image/heic-sequence", "image/avif")) {
-            return Verdict(
-                Status.NEEDS_CONVERSION,
-                "صورة ${mime.substringAfter('/').substringBefore('-').uppercase(Locale.US)}",
-                CONVERSION_NOTE
-            )
-        }
-        undecodableImages[ext]?.let { return Verdict(Status.UNSUPPORTED, it) }
-        if (mime in setOf("image/svg+xml", "image/tiff")) {
-            return Verdict(Status.UNSUPPORTED, "صورة ${mime.substringAfter('/').substringBefore('+').uppercase(Locale.US)}")
-        }
-        if (mime.contains("pdf") || ext == "pdf") return Verdict(Status.PRINTABLE, "PDF")
-        if (mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp")) {
-            return Verdict(Status.PRINTABLE, "صورة")
-        }
-        if (mime.contains("wordprocessingml.document") || ext == "docx") {
-            return Verdict(
-                Status.PRINTABLE_TEXT_ONLY,
-                "مستند Word (DOCX)",
-                "يُطبع النص فقط بدون التنسيق أو الصور."
-            )
-        }
-        if (mime == "text/plain" || ext == "txt") {
-            return Verdict(Status.PRINTABLE_TEXT_ONLY, "نص عادي (TXT)", "يُطبع كنص عادي بدون تنسيق.")
-        }
-        UnsupportedOfficeFormat.parse(fileName)?.let { return Verdict(Status.UNSUPPORTED, it.arabicLabel) }
-        otherUnsupported[ext]?.let { return Verdict(Status.UNSUPPORTED, it) }
-        val label = when {
-            ext.isNotEmpty() -> "ملف بصيغة ${ext.uppercase(Locale.US)}"
-            mime.isNotEmpty() && mime != "application/octet-stream" -> "ملف من نوع $mime"
-            else -> "ملف بصيغة غير معروفة"
-        }
-        return Verdict(Status.UNSUPPORTED, label)
+    /** What this format will lose on the way to paper. Empty for formats that keep their look. */
+    fun noteFor(kind: DocumentTypeRouter.Kind): String = when (kind) {
+        DocumentTypeRouter.Kind.PDF,
+        DocumentTypeRouter.Kind.IMAGE -> ""
+        DocumentTypeRouter.Kind.HEIC_IMAGE -> CONVERSION_NOTE
+        DocumentTypeRouter.Kind.TIFF_IMAGE ->
+            "TIFF: قد لا يستطيع هذا الجهاز فكّها؛ إن لم يقدر تُطبع الأجزاء النصية المقروءة فقط."
+        DocumentTypeRouter.Kind.SVG_IMAGE -> "SVG: يُطبع النص فقط، والرسم نفسه لا يُطبع."
+        DocumentTypeRouter.Kind.WORD -> "مستند Word: يُطبع النص فقط، بدون التنسيق أو الصور."
+        DocumentTypeRouter.Kind.SHEET -> "جدول بيانات: يُطبع النص صفًا في سطر، بدون تنسيق أو ألوان أو صور."
+        DocumentTypeRouter.Kind.SLIDES -> "عرض شرائح: يُطبع نص كل شريحة بالترتيب، بدون تخطيط أو خلفيات أو صور."
+        DocumentTypeRouter.Kind.OPEN_DOCUMENT -> "مستند OpenDocument: يُطبع النص فقط، بدون تنسيق أو صور."
+        DocumentTypeRouter.Kind.EPUB -> "كتاب إلكتروني: يُطبع النص فصلًا بعد فصل، بدون تنسيق أو صور."
+        DocumentTypeRouter.Kind.RTF -> "نص RTF: يُطبع النص فقط، بدون تنسيق."
+        DocumentTypeRouter.Kind.HTML -> "صفحة ويب: يُطبع النص فقط، بدون تصميم الصفحة أو الصور."
+        DocumentTypeRouter.Kind.TEXT -> "نص عادي: يُطبع كما هو، بدون تنسيق."
+        DocumentTypeRouter.Kind.ARCHIVE -> "ملف مضغوط: تُطبع قائمة أسماء الملفات داخله، لا محتواها."
+        DocumentTypeRouter.Kind.MEDIA -> "ملف وسائط: تُطبع بياناته والنص المقروء منه، لا الصوت أو الفيديو."
+        DocumentTypeRouter.Kind.UNKNOWN -> "نوع غير معروف: تُطبع أجزاء النص المقروءة من بايتاته فقط."
     }
+}
+
+/**
+ * Spec §8.46: what the app may claim about a document it can read text out of.
+ *
+ * Reading the text of a .docx is not support for Word documents. The claim is therefore derived from
+ * the route, not from whether extraction succeeded: only formats whose pages are rendered as they are
+ * (PDF, images) are claimed whole; everything else is claimed as text and says what it loses. A
+ * format the router could not name is claimed as nothing at all.
+ */
+enum class Fidelity {
+    /** The original look is what gets printed. */
+    WHOLE,
+    /** Only the text gets printed; layout, tables and images are lost. */
+    TEXT_ONLY,
+    /** Nothing about the document is printed. */
+    NONE
+}
+
+object FormatClaims {
+
+    data class Claim(val fidelity: Fidelity, val note: String) {
+        val printable: Boolean get() = fidelity != Fidelity.NONE
+    }
+
+    fun claimFor(kind: DocumentTypeRouter.Kind): Claim {
+        val fidelity = when (kind) {
+            DocumentTypeRouter.Kind.PDF,
+            DocumentTypeRouter.Kind.IMAGE -> Fidelity.WHOLE
+            DocumentTypeRouter.Kind.UNKNOWN,
+            DocumentTypeRouter.Kind.MEDIA -> Fidelity.NONE
+            else -> Fidelity.TEXT_ONLY
+        }
+        return Claim(fidelity, SourceFormatPolicy.noteFor(kind))
+    }
+
+    /** Every format that is claimed whole must also have nothing to apologise for. */
+    fun claimsAreHonest(): Boolean = DocumentTypeRouter.Kind.values().all { kind ->
+        val claim = claimFor(kind)
+        claim.fidelity != Fidelity.WHOLE || claim.note.isEmpty()
+    }
+}
+
+/**
+ * Spec §8.47: what a format needs from the system before it can be printed.
+ *
+ * A requirement that is not met is named before the job starts, with the version or the component the
+ * phone is missing, instead of surfacing later as a failed print.
+ */
+object FormatRequirements {
+
+    const val NO_ENGINE = "لا يحتاج محركًا خارجيًا؛ التحويل داخل التطبيق."
+    const val PDF_ENGINE = "يستخدم عارض PDF المدمج في أندرويد (PdfRenderer) لرسم الصفحات."
+    const val HEIC_ENGINE = "تحويل HEIC/HEIF يتطلب Android 8.0 (API 26) أو أحدث، أو أن يفكّ الجهاز الترميز بنفسه."
+
+    fun requirementsFor(kind: DocumentTypeRouter.Kind): List<String> = when (kind) {
+        DocumentTypeRouter.Kind.PDF -> listOf(PDF_ENGINE)
+        DocumentTypeRouter.Kind.HEIC_IMAGE -> listOf(HEIC_ENGINE)
+        DocumentTypeRouter.Kind.TIFF_IMAGE -> listOf("فك ترميز TIFF يعتمد على الجهاز؛ عند غيابه يُطبع النص المقروء فقط.")
+        DocumentTypeRouter.Kind.MEDIA -> listOf("لا يوجد محرك وسائط للطباعة؛ تُطبع البيانات الوصفية فقط.")
+        DocumentTypeRouter.Kind.UNKNOWN -> listOf("لا محرك معروف لهذا النوع؛ تُطبع أجزاء النص المقروءة فقط.")
+        else -> listOf(NO_ENGINE)
+    }
+
+    /** True when every requirement of [kind] is satisfied on a device at [apiLevel]. */
+    fun satisfiedOn(kind: DocumentTypeRouter.Kind, apiLevel: Int): Boolean = when (kind) {
+        DocumentTypeRouter.Kind.HEIC_IMAGE -> apiLevel >= 26
+        else -> true
+    }
+
+    /** The unmet requirements, in Arabic, ready to show; empty when everything is met. */
+    fun unmetOn(kind: DocumentTypeRouter.Kind, apiLevel: Int): List<String> =
+        if (satisfiedOn(kind, apiLevel)) emptyList() else listOf(HEIC_ENGINE)
 }

@@ -335,7 +335,7 @@ impl IppCapabilityExtractor {
         }
 
         // Parse color capabilities
-        if let Some(color_modes) = self.parse_color_modes(&attributes) {
+        if let Some((color_modes, derived)) = self.parse_color_modes(&attributes) {
             capabilities.color_modes = color_modes;
             confidence += 0.15;
             let evidence_value = serde_json::to_value(&capabilities.color_modes)
@@ -344,7 +344,8 @@ impl IppCapabilityExtractor {
                 attribute::COLOR_MODES,
                 evidence_value,
                 CapabilitySource::Ipp,
-                0.9,
+                // A list read from color-supported, a boolean, is derived and not reported.
+                if derived { 0.6 } else { 0.9 },
             );
         }
 
@@ -462,6 +463,89 @@ impl IppCapabilityExtractor {
             );
         }
 
+        // The print settings the device states as limits and sets rather than flags.
+        let (copies_min, copies_max) = self.parse_copies(&attributes);
+        capabilities.copies_min = copies_min;
+        capabilities.copies_max = copies_max;
+        if let Some(min) = copies_min {
+            capabilities.record_attribute(
+                attribute::COPIES_MIN,
+                serde_json::json!(min),
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+        if let Some(max) = copies_max {
+            capabilities.record_attribute(
+                attribute::COPIES_MAX,
+                serde_json::json!(max),
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+        if let Some(default_copies) = attributes.integers("copies-default").first() {
+            if *default_copies > 0 {
+                capabilities.copies_default = Some(*default_copies as u32);
+            }
+        }
+        capabilities.pages_per_sheet_supported = self.parse_pages_per_sheet(&attributes);
+        if !capabilities.pages_per_sheet_supported.is_empty() {
+            let evidence_value = serde_json::to_value(&capabilities.pages_per_sheet_supported)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::PAGES_PER_SHEET,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+        capabilities.collation_supported = self.parse_collation(&attributes);
+        if let Some(collation) = capabilities.collation_supported {
+            capabilities.record_attribute(
+                attribute::COLLATION,
+                serde_json::json!(collation),
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+        capabilities.print_scaling_supported = self.parse_print_scaling(&attributes);
+        if !capabilities.print_scaling_supported.is_empty() {
+            let evidence_value = serde_json::to_value(&capabilities.print_scaling_supported)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::PRINT_SCALING,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
+        capabilities.margins_min = self.parse_margins(&attributes);
+        capabilities.borderless_supported = Self::borderless_from(&capabilities.margins_min);
+        let margins = &capabilities.margins_min;
+        if margins.top.is_some()
+            || margins.bottom.is_some()
+            || margins.left.is_some()
+            || margins.right.is_some()
+        {
+            let evidence_value =
+                serde_json::to_value(&capabilities.margins_min).unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::MARGINS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+        if let Some(borderless) = capabilities.borderless_supported {
+            capabilities.record_attribute(
+                attribute::BORDERLESS,
+                serde_json::json!(borderless),
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
         // Always add IPP as supported protocol
         capabilities.supported_protocols.push(Protocol::IPP);
 
@@ -488,6 +572,90 @@ impl IppCapabilityExtractor {
     /// invented, and nothing is clamped to a remembered maximum.
     fn parse_job_password_support(&self, attributes: &ReportedAttributes) -> JobPasswordSupport {
         job_password_support(attributes)
+    }
+
+    /// copies-supported is a rangeOfInteger and copies-default an integer. A device that
+    /// answers with something else has not stated a limit, so none is recorded.
+    fn parse_copies(&self, attributes: &ReportedAttributes) -> (Option<u32>, Option<u32>) {
+        let (min, max) = match attributes.range("copies-supported") {
+            Some((low, high)) if low >= 0 && high >= low => {
+                (Some(low as u32), Some(high as u32))
+            }
+            _ => (None, None),
+        };
+        (min, max)
+    }
+
+    /// number-up-supported is a set of integers: 1, 2, 4, 6, 9, 16 on a device that
+    /// offers them all.
+    fn parse_pages_per_sheet(&self, attributes: &ReportedAttributes) -> Vec<u32> {
+        let mut pages: Vec<u32> = Vec::new();
+        for value in attributes.integers("number-up-supported") {
+            if value > 0 && !pages.contains(&(value as u32)) {
+                pages.push(value as u32);
+            }
+        }
+        pages
+    }
+
+    /// multiple-document-handling-supported states whether copies can come out collated.
+    /// The attribute being present without the collated mode is a device saying it cannot.
+    /// media-*-margin-supported are integers in hundredths of a millimetre. The smallest
+    /// value listed for an edge is the least margin the device accepts there.
+    fn parse_margins(&self, attributes: &ReportedAttributes) -> MediaMargins {
+        let least = |name: &str| attributes.integers(name).into_iter().min();
+        MediaMargins {
+            top: least("media-top-margin-supported"),
+            bottom: least("media-bottom-margin-supported"),
+            left: least("media-left-margin-supported"),
+            right: least("media-right-margin-supported"),
+        }
+    }
+
+    /// Borderless needs a zero margin on every edge. A stated edge whose smallest margin
+    /// is above zero rules it out even if other edges are silent; zero on only some edges
+    /// with the rest unstated proves nothing either way.
+    fn borderless_from(margins: &MediaMargins) -> Option<bool> {
+        let edges = [margins.top, margins.bottom, margins.left, margins.right];
+        if edges.iter().any(|edge| matches!(edge, Some(m) if *m > 0)) {
+            return Some(false);
+        }
+        if edges.iter().all(|edge| *edge == Some(0)) {
+            return Some(true);
+        }
+        None
+    }
+
+    fn parse_collation(&self, attributes: &ReportedAttributes) -> Option<bool> {
+        let modes = attributes.keywords("multiple-document-handling-supported");
+        if modes.is_empty() {
+            return None;
+        }
+        Some(
+            modes
+                .iter()
+                .any(|mode| mode.eq_ignore_ascii_case("separate-documents-collated-copies")),
+        )
+    }
+
+    /// print-scaling-supported is a set of keywords; a keyword we do not know is kept as
+    /// the device's own word rather than dropped or mapped to something nearby.
+    fn parse_print_scaling(&self, attributes: &ReportedAttributes) -> Vec<PrintScaling> {
+        let mut modes: Vec<PrintScaling> = Vec::new();
+        for keyword in attributes.keywords("print-scaling-supported") {
+            let mode = match keyword.to_ascii_lowercase().as_str() {
+                "auto" => PrintScaling::Auto,
+                "auto-fit" => PrintScaling::AutoFit,
+                "fill" => PrintScaling::Fill,
+                "fit" => PrintScaling::Fit,
+                "none" => PrintScaling::NoScaling,
+                other => PrintScaling::Custom(other.to_string()),
+            };
+            if !modes.contains(&mode) {
+                modes.push(mode);
+            }
+        }
+        modes
     }
 
     /// `media-size-supported` is a set of collections: 0x34 begins one, 0x4A names a
@@ -533,14 +701,14 @@ impl IppCapabilityExtractor {
                             "x-dimension" => {
                                 if let Some(value) = row.integer() {
                                     if value > 0 {
-                                        size.width_mm = (value / 100) as u32;
+                                        size.width_mm = ((value + 50) / 100) as u32;
                                     }
                                 }
                             }
                             "y-dimension" => {
                                 if let Some(value) = row.integer() {
                                     if value > 0 {
-                                        size.height_mm = (value / 100) as u32;
+                                        size.height_mm = ((value + 50) / 100) as u32;
                                     }
                                 }
                             }
@@ -560,10 +728,52 @@ impl IppCapabilityExtractor {
         }
 
         if sizes.is_empty() {
+            // No size collections: fall back to the `media-supported` names, which carry the
+            // size in the name itself. Names that do not carry one are ignored, not guessed.
+            for name in attributes.keywords("media-supported") {
+                if let Some(size) = Self::size_from_media_name(&name) {
+                    if !sizes.contains(&size) {
+                        sizes.push(size);
+                    }
+                }
+            }
+        }
+
+        if sizes.is_empty() {
             None
         } else {
             Some(sizes)
         }
+    }
+
+    /// PWG 5101.1 self-describing name `class_name_WxH` with `mm` or `in` units, e.g.
+    /// `iso_a4_210x297mm` or `na_letter_8.5x11in`. Rounded to the nearest millimetre.
+    /// `custom_*` names are range limits, not sizes.
+    fn size_from_media_name(name: &str) -> Option<MediaSize> {
+        let parts: Vec<&str> = name.split('_').collect();
+        if parts.len() < 3 || parts[0].eq_ignore_ascii_case("custom") {
+            return None;
+        }
+        let dims = parts[parts.len() - 1];
+        let (numbers, factor) = if let Some(n) = dims.strip_suffix("mm") {
+            (n, 1.0f64)
+        } else if let Some(n) = dims.strip_suffix("in") {
+            (n, 25.4f64)
+        } else {
+            return None;
+        };
+        let (w, h) = numbers.split_once('x')?;
+        let width = w.parse::<f64>().ok()?;
+        let height = h.parse::<f64>().ok()?;
+        if !(width > 0.0 && height > 0.0) {
+            return None;
+        }
+        Some(MediaSize {
+            name: name.to_string(),
+            width_mm: (width * factor).round() as u32,
+            height_mm: (height * factor).round() as u32,
+            is_custom: false,
+        })
     }
 
     fn parse_media_types(
@@ -576,12 +786,17 @@ impl IppCapabilityExtractor {
                 "stationery" | "stationery-letterhead" | "stationery-preprinted"
                 | "stationery-prepunched" | "stationery-colored" => MediaType::Plain,
                 "photographic-glossy" | "photographic-high-gloss" => MediaType::Glossy,
-                "photographic-matte" | "photographic-satin" => MediaType::Matte,
+                "photographic-matte" => MediaType::Matte,
+                "stationery-heavyweight" => MediaType::Thick,
+                "stationery-lightweight" => MediaType::Thin,
                 "photographic" => MediaType::Photo,
-                "cardstock" | "stationery-heavyweight" => MediaType::Cardstock,
+                "cardstock" => MediaType::Cardstock,
+                k if k.starts_with("cardstock-") => MediaType::Cardstock,
                 "transparency" => MediaType::Transparency,
                 "envelope" => MediaType::Envelope,
+                k if k.starts_with("envelope-") => MediaType::Envelope,
                 "labels" => MediaType::Labels,
+                k if k.starts_with("labels-") => MediaType::Labels,
                 other => MediaType::Custom(other.to_string()),
             };
             if !types.contains(&media_type) {
@@ -598,25 +813,32 @@ impl IppCapabilityExtractor {
     fn parse_color_modes(
         &self,
         attributes: &ReportedAttributes,
-    ) -> Option<Vec<ColorMode>> {
+    ) -> Option<(Vec<ColorMode>, bool)> {
+        // The bool is true when the list is derived from color-supported, not reported.
         // print-color-mode-supported is the modern, unambiguous answer.
         let modes = attributes.keywords("print-color-mode-supported");
         if !modes.is_empty() {
             let mut out = Vec::new();
-            if modes.iter().any(|m| m.eq_ignore_ascii_case("monochrome")) {
+            // The registry's monochrome family: all of these print in one colour.
+            const MONOCHROME_FAMILY: [&str; 5] =
+                ["monochrome", "process-monochrome", "auto-monochrome", "bi-level", "process-bi-level"];
+            if modes
+                .iter()
+                .any(|m| MONOCHROME_FAMILY.iter().any(|k| m.eq_ignore_ascii_case(k)))
+            {
                 out.push(ColorMode::Monochrome);
             }
             if modes.iter().any(|m| m.eq_ignore_ascii_case("color")) {
                 out.push(ColorMode::Color);
             }
             if !out.is_empty() {
-                return Some(out);
+                return Some((out, false));
             }
         }
         // color-supported is a boolean, and it is read as one.
         match attributes.boolean("color-supported") {
-            Some(true) => Some(vec![ColorMode::Monochrome, ColorMode::Color]),
-            Some(false) => Some(vec![ColorMode::Monochrome]),
+            Some(true) => Some((vec![ColorMode::Monochrome, ColorMode::Color], true)),
+            Some(false) => Some((vec![ColorMode::Monochrome], true)),
             None => None,
         }
     }
@@ -629,14 +851,21 @@ impl IppCapabilityExtractor {
         if sides.is_empty() {
             return None;
         }
-        let mut modes = vec![DuplexMode::None];
+        let mut modes = Vec::new();
+        if sides.iter().any(|side| side.eq_ignore_ascii_case("one-sided")) {
+            modes.push(DuplexMode::None);
+        }
         if sides
             .iter()
             .any(|side| side.to_ascii_lowercase().starts_with("two-sided"))
         {
             modes.push(DuplexMode::Auto);
         }
-        Some(modes)
+        if modes.is_empty() {
+            None
+        } else {
+            Some(modes)
+        }
     }
 
     fn parse_resolutions(
@@ -675,7 +904,6 @@ impl IppCapabilityExtractor {
                 3 => PrintQuality::Draft,
                 4 => PrintQuality::Normal,
                 5 => PrintQuality::High,
-                6 => PrintQuality::Photo,
                 other => PrintQuality::Custom(other.to_string()),
             };
             if !out.contains(&quality) {
@@ -698,10 +926,13 @@ impl IppCapabilityExtractor {
         for value in attributes.integers("finishings-supported") {
             let option = match value {
                 3 => continue, // none: no finishing to report
-                4 | 20..=27 => FinishingOption::Staple,
-                5 | 50..=59 => FinishingOption::Punch,
-                10 | 60..=69 => FinishingOption::Fold,
-                11 | 70..=79 => FinishingOption::Trim,
+                // Ranges are the IANA IPP registry's finishings enums (PWG 5100.1).
+                4 | 20..=23 | 28..=35 => FinishingOption::Staple,
+                7 | 50..=53 => FinishingOption::Bind,
+                9 | 24..=27 => FinishingOption::EdgeStitch,
+                5 | 70..=89 => FinishingOption::Punch,
+                10 | 90..=101 => FinishingOption::Fold,
+                11 | 60..=63 => FinishingOption::Trim,
                 8 => FinishingOption::SaddleStitch,
                 13 => FinishingOption::Booklet,
                 _ => continue,
@@ -721,6 +952,9 @@ impl IppCapabilityExtractor {
         &self,
         attributes: &ReportedAttributes,
     ) -> Option<Vec<InputTray>> {
+        // The id below is generated from the list position. It is ours, not the printer's:
+        // the first tray can be the printer's "manual" and still get the id "tray-1".
+        // `name` is the printer's own keyword.
         let sources = attributes.keywords("media-source-supported");
         if sources.is_empty() {
             return None;
@@ -750,6 +984,8 @@ impl IppCapabilityExtractor {
         &self,
         attributes: &ReportedAttributes,
     ) -> Option<Vec<OutputTray>> {
+        // The id below is generated here from the list position. It is ours, not the
+        // printer's own identifier; `name` is the printer's own keyword.
         let bins = attributes.keywords("output-bin-supported");
         if bins.is_empty() {
             return None;
@@ -1183,5 +1419,561 @@ mod job_password_tests {
             .capabilities
             .attribute_evidence
             .contains(attribute::JOB_HOLD_UNTIL));
+    }
+
+}
+
+#[cfg(test)]
+mod print_setting_limits_tests {
+    use super::*;
+
+    /// Production-shaped: one entry per value, its IPP value tag kept, exactly what
+    /// try_extract_from_port hands to parse_attributes.
+    fn extract(rows: Vec<(&'static str, u8, &'static str)>) -> IppCapabilityResult {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
+            })
+            .collect();
+        IppCapabilityExtractor::new().parse_attributes(ReportedAttributes::from_entries(&entries))
+    }
+
+    /// copies-supported is a rangeOfInteger, and copies-default is what the device uses
+    /// when the job does not ask. Both are the device's numbers.
+    #[test]
+    fn copies_are_read_as_a_range_and_a_default() {
+        let result = extract(vec![
+            ("copies-supported", 0x33, "1-99"),
+            ("copies-default", 0x21, "3"),
+        ]);
+        assert_eq!(result.capabilities.copies_min, Some(1));
+        assert_eq!(result.capabilities.copies_max, Some(99));
+        assert_eq!(result.capabilities.copies_default, Some(3));
+        assert!(result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::COPIES_MIN));
+        assert!(result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::COPIES_MAX));
+    }
+
+    /// A device that says nothing about copies has not said "one".
+    #[test]
+    fn an_absent_copies_attribute_leaves_no_limit() {
+        let result = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert_eq!(result.capabilities.copies_min, None);
+        assert_eq!(result.capabilities.copies_max, None);
+        assert_eq!(result.capabilities.copies_default, None);
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::COPIES_MIN));
+    }
+
+    /// number-up-supported is a set of integers, and every value in it is a value the
+    /// device accepts.
+    #[test]
+    fn every_pages_per_sheet_value_is_kept() {
+        let result = extract(vec![
+            ("number-up-supported", 0x21, "1"),
+            ("number-up-supported", 0x21, "2"),
+            ("number-up-supported", 0x21, "4"),
+            ("number-up-supported", 0x21, "6"),
+            ("number-up-supported", 0x21, "9"),
+            ("number-up-supported", 0x21, "16"),
+        ]);
+        assert_eq!(
+            result.capabilities.pages_per_sheet_supported,
+            vec![1, 2, 4, 6, 9, 16]
+        );
+        assert!(result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::PAGES_PER_SHEET));
+    }
+
+    /// Collation is three states: stated and able, stated and not able, and not stated.
+    #[test]
+    fn collation_distinguishes_able_unable_and_silent() {
+        let collated = extract(vec![
+            ("multiple-document-handling-supported", 0x44, "separate-documents-collated-copies"),
+            ("multiple-document-handling-supported", 0x44, "single-document"),
+        ]);
+        assert_eq!(collated.capabilities.collation_supported, Some(true));
+        let uncollated = extract(vec![(
+            "multiple-document-handling-supported",
+            0x44,
+            "separate-documents-uncollated-copies",
+        )]);
+        assert_eq!(uncollated.capabilities.collation_supported, Some(false));
+        let silent = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert_eq!(silent.capabilities.collation_supported, None);
+        assert!(!silent
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::COLLATION));
+    }
+
+    /// print-scaling-supported is a set of keywords, each of which the device accepts.
+    #[test]
+    fn print_scaling_keywords_become_the_modes_the_device_accepts() {
+        let result = extract(vec![
+            ("print-scaling-supported", 0x44, "auto"),
+            ("print-scaling-supported", 0x44, "fit"),
+            ("print-scaling-supported", 0x44, "none"),
+            ("print-scaling-supported", 0x44, "something-new"),
+        ]);
+        assert_eq!(
+            result.capabilities.print_scaling_supported,
+            vec![
+                PrintScaling::Auto,
+                PrintScaling::Fit,
+                PrintScaling::NoScaling,
+                PrintScaling::Custom("something-new".to_string())
+            ]
+        );
+    }
+
+    /// Out-of-band answers are not values, and a set of them is not an empty set of
+    /// supported values: it is no answer at all.
+    #[test]
+    fn out_of_band_rows_do_not_become_limits_or_sets() {
+        let result = extract(vec![
+            ("copies-supported", 0x13, ""),
+            ("number-up-supported", 0x13, ""),
+            ("print-scaling-supported", 0x13, ""),
+        ]);
+        assert_eq!(result.capabilities.copies_min, None);
+        assert_eq!(result.capabilities.copies_max, None);
+        assert!(result.capabilities.pages_per_sheet_supported.is_empty());
+        assert!(result.capabilities.print_scaling_supported.is_empty());
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::PAGES_PER_SHEET));
+    }
+
+    /// Margin values come from the device in hundredths of a millimetre; the expected
+    /// numbers here are written from the attribute rows, not read back from the parser.
+    #[test]
+    fn borderless_needs_a_zero_margin_on_every_edge() {
+        let bordered = extract(vec![
+            ("media-top-margin-supported", 0x21, "423"),
+            ("media-bottom-margin-supported", 0x21, "423"),
+            ("media-left-margin-supported", 0x21, "423"),
+            ("media-right-margin-supported", 0x21, "423"),
+        ]);
+        assert_eq!(bordered.capabilities.borderless_supported, Some(false));
+        assert_eq!(bordered.capabilities.margins_min.top, Some(423));
+
+        let edge_to_edge = extract(vec![
+            ("media-top-margin-supported", 0x21, "0"),
+            ("media-top-margin-supported", 0x21, "423"),
+            ("media-bottom-margin-supported", 0x21, "0"),
+            ("media-left-margin-supported", 0x21, "0"),
+            ("media-right-margin-supported", 0x21, "0"),
+        ]);
+        assert_eq!(edge_to_edge.capabilities.borderless_supported, Some(true));
+        assert_eq!(edge_to_edge.capabilities.margins_min.top, Some(0));
+        assert!(edge_to_edge
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::BORDERLESS));
+        assert!(edge_to_edge
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::MARGINS));
+    }
+
+    #[test]
+    fn one_stated_nonzero_edge_rules_borderless_out() {
+        let r = extract(vec![("media-left-margin-supported", 0x21, "500")]);
+        assert_eq!(r.capabilities.borderless_supported, Some(false));
+    }
+
+    #[test]
+    fn zero_on_some_edges_with_the_rest_silent_proves_nothing() {
+        let r = extract(vec![
+            ("media-top-margin-supported", 0x21, "0"),
+            ("media-bottom-margin-supported", 0x21, "0"),
+        ]);
+        assert_eq!(r.capabilities.borderless_supported, None);
+        assert_eq!(r.capabilities.margins_min.top, Some(0));
+        assert_eq!(r.capabilities.margins_min.left, None);
+        assert!(!r
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::BORDERLESS));
+    }
+
+    #[test]
+    fn a_silent_device_states_no_margins_and_no_borderless() {
+        let r = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert_eq!(r.capabilities.margins_min, MediaMargins::default());
+        assert_eq!(r.capabilities.borderless_supported, None);
+        assert!(!r
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::MARGINS));
+    }
+
+    #[test]
+    fn out_of_band_margin_rows_are_not_a_margin_of_zero() {
+        let r = extract(vec![
+            ("media-top-margin-supported", 0x13, ""),
+            ("media-bottom-margin-supported", 0x13, ""),
+            ("media-left-margin-supported", 0x13, ""),
+            ("media-right-margin-supported", 0x13, ""),
+        ]);
+        assert_eq!(r.capabilities.margins_min, MediaMargins::default());
+        assert_eq!(r.capabilities.borderless_supported, None);
+    }
+
+    /// Expected enums come from the IANA IPP registry (finishings, RFC 8011 and PWG 5100.1):
+    /// 4 staple, 5 punch, 8 saddle-stitch, 10 fold, 11 trim, 13 booklet-maker,
+    /// 20-23 and 28-35 staple-*, 60-63 trim-after-*, 70-89 punch-*, 90-101 fold-*,
+    /// 50-53 bind-*, 24-27 edge-stitch-*. They are not copied from the extractor.
+    #[test]
+    fn finishing_enums_follow_the_registry_not_a_nearby_range() {
+        let finishings = |values: Vec<&'static str>| {
+            extract(values.into_iter().map(|v| ("finishings-supported", 0x23, v)).collect())
+                .capabilities
+                .finishing_options
+        };
+        assert_eq!(finishings(vec!["70"]), vec![FinishingOption::Punch], "70 is punch-top-left");
+        assert_eq!(finishings(vec!["89"]), vec![FinishingOption::Punch], "89 is punch-multiple-bottom");
+        assert_eq!(finishings(vec!["90"]), vec![FinishingOption::Fold], "90 is fold-accordion");
+        assert_eq!(finishings(vec!["101"]), vec![FinishingOption::Fold], "101 is fold-engineering-z");
+        assert_eq!(finishings(vec!["60"]), vec![FinishingOption::Trim], "60 is trim-after-pages");
+        assert_eq!(finishings(vec!["63"]), vec![FinishingOption::Trim], "63 is trim-after-job");
+        assert_eq!(finishings(vec!["28"]), vec![FinishingOption::Staple], "28 is staple-dual-left");
+        assert_eq!(finishings(vec!["35"]), vec![FinishingOption::Staple], "35 is staple-triple-bottom");
+    }
+
+    /// Every boundary of every range, both sides. Expected values are the IANA IPP registry
+    /// (finishings): 6 cover, 7 bind, 8 saddle-stitch, 9 edge-stitch, 10 fold, 11 trim,
+    /// 12 bale, 13 booklet-maker, 14 jog-offset, 15 coat, 16 laminate, 19 unassigned,
+    /// 20-23 staple-*, 24-27 edge-stitch-*, 28-35 staple-dual/triple-*, 36 unassigned,
+    /// 50-53 bind-*, 54 unassigned, 60-63 trim-after-*, 64 unassigned, 70-89 punch-*,
+    /// 90-101 fold-*, 102 unassigned.
+    #[test]
+    fn finishing_range_boundaries_hold_on_both_sides() {
+        use FinishingOption::*;
+        let table: Vec<(&'static str, Vec<FinishingOption>)> = vec![
+            ("3", vec![]),
+            ("4", vec![Staple]),
+            ("5", vec![Punch]),
+            ("6", vec![]),
+            ("7", vec![Bind]),
+            ("8", vec![SaddleStitch]),
+            ("9", vec![EdgeStitch]),
+            ("10", vec![Fold]),
+            ("11", vec![Trim]),
+            ("12", vec![]),
+            ("13", vec![Booklet]),
+            ("19", vec![]),
+            ("20", vec![Staple]),
+            ("23", vec![Staple]),
+            ("24", vec![EdgeStitch]),
+            ("27", vec![EdgeStitch]),
+            ("28", vec![Staple]),
+            ("35", vec![Staple]),
+            ("36", vec![]),
+            ("49", vec![]),
+            ("50", vec![Bind]),
+            ("53", vec![Bind]),
+            ("54", vec![]),
+            ("59", vec![]),
+            ("60", vec![Trim]),
+            ("63", vec![Trim]),
+            ("64", vec![]),
+            ("69", vec![]),
+            ("70", vec![Punch]),
+            ("89", vec![Punch]),
+            ("90", vec![Fold]),
+            ("101", vec![Fold]),
+            ("102", vec![]),
+        ];
+        for (value, expected) in table {
+            let got = extract(vec![("finishings-supported", 0x23, value)])
+                .capabilities
+                .finishing_options;
+            assert_eq!(got, expected, "finishings enum {value}");
+        }
+    }
+
+    #[test]
+    fn a_bind_only_printer_reports_bind_not_nothing() {
+        let r = extract(vec![
+            ("finishings-supported", 0x23, "3"),
+            ("finishings-supported", 0x23, "50"),
+        ]);
+        assert_eq!(r.capabilities.finishing_options, vec![FinishingOption::Bind]);
+    }
+
+    /// Media-type keywords are the IANA IPP registry's (media-type): cardstock, cardstock-coated,
+    /// cardstock-heavyweight, cardstock-lightweight, stationery-heavyweight, labels, labels-glossy,
+    /// envelope, envelope-window, photographic-matte, photographic-satin. A heavyweight
+    /// stationery is heavyweight paper, not cardstock; the printer's own word is kept.
+    fn media_types_of(keywords: Vec<&'static str>) -> Vec<MediaType> {
+        extract(keywords.into_iter().map(|k| ("media-type-supported", 0x44, k)).collect())
+            .capabilities
+            .supported_media_types
+    }
+
+    #[test]
+    fn heavyweight_stationery_is_not_reported_as_cardstock() {
+        assert_eq!(
+            media_types_of(vec!["stationery-heavyweight"]),
+            vec![MediaType::Thick]
+        );
+        assert!(!media_types_of(vec!["stationery-heavyweight"]).contains(&MediaType::Cardstock));
+    }
+
+    #[test]
+    fn lightweight_stationery_is_thin_and_not_plain() {
+        assert_eq!(media_types_of(vec!["stationery-lightweight"]), vec![MediaType::Thin]);
+    }
+
+    #[test]
+    fn a_thick_printer_serialises_to_the_bridge_word_thick() {
+        let types = media_types_of(vec!["stationery-heavyweight", "stationery-lightweight"]);
+        let words: Vec<&str> = types.iter().map(|t| t.bridge_label()).collect();
+        assert_eq!(words, vec!["Thick", "Thin"]);
+    }
+
+    #[test]
+    fn the_cardstock_family_is_cardstock() {
+        assert_eq!(
+            media_types_of(vec!["cardstock", "cardstock-heavyweight", "cardstock-lightweight", "cardstock-coated"]),
+            vec![MediaType::Cardstock]
+        );
+    }
+
+    #[test]
+    fn label_and_envelope_variants_are_labels_and_envelopes_not_glossy_or_custom() {
+        assert_eq!(media_types_of(vec!["labels", "labels-glossy"]), vec![MediaType::Labels]);
+        assert_eq!(media_types_of(vec!["envelope", "envelope-window"]), vec![MediaType::Envelope]);
+    }
+
+    #[test]
+    fn satin_is_not_claimed_as_matte() {
+        assert_eq!(
+            media_types_of(vec!["photographic-satin"]),
+            vec![MediaType::Custom("photographic-satin".to_string())]
+        );
+        assert_eq!(media_types_of(vec!["photographic-matte"]), vec![MediaType::Matte]);
+    }
+
+    #[test]
+    fn plain_and_unknown_media_types_keep_their_meaning() {
+        assert_eq!(media_types_of(vec!["stationery"]), vec![MediaType::Plain]);
+        assert_eq!(
+            media_types_of(vec!["tab-stock"]),
+            vec![MediaType::Custom("tab-stock".to_string())]
+        );
+    }
+
+    /// The tray id is ours (list position). The name is the printer's own keyword. So the
+    /// first tray here has id "tray-1" and name "manual": the id says nothing about the
+    /// printer's own "tray-1".
+    #[test]
+    fn input_tray_ids_are_positional_and_names_are_the_printers_keywords() {
+        let r = extract(vec![
+            ("media-source-supported", 0x44, "manual"),
+            ("media-source-supported", 0x44, "tray-2"),
+        ]);
+        let trays = r.capabilities.input_trays;
+        assert_eq!(trays.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["tray-1", "tray-2"]);
+        assert_eq!(trays.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["manual", "tray-2"]);
+    }
+
+    /// A device that reports no paper, colour, duplex, resolution or quality attributes
+    /// must not come back with an A4/Letter, mono, no-duplex, 300 dpi, RAW printer.
+    #[test]
+    fn a_silent_device_reports_no_invented_capabilities() {
+        let caps = extract(vec![("printer-name", 0x42, "Quiet 200")]).capabilities;
+        assert!(caps.supported_media_sizes.is_empty());
+        assert!(caps.supported_media_types.is_empty());
+        assert!(caps.color_modes.is_empty());
+        assert!(caps.duplex_modes.is_empty());
+        assert!(caps.resolutions.is_empty());
+        assert!(caps.print_qualities.is_empty());
+        assert_eq!(caps.supported_protocols, vec![Protocol::IPP], "only IPP, which this source speaks");
+    }
+
+    /// PWG media sizes are in hundredths of a millimetre and are not whole millimetres:
+    /// na_letter_8.5x11in is 21590 x 27940 (215.9 x 279.4), na_legal 21590 x 35560
+    /// (215.9 x 355.6), na_executive 18415 x 26670 (184.15 x 266.7). The whole-mm value is
+    /// the nearest one, as Letter was always shown as 216 x 279. Truncating gave 215 x 279.
+    fn size_of(name: &'static str, x: &'static str, y: &'static str) -> MediaSize {
+        let caps = extract(vec![
+            ("media-size-supported", 0x34, ""),
+            ("media-size-supported", 0x4A, "x-dimension"),
+            ("media-size-supported", 0x21, x),
+            ("media-size-supported", 0x4A, "y-dimension"),
+            ("media-size-supported", 0x21, y),
+            ("media-size-supported", 0x4A, "media-size-name"),
+            ("media-size-supported", 0x44, name),
+            ("media-size-supported", 0x37, ""),
+        ])
+        .capabilities;
+        caps.supported_media_sizes.into_iter().next().expect("one size")
+    }
+
+    #[test]
+    fn media_sizes_round_to_the_nearest_millimetre_not_down() {
+        let letter = size_of("na_letter_8.5x11in", "21590", "27940");
+        assert_eq!((letter.width_mm, letter.height_mm), (216, 279));
+        let legal = size_of("na_legal_8.5x14in", "21590", "35560");
+        assert_eq!((legal.width_mm, legal.height_mm), (216, 356));
+        let executive = size_of("na_executive_7.25x10.5in", "18415", "26670");
+        assert_eq!((executive.width_mm, executive.height_mm), (184, 267));
+    }
+
+    #[test]
+    fn whole_millimetre_sizes_are_unchanged() {
+        let a4 = size_of("iso_a4_210x297mm", "21000", "29700");
+        assert_eq!((a4.width_mm, a4.height_mm), (210, 297));
+        let a3 = size_of("iso_a3_297x420mm", "29700", "42000");
+        assert_eq!((a3.width_mm, a3.height_mm), (297, 420));
+    }
+
+    /// Many printers send only `media-supported`, a list of PWG 5101.1 self-describing names
+    /// (class_name_WxH, in mm or in), and no `media-size-supported` collections. The names
+    /// are the registry's; the dimensions below are written by hand from the name:
+    /// iso_a4_210x297mm = 210 x 297, na_letter_8.5x11in = 215.9 x 279.4 (216 x 279),
+    /// na_legal_8.5x14in = 215.9 x 355.6 (216 x 356), iso_a3_297x420mm = 297 x 420.
+    /// custom_min_* and custom_max_* are the limits of a custom range, not paper sizes.
+    #[test]
+    fn media_supported_names_give_sizes_when_there_are_no_size_collections() {
+        let caps = extract(vec![
+            ("media-supported", 0x44, "iso_a4_210x297mm"),
+            ("media-supported", 0x44, "na_letter_8.5x11in"),
+            ("media-supported", 0x44, "na_legal_8.5x14in"),
+            ("media-supported", 0x44, "iso_a3_297x420mm"),
+            ("media-supported", 0x44, "custom_min_89x127mm"),
+            ("media-supported", 0x44, "custom_max_320x1200mm"),
+            ("media-supported", 0x44, "something-the-printer-invented"),
+        ])
+        .capabilities;
+        let got: Vec<(&str, u32, u32)> = caps
+            .supported_media_sizes
+            .iter()
+            .map(|s| (s.name.as_str(), s.width_mm, s.height_mm))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("iso_a4_210x297mm", 210, 297),
+                ("na_letter_8.5x11in", 216, 279),
+                ("na_legal_8.5x14in", 216, 356),
+                ("iso_a3_297x420mm", 297, 420),
+            ]
+        );
+        assert!(caps.supported_media_sizes.iter().all(|s| !s.is_custom));
+    }
+
+    #[test]
+    fn size_collections_win_over_the_name_list() {
+        let caps = extract(vec![
+            ("media-size-supported", 0x34, ""),
+            ("media-size-supported", 0x4A, "x-dimension"),
+            ("media-size-supported", 0x21, "14800"),
+            ("media-size-supported", 0x4A, "y-dimension"),
+            ("media-size-supported", 0x21, "21000"),
+            ("media-size-supported", 0x4A, "media-size-name"),
+            ("media-size-supported", 0x44, "iso_a5_148x210mm"),
+            ("media-size-supported", 0x37, ""),
+            ("media-supported", 0x44, "iso_a4_210x297mm"),
+        ])
+        .capabilities;
+        let names: Vec<&str> = caps.supported_media_sizes.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["iso_a5_148x210mm"]);
+    }
+
+    #[test]
+    fn names_that_are_not_sizes_give_no_sizes() {
+        let caps = extract(vec![
+            ("media-supported", 0x44, "custom_min_89x127mm"),
+            ("media-supported", 0x44, "auto"),
+        ])
+        .capabilities;
+        assert!(caps.supported_media_sizes.is_empty());
+    }
+
+    /// IANA IPP registry (print-quality): 3 draft, 4 normal, 5 high. There is no 6. A value
+    /// the registry does not define is kept as the device's own number, not named Photo.
+    #[test]
+    fn print_quality_enums_follow_the_registry_and_do_not_invent_photo() {
+        let q = |value: &'static str| {
+            extract(vec![("print-quality-supported", 0x23, value)]).capabilities.print_qualities
+        };
+        assert_eq!(q("3"), vec![PrintQuality::Draft]);
+        assert_eq!(q("4"), vec![PrintQuality::Normal]);
+        assert_eq!(q("5"), vec![PrintQuality::High]);
+        assert_eq!(q("6"), vec![PrintQuality::Custom("6".to_string())]);
+    }
+
+    /// IANA IPP registry (print-color-mode): the monochrome family is monochrome,
+    /// process-monochrome, auto-monochrome, bi-level and process-bi-level. A printer that
+    /// reports only those is a monochrome printer, not an unknown one.
+    #[test]
+    fn the_monochrome_family_of_print_color_modes_is_monochrome() {
+        for keyword in ["monochrome", "process-monochrome", "auto-monochrome", "bi-level", "process-bi-level"] {
+            let caps = extract(vec![("print-color-mode-supported", 0x44, keyword)]).capabilities;
+            assert_eq!(caps.color_modes, vec![ColorMode::Monochrome], "{keyword}");
+        }
+        let both = extract(vec![
+            ("print-color-mode-supported", 0x44, "auto"),
+            ("print-color-mode-supported", 0x44, "color"),
+            ("print-color-mode-supported", 0x44, "process-monochrome"),
+        ])
+        .capabilities;
+        assert_eq!(both.color_modes, vec![ColorMode::Monochrome, ColorMode::Color]);
+    }
+
+    /// sides-supported (registry): one-sided, two-sided-long-edge, two-sided-short-edge.
+    /// One-sided is only reported when the device lists it.
+    #[test]
+    fn one_sided_is_only_reported_when_the_device_lists_it() {
+        let sides = |values: Vec<&'static str>| {
+            extract(values.into_iter().map(|v| ("sides-supported", 0x44, v)).collect())
+                .capabilities
+                .duplex_modes
+        };
+        assert_eq!(sides(vec!["one-sided"]), vec![DuplexMode::None]);
+        assert_eq!(sides(vec!["one-sided", "two-sided-long-edge"]), vec![DuplexMode::None, DuplexMode::Auto]);
+        assert_eq!(sides(vec!["two-sided-short-edge"]), vec![DuplexMode::Auto]);
+    }
+
+    /// color-supported is a boolean, not a list of modes. `true` says the device prints in
+    /// colour; it does not say it offers a monochrome mode, though colour devices do. The
+    /// mode list is then derived from that boolean, so its claim carries a lower confidence
+    /// than a list the device sent itself (print-color-mode-supported). The model has no
+    /// "derived" field; the confidence is the only place this difference can be kept.
+    #[test]
+    fn a_colour_mode_list_derived_from_color_supported_is_less_trusted_than_a_reported_one() {
+        let confidence = |rows: Vec<(&'static str, u8, &'static str)>| {
+            extract(rows)
+                .capabilities
+                .attribute_evidence
+                .get(attribute::COLOR_MODES)
+                .map(|claim| claim.confidence)
+                .expect("a colour mode claim")
+        };
+        let reported = confidence(vec![
+            ("print-color-mode-supported", 0x44, "color"),
+            ("print-color-mode-supported", 0x44, "monochrome"),
+        ]);
+        let derived = confidence(vec![("color-supported", 0x22, "true")]);
+        assert!((reported - 0.9).abs() < 1e-6, "reported list keeps 0.9, got {reported}");
+        assert!((derived - 0.6).abs() < 1e-6, "derived list is 0.6, got {derived}");
     }
 }

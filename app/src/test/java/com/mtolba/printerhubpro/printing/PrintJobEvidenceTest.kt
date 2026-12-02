@@ -143,7 +143,8 @@ class PrintJobEvidenceTest {
         assertEquals(listOf(0, 1), confirmedIndexes(intake))
         assertEquals(PrintRecoveryPlanner.UnitState.UNKNOWN, stateOf(intake, 3))
         assertTrue(intake.gaps.any { it.contains("لم تعد مدرجة") })
-        assertFalse(intake.originalMayStillBeRunning)
+        // The old assertion treated absence from a listing as proof of a stop. It asserted the bug.
+        assertTrue(intake.originalMayStillBeRunning)
     }
 
     @Test

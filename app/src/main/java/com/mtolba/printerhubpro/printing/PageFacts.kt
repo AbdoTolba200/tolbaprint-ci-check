@@ -117,6 +117,87 @@ object ColourSampleAggregator {
 }
 
 /**
+ * Spec §8.23/§8.14-§8.16: how much of a photo to decode before printing it.
+ *
+ * A phone camera photo is 12 to 50 megapixels; decoding it at full size to draw it on one A4 page is
+ * hundreds of megabytes of bitmap and an out-of-memory crash on a real device. The decoder can sample
+ * while it reads, so the size is chosen before decoding: never below 300 dpi at the page size, and
+ * never more pixels than the page can use.
+ */
+object ImageDownsampler {
+
+    /** Print resolution the sample keeps: below this a photo starts to look soft on paper. */
+    const val TARGET_DPI = 300
+
+    /** Pixels needed across [pagePoints] points of paper to reach [TARGET_DPI]. */
+    fun targetPixels(pagePoints: Int): Int = (pagePoints.toLong() * TARGET_DPI / 72L).toInt().coerceAtLeast(1)
+
+    /**
+     * The power-of-two sample size for the bitmap decoder, so the decoded bitmap still covers the page
+     * at [TARGET_DPI]. Returns 1 when the source is already small enough, and never exceeds 32.
+     */
+    fun sampleSizeFor(sourceWidth: Int, sourceHeight: Int, pageWidthPoints: Int, pageHeightPoints: Int): Int {
+        if (sourceWidth <= 0 || sourceHeight <= 0) return 1
+        val targetWidth = targetPixels(pageWidthPoints)
+        val targetHeight = targetPixels(pageHeightPoints)
+        var sample = 1
+        while (sample < 32 &&
+            sourceWidth / (sample * 2) >= targetWidth &&
+            sourceHeight / (sample * 2) >= targetHeight
+        ) {
+            sample *= 2
+        }
+        return sample
+    }
+}
+/**
+ * Spec §32.2/§8.51: the facts of a document whose text we can read but whose layout we cannot render.
+ *
+ * The page count is the count the print path will really produce, because both use the same splitter
+ * at the same lines-per-page. Nothing here is measured from the original document, and the note the
+ * caller shows says so.
+ */
+object TextDocumentFacts {
+
+    /** The layout the text pages are really drawn with: 12 pt, 1.15 spacing, A4, 36 pt margins. */
+    val DEFAULT_LAYOUT: TextPageMetrics = TextPageMetrics()
+
+    /** Lines that fit on one A4 page at [DEFAULT_LAYOUT]; the page count and the drawing agree on it. */
+    val LINES_PER_PAGE: Int get() = DEFAULT_LAYOUT.linesPerPage
+
+    /** The paper this text will actually be laid out on. */
+    const val PAGE_SIZE = "A4"
+
+    fun factsFor(text: String): DocumentFacts {
+        val pages = TextPageSplitter.split(text, LINES_PER_PAGE)
+        return DocumentFacts(
+            totalPages = pages.size,
+            selectedPages = null,
+            copies = 1,
+            duplex = false,
+            pageSizes = List(pages.size) { PAGE_SIZE },
+            scannedPages = null,
+            // The text is drawn in black, so the page really carries no colour.
+            colourPages = 0
+        )
+    }
+}
+/**
+ * Spec §8.2/§8.3/§8.51: how laid-out text becomes pages.
+ *
+ * The adapter and the confirm sheet must agree on the page count, so the split lives here, once, and
+ * both read it. Pure Kotlin: no paint, no canvas, no device.
+ */
+object TextPageSplitter {
+
+    /** Pages of at most [linesPerPage] lines each. Empty text is one empty page, never zero pages. */
+    fun split(text: String, linesPerPage: Int): List<List<String>> {
+        val perPage = if (linesPerPage < 1) 1 else linesPerPage
+        val lines = text.replace("\r\n", "\n").split('\n')
+        return lines.chunked(perPage)
+    }
+}
+/**
  * Spec §8.1/§8.46: what a file is, and how it reaches paper.
  *
  * The app receives whatever the share sheet, the picker or "open with" hands it. This router names the
@@ -358,5 +439,277 @@ object DocumentTypeRouter {
             builder.append((head[at + index].toInt() and 0xFF).toChar())
         }
         return builder.toString()
+    }
+}
+
+/**
+ * Spec §8.42: the font the extracted text is printed in.
+ *
+ * The printed text is Arabic most of the time, so the only families offered are ones whose Arabic
+ * coverage the app relies on. A requested family that is unknown, or known to be Latin-only, is not
+ * used silently: the default is used and the reason is returned in Arabic for the confirm sheet.
+ */
+enum class TextFontFamily(val androidFamily: String, val coversArabic: Boolean) {
+    SANS("sans-serif", true),
+    SERIF("serif", true),
+    MONO("monospace", true),
+    CURSIVE("cursive", false)
+}
+
+object TextPageFont {
+
+    val DEFAULT = TextFontFamily.SANS
+
+    /** [family] is what will be drawn; [note] is empty when nothing had to be changed. */
+    data class Resolution(val family: TextFontFamily, val note: String) {
+        val changed: Boolean get() = note.isNotEmpty()
+    }
+
+    fun resolve(requested: String?): Resolution {
+        val name = requested?.trim().orEmpty()
+        if (name.isEmpty()) return Resolution(DEFAULT, "")
+        val match = TextFontFamily.values().firstOrNull {
+            it.androidFamily.equals(name, ignoreCase = true) || it.name.equals(name, ignoreCase = true)
+        }
+        if (match == null) {
+            return Resolution(DEFAULT, "الخط \"$name\" غير متاح في التطبيق؛ استُخدم الخط الافتراضي.")
+        }
+        if (!match.coversArabic) {
+            return Resolution(DEFAULT, "الخط \"$name\" لا يغطي الحروف العربية؛ استُخدم الخط الافتراضي.")
+        }
+        return Resolution(match, "")
+    }
+
+    /** Families the user can pick from: only those that keep Arabic letters intact. */
+    fun choices(): List<TextFontFamily> = TextFontFamily.values().filter { it.coversArabic }
+}
+
+/**
+ * Spec §8.43, with the margins of §8.28/§8.44 as its inputs: the size the text is drawn at, and how
+ * many lines that leaves on a page.
+ *
+ * The line count is computed from the font size, the spacing, the paper and the margins, so the page
+ * count on the confirm sheet is the count the drawing will produce. A size outside 6 to 72 pt is not
+ * silently accepted: it is clamped and the clamp is reported, because a 2 pt page is not a page.
+ */
+data class TextPageMetrics(
+    val fontSizePt: Int = 12,
+    val lineSpacingPercent: Int = 115,
+    val topMarginPt: Int = 36,
+    val bottomMarginPt: Int = 36,
+    val leftMarginPt: Int = 36,
+    val rightMarginPt: Int = 36,
+    val pageHeightPt: Int = A4_HEIGHT_PT,
+    val pageWidthPt: Int = A4_WIDTH_PT
+) {
+    companion object {
+        const val MIN_FONT_PT = 6
+        const val MAX_FONT_PT = 72
+        const val A4_HEIGHT_PT = 842
+        const val A4_WIDTH_PT = 595
+        const val LETTER_HEIGHT_PT = 792
+    }
+
+    /** The size that will actually be drawn, after clamping. */
+    val fontPt: Int get() = fontSizePt.coerceIn(MIN_FONT_PT, MAX_FONT_PT)
+
+    /** Height of one line in points, spacing included. */
+    val lineHeightPt: Float get() = fontPt * (lineSpacingPercent.coerceAtLeast(100) / 100f)
+
+    /** Height left for text between the top and bottom margins. */
+    val textHeightPt: Int get() = (pageHeightPt - topMarginPt - bottomMarginPt).coerceAtLeast(0)
+
+    /** Width left for text between the right and left margins. */
+    val textWidthPt: Int get() = (pageWidthPt - leftMarginPt - rightMarginPt).coerceAtLeast(0)
+
+    /** Whole lines that fit on one page. Never zero: a page always holds one line. */
+    val linesPerPage: Int
+        get() {
+            val height = lineHeightPt
+            if (height <= 0f) return 1
+            return maxOf(1, (textHeightPt / height).toInt())
+        }
+
+    /** Empty when the requested size is usable, otherwise what the user is told. */
+    val fontSizeNote: String
+        get() = if (fontSizePt == fontPt) "" else "حجم الخط $fontSizePt غير مسموح؛ استُخدم $fontPt نقطة."
+
+    fun withFontSize(points: Int): TextPageMetrics = copy(fontSizePt = points)
+
+    fun withMargins(margins: TextPageMargins): TextPageMetrics = copy(
+        topMarginPt = margins.topPt,
+        bottomMarginPt = margins.bottomPt,
+        leftMarginPt = margins.leftPt,
+        rightMarginPt = margins.rightPt
+    )
+
+    fun landscape(): TextPageMetrics = withOrientation(PageOrientation.LANDSCAPE)
+}
+
+/**
+ * Spec §8.28 / §8.44: the margins the extracted text is printed inside.
+ *
+ * Margins are the one setting where a bad value destroys the page: a margin wider than the paper
+ * leaves nothing to print on, and a printer cannot show an error for it. So the values are clamped to
+ * what still leaves a usable text block, and any clamp is reported in Arabic rather than applied
+ * silently.
+ */
+data class TextPageMargins(
+    val topPt: Int = DEFAULT_PT,
+    val bottomPt: Int = DEFAULT_PT,
+    val leftPt: Int = DEFAULT_PT,
+    val rightPt: Int = DEFAULT_PT
+) {
+    companion object {
+        const val DEFAULT_PT = 36
+
+        /** At least one 12 pt line must still fit between top and bottom. */
+        const val MIN_TEXT_HEIGHT_PT = 12
+
+        /** An inch: narrower than this and Arabic words break in the middle. */
+        const val MIN_TEXT_WIDTH_PT = 72
+    }
+
+    data class Normalized(val margins: TextPageMargins, val note: String) {
+        val changed: Boolean get() = note.isNotEmpty()
+    }
+
+    fun normalized(
+        pageWidthPt: Int = TextPageMetrics.A4_WIDTH_PT,
+        pageHeightPt: Int = TextPageMetrics.A4_HEIGHT_PT
+    ): Normalized {
+        val maxVertical = maxOf(0, (pageHeightPt - MIN_TEXT_HEIGHT_PT) / 2)
+        val maxHorizontal = maxOf(0, (pageWidthPt - MIN_TEXT_WIDTH_PT) / 2)
+        val fixed = TextPageMargins(
+            topPt = topPt.coerceIn(0, maxVertical),
+            bottomPt = bottomPt.coerceIn(0, maxVertical),
+            leftPt = leftPt.coerceIn(0, maxHorizontal),
+            rightPt = rightPt.coerceIn(0, maxHorizontal)
+        )
+        if (fixed == this) return Normalized(this, "")
+        return Normalized(
+            fixed,
+            "الهوامش المطلوبة لا تترك مساحة كافية للنص؛ استُخدمت الهوامش " +
+                "${fixed.topPt}/${fixed.bottomPt}/${fixed.leftPt}/${fixed.rightPt} نقطة (أعلى/أسفل/يمين/يسار)."
+        )
+    }
+}
+
+/** Spec §8.33: which way round the text page is printed. */
+enum class PageOrientation(val label: String) {
+    PORTRAIT("طولي"),
+    LANDSCAPE("عرضي")
+}
+
+/**
+ * Spec §8.33: turning the text page sideways.
+ *
+ * The paper is swapped, not rotated afterwards: the line count and the text width are recomputed from
+ * the new dimensions, so a landscape page really holds landscape lines and the page count changes with
+ * it. Rotating a finished portrait page would keep 55 lines on a page that is 247 pt shorter.
+ */
+fun TextPageMetrics.withOrientation(orientation: PageOrientation): TextPageMetrics = when (orientation) {
+    PageOrientation.PORTRAIT -> copy(
+        pageHeightPt = maxOf(pageHeightPt, pageWidthPt),
+        pageWidthPt = minOf(pageHeightPt, pageWidthPt)
+    )
+    PageOrientation.LANDSCAPE -> copy(
+        pageHeightPt = minOf(pageHeightPt, pageWidthPt),
+        pageWidthPt = maxOf(pageHeightPt, pageWidthPt)
+    )
+}
+
+/** The orientation these dimensions describe. */
+val TextPageMetrics.orientation: PageOrientation
+    get() = if (pageWidthPt > pageHeightPt) PageOrientation.LANDSCAPE else PageOrientation.PORTRAIT
+
+/** Spec §8.12: how the text page is scaled. */
+enum class TextScaleMode(val label: String) {
+    ACTUAL("حجم فعلي"),
+    PERCENT("نسبة مئوية")
+}
+
+/**
+ * Spec §8.12: scaling the extracted text on the page.
+ *
+ * Scaling is applied to the type size, not to a finished bitmap, so the lines are redrawn at the new
+ * size and the line count follows. The percentage is held between 50 and 200: below 50 the Arabic
+ * letters stop being legible on paper, above 200 a page holds two words. A request outside that range
+ * is clamped and said out loud instead of being honoured quietly.
+ */
+object TextPageScaling {
+
+    const val MIN_PERCENT = 50
+    const val MAX_PERCENT = 200
+
+    data class Scaled(val metrics: TextPageMetrics, val percent: Int, val note: String) {
+        val changed: Boolean get() = note.isNotEmpty()
+    }
+
+    fun scale(base: TextPageMetrics, percent: Int): Scaled {
+        val used = percent.coerceIn(MIN_PERCENT, MAX_PERCENT)
+        val scaledPt = (base.fontPt * used + 50) / 100
+        val metrics = base.withFontSize(scaledPt)
+        val notes = mutableListOf<String>()
+        if (used != percent) {
+            notes += "النسبة $percent خارج المدى $MIN_PERCENT إلى $MAX_PERCENT؛ استُخدمت $used٪."
+        }
+        if (metrics.fontPt != scaledPt) {
+            notes += "حجم الخط بعد التحجيم $scaledPt نقطة خارج المدى المسموح؛ استُخدم ${metrics.fontPt} نقطة."
+        }
+        return Scaled(metrics, used, notes.joinToString(" "))
+    }
+}
+
+/**
+ * Spec §8.21: fitting the text to a number of pages.
+ *
+ * "Fit to 2 pages" is answered by shrinking the type until the text really fits, never by cutting the
+ * text. If even the smallest allowed type does not fit, the plan says how many pages it will really
+ * take rather than promising a page count the printer cannot deliver.
+ */
+object TextPageFitting {
+
+    data class Fitted(
+        val metrics: TextPageMetrics,
+        val pages: Int,
+        val targetPages: Int,
+        val note: String
+    ) {
+        /** True when the text really fits the pages that were asked for. */
+        val fits: Boolean get() = pages <= targetPages
+    }
+
+    fun fitToPages(totalLines: Int, targetPages: Int, base: TextPageMetrics): Fitted {
+        val lines = totalLines.coerceAtLeast(1)
+        val target = targetPages.coerceAtLeast(1)
+        val neededPerPage = (lines + target - 1) / target
+        val smallest = base.withFontSize(TextPageMetrics.MIN_FONT_PT)
+
+        if (smallest.linesPerPage < neededPerPage) {
+            val pages = (lines + smallest.linesPerPage - 1) / smallest.linesPerPage
+            return Fitted(
+                smallest,
+                pages,
+                target,
+                "النص أطول من أن يُلائم في $target صفحة حتى بأصغر حجم خط؛ سيُطبع على $pages صفحة."
+            )
+        }
+
+        var chosen = smallest
+        for (pt in base.fontPt downTo TextPageMetrics.MIN_FONT_PT) {
+            val candidate = base.withFontSize(pt)
+            if (candidate.linesPerPage >= neededPerPage) {
+                chosen = candidate
+                break
+            }
+        }
+        val pages = (lines + chosen.linesPerPage - 1) / chosen.linesPerPage
+        val note = if (chosen.fontPt < base.fontPt) {
+            "لُوائم النص في $target صفحة بحجم خط ${chosen.fontPt} نقطة بدل ${base.fontPt}."
+        } else {
+            ""
+        }
+        return Fitted(chosen, pages, target, note)
     }
 }

@@ -1,41 +1,90 @@
 package com.mtolba.printerhubpro.printing
 
-import com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Spec §8.1: the selection-time verdict never refuses a format. Every name below used to come back
+ * UNSUPPORTED and stopped the print flow.
+ */
 class SourceFormatPolicyTest {
-    @Test fun `supported formats`() {
-        assertEquals(Status.PRINTABLE, SourceFormatPolicy.classify("a.pdf", "application/pdf").status)
-        assertEquals(Status.PRINTABLE, SourceFormatPolicy.classify("noext", "application/pdf").status)
-        assertEquals(Status.PRINTABLE, SourceFormatPolicy.classify("p.png", "image/png").status)
-        assertEquals(Status.PRINTABLE, SourceFormatPolicy.classify("p.webp", "").status)
-        val txt = SourceFormatPolicy.classify("n.txt", "text/plain")
-        assertEquals(Status.PRINTABLE_TEXT_ONLY, txt.status)
-        assertTrue(txt.note.isNotEmpty())
-        val docx = SourceFormatPolicy.classify("r.docx", "")
-        assertEquals(Status.PRINTABLE_TEXT_ONLY, docx.status)
-        assertTrue(docx.note.isNotEmpty())
+
+    private val formerlyRefused = listOf(
+        "page.html", "data.csv", "book.epub", "scan.tif", "logo.svg",
+        "old.doc", "old.xls", "old.ppt", "bundle.zip", "app.apk", "song.mp3", "firmware.bin"
+    )
+
+    @Test
+    fun `no format is refused any more`() {
+        formerlyRefused.forEach { name ->
+            val verdict = SourceFormatPolicy.classify(name, "")
+            assertNotEquals("$name was refused", SourceFormatPolicy.Status.UNSUPPORTED, verdict.status)
+            assertTrue("$name has no label", verdict.label.isNotBlank())
+        }
     }
 
-    @Test fun `unsupported formats are named`() {
-        assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("x.xlsx", "").status)
-        assertTrue(SourceFormatPolicy.classify("x.xlsx", "").label.contains("XLSX"))
-        assertTrue(SourceFormatPolicy.classify("old.doc", "").label.contains("DOC"))
-        assertTrue(SourceFormatPolicy.classify("pic.svg", "image/svg+xml").label.contains("SVG"))
-        assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("scan.tif", "image/tiff").status)
-        assertTrue(SourceFormatPolicy.classify("data.bin", "application/octet-stream").label.contains("BIN"))
-        assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("", "").status)
-        assertEquals(Status.UNSUPPORTED, SourceFormatPolicy.classify("", "application/octet-stream").status)
+    @Test
+    fun `a printable format that loses formatting says so`() {
+        formerlyRefused.forEach { name ->
+            val verdict = SourceFormatPolicy.classify(name, "")
+            assertTrue("$name has no honest note", verdict.note.isNotBlank())
+        }
     }
 
-    @Test fun `heic heif avif are converted not refused`() {
-        val heic = SourceFormatPolicy.classify("IMG_1.HEIC", "image/heic")
-        assertEquals(Status.NEEDS_CONVERSION, heic.status)
-        assertTrue(heic.label.contains("HEIC"))
-        assertTrue(heic.note.contains("JPEG"))
-        assertEquals(Status.NEEDS_CONVERSION, SourceFormatPolicy.classify("noext", "image/heif").status)
-        assertEquals(Status.NEEDS_CONVERSION, SourceFormatPolicy.classify("a.avif", "").status)
+    @Test
+    fun `pdf and images keep their look and carry no warning`() {
+        val pdf = SourceFormatPolicy.classify("report.pdf", "application/pdf")
+        val image = SourceFormatPolicy.classify("photo.png", "image/png")
+        assertEquals(SourceFormatPolicy.Status.PRINTABLE, pdf.status)
+        assertEquals("PDF", pdf.label)
+        assertEquals("", pdf.note)
+        assertEquals(SourceFormatPolicy.Status.PRINTABLE, image.status)
+        assertEquals("", image.note)
+    }
+
+    @Test
+    fun `heic still needs the on-device conversion`() {
+        val verdict = SourceFormatPolicy.classify("IMG_0042.heic", "image/heic")
+        assertEquals(SourceFormatPolicy.Status.NEEDS_CONVERSION, verdict.status)
+        assertEquals(SourceFormatPolicy.CONVERSION_NOTE, verdict.note)
+    }
+
+    @Test
+    fun `a spreadsheet is printable as text with the sheet note`() {
+        val verdict = SourceFormatPolicy.classify("marks.xlsx", "")
+        assertEquals(SourceFormatPolicy.Status.PRINTABLE_TEXT_ONLY, verdict.status)
+        assertTrue(verdict.note.contains("صفًا في سطر"))
+    }
+
+    @Test
+    fun `an archive prints its listing and says the contents are not printed`() {
+        val verdict = SourceFormatPolicy.classify("photos.zip", "application/zip")
+        assertTrue(verdict.note.contains("قائمة أسماء الملفات"))
+    }
+
+    @Test
+    fun `the signature decides when the name has no extension`() {
+        val verdict = SourceFormatPolicy.classify("download", "application/octet-stream", "%PDF-1.7".toByteArray())
+        assertEquals(SourceFormatPolicy.Status.PRINTABLE, verdict.status)
+        assertEquals("PDF", verdict.label)
+    }
+
+    @Test
+    fun `the format is still named even though nothing is refused`() {
+        assertTrue(SourceFormatPolicy.classify("marks.xlsx", "").label.contains("جدول"))
+        assertTrue(SourceFormatPolicy.classify("old.doc", "").label.contains("Word"))
+        assertTrue(SourceFormatPolicy.classify("logo.svg", "").label.contains("SVG"))
+        assertTrue(SourceFormatPolicy.classify("scan.tif", "image/tiff").label.contains("TIFF"))
+        val unknown = SourceFormatPolicy.classify("firmware.bin", "")
+        assertTrue(unknown.label.isNotBlank())
+        assertTrue(unknown.note.contains("غير معروف"))
+    }
+
+    @Test
+    fun `extensionOf still returns the suffix the rest of the app expects`() {
+        assertEquals("pdf", SourceFormatPolicy.extensionOf("Report.PDF"))
+        assertEquals("", SourceFormatPolicy.extensionOf("no-extension"))
     }
 }

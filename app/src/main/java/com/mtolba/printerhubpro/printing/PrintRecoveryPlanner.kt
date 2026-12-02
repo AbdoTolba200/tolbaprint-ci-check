@@ -54,7 +54,10 @@ object PrintRecoveryPlanner {
         /** Where this state came from: an IPP job state, a job sheet, a vendor API, the user. */
         val evidence: String = "",
         val updatedAtMs: Long = 0L,
-        /** Stable app job identity from the source record, never inferred by the planner. */
+        /**
+         * The submission key this unit came from, never inferred by the planner and never a row id.
+         * A record with a different key belongs to another job and cannot authorize this one.
+         */
         val originJobId: String? = null
     )
 
@@ -112,6 +115,15 @@ object PrintRecoveryPlanner {
      * [originalMayStillBeRunning] is true when the app could not confirm that the original job
      * stopped: a timeout, a lost connection, an unreadable job state. In that case nothing is sent
      * anywhere automatically, because the original printer may still be producing pages (34.23).
+     */
+    /**
+     * [jobId] is the job's stable submission key - `checkpoint.idempotencyKey`, the content
+     * fingerprint the journal already dedupes on - and not a database row id or a submission trace
+     * id. Both of those change when the user retries: `retryJob` re-submits through the normal path
+     * with a fresh submission id and creates a new `PrintJob` row. Since [UnitKey.stableKey] bakes
+     * this string into the idempotency key of every unit, an identity that moves per attempt would
+     * hand a resent page a new key and weaken the duplicate protection 34.20 exists to provide.
+     * The row this attempt belongs to stays in the checkpoint as `appJobId`, for logs and support.
      */
     fun plan(
         jobId: String,
@@ -572,7 +584,9 @@ object PrintRecoveryPlanner {
                 }
             }
             ReportedJobState.NOT_LISTED -> {
-                mayStillBeRunning = false
+                // Disappearing from the listing is not a terminal-state acknowledgement. Keep
+                // the original execution risk until a supported status/cancel path resolves it.
+                mayStillBeRunning = true
                 gaps += "المهمة لم تعد مدرجة في الطابعة؛ قد تكون اكتملت أو أُسقطت، ولا أعدّها مكتملة."
             }
             ReportedJobState.UNKNOWN -> gaps += "لم أستطع قراءة حالة المهمة من الطابعة."

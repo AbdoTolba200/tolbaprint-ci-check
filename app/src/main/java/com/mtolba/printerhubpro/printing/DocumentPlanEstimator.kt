@@ -133,3 +133,387 @@ object DocumentPlanEstimator {
         )
     }
 }
+
+/**
+ * Spec §32.3/§32.6: what a document needs from paper, colour and duplex, and what a job of several
+ * documents needs as a whole.
+ *
+ * A job keeps the user's order. Each document is estimated on its own, and the job totals are the sum
+ * of what is known: when one document's page count is unknown the total is unknown too, never a sum
+ * of the parts that happened to be readable.
+ */
+data class DocumentNeeds(
+    /** Paper sizes the document asks for, distinct; empty when it does not constrain the tray. */
+    val paperSizes: List<String>,
+    /** Pages that carry colour; null when the reader could not tell. */
+    val colourPages: Int?,
+    /** True when duplex changes the document at all. */
+    val duplexRelevant: Boolean,
+    /** True when the page count is unknown, so paper and sheet counts cannot be promised. */
+    val pagesUnknown: Boolean
+)
+
+/** One document in a job, in the order the user arranged it (spec §8.49). */
+data class JobDocument(
+    val facts: DocumentFacts,
+    /** Arabic name of the format, for the plan the user reads. */
+    val label: String = "",
+    /** True when this document prints as text only, so its layout is lost. */
+    val textOnly: Boolean = false
+)
+
+data class JobEstimate(
+    /** One estimate per document, in the same order as the job. */
+    val documents: List<DocumentEstimate>,
+    val totalImpressions: Int?,
+    val totalSheets: Int?,
+    val estimated: Boolean,
+    val warnings: List<Reason>
+)
+
+object DocumentJobPlanner {
+
+    fun needsOf(facts: DocumentFacts): DocumentNeeds {
+        val pages = facts.totalPages?.takeIf { it > 0 }
+        return DocumentNeeds(
+            paperSizes = facts.pageSizes
+                .filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+                .distinct(),
+            colourPages = facts.colourPages,
+            duplexRelevant = (pages ?: 0) > 1,
+            pagesUnknown = pages == null
+        )
+    }
+
+    /**
+     * Spec §32.4: suggestions the user is free to change. Each one names the setting it comes from,
+     * so the UI can show it as a recommendation and not as a decision taken for them.
+     */
+    fun recommendations(facts: DocumentFacts): List<Reason> {
+        val out = mutableListOf<Reason>()
+        val pages = facts.totalPages?.takeIf { it > 0 }
+        if (pages != null && pages > 1 && !facts.duplex) {
+            out += Reason(
+                "SUGGEST_DUPLEX",
+                "المستند $pages صفحة؛ الطباعة على الوجهين توفّر ورقًا. هذا اقتراح يمكنك تغييره.",
+                "duplex"
+            )
+        }
+        if ((facts.colourPages ?: 0) == 0) {
+            out += Reason(
+                "SUGGEST_DRAFT",
+                "لا تحتوي صفحات المستند على ألوان؛ جودة مسودة أو أبيض وأسود تكفي. اقتراح قابل للتغيير.",
+                "quality"
+            )
+        }
+        if ((facts.scannedPages ?: 0) > 0) {
+            out += Reason(
+                "SUGGEST_HIGH_QUALITY",
+                "${facts.scannedPages} صفحة صور ممسوحة؛ الجودة العالية تحفظ وضوحها. اقتراح قابل للتغيير.",
+                "quality"
+            )
+        }
+        return out
+    }
+
+    /** Spec §32.6/§8.48-§8.51: one job over several documents, in order, with honest totals. */
+    fun plan(documents: List<JobDocument>): JobEstimate {
+        val estimates = documents.map { DocumentPlanEstimator.estimate(it.facts) }
+        val warnings = mutableListOf<Reason>()
+
+        if (documents.isEmpty()) {
+            warnings += Reason("EMPTY_JOB", "لا يوجد مستند في المهمة.", null)
+            return JobEstimate(emptyList(), null, null, false, warnings)
+        }
+
+        estimates.forEachIndexed { index, estimate ->
+            estimate.warnings.forEach { warning ->
+                warnings += Reason(warning.code, "المستند ${index + 1}: ${warning.message}", warning.hint)
+            }
+        }
+
+        val textOnly = documents.count { it.textOnly }
+        if (textOnly > 0) {
+            warnings += Reason(
+                "TEXT_ONLY_DOCUMENTS",
+                "$textOnly مستند من ${documents.size} يُطبع نصًا فقط، والتنسيق الأصلي غير محفوظ.",
+                null
+            )
+        }
+        if (documents.size > 1) {
+            warnings += Reason(
+                "MULTI_DOCUMENT_JOB",
+                "المهمة تحتوي ${documents.size} مستندًا وتُطبع بالترتيب المعروض، مستندًا بعد مستند.",
+                null
+            )
+        }
+        val sizes = documents.flatMap { needsOf(it.facts).paperSizes }.distinct()
+        if (sizes.size > 1) {
+            warnings += Reason(
+                "MIXED_JOB_PAGE_SIZES",
+                "المهمة تحتوي مقاسات ورق مختلفة: ${sizes.joinToString("، ")}. الدرج المختار قد لا يناسبها كلها.",
+                null
+            )
+        }
+
+        val totalImpressions = if (estimates.all { it.impressions != null }) {
+            estimates.sumOf { it.impressions ?: 0 }
+        } else {
+            null
+        }
+        val totalSheets = if (estimates.all { it.sheets != null }) {
+            estimates.sumOf { it.sheets ?: 0 }
+        } else {
+            null
+        }
+        return JobEstimate(
+            documents = estimates,
+            totalImpressions = totalImpressions,
+            totalSheets = totalSheets,
+            estimated = estimates.any { it.estimated },
+            warnings = warnings
+        )
+    }
+}
+
+/**
+ * Spec §32.7: the plan the user sees before they confirm.
+ *
+ * Every setting the sheet shows is either a value the user chose or the word "غير محدد"; the plan never
+ * fills a blank with a plausible default, because a wrong printer or tray on the confirm sheet is the
+ * one mistake the user cannot see coming. The page and sheet counts come from [DocumentPlanEstimator],
+ * so the sheet and the print path cannot disagree.
+ */
+enum class PrintColour(val label: String) {
+    COLOUR("ملون"),
+    MONO("أبيض وأسود")
+}
+
+enum class PrintQuality(val label: String) {
+    DRAFT("مسودة"),
+    NORMAL("عادي"),
+    HIGH("جودة عالية")
+}
+
+/** What the user picked so far. A null field is a setting nobody has chosen yet, not a default. */
+data class PrintSettings(
+    val printerName: String? = null,
+    val trayName: String? = null,
+    val mediaSize: String? = null,
+    val mediaType: String? = null,
+    val colour: PrintColour? = null,
+    val quality: PrintQuality? = null,
+    val duplex: Boolean = false,
+    val staple: Boolean = false,
+    val copies: Int = 1,
+    val selectedPages: List<Int>? = null
+)
+
+/** One row of the confirm sheet. [chosen] is false when the row is the "غير محدد" placeholder. */
+data class PlanLine(val label: String, val value: String, val chosen: Boolean)
+
+data class PrintPlan(
+    val printerName: String?,
+    val trayName: String?,
+    val mediaSize: String?,
+    val mediaType: String?,
+    val colour: PrintColour?,
+    val quality: PrintQuality?,
+    val duplex: Boolean,
+    val staple: Boolean,
+    val copies: Int,
+    /** Pages that will print; null means every page of the file. */
+    val pages: List<Int>?,
+    val impressions: Int?,
+    val sheets: Int?,
+    val lines: List<PlanLine>,
+    /** Labels of the settings still missing, in sheet order. Empty means the plan is complete. */
+    val missing: List<String>,
+    val warnings: List<Reason>
+) {
+    /** True when every setting is chosen, so Confirm can send this plan as it stands. */
+    val ready: Boolean get() = missing.isEmpty()
+}
+
+object PrintPlanBuilder {
+
+    const val NOT_CHOSEN = "غير محدد"
+
+    private const val MAX_LISTED_PAGES = 12
+
+    fun plan(settings: PrintSettings, facts: DocumentFacts): PrintPlan {
+        val copies = settings.copies.coerceAtLeast(1)
+        val estimate = DocumentPlanEstimator.estimate(
+            facts.copy(
+                copies = copies,
+                duplex = settings.duplex,
+                selectedPages = settings.selectedPages ?: facts.selectedPages
+            )
+        )
+        val pages = settings.selectedPages ?: facts.selectedPages
+        val lines = listOf(
+            line("الطابعة", settings.printerName),
+            line("درج الورق", settings.trayName),
+            line("مقاس الورق", settings.mediaSize),
+            line("نوع الورق", settings.mediaType),
+            line("اللون", settings.colour?.label),
+            line("الجودة", settings.quality?.label),
+            PlanLine("الوجهان", if (settings.duplex) "نعم" else "لا", true),
+            PlanLine("التشطيب", if (settings.staple) "تدبيس" else "بدون", true),
+            PlanLine("النسخ", copies.toString(), true),
+            PlanLine("الصفحات", pagesText(pages, facts.totalPages), true)
+        )
+        val warnings = estimate.warnings.toMutableList()
+        if (settings.copies < 1) {
+            warnings += Reason(
+                "COPIES_INVALID",
+                "عدد النسخ يجب أن يكون 1 على الأقل؛ سيُطبع نسخة واحدة.",
+                null
+            )
+        }
+        return PrintPlan(
+            printerName = settings.printerName,
+            trayName = settings.trayName,
+            mediaSize = settings.mediaSize,
+            mediaType = settings.mediaType,
+            colour = settings.colour,
+            quality = settings.quality,
+            duplex = settings.duplex,
+            staple = settings.staple,
+            copies = copies,
+            pages = pages,
+            impressions = estimate.impressions,
+            sheets = estimate.sheets,
+            lines = lines,
+            missing = lines.filterNot { it.chosen }.map { it.label },
+            warnings = warnings
+        )
+    }
+
+    private fun line(label: String, value: String?): PlanLine {
+        val trimmed = value?.trim().orEmpty()
+        return if (trimmed.isEmpty()) PlanLine(label, NOT_CHOSEN, false) else PlanLine(label, trimmed, true)
+    }
+
+    private fun pagesText(pages: List<Int>?, totalPages: Int?): String {
+        if (pages == null) {
+            return if (totalPages == null) {
+                "كل الصفحات (العدد غير معروف)"
+            } else {
+                "كل الصفحات ($totalPages)"
+            }
+        }
+        val distinct = pages.distinct().sorted()
+        if (distinct.isEmpty()) return "لا صفحات محددة"
+        val listed = distinct.take(MAX_LISTED_PAGES).joinToString(",")
+        return if (distinct.size > MAX_LISTED_PAGES) "$listed… (${distinct.size} صفحة)" else listed
+    }
+}
+
+/**
+ * Spec §32.5: what the printer says it cannot do, compared with what the user asked for, before send.
+ *
+ * Only capabilities the printer actually reported are checked. A null capability means "unknown" and
+ * produces no finding: this never refuses a job on a guess. Each finding carries a fix the user can take.
+ */
+data class PrinterCaps(
+    val mediaSizes: List<String>? = null,
+    val colour: Boolean? = null,
+    val duplex: Boolean? = null,
+    val staple: Boolean? = null,
+    val trays: List<String>? = null,
+    val maxCopies: Int? = null
+)
+
+/** A mismatch. [fix] is the plain-language correction; [blocking] is true when sending would fail or misprint. */
+data class Incompatibility(val code: String, val message: String, val fix: String, val blocking: Boolean)
+
+object PrintCompatibility {
+
+    fun check(settings: PrintSettings, caps: PrinterCaps, facts: DocumentFacts): List<Incompatibility> {
+        val out = mutableListOf<Incompatibility>()
+
+        val size = settings.mediaSize?.trim().orEmpty()
+        val sizes = caps.mediaSizes
+        if (size.isNotEmpty() && sizes != null && sizes.none { it.equals(size, ignoreCase = true) }) {
+            out += Incompatibility(
+                "MEDIA_SIZE_UNSUPPORTED",
+                "الطابعة لا تدعم مقاس الورق $size.",
+                if (sizes.isEmpty()) "اختر مقاسًا آخر." else "اختر أحد المقاسات: ${sizes.joinToString("، ")}.",
+                true
+            )
+        }
+
+        val tray = settings.trayName?.trim().orEmpty()
+        val trays = caps.trays
+        if (tray.isNotEmpty() && trays != null && trays.none { it.equals(tray, ignoreCase = true) }) {
+            out += Incompatibility(
+                "TRAY_UNKNOWN",
+                "الدرج \"$tray\" غير موجود في هذه الطابعة.",
+                if (trays.isEmpty()) "اختر الدرج التلقائي." else "اختر أحد الأدراج: ${trays.joinToString("، ")}.",
+                true
+            )
+        }
+
+        if (settings.colour == PrintColour.COLOUR && caps.colour == false) {
+            out += Incompatibility(
+                "COLOUR_UNSUPPORTED",
+                "الطابعة أبيض وأسود فقط.",
+                "اختر أبيض وأسود، أو اختر طابعة ملونة.",
+                true
+            )
+        }
+
+        if (settings.duplex && caps.duplex == false) {
+            out += Incompatibility(
+                "DUPLEX_UNSUPPORTED",
+                "الطابعة لا تطبع على الوجهين.",
+                "أوقف الوجهين، أو اطبع الصفحات الفردية ثم الزوجية يدويًا.",
+                true
+            )
+        }
+
+        if (settings.staple && caps.staple == false) {
+            out += Incompatibility(
+                "STAPLE_UNSUPPORTED",
+                "الطابعة لا تدعم التدبيس.",
+                "أوقف التدبيس.",
+                true
+            )
+        }
+
+        val max = caps.maxCopies
+        if (max != null && max > 0 && settings.copies > max) {
+            out += Incompatibility(
+                "COPIES_ABOVE_LIMIT",
+                "الطابعة تقبل ${max} نسخة كحد أقصى في المرة الواحدة، والمطلوب ${settings.copies}.",
+                "خفّض عدد النسخ إلى $max أو أرسل المهمة أكثر من مرة.",
+                true
+            )
+        }
+
+        // Content against settings: a colour document sent to a mono choice changes how it looks.
+        val colourPages = facts.colourPages ?: 0
+        if (settings.colour == PrintColour.MONO && colourPages > 0) {
+            out += Incompatibility(
+                "COLOUR_CONTENT_TO_MONO",
+                "$colourPages صفحة ملونة ستُطبع بالأبيض والأسود.",
+                "اختر الطباعة الملونة إن أردت الألوان.",
+                false
+            )
+        }
+
+        // Page sizes in the file against the chosen paper.
+        val known = facts.pageSizes.filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }.distinct()
+        if (size.isNotEmpty() && known.isNotEmpty() && known.none { it.equals(size, ignoreCase = true) }) {
+            out += Incompatibility(
+                "FILE_SIZE_DIFFERS_FROM_PAPER",
+                "مقاس صفحات الملف (${known.joinToString("، ")}) يختلف عن الورق المختار ($size).",
+                "اختر ورقًا بمقاس الملف، أو فعّل ملاءمة الصفحة للورق.",
+                false
+            )
+        }
+
+        return out
+    }
+}

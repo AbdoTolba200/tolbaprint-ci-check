@@ -41,7 +41,31 @@ pub enum MediaType {
     Transparency,
     Envelope,
     Labels,
+    /// stationery-heavyweight: heavyweight paper, which is not cardstock.
+    Thick,
+    /// stationery-lightweight.
+    Thin,
     Custom(String),
+}
+
+impl MediaType {
+    /// The word this media type has in the JSON that crosses the bridge
+    /// (`supportedMediaTypes`). Pinned by tests: changing a word is a contract change.
+    pub fn bridge_label(&self) -> &str {
+        match self {
+            MediaType::Plain => "Plain",
+            MediaType::Glossy => "Glossy",
+            MediaType::Matte => "Matte",
+            MediaType::Photo => "Photo",
+            MediaType::Cardstock => "Cardstock",
+            MediaType::Transparency => "Transparency",
+            MediaType::Envelope => "Envelope",
+            MediaType::Labels => "Labels",
+            MediaType::Thick => "Thick",
+            MediaType::Thin => "Thin",
+            MediaType::Custom(s) => s,
+        }
+    }
 }
 
 /// Represents an input tray
@@ -105,6 +129,26 @@ pub enum FinishingOption {
     Trim,
     Booklet,
     SaddleStitch,
+    /// bind-* (7, 50-53): the device can bind, which is not stapling or punching.
+    Bind,
+    /// edge-stitch-* (9, 24-27): stitching along an edge, not corner stapling.
+    EdgeStitch,
+}
+
+/// How the device places a document on the media (PWG 5100.13 print-scaling).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PrintScaling {
+    /// "auto": the device decides between fit and fill.
+    Auto,
+    /// "auto-fit": fit, unless the document is already the media size.
+    AutoFit,
+    /// "fill": scale to cover the media, cropping if needed.
+    Fill,
+    /// "fit": scale to fit inside the media.
+    Fit,
+    /// "none": place the document at its own size.
+    NoScaling,
+    Custom(String),
 }
 
 /// Represents maintenance kit status
@@ -212,6 +256,17 @@ impl JobPasswordSupport {
     }
 }
 
+/// Smallest margin the device accepts on each edge, in hundredths of a millimetre
+/// (media-{top,bottom,left,right}-margin-supported, PWG 5100.7). `None` is an edge the
+/// device did not state; it is not a margin of zero.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MediaMargins {
+    pub top: Option<i64>,
+    pub bottom: Option<i64>,
+    pub left: Option<i64>,
+    pub right: Option<i64>,
+}
+
 /// Main printer capabilities structure
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterCapabilities {
@@ -226,6 +281,34 @@ pub struct PrinterCapabilities {
     pub duplex_modes: Vec<DuplexMode>,
     pub resolutions: Vec<Resolution>,
     pub print_qualities: Vec<PrintQuality>,
+
+    /// copies-supported (rangeOfInteger): the copy counts the device will accept.
+    /// `None` means it did not say, which is not the same as one copy.
+    #[serde(default)]
+    pub copies_min: Option<u32>,
+    #[serde(default)]
+    pub copies_max: Option<u32>,
+    /// copies-default: the count the device uses when the job does not ask.
+    #[serde(default)]
+    pub copies_default: Option<u32>,
+    /// number-up-supported: the pages-per-sheet values the device accepts.
+    #[serde(default)]
+    pub pages_per_sheet_supported: Vec<u32>,
+    /// multiple-document-handling-supported: `Some(true)` when the device can collate
+    /// copies, `Some(false)` when it stated the attribute without that mode, `None` when
+    /// it did not state it at all.
+    #[serde(default)]
+    pub collation_supported: Option<bool>,
+    /// print-scaling-supported: the scaling modes the device accepts.
+    #[serde(default)]
+    pub print_scaling_supported: Vec<PrintScaling>,
+    /// Smallest margin per edge the device stated.
+    #[serde(default)]
+    pub margins_min: MediaMargins,
+    /// `Some(true)` when every edge offers a zero margin, `Some(false)` when a stated
+    /// edge has no zero margin, `None` when the device did not say enough to tell.
+    #[serde(default)]
+    pub borderless_supported: Option<bool>,
 
     // Finishing Options
     pub finishing_options: Vec<FinishingOption>,
@@ -265,40 +348,27 @@ pub struct PrinterCapabilities {
 }
 
 impl Default for PrinterCapabilities {
+    /// A printer we know nothing about. Every list is empty: nothing is reported, so
+    /// nothing is claimed. Earlier versions started from A4 and Letter, Plain, mono,
+    /// no duplex, 300 dpi and RAW, which a source that stayed silent then passed on
+    /// (and which a merge kept in its union) as if the printer had reported them.
     fn default() -> Self {
         Self {
-            supported_media_sizes: vec![
-                MediaSize {
-                    name: "A4".to_string(),
-                    width_mm: 210,
-                    height_mm: 297,
-                    is_custom: false,
-                },
-                MediaSize {
-                    name: "Letter".to_string(),
-                    width_mm: 216,
-                    height_mm: 279,
-                    is_custom: false,
-                },
-            ],
-            supported_media_types: vec![MediaType::Plain],
+            supported_media_sizes: vec![],
+            supported_media_types: vec![],
             input_trays: vec![],
             output_trays: vec![],
-            color_modes: vec![ColorMode::Monochrome],
-            duplex_modes: vec![DuplexMode::None],
-            resolutions: vec![Resolution {
-                horizontal_dpi: 300,
-                vertical_dpi: 300,
-                is_default: true,
-            }],
-            print_qualities: vec![PrintQuality::Normal],
+            color_modes: vec![],
+            duplex_modes: vec![],
+            resolutions: vec![],
+            print_qualities: vec![],
             finishing_options: vec![],
             stapling_supported: false,
             punching_supported: false,
             toner_levels: HashMap::new(),
             drum_status: HashMap::new(),
             maintenance_kit: None,
-            supported_protocols: vec![Protocol::RAW],
+            supported_protocols: vec![],
             network_interfaces: vec![],
             last_updated: chrono::Utc::now(),
             confidence: 0.0,
@@ -306,6 +376,14 @@ impl Default for PrinterCapabilities {
             attribute_evidence: CapabilityEvidence::new(),
             job_password_support: JobPasswordSupport::NotReported,
             job_hold_until_supported: Vec::new(),
+            copies_min: None,
+            copies_max: None,
+            copies_default: None,
+            pages_per_sheet_supported: vec![],
+            collation_supported: None,
+            print_scaling_supported: vec![],
+            margins_min: MediaMargins::default(),
+            borderless_supported: None,
         }
     }
 }
@@ -331,6 +409,47 @@ impl PrinterCapabilities {
                 self.job_hold_until_supported.push(hold);
             }
         }
+        // The tighter copy range wins: a job outside it is one a source refused.
+        if let Some(min) = other.copies_min {
+            self.copies_min = Some(self.copies_min.map_or(min, |own| own.max(min)));
+        }
+        if let Some(max) = other.copies_max {
+            self.copies_max = Some(self.copies_max.map_or(max, |own| own.min(max)));
+        }
+        if self.copies_default.is_none() {
+            self.copies_default = other.copies_default;
+        }
+        for pages in other.pages_per_sheet_supported {
+            if !self.pages_per_sheet_supported.contains(&pages) {
+                self.pages_per_sheet_supported.push(pages);
+            }
+        }
+        // A device that can collate can still collate when another source says nothing,
+        // and silence never overrules a source that stated it cannot.
+        self.collation_supported = match (self.collation_supported, other.collation_supported) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (None, None) => None,
+        };
+        for scaling in other.print_scaling_supported {
+            if !self.print_scaling_supported.contains(&scaling) {
+                self.print_scaling_supported.push(scaling);
+            }
+        }
+
+        // An edge one source stated stays; silence never fills in a margin.
+        self.margins_min = MediaMargins {
+            top: self.margins_min.top.or(other.margins_min.top),
+            bottom: self.margins_min.bottom.or(other.margins_min.bottom),
+            left: self.margins_min.left.or(other.margins_min.left),
+            right: self.margins_min.right.or(other.margins_min.right),
+        };
+        // Borderless is only shown as supported when no source ruled it out.
+        self.borderless_supported = match (self.borderless_supported, other.borderless_supported) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (None, None) => None,
+        };
 
         // Merge media sizes (union)
         for size in other.supported_media_sizes {
@@ -432,7 +551,13 @@ impl PrinterCapabilities {
         // Update maintenance kit if better info
         if let Some(other_kit) = other.maintenance_kit {
             if let Some(ref mut self_kit) = self.maintenance_kit {
-                if other_kit.pages_remaining.unwrap_or(0) < self_kit.pages_remaining.unwrap_or(0) {
+                // An unknown count is not zero: it never replaces a known one.
+                let replace = match (other_kit.pages_remaining, self_kit.pages_remaining) {
+                    (Some(_), None) => true,
+                    (Some(theirs), Some(mine)) => theirs < mine,
+                    (None, _) => false,
+                };
+                if replace {
                     *self_kit = other_kit;
                 }
             } else {
@@ -565,12 +690,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_default_capabilities() {
+    fn a_printer_we_know_nothing_about_claims_nothing() {
+        // Spec 6.35/6.36: what a printer did not report is not shown as supported.
         let caps = PrinterCapabilities::default();
-        assert!(!caps.supported_media_sizes.is_empty());
+        assert!(caps.supported_media_sizes.is_empty(), "no invented paper sizes");
+        assert!(caps.supported_media_types.is_empty(), "no invented media types");
+        assert!(caps.color_modes.is_empty(), "no invented colour mode");
+        assert!(caps.duplex_modes.is_empty(), "no invented duplex mode");
+        assert!(caps.resolutions.is_empty(), "no invented resolution");
+        assert!(caps.print_qualities.is_empty(), "no invented quality");
+        assert!(caps.supported_protocols.is_empty(), "no invented protocol");
         assert!(!caps.is_basic_printing_supported());
         assert!(!caps.is_color_supported());
         assert!(!caps.is_duplex_supported());
+    }
+
+    #[test]
+    fn merging_a_source_adds_only_what_that_source_reported() {
+        let mut silent = PrinterCapabilities::new();
+        let mut reported = PrinterCapabilities::new();
+        reported.supported_media_sizes.push(MediaSize {
+            name: "A3".to_string(),
+            width_mm: 297,
+            height_mm: 420,
+            is_custom: false,
+        });
+        silent.merge(reported);
+        let names: Vec<&str> = silent.supported_media_sizes.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["A3"], "A4 and Letter must not appear from nowhere");
+    }
+
+    #[test]
+    fn an_unknown_maintenance_count_never_replaces_a_known_one() {
+        let kit = |n: Option<u32>| MaintenanceStatus {
+            kit_type: "Fuser".to_string(),
+            pages_remaining: n,
+            status: MaintenanceCondition::Ok,
+        };
+        let merged = |mine: Option<u32>, theirs: Option<u32>| {
+            let mut a = PrinterCapabilities::new();
+            a.maintenance_kit = Some(kit(mine));
+            let mut b = PrinterCapabilities::new();
+            b.maintenance_kit = Some(kit(theirs));
+            a.merge(b);
+            a.maintenance_kit.unwrap().pages_remaining
+        };
+        assert_eq!(merged(Some(500), None), Some(500), "unknown must not erase a known count");
+        assert_eq!(merged(None, Some(300)), Some(300), "a known count fills an unknown one");
+        assert_eq!(merged(Some(500), Some(300)), Some(300), "lower known count wins");
+        assert_eq!(merged(Some(300), Some(500)), Some(300));
+        assert_eq!(merged(Some(0), None), Some(0), "zero is a count, not absence");
+        assert_eq!(merged(None, None), None);
     }
 
     #[test]
@@ -666,5 +836,53 @@ mod tests {
             is_custom: false,
         };
         assert_eq!(size1, size2);
+    }
+
+    #[test]
+    fn borderless_is_not_claimed_when_any_source_ruled_it_out() {
+        let mut a = PrinterCapabilities::default();
+        a.borderless_supported = Some(true);
+        let mut b = PrinterCapabilities::default();
+        b.borderless_supported = Some(false);
+        a.merge(b);
+        assert_eq!(a.borderless_supported, Some(false));
+
+        let mut c = PrinterCapabilities::default();
+        c.borderless_supported = Some(true);
+        c.merge(PrinterCapabilities::default());
+        assert_eq!(c.borderless_supported, Some(true), "silence does not overrule a statement");
+    }
+
+    #[test]
+    fn a_stated_margin_survives_a_silent_source() {
+        let mut a = PrinterCapabilities::default();
+        a.margins_min.top = Some(635);
+        let mut b = PrinterCapabilities::default();
+        b.margins_min.left = Some(300);
+        a.merge(b);
+        assert_eq!(a.margins_min.top, Some(635));
+        assert_eq!(a.margins_min.left, Some(300));
+        assert_eq!(a.margins_min.bottom, None);
+    }
+
+    /// The bridge words are written here by hand, not read back from bridge_label.
+    #[test]
+    fn media_type_bridge_labels_are_the_contract() {
+        let table: Vec<(MediaType, &str)> = vec![
+            (MediaType::Plain, "Plain"),
+            (MediaType::Glossy, "Glossy"),
+            (MediaType::Matte, "Matte"),
+            (MediaType::Photo, "Photo"),
+            (MediaType::Cardstock, "Cardstock"),
+            (MediaType::Transparency, "Transparency"),
+            (MediaType::Envelope, "Envelope"),
+            (MediaType::Labels, "Labels"),
+            (MediaType::Thick, "Thick"),
+            (MediaType::Thin, "Thin"),
+            (MediaType::Custom("tab-stock".to_string()), "tab-stock"),
+        ];
+        for (media_type, word) in table {
+            assert_eq!(media_type.bridge_label(), word);
+        }
     }
 }

@@ -4,6 +4,11 @@
 
 mod support;
 
+// The engine modules reach the shared duplicate-suppression answer through
+// `crate::duplicate_suppression`, so this binary declares the same module.
+#[path = "../src/duplicate_suppression.rs"]
+pub mod duplicate_suppression;
+
 use support::{tcp_probe, tcp_send, ByteServerBehavior};
 
 /// tcp_send must deliver the exact payload over the wire and report
@@ -22,6 +27,10 @@ fn tcp_send_delivers_exact_payload() {
         result.reason, result.error
     );
     assert_eq!(result.bytes_sent as usize, payload.len());
+    // Spec 34.21: RAW has no duplicate suppression, and the result says so rather than
+    // leaving the field out.
+    assert_eq!(result.duplicate_suppression.level, "none");
+    assert_eq!(result.duplicate_suppression.protocol, "raw");
     assert_eq!(server.connections(), 1);
     assert_eq!(
         server.received(),

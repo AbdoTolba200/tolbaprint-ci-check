@@ -44,8 +44,11 @@ pub mod attribute {
     pub const PUNCHING: &str = "punching";
     pub const COPIES_MIN: &str = "copies_min";
     pub const COPIES_MAX: &str = "copies_max";
+    /// copies-default: the count the device uses when the job does not ask.
+    pub const COPIES_DEFAULT: &str = "copies_default";
     pub const PAGES_PER_SHEET: &str = "pages_per_sheet";
     pub const MARGINS: &str = "margins";
+    pub const BORDERLESS: &str = "borderless";
     pub const MODEL: &str = "model";
     pub const DEVICE_ID: &str = "device_id";
     /// What the device reported about PIN support, kept as one of three states
@@ -54,6 +57,10 @@ pub mod attribute {
     /// PWG 5100.11 job-hold-until-supported: the keywords the device accepts for a
     /// deferred job, kept as the list it sent.
     pub const JOB_HOLD_UNTIL: &str = "job_hold_until_supported";
+    /// multiple-document-handling-supported: whether the device can collate copies.
+    pub const COLLATION: &str = "collation_supported";
+    /// print-scaling-supported: the scaling modes the device accepts.
+    pub const PRINT_SCALING: &str = "print_scaling_supported";
 }
 
 /// Where a capability claim came from.
