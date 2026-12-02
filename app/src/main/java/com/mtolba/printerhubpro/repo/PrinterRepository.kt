@@ -80,6 +80,7 @@ import com.mtolba.printerhubpro.network.readFully
 import com.mtolba.printerhubpro.printing.CanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.DocxTextExtractor
+import com.mtolba.printerhubpro.printing.PdfPageRotator
 import com.mtolba.printerhubpro.printing.PresetValidationResult
 import com.mtolba.printerhubpro.printing.PresetValidator
 import com.mtolba.printerhubpro.printing.ResolvedPreset
@@ -2722,6 +2723,16 @@ class PrinterRepository(
                         file.sourceUri != null -> context.contentResolver.openInputStream(file.sourceUri)?.use { it.readFully() }
                         else -> null
                     } ?: error("Cannot read prepared file")
+                    // 8.11 / 8.20: rotation for the protocols that ship the user's own bytes. A PDF
+                    // carries its own /Rotate, so the page attribute is rewritten and the text layer
+                    // survives. A format that cannot express rotation is refused here rather than
+                    // printed unrotated: a rotation the user asked for that silently does not happen
+                    // is worse than a clear failure he can see.
+                    val outgoingBytes = if (trackedPayload.rotationDegrees == 0) {
+                        bytes
+                    } else {
+                        rotateForDirectPath(bytes, trackedPayload.rotationDegrees, file.displayName)
+                    }
                     var used: PrinterProtocol? = null
                     var lastError: Throwable? = null
                     var retried = false
@@ -2733,7 +2744,7 @@ class PrinterRepository(
                                 submissionId,
                                 "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                             )
-                            sendFileByProtocol(printer, candidate, bytes, trackedPayload, file.displayName, submissionId)
+                            sendFileByProtocol(printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId)
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=${file.displayName} protocol=${candidate.name} success=true")
                             break
@@ -4550,6 +4561,22 @@ class PrinterRepository(
             protocolHint = protocolHint
         )
     }
+
+    /**
+     * 8.11 / 8.20: rotation on the direct path, where the printer receives the document as it is.
+     *
+     * A PDF is rewritten in place: [PdfPageRotator] sets /Rotate on every page through an incremental
+     * update, so the text layer and everything else in the file survive untouched. A format that
+     * cannot carry rotation is not printed unrotated - it fails with the code from the rotator, which
+     * the caller shows.
+     */
+    private fun rotateForDirectPath(bytes: ByteArray, degrees: Int, displayName: String): ByteArray =
+        when (val outcome = PdfPageRotator.rotate(bytes, degrees)) {
+            is PdfPageRotator.Outcome.Rotated -> outcome.bytes
+            is PdfPageRotator.Outcome.Refused -> throw IllegalStateException(
+                "تعذر تدوير \"$displayName\" (${outcome.code})"
+            )
+        }
 
     private fun sendIppPrintJob(
         printer: PrinterDevice,

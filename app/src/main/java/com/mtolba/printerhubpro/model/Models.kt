@@ -464,7 +464,15 @@ data class PrintPayload(
     val pageRange: String = "All",
     val scalingMode: String = "Fit to page",
     val mediaType: String = "Auto",
-    val requestTraceId: String = ""
+    val requestTraceId: String = "",
+    /**
+     * 8.11 / 8.20: page rotation the user asked for, clockwise, in degrees. 0 means none.
+     *
+     * The framework adapter rotates the rendered page. The direct path (IPP / RAW / LPD) ships the
+     * user's own bytes, so there [com.mtolba.printerhubpro.printing.PdfPageRotator] rewrites the PDF's
+     * own /Rotate instead of rasterising, which would throw away the text layer.
+     */
+    val rotationDegrees: Int = 0
 )
 
 data class PrinterPreset(
