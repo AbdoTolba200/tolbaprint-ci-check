@@ -159,6 +159,7 @@ object PrintRecoveryPlanner {
         val remainderNeeds = needs.copy(pages = null, selectedPages = null)
 
         var target: PrinterSnapshot? = null
+        var targetNeedsConfirmation = true
         if (originalMayStillBeRunning) {
             reasons += Reason(
                 "ORIGINAL_UNCONFIRMED",
@@ -169,6 +170,7 @@ object PrintRecoveryPlanner {
             val decision = PrintDecisionEngine.decide(remainderNeeds, listOf(original), DecisionPolicy())
             if (decision.chosenPrinterId != null) {
                 target = original
+                targetNeedsConfirmation = decision.needsUserConfirmation
             } else {
                 reasons += Reason(
                     "ORIGINAL_UNAVAILABLE",
@@ -198,6 +200,7 @@ object PrintRecoveryPlanner {
                 )
             } else {
                 target = alternative
+                targetNeedsConfirmation = decision.needsUserConfirmation
                 reasons += Reason(
                     "ALTERNATIVE_CHOSEN",
                     "الطابعة البديلة: ${alternative.displayName}.",
@@ -222,6 +225,7 @@ object PrintRecoveryPlanner {
         // 34.18: anything unresolved above stops automatic continuation even when the user enabled it.
         val blockedAutomatically = unknown.isNotEmpty() ||
             !orderPreserved ||
+            targetNeedsConfirmation ||
             originalMayStillBeRunning ||
             splitNeedsApproval ||
             settingMismatches.any { it.material } ||
@@ -231,6 +235,13 @@ object PrintRecoveryPlanner {
         val needsApproval = !policy.allowAutoContinue || blockedAutomatically
         val autoAllowed = policy.allowAutoContinue && !blockedAutomatically
 
+        if (target != null && targetNeedsConfirmation) {
+            reasons += Reason(
+                "RECOVERY_TARGET_NEEDS_CONFIRMATION",
+                "خطة الطابعة المستهدفة تحتاج تأكيدك؛ لن أتجاوز هذا الشرط عند الاستكمال.",
+                target.stateSource
+            )
+        }
         if (!orderPreserved) {
             reasons += Reason(
                 "RECOVERY_ORDER_UNCERTAIN",
