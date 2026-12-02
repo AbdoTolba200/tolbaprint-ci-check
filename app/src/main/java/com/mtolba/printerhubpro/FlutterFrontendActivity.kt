@@ -1301,20 +1301,46 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_GET_INTERRUPTED_SENDS -> respondAsync(result) {
+                // Spec 34: what the record can actually say about the jobs that were in flight.
+                //
+                // This used to answer with pagesPrintedKnown=false and interruptedAtPage=null under
+                // the comment "the engine cannot know how many pages came out". That was true when it
+                // was written and it is false for every job that recorded a plan: the checkpoint
+                // carries confirmed units, units that may already be on paper, and units still to go.
+                // Reporting a flat false threw all three away and told the UI to ask the user a
+                // question the record could answer - and it read the same as "nothing printed", which
+                // is a different answer from "we cannot tell you".
+                //
+                // So the report goes through as it comes: units stay null when no plan was recorded,
+                // and pagesPrintedKnown says only what is true - that a confirmed count exists.
+                val report = repo.interruptedAtStart()
                 mapOf(
                     "ok" to true,
-                    "items" to repo.pendingInterruptedSends().map {
+                    "items" to report.items.map { item ->
                         mapOf(
-                            "submissionKey" to it.idempotencyKey,
-                            "printerId" to it.printerId,
-                            "attempt" to it.attempt,
-                            "updatedAtMs" to it.updatedAtMs,
-                            "detail" to it.detail,
-                            // The engine cannot know how many pages came out. The UI must ask the user.
-                            "pagesPrintedKnown" to false,
+                            "submissionKey" to item.key,
+                            "printerId" to item.printerId,
+                            "attempt" to item.attempt,
+                            "updatedAtMs" to item.recordedAtMs,
+                            "detail" to item.recordedDetail,
+                            // The state names what the evidence supports, so the UI does not have to
+                            // infer it from three nullable numbers.
+                            "state" to item.state.name,
+                            // True only when a plan was recorded. False is not "nothing printed"; the
+                            // units below are null in that case and the UI must say it cannot tell.
+                            "pagesPrintedKnown" to (item.confirmedUnits != null),
+                            "confirmedUnits" to item.confirmedUnits,
+                            "uncertainUnits" to item.uncertainUnits,
+                            "remainingUnits" to item.remainingUnits,
+                            "totalUnits" to item.totalUnits,
+                            // A single page number cannot be derived from unit counts, and inventing
+                            // one would be the same lie in a different field. Null stays null.
                             "interruptedAtPage" to null
                         )
-                    }
+                    },
+                    // Counts the UI would otherwise compute from a list it may render lazily.
+                    "needsAttentionCount" to report.needsAttentionCount,
+                    "unmeasuredCount" to report.unmeasuredCount
                 )
             }
 
