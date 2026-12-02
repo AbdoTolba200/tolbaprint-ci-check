@@ -302,6 +302,57 @@ object PrintRecoveryPlanner {
     }
 
     /**
+     * 34.5: the journal's integer watermarks, turned into the unit records this planner classifies.
+     *
+     * The journal keeps three monotonic watermarks per job - last submitted, last accepted, last
+     * confirmed - over a 1-based unit index of copies x pages. Only the confirmed watermark means
+     * paper: everything between confirmed and submitted is UNKNOWN, and everything after submitted
+     * has not started. When the plan itself is unknown (copies or pagesPerCopy not positive) nothing
+     * is claimed at all: one UNKNOWN unit is returned so the caller is forced to ask the user rather
+     * than treat the job as complete or as untouched.
+     *
+     * [pagesPerCopy] is the number of printable units in one copy. For a duplex job the caller passes
+     * the sides per copy, because a side is what the printer reports progress on.
+     */
+    fun fromJournalUnits(
+        copies: Int,
+        pagesPerCopy: Int,
+        lastSubmittedUnit: Int,
+        lastAcceptedUnit: Int,
+        lastConfirmedUnit: Int,
+        evidence: String = "journal"
+    ): List<UnitProgress> {
+        val total = if (copies > 0 && pagesPerCopy > 0) copies * pagesPerCopy else 0
+        if (total <= 0) {
+            return listOf(
+                UnitProgress(
+                    key = UnitKey(0, 0, 0),
+                    state = UnitState.UNKNOWN,
+                    evidence = "$evidence:plan-unknown"
+                )
+            )
+        }
+        val confirmed = lastConfirmedUnit.coerceIn(0, total)
+        val inFlight = maxOf(lastSubmittedUnit, lastAcceptedUnit).coerceIn(confirmed, total)
+        val units = ArrayList<UnitProgress>(total)
+        for (unit in 1..total) {
+            val copyIndex = (unit - 1) / pagesPerCopy
+            val pageIndex = (unit - 1) % pagesPerCopy
+            val state = when {
+                unit <= confirmed -> UnitState.CONFIRMED
+                unit <= inFlight -> UnitState.UNKNOWN
+                else -> UnitState.NOT_STARTED
+            }
+            units += UnitProgress(
+                key = UnitKey(copyIndex = copyIndex, pageIndex = pageIndex, sequenceIndex = unit - 1),
+                state = state,
+                evidence = evidence
+            )
+        }
+        return units
+    }
+
+    /**
      * 34.2 / 34.13 / 34.24: what the recorded units mean after the app was closed, the phone
      * restarted, or the connection dropped mid-job.
      *

@@ -495,4 +495,72 @@ class PrintRecoveryPlannerTest {
         assertTrue(plan.audit.any { it.contains("confirmed=1 unknown=1") })
         assertTrue(plan.audit.any { it.contains("approval=true") })
     }
+
+    @Test
+    fun `journal watermarks become confirmed unknown and untouched units`() {
+        val units = PrintRecoveryPlanner.fromJournalUnits(
+            copies = 2,
+            pagesPerCopy = 4,
+            lastSubmittedUnit = 6,
+            lastAcceptedUnit = 6,
+            lastConfirmedUnit = 4
+        )
+        assertEquals(8, units.size)
+        assertEquals(4, units.count { it.state == PrintRecoveryPlanner.UnitState.CONFIRMED })
+        assertEquals(2, units.count { it.state == PrintRecoveryPlanner.UnitState.UNKNOWN })
+        assertEquals(2, units.count { it.state == PrintRecoveryPlanner.UnitState.NOT_STARTED })
+    }
+
+    @Test
+    fun `journal units keep the copy and page they belong to`() {
+        val units = PrintRecoveryPlanner.fromJournalUnits(
+            copies = 2,
+            pagesPerCopy = 4,
+            lastSubmittedUnit = 0,
+            lastAcceptedUnit = 0,
+            lastConfirmedUnit = 0
+        )
+        val fifth = units[4]
+        assertEquals(1, fifth.key.copyIndex)
+        assertEquals(0, fifth.key.pageIndex)
+        assertEquals(4, fifth.key.sequenceIndex)
+    }
+
+    @Test
+    fun `an unknown journal plan claims nothing`() {
+        val units = PrintRecoveryPlanner.fromJournalUnits(
+            copies = 0,
+            pagesPerCopy = 0,
+            lastSubmittedUnit = 0,
+            lastAcceptedUnit = 0,
+            lastConfirmedUnit = 0
+        )
+        assertEquals(1, units.size)
+        assertEquals(PrintRecoveryPlanner.UnitState.UNKNOWN, units.single().state)
+        assertTrue(units.single().evidence.contains("plan-unknown"))
+    }
+
+    @Test
+    fun `a journal resume never resends confirmed pages and asks about the rest`() {
+        val units = PrintRecoveryPlanner.fromJournalUnits(
+            copies = 1,
+            pagesPerCopy = 6,
+            lastSubmittedUnit = 5,
+            lastAcceptedUnit = 4,
+            lastConfirmedUnit = 2
+        )
+        val plan = PrintRecoveryPlanner.plan(
+            jobId = "job-23",
+            needs = JobNeeds(pages = 6),
+            progress = units,
+            originalPrinterId = "p1",
+            originalMayStillBeRunning = false,
+            candidates = listOf(printer("p1"))
+        )
+        assertEquals(2, plan.confirmed.size)
+        assertEquals(3, plan.unknown.size)
+        assertEquals(listOf(5), plan.toResend.map { it.sequenceIndex })
+        assertTrue(plan.duplicateRisk)
+        assertTrue(plan.needsUserApproval)
+    }
 }
