@@ -175,7 +175,9 @@ object TextDocumentFacts {
             selectedPages = null,
             copies = 1,
             duplex = false,
-            pageSizes = List(pages.size) { PAGE_SIZE },
+            // The document's own page size was never read, so none is reported: A4 is the paper
+            // this text is laid out on, a choice of ours, not a measurement of the file.
+            pageSizes = emptyList(),
             scannedPages = null,
             // The text is drawn in black, so the page really carries no colour.
             colourPages = 0
@@ -711,5 +713,106 @@ object TextPageFitting {
             ""
         }
         return Fitted(chosen, pages, target, note)
+    }
+}
+
+/** Spec §8.24: the paper the extracted text is laid out on. */
+enum class TextPaperSize(val label: String, val widthPt: Int, val heightPt: Int) {
+    A4("A4", 595, 842),
+    LETTER("Letter", 612, 792),
+    A5("A5", 420, 595)
+}
+
+/**
+ * Spec §8.24: choosing the paper for the text path.
+ *
+ * The paper is chosen before layout, and the line count follows from it, so the confirm sheet and the
+ * drawn page keep agreeing. The current orientation is kept when the paper changes: a landscape job
+ * stays landscape on the new sheet instead of silently turning back to portrait.
+ */
+fun TextPageMetrics.withPaper(paper: TextPaperSize): TextPageMetrics {
+    val long = maxOf(paper.widthPt, paper.heightPt)
+    val short = minOf(paper.widthPt, paper.heightPt)
+    return if (orientation == PageOrientation.LANDSCAPE) {
+        copy(pageHeightPt = short, pageWidthPt = long)
+    } else {
+        copy(pageHeightPt = long, pageWidthPt = short)
+    }
+}
+
+/** The paper these dimensions describe, or null when they are not one of the offered sheets. */
+fun TextPageMetrics.paperSize(): TextPaperSize? {
+    val long = maxOf(pageWidthPt, pageHeightPt)
+    val short = minOf(pageWidthPt, pageHeightPt)
+    return TextPaperSize.values().firstOrNull {
+        maxOf(it.widthPt, it.heightPt) == long && minOf(it.widthPt, it.heightPt) == short
+    }
+}
+
+/**
+ * Spec §8.13: turning what the user typed into the pages that will really print.
+ *
+ * A page range is the one place where a wrong answer is silent: "1-3" on a 2-page file prints two
+ * pages and says nothing, and "3-1" prints nothing at all. So every token that cannot be honoured is
+ * dropped and reported once, and what comes back is the list the printer will be given, never a
+ * promise.
+ */
+object PageSelection {
+
+    /** [pages] is null when the user asked for everything; [notes] say what was dropped and why. */
+    data class Parsed(val pages: List<Int>?, val notes: List<String>) {
+        val all: Boolean get() = pages == null
+    }
+
+    fun parse(spec: String, totalPages: Int?): Parsed {
+        val text = spec.trim()
+        if (text.isEmpty()) return Parsed(null, emptyList())
+
+        val notes = mutableListOf<String>()
+        val pages = sortedSetOf<Int>()
+        val tokens = text.split(',', '،', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return Parsed(null, emptyList())
+
+        for (token in tokens) {
+            val dash = token.indexOfFirst { it == '-' || it == '–' || it == '—' }
+            if (dash < 0) {
+                val page = token.toIntOrNull()
+                if (page == null || page < 1) {
+                    notes += "تم تجاهل \"$token\": ليس رقم صفحة."
+                    continue
+                }
+                if (totalPages != null && page > totalPages) {
+                    notes += "الصفحة $page خارج المستند ($totalPages صفحة) وتم تجاهلها."
+                    continue
+                }
+                pages += page
+                continue
+            }
+            val from = token.substring(0, dash).trim().toIntOrNull()
+            val to = token.substring(dash + 1).trim().toIntOrNull()
+            if (from == null || to == null || from < 1 || to < 1) {
+                notes += "تم تجاهل \"$token\": ليس مدى صفحات."
+                continue
+            }
+            if (from > to) {
+                notes += "تم تجاهل \"$token\": بداية المدى بعد نهايته."
+                continue
+            }
+            if (totalPages != null && from > totalPages) {
+                notes += "المدى \"$token\" خارج المستند ($totalPages صفحة) وتم تجاهله."
+                continue
+            }
+            val last = if (totalPages != null) minOf(to, totalPages) else to
+            if (totalPages != null && to > totalPages) {
+                notes += "المدى \"$token\" يتجاوز المستند؛ طُبعت الصفحات حتى $totalPages."
+            }
+            for (page in from..last) pages += page
+        }
+
+        if (pages.isEmpty()) {
+            notes += "لم تبقَ صفحات صالحة للطباعة."
+            return Parsed(emptyList(), notes.distinct())
+        }
+        return Parsed(pages.toList(), notes.distinct())
     }
 }

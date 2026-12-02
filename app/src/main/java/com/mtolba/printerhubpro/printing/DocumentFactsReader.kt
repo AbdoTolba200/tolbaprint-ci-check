@@ -32,8 +32,20 @@ data class DocumentReadResult(
     /** Plain-language notes about what could not be read, for the confirm screen. */
     val notes: List<String>,
     /** Arabic name of the format, so the confirm screen can say what the file is (spec §8.1). */
-    val label: String = ""
+    val label: String = "",
+    /**
+     * True when the file could not be read as its own format and only its text will print. The note
+     * that says so is not enough: the claim is what the next layer reads.
+     */
+    val degraded: Boolean = false
 ) {
+    /**
+     * Spec §8.46: the claim this read supports. A degraded read never claims the format the file was
+     * named as, so a photo that failed to decode is not offered as a photo.
+     */
+    fun claimFor(originalKind: DocumentTypeRouter.Kind): FormatClaims.Claim =
+        FormatClaims.claimFor(if (degraded) DocumentTypeRouter.Kind.TEXT else originalKind)
+
     /** Spec §29.2: whether duplex changes this document at all. One page cannot. */
     val duplexRelevant: Boolean get() = (facts.totalPages ?: 0) > 1
 
@@ -97,7 +109,10 @@ object DocumentFactsReader {
         }.getOrDefault(false)
         if (!decoded) {
             notes += "تعذّر فكّ ${plan.kind.label} على هذا الجهاز؛ سأقرأ ما يمكن قراءته من محتواها النصي."
-            return readText(context, uri, plan, notes)
+            return readText(context, uri, plan, notes).copy(
+                degraded = true,
+                label = "نص مستخرج من ${plan.kind.label}"
+            )
         }
         if (plan.kind == DocumentTypeRouter.Kind.HEIC_IMAGE) notes += SourceFormatPolicy.CONVERSION_NOTE
         notes += "الصورة صفحة واحدة (${bounds.outWidth}×${bounds.outHeight} بكسل) وستُحجَّم لتناسب الورقة المختارة."

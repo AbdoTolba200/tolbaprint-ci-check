@@ -11,7 +11,9 @@ class TextDocumentFactsTest {
     fun `a short document is one A4 page`() {
         val facts = TextDocumentFacts.factsFor("سطر أول\nسطر ثان")
         assertEquals(1, facts.totalPages)
-        assertEquals(listOf("A4"), facts.pageSizes)
+        // A4 is our layout choice, not a reading of the file, so no page size is claimed.
+        assertTrue(facts.pageSizes.isEmpty())
+        assertEquals("A4", TextDocumentFacts.PAGE_SIZE)
         assertEquals(0, facts.colourPages)
     }
 
@@ -28,7 +30,7 @@ class TextDocumentFactsTest {
         val text = (1..200).joinToString("\n") { "row $it" }
         val facts = TextDocumentFacts.factsFor(text)
         assertTrue(facts.totalPages!! >= 4)
-        assertTrue(facts.pageSizes.all { it == TextDocumentFacts.PAGE_SIZE })
+        assertTrue(facts.pageSizes.isEmpty())
     }
 
     @Test
