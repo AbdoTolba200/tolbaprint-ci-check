@@ -426,7 +426,7 @@
   "sourceErrorLabel": "خطأ في المستند",
   "sourceErrorBody": "تعذر تجهيز هذا المستند للطباعة.",
   "previewNotKnownTitle": "لم نتحقق بعد من المستند",
-  "previewNotKnownBody": "لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.",
+  "previewNotKnownBody": "لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض \"لا يوجد ملف\" كأنها حقيقة.",
   "previewNoFileTitle": "لم يتم اختيار ملف",
   "previewNoFileBody": "يرجى العودة واختيار ملف لكي نتمكن من عرضه لك.",
   "previewChooseFile": "اختيار ملف",

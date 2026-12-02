@@ -405,7 +405,7 @@
   "sourceErrorLabel": "Document error",
   "sourceErrorBody": "This document could not be prepared for printing.",
   "previewNotKnownTitle": "Document not checked yet",
-  "previewNotKnownBody": "The app has not asked the core for the document state yet, so it does not show "no file" as a fact.",
+  "previewNotKnownBody": "The app has not asked the core for the document state yet, so it does not show \"no file\" as a fact.",
   "previewNoFileTitle": "No file chosen",
   "previewNoFileBody": "Please go back and choose a file so we can show it to you.",
   "previewChooseFile": "Choose a file",
