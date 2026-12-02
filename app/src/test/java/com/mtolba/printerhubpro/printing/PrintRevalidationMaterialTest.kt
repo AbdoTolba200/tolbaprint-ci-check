@@ -5,9 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Spec 30.10: a plan is re-checked before it is sent. The warnings the capability, quality and
- * approval work added count as material changes, so they are shown again instead of being sent on
- * reasoning that no longer holds.
+ * Spec 30.10: a plan is re-checked before it is sent. The warnings the capability and approval work
+ * added count as material changes, so they are shown again instead of being sent on reasoning that
+ * no longer holds.
  */
 class PrintRevalidationMaterialTest {
 
@@ -23,7 +23,6 @@ class PrintRevalidationMaterialTest {
 
     private fun printer(
         capabilityTrust: CapabilityTrust? = null,
-        qualities: List<String>? = null,
         duplex: Boolean? = true
     ) = PrinterSnapshot(
         printerId = "p",
@@ -35,7 +34,6 @@ class PrintRevalidationMaterialTest {
         supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 60)),
         supportedMediaSizes = listOf("iso_a4_210x297mm"),
         supportedMediaTypes = listOf("stationery"),
-        supportedQualities = qualities,
         supportsColor = true,
         supportsDuplex = duplex,
         queuedJobs = 0,
@@ -100,17 +98,6 @@ class PrintRevalidationMaterialTest {
         )
         val result = PrintDecisionRevalidation.compare(previous(), fresh)
         assertTrue(result.changes.any { it.code == "APPROVAL_LIMIT" })
-        assertTrue(result.mustReaskUser)
-    }
-
-    @Test
-    fun `an undeclared quality is a material change`() {
-        val fresh = PrintDecisionEngine.decide(
-            JobNeeds(pages = 2, mediaSize = "A4", quality = "high"),
-            listOf(printer(qualities = null))
-        )
-        val result = PrintDecisionRevalidation.compare(previous(), fresh)
-        assertTrue(result.changes.any { it.code == "QUALITY_UNCONFIRMED" })
         assertTrue(result.mustReaskUser)
     }
 

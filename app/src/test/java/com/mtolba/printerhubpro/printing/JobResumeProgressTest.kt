@@ -80,7 +80,7 @@ class JobResumeProgressTest {
 
     @Test fun resumeCandidatesListOnlyUnfinishedJobsWithTheirProgress() {
         val j = journal()
-        j.begin("done", "p1"); j.setPlan("done", 1, 1); j.markSending("done"); j.markAccepted("done"); j.markCompleted("done")
+        j.begin("done", "p1"); j.setPlan("done", 1, 1); j.markSending("done"); j.markAccepted("done"); j.markCompletedConfirmed("done", "printer reported completed")
         j.begin("open", "p2"); j.setPlan("open", 2, 2); j.markSending("open"); j.recordUnitSubmitted("open", 1, 1)
 
         val candidates = j.resumeCandidates()

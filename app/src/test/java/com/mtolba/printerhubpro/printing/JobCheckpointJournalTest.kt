@@ -19,14 +19,14 @@ class JobCheckpointJournalTest {
     @Test fun happyPathMovesThroughStages() {
         val j = journal()
         assertTrue(j.begin("k", "p1") is BeginDecision.Proceed)
-        assertTrue(j.markSending("k")); assertTrue(j.markAccepted("k")); assertTrue(j.markCompleted("k"))
+        assertTrue(j.markSending("k")); assertTrue(j.markAccepted("k")); assertTrue(j.markCompletedConfirmed("k", "printer reported completed"))
         assertEquals(CheckpointStage.COMPLETED, j.get("k")!!.stage)
     }
 
     @Test fun illegalTransitionsAreRejected() {
         val j = journal(); j.begin("k", "p")
         assertFalse(j.markAccepted("k"))   // not sending yet
-        assertFalse(j.markCompleted("k"))
+        assertFalse(j.markCompletedConfirmed("k", "printer reported completed"))
         assertFalse(j.markSending("missing"))
     }
 
@@ -47,7 +47,8 @@ class JobCheckpointJournalTest {
         val first = journal(store); first.begin("k", "p"); first.markSending("k")
         val second = journal(store)            // process restart
         assertEquals(1, second.recoverAfterRestart().size)
-        assertEquals(CheckpointStage.INTERRUPTED_UNCERTAIN, second.get("k")!!.stage)
+        // 34.7: INTERRUPTED_UNCERTAIN folded into UNKNOWN - the one uncertain state a restart produces.
+        assertEquals(CheckpointStage.UNKNOWN, second.get("k")!!.stage)
         assertTrue(second.begin("k", "p") is BeginDecision.NeedsUserConfirmation)
         assertEquals(1, second.pendingUserDecisions().size)
         assertTrue(second.confirmResend("k"))
