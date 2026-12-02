@@ -164,6 +164,18 @@ internal const val CONFIRMED_RESEND_TTL_MS = 60_000L
  */
 class UncertainResendRefused(val submissionKey: String, reason: String) : IllegalStateException(reason)
 
+/**
+ * A send refused before it reached the duplicate guard, the queue or the lane, because the submission
+ * names no printer.
+ *
+ * The message is the sentence a person reads, so it names the missing fact instead of reporting a
+ * failure: an unidentified printer is a state, and the app says so rather than filing the job under a
+ * convenient placeholder. Nothing was queued, nothing was sent and no printer's turn was taken.
+ */
+class UnidentifiedPrinterRefused(val submissionKey: String) : IllegalStateException(
+    "This job is not linked to a printer, so it cannot be sent. Choose the printer you want and print again."
+)
+
 private const val NO_PROTOCOL_KNOWN_MESSAGE =
     "No print protocol is known for this printer (it reported none of IPP, RAW or LPD). Refresh the printer or choose a protocol manually."
 
@@ -4231,6 +4243,15 @@ class PrinterRepository(
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
         // recent-success window rejected, failures never recorded as recent success.
         val printerId = key.split("|").getOrNull(1).orEmpty()
+        // Refused here, before the guard, the queue and the lane, so a job with no printer never
+        // exists in any of them. The lane's own fallback files a blank id under one literal "unknown"
+        // lane, where every unidentified printer would share one lock and one count - a per-printer
+        // number that is really a sum - and PrintJobQueue rejects a blank printerId anyway, so the
+        // lane and the queue of record would disagree about whether the job exists at all.
+        if (printerId.isBlank()) {
+            logPipeline(key, "send refused: the submission key names no printer")
+            return Result.failure<T>(UnidentifiedPrinterRefused(key))
+        }
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.
         return submissionGuard.run(key) {
