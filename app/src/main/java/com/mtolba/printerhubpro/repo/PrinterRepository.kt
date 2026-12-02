@@ -29,6 +29,7 @@ import com.mtolba.printerhubpro.data.NotificationPrefs
 import com.mtolba.printerhubpro.data.PrinterPreset
 import com.mtolba.printerhubpro.data.PrinterPresetStore
 import com.mtolba.printerhubpro.data.SettingsStore
+import com.mtolba.printerhubpro.data.SecretSettings
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.CapabilityAvailability
 import com.mtolba.printerhubpro.model.ColorMode
@@ -3084,8 +3085,10 @@ class PrinterRepository(
         val root = JSONObject()
         root.put("app", "TolbaPrint")
         root.put("version", 3)
-        // S-2 (spec §22): honest marker so importers know credentials were dropped.
-        root.put("secretsRedacted", !includeSecrets)
+        root.put("formatVersion", BACKUP_FORMAT_VERSION)
+        // Row 20.3: a credential never leaves the device in plaintext, so this marker is
+        // always true now and includeSecrets no longer changes what is written.
+        root.put("secretsRedacted", true)
         root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson(includeSecrets)) } })
         return root.toString(2)
     }
@@ -3156,6 +3159,12 @@ class PrinterRepository(
      * user opt-in full-transfer backup — that emits decrypted plaintext by
      * design, which restoreBackup re-encrypts on import.
      */
+    /**
+     * Row 20.3: written into every export root so a future import can refuse a payload it
+     * does not understand instead of guessing at its shape.
+     */
+    private val BACKUP_FORMAT_VERSION = 1
+
     suspend fun exportBackup(
         printers: List<PrinterDevice>,
         jobs: List<PrintJob>,
@@ -3165,13 +3174,11 @@ class PrinterRepository(
         val root = JSONObject()
         root.put("app", "TolbaPrint")
         root.put("developer", "Abdul-Rahman Tolba Mohamed")
-        root.put("secretsRedacted", !includeSecrets)
-        // 51.9: the SNMP v3 passphrase never leaves the device in a redacted backup.
-        // includeSecrets=true is the existing explicit opt-in for credentials.
-        root.put(
-            "settings",
-            settings.toJson().apply { if (!includeSecrets) put("snmpV3AuthPass", "") }
-        )
+        root.put("formatVersion", BACKUP_FORMAT_VERSION)
+        // Row 20.3: no secret is ever written to an export in plaintext, and no flag turns
+        // that off. includeSecrets stays a printer-credential opt-in and never reaches settings.
+        root.put("secretsRedacted", true)
+        root.put("settings", settings.toExportJson())
         root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson(includeSecrets)) } })
         root.put("jobs", JSONArray().apply { jobs.forEach { put(it.toJson()) } })
         return root.toString(2)
@@ -5739,10 +5746,11 @@ class PrinterRepository(
 
     /**
      * S-2 (spec §22): shared serialization for every printer export. Secrets are
-     * REDACTED by default — [includeSecrets]=true is the explicit opt-in (full
-     * device-transfer backup) and emits the decrypted plaintext, because the
-     * stored `enc:v1:` ciphertext is bound to this device's KeyStore key and
-     * would be dead data after a restore elsewhere.
+     * ALWAYS redacted (row 20.3): [includeSecrets] no longer emits a credential in the
+     * clear under any setting, and the stored `enc:v1:` ciphertext is bound to this
+     * device's KeyStore key, so exporting it would be dead data after a restore elsewhere
+     * anyway. A backup therefore cannot restore a password; the user re-enters it once. The
+     * flag stays in the signature so existing callers keep compiling.
      */
     private fun PrinterDevice.toJson(includeSecrets: Boolean): JSONObject {
         return JSONObject().apply {
@@ -5828,7 +5836,9 @@ class PrinterRepository(
             put("ignored", ignored)
             put("authRequired", authRequired)
             put("authUser", authUser)
-            put("authPassword", if (includeSecrets) credentialVault.decrypt(authPassword) else "")
+            // Row 20.3: even the explicit opt-in does not write a credential in the clear.
+            // A restore therefore cannot bring a password back; the user re-enters it once.
+            put("authPassword", "")
             put("sensitiveLocked", sensitiveLocked)
             put("defaultProtocol", defaultProtocol)
             put("defaultPaperSource", defaultPaperSource)
@@ -5880,6 +5890,15 @@ class PrinterRepository(
             put("scalingMode", scalingMode)
             put("targetGroup", targetGroup)
         }
+    }
+
+    /** Row 20.3: one filter, one list. Keys SecretSettings marks secret never reach a file. */
+    private fun AppSettings.toExportJson(): JSONObject {
+        val source = toJson()
+        val entries = linkedMapOf<String, Any?>()
+        source.keys().forEach { key -> entries[key] = source.opt(key) }
+        val filtered = SecretSettings.filterExport(entries)
+        return JSONObject().apply { filtered.forEach { (key, value) -> put(key, value) } }
     }
 
     private fun AppSettings.toJson(): JSONObject {
