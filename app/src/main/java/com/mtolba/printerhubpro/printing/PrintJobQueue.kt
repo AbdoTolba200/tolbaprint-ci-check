@@ -15,12 +15,29 @@ data class QueuedJob(
 )
 
 /**
+ * Spec 33.3/33.4 scheduler seam. An optional scheduler picks which already-waiting job starts
+ * next for a printer, so fleet balancing, time windows and constraint solving live outside the
+ * queue. It can only choose among the jobs the queue has already found due for that printer;
+ * anything else it returns is ignored and the queue falls back to its own ordering.
+ *
+ * It is called while the queue holds its lock, so an implementation must not call back into
+ * this queue (that would deadlock) and must be fast.
+ */
+fun interface QueueScheduler {
+    /** @return the id of a job in [waiting], or null to let the queue decide. */
+    fun nextJobId(printerId: String, waiting: List<QueuedJob>, nowMs: Long): String?
+}
+
+/**
  * Spec 29/33 queue core. Pure state, no threads, no I/O, no sending. A caller asks
  * [takeNext] and gets at most one job per printer at a time (printers are serial devices).
  * Ordering: higher priority first, then earlier notBefore, then enqueue order.
  * Paused printers and paused jobs are skipped; nothing is started before its notBefore.
  */
-class PrintJobQueue(private val clock: () -> Long = System::currentTimeMillis) {
+class PrintJobQueue(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val scheduler: QueueScheduler? = null
+) {
     private val lock = Any()
     private val jobs = LinkedHashMap<String, QueuedJob>()
     private val pausedPrinters = mutableSetOf<String>()
@@ -39,10 +56,15 @@ class PrintJobQueue(private val clock: () -> Long = System::currentTimeMillis) {
         if (printerId in pausedPrinters) return null
         if (jobs.values.any { it.printerId == printerId && it.state == QueuedJobState.RUNNING }) return null
         val now = clock()
-        val next = jobs.values
+        val waiting = jobs.values
             .filter { it.printerId == printerId && it.state == QueuedJobState.QUEUED && it.notBeforeMs <= now }
             .sortedWith(compareByDescending<QueuedJob> { it.priority.rank }.thenBy { it.notBeforeMs }.thenBy { it.enqueuedSeq })
-            .firstOrNull() ?: return null
+        if (waiting.isEmpty()) return null
+        // Spec 33.4: the scheduler may reorder, never invent. A pick outside the waiting set
+        // (a job that is not due, belongs to another printer, or no longer exists) is ignored.
+        val scheduled = scheduler?.nextJobId(printerId, waiting, now)
+            ?.let { id -> waiting.firstOrNull { it.id == id } }
+        val next = scheduled ?: waiting.first()
         val running = next.copy(state = QueuedJobState.RUNNING)
         jobs[next.id] = running
         running
