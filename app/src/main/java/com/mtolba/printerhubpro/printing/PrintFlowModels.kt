@@ -389,8 +389,8 @@ fun resolvePrintOptionSupport(
         duplex = duplexSupport,
         color = colorSupport,
         quality = qualitySupport,
-        scaling = if (protocolPath == PrinterProtocol.IPP) OptionAvailability.LIMITED else OptionAvailability.UNSUPPORTED,
-        margins = OptionAvailability.UNSUPPORTED,
+        scaling = if (protocolPath == PrinterProtocol.IPP) OptionAvailability.LIMITED else OptionAvailability.UNKNOWN,
+        margins = OptionAvailability.UNKNOWN,
         pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
     )
 }
