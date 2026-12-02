@@ -137,7 +137,8 @@ object PrintSupplyForecast {
             pages == null -> Verdict.UNKNOWN
             required.any { it.verdict == Verdict.MAY_NOT_BE_ENOUGH } ||
                 paper.verdict == Verdict.MAY_NOT_BE_ENOUGH -> Verdict.MAY_NOT_BE_ENOUGH
-            required.isEmpty() || required.all { it.verdict == Verdict.UNKNOWN } -> Verdict.UNKNOWN
+            required.isEmpty() || required.any { it.verdict == Verdict.UNKNOWN } ||
+                paper.verdict == Verdict.UNKNOWN -> Verdict.UNKNOWN
             else -> Verdict.ENOUGH
         }
 
@@ -189,8 +190,10 @@ object PrintSupplyForecast {
         pages: Int?,
         assumptions: Assumptions
     ): PaperForecast {
-        val tray = snapshot.trays.firstOrNull { it.id == chosenTrayId }
-            ?: snapshot.trays.firstOrNull()
+        // Do not estimate another tray when the selected one disappeared. With several unselected
+        // trays there is no single capacity/level pair to use honestly.
+        val tray = if (chosenTrayId != null) snapshot.trays.firstOrNull { it.id == chosenTrayId }
+            else snapshot.trays.singleOrNull()
         if (tray == null) {
             return PaperForecast(null, null, null, null, Verdict.UNKNOWN, FactConfidence.UNKNOWN)
         }

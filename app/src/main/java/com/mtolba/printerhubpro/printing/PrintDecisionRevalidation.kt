@@ -52,7 +52,20 @@ object PrintDecisionRevalidation {
 
     /** Warning codes that make a previously fine plan worth re-confirming. */
     private val MATERIAL_WARNING_PREFIXES = listOf("STATE_", "SUPPLY_LOW_", "TRAY_LOW", "NO_MATCHING_TRAY")
-    private val MATERIAL_WARNING_CODES = setOf("STALE_STATE", "TRAY_LEVEL_UNKNOWN", "PRINTER_OFFLINE", "NO_ELIGIBLE_PRINTER")
+    private val MATERIAL_WARNING_CODES = setOf(
+        "STALE_STATE",
+        "TRAY_LEVEL_UNKNOWN",
+        "PRINTER_OFFLINE",
+        "NO_ELIGIBLE_PRINTER",
+        // 30.10: the warnings the capability-trust, quality and approval work added are material too.
+        // A plan whose capability evidence the printer did not confirm, whose quality the printer never
+        // declared, or whose page count crossed the user's own approval limit is shown again rather
+        // than sent on reasoning that no longer holds.
+        "CAPABILITY_NOT_LIVE_CONFIRMED",
+        "COLOR_FROM_INFERENCE",
+        "QUALITY_UNCONFIRMED",
+        "APPROVAL_LIMIT"
+    )
 
     /**
      * Rebuilds the decision the UI is holding from the fields it keeps, so it can be compared with a
