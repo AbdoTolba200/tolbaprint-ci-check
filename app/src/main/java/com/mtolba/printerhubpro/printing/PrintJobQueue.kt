@@ -21,7 +21,8 @@ data class QueuedJob(
  * anything else it returns is ignored and the queue falls back to its own ordering.
  *
  * It is called while the queue holds its lock, so an implementation must not call back into
- * this queue (that would deadlock) and must be fast.
+ * this queue (that would deadlock) and must be fast. A scheduler that throws is treated like one
+ * that returned null: the queue starts its own next job.
  */
 fun interface QueueScheduler {
     /** @return the id of a job in [waiting], or null to let the queue decide. */
@@ -39,6 +40,18 @@ class PrintJobQueue(
     private val scheduler: QueueScheduler? = null
 ) {
     private val lock = Any()
+
+    /**
+     * How many scheduler calls threw and were ignored. The queue is pure state with no logging, so
+     * this is what a caller reports: without it a scheduler that threw looks exactly like one that
+     * declined to pick, which is the fault that hides itself.
+     */
+    var schedulerFailureCount: Long = 0L
+        private set
+
+    /** Message of the last scheduler failure, for the caller's log line. Null until one happens. */
+    var lastSchedulerFailure: String? = null
+        private set
     private val jobs = LinkedHashMap<String, QueuedJob>()
     private val pausedPrinters = mutableSetOf<String>()
     private var seq = 0L
@@ -62,8 +75,16 @@ class PrintJobQueue(
         if (waiting.isEmpty()) return null
         // Spec 33.4: the scheduler may reorder, never invent. A pick outside the waiting set
         // (a job that is not due, belongs to another printer, or no longer exists) is ignored.
-        val scheduled = scheduler?.nextJobId(printerId, waiting, now)
-            ?.let { id -> waiting.firstOrNull { it.id == id } }
+        // A scheduler is external code on the print path. If it throws, the queue starts its own
+        // next job rather than passing the failure to whoever called takeNext.
+        val pick = try {
+            scheduler?.nextJobId(printerId, waiting, now)
+        } catch (e: Exception) {
+            schedulerFailureCount++
+            lastSchedulerFailure = e.message ?: e::class.java.simpleName
+            null
+        }
+        val scheduled = pick?.let { id -> waiting.firstOrNull { it.id == id } }
         val next = scheduled ?: waiting.first()
         val running = next.copy(state = QueuedJobState.RUNNING)
         jobs[next.id] = running

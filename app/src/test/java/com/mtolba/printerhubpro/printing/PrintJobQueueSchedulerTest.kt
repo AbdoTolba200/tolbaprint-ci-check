@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Spec 33.3/33.4: the scheduler seam reorders due work and can never start anything else. */
@@ -58,5 +59,27 @@ class PrintJobQueueSchedulerTest {
         q.enqueue("elsewhere", "p2")
         q.takeNext("p1")
         assertEquals(listOf("due"), seen)
+    }
+
+    @Test fun aSchedulerThatThrowsDoesNotTakeTheQueueDown() {
+        val q = queue(QueueScheduler { _, _, _ -> throw IllegalStateException("scheduler bug") })
+        q.enqueue("a", "p1")
+        assertEquals("a", q.takeNext("p1")!!.id)
+        assertEquals(QueuedJobState.RUNNING, q.get("a")!!.state)
+        // Non-silent: whoever investigates a queue that started the wrong job must be able to tell
+        // "the scheduler threw" from "the scheduler chose badly".
+        assertEquals(1L, q.schedulerFailureCount)
+        assertEquals("scheduler bug", q.lastSchedulerFailure)
+    }
+
+    @Test fun aSchedulerHoldingAFinishedJobCannotResurrectIt() {
+        // The real-world shape: a scheduler keeps ids it saw earlier and hands one back later.
+        val q = queue(QueueScheduler { _, _, _ -> "first" })
+        q.enqueue("first", "p1")
+        assertEquals("first", q.takeNext("p1")!!.id)
+        assertTrue(q.complete("first"))
+        q.enqueue("second", "p1")
+        assertEquals("second", q.takeNext("p1")!!.id)
+        assertEquals(QueuedJobState.DONE, q.get("first")!!.state)
     }
 }
