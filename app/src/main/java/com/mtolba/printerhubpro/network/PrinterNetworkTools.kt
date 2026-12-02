@@ -15,6 +15,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.core.DeviceBand
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
+import com.mtolba.printerhubpro.core.MacOuiTable
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
@@ -181,18 +182,13 @@ object PrinterNetworkTools {
         return runCatching { InetAddress.getByName(target).hostAddress }.getOrNull()
     }
 
-    fun macVendorLookup(mac: String): String {
-        val prefix = mac.uppercase(Locale.US).replace("-", ":").split(":").take(3).joinToString(":")
-        return mapOf(
-            "00:1B:63" to "HP",
-            "3C:52:82" to "HP",
-            "00:80:77" to "Brother",
-            "00:26:AB" to "Brother",
-            "00:1E:8F" to "Canon",
-            "28:80:88" to "Samsung",
-            "A4:77:33" to "Samsung"
-        )[prefix] ?: "Unknown vendor"
-    }
+    /**
+     * §51.4: the OUI table lives in core/MacOuiTable.kt so discovery, the fingerprint and
+     * the UI all read one table. "Unknown vendor" keeps this function's original contract
+     * (callers compare against it); MacOuiTable.vendorName returns empty for "unknown" and
+     * never guesses.
+     */
+    fun macVendorLookup(mac: String): String = MacOuiTable.vendorName(mac).ifBlank { "Unknown vendor" }
 
     fun health(
         ip: String,
@@ -213,7 +209,10 @@ object PrinterNetworkTools {
             val web = if (webUrl.isNotBlank()) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
             val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
             val reverseHost = reverseDns(ip)
-            val macVendor = macVendorLookup(snmp?.mac.orEmpty())
+            // §51.4: SNMP is not always reachable, but the kernel's ARP table already
+            // holds this host's MAC, so the OUI stays readable without SNMP.
+            val healthMac = snmp?.mac.orEmpty().ifBlank { ArpTableReader.snapshot().macFor(ip) }
+            val macVendor = macVendorLookup(healthMac)
             val combined = listOf(
                 web.title,
                 web.server,
@@ -244,7 +243,7 @@ object PrinterNetworkTools {
                 if (reverseHost.isNotBlank()) add("Reverse DNS: $reverseHost")
                 if (snmp?.location?.isNotBlank() == true) add("Location: ${snmp.location}")
                 if (snmp?.serial?.isNotBlank() == true) add("Serial: ${snmp.serial}")
-                if (snmp?.mac?.isNotBlank() == true) add("MAC: ${snmp.mac}")
+                if (healthMac.isNotBlank()) add("MAC: $healthMac")
                 if (macVendor.isNotBlank() && macVendor != "Unknown vendor") add("MAC Vendor: $macVendor")
                 if (web.title.isNotBlank()) add("Web: ${web.title}")
                 if (web.server.isNotBlank()) add("Server: ${web.server}")
@@ -608,7 +607,11 @@ object PrinterNetworkTools {
         val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
 
         val reverseHost = runCatching { reverseDns(ip) }.getOrDefault("")
-        val macVendor = macVendorLookup(snmp?.mac.orEmpty())
+        // §51.4: ARP gives the MAC of a host that answers nothing, which is exactly the
+        // case §51.1 is about. One cached read per scan, not one per host.
+        val arpMac = ArpTableReader.snapshot().macFor(ip)
+        val macAddress = snmp?.mac.orEmpty().ifBlank { arpMac }
+        val macVendor = macVendorLookup(macAddress)
         val combinedIdentity = listOf(
             page.title,
             page.server,
@@ -648,8 +651,8 @@ object PrinterNetworkTools {
                 snmpSysDescr = snmp?.sysDescr.orEmpty(),
                 snmpModel = snmp?.model.orEmpty(),
                 snmpPrinterName = snmp?.printerName.orEmpty(),
-                macAddress = snmp?.mac.orEmpty(),
-                macVendor = macVendorLookup(snmp?.mac.orEmpty()).let { if (it == "Unknown vendor") "" else it },
+                macAddress = macAddress,
+                macVendor = MacOuiTable.vendorName(macAddress),
                 mdnsServiceType = hintedServiceType,
                 mdnsTxtRecords = mdnsHint?.txtRecords.orEmpty(),
                 reverseDnsName = reverseHost
@@ -774,7 +777,7 @@ object PrinterNetworkTools {
             hostName = snmp?.sysName?.ifBlank { reverseHost } ?: reverseHost,
             locationHint = snmp?.location.orEmpty(),
             serialHint = snmp?.serial.orEmpty(),
-            macHint = snmp?.mac.orEmpty(),
+            macHint = macAddress,
             webTitle = page.title,
             webServer = page.server,
             presetName = recommendPreset(brand, capabilities),
