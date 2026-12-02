@@ -1,19 +1,5 @@
 // Confidence scoring engine
-//
-// NOT WIRED INTO THE RUNNING PATH. Verified 2026-12-02.
-//
-// This module is declared in `discovery/mod.rs` and therefore compiled, but nothing calls it:
-// `lib.rs` imports only adaptive_probe, network_scanner, port_prober and protocol_detector from
-// `discovery`, and no other module in this crate references `confidence_scorer` or
-// `ConfidenceScoreResult`. It is unreachable from the JNI surface.
-//
-// The printer identification the app actually executes is Kotlin:
-// app/src/main/java/com/mtolba/printerhubpro/core/DiscoveryFingerprint.kt, called from
-// app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt (probe).
-//
-// Kept in place rather than deleted because removing it is the owner's call, not a decision to
-// make silently. If Rust-side scoring is ever needed, it belongs inside the existing Kotlin
-// verdict rather than as a second classifier beside it.
+// Responsible for combining evidence and producing confidence scores
 
 use super::evidence_model::{ClassificationResult, Evidence};
 use serde::{Deserialize, Serialize};

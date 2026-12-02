@@ -16,7 +16,6 @@ import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.core.DeviceBand
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.core.MacOuiTable
-import com.mtolba.printerhubpro.core.PortAnswerBook
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
@@ -581,18 +580,12 @@ object PrinterNetworkTools {
         snmpV3: SnmpV3Credentials = SnmpV3Credentials()
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
-        // §51.20: every attempt keeps its own outcome and duration, so a slow or failing
-        // stage is visible instead of being averaged into one number.
-        val pingStarted = System.currentTimeMillis()
         val pingOk = ping(ip, timeoutMs)
-        val pingMs = System.currentTimeMillis() - pingStarted
         val hintedServiceType = mdnsHint?.serviceType.orEmpty()
         val hintedProtocol = parseMdnsProtocolGuess(hintedServiceType)
         val hintedPort = mdnsHint?.port?.takeIf { it > 0 } ?: 0
         val hintedPath = extractMdnsPath(mdnsHint?.txtRecords.orEmpty())
-        val portsStarted = System.currentTimeMillis()
         val discoveredPorts = detectOpenPrinterPorts(ip, timeoutMs, hintedPort)
-        val portsMs = System.currentTimeMillis() - portsStarted
         val raw9100 = 9100 in discoveredPorts
         val ipp631 = 631 in discoveredPorts
         val lpd515 = 515 in discoveredPorts
@@ -614,27 +607,13 @@ object PrinterNetworkTools {
             else -> ""
         }
 
-        val webStarted = System.currentTimeMillis()
         val page = if (web) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
-        val webMs = System.currentTimeMillis() - webStarted
-        val webAnswered = page.title.isNotBlank() || page.server.isNotBlank() || page.body.isNotBlank()
-        val snmpStarted = System.currentTimeMillis()
         val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs, snmpV3) }.getOrNull() else null
-        val snmpMs = System.currentTimeMillis() - snmpStarted
 
         val reverseHost = runCatching { reverseDns(ip) }.getOrDefault("")
         // §51.4: ARP gives the MAC of a host that answers nothing, which is exactly the
         // case §51.1 is about. One cached read per scan, not one per host.
         val arpMac = ArpTableReader.snapshot().macFor(ip)
-        // §51.11: SSDP is asked once per scan with the standard search - a read-only
-        // discovery request, never a print command. Only this host's answer is used, and
-        // its description is read only when this host answered at all.
-        val ssdp = SsdpReader.discover(timeoutMs.coerceIn(400, 1200))
-            .firstOrNull { device -> device.host == ip }
-        val ssdpDescription = ssdp?.location?.takeIf { location -> location.isNotBlank() }
-            ?.let { location -> runCatching { fetchWebIdentity(location, aggressive = false).body }.getOrDefault("") }
-            .orEmpty()
-        val (ssdpManufacturer, ssdpModelName) = SsdpReader.identityFromDescription(ssdpDescription)
         val macAddress = snmp?.mac.orEmpty().ifBlank { arpMac }
         val macVendor = macVendorLookup(macAddress)
         val combinedIdentity = listOf(
@@ -647,10 +626,7 @@ object PrinterNetworkTools {
             snmp?.location,
             snmp?.model,
             reverseHost,
-            macVendor,
-            ssdpManufacturer,
-            ssdpModelName,
-            ssdp?.deviceType.orEmpty()
+            macVendor
         ).joinToString(" ")
         val brand = detectBrand(combinedIdentity)
         val model = listOf(snmp?.model.orEmpty(), detectModel(combinedIdentity)).firstOrNull { it.isNotBlank() }.orEmpty()
@@ -660,15 +636,7 @@ object PrinterNetworkTools {
         }.distinct().sorted()
         // §51.1/§51.5: protocol evidence comes from the read-only adaptive probe, so an
         // open port is never mistaken for a working protocol. No document bytes, no PJL.
-        val protocolStarted = System.currentTimeMillis()
         val protocolEvidence = probeProtocolEvidence(ip, openPorts, timeoutMs)
-        val protocolMs = System.currentTimeMillis() - protocolStarted
-        // 51.6: read-only PJL identity on the raw channel - one query, no document data, and
-        // only when 9100 actually answered, which is what 51.19 permits.
-        val pjlInfoIdModel = if (raw9100) PjlIdentityReader.readInfoId(ip, 9100, timeoutMs.coerceIn(300, 1500)) else ""
-        // 51.8: the certificate a device presents names the vendor and model in CN/O. Only on
-        // the TLS port, only the handshake, nothing sent afterwards (51.18/51.19).
-        val tlsIdentity = if (web443) TlsIdentityReader.read(ip, 443, timeoutMs.coerceIn(400, 1500)) else TlsIdentityReader.TlsIdentity()
         val verdict = DiscoveryFingerprint.evaluate(
             DiscoveryFingerprint.signalsFromProbe(
                 ip = ip,
@@ -687,30 +655,16 @@ object PrinterNetworkTools {
                 snmpSysDescr = snmp?.sysDescr.orEmpty(),
                 snmpModel = snmp?.model.orEmpty(),
                 snmpPrinterName = snmp?.printerName.orEmpty(),
-                snmpHrDeviceDescr = snmp?.hrDeviceDescr.orEmpty(),
-                tlsCommonName = tlsIdentity.commonName,
-                tlsOrganization = tlsIdentity.organization,
                 macAddress = macAddress,
                 macVendor = MacOuiTable.vendorName(macAddress),
                 mdnsServiceType = hintedServiceType,
                 mdnsTxtRecords = mdnsHint?.txtRecords.orEmpty(),
-                reverseDnsName = reverseHost,
-                pjlInfoIdModel = pjlInfoIdModel,
-                ssdpManufacturer = ssdpManufacturer,
-                ssdpModelName = ssdpModelName,
-                ssdpDeviceType = ssdp?.deviceType.orEmpty()
+                reverseDnsName = reverseHost
             )
         )
         // §51.16/§51.29: a host that answered at all is a device on the network and is
         // listed with its real confidence; only a host with no sign of life is dropped.
-        // 51.29: the listing rule, named instead of inline - a host that showed no sign of
-        // life at all is not listed; anything that answered is, in the state its evidence
-        // supports, and an unknown device is listed as unknown rather than hidden.
-        val listing = DiscoveryFingerprint.listingFor(
-            verdict,
-            hasSignOfLife = pingOk || openPorts.isNotEmpty() || hasServiceHint
-        )
-        if (listing == DeviceListing.HIDDEN) return null
+        if (!pingOk && openPorts.isEmpty() && !hasServiceHint && verdict.evidence.isEmpty()) return null
         val name = when {
             snmp?.printerName?.isNotBlank() == true -> snmp.printerName
             model.isNotBlank() -> model
@@ -769,26 +723,9 @@ object PrinterNetworkTools {
         } else {
             ""
         }
-        // §51.5: what each open port actually did - accepted a connection, or answered with
-        // data. The book is built only from answers this scan already holds, so it sends no
-        // extra request to find out, and it cannot turn an open port into a protocol.
-        val portAnswers = buildMap {
-            if (page.title.isNotBlank() || page.server.isNotBlank() || page.body.isNotBlank()) {
-                listOf(80, 443).filter { port -> port in openPorts }.forEach { port ->
-                    put(port, "HTTP ${page.title.ifBlank { page.server }}")
-                }
-            }
-            protocolEvidence?.let { evidence ->
-                if (evidence.serviceBanner.isNotBlank()) put(evidence.port, "banner ${evidence.protocol}")
-            }
-            if (snmp != null) put(161, "SNMP ${snmp.sysDescr.ifBlank { snmp.model }}")
-            if (pjlInfoIdModel.isNotBlank()) put(9100, "PJL $pjlInfoIdModel")
-        }
-        val portBook = PortAnswerBook.book(openPorts, portAnswers)
         val statusDetails = buildString {
             appendLine("Ping: ${if (pingOk) "OK" else "Failed"}")
             appendLine("Ports: ${if (openPorts.isEmpty()) "none" else openPorts.joinToString()}")
-            if (portBook.isNotEmpty()) appendLine("Port answers: ${PortAnswerBook.summary(portBook)}")
             appendLine("Confidence: ${verdict.confidence}% — ${DiscoveryFingerprint.bandLabel(verdict)}")
             appendLine("Signals: ${verdict.evidence.size} across ${verdict.evidence.map { it.layer.specRow }.distinct().joinToString(",")}")
             verdict.contradictions.forEach { appendLine("Contradiction: $it") }
@@ -812,12 +749,6 @@ object PrinterNetworkTools {
             appendLine("Endpoint class: $endpointClassification")
             appendLine("Endpoint reason: $endpointReason")
             appendLine("Response: ${responseMs}ms")
-            // §51.20: one line per attempt - the stage, how long it took and what it returned.
-            appendLine("Attempt ping: ${pingMs}ms -> ${if (pingOk) "ok" else "no answer"}")
-            appendLine("Attempt ports: ${portsMs}ms -> ${if (openPorts.isEmpty()) "none open" else openPorts.joinToString()}")
-            appendLine("Attempt web: ${webMs}ms -> ${if (webAnswered) "ok" else "no answer"}")
-            appendLine("Attempt snmp: ${snmpMs}ms -> ${if (snmp != null) "ok" else "no answer"}")
-            appendLine("Attempt protocol: ${protocolMs}ms -> ${protocolEvidence?.protocol?.ifBlank { "none" } ?: "no answer"}")
         }.trim()
 
         val candidate = PrinterDevice(
@@ -1498,7 +1429,6 @@ object PrinterNetworkTools {
                 val combined = listOf(sysDescr, deviceDescr, printerName).joinToString(" ")
                 return SnmpMetadata(
                     sysDescr = sysDescr,
-                    hrDeviceDescr = deviceDescr,
                     sysName = "",
                     location = "",
                     printerName = printerName,
@@ -1536,7 +1466,6 @@ object PrinterNetworkTools {
             }
             SnmpMetadata(
                 sysDescr = rustResult.sysDescr,
-                hrDeviceDescr = rustResult.hrDeviceDescr,
                 sysName = rustResult.sysName,
                 location = rustResult.sysLocation,
                 printerName = rustResult.printerName,
@@ -1704,8 +1633,6 @@ data class WebIdentity(
 
 data class SnmpMetadata(
     val sysDescr: String = "",
-    /** 51.9: hrDeviceDescr, kept apart from the model so the fingerprint can weigh it. */
-    val hrDeviceDescr: String = "",
     val sysName: String = "",
     val location: String = "",
     val printerName: String = "",

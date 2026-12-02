@@ -1,9 +1,6 @@
 package com.mtolba.printerhubpro.core
 
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 /**
  * Spec §51 — probabilistic identification of devices found on the network.
@@ -122,33 +119,7 @@ data class FingerprintVerdict(
     /** §51.16/§51.28: never offer to print from an unknown or non-printer device. */
     val mayBeOfferedForPrinting: Boolean
         get() = band != DeviceBand.UNKNOWN_DEVICE && !looksLikeNonPrinter
-
-    /**
-     * §51.23: exactly one action per state - print for confirmed, verify for a candidate,
-     * ignore for an unknown or a device that is not a printer. One value, so a card can
-     * never show two buttons for the same state.
-     */
-    val primaryAction: DeviceAction
-        get() = when {
-            looksLikeNonPrinter -> DeviceAction.IGNORE
-            band == DeviceBand.CONFIRMED_PRINTER -> DeviceAction.PRINT
-            band == DeviceBand.PRINTER_CANDIDATE -> DeviceAction.VERIFY
-            else -> DeviceAction.IGNORE
-        }
 }
-
-/** §51.23: the single action a device in a given state offers. */
-enum class DeviceAction { PRINT, VERIFY, IGNORE }
-
-/**
- * §51.29: whether a host appears in the "devices on the network" list, and in which state.
- *
- * The rule, in one sentence: a host that showed no sign of life at all - no ping answer, no
- * open port, no service hint, no evidence - is not listed, because nothing was observed to
- * list; anything that answered in any way is listed with the state its own evidence supports,
- * and an unknown device is listed as unknown rather than hidden or promoted.
- */
-enum class DeviceListing { HIDDEN, LISTED_UNKNOWN, LISTED_CANDIDATE, LISTED_CONFIRMED }
 
 /**
  * 51.24: a classification the user corrected by hand. It is kept with its date, it is
@@ -191,35 +162,6 @@ object DiscoveryFingerprint {
         "switch", "nas", "file server", "file-server", "smart tv", "television",
         "speaker", "thermostat"
     )
-
-    /**
-     * 51.12: the default hostname each vendor ships its printers with. A device that has not
-     * answered anything can still name its maker in its own hostname, which is a real signal
-     * and not a guess - every pattern below is one the vendor itself assigns.
-     */
-    private val VENDOR_HOSTNAME_PATTERNS: List<Pair<String, List<String>>> = listOf(
-        "HP" to listOf("npi", "hp-", "hp_"),
-        "Brother" to listOf("brn", "brw", "brn-", "brother"),
-        "Canon" to listOf("canon", "imagerunner", "imageclass"),
-        "Epson" to listOf("epson", "epson-"),
-        "Xerox" to listOf("xrx", "xerox", "versalink"),
-        "Ricoh" to listOf("ricoh", "ricoh-"),
-        "Kyocera" to listOf("km_", "kyocera", "taskalfa"),
-        "Lexmark" to listOf("lexmark", "lex-"),
-        "Konica Minolta" to listOf("kmb", "konica", "bizhub"),
-        "Samsung" to listOf("samsung", "sec-"),
-        "Zebra" to listOf("zebra", "zt-", "zbr"),
-        "OKI" to listOf("oki", "oki-")
-    )
-
-    /** 51.12: the vendor a hostname names, or "" when it names none. */
-    fun vendorFromHostname(hostname: String): String {
-        val host = hostname.trim().lowercase(Locale.US).substringBefore('.')
-        if (host.isBlank()) return ""
-        return VENDOR_HOSTNAME_PATTERNS.firstOrNull { (_, markers) ->
-            markers.any { marker -> host.startsWith(marker) || host.contains("-$marker") }
-        }?.first.orEmpty()
-    }
 
     private val PRINTER_MARKERS = listOf(
         "printer", "print server", "laserjet", "officejet", "deskjet", "pagewide",
@@ -438,18 +380,6 @@ object DiscoveryFingerprint {
                 observedAtMs = at
             )
         }
-        // 51.12: a hostname that follows one vendor's default scheme names that vendor even
-        // when the device answered nothing else.
-        val hostnameVendor = vendorFromHostname(signals.reverseDnsName)
-        if (hostnameVendor.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.NAMING,
-                source = "Vendor hostname pattern",
-                claim = "Hostname ${signals.reverseDnsName.take(60)} follows the $hostnameVendor default naming scheme",
-                weight = 7,
-                observedAtMs = at
-            )
-        }
 
         // --- §51.17 contradictions: a signal saying "something else" against printer signals.
         val contradictions = mutableListOf<String>()
@@ -462,25 +392,12 @@ object DiscoveryFingerprint {
                 NON_PRINTER_MARKERS.filter { contradictionHaystack.contains(it) }
             ).distinct()
 
-        // 51.17: the printer side is named too, so the two signals that disagree are shown
-        // together instead of one of them silently winning.
-        val printerSide = buildList {
-            if (signals.ippAttributesAnswered) add("IPP attributes answered")
-            if (signals.lpdAcked) add("LPD acknowledged")
-            if (signals.rawGreetingHasPjl) add("PJL greeting on the raw channel")
-            if (signals.pjlInfoIdModel.isNotBlank()) add("PJL INFO ID ${signals.pjlInfoIdModel.take(40)}")
-            if (printingTypes.isNotEmpty()) add("mDNS ${printingTypes.first()}")
-            if (ssdpType.contains("printer")) add("SSDP device type ${ssdpType.take(40)}")
-            if (signals.vendorTokens.isNotEmpty()) add("vendor token \"${signals.vendorTokens.first()}\"")
-        }
-        val strongPrinterEvidence = printerSide.isNotEmpty()
+        val strongPrinterEvidence = signals.ippAttributesAnswered || signals.lpdAcked ||
+            signals.rawGreetingHasPjl || signals.pjlInfoIdModel.isNotBlank() ||
+            printingTypes.isNotEmpty() || ssdpType.contains("printer")
 
         nonPrinterSignals.forEach { token ->
-            contradictions += if (strongPrinterEvidence) {
-                "Contradiction: the identity text says \"$token\", but ${printerSide.first()} points the other way"
-            } else {
-                "Contradiction: the identity text says \"$token\", and nothing on the printer side answered"
-            }
+            contradictions += "Signal points at \"$token\" instead of a printer"
         }
 
         val layers = evidence.map { it.layer }.distinct()
@@ -559,18 +476,11 @@ object DiscoveryFingerprint {
         snmpSysDescr: String,
         snmpModel: String,
         snmpPrinterName: String,
-        snmpHrDeviceDescr: String = "",
         macAddress: String,
         macVendor: String,
         mdnsServiceType: String,
         mdnsTxtRecords: List<String>,
-        reverseDnsName: String,
-        pjlInfoIdModel: String = "",
-        tlsCommonName: String = "",
-        tlsOrganization: String = "",
-        ssdpManufacturer: String = "",
-        ssdpModelName: String = "",
-        ssdpDeviceType: String = ""
+        reverseDnsName: String
     ): FingerprintSignals {
         val proto = protocol.lowercase(Locale.US)
         val strongProtocol = protocolConfidence >= 60
@@ -590,15 +500,6 @@ object DiscoveryFingerprint {
             }
             if (snmpAnswered) add(161)
         }
-        // §51.17/§51.28: the tokens that actually appeared in the text this scan read, named
-        // instead of hidden behind a boolean, so a contradiction can say which token it saw
-        // and the card can name the vendor words it matched. Only text that was read counts.
-        val identityHaystack = listOf(
-            httpTitle, httpServer, snmpSysDescr, snmpModel, snmpPrinterName, snmpHrDeviceDescr,
-            ssdpManufacturer, ssdpModelName, reverseDnsName, txtModel, httpBody
-        ).joinToString(" ").lowercase(Locale.US)
-        val vendorTokens = PRINTER_MARKERS.filter { identityHaystack.contains(it) }.distinct()
-        val nonPrinterTokens = NON_PRINTER_MARKERS.filter { identityHaystack.contains(it) }.distinct()
         return FingerprintSignals(
             ip = ip,
             observedAtMs = observedAtMs,
@@ -609,28 +510,16 @@ object DiscoveryFingerprint {
             ippAttributesAnswered = strongProtocol && proto.contains("ipp"),
             rawGreetingHasPjl = strongProtocol && proto.contains("raw") &&
                 protocolBanner.lowercase(Locale.US).contains("pjl"),
-            // 51.6: the model the device reported to a read-only @PJL INFO ID query.
-            pjlInfoIdModel = pjlInfoIdModel.trim(),
             lpdAcked = strongProtocol && proto.contains("lpd"),
             httpTitle = httpTitle,
             httpServer = httpServer,
             httpBodyHasPrinterKeywords = HTTP_PRINTER_KEYWORDS.any { bodyText.contains(it) },
-            // 51.8: CN and O from the certificate the device presented.
-            tlsCommonName = tlsCommonName.trim(),
-            tlsOrganization = tlsOrganization.trim(),
             snmpSysDescr = snmpSysDescr,
-            // 51.9: hrDeviceDescr is its own signal, not only a fallback for the model.
-            snmpHrDeviceDescr = snmpHrDeviceDescr.trim(),
             snmpPrinterName = snmpPrinterName,
             snmpModel = snmpModel,
             mdnsServiceTypes = if (mdnsServiceType.isBlank()) emptyList() else listOf(mdnsServiceType),
             mdnsTxtModel = txtModel,
-            reverseDnsName = reverseDnsName,
-            ssdpManufacturer = ssdpManufacturer.trim(),
-            ssdpModelName = ssdpModelName.trim(),
-            ssdpDeviceType = ssdpDeviceType.trim(),
-            vendorTokens = vendorTokens,
-            nonPrinterTokens = nonPrinterTokens
+            reverseDnsName = reverseDnsName
         )
     }
 
@@ -700,39 +589,6 @@ object DiscoveryFingerprint {
         return "${band.arabicLabel} — تصحيح المستخدم بتاريخ $date"
     }
 
-    /**
-     * 51.24: the correction a stored row carries, or null when nothing usable was saved.
-     * A label outside the three bands, or a missing date, is not a correction - it is
-     * ignored rather than turned into an override the user never made.
-     */
-    fun storedCorrection(kindOverride: String, correctedAtMs: Long): UserCorrection? {
-        val correction = UserCorrection(kindOverride, correctedAtMs)
-        return if (correction.isValid) correction else null
-    }
-
-    /**
-     * 51.24 / §51.22: the card line for a corrected row - the band the user chose and the
-     * date they chose it, in place of a machine score that would contradict it. Empty when
-     * the row carries no usable correction, so the caller keeps its own line.
-     */
-    fun correctedSummaryLine(kindOverride: String, correctedAtMs: Long): String =
-        storedCorrection(kindOverride, correctedAtMs)?.let { correctionSummaryLine(it) }.orEmpty()
-
-/**
-     * §51.29: the listing decision, taken from observed signs of life only. A non-printer is
-     * still listed as a device on the network (§51.28 only forbids showing it as a printer),
-     * and an unknown host is listed as unknown with active verification available.
-     */
-    fun listingFor(verdict: FingerprintVerdict, hasSignOfLife: Boolean): DeviceListing {
-        if (!hasSignOfLife && verdict.evidence.isEmpty()) return DeviceListing.HIDDEN
-        if (verdict.looksLikeNonPrinter) return DeviceListing.LISTED_UNKNOWN
-        return when (verdict.band) {
-            DeviceBand.CONFIRMED_PRINTER -> DeviceListing.LISTED_CONFIRMED
-            DeviceBand.PRINTER_CANDIDATE -> DeviceListing.LISTED_CANDIDATE
-            DeviceBand.UNKNOWN_DEVICE -> DeviceListing.LISTED_UNKNOWN
-        }
-    }
-
     fun bandLabel(verdict: FingerprintVerdict): String {
         if (verdict.looksLikeNonPrinter) return "ليس طابعة"
         return verdict.band.arabicLabel
@@ -764,113 +620,6 @@ object DiscoveryFingerprint {
         return "{\"confidence\":${verdict.confidence},\"band\":\"${verdict.band.name}\"," +
             "\"label\":\"${escape(bandLabel(verdict))}\",\"evidence\":[$items]," +
             "\"contradictions\":[$conflicts]}"
-    }
-
-    /**
-     * §51.3: a fact already recorded in the profile keeps the time it was first read, so the
-     * next scan does not present an old observation as a new one, and what is already known is
-     * not silently re-dated. Only the read time is carried; every other field comes from the
-     * fresh scan, so a claim that changed still changes.
-     */
-    fun carryForwardJson(previousJson: String, freshJson: String): String {
-        if (freshJson.isBlank()) return previousJson
-        if (previousJson.isBlank()) return freshJson
-        val earlier = evidenceTimes(previousJson)
-        if (earlier.isEmpty()) return freshJson
-        var merged = freshJson
-        EVIDENCE_ITEM.findAll(freshJson).forEach { match ->
-            val key = match.groupValues[1] to match.groupValues[4]
-            val firstRead = earlier[key] ?: return@forEach
-            val freshRead = match.groupValues[6].toLongOrNull() ?: return@forEach
-            if (firstRead < freshRead) {
-                merged = merged.replaceFirst(
-                    match.value,
-                    match.value.replace("\"observedAtMs\":$freshRead", "\"observedAtMs\":$firstRead")
-                )
-            }
-        }
-        return merged
-    }
-
-    /** §51.3: the earliest time each (layer, claim) pair was read, out of a stored verdict. */
-    private fun evidenceTimes(json: String): Map<Pair<String, String>, Long> {
-        val times = mutableMapOf<Pair<String, String>, Long>()
-        EVIDENCE_ITEM.findAll(json).forEach { match ->
-            val key = match.groupValues[1] to match.groupValues[4]
-            val read = match.groupValues[6].toLongOrNull() ?: return@forEach
-            val known = times[key]
-            if (known == null || read < known) times[key] = read
-        }
-        return times
-    }
-
-    /**
-     * One stored evidence entry, in the exact shape [evidenceJson] writes. Escaped characters
-     * are allowed inside the strings, so a claim carrying a quote still parses.
-     */
-    private val EVIDENCE_ITEM = Regex(
-        "\\{\"layer\":\"((?:[^\"\\\\]|\\\\.)*)\",\"specRow\":\"((?:[^\"\\\\]|\\\\.)*)\"," +
-            "\"source\":\"((?:[^\"\\\\]|\\\\.)*)\",\"claim\":\"((?:[^\"\\\\]|\\\\.)*)\"," +
-            "\"weight\":(-?\\d+),\"observedAtMs\":(\\d+)\\}"
-    )
-
-    /**
-     * §51.22: one row of the "why did this show up" list - what was claimed, where it came
-     * from, how much it weighed, and when it was read.
-     */
-    data class EvidenceExplanation(
-        val claim: String,
-        val source: String,
-        val weight: Int,
-        val readAtMs: Long,
-        val readAtText: String
-    )
-
-    /** §51.22: the whole answer the button shows. Nothing here was not observed. */
-    data class ClassificationExplanation(
-        val headline: String,
-        val evidence: List<EvidenceExplanation>,
-        val contradictions: List<String>
-    )
-
-    /**
-     * §51.22: the list behind a classification, strongest evidence first. Each row keeps the
-     * source it was read from and the time it was read, so the user can check the claim
-     * instead of taking the score on trust. Nothing is merged or deduplicated by layer,
-     * because two readings from one layer are still two readings.
-     */
-    fun explainClassification(
-        verdict: FingerprintVerdict,
-        timeZone: TimeZone = TimeZone.getDefault()
-    ): ClassificationExplanation {
-        val rows = verdict.evidence
-            .sortedWith(compareByDescending<FingerprintEvidence> { it.weight }.thenBy { it.observedAtMs })
-            .map { item ->
-                EvidenceExplanation(
-                    claim = item.claim,
-                    source = item.source,
-                    weight = item.weight,
-                    readAtMs = item.observedAtMs,
-                    readAtText = if (item.observedAtMs <= 0L) "" else formatReadAt(item.observedAtMs, timeZone)
-                )
-            }
-        return ClassificationExplanation(
-            headline = explainHeadline(verdict),
-            evidence = rows,
-            contradictions = verdict.contradictions
-        )
-    }
-
-    /** §51.22: the line above the list, in the spec's own words. */
-    fun explainHeadline(verdict: FingerprintVerdict): String {
-        val layers = verdict.evidence.map { it.layer }.distinct().size
-        return "${bandLabel(verdict)} — ظهر بسبب ${verdict.evidence.size} دليل من $layers طبقة"
-    }
-
-    private fun formatReadAt(observedAtMs: Long, timeZone: TimeZone): String {
-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        format.timeZone = timeZone
-        return format.format(Date(observedAtMs))
     }
 
     private fun escape(value: String): String = value

@@ -1117,12 +1117,6 @@ class PrinterRepository(
             // 51.24: the saved correction survives every merge, and it decides the kind.
             kindOverride = currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
             kindOverrideAt = maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt),
-            // 51.24 / §51.22: a saved correction is shown as the correction and its date,
-            // never as a machine score that contradicts the band the user chose.
-            healthSummary = DiscoveryFingerprint.correctedSummaryLine(
-                currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
-                maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt)
-            ).ifBlank { printer.healthSummary.ifBlank { currentByIp?.healthSummary.orEmpty() } },
             deviceKind = DiscoveryFingerprint.correctionBand(
                 currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride }
             )?.arabicLabel ?: printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
