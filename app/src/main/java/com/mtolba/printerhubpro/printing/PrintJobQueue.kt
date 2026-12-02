@@ -11,8 +11,34 @@ data class QueuedJob(
     /** Earliest time the job may start (scheduled print). 0 = now. */
     val notBeforeMs: Long,
     val enqueuedSeq: Long,
-    val state: QueuedJobState
+    val state: QueuedJobState,
+    /**
+     * When the queue accepted this job, or null when nothing recorded it. Null is "not recorded",
+     * never midnight 1970: a caller that shows a creation time must show the absence rather than
+     * substitute zero, which reads as a real time the user can act on.
+     */
+    val enqueuedAtMs: Long? = null,
+    /** When [PrintJobQueue.takeNext] started this job. Null while it is still waiting. */
+    val startedAtMs: Long? = null,
+    /**
+     * When the executor last reported progress for this job, or null when no progress has ever been
+     * reported for it. Null means exactly that: no record. It is not zero, it is not "just started",
+     * and it is not "stuck". An old heartbeat is absence of news, not proof of a stall, so the queue
+     * never concludes that a job is stuck; it returns the fact and the caller decides what to say.
+     * A caller with a start time and no progress record says "no progress recorded since it started
+     * at <startedAtMs>"; a caller with neither says the time is unknown. When such a gap is worth
+     * showing is the caller's threshold to choose, not the queue's.
+     */
+    val lastProgressAtMs: Long? = null,
+    /**
+     * How many times the queue has put this job back for another try. The queue creates every entry
+     * it holds, so 0 here is a recorded fact: accepted, never retried. Null is the other thing - no
+     * record at all - and it must not be read as 0, because "never retried" is a claim and a missing
+     * count cannot support it. A retry loop cannot be ruled out from an absence.
+     */
+    val attempts: Int? = null
 )
+
 
 /**
  * Spec 33.3/33.4 scheduler seam. An optional scheduler picks which already-waiting job starts
@@ -60,7 +86,11 @@ class PrintJobQueue(
     fun enqueue(id: String, printerId: String, priority: JobPriority = JobPriority.NORMAL, notBeforeMs: Long = 0L): Boolean =
         synchronized(lock) {
             if (id.isBlank() || printerId.isBlank() || jobs.containsKey(id)) return false
-            jobs[id] = QueuedJob(id, printerId, priority, notBeforeMs, ++seq, QueuedJobState.QUEUED)
+            val now = clock()
+            jobs[id] = QueuedJob(
+                id, printerId, priority, notBeforeMs, ++seq, QueuedJobState.QUEUED,
+                enqueuedAtMs = now, attempts = 0
+            )
             true
         }
 
@@ -86,9 +116,38 @@ class PrintJobQueue(
         }
         val scheduled = pick?.let { id -> waiting.firstOrNull { it.id == id } }
         val next = scheduled ?: waiting.first()
-        val running = next.copy(state = QueuedJobState.RUNNING)
+        val running = next.copy(state = QueuedJobState.RUNNING, startedAtMs = now)
         jobs[next.id] = running
         running
+    }
+
+    /**
+     * Records that the executor saw progress for a running job at [atMs]. Returns false when the job
+     * is not running: a waiting or finished job must not gain a progress record, because a job that
+     * is silent plus a fresh heartbeat is exactly the lie this exists to prevent. A time older than
+     * the one already stored does not move the record backwards.
+     */
+    fun noteProgress(id: String, atMs: Long = clock()): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.RUNNING) return false
+        val stored = j.lastProgressAtMs
+        if (stored == null || atMs > stored) jobs[id] = j.copy(lastProgressAtMs = atMs)
+        true
+    }
+
+    /**
+     * Running jobs with their recorded times, for a caller that wants to show or judge them. This is
+     * the fact only: nothing here ages a job out, marks it stuck, or guesses when it will finish.
+     *
+     * It returns the queue's own entries rather than a separate progress type on purpose. The journal
+     * already declares a JobProgress, and that one is copy and page watermarks; a second type with the
+     * same name and a different shape is how a job's progress ends up written in one vocabulary and
+     * read back in another. A caller that wants only the times reads the three fields it needs.
+     */
+    fun runningProgress(printerId: String? = null): List<QueuedJob> = synchronized(lock) {
+        jobs.values.filter {
+            it.state == QueuedJobState.RUNNING && (printerId == null || it.printerId == printerId)
+        }
     }
 
     /** Earliest scheduled start among waiting jobs of a printer, for timer wake-ups. */
@@ -99,6 +158,26 @@ class PrintJobQueue(
 
     fun complete(id: String): Boolean = finish(id, QueuedJobState.DONE)
     fun fail(id: String): Boolean = finish(id, QueuedJobState.FAILED)
+
+    /**
+     * Puts a failed job back in the queue for another try, and counts the retry. Returns false when
+     * the job is not FAILED: a running job is already on the wire and retrying it would send it
+     * twice, and a done one must never be sent again. The new attempt starts clean - no start time,
+     * no progress record - and goes to the back of its printer's line, because a job that has already
+     * had its turn must not overtake the jobs that have not.
+     */
+    fun retry(id: String): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.FAILED) return false
+        jobs[id] = j.copy(
+            state = QueuedJobState.QUEUED,
+            attempts = (j.attempts ?: 0) + 1,
+            startedAtMs = null,
+            lastProgressAtMs = null,
+            enqueuedSeq = ++seq
+        )
+        true
+    }
 
     /** Cancels a waiting or paused job. A RUNNING job cannot be canceled here: it is already on the wire. */
     fun cancel(id: String): Boolean = synchronized(lock) {

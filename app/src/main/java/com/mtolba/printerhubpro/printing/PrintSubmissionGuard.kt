@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.model.PrinterProtocol
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -91,6 +92,24 @@ class PrintSubmissionGuard(
  * ([PrintJobCanceledSignal]) abort the whole submission.
  */
 object TransportFallbackPolicy {
+    /** RAW 9100 and LPD 515 are plain TCP with no TLS. IPP may be https, so it is not listed. */
+    fun isPlaintextTransport(protocol: PrinterProtocol): Boolean =
+        protocol == PrinterProtocol.RAW || protocol == PrinterProtocol.LPD
+
+    /**
+     * The fallback rule. A job that failed on an encrypted transport is never resent through
+     * a plaintext one, whatever the error was: the user chose, or the printer was reached
+     * over, a channel that protects the document, and falling to 9100/515 would drop that
+     * protection without anyone being asked. This is checked BEFORE the error type, so it
+     * holds even if a future change wraps an IPP failure as a ConnectException.
+     * [next] is the next protocol in the sequence, or null when there is none.
+     */
+    fun mayFallback(failedWasEncrypted: Boolean, next: PrinterProtocol?, error: Throwable): Boolean {
+        if (next == null) return false
+        if (failedWasEncrypted && isPlaintextTransport(next)) return false
+        return mayFallbackAfter(error)
+    }
+
     fun mayFallbackAfter(error: Throwable): Boolean {
         var current = error
         while (current.cause != null && current.cause !== current) {

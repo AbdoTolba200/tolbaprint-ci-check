@@ -87,7 +87,10 @@ class JobResumeProgressTest {
         assertEquals(1, candidates.size)
         assertEquals("open", candidates[0].idempotencyKey)
         assertEquals(4, candidates[0].progress.totalUnits)
-        assertEquals(3, candidates[0].remainingUnits)
+        // Remaining counts every unit the printer has not confirmed, and the unit that was sent but
+        // never confirmed is one of them: it may or may not be on paper. Uncertain units are
+        // therefore a subset of the remaining ones, not a deduction from them.
+        assertEquals(4, candidates[0].remainingUnits)
         assertEquals(1, candidates[0].uncertainUnits)
     }
 

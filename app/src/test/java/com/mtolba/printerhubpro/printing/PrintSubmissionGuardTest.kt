@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.model.PrinterProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -156,5 +157,64 @@ class PrintSubmissionGuardTest {
                 message.contains("Duplicate print submission blocked")
             )
         }
+    }
+
+    // ---- Rule: never fall back from an encrypted transport to a plaintext one. ----
+    // These pin the RULE, not today's exception types. Every error shape the policy would
+    // accept as a pre-send failure is tried, bare and wrapped, so an IPP send that one day
+    // surfaces as ConnectException still cannot produce a RAW or LPD attempt.
+
+    private fun preSendErrors(): List<Throwable> {
+        val bare = listOf(
+            ConnectException("Connection refused"),
+            UnknownHostException("printer.local"),
+            NoRouteToHostException("no route")
+        )
+        return bare + bare.map { IllegalStateException("IPP Print-Job failed", it) }
+    }
+
+    @Test
+    fun encryptedFailureNeverFallsBackToRawOrLpd() {
+        for (error in preSendErrors()) {
+            for (next in listOf(PrinterProtocol.RAW, PrinterProtocol.LPD)) {
+                assertFalse(
+                    "encrypted transport must not fall back to ${next.name} after $error",
+                    TransportFallbackPolicy.mayFallback(failedWasEncrypted = true, next = next, error = error)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun noNextProtocolMeansNoFallback() {
+        for (error in preSendErrors()) {
+            assertFalse(TransportFallbackPolicy.mayFallback(failedWasEncrypted = false, next = null, error = error))
+            assertFalse(TransportFallbackPolicy.mayFallback(failedWasEncrypted = true, next = null, error = error))
+        }
+    }
+
+    @Test
+    fun plaintextToPlaintextFallbackIsStillAllowedOnPreSendFailure() {
+        assertTrue(
+            TransportFallbackPolicy.mayFallback(
+                failedWasEncrypted = false,
+                next = PrinterProtocol.LPD,
+                error = ConnectException("Connection refused")
+            )
+        )
+        assertFalse(
+            TransportFallbackPolicy.mayFallback(
+                failedWasEncrypted = false,
+                next = PrinterProtocol.LPD,
+                error = SocketTimeoutException("read timed out")
+            )
+        )
+    }
+
+    @Test
+    fun rawAndLpdAreTheOnlyPlaintextTransports() {
+        assertTrue(TransportFallbackPolicy.isPlaintextTransport(PrinterProtocol.RAW))
+        assertTrue(TransportFallbackPolicy.isPlaintextTransport(PrinterProtocol.LPD))
+        assertFalse(TransportFallbackPolicy.isPlaintextTransport(PrinterProtocol.IPP))
     }
 }

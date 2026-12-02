@@ -21,10 +21,10 @@ private val Context.dataStore by preferencesDataStore(name = "tolbaprint_setting
 /**
  * I-6 (spec §21): per-event notification gates. `eventNotificationsEnabled` on
  * AppSettings stays the master switch; these four flags are ANDed with it by the
- * notification paths in PrinterRepository. Defaults (user decision, 2026-12-01):
- * all four are ON. A key that was never written (user never touched the
- * setting) reads as the new default; any explicitly saved value, including an
- * explicit false, is kept because saveNotificationPrefs writes the key.
+ * notification paths in PrinterRepository. All of them are ON by default, so a user who has never opened settings keeps exactly the
+ * notifications they already get. A key that was never written (the user never touched the
+ * setting) reads as on; any explicitly saved value, including an explicit false, is kept
+ * because saveNotificationPrefs writes the key.
  */
 data class NotificationPrefs(
     val printerOffline: Boolean = true,

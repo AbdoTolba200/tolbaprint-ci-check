@@ -791,7 +791,13 @@ fun buildCanonicalPrintPlan(
         warnings += "قدرة اختيار الدرج غير معروفة لمسار هذه الطابعة."
     }
     if (selectedProtocol == PrinterProtocol.AUTO && resolvedProtocol != PrinterProtocol.AUTO) {
-        warnings += "تم تحويل الوضع التلقائي إلى ${resolvedProtocol.label} بناءً على حقيقة قدرات الطابعة."
+        // What decided it: IPP when the printer has an IPP endpoint (confirmed or only hinted);
+        // RAW or LPD only when it has none. It is not a capability-truth decision.
+        warnings += if (resolvedProtocol == PrinterProtocol.IPP) {
+            "اختار الوضع التلقائي ${resolvedProtocol.label} لأن للطابعة نقطة IPP؛ لا يُختار RAW أو LPD تلقائيًا إلا إذا لم تكن لها نقطة IPP."
+        } else {
+            "اختار الوضع التلقائي ${resolvedProtocol.label} لأنه لا توجد للطابعة نقطة IPP. هذا المسار غير مشفّر."
+        }
     }
     return CanonicalPrintPlan(
         requestId = requestId,

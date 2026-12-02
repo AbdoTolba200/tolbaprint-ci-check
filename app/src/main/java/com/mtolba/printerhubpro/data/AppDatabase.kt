@@ -162,11 +162,28 @@ abstract class AppDatabase : RoomDatabase() {
          */
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE printers ADD COLUMN consumablesJson TEXT NOT NULL DEFAULT '[]'")
+                // Nullable with no default on purpose. A row written before this column existed
+                // was never asked for its consumables, and NULL says exactly that; '[]' would say
+                // the printer reported none, which is a different sentence about the device.
+                // kindOverride and kindOverrideAt keep their defaults because '' and 0 cannot be
+                // mistaken for something a printer said: they mean "never overridden" and "never".
+                db.execSQL("ALTER TABLE printers ADD COLUMN consumablesJson TEXT")
                 db.execSQL("ALTER TABLE printers ADD COLUMN kindOverride TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE printers ADD COLUMN kindOverrideAt INTEGER NOT NULL DEFAULT 0")
             }
         }
+
+        /**
+         * Every migration, in one place. The production builder and the migration test both read
+         * this array, so a new version bump cannot leave one of them behind: a test that lists
+         * migrations itself drifts silently the next time the database version moves.
+         */
+        val MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12
+        )
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -180,7 +197,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                     // S-5 (spec §25-1): no fallbackToDestructiveMigration — an
                     // un-migrated upgrade must fail loudly, never wipe user data.
-                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(*MIGRATIONS)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -110,57 +110,60 @@ class PrintQueueSchedulerTest {
         assertEquals(FactConfidence.UNKNOWN, estimates[1].confidence)
     }
 
+    // This test used to assert Health.STUCK. That name stated a conclusion the data cannot support:
+    // an old progress record means no progress was reported, not that the job has stopped. The
+    // assertion now names the observation, and nothing else about the test changed.
     @Test
-    fun `a running job that stopped moving is reported as stuck`() {
+    fun `a running job with no progress record for long enough says exactly that`() {
         val scheduler = PrintQueueScheduler()
-        val reports = scheduler.health(
+        val reports = PrintQueueHealth.health(
             jobs = listOf(job("a", state = QueuedJobState.RUNNING)),
             lastProgressAtMs = mapOf("a" to 0L),
             attempts = emptyMap(),
             unreachablePrinters = emptySet(),
             nowMs = 10 * 60 * 1000L
         )
-        assertEquals(PrintQueueScheduler.Health.STUCK, reports.single().health)
+        assertEquals(PrintQueueHealth.Health.NO_PROGRESS_RECORDED, reports.single().health)
         assertTrue(reports.single().detail.isNotEmpty())
     }
 
     @Test
     fun `a job whose printer vanished is reported as lost connection`() {
         val scheduler = PrintQueueScheduler()
-        val reports = scheduler.health(
+        val reports = PrintQueueHealth.health(
             jobs = listOf(job("a", state = QueuedJobState.RUNNING)),
             lastProgressAtMs = mapOf("a" to 0L),
             attempts = emptyMap(),
             unreachablePrinters = setOf("p1"),
             nowMs = 10_000L
         )
-        assertEquals(PrintQueueScheduler.Health.LOST_CONNECTION, reports.single().health)
+        assertEquals(PrintQueueHealth.Health.LOST_CONNECTION, reports.single().health)
     }
 
     @Test
     fun `a job that keeps failing is reported as a retry loop`() {
         val scheduler = PrintQueueScheduler()
-        val reports = scheduler.health(
+        val reports = PrintQueueHealth.health(
             jobs = listOf(job("a")),
             lastProgressAtMs = emptyMap(),
             attempts = mapOf("a" to 4),
             unreachablePrinters = emptySet(),
             nowMs = 0L
         )
-        assertEquals(PrintQueueScheduler.Health.RETRY_LOOP, reports.single().health)
+        assertEquals(PrintQueueHealth.Health.RETRY_LOOP, reports.single().health)
     }
 
     @Test
     fun `a job with nothing wrong is healthy`() {
         val scheduler = PrintQueueScheduler()
-        val reports = scheduler.health(
+        val reports = PrintQueueHealth.health(
             jobs = listOf(job("a", state = QueuedJobState.RUNNING)),
             lastProgressAtMs = mapOf("a" to 9_000L),
             attempts = emptyMap(),
             unreachablePrinters = emptySet(),
             nowMs = 10_000L
         )
-        assertEquals(PrintQueueScheduler.Health.HEALTHY, reports.single().health)
+        assertEquals(PrintQueueHealth.Health.HEALTHY, reports.single().health)
     }
 
     @Test
@@ -173,7 +176,7 @@ class PrintQueueSchedulerTest {
         val after = listOf(
             job("a", priority = JobPriority.HIGH, state = QueuedJobState.RUNNING)
         )
-        val entries = scheduler.audit(before, after, 1000L)
+        val entries = PrintQueueHealth.audit(before, after, 1000L)
         assertTrue(entries.any { it.jobId == "a" && it.kind == "STATE" })
         assertTrue(entries.any { it.jobId == "a" && it.kind == "PRIORITY" })
         assertTrue(entries.any { it.jobId == "b" && it.kind == "REMOVED" })

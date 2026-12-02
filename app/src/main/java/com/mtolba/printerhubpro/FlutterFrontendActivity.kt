@@ -1198,6 +1198,27 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // The transport a job will use, before the user commits. transportEncrypted is null when it
+            // cannot be known; the UI shows that as unknown, never as a guess.
+            FlutterUiBridgeContract.METHOD_GET_TRANSPORT_PREVIEW -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) {
+                    return@respondAsync mapOf("ok" to false, "error" to "PRINTER_ID_REQUIRED")
+                }
+                val requested = safeProtocol(call.argument<String>(FlutterUiBridgeContract.ARG_PROTOCOL))
+                val traceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
+                val preview = repo.transportPreview(printerId, requested, traceId)
+                    ?: return@respondAsync mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+                mapOf(
+                    "ok" to true,
+                    "requested" to preview.requested.name,
+                    "resolved" to preview.resolved.name,
+                    "sequence" to preview.sequence.map { it.name },
+                    "transportEncrypted" to preview.transportEncrypted,
+                    "fallbackAllowed" to preview.fallbackAllowed
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_LOST_WAITING_JOBS -> respondAsync(result) {
                 mapOf(
                     "ok" to true,

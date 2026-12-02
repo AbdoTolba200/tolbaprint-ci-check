@@ -345,7 +345,19 @@ data class PrinterDevice(
     // 51.24: the classification the user corrected by hand, kept so the next probe cannot
     // throw it away. Empty/zero means no correction was ever made on this printer.
     @ColumnInfo(defaultValue = "''") val kindOverride: String = "",
-    @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0
+    @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0,
+    /**
+     * 31.7: the consumables the printer reported, as JSON, for the per-device supply view.
+     *
+     * Null means this row was never asked - every row written before v12 - and is not the same as
+     * "[]", which means the printer was asked and reported none. Nullable with no column default on
+     * purpose, so that difference lives in storage instead of in a convention every reader has to
+     * remember.
+     *
+     * Nothing writes this column at this branch head: the supply path is the intended writer and it
+     * is not wired yet, so a null here today means "nobody asked", never "the printer reported none".
+     */
+    val consumablesJson: String? = null
 )
 
 @Entity(tableName = "print_jobs")
@@ -583,11 +595,23 @@ fun PrinterDevice.isConfirmedIppPath(): Boolean {
         capabilitiesJson.isNotBlank()
 }
 
+/**
+ * What AUTO means. IPP wins whenever the printer has an IPP endpoint, confirmed or not.
+ * RAW 9100 and LPD 515 are plain TCP with no TLS, so AUTO must not pick them only because IPP
+ * has not been confirmed yet. They are chosen on AUTO only when the printer has no IPP endpoint
+ * at all; otherwise the user has to select them.
+ *
+ * "Has an IPP endpoint" is [supportsProtocol] for IPP, which also counts an unconfirmed protocol
+ * guess or service-type hint. That is wider than "answers" on purpose: unknown means IPP, and a
+ * failed IPP job is visible, where a silent downgrade to an unencrypted port is not. There is no
+ * field that says "IPP was probed and failed", so a printer whose IPP is broken stops printing on
+ * AUTO and the user picks RAW explicitly. Do not restore the RAW-first order as a fix for that.
+ * This stays a pure function of printer fields; the IPP probe that sets them is in the refresh path.
+ */
 fun PrinterDevice.resolveAutoProtocol(): PrinterProtocol {
-    if (isConfirmedIppPath()) return PrinterProtocol.IPP
+    if (supportsProtocol(PrinterProtocol.IPP)) return PrinterProtocol.IPP
     if (supportsProtocol(PrinterProtocol.RAW)) return PrinterProtocol.RAW
     if (supportsProtocol(PrinterProtocol.LPD)) return PrinterProtocol.LPD
-    if (supportsProtocol(PrinterProtocol.IPP)) return PrinterProtocol.IPP
     return PrinterProtocol.AUTO
 }
 

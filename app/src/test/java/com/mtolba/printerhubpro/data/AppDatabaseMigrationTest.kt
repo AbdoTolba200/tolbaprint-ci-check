@@ -10,6 +10,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.mtolba.printerhubpro.model.JobEventEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -309,9 +310,11 @@ class AppDatabaseMigrationTest {
             AppDatabase::class.java,
             TEST_DB
         )
-            // The compiled-in version is 11, so opening the v8 fixture runs the whole chain.
-            // Registering only 8→9 left 9→10 and 10→11 unfound and Room refused to open it.
-            .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
+            // The full registered chain, from AppDatabase itself. Listing migrations here meant this
+            // test drifted the moment version 12 landed: it kept registering three of four and
+            // failed with "a migration from 8 to 12 was required but not found" while the app was
+            // fine. One source of truth for both the builder and the test.
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
@@ -323,6 +326,20 @@ class AppDatabaseMigrationTest {
             assertNotNull("seeded printer must be readable through Room after migration", seeded)
             assertEquals(SEED_PRINTER_NAME, seeded?.name)
             assertEquals(SEED_PRINTER_IP, seeded?.ip)
+            // v12 added consumablesJson nullable with no default: a row that existed before the
+            // column did was never asked for its consumables, so it must read null, never "[]".
+            assertNull(
+                "a pre-v12 printer row must read as never asked, not as an empty report",
+                seeded?.consumablesJson
+            )
+            kotlinx.coroutines.runBlocking {
+                db.printerDao().upsert(seeded!!.copy(id = "reported-none", consumablesJson = "[]"))
+                assertEquals(
+                    "a printer that really reported none is a different value from never asked",
+                    "[]",
+                    db.printerDao().getById("reported-none")?.consumablesJson
+                )
+            }
 
             kotlinx.coroutines.runBlocking {
                 db.historyDao().insertJobEvent(

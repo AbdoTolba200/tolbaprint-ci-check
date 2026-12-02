@@ -82,6 +82,8 @@ import com.mtolba.printerhubpro.network.readFully
 import com.mtolba.printerhubpro.printing.CanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.DocxTextExtractor
+import com.mtolba.printerhubpro.printing.TransportPreview
+import com.mtolba.printerhubpro.printing.TransportPreviewPolicy
 import com.mtolba.printerhubpro.printing.PdfPageRotator
 import com.mtolba.printerhubpro.printing.PresetValidationResult
 import com.mtolba.printerhubpro.printing.PresetValidator
@@ -2542,7 +2544,7 @@ class PrinterRepository(
                         break
                     } catch (t: Throwable) {
                         lastError = t
-                        val willFallback = shouldAttemptProtocolFallback(t)
+                        val willFallback = shouldAttemptProtocolFallback(t, printer, candidate, protocols)
                         logPipeline(
                             submissionId,
                             "retry/fallback decision protocol=${candidate.name} willFallback=$willFallback error=${t.message ?: t.javaClass.simpleName}"
@@ -2793,7 +2795,7 @@ class PrinterRepository(
                             break
                         } catch (t: Throwable) {
                             lastError = t
-                            val willFallback = shouldAttemptProtocolFallback(t)
+                            val willFallback = shouldAttemptProtocolFallback(t, printer, candidate, protocols)
                             logPipeline(
                                 submissionId,
                                 "retry/fallback decision file=${file.displayName} protocol=${candidate.name} willFallback=$willFallback error=${t.message ?: t.javaClass.simpleName}"
@@ -2936,7 +2938,7 @@ class PrinterRepository(
                             break
                         } catch (t: Throwable) {
                             lastError = t
-                            val willFallback = shouldAttemptProtocolFallback(t)
+                            val willFallback = shouldAttemptProtocolFallback(t, printer, candidate, protocols)
                             logPipeline(
                                 submissionId,
                                 "retry/fallback decision file=$name protocol=${candidate.name} willFallback=$willFallback error=${t.message ?: t.javaClass.simpleName}"
@@ -3896,6 +3898,29 @@ class PrinterRepository(
     }
 
     /**
+     * What a job to this printer will do, readable before submit: the transport it tries first,
+     * whether that is encrypted, and what follows if it fails. Read-only; nothing is sent and no
+     * printer is probed. The sequence is the same one the submit loop walks (fallbackSequence, then
+     * the fallback rule), so it cannot show a fallback the loop would refuse. Returns null when the
+     * printer id is unknown.
+     */
+    suspend fun transportPreview(
+        printerId: String,
+        requested: PrinterProtocol,
+        requestTraceId: String = ""
+    ): TransportPreview? {
+        val printer = runCatching { getPrinter(printerId.trim()) }.getOrNull() ?: return null
+        val allowFallback = runCatching { settingsStore.settings.first().vendorFallbackEnabled }.getOrDefault(true)
+        val ippEncrypted: Boolean? = runCatching { resolveIppEndpointConfig(printer) }.getOrNull()
+            ?.let { ippEndpointIsEncrypted(it) }
+        return TransportPreviewPolicy.build(
+            requested = requested,
+            rawSequence = fallbackSequence(printer, requested, allowFallback, requestTraceId),
+            ippEndpointEncrypted = ippEncrypted
+        )
+    }
+
+    /**
      * Spec 43 fail-closed gate, run after the paper preflight on every submit path. Returns
      * the user-facing refusal (Arabic) or null when the job may go out. It asks the printer
      * what it supports at this moment (job-password / job-hold-until) because those values
@@ -4102,12 +4127,20 @@ class PrinterRepository(
         DiagnosticsEngine.log(submissionId, "pipeline", message)
     }
 
-    private fun shouldAttemptProtocolFallback(error: Throwable): Boolean {
+    private fun shouldAttemptProtocolFallback(
+        error: Throwable,
+        printer: PrinterDevice,
+        failed: PrinterProtocol,
+        protocols: List<PrinterProtocol>
+    ): Boolean {
         // Reliability policy: only PROVABLY pre-send failures justify resending the
-        // document through another transport. A SocketTimeoutException may have
-        // happened after the body was flushed — resending could print the document
-        // twice, so the submission fails honestly instead of falling back.
-        return TransportFallbackPolicy.mayFallbackAfter(error)
+        // document through another transport (see TransportFallbackPolicy). On top of that,
+        // a failure on an encrypted transport never falls to a plaintext one. When the IPP
+        // endpoint cannot be resolved its encryption is unknown, which is treated as encrypted.
+        val next = protocols.getOrNull(protocols.indexOf(failed) + 1)
+        val failedWasEncrypted = failed == PrinterProtocol.IPP &&
+            (runCatching { resolveIppEndpointConfig(printer) }.getOrNull()?.let { ippEndpointIsEncrypted(it) } ?: true)
+        return TransportFallbackPolicy.mayFallback(failedWasEncrypted, next, error)
     }
 
     private fun rootCause(error: Throwable): Throwable {
