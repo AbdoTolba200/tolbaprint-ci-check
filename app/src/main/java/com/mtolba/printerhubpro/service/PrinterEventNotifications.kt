@@ -123,6 +123,9 @@ object PrinterEventNotifications {
             PrinterAlertKind.TONER_LOW ->
                 context.getString(R.string.a60_alert_toner_low_title) to
                     context.getString(R.string.a60_alert_toner_low_body, name)
+            PrinterAlertKind.ERROR_RAISED ->
+                context.getString(R.string.a60_alert_error_title) to
+                    context.getString(R.string.a60_alert_error_body, name)
         }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(context, CHANNEL_PRINTER_ALERTS)

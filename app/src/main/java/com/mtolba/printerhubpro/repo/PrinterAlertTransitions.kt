@@ -2,8 +2,8 @@ package com.mtolba.printerhubpro.repo
 
 /**
  * I-6 (spec §21): pure decision logic for printer-alert notifications
- * (offline / paper-out / toner-low) raised from the live-monitor and verify
- * paths. Free of Android imports so it is unit-testable with plain JUnit.
+ * (offline / paper-out / toner-low / reported error) raised from the live-monitor
+ * and verify paths. Free of Android imports so it is unit-testable with plain JUnit.
  *
  * Anti-spam rule: a notification fires ONLY on a false→true transition of the
  * underlying truth state, AND only when the per-event settings gate (ANDed with
@@ -16,26 +16,51 @@ package com.mtolba.printerhubpro.repo
 enum class PrinterAlertKind {
     PRINTER_OFFLINE,
     PAPER_OUT,
-    TONER_LOW
+    TONER_LOW,
+
+    /**
+     * Spec §21 row 21.2 names this event "Critical Printer Error" and requires both a
+     * notification for it and a per-type switch the user controls. It is emitted as
+     * ERROR_RAISED, not CRITICAL, because the app's telemetry has no severity above ERROR:
+     * PrinterDevice.errorTruth is one of NONE / WARNING / ERROR / UNKNOWN / NOT_REPORTED /
+     * UNSUPPORTED, and calling every reported error "critical" would be the same lie as
+     * showing 0 for an unknown supply level. The event is real and named for what it is.
+     * If the telemetry later distinguishes severity, a critical member can be added beside
+     * this one and the switch that gates it already exists.
+     */
+    ERROR_RAISED
 }
 
-/** The three alert-relevant truth flags of one printer observation. */
+/** The four alert-relevant truth flags of one printer observation. */
 data class PrinterAlertState(
     val offline: Boolean = false,
     val paperOut: Boolean = false,
-    val tonerLow: Boolean = false
+    val tonerLow: Boolean = false,
+    val errorRaised: Boolean = false
 ) {
     companion object {
         /**
          * Maps truth enum names (as stored on PrinterDevice) into alert flags.
          * Only explicitly-reported degraded states count: OFFLINE truth, EMPTY
-         * paper truth, LOW consumables truth. UNKNOWN/NOT_REPORTED are NOT alerts.
+         * paper truth, LOW consumables truth, ERROR error truth. UNKNOWN/NOT_REPORTED
+         * are NOT alerts, and WARNING is not one either - a printer that says it is
+         * warning is not a printer that says it has failed.
+         *
+         * [errorTruth] defaults to empty on purpose: a caller that has not been taught
+         * about errors yet reads as "nothing reported", which is the honest reading and
+         * keeps the existing call sites and tests compiling unchanged.
          */
-        fun fromTruths(onlineTruth: String, paperTruth: String, consumablesTruth: String): PrinterAlertState {
+        fun fromTruths(
+            onlineTruth: String,
+            paperTruth: String,
+            consumablesTruth: String,
+            errorTruth: String = ""
+        ): PrinterAlertState {
             return PrinterAlertState(
                 offline = onlineTruth.trim().equals("OFFLINE", ignoreCase = true),
                 paperOut = paperTruth.trim().equals("EMPTY", ignoreCase = true),
-                tonerLow = consumablesTruth.trim().equals("LOW", ignoreCase = true)
+                tonerLow = consumablesTruth.trim().equals("LOW", ignoreCase = true),
+                errorRaised = errorTruth.trim().equals("ERROR", ignoreCase = true)
             )
         }
     }
@@ -46,7 +71,13 @@ data class PrinterAlertGates(
     val masterEnabled: Boolean,
     val printerOffline: Boolean,
     val paperOut: Boolean,
-    val tonerLow: Boolean
+    val tonerLow: Boolean,
+    /**
+     * Row 21.2's user-controllable "Critical Printer Error" switch, stored since the setting
+     * existed but never read until now. Defaults to false so a caller that has not been taught
+     * about the error alert cannot turn it on by omission.
+     */
+    val errorRaised: Boolean = false
 )
 
 object PrinterAlertTransitions {
@@ -73,6 +104,9 @@ object PrinterAlertTransitions {
             }
             if (request.gates.tonerLow && entersAlert(request.previous.tonerLow, request.current.tonerLow, request.lastNotified?.tonerLow)) {
                 add(PrinterAlertKind.TONER_LOW)
+            }
+            if (request.gates.errorRaised && entersAlert(request.previous.errorRaised, request.current.errorRaised, request.lastNotified?.errorRaised)) {
+                add(PrinterAlertKind.ERROR_RAISED)
             }
         }
     }

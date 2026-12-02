@@ -17,7 +17,8 @@ class PrinterAlertTransitionsTest {
         masterEnabled = true,
         printerOffline = true,
         paperOut = true,
-        tonerLow = true
+        tonerLow = true,
+        errorRaised = true
     )
 
     private fun compute(
@@ -129,5 +130,53 @@ class PrinterAlertTransitionsTest {
         assertTrue(state.offline)
         assertTrue(state.paperOut)
         assertTrue(state.tonerLow)
+    }
+
+    @Test
+    fun `an error transition raises ERROR_RAISED exactly once`() {
+        val erroring = PrinterAlertState(errorRaised = true)
+
+        assertEquals(listOf(PrinterAlertKind.ERROR_RAISED), compute(PrinterAlertState(), erroring))
+        // Same degraded state again on the next cycle, with the row already rewritten.
+        assertTrue(compute(erroring, erroring).isEmpty())
+        // Same state again with a stale row: the last-notified map is what stops the repeat.
+        assertTrue(compute(PrinterAlertState(), erroring, lastNotified = erroring).isEmpty())
+    }
+
+    @Test
+    fun `the error gate off silences the error and leaves the other events alone`() {
+        val alerts = compute(
+            previous = PrinterAlertState(),
+            current = PrinterAlertState(paperOut = true, errorRaised = true),
+            gates = allGates.copy(errorRaised = false)
+        )
+
+        assertEquals(listOf(PrinterAlertKind.PAPER_OUT), alerts)
+    }
+
+    @Test
+    fun `an error is not raised by a warning, an unknown or a silent printer`() {
+        val warning = PrinterAlertState.fromTruths("ONLINE", "NOT_REPORTED", "NOT_REPORTED", errorTruth = "WARNING")
+        val unknown = PrinterAlertState.fromTruths("ONLINE", "NOT_REPORTED", "NOT_REPORTED", errorTruth = "UNKNOWN")
+        val silent = PrinterAlertState.fromTruths("ONLINE", "NOT_REPORTED", "NOT_REPORTED")
+        val reported = PrinterAlertState.fromTruths("ONLINE", "NOT_REPORTED", "NOT_REPORTED", errorTruth = "ERROR")
+
+        assertFalse("a warning is not a failure", warning.errorRaised)
+        assertFalse("unknown is not an error", unknown.errorRaised)
+        assertFalse("a caller that reports nothing must not raise an error", silent.errorRaised)
+        assertTrue(reported.errorRaised)
+    }
+
+    @Test
+    fun `a cleared error then a new one notifies again`() {
+        // Recovery is not an alert, and the map records the recovered state, so the next
+        // failure is a new event rather than a repeat of the old one.
+        assertTrue(compute(PrinterAlertState(errorRaised = true), PrinterAlertState()).isEmpty())
+        val relapse = compute(
+            previous = PrinterAlertState(),
+            current = PrinterAlertState(errorRaised = true),
+            lastNotified = PrinterAlertState()
+        )
+        assertEquals(listOf(PrinterAlertKind.ERROR_RAISED), relapse)
     }
 }

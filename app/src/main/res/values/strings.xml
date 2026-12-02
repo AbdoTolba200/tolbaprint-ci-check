@@ -803,6 +803,8 @@
     <string name="a60_alert_paper_out_body">نفد الورق في الطابعة «%1$s». أعد تحميل الورق للمتابعة.</string>
     <string name="a60_alert_toner_low_title">الحبر منخفض</string>
     <string name="a60_alert_toner_low_body">مستوى الحبر (التونر) منخفض في الطابعة «%1$s». جهّز بديلاً.</string>
+    <string name="a60_alert_error_title">خطأ في الطابعة</string>
+    <string name="a60_alert_error_body">أبلغت الطابعة «%1$s» عن خطأ. تحقّق من شاشتها: قد يكون انحشار ورق أو حاجة إلى تدخّل.</string>
     <string name="a60_task_title_progress">TolbaPrint - جارٍ الطباعة</string>
     <string name="a60_task_progress_body">%1$s (%2$d من %3$d)</string>
     <string name="a60_task_channel_name">مهام TolbaPrint</string>
