@@ -12,6 +12,8 @@ package com.mtolba.printerhubpro.printing
  *  - a fact the printer did not report stays `null` and is described as unknown, never as 0 or 100;
  *  - old data is not treated as live state: age is scored and reported;
  *  - a capability that is unknown is never silently assumed to be supported;
+ *  - a capability that came from a model file or from an old read is scored and labelled as such,
+ *    never presented as confirmed live state (30.5);
  *  - nothing here sends a print. The result is a plan plus the reasons behind it.
  */
 object PrintDecisionEngine {
@@ -149,6 +151,24 @@ object PrintDecisionEngine {
         if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == false) {
             warnings += Reason("DUPLEX_UNAVAILABLE", "الوجهين غير مدعوم على هذه الطابعة؛ ستُطبع على وجه واحد.", chosenSnapshot.capabilitySource)
         }
+        // 29.5 / 30.5: capability values that came from a model file or an old read are shown as what
+        // they are. When the document depends on one of them, the user is told the result may differ
+        // instead of being told the printer is confirmed.
+        val chosenTrust = chosenSnapshot.capabilityTrust
+        if (chosenTrust != null && !chosenTrust.liveConfirmed) {
+            warnings += Reason(
+                "CAPABILITY_NOT_LIVE_CONFIRMED",
+                chosenTrust.note,
+                chosenTrust.protocol.ifBlank { chosenSnapshot.capabilitySource }
+            )
+            if (needs.colorContent == true && chosenSnapshot.supportsColor == true) {
+                warnings += Reason(
+                    "COLOR_FROM_INFERENCE",
+                    "دعم الألوان هنا غير مؤكد من الطابعة نفسها؛ قد يخرج المستند رماديًا.",
+                    chosenSnapshot.capabilitySource
+                )
+            }
+        }
         tray.warning?.let { warnings += it }
         // 6k0-consumers: a partly full output path is a warning, not a stop. The printer has somewhere
         // to put the sheet; the user should still know one bin is out of room.
@@ -175,6 +195,8 @@ object PrintDecisionEngine {
             tray.trayId == null ||
             (needs.colorContent == true && chosenSnapshot.supportsColor == null) ||
             (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) ||
+            (needs.colorContent == true && chosenSnapshot.supportsColor == true &&
+                chosenTrust != null && !chosenTrust.liveConfirmed) ||
             chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds
 
         // 7a P1: every input here is something a printer reported or that we inferred from it.
@@ -287,6 +309,19 @@ object PrintDecisionEngine {
             reasons += Reason("QUEUE_UNKNOWN", "عدد مهام الطابور غير معلن؛ لم أفترض أنه فارغ.", null)
         }
 
+        // 30.7: the printer's own wait estimate is a cost, scored under the queue weight and always
+        // labelled an estimate. A long wait is not a rejection; a missing one is not a short wait.
+        val expectedRemainingMs = snapshot.expectedRemainingMs
+        if (expectedRemainingMs != null) {
+            val waitMinutes = (expectedRemainingMs / 60_000L).coerceAtLeast(0L)
+            score -= waitMinutes.coerceAtMost(30L) / 5.0 * policy.weights.queue
+            reasons += Reason(
+                "QUEUE_ESTIMATE",
+                "تقدير الطابعة: نحو $waitMinutes دقيقة حتى ينتهي ما قبل هذه المهمة (تقدير لا قراءة).",
+                snapshot.stateSource
+            )
+        }
+
         val matchingTrays = snapshot.trays.filter { trayMatches(needs, it) }
         // 7a P1: RFC 3805 says levelPercent 0 is empty. A reported-empty tray must never be chosen.
         val bestTray = matchingTrays.filter { (it.levelPercent ?: 1) > 0 }.maxByOrNull { it.levelPercent ?: -1 }
@@ -304,6 +339,18 @@ object PrintDecisionEngine {
             reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource)
         } else {
             score += 2.0 * policy.weights.freshness
+        }
+
+        // 30.5: capability evidence enters the choice by its provenance. A fresh confirmation from the
+        // printer is worth something; a model-file guess is worth less than saying nothing was verified.
+        val trust = snapshot.capabilityTrust
+        if (trust != null) {
+            score += CapabilityTrustRules.scoreAdjustment(trust) * policy.weights.capability
+            reasons += Reason(
+                "CAPABILITY_${trust.source.name}",
+                trust.note,
+                trust.protocol.ifBlank { snapshot.capabilitySource }
+            )
         }
 
         // 6k0b: a partly full output path costs a little score, the way stale state does, because the paper
@@ -473,6 +520,13 @@ object PrintDecisionEngine {
         add("printer=${snapshot.printerId} name=${snapshot.displayName}")
         add("state=${snapshot.operationalState} reasons=${snapshot.stateReasons.joinToString(",")} source=${snapshot.stateSource} age=${snapshot.snapshotAgeSeconds}s")
         add("queue=${snapshot.queuedJobs ?: "unknown"}")
+        add("queueEstimateMs=${snapshot.expectedRemainingMs ?: "unknown"}")
+        snapshot.capabilityTrust?.let { trust ->
+            add(
+                "capabilityTrust=${trust.source.name} protocol=${trust.protocol.ifBlank { "unknown" }} " +
+                    "freshness=${trust.freshness.name} ageMs=${trust.ageMs} liveConfirmed=${trust.liveConfirmed}"
+            )
+        }
         add("protocol=${snapshot.protocol}")
         add("color=${snapshot.supportsColor ?: "unknown"} duplex=${snapshot.supportsDuplex ?: "unknown"} source=${snapshot.capabilitySource}")
         add("trays=${snapshot.trays.joinToString("; ") { "${it.name}:${it.mediaSize ?: "?"}/${it.mediaType ?: "?"}/${it.levelPercent ?: "?"}%" }}")
@@ -545,7 +599,17 @@ data class PrinterSnapshot(
     val isDefault: Boolean = false,
     val stateSource: String = "",
     val capabilitySource: String = "",
-    val snapshotAgeSeconds: Long = 0
+    val snapshotAgeSeconds: Long = 0,
+    /**
+     * 30.7: the printer's own estimate of how long its queue still needs, in milliseconds. null means
+     * nobody estimated it, which is not the same as no wait and never scores as one.
+     */
+    val expectedRemainingMs: Long? = null,
+    /**
+     * 29.5 / 30.5: where this printer's capability values came from, how old they are, and whether the
+     * printer itself confirmed them. null means no trust was computed, which claims nothing either way.
+     */
+    val capabilityTrust: CapabilityTrust? = null
 )
 
 /** What the document needs (spec §32 output, filled by the document engine or the UI). */
@@ -569,7 +633,9 @@ data class DecisionWeights(
     val resources: Double = 1.0,
     val freshness: Double = 1.0,
     val reliability: Double = 1.0,
-    val preference: Double = 1.0
+    val preference: Double = 1.0,
+    /** 30.5: how far a capability claim's provenance moves the score. */
+    val capability: Double = 1.0
 )
 
 data class DecisionPolicy(
