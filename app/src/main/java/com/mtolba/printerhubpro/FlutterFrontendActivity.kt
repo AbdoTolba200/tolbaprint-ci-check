@@ -18,6 +18,7 @@ import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.mtolba.printerhubpro.core.PrintDecisionNames
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeMapper
@@ -1243,7 +1244,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // re-checked against the printer's current stored state (spec §30.2).
                 val previous = PrintDecisionRevalidation.fromUi(
                     printerId = printerId,
-                    printerName = call.argument<String>(FlutterUiBridgeContract.ARG_NAME),
+                    // The Dart side sends no name on this call: it sends an id and the engine holds
+                    // the rest. Reading only "name" left the name null and put a hole in every
+                    // message that interpolated it. Bridge name when one arrives, else the stored
+                    // printer, else the id - never blank.
+                    printerName = PrintDecisionNames.resolve(
+                        call.argument<String>(FlutterUiBridgeContract.ARG_NAME),
+                        runCatching { repo.getPrinter(printerId)?.name }.getOrNull(),
+                        printerId
+                    ),
                     trayId = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_ID),
                     trayName = call.argument<String>(FlutterUiBridgeContract.ARG_TRAY_NAME),
                     duplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_DUPLEX) ?: false,
