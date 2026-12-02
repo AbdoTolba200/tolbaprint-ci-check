@@ -18,6 +18,10 @@ interface WaitingJobObserver {
  * Spec 29/33 wiring: gives each printer a serial lane on top of [PrintJobQueue]. A caller
  * suspends until it is its turn (priority, then arrival order), runs [block], and releases
  * the lane even on failure or cancellation. Nothing here sends or retries anything.
+ *
+ * This is a fairness lock, not a queue of record: its list is the waiting line for the lock, and the
+ * job's state lives in the queue the caller keeps. It holds no progress, no retry count and no
+ * persistence of its own beyond the crash note the observer writes.
  */
 class PrintTurnScheduler(
     private val queue: PrintJobQueue = PrintJobQueue(),
@@ -33,7 +37,10 @@ class PrintTurnScheduler(
         block: suspend () -> T
     ): T {
         val lane = printerId.ifBlank { "unknown" }
-        val jobId = java.util.UUID.randomUUID().toString()
+        // One id everywhere: the submission key the guard, the journal and the crash note already
+        // use. A random id here would make a lane entry unjoinable to any of them.
+        val jobId = info?.submissionKey?.takeIf { it.isNotBlank() }
+            ?: java.util.UUID.randomUUID().toString()
         val turn = CompletableDeferred<Unit>()
         synchronized(lock) {
             check(queue.enqueue(jobId, lane, priority)) { "could not enqueue print job" }
@@ -59,9 +66,15 @@ class PrintTurnScheduler(
         }
     }
 
-    fun waitingCount(printerId: String): Int = synchronized(lock) {
-        queue.snapshot(printerId.ifBlank { "unknown" }).count { it.state == QueuedJobState.QUEUED }
-    }
+    /**
+     * How many jobs are waiting for this printer's turn.
+     *
+     * Kept on the scheduler because that is where callers already ask for it - the lane tests assert
+     * on it directly, and so does the waiting-observer test - and answered by the queue, which holds
+     * the entries. Deleting it with the old home would have broken five call sites in two test files
+     * to no purpose: "how many are waiting" is the lane's own question.
+     */
+    fun waitingCount(printerId: String): Int = queue.waitingCount(printerId.ifBlank { "unknown" })
 
     private suspend fun safely(action: suspend () -> Unit): Boolean = try {
         action(); true

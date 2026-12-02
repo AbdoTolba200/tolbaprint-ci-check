@@ -1008,15 +1008,33 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get previewNoFileTitle => 'لم يتم اختيار ملف';
-  String get previewNotKnownTitle => 'لم نتحقق بعد من المستند';
-  String get sourceErrorLabel => 'خطأ في المستند';
   String get credClearConfirmTitle => 'مسح بيانات الدخول المحفوظة؟';
-  String get credClearConfirmBody => 'تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.';
+
+  @override
+  String get credClearConfirmBody =>
+      'تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.';
+
+  @override
   String get credClearCancel => 'إلغاء';
+
+  @override
   String get credClearConfirm => 'مسح';
+
+  @override
+  String get sourceErrorLabel => 'خطأ في المستند';
+
+  @override
   String get sourceErrorBody => 'تعذر تجهيز هذا المستند للطباعة.';
-  String get previewNotKnownBody => 'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.';
+
+  @override
+  String get previewNotKnownTitle => 'لم نتحقق بعد من المستند';
+
+  @override
+  String get previewNotKnownBody =>
+      'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض \"لا يوجد ملف\" كأنها حقيقة.';
+
+  @override
+  String get previewNoFileTitle => 'لم يتم اختيار ملف';
 
   @override
   String get previewNoFileBody =>

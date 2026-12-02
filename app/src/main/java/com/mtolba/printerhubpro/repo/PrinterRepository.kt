@@ -4234,48 +4234,57 @@ class PrinterRepository(
                     "decision recheck skipped: decisionId=$decisionId was not shown by this process, so there is no decision object to compare"
                 )
             }
-            printScheduler.run(
-                printerId,
-                info = WaitingJobInfo(key, printerId, key.substringBefore('|'))
-            ) {
-                // Spec 29/33: the queue is fed here, after the duplicate guard and at the point the
-                // checkpoint is created, so a job the guard refused never enters it - a refused
-                // submission is not a job. The id is the submission key, the same identifier the
-                // journal uses, so a queue row and a checkpoint row name the same job and a health
-                // report is about ids the rest of the app knows.
-                printJobQueue.enqueue(key, printerId)
-                val outcome = try {
-                    jobJournal.runJournaled(
-                        key = key,
-                        printerId = printerId,
-                        secondPressConfirms = !interruptedSendDialogAvailable,
-                        onProceed = {
-                            // RUNNING on evidence, not on intent: this runs after markSending, so the
-                            // job really is on its way out. takeNext starts the printer's next queued
-                            // job and the lane holds one at a time, so it is this one; if it is not,
-                            // the queue started something else and this entry stays QUEUED rather than
-                            // being marked running behind another job's back.
-                            val started = printJobQueue.takeNext(printerId)
-                            if (started != null && started.id != key) {
-                                logPipeline(
-                                    key,
-                                    "queue started job ${started.id} while submitting $key; $key stays queued"
-                                )
-                            }
-                        },
-                        block = block
-                    )
-                } catch (t: Throwable) {
-                    // The journal rethrows a failed or cancelled send. The queue has to hear about it
-                    // here, or a job that threw stays in the queue as if it were still moving.
-                    printJobQueue.fail(key)
-                    throw t
+            // Spec 29/33: the queue entry is created at the waiting point, before the lane, so a job
+            // waiting its printer's turn reads as QUEUED - accepted, nothing started it - instead of
+            // not existing until it is already being sent. The duplicate guard has already admitted
+            // this submission, so a refused job still never enters the queue. The id is the
+            // submission key, the same identifier the journal uses, so a queue row and a checkpoint
+            // row name the same job and a health report is about ids the rest of the app knows.
+            printJobQueue.enqueue(key, printerId)
+            try {
+                printScheduler.run(
+                    printerId,
+                    info = WaitingJobInfo(key, printerId, key.substringBefore('|'))
+                ) {
+                    val outcome = try {
+                        jobJournal.runJournaled(
+                            key = key,
+                            printerId = printerId,
+                            secondPressConfirms = !interruptedSendDialogAvailable,
+                            onProceed = {
+                                // RUNNING on evidence, not on intent: this runs after markSending, so the
+                                // job really is on its way out. takeNext starts the printer's next queued
+                                // job and the lane holds one at a time, so it is this one; if it is not,
+                                // the queue started something else and this entry stays QUEUED rather than
+                                // being marked running behind another job's back.
+                                val started = printJobQueue.takeNext(printerId)
+                                if (started != null && started.id != key) {
+                                    logPipeline(
+                                        key,
+                                        "queue started job ${started.id} while submitting $key; $key stays queued"
+                                    )
+                                }
+                            },
+                            block = block
+                        )
+                    } catch (t: Throwable) {
+                        // The journal rethrows a failed or cancelled send. The queue has to hear about it
+                        // here, or a job that threw stays in the queue as if it were still moving.
+                        printJobQueue.fail(key)
+                        throw t
+                    }
+                    // The submission is over either way: accepted by the transport, refused, or failed.
+                    // DONE here means "left the queue", not "printed" - whether paper came out is the
+                    // journal's question, and it answers it only from printer evidence.
+                    if (outcome.isSuccess) printJobQueue.complete(key) else printJobQueue.fail(key)
+                    outcome
                 }
-                // The submission is over either way: accepted by the transport, refused, or failed.
-                // DONE here means "left the queue", not "printed" - whether paper came out is the
-                // journal's question, and it answers it only from printer evidence.
-                if (outcome.isSuccess) printJobQueue.complete(key) else printJobQueue.fail(key)
-                outcome
+            } catch (t: Throwable) {
+                // Anything that escapes the lane leaves the entry behind. A job that is not being sent
+                // must not sit in the queue as if it were, so the entry is closed here as well as
+                // inside the lane.
+                printJobQueue.fail(key)
+                throw t
             }
         }
     }

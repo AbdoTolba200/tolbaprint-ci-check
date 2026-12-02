@@ -1016,15 +1016,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get previewNoFileTitle => 'No file chosen';
-  String get previewNotKnownTitle => 'Document not checked yet';
-  String get sourceErrorLabel => 'Document error';
   String get credClearConfirmTitle => 'Remove the saved sign-in?';
-  String get credClearConfirmBody => 'The saved password is deleted from this device and cannot be shown or recovered afterwards. You will have to type it again to print to this printer.';
+
+  @override
+  String get credClearConfirmBody =>
+      'The saved password is deleted from this device and cannot be shown or recovered afterwards. You will have to type it again to print to this printer.';
+
+  @override
   String get credClearCancel => 'Cancel';
+
+  @override
   String get credClearConfirm => 'Remove';
-  String get sourceErrorBody => 'This document could not be prepared for printing.';
-  String get previewNotKnownBody => 'The app has not asked the core for the document state yet, so it does not show "no file" as a fact.';
+
+  @override
+  String get sourceErrorLabel => 'Document error';
+
+  @override
+  String get sourceErrorBody =>
+      'This document could not be prepared for printing.';
+
+  @override
+  String get previewNotKnownTitle => 'Document not checked yet';
+
+  @override
+  String get previewNotKnownBody =>
+      'The app has not asked the core for the document state yet, so it does not show \"no file\" as a fact.';
+
+  @override
+  String get previewNoFileTitle => 'No file chosen';
 
   @override
   String get previewNoFileBody =>

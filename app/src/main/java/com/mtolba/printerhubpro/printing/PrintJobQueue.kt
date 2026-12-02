@@ -198,6 +198,18 @@ class PrintJobQueue(
         jobs.values.filter { printerId == null || it.printerId == printerId }
     }
 
+    /**
+     * How many jobs are waiting for [printerId] right now: entries in QUEUED and nothing else.
+     *
+     * A job that has taken its turn is RUNNING, which is not waiting, and a finished entry is not
+     * waiting either. This is the question the lane's callers ask - "is anything queued behind this
+     * printer" - and it is answered here because the queue is what holds the entries, not the
+     * fairness lock that used to keep its own list.
+     */
+    fun waitingCount(printerId: String): Int = synchronized(lock) {
+        jobs.values.count { it.printerId == printerId && it.state == QueuedJobState.QUEUED }
+    }
+
     /** Drops finished entries (DONE, FAILED, CANCELED) to bound memory. */
     fun purgeFinished(): Int = synchronized(lock) {
         val gone = jobs.values.filter {

@@ -191,7 +191,7 @@ abstract class AppLocalizations {
   /// No description provided for @navAiAssistant.
   ///
   /// In ar, this message translates to:
-  /// **'مساعد الذكاء'**
+  /// **'اسأل'**
   String get navAiAssistant;
 
   /// No description provided for @navHelp.
@@ -215,7 +215,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiTitle.
   ///
   /// In ar, this message translates to:
-  /// **'مساعد الذكاء الاصطناعي'**
+  /// **'اسأل عن الطباعة'**
   String get aiTitle;
 
   /// No description provided for @aiSubtitle.
@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiLinkedPrinter.
   ///
   /// In ar, this message translates to:
-  /// **'الطابعة المرتبطة بالمساعد'**
+  /// **'الطابعة الخاصة بهذا السؤال'**
   String get aiLinkedPrinter;
 
   /// No description provided for @aiChoosePrinter.
@@ -311,7 +311,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiExplainHint.
   ///
   /// In ar, this message translates to:
-  /// **'اختر طابعة أولًا ليحلل المساعد بياناتها الحقيقية من آخر فحص.'**
+  /// **'اختر طابعة أولًا ليتم تحليل بياناتها الحقيقية من آخر فحص.'**
   String get aiExplainHint;
 
   /// No description provided for @aiConfirmedFacts.
@@ -359,13 +359,13 @@ abstract class AppLocalizations {
   /// No description provided for @aiChatTitle.
   ///
   /// In ar, this message translates to:
-  /// **'محادثة المساعد'**
+  /// **'أسئلتك'**
   String get aiChatTitle;
 
   /// No description provided for @aiChatEmpty.
   ///
   /// In ar, this message translates to:
-  /// **'اسأل عن أي مشكلة طباعة أو خيار — المساعد يرى حالة الطابعة والمهام الأخيرة فقط.'**
+  /// **'اسأل عن أي مشكلة طباعة أو خيار. تتم مشاركة حالة الطابعة والمهام الأخيرة فقط.'**
   String get aiChatEmpty;
 
   /// No description provided for @aiChatHint.
@@ -1511,7 +1511,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiAssistantTile.
   ///
   /// In ar, this message translates to:
-  /// **'مساعد الذكاء الاصطناعي'**
+  /// **'اسأل عن الطباعة'**
   String get settingsAiAssistantTile;
 
   /// No description provided for @settingsAiEngine.
@@ -1965,21 +1965,39 @@ abstract class AppLocalizations {
   String previewErrorPrefix(String error);
 
   /// No description provided for @credClearConfirmTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'مسح بيانات الدخول المحفوظة؟'**
   String get credClearConfirmTitle;
 
   /// No description provided for @credClearConfirmBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.'**
   String get credClearConfirmBody;
 
   /// No description provided for @credClearCancel.
+  ///
+  /// In ar, this message translates to:
+  /// **'إلغاء'**
   String get credClearCancel;
 
   /// No description provided for @credClearConfirm.
+  ///
+  /// In ar, this message translates to:
+  /// **'مسح'**
   String get credClearConfirm;
 
   /// No description provided for @sourceErrorLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'خطأ في المستند'**
   String get sourceErrorLabel;
 
   /// No description provided for @sourceErrorBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذر تجهيز هذا المستند للطباعة.'**
   String get sourceErrorBody;
 
   /// No description provided for @previewNotKnownTitle.
@@ -1991,7 +2009,7 @@ abstract class AppLocalizations {
   /// No description provided for @previewNotKnownBody.
   ///
   /// In ar, this message translates to:
-  /// **'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.'**
+  /// **'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض \"لا يوجد ملف\" كأنها حقيقة.'**
   String get previewNotKnownBody;
 
   /// No description provided for @previewNoFileTitle.
@@ -2597,13 +2615,13 @@ abstract class AppLocalizations {
   /// No description provided for @helpFaqAiQ.
   ///
   /// In ar, this message translates to:
-  /// **'ماذا يفعل مساعد الذكاء الاصطناعي؟'**
+  /// **'ما هو قسم «اسأل عن الطباعة»؟'**
   String get helpFaqAiQ;
 
   /// No description provided for @helpFaqAiA.
   ///
   /// In ar, this message translates to:
-  /// **'يشرح حالة الطابعة والأعطال بلغة مبسطة اعتمادًا على بيانات التشخيص الحقيقية فقط، ويميز بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.'**
+  /// **'بعد أن تضيف مفتاحك السحابي من الإعدادات، تقدر تسأل عن حالة الطابعة والأعطال. يعتمد على بيانات التشخيص الحقيقية فقط، ويفرّق بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.'**
   String get helpFaqAiA;
 
   /// No description provided for @savedTitle.
