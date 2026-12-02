@@ -228,7 +228,7 @@ object DocumentJobPlanner {
 
         estimates.forEachIndexed { index, estimate ->
             estimate.warnings.forEach { warning ->
-                warnings += Reason(warning.code, "المستند ${index + 1}: ${warning.message}", warning.hint)
+                warnings += Reason(warning.code, "المستند ${index + 1}: ${warning.textAr}", warning.source)
             }
         }
 
