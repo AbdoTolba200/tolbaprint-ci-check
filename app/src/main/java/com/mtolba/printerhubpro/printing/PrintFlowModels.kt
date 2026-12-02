@@ -392,6 +392,8 @@ fun resolvePrintOptionSupport(
         duplex = duplexSupport,
         color = colorSupport,
         quality = qualitySupport,
+        // Nothing was read about these. Scaling is app-driven on IPP only; margins are not sent on
+        // any path. Unknown, not unsupported. Both stay unselectable, so behaviour is unchanged.
         scaling = if (protocolPath == PrinterProtocol.IPP) OptionAvailability.LIMITED else OptionAvailability.UNKNOWN,
         margins = OptionAvailability.UNKNOWN,
         pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
