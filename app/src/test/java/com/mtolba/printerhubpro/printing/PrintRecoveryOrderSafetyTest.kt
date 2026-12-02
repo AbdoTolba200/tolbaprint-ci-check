@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PrintRecoveryOrderSafetyTest {
     private fun unit(index: Int, state: PrintRecoveryPlanner.UnitState) = PrintRecoveryPlanner.UnitProgress(
-        PrintRecoveryPlanner.UnitKey(0, index, index), state, "page-report", 1000L
+        PrintRecoveryPlanner.UnitKey(0, index, index), state, "page-report", 1000L, originJobId = "job"
     )
     private fun plan(progress: List<PrintRecoveryPlanner.UnitProgress>) = PrintRecoveryPlanner.plan(
         jobId = "job", needs = JobNeeds(pages = 3), progress = progress,
