@@ -1082,6 +1082,16 @@ fn build_print_job_request(
         "requesting-user-name",
         "tolbaprint",
     );
+    // PWG 5100.11 accounting. Both are operation attributes, both name(127), and both
+    // are sent exactly as given: the ids are keys, so trimming or truncating one would
+    // book the job somewhere else. A device that will not accept the length refuses the
+    // job, which the caller can see.
+    append_accounting_name(&mut out, "job-account-id", &job_options.job_account_id);
+    append_accounting_name(
+        &mut out,
+        "job-accounting-user-id",
+        &job_options.job_accounting_user_id,
+    );
     append_attr_string(
         &mut out,
         TAG_NAME_WITHOUT_LANGUAGE,
@@ -1281,6 +1291,17 @@ fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
     out.extend_from_slice(name.as_bytes());
     write_u16(out, 4);
     out.extend_from_slice(&value.to_be_bytes());
+}
+
+/// Sends an accounting id as a nameWithoutLanguage operation attribute. Whitespace-only
+/// and empty values are not sent at all; anything else is sent unchanged, because the id
+/// is a key rather than display text.
+fn append_accounting_name(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
+    if value.trim().is_empty() {
+        return false;
+    }
+    append_attr_string(out, TAG_NAME_WITHOUT_LANGUAGE, name, value);
+    true
 }
 
 fn append_optional_keyword(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
