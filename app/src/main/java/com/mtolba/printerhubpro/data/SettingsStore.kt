@@ -39,6 +39,57 @@ data class NotificationPrefs(
     val criticalError: Boolean = true
 )
 
+/**
+ * Keys whose values must never leave the device in a settings export (spec §20.3).
+ *
+ * The rule is unconditional on purpose: there is no include-secrets parameter, no override
+ * flag and no debug switch on this path. An export that can be told to include a printer
+ * password leaks it the moment someone ticks a box, so the decision lives here and nowhere
+ * else.
+ *
+ * Two layers:
+ *  - [KEYS] names the secret keys this build writes today.
+ *  - [PREFIXES] catches keys added by other layers later (per-printer PINs, TLS pins, IPP
+ *    credentials) without anyone having to remember to edit this file.
+ */
+object SecretSettings {
+
+    /** Secret keys written by this build. */
+    val KEYS: Set<String> = setOf(
+        "snmpCommunity",
+        "printerPin",
+        "printerPassword",
+        "tlsPin",
+        "ippCredential"
+    )
+
+    /** Any key starting with one of these is secret, whoever wrote it. */
+    val PREFIXES: List<String> = listOf(
+        "secret",
+        "credential",
+        "password",
+        "printerPin",
+        "printerPassword",
+        "tlsPin",
+        "ippCredential",
+        "authToken",
+        "apiKey"
+    )
+
+    fun isSecret(key: String): Boolean {
+        if (key in KEYS) return true
+        val lower = key.lowercase()
+        return PREFIXES.any { lower.startsWith(it.lowercase()) }
+    }
+
+    /** Every key the export path must drop. */
+    fun all(): Set<String> = KEYS.toSet()
+
+    /** Drops secret keys from an export payload. Takes no opt-in by design. */
+    fun <T> filterExport(entries: Map<String, T>): Map<String, T> =
+        entries.filterKeys { !isSecret(it) }
+}
+
 class SettingsStore(private val context: Context) {
     private object Keys {
         val darkMode = booleanPreferencesKey("darkMode")
@@ -113,6 +164,14 @@ class SettingsStore(private val context: Context) {
         val lastJobDocumentName = stringPreferencesKey("lastJobDocumentName")
         val lastJobFilePath = stringPreferencesKey("lastJobFilePath")
     }
+
+    /**
+     * §20.3: keys that must never be exported. Unconditional; there is deliberately no
+     * parameter to include them.
+     */
+    fun sensitiveSettingKeys(): Set<String> = SecretSettings.all()
+
+    fun isSecret(key: String): Boolean = SecretSettings.isSecret(key)
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
 
