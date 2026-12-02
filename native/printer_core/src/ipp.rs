@@ -217,6 +217,14 @@ pub struct IppJobOptions {
     /// at the printer). Empty = print now. Only [a-z0-9-] keywords are sent.
     #[serde(default)]
     pub job_hold_until: String,
+    /// PWG 5100.11 accounting: the account this job is booked to, sent as the
+    /// name(127) operation attribute `job-account-id`. Empty = not sent.
+    #[serde(default)]
+    pub job_account_id: String,
+    /// PWG 5100.11 accounting: the person this job is booked to, sent as the
+    /// name(127) operation attribute `job-accounting-user-id`. Empty = not sent.
+    #[serde(default)]
+    pub job_accounting_user_id: String,
 }
 
 impl std::fmt::Debug for IppJobOptions {
@@ -234,6 +242,8 @@ impl std::fmt::Debug for IppJobOptions {
             .field("media_type", &self.media_type)
             .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
             .field("job_hold_until", &self.job_hold_until)
+            .field("job_account_id", &self.job_account_id)
+            .field("job_accounting_user_id", &self.job_accounting_user_id)
             .finish()
     }
 }
@@ -2650,6 +2660,134 @@ mod tests {
         );
         let absent = response_result(&[("printer-name", TAG_NAME_WITHOUT_LANGUAGE, "Quiet 200")]);
         assert!(absent.job_hold_until_supported.is_empty());
+    }
+
+
+    /// PWG 5100.11 accounting: both ids are nameWithoutLanguage operation attributes and
+    /// go on the wire exactly as given. Asserted against literal bytes, not against
+    /// another encoder.
+    #[test]
+    fn print_job_request_encodes_the_accounting_ids() {
+        let options = IppJobOptions {
+            job_account_id: "ACCT-42".to_string(),
+            job_accounting_user_id: "jdoe".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        let mut expected_account = vec![0x42, 0x00, 14];
+        expected_account.extend_from_slice(b"job-account-id");
+        expected_account.extend_from_slice(&[0x00, 7]);
+        expected_account.extend_from_slice(b"ACCT-42");
+        assert!(
+            request
+                .windows(expected_account.len())
+                .any(|window| window == expected_account),
+            "job-account-id is not on the wire as a nameWithoutLanguage attribute"
+        );
+        let mut expected_user = vec![0x42, 0x00, 22];
+        expected_user.extend_from_slice(b"job-accounting-user-id");
+        expected_user.extend_from_slice(&[0x00, 4]);
+        expected_user.extend_from_slice(b"jdoe");
+        assert!(
+            request
+                .windows(expected_user.len())
+                .any(|window| window == expected_user),
+            "job-accounting-user-id is not on the wire as a nameWithoutLanguage attribute"
+        );
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-account-id"),
+            vec!["ACCT-42"]
+        );
+    }
+
+    /// Nothing is sent when nothing was given: an empty accounting id is not an
+    /// accounting id of length zero.
+    #[test]
+    fn print_job_request_omits_blank_accounting_ids() {
+        let options = IppJobOptions {
+            job_account_id: "   ".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert!(extract_attribute_values(&parsed.attributes, "job-account-id").is_empty());
+        assert!(extract_attribute_values(&parsed.attributes, "job-accounting-user-id").is_empty());
+        assert!(!contains(&request, b"job-account-id"));
+        assert!(!contains(&request, b"job-accounting-user-id"));
+    }
+
+    /// The length on the wire is octets, not characters, so a non-ASCII id is not cut
+    /// short by its own encoding.
+    #[test]
+    fn an_accounting_id_is_measured_in_octets_not_characters() {
+        let options = IppJobOptions {
+            job_account_id: "caf\u{e9}".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        let mut expected = vec![0x42, 0x00, 14];
+        expected.extend_from_slice(b"job-account-id");
+        expected.extend_from_slice(&[0x00, 5]); // five octets for four characters
+        expected.extend_from_slice("caf\u{e9}".as_bytes());
+        assert!(
+            request.windows(expected.len()).any(|window| window == expected),
+            "the value length is not the octet count"
+        );
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-account-id"),
+            vec!["caf\u{e9}"]
+        );
+    }
+
+    /// An over-long id is sent whole. Truncating it would book the job to a different
+    /// account, which is worse than a device refusing a job it can see.
+    #[test]
+    fn an_accounting_id_is_never_truncated() {
+        let long_id = "A".repeat(200);
+        let options = IppJobOptions {
+            job_accounting_user_id: long_id.clone(),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        assert_eq!(
+            extract_attribute_values(&parsed.attributes, "job-accounting-user-id"),
+            vec![long_id]
+        );
     }
 
 }
