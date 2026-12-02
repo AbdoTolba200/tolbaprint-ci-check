@@ -1,0 +1,264 @@
+package com.mtolba.printerhubpro.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Spec §51 rules, exercised on the pure evaluation layer (no sockets, no Android):
+ * confidence bands (§51.14-§51.16), the "never one signal" rule (§51.2), evidence
+ * retention (§51.3), contradiction handling (§51.17) and the two worked examples the
+ * spec spells out (§51.27 port-prior + printer MAC, §51.28 non-printer).
+ */
+class DiscoveryFingerprintTest {
+
+    private val at = 1_764_000_000_000L
+
+    @Test
+    fun ippAloneIsACandidateAndNeverConfirmed() {
+        // §51.2: one layer (protocol) can never reach the confirmed band, even when the
+        // device answered real IPP printer attributes.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.20",
+                observedAtMs = at,
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true
+            )
+        )
+        assertEquals(DiscoveryFingerprint.MAX_SCORE_WITHOUT_CROSS_LAYER, verdict.confidence)
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, verdict.band)
+        assertFalse(verdict.isConfirmedPrinter)
+        assertTrue(verdict.needsActiveVerification)
+    }
+
+    @Test
+    fun ippPlusSnmpIdentityIsConfirmed() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.21",
+                observedAtMs = at,
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true,
+                snmpSysDescr = "HP LaserJet M404dn",
+                snmpPrinterName = "HP LaserJet M404dn"
+            )
+        )
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, verdict.band)
+        assertTrue(verdict.isConfirmedPrinter)
+        assertEquals(100, verdict.confidence)
+        assertTrue(verdict.mayBeOfferedForPrinting)
+    }
+
+    @Test
+    fun portPriorWithPrinterVendorMacIsCandidateNotConfirmed() {
+        // §51.27 exactly: answers on 9100 only, MAC belongs to a printer vendor.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.30",
+                observedAtMs = at,
+                macAddress = "3C:52:82:11:22:33",
+                macVendor = "HP",
+                openPorts = listOf(9100),
+                respondingPorts = emptyList()
+            )
+        )
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, verdict.band)
+        assertFalse(verdict.isConfirmedPrinter)
+        assertTrue(verdict.confidence in DiscoveryFingerprint.CANDIDATE_THRESHOLD..DiscoveryFingerprint.MAX_SCORE_WITHOUT_CROSS_LAYER)
+    }
+
+    @Test
+    fun openPortWithoutAnyResponseIsAnUnknownDevice() {
+        // §51.5: an open TCP port is not proof that a protocol works.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(ip = "192.168.1.31", observedAtMs = at, openPorts = listOf(9100))
+        )
+        assertEquals(DeviceBand.UNKNOWN_DEVICE, verdict.band)
+        assertFalse(verdict.mayBeOfferedForPrinting)
+    }
+
+    @Test
+    fun unknownDeviceStillHasAVerdictAndNoTypeClaim() {
+        // §51.29: a completely silent device is still listed, with no claim about its type.
+        val verdict = DiscoveryFingerprint.evaluate(FingerprintSignals(ip = "192.168.1.32", observedAtMs = at))
+        assertEquals(DeviceBand.UNKNOWN_DEVICE, verdict.band)
+        assertEquals(0, verdict.confidence)
+        assertTrue(verdict.evidence.isEmpty())
+        assertEquals("جهاز غير معروف", DiscoveryFingerprint.bandLabel(verdict))
+        assertTrue(verdict.needsActiveVerification)
+    }
+
+    @Test
+    fun nasIsNeverPresentedAsAPrinter() {
+        // §51.28: a file server is not a printer in any state.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.40",
+                observedAtMs = at,
+                openPorts = listOf(80, 443, 9100),
+                respondingPorts = listOf(80, 443),
+                httpTitle = "DiskStation Manager",
+                snmpSysDescr = "Synology NAS file server",
+                macVendor = "Synology"
+            )
+        )
+        assertEquals(DeviceBand.UNKNOWN_DEVICE, verdict.band)
+        assertTrue(verdict.looksLikeNonPrinter)
+        assertFalse(verdict.mayBeOfferedForPrinting)
+        assertFalse(verdict.evidence.isEmpty())
+    }
+
+    @Test
+    fun contradictingSignalsAreReportedNotSilentlyResolved() {
+        // §51.17: printer-vendor MAC against a router's own identity.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.1",
+                observedAtMs = at,
+                macVendor = "HP",
+                macAddress = "3C:52:82:AA:BB:CC",
+                openPorts = listOf(80),
+                respondingPorts = listOf(80),
+                httpTitle = "Router Admin Console"
+            )
+        )
+        assertEquals(DeviceBand.UNKNOWN_DEVICE, verdict.band)
+        assertTrue(verdict.contradictions.isNotEmpty())
+        assertTrue(verdict.looksLikeNonPrinter)
+        assertTrue(verdict.confidence < 30)
+    }
+
+    @Test
+    fun mdnsPrintingServicePlusOpenPortAndWebTitleIsACandidate() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.50",
+                observedAtMs = at,
+                openPorts = listOf(631, 80),
+                respondingPorts = listOf(631, 80),
+                httpTitle = "HP LaserJet Pro MFP M428",
+                mdnsServiceTypes = listOf("_ipp._tcp.", "_pdl-datastream._tcp."),
+                mdnsTxtModel = "HP LaserJet Pro MFP M428"
+            )
+        )
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, verdict.band)
+        assertTrue(verdict.confidence >= DiscoveryFingerprint.CANDIDATE_THRESHOLD)
+    }
+
+    @Test
+    fun ssdpPrinterDeviceTypePlusMacAndPortIsConfirmed() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.51",
+                observedAtMs = at,
+                macVendor = "Brother",
+                macAddress = "00:80:77:11:22:33",
+                openPorts = listOf(9100),
+                ssdpDeviceType = "urn:schemas-upnp-org:device:Printer:1",
+                ssdpManufacturer = "Brother",
+                ssdpModelName = "Brother HL-L2350DW"
+            )
+        )
+        // Three independent layers (protocol prior, MAC OUI, SSDP) clear §51.14.
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, verdict.band)
+        assertTrue(verdict.evidence.any { it.layer == FingerprintLayer.SSDP })
+    }
+
+    @Test
+    fun oneLayerCanNeverReachTheConfirmedBand() {
+        // Protocol-only pile-up: IPP + LPD + open ports, no second layer.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.60",
+                observedAtMs = at,
+                openPorts = listOf(631, 515),
+                respondingPorts = listOf(631, 515),
+                ippAttributesAnswered = true,
+                lpdAcked = true
+            )
+        )
+        assertEquals(DiscoveryFingerprint.MAX_SCORE_WITHOUT_CROSS_LAYER, verdict.confidence)
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, verdict.band)
+    }
+
+    @Test
+    fun everyEvidenceItemKeepsItsSourceAndTime() {
+        // §51.3: source + observation time travel with each piece of evidence.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.70",
+                observedAtMs = at,
+                macVendor = "Canon",
+                macAddress = "00:1E:8F:01:02:03",
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true,
+                snmpSysDescr = "Canon iR-ADV C5535"
+            )
+        )
+        assertTrue(verdict.evidence.isNotEmpty())
+        verdict.evidence.forEach { item ->
+            assertTrue(item.source.isNotBlank())
+            assertTrue(item.claim.isNotBlank())
+            assertEquals(at, item.observedAtMs)
+            assertTrue(item.weight > 0)
+        }
+    }
+
+    @Test
+    fun cardLabelsUseTheSpecWording() {
+        val confirmed = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.80",
+                observedAtMs = at,
+                macVendor = "Epson",
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true,
+                snmpPrinterName = "EPSON WF-3820",
+                httpTitle = "EPSON Web Config"
+            )
+        )
+        assertEquals("طابعة مؤكدة", DiscoveryFingerprint.bandLabel(confirmed))
+        assertTrue(DiscoveryFingerprint.summaryLine(confirmed).contains("ثقة 100%"))
+    }
+
+    @Test
+    fun evidenceJsonCarriesBandConfidenceAndContradictions() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.90",
+                observedAtMs = at,
+                openPorts = listOf(9100),
+                macVendor = "Brother",
+                httpTitle = "IP Camera 4K"
+            )
+        )
+        val json = DiscoveryFingerprint.evidenceJson(verdict)
+        assertTrue(json.contains("\"band\":\"UNKNOWN_DEVICE\""))
+        assertTrue(json.contains("\"confidence\":"))
+        assertTrue(json.contains("\"evidence\":["))
+        assertTrue(json.contains("\"contradictions\":["))
+        assertTrue(json.contains("camera"))
+    }
+
+    @Test
+    fun callerSuppliedNonPrinterTokenIsHonoured() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.91",
+                observedAtMs = at,
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true,
+                nonPrinterTokens = listOf("smart tv")
+            )
+        )
+        assertTrue(verdict.contradictions.any { it.contains("smart tv") })
+        assertFalse(verdict.mayBeOfferedForPrinting)
+    }
+}
