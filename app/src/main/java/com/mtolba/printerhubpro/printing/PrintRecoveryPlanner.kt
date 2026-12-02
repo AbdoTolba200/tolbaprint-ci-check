@@ -140,8 +140,9 @@ object PrintRecoveryPlanner {
         val pagesPerCopy = needs.pages?.let { total ->
             (needs.selectedPages ?: total).coerceAtLeast(0)
         }
-        val sidesPerPage = if (needs.wantsDuplex) 2 else 1
-        val unitsPerCopy = pagesPerCopy?.let { it * sidesPerPage }
+        // JobNeeds.pages counts document pages, each already one printed side. Duplex puts two
+        // document pages on a sheet; it does not create a second unit for every document page.
+        val unitsPerCopy = pagesPerCopy
         val copiesCompleted = if (unitsPerCopy != null && unitsPerCopy > 0) {
             val confirmedPerCopy = confirmed.groupingBy { it.copyIndex }.eachCount()
             (0 until needs.copies.coerceAtLeast(1)).count { copy ->
