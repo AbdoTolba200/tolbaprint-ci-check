@@ -873,6 +873,20 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "copies-supported",
         "document-format-supported",
         "media-supported",
+        // The extractor reads these, so they must be asked for: a printer that honours
+        // requested-attributes returns only what is named here, and the capability map came
+        // back empty for every one of them against a compliant agent (RFC 8011 4.2.1).
+        "media-size-supported",
+        "media-ready",
+        "media-type-supported",
+        "color-supported",
+        "printer-resolution-supported",
+        "printer-resolution",
+        "printer-resolution-default",
+        "print-quality-supported",
+        "finishings-supported",
+        "media-source-supported",
+        "output-bin-supported",
         "sides-supported",
         // Secure print (spec 43): the app must know the printer really supports a job
         // PIN and holding before it sends one, never assume.
