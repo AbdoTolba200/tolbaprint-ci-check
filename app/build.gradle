@@ -327,4 +327,5 @@ dependencies {
     // Robolectric powers the Room migration test (MigrationTestHelper needs an
     // Instrumentation, which Robolectric provides in local JVM unit tests).
     testImplementation 'org.robolectric:robolectric:4.13'
+    testImplementation 'org.json:json:20231013'
 }
