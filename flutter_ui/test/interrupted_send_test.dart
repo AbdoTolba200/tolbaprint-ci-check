@@ -292,6 +292,13 @@ void main() {
           reason: 'this sentence must not carry a number it does not have: "$en"');
     });
 
+    test('a terminal send with no units keeps the general body, not the no-progress one', () {
+      final s = _send(state: InterruptedSendState.terminal);
+      expect(interruptedBody(s, 'en'), interruptedText('en', 'body'),
+          reason: 'TERMINAL with no plan is not NO_PROGRESS_RECORDED, so the no-progress '
+              'sentence must not be borrowed for it (${_why(s)})');
+    });
+
     test('TERMINAL says the send is over and does not claim anything printed', () {
       final s = _send(state: InterruptedSendState.terminal, confirmed: 0, remaining: 6);
       expect(interruptedTitle(s, 'en'), 'The record has already closed this send',

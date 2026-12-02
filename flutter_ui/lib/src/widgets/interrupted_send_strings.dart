@@ -142,16 +142,22 @@ String interruptedTitle(InterruptedSendVm send, String lang) {
 /// so a two-copy three-page job has six units; saying pages would overstate what the
 /// record measured. Do not "fix" the wording to pages.
 String interruptedBody(InterruptedSendVm send, String lang) {
+  // State first here too, and for the same reason as in interruptedTitle. NO_PROGRESS_RECORDED
+  // is reported exactly when no plan was recorded, so it always arrives with no units - and
+  // this check used to sit below the hasUnits gate, which made bodyNoProgress unreachable and
+  // sent every no-progress item to the general sentence instead. The engine's own comment says
+  // this state exists so the case is never silent; answering it with the generic sentence is
+  // silent in the way that matters.
+  if (send.state == InterruptedSendState.noProgressRecorded) {
+    return interruptedText(lang, 'bodyNoProgress');
+  }
+
   // No measurement: the app cannot tell, and says so (the pre-34 sentences).
   if (!send.hasUnits) return interruptedText(lang, 'body');
 
   final confirmed = send.confirmedUnits;
   final uncertain = send.uncertainUnits;
   final remaining = send.remainingUnits;
-
-  if (send.state == InterruptedSendState.noProgressRecorded) {
-    return interruptedText(lang, 'bodyNoProgress');
-  }
 
   if (confirmed != null && remaining != null) {
     if (uncertain != null && uncertain > 0) {
