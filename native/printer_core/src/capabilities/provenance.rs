@@ -48,6 +48,9 @@ pub mod attribute {
     pub const MARGINS: &str = "margins";
     pub const MODEL: &str = "model";
     pub const DEVICE_ID: &str = "device_id";
+    /// What the device reported about PIN support, kept as one of three states
+    /// (see JobPasswordSupport) rather than reduced to a boolean.
+    pub const JOB_PASSWORD_SUPPORT: &str = "job_password_support";
 }
 
 /// Where a capability claim came from.

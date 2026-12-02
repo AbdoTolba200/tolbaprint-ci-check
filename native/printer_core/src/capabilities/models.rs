@@ -158,6 +158,60 @@ pub enum Protocol {
     Custom(String),
 }
 
+/// What a device reported about PIN support for a print job. PWG 5100.11 makes
+/// `job-password-supported` conditionally required, so a device that does not support
+/// secure print omits it, and a device that supports the model can still have the
+/// feature turned off. The three states are deliberately not an `Option<u32>`: zero is
+/// not "no" and it is not "yes", it is a capability the device has and will not use.
+///
+/// This type carries what the printer said and nothing else. Whether a PIN field is
+/// offered, and whether a given PIN is sent, is the print pipeline's decision
+/// (SecurePrintGuard / securePrintRefusal); the extractor only reports the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", tag = "state", content = "limit")]
+pub enum JobPasswordSupport {
+    /// The device did not report the attribute. Unsupported: never offer a PIN.
+    #[default]
+    NotReported,
+    /// The device reported 0: supported by the model, administratively disabled.
+    /// Never offer a PIN.
+    Disabled,
+    /// The device reported a limit of N > 0 octets.
+    UpTo(u32),
+}
+
+impl JobPasswordSupport {
+    /// The only question a screen should ask before showing a PIN field.
+    pub fn may_offer_pin(self) -> bool {
+        matches!(self, JobPasswordSupport::UpTo(limit) if limit > 0)
+    }
+
+    /// The device's limit, when it reported one. `None` for absent and for disabled,
+    /// because neither is a limit and neither may be read as "a PIN of zero length".
+    pub fn max_pin_length(self) -> Option<u32> {
+        match self {
+            JobPasswordSupport::UpTo(limit) if limit > 0 => Some(limit),
+            _ => None,
+        }
+    }
+
+    /// Conservative merge. An unreported value yields to anything the device did report,
+    /// and two reported values resolve to the more restrictive one, because the cost of
+    /// being wrong here is a PIN the printer ignores and a document on the tray.
+    pub fn merge(self, other: JobPasswordSupport) -> JobPasswordSupport {
+        match (self, other) {
+            (JobPasswordSupport::NotReported, reported) => reported,
+            (reported, JobPasswordSupport::NotReported) => reported,
+            (JobPasswordSupport::Disabled, _) | (_, JobPasswordSupport::Disabled) => {
+                JobPasswordSupport::Disabled
+            }
+            (JobPasswordSupport::UpTo(a), JobPasswordSupport::UpTo(b)) => {
+                JobPasswordSupport::UpTo(a.min(b))
+            }
+        }
+    }
+}
+
 /// Main printer capabilities structure
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterCapabilities {
@@ -191,6 +245,12 @@ pub struct PrinterCapabilities {
     pub last_updated: chrono::DateTime<chrono::Utc>,
     pub confidence: f32,               // 0.0 to 1.0
     pub source_protocols: Vec<String>, // which protocols provided this data
+
+    /// Spec 43 secure print: what the device said about `job-password-supported`.
+    /// Absent from older snapshots, so it defaults to "the device did not report it",
+    /// which is treated as unsupported rather than as permission.
+    #[serde(default)]
+    pub job_password_support: JobPasswordSupport,
 
     /// Per-attribute value, source, confidence and observation time (spec §6.36).
     /// Absent from older snapshots, so it defaults to "nothing known".
@@ -238,6 +298,7 @@ impl Default for PrinterCapabilities {
             confidence: 0.0,
             source_protocols: vec![],
             attribute_evidence: CapabilityEvidence::new(),
+            job_password_support: JobPasswordSupport::NotReported,
         }
     }
 }
@@ -257,6 +318,7 @@ impl PrinterCapabilities {
     /// used to leave whole capability groups unknown.
     pub fn merge(&mut self, other: PrinterCapabilities) {
         self.attribute_evidence.merge(&other.attribute_evidence);
+        self.job_password_support = self.job_password_support.merge(other.job_password_support);
 
         // Merge media sizes (union)
         for size in other.supported_media_sizes {

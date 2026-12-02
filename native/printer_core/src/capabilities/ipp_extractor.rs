@@ -935,3 +935,126 @@ mod production_shape_tests {
         assert!(caps.input_trays[0].supported_media_sizes.is_empty());
     }
 }
+
+#[cfg(test)]
+mod job_password_tests {
+    use super::*;
+
+    /// Production-shaped: one entry per value, its IPP value tag kept, exactly what
+    /// try_extract_from_port hands to parse_attributes.
+    fn extract(rows: Vec<(&'static str, u8, &'static str)>) -> IppCapabilityResult {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
+            })
+            .collect();
+        IppCapabilityExtractor::new().parse_attributes(ReportedAttributes::from_entries(&entries))
+    }
+
+    /// A device that never mentions PIN support did not report it. That is not the same
+    /// as reporting zero, and neither is permission to offer a PIN.
+    #[test]
+    fn an_absent_attribute_is_not_reported() {
+        let result = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert_eq!(
+            result.capabilities.job_password_support,
+            JobPasswordSupport::NotReported
+        );
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_PASSWORD_SUPPORT));
+    }
+
+    /// Zero is a stated limit, not an absence: the model supports PINs and this device
+    /// will not take one.
+    #[test]
+    fn zero_is_disabled_and_not_the_same_thing_as_absent() {
+        let result = extract(vec![("job-password-supported", 0x21, "0")]);
+        let support = result.capabilities.job_password_support;
+        assert_eq!(support, JobPasswordSupport::Disabled);
+        assert_ne!(support, JobPasswordSupport::NotReported);
+        assert!(!support.may_offer_pin());
+        assert_eq!(support.max_pin_length(), None);
+        assert!(result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_PASSWORD_SUPPORT));
+    }
+
+    /// A reported limit is kept as the limit it is.
+    #[test]
+    fn a_reported_limit_is_kept() {
+        let result = extract(vec![("job-password-supported", 0x21, "8")]);
+        let support = result.capabilities.job_password_support;
+        assert_eq!(support, JobPasswordSupport::UpTo(8));
+        assert_eq!(support.max_pin_length(), Some(8));
+        assert!(support.may_offer_pin());
+    }
+
+    /// job-password-length-supported is the explicit character range and wins when the
+    /// device states both.
+    #[test]
+    fn the_length_range_is_preferred_over_the_character_set() {
+        let result = extract(vec![
+            ("job-password-length-supported", 0x33, "4-12"),
+            ("job-password-supported", 0x41, "0123456789"),
+        ]);
+        assert_eq!(
+            result.capabilities.job_password_support,
+            JobPasswordSupport::UpTo(12)
+        );
+    }
+
+    /// A device that states only the set of accepted characters has stated its limit:
+    /// the set is ten characters long.
+    #[test]
+    fn a_character_set_is_its_own_limit() {
+        let result = extract(vec![("job-password-supported", 0x41, "0123456789")]);
+        assert_eq!(
+            result.capabilities.job_password_support,
+            JobPasswordSupport::UpTo(10)
+        );
+    }
+
+    /// The out-of-band 'unsupported' value is not a limit, and must not read as zero.
+    #[test]
+    fn an_out_of_band_value_is_not_a_limit() {
+        let result = extract(vec![("job-password-supported", 0x13, "")]);
+        assert_eq!(
+            result.capabilities.job_password_support,
+            JobPasswordSupport::NotReported
+        );
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_PASSWORD_SUPPORT));
+    }
+
+    /// A value we cannot read is an absence, not a zero and not a guess.
+    #[test]
+    fn a_value_we_cannot_read_is_absent_not_zero() {
+        for (tag, raw) in [(0x44u8, "abc"), (0x21, "-1"), (0x21, "12.5"), (0x41, "  ")] {
+            let result = extract(vec![("job-password-supported", tag, raw)]);
+            assert_eq!(
+                result.capabilities.job_password_support,
+                JobPasswordSupport::NotReported,
+                "tag {tag:#04x} value {raw:?}"
+            );
+        }
+    }
+
+    /// No remembered maximum stands in for what the device said.
+    #[test]
+    fn a_limit_above_the_usual_maximum_is_kept_as_reported() {
+        let result = extract(vec![("job-password-supported", 0x21, "300")]);
+        assert_eq!(
+            result.capabilities.job_password_support,
+            JobPasswordSupport::UpTo(300)
+        );
+    }
+}
