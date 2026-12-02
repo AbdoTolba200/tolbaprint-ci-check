@@ -18,6 +18,8 @@ class CapabilityTrustTest {
     private val minute = 60_000L
 
     private fun device(
+        name: String = "Office Printer",
+        ip: String = "10.0.0.10",
         truth: String = CapabilityAvailability.UNKNOWN.name,
         syncAt: Long = 0L,
         ipp: Boolean = false,
@@ -31,6 +33,8 @@ class CapabilityTrustTest {
         colorModes: String = "",
         capabilitiesJson: String = ""
     ) = PrinterDevice(
+        name = name,
+        ip = ip,
         capabilityTruth = truth,
         lastCapabilitiesSync = syncAt,
         ippSupported = ipp,
@@ -117,7 +121,7 @@ class CapabilityTrustTest {
     @Test
     fun `a vendor profile is better than a model file and still not live`() {
         val vendor = CapabilityTrustRules.resolve(
-            device(vendorProfile = "HP LaserJet Pro", modelProfileKey = "hp-m404"),
+            device(name = "Hallway M404", ip = "10.0.0.21", vendorProfile = "HP LaserJet Pro", modelProfileKey = "hp-m404"),
             now
         )
         assertEquals(CapabilitySource.VENDOR_PROFILE, vendor.source)
@@ -126,6 +130,8 @@ class CapabilityTrustTest {
         // vendor string that happens to sit next to it.
         val both = CapabilityTrustRules.resolve(
             device(
+                name = "Hallway M404 (catalog)",
+                ip = "10.0.0.22",
                 vendorProfile = "HP LaserJet Pro",
                 modelProfileKey = "hp-m404",
                 catalogSource = "CATALOG",

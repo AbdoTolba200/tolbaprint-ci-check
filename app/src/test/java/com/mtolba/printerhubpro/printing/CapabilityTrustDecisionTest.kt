@@ -157,16 +157,18 @@ class CapabilityTrustDecisionTest {
     }
 
     @Test
-    fun `the orchestrator ranks on trust and keeps the reason in the plan`() {
-        val plan = PrintOrchestrator.plan(
+    fun `the engine ranks on trust and keeps the reason in the decision`() {
+        val decision = PrintDecisionEngine.decide(
             needs = needs,
             printers = listOf(
                 printer("model", capabilityTrust = trust(CapabilitySource.CATALOG_MODEL, false)),
                 printer("live", capabilityTrust = trust(CapabilitySource.LIVE_PROTOCOL, true))
             )
         )
-        assertEquals("live", plan.decision.chosenPrinterId)
-        assertEquals("live", plan.ranked.first().printerId)
-        assertTrue(plan.decision.eligible.first { it.printerId == "model" }.reasons.any { it.code.startsWith("CAPABILITY_") })
+        assertEquals("live", decision.chosenPrinterId)
+        // The ranked list is the decision's own eligible list, best first: there is no separate
+        // plan object to rank into.
+        assertEquals("live", decision.eligible.first().printerId)
+        assertTrue(decision.eligible.first { it.printerId == "model" }.reasons.any { it.code.startsWith("CAPABILITY_") })
     }
 }

@@ -22,6 +22,7 @@ class PrintDecisionInputsTrustTest {
             PrinterDevice(
                 id = "p1",
                 name = "Office",
+                ip = "10.0.0.1",
                 capabilityTruth = CapabilityAvailability.AVAILABLE.name,
                 lastCapabilitiesSync = now - 5_000L,
                 ippSupported = true,
@@ -38,7 +39,7 @@ class PrintDecisionInputsTrustTest {
 
     @Test
     fun `a device that told us nothing arrives claiming nothing`() {
-        val snapshot = PrintDecisionInputs.snapshot(PrinterDevice(id = "p2", name = "Unknown"), nowMs = now)
+        val snapshot = PrintDecisionInputs.snapshot(PrinterDevice(id = "p2", name = "Unknown", ip = "10.0.0.2"), nowMs = now)
         val trust = snapshot.capabilityTrust
         assertEquals(CapabilitySource.NONE, trust?.source)
         assertFalse(trust?.liveConfirmed == true)
@@ -51,6 +52,7 @@ class PrintDecisionInputsTrustTest {
             PrinterDevice(
                 id = "p3",
                 name = "Old",
+                ip = "10.0.0.3",
                 capabilityTruth = CapabilityAvailability.AVAILABLE.name,
                 lastCapabilitiesSync = now - 3L * 24 * 60 * 60 * 1000,
                 snmpSupported = true
@@ -65,7 +67,7 @@ class PrintDecisionInputsTrustTest {
     @Test
     fun `the mapper still invents neither a queue nor a wait`() {
         val snapshot = PrintDecisionInputs.snapshot(
-            PrinterDevice(id = "p4", name = "Idle", status = "IDLE"),
+            PrinterDevice(id = "p4", name = "Idle", ip = "10.0.0.4", status = "IDLE"),
             nowMs = now
         )
         assertNull(snapshot.queuedJobs)

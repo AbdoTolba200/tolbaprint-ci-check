@@ -8,7 +8,9 @@ import org.junit.Test
 
 class PrintJobQueueTest {
     private var now = 1_000L
-    private fun q() = PrintJobQueue { now }
+    // The clock is the first parameter and the scheduler is the second, so a trailing lambda would
+    // bind to the scheduler. Name the argument.
+    private fun q() = PrintJobQueue(clock = { now })
 
     @Test fun fifoWithinSamePriority() {
         val q = q(); q.enqueue("a", "p"); q.enqueue("b", "p")
