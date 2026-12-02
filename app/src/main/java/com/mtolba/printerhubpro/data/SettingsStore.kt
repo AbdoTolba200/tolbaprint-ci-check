@@ -93,7 +93,16 @@ object SecretSettings {
 }
 
 class SettingsStore(private val context: Context) {
-    private object Keys {
+    /**
+     * Every key this build writes.
+     *
+     * `internal` rather than `private` for one reason: SettingsStoreExportExhaustivenessTest has to
+     * enumerate these keys to prove that each is either secret or safe, and a reflection-only route
+     * could not find a private nested object - it came back empty and the test failed on it. Naming
+     * the object in the source lets the compiler prove it exists. Nothing outside this module sees
+     * it, and nothing writes to DataStore through it from outside.
+     */
+    internal object Keys {
         val darkMode = booleanPreferencesKey("darkMode")
         val defaultSubnet = stringPreferencesKey("defaultSubnet")
         val scanStart = intPreferencesKey("scanStart")
