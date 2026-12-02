@@ -12,10 +12,24 @@ import java.util.zip.Inflater
  *
  * What this class proves and what it does not: it proves what the bytes say. Only a device
  * can prove what a printer does with them, so callers must not describe a rotation as
- * applied by the printer until a job has been observed.
+ * applied by the printer until a job has been observed. `/Rotate` is a page attribute
+ * inside the file: nothing in the print path reports back whether the printer rendered it,
+ * so the honest status is "document rewritten with /Rotate on every page" with the print
+ * status kept separate. Never "printed rotated".
  *
  * A format that cannot carry rotation is refused with a code rather than printed
  * unrotated: silently printing an unrotated page is the one outcome a user cannot detect.
+ * The refusals that matter in practice are an encrypted document (its objects must stay
+ * encrypted, and this writer cannot re-encrypt), a page whose `/Rotate` is an indirect
+ * reference (the value lives in an object this writer does not own), and a page that
+ * inherits `/Rotate` from an ancestor node (setting the page's own value would override
+ * the inherited one and silently swallow the rotation the user asked for).
+ *
+ * Known caveat: a file whose newest cross-reference section is an xref stream gets a
+ * classic table appended, and the trailer it carries forward is that stream's dictionary,
+ * so the new trailer still lists `/Type /XRef`, `/W`, `/Filter` and `/Length`. Readers in
+ * use accept it, and rewriting it properly means reconstructing a trailer this class does
+ * not own yet.
  */
 object PdfPageRotator {
 
@@ -32,6 +46,15 @@ object PdfPageRotator {
     const val CODE_NO_PAGES = "ROTATION_NO_PAGES"
     const val CODE_MALFORMED = "ROTATION_MALFORMED_PDF"
     const val CODE_INVALID_DEGREES = "ROTATION_INVALID_DEGREES"
+
+    /** The document declares `/Encrypt`; writing a plaintext object into it is not safe. */
+    const val CODE_ENCRYPTED = "ROTATION_ENCRYPTED"
+
+    /** A page's `/Rotate` is an indirect reference, so the value is not in the page itself. */
+    const val CODE_ROTATE_INDIRECT = "ROTATION_ROTATE_INDIRECT"
+
+    /** A page inherits `/Rotate` from a `/Pages` node, so setting its own would override it. */
+    const val CODE_ROTATE_INHERITED = "ROTATION_ROTATE_INHERITED"
 
     /**
      * Accumulates [degrees] onto every page's current rotation and returns the rewritten
@@ -64,30 +87,43 @@ object PdfPageRotator {
         val trailer = chain.trailer ?: throw Refusal(CODE_MALFORMED)
         val size = Regex("/Size\\s+(\\d+)").find(trailer)?.groupValues?.get(1)?.toIntOrNull()
             ?: throw Refusal(CODE_MALFORMED)
+        if (Regex("/Encrypt\\s+\\d+\\s+\\d+\\s+R").containsMatchIn(trailer)) {
+            throw Refusal(CODE_ENCRYPTED)
+        }
 
         val objectStreams = HashMap<Int, ObjStm>()
-        val pages = ArrayList<Pair<Int, String>>()
+        val pages = ArrayList<PageObject>()
         for (number in chain.entries.keys.sorted()) {
-            val dict = objectText(bytes, chain.entries, number, objectStreams) ?: continue
-            if (isPage(dict)) pages.add(number to dict)
+            val page = objectText(bytes, chain.entries, number, objectStreams) ?: continue
+            if (isPage(page.dict)) pages.add(page)
         }
         if (pages.isEmpty()) throw Refusal(CODE_NO_PAGES)
+        val inheriting = pagesInheritingRotation(bytes, chain.entries, trailer, objectStreams)
+        if (pages.any { it.number in inheriting }) throw Refusal(CODE_ROTATE_INHERITED)
 
         val out = java.io.ByteArrayOutputStream(bytes.size + 4096)
         out.write(bytes)
         if (bytes[bytes.size - 1] != '\n'.code.toByte()) out.write('\n'.code)
 
         val newOffsets = LinkedHashMap<Int, Int>()
-        for ((number, dict) in pages) {
-            newOffsets[number] = out.size()
-            out.write("$number 0 obj\n${setRotate(dict, degrees)}\nendobj\n".toByteArray(Charsets.ISO_8859_1))
+        val newGenerations = HashMap<Int, Int>()
+        for (page in pages) {
+            newOffsets[page.number] = out.size()
+            newGenerations[page.number] = page.generation
+            out.write(
+                "${page.number} ${page.generation} obj\n${setRotate(page.dict, degrees)}\nendobj\n"
+                    .toByteArray(Charsets.ISO_8859_1)
+            )
         }
 
         val xrefOffset = out.size()
         out.write("xref\n".toByteArray(Charsets.US_ASCII))
         for (number in newOffsets.keys.sorted()) {
             out.write("$number 1\n".toByteArray(Charsets.US_ASCII))
-            out.write(String.format("%010d 00000 n \n", newOffsets[number]).toByteArray(Charsets.US_ASCII))
+            out.write(
+                String.format("%010d %05d n \n", newOffsets[number], newGenerations[number] ?: 0)
+                    .toByteArray(Charsets.US_ASCII)
+            )
         }
         val newSize = maxOf(size, (newOffsets.keys.maxOrNull() ?: 0) + 1)
         var newTrailer = Regex("/Size\\s+\\d+").replace(trailer, "/Size $newSize")
@@ -102,15 +138,197 @@ object PdfPageRotator {
     private fun setRotate(dict: String, degrees: Int): String {
         val trimmed = dict.trim()
         if (!trimmed.endsWith(">>")) throw Refusal(CODE_MALFORMED)
-        val current = Regex("/Rotate\\s+(-?\\d+)").find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val stripped = Regex("/Rotate\\s+-?\\d+").replace(trimmed, "").trim()
+        val slot = findTopLevelRotate(trimmed)
+        val current: Int
+        val body: String
+        if (slot == null) {
+            current = 0
+            body = trimmed
+        } else {
+            val value = readRotateValue(trimmed, slot.valueStart)
+            current = value.value
+            body = (trimmed.substring(0, slot.start) + trimmed.substring(value.end)).trim()
+            // A dictionary with two /Rotate keys is malformed and the reader picks one, so
+            // rewriting it would decide the page's rotation by accident.
+            if (findTopLevelRotate(body) != null) throw Refusal(CODE_MALFORMED)
+        }
         val accumulated = ((current + degrees) % 360 + 360) % 360
-        return stripped.removeSuffix(">>").trimEnd() + " /Rotate $accumulated >>"
+        return body.removeSuffix(">>").trimEnd() + " /Rotate $accumulated >>"
+    }
+
+    private class RotateSlot(val start: Int, val valueStart: Int)
+
+    private class RotateValue(val value: Int, val end: Int)
+
+    /**
+     * Finds a `/Rotate` key at the top level of [dict], so a `/Rotate` inside a nested
+     * dictionary is never mistaken for the page's own, and a key written without a space
+     * after it (`/Rotate+90`) is still found. Returns where the key starts and where its
+     * value begins, or null when the page has no `/Rotate` of its own.
+     */
+    private fun findTopLevelRotate(dict: String): RotateSlot? {
+        var i = 0
+        var depth = 0
+        while (i < dict.length) {
+            val c = dict[i]
+            when {
+                c == '<' && i + 1 < dict.length && dict[i + 1] == '<' -> {
+                    depth++
+                    i += 2
+                }
+                c == '>' && i + 1 < dict.length && dict[i + 1] == '>' -> {
+                    depth--
+                    i += 2
+                }
+                c == '(' -> i = skipLiteralString(dict, i)
+                c == '%' -> {
+                    while (i < dict.length && dict[i] != '\n' && dict[i] != '\r') i++
+                }
+                c == '/' -> {
+                    val nameStart = i
+                    i++
+                    while (i < dict.length && !isDelimiter(dict[i]) && !dict[i].isWhitespace()) i++
+                    if (depth == 1 && dict.substring(nameStart, i) == "/Rotate") {
+                        var valueStart = i
+                        while (valueStart < dict.length && dict[valueStart].isWhitespace()) valueStart++
+                        return RotateSlot(nameStart, valueStart)
+                    }
+                }
+                else -> i++
+            }
+        }
+        return null
+    }
+
+    /**
+     * Reads the `/Rotate` value at [from] and returns it with the index just past it. An
+     * indirect reference is refused: the rotation lives in an object this writer is not
+     * rewriting, and treating the object number as a rotation is how a page ends up at 95
+     * degrees.
+     */
+    private fun readRotateValue(dict: String, from: Int): RotateValue {
+        var i = from
+        fun skip() {
+            while (i < dict.length && dict[i].isWhitespace()) i++
+        }
+        fun token(): String {
+            val start = i
+            while (i < dict.length && !isDelimiter(dict[i]) && !dict[i].isWhitespace()) i++
+            return dict.substring(start, i)
+        }
+        skip()
+        val raw = token()
+        // A real number with no fraction is what some generators write for /Rotate, and it
+        // means the same thing as the integer. Anything else is not a rotation this writer
+        // can reason about.
+        val value = raw.toIntOrNull()
+            ?: raw.toDoubleOrNull()
+                ?.takeIf { it == kotlin.math.floor(it) && !it.isInfinite() }
+                ?.toInt()
+            ?: throw Refusal(CODE_MALFORMED)
+        val afterValue = i
+        skip()
+        val second = token()
+        if (second.toIntOrNull() != null) {
+            skip()
+            if (token() == "R") throw Refusal(CODE_ROTATE_INDIRECT)
+        }
+        return RotateValue(value, afterValue)
+    }
+
+    private fun isDelimiter(c: Char): Boolean = c == '(' || c == ')' || c == '<' || c == '>' ||
+        c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%'
+
+    private fun skipLiteralString(text: String, start: Int): Int {
+        var i = start + 1
+        var depth = 1
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '\\') {
+                i += 2
+                continue
+            }
+            if (c == '(') depth++
+            if (c == ')') {
+                depth--
+                if (depth == 0) return i + 1
+            }
+            i++
+        }
+        throw Refusal(CODE_MALFORMED)
+    }
+
+    private class PageObject(val number: Int, val generation: Int, val dict: String)
+
+    /**
+     * Pages whose `/Rotate` is inherited from an ancestor node. The writer only ever sets a
+     * page's own `/Rotate`, and a page's own value overrides an inherited one, so rotating
+     * such a page would replace the inherited rotation instead of adding to it: the user
+     * asks for 90, the page was already shown at 90, and it stays at 90 with nothing in the
+     * file looking wrong. Refused until page-tree traversal is owned properly.
+     */
+    private fun pagesInheritingRotation(
+        bytes: ByteArray,
+        entries: Map<Int, XrefEntry>,
+        trailer: String,
+        objectStreams: MutableMap<Int, ObjStm>,
+    ): Set<Int> {
+        val root = Regex("/Root\\s+(\\d+)\\s+\\d+\\s+R").find(trailer)
+            ?: throw Refusal(CODE_MALFORMED)
+        val catalog = objectText(bytes, entries, root.groupValues[1].toInt(), objectStreams)?.dict
+            ?: throw Refusal(CODE_MALFORMED)
+        val pages = Regex("/Pages\\s+(\\d+)\\s+\\d+\\s+R").find(catalog)
+            ?: throw Refusal(CODE_MALFORMED)
+        val inheriting = HashSet<Int>()
+        walkPageTree(
+            bytes,
+            entries,
+            pages.groupValues[1].toInt(),
+            false,
+            inheriting,
+            HashSet(),
+            objectStreams,
+        )
+        return inheriting
+    }
+
+    private fun walkPageTree(
+        bytes: ByteArray,
+        entries: Map<Int, XrefEntry>,
+        number: Int,
+        inherited: Boolean,
+        inheriting: MutableSet<Int>,
+        visited: MutableSet<Int>,
+        objectStreams: MutableMap<Int, ObjStm>,
+    ) {
+        if (!visited.add(number)) throw Refusal(CODE_MALFORMED)
+        val dict = objectText(bytes, entries, number, objectStreams)?.dict
+            ?: throw Refusal(CODE_MALFORMED)
+        val ownRotate = findTopLevelRotate(dict) != null
+        if (isPage(dict)) {
+            if (inherited && !ownRotate) inheriting.add(number)
+            return
+        }
+        val kids = Regex("/Kids\\s*\\[([^\\]]*)]").find(dict)?.groupValues?.get(1)
+            ?: throw Refusal(CODE_MALFORMED)
+        val refs = Regex("(\\d+)\\s+\\d+\\s+R").findAll(kids)
+            .map { it.groupValues[1].toInt() }
+            .toList()
+        if (refs.isEmpty()) throw Refusal(CODE_MALFORMED)
+        for (kid in refs) {
+            walkPageTree(bytes, entries, kid, inherited || ownRotate, inheriting, visited, objectStreams)
+        }
     }
 
     // ------------------------------------------------------------------ reading
 
-    private class XrefEntry(val kind: Char, val offset: Int, val streamNumber: Int = -1, val index: Int = -1)
+    private class XrefEntry(
+        val kind: Char,
+        val offset: Int,
+        val generation: Int = 0,
+        val streamNumber: Int = -1,
+        val index: Int = -1,
+    )
 
     private class XrefChain(val entries: Map<Int, XrefEntry>, val trailer: String?)
 
@@ -160,8 +378,11 @@ object PdfPageRotator {
                 if (position + 20 > bytes.size) throw Refusal(CODE_MALFORMED)
                 val line = String(bytes, position, 20, Charsets.ISO_8859_1)
                 if (line.length >= 18 && line[17] == 'n') {
-                    line.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()?.let {
-                        entries[start + index] = XrefEntry('o', it)
+                    val fields = line.trim().split(Regex("\\s+"))
+                    val entryOffset = fields.getOrNull(0)?.toIntOrNull()
+                    val generation = fields.getOrNull(1)?.toIntOrNull() ?: 0
+                    if (entryOffset != null) {
+                        entries[start + index] = XrefEntry('o', entryOffset, generation)
                     }
                 }
                 position += 20
@@ -215,8 +436,9 @@ object PdfPageRotator {
                 }
                 val type = if (widths[0] == 0) 1 else fields[0]
                 when (type) {
-                    1 -> entries[start + n] = XrefEntry('o', fields[1])
-                    2 -> entries[start + n] = XrefEntry('s', 0, fields[1], fields[2])
+                    1 -> entries[start + n] =
+                        XrefEntry('o', fields[1], fields.getOrElse(2) { 0 })
+                    2 -> entries[start + n] = XrefEntry('s', 0, 0, fields[1], fields[2])
                 }
             }
         }
@@ -260,21 +482,23 @@ object PdfPageRotator {
         entries: Map<Int, XrefEntry>,
         number: Int,
         objectStreams: MutableMap<Int, ObjStm>,
-    ): String? {
+    ): PageObject? {
         val entry = entries[number] ?: return null
         return when (entry.kind) {
             'o' -> {
                 val start = indexOf(bytes, "<<".toByteArray(Charsets.US_ASCII), entry.offset)
                 if (start < 0) return null
                 val end = scanDictEnd(bytes, start)
-                String(bytes, start, end - start, Charsets.ISO_8859_1)
+                PageObject(number, entry.generation, String(bytes, start, end - start, Charsets.ISO_8859_1))
             }
             's' -> {
                 val stream = objectStreams.getOrPut(entry.streamNumber) {
                     val streamEntry = entries[entry.streamNumber] ?: throw Refusal(CODE_MALFORMED)
                     ObjStm.parse(bytes, streamEntry.offset)
                 }
-                stream.objectAt(entry.index)
+                val dict = stream.objectAt(entry.index) ?: return null
+                // An object inside an object stream is always generation 0.
+                PageObject(number, 0, dict)
             }
             else -> null
         }
