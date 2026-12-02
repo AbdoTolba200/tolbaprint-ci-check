@@ -221,6 +221,7 @@ object PrintRecoveryPlanner {
         val splitNeedsApproval = splitAcrossPrinters && !policy.allowSplitAcrossPrinters
         // 34.18: anything unresolved above stops automatic continuation even when the user enabled it.
         val blockedAutomatically = unknown.isNotEmpty() ||
+            !orderPreserved ||
             originalMayStillBeRunning ||
             splitNeedsApproval ||
             settingMismatches.any { it.material } ||
@@ -230,6 +231,13 @@ object PrintRecoveryPlanner {
         val needsApproval = !policy.allowAutoContinue || blockedAutomatically
         val autoAllowed = policy.allowAutoContinue && !blockedAutomatically
 
+        if (!orderPreserved) {
+            reasons += Reason(
+                "RECOVERY_ORDER_UNCERTAIN",
+                "الوحدات المتبقية ليست متتابعة؛ لا يمكن ضمان ترتيب الاستكمال تلقائيًا.",
+                null
+            )
+        }
         if (duplicateRisk) {
             reasons += Reason(
                 "UNKNOWN_UNITS",
