@@ -41,7 +41,9 @@ enum class FingerprintLayer(val specRow: String) {
     SNMP("51.9"),
     MDNS("51.10"),
     SSDP("51.11"),
-    NAMING("51.12")
+    NAMING("51.12"),
+    /** 51.24: the user's own correction, kept as evidence like any other signal. */
+    USER_CORRECTION("51.24")
 }
 
 /** The three states spec §51.14/§51.15/§51.16 require the UI to distinguish. */
@@ -117,6 +119,21 @@ data class FingerprintVerdict(
     /** §51.16/§51.28: never offer to print from an unknown or non-printer device. */
     val mayBeOfferedForPrinting: Boolean
         get() = band != DeviceBand.UNKNOWN_DEVICE && !looksLikeNonPrinter
+}
+
+/**
+ * 51.24: a classification the user corrected by hand. It is kept with its date, it is
+ * shown as its own evidence line, and it only ever describes the one saved printer it
+ * was made on, because 51.26 forbids treating one correction as a general truth.
+ */
+data class UserCorrection(
+    val kindLabel: String = "",
+    val correctedAtMs: Long = 0L
+) {
+    val band: DeviceBand?
+        get() = DeviceBand.values().firstOrNull { it.arabicLabel == kindLabel.trim() }
+
+    val isValid: Boolean get() = band != null && correctedAtMs > 0L
 }
 
 object DiscoveryFingerprint {
@@ -525,6 +542,53 @@ object DiscoveryFingerprint {
      * §51.21: the card shows the classification in plain words. Returns the label the
      * user reads, plus the confidence, so no number is shown without its meaning.
      */
+    /** 51.24: the band a stored correction names, or null when the text is not one of the three labels. */
+    fun correctionBand(kindOverride: String): DeviceBand? =
+        DeviceBand.values().firstOrNull { it.arabicLabel == kindOverride.trim() }
+
+    /**
+     * 51.24: the user's correction wins the band, raises the score to that band's floor and
+     * is listed as its own evidence with the date it was made. Nothing is invented: the
+     * other evidence stays exactly as it was collected.
+     */
+    fun applyUserCorrection(verdict: FingerprintVerdict, correction: UserCorrection): FingerprintVerdict {
+        val band = correction.band ?: return verdict
+        val floor = when (band) {
+            DeviceBand.CONFIRMED_PRINTER -> CONFIRMED_THRESHOLD
+            DeviceBand.PRINTER_CANDIDATE -> CANDIDATE_THRESHOLD
+            DeviceBand.UNKNOWN_DEVICE -> 0
+        }
+        val evidence = verdict.evidence + FingerprintEvidence(
+            layer = FingerprintLayer.USER_CORRECTION,
+            source = "تصحيح المستخدم",
+            claim = "المستخدم صنّف هذا الجهاز: ${band.arabicLabel}",
+            weight = floor,
+            observedAtMs = correction.correctedAtMs
+        )
+        // The score follows the band the user chose, so the two never disagree: a
+        // correction to "unknown" also drops the score below the candidate line.
+        val confidence = when (band) {
+            DeviceBand.CONFIRMED_PRINTER -> maxOf(verdict.confidence, CONFIRMED_THRESHOLD)
+            DeviceBand.PRINTER_CANDIDATE -> maxOf(verdict.confidence, CANDIDATE_THRESHOLD)
+                .coerceAtMost(CONFIRMED_THRESHOLD - 1)
+            DeviceBand.UNKNOWN_DEVICE -> minOf(verdict.confidence, CANDIDATE_THRESHOLD - 1)
+        }
+        return verdict.copy(
+            confidence = confidence,
+            band = band,
+            evidence = evidence,
+            looksLikeNonPrinter = if (band == DeviceBand.CONFIRMED_PRINTER) false else verdict.looksLikeNonPrinter
+        )
+    }
+
+    /** 51.24: the card line that carries the correction and its date. */
+    fun correctionSummaryLine(correction: UserCorrection): String {
+        val band = correction.band ?: return ""
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .format(java.util.Date(correction.correctedAtMs))
+        return "${band.arabicLabel} — تصحيح المستخدم بتاريخ $date"
+    }
+
     fun bandLabel(verdict: FingerprintVerdict): String {
         if (verdict.looksLikeNonPrinter) return "ليس طابعة"
         return verdict.band.arabicLabel
