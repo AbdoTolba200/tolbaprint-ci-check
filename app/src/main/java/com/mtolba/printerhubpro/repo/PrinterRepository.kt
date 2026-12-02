@@ -4173,6 +4173,20 @@ class PrinterRepository(
                         key = key,
                         printerId = printerId,
                         secondPressConfirms = !interruptedSendDialogAvailable,
+                        onProceed = {
+                            // RUNNING on evidence, not on intent: this runs after markSending, so the
+                            // job really is on its way out. takeNext starts the printer's next queued
+                            // job and the lane holds one at a time, so it is this one; if it is not,
+                            // the queue started something else and this entry stays QUEUED rather than
+                            // being marked running behind another job's back.
+                            val started = printJobQueue.takeNext(printerId)
+                            if (started != null && started.id != key) {
+                                logPipeline(
+                                    key,
+                                    "queue started job ${started.id} while submitting $key; $key stays queued"
+                                )
+                            }
+                        },
                         block = block
                     )
                 } catch (t: Throwable) {

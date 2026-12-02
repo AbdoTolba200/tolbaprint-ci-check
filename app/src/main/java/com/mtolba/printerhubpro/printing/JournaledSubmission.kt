@@ -21,6 +21,13 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
      * re-arms the key.
      */
     secondPressConfirms: Boolean = true,
+    /**
+     * Called once, at the moment this submission is actually being sent: the checkpoint has been
+     * written as SENDING and the block is about to run. A caller that mirrors submissions elsewhere
+     * (the queue) hooks here rather than before the call, so a submission the journal refused -
+     * AlreadySent, InFlight, NeedsUserConfirmation - never looks like a job that started.
+     */
+    onProceed: (() -> Unit)? = null,
     block: suspend () -> Result<T>
 ): Result<T> {
     when (begin(key, printerId)) {
@@ -43,6 +50,7 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
         }
     }
     markSending(key)
+    onProceed?.invoke()
     val result = try {
         block()
     } catch (c: CancellationException) {
