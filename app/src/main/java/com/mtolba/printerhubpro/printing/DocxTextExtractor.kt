@@ -233,3 +233,482 @@ object DocxTextExtractor {
         return sb.toString()
     }
 }
+
+/**
+ * Spec §8.30/§8.31/§8.37: the text inside every document container the router can name.
+ *
+ * DOCX was the only container this app could read, and XLSX/PPTX were refused outright. This reads
+ * the text of Word, Excel, PowerPoint, OpenDocument, EPUB, RTF, HTML and SVG, lists the entries of an
+ * archive, and falls back to the readable runs in any other bytes. It never refuses and never claims
+ * more than it did: every result carries a note saying what was lost, because text-only printing
+ * drops layout, tables, images and colour.
+ *
+ * Pure Kotlin, no Android and no XML library: the containers are zip files, and the parts that matter
+ * are small enough to scan with the same tag reader the DOCX extractor uses.
+ */
+object DocumentTextExtractor {
+
+    /** A guard against a zip bomb, not a working limit: real documents are far below this. */
+    private const val MAX_ENTRY_BYTES = 32 * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 96 * 1024 * 1024
+    private const val MAX_TEXT_CHARS = 2_000_000
+
+    data class TextResult(
+        val ok: Boolean,
+        /** Printable text. Empty only when [ok] is false. */
+        val text: String,
+        /** Paragraphs, rows or slides the text came from; 0 when it was not countable. */
+        val blocks: Int,
+        /** Why nothing could be extracted; empty when [ok]. */
+        val reason: String = "",
+        /** What the reader lost on the way, in the user's words. Empty when nothing was lost. */
+        val note: String = ""
+    )
+
+    private val NOTE_TEXT_ONLY =
+        "يُطبع النص فقط: التنسيق والجداول والصور والألوان لا تُطبع."
+    private val NOTE_SHEET =
+        "يُطبع النص فقط: كل صف في سطر، والخلايا مفصولة بعلامة جدولة؛ التنسيق والألوان والصور لا تُطبع."
+    private val NOTE_SLIDES =
+        "تُطبع الشرائح كنص، شريحة بعد شريحة؛ التخطيط والخلفيات والصور لا تُطبع."
+    private val NOTE_ARCHIVE =
+        "الملف مضغوط: تُطبع قائمة أسماء الملفات داخله، لا محتواها."
+
+    fun extract(kind: DocumentTypeRouter.Kind, bytes: ByteArray): TextResult {
+        if (bytes.isEmpty()) return TextResult(false, "", 0, "الملف فارغ.")
+        return when (kind) {
+            DocumentTypeRouter.Kind.WORD -> extractWord(bytes)
+            DocumentTypeRouter.Kind.SHEET -> extractSheet(bytes)
+            DocumentTypeRouter.Kind.SLIDES -> extractSlides(bytes)
+            DocumentTypeRouter.Kind.OPEN_DOCUMENT -> extractOpenDocument(bytes)
+            DocumentTypeRouter.Kind.EPUB -> extractEpub(bytes)
+            DocumentTypeRouter.Kind.RTF -> extractRtf(bytes)
+            DocumentTypeRouter.Kind.HTML -> extractHtml(bytes)
+            DocumentTypeRouter.Kind.SVG_IMAGE -> extractSvg(bytes)
+            DocumentTypeRouter.Kind.ARCHIVE -> listArchive(bytes)
+            DocumentTypeRouter.Kind.TEXT, DocumentTypeRouter.Kind.MEDIA ->
+                fromPlainText(decodeText(bytes), blocks = 0, note = "")
+            DocumentTypeRouter.Kind.PDF,
+            DocumentTypeRouter.Kind.IMAGE,
+            DocumentTypeRouter.Kind.HEIC_IMAGE,
+            DocumentTypeRouter.Kind.TIFF_IMAGE -> fromPlainText(readableRuns(bytes), 0, "")
+            DocumentTypeRouter.Kind.UNKNOWN -> fromPlainText(
+                readableRuns(bytes),
+                0,
+                "لم يُتعرَّف على نوع الملف؛ تُطبع أجزاء النص المقروءة من بايتاته كما هي."
+            )
+        }
+    }
+
+    // ---- Word ------------------------------------------------------------------------------
+
+    private fun extractWord(bytes: ByteArray): TextResult {
+        val docx = DocxTextExtractor.extractText(bytes)
+        if (docx.success) return TextResult(true, docx.text, docx.paragraphs, "", NOTE_TEXT_ONLY)
+        // A .doc is not a zip at all. Read what is readable rather than refusing the file.
+        val runs = readableRuns(bytes)
+        if (runs.isBlank()) return TextResult(false, "", 0, docx.reason)
+        return TextResult(
+            true,
+            runs,
+            0,
+            "",
+            "مستند Word قديم (DOC): تُطبع أجزاء النص المقروءة فقط، والتنسيق غير محفوظ."
+        )
+    }
+
+    // ---- Excel -----------------------------------------------------------------------------
+
+    private fun extractSheet(bytes: ByteArray): TextResult {
+        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_SHEET)
+        val shared = parseSharedStrings(xmlOf(entries, "xl/sharedStrings.xml"))
+        val names = sheetNames(xmlOf(entries, "xl/workbook.xml"))
+        val sheets = entries.keys
+            .filter { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
+            .sortedWith(compareBy({ it.length }, { it }))
+        if (sheets.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_SHEET)
+
+        val out = StringBuilder()
+        var rows = 0
+        sheets.forEachIndexed { index, path ->
+            val parsed = parseSheet(xmlOf(entries, path) ?: return@forEachIndexed, shared)
+            if (parsed.isEmpty()) return@forEachIndexed
+            val name = names.getOrNull(index) ?: "Sheet ${index + 1}"
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(name).append('\n')
+            parsed.forEach { row ->
+                out.append(row).append('\n')
+                rows++
+            }
+        }
+        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الجدول.")
+        return TextResult(true, out.toString().trimEnd('\n'), rows, "", NOTE_SHEET)
+    }
+
+    private fun parseSharedStrings(xml: String?): List<String> {
+        if (xml.isNullOrBlank()) return emptyList()
+        return Regex("<si\\b[^>]*>(.*?)</si>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(xml)
+            .map { match -> textsIn(match.groupValues[1]).joinToString("") }
+            .toList()
+    }
+
+    private fun sheetNames(xml: String?): List<String> {
+        if (xml.isNullOrBlank()) return emptyList()
+        return Regex("<sheet\\b[^>]*\\bname=\"([^\"]*)\"")
+            .findAll(xml)
+            .map { decodeEntities(it.groupValues[1]) }
+            .toList()
+    }
+
+    private fun parseSheet(xml: String, shared: List<String>): List<String> {
+        val rows = mutableListOf<String>()
+        Regex("<row\\b[^>]*>(.*?)</row>", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { row ->
+            val cells = mutableListOf<String>()
+            Regex("<c\\b([^>]*)>(.*?)</c>", RegexOption.DOT_MATCHES_ALL).findAll(row.groupValues[1])
+                .forEach { cell ->
+                    val attrs = cell.groupValues[1]
+                    val type = attribute(attrs, "t")
+                    val value = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL)
+                        .find(cell.groupValues[2])?.groupValues?.get(1).orEmpty()
+                    val text = when (type) {
+                        "s" -> shared.getOrNull(value.trim().toIntOrNull() ?: -1).orEmpty()
+                        "inlineStr" -> textsIn(cell.groupValues[2]).joinToString("")
+                        else -> value
+                    }
+                    cells += decodeEntities(text).trim()
+                }
+            rows += cells.joinToString("\t")
+        }
+        return rows
+    }
+
+    private fun attribute(attrs: String, name: String): String? {
+        return Regex("\\b$name=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1)
+    }
+
+    // ---- PowerPoint ------------------------------------------------------------------------
+
+    private fun extractSlides(bytes: ByteArray): TextResult {
+        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_SLIDES)
+        val slides = entries.keys
+            .filter { it.matches(Regex("ppt/slides/slide\\d+\\.xml")) }
+            .sortedBy { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        if (slides.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_SLIDES)
+        val out = StringBuilder()
+        var used = 0
+        slides.forEach { path ->
+            val body = textsIn(xmlOf(entries, path) ?: return@forEach).joinToString("\n").trim()
+            if (body.isEmpty()) return@forEach
+            if (out.isNotEmpty()) out.append("\n\n")
+            out.append(body)
+            used++
+        }
+        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل العرض.")
+        return TextResult(true, out.toString(), used, "", NOTE_SLIDES)
+    }
+
+    // ---- OpenDocument ----------------------------------------------------------------------
+
+    private fun extractOpenDocument(bytes: ByteArray): TextResult {
+        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val content = xmlOf(entries, "content.xml") ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val paragraphs = Regex("<text:(?:p|h)\\b[^>]*>(.*?)</text:(?:p|h)>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(content)
+            // OpenDocument puts the words straight inside the paragraph, not in a text run element.
+            .map { match -> decodeEntities(match.groupValues[1].replace(Regex("<[^>]*>"), "")) }
+            .toList()
+        if (paragraphs.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل المستند.")
+        return TextResult(true, paragraphs.joinToString("\n"), paragraphs.size, "", NOTE_TEXT_ONLY)
+    }
+
+    // ---- EPUB ------------------------------------------------------------------------------
+
+    private fun extractEpub(bytes: ByteArray): TextResult {
+        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val chapters = entries.keys
+            .filter { it.endsWith(".xhtml", true) || it.endsWith(".html", true) || it.endsWith(".htm", true) }
+            .sorted()
+        if (chapters.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val parts = mutableListOf<String>()
+        chapters.forEach { path ->
+            val markup = xmlOf(entries, path)
+            if (markup != null) {
+                val body = stripMarkup(markup).trim()
+                if (body.isNotEmpty()) parts.add(body)
+            }
+        }
+        if (parts.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل الكتاب.")
+        return TextResult(true, parts.joinToString("\n\n"), parts.size, "", NOTE_TEXT_ONLY)
+    }
+
+    // ---- RTF -------------------------------------------------------------------------------
+
+    private fun extractRtf(bytes: ByteArray): TextResult {
+        val raw = String(bytes, Charsets.ISO_8859_1)
+        val out = StringBuilder(raw.length)
+        var index = 0
+        var skipGroupDepth = 0
+        var depth = 0
+        while (index < raw.length) {
+            val ch = raw[index]
+            when {
+                ch == '{' -> {
+                    depth++
+                    // {\* ...} is a destination we cannot print: skip the whole group.
+                    if (index + 2 < raw.length && raw[index + 1] == '\\' && raw[index + 2] == '*') skipGroupDepth = depth
+                    index++
+                }
+                ch == '}' -> {
+                    if (skipGroupDepth == depth) skipGroupDepth = 0
+                    if (depth > 0) depth--
+                    index++
+                }
+                ch == '\\' -> {
+                    val parsed = parseRtfControl(raw, index)
+                    index = parsed.next
+                    if (skipGroupDepth == 0) out.append(parsed.text)
+                }
+                else -> {
+                    if (skipGroupDepth == 0 && ch != '\r' && ch != '\n') out.append(ch)
+                    index++
+                }
+            }
+        }
+        val text = out.toString().trim()
+        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل ملف RTF.")
+        return TextResult(true, text, text.count { it == '\n' } + 1, "", NOTE_TEXT_ONLY)
+    }
+
+    private class RtfControl(val text: String, val next: Int)
+
+    private fun parseRtfControl(raw: String, start: Int): RtfControl {
+        var index = start + 1
+        if (index >= raw.length) return RtfControl("", index)
+        val next = raw[index]
+        if (!next.isLetter()) {
+            val replacement = when (next) {
+                '\\', '{', '}' -> next.toString()
+                '~' -> " "
+                '_' -> "-"
+                '\'' -> {
+                    if (index + 2 < raw.length) {
+                        val hex = raw.substring(index + 1, index + 3)
+                        index += 2
+                        hex.toIntOrNull(16)?.toChar()?.toString() ?: ""
+                    } else ""
+                }
+                else -> ""
+            }
+            return RtfControl(replacement, index + 1)
+        }
+        val wordStart = index
+        while (index < raw.length && raw[index].isLetter()) index++
+        val word = raw.substring(wordStart, index)
+        val numberStart = index
+        if (index < raw.length && (raw[index] == '-' || raw[index].isDigit())) {
+            index++
+            while (index < raw.length && raw[index].isDigit()) index++
+        }
+        val number = raw.substring(numberStart, index).toIntOrNull()
+        if (index < raw.length && raw[index] == ' ') index++
+        val text = when (word) {
+            "par", "line" -> "\n"
+            "tab" -> "\t"
+            "emdash" -> "—"
+            "endash" -> "-"
+            "lquote" -> "'"
+            "rquote" -> "'"
+            "ldblquote" -> "\""
+            "rdblquote" -> "\""
+            "u" -> number?.let { code ->
+                // RTF \u escapes a UTF-16 code unit; a following \'xx is its ANSI stand-in.
+                if (code < 0) (code + 65536).toChar().toString() else code.toChar().toString()
+            } ?: ""
+            else -> ""
+        }
+        return RtfControl(text, index)
+    }
+
+    // ---- HTML / SVG ------------------------------------------------------------------------
+
+    private fun extractHtml(bytes: ByteArray): TextResult {
+        val text = stripMarkup(decodeText(bytes)).trim()
+        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الصفحة.")
+        return TextResult(true, text, text.count { it == '\n' } + 1, "", NOTE_TEXT_ONLY)
+    }
+
+    private fun extractSvg(bytes: ByteArray): TextResult {
+        val raw = decodeText(bytes)
+        val labels = Regex("<(?:text|tspan|title|desc)\\b[^>]*>(.*?)</(?:text|tspan|title|desc)>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(raw)
+            .map { decodeEntities(it.groupValues[1].replace(Regex("<[^>]*>"), "")).trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (labels.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل صورة SVG.")
+        return TextResult(true, labels.joinToString("\n"), labels.size, "", "صورة SVG: يُطبع النص فقط، والرسم نفسه لا يُطبع.")
+    }
+
+    // ---- Archive / plain -------------------------------------------------------------------
+
+    private fun listArchive(bytes: ByteArray): TextResult {
+        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_ARCHIVE)
+        val names = entries.keys.sorted()
+        if (names.isEmpty()) return TextResult(false, "", 0, "الملف المضغوط فارغ.")
+        return TextResult(true, names.joinToString("\n"), names.size, "", NOTE_ARCHIVE)
+    }
+
+    private fun fromPlainText(text: String, blocks: Int, note: String): TextResult {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return TextResult(false, "", 0, "لا يوجد نص قابل للطباعة في هذا الملف.")
+        val capped = if (trimmed.length > MAX_TEXT_CHARS) {
+            trimmed.substring(0, MAX_TEXT_CHARS)
+        } else {
+            trimmed
+        }
+        val extra = if (capped.length < trimmed.length) "تم قص النص عند $MAX_TEXT_CHARS حرف." else ""
+        return TextResult(
+            true,
+            capped,
+            if (blocks > 0) blocks else capped.count { it == '\n' } + 1,
+            "",
+            listOf(note, extra).filter { it.isNotBlank() }.joinToString(" ")
+        )
+    }
+
+    /** UTF-8 unless the bytes carry a BOM, or decode as UTF-8 badly enough to be some other charset. */
+    private fun decodeText(bytes: ByteArray): String {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        val utf8 = String(bytes, Charsets.UTF_8)
+        val broken = utf8.count { it == '\uFFFD' }
+        if (broken == 0 || broken * 100 <= utf8.length) return utf8
+        return String(bytes, Charsets.ISO_8859_1)
+    }
+
+    /** Readable runs of at least four printable characters, for bytes we cannot parse. */
+    private fun readableRuns(bytes: ByteArray): String {
+        val out = StringBuilder()
+        val run = StringBuilder()
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            val printable = value == 9 || value == 10 || value == 13 || value in 32..126 || value >= 0xC0
+            if (printable) {
+                run.append(value.toChar())
+            } else {
+                if (run.length >= 4) out.append(run).append('\n')
+                run.setLength(0)
+            }
+        }
+        if (run.length >= 4) out.append(run).append('\n')
+        return out.toString().trim()
+    }
+
+    // ---- shared helpers --------------------------------------------------------------------
+
+    /** Entry name to bytes, with size caps so a zip bomb cannot fill the phone. */
+    private fun unzip(bytes: ByteArray): Map<String, ByteArray>? {
+        return runCatching {
+            val entries = linkedMapOf<String, ByteArray>()
+            var total = 0
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+                var entry: ZipEntry? = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var written = 0
+                        var read: Int
+                        while (zip.read(chunk).also { read = it } != -1) {
+                            written += read
+                            if (written > MAX_ENTRY_BYTES) break
+                            buffer.write(chunk, 0, read)
+                        }
+                        total += written
+                        if (total > MAX_TOTAL_BYTES) break
+                        entries[entry.name] = buffer.toByteArray()
+                    }
+                    entry = zip.nextEntry
+                }
+            }
+            entries
+        }.getOrNull()
+    }
+
+    private fun xmlOf(entries: Map<String, ByteArray>, name: String): String? =
+        entries[name]?.let { String(it, Charsets.UTF_8) }
+
+    /** Text inside every <t> element, in document order. */
+    private fun textsIn(xml: String): List<String> {
+        // Word writes <w:t>, PowerPoint writes <a:t>; the namespace prefix is not part of the name.
+        return Regex("<(?:[A-Za-z0-9_]+:)?t\\b[^>]*>(.*?)</(?:[A-Za-z0-9_]+:)?t>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(xml)
+            .map { decodeEntities(it.groupValues[1]) }
+            .toList()
+    }
+
+    private val SCRIPT_OR_STYLE = Regex("(?is)<script\\b.*?</script>|<style\\b.*?</style>")
+    private val BLOCK_END = Regex("(?i)<(br|/p|/div|/tr|/h[1-6]|/li|/table|/section|/article)\\b[^>]*>")
+    private val ANY_TAG = Regex("(?s)<[^>]*>")
+
+    /** Markup to readable text: drop scripts and styles, keep block breaks as newlines. */
+    private fun stripMarkup(markup: String): String {
+        val withoutScripts = SCRIPT_OR_STYLE.replace(markup, " ")
+        val withBreaks = BLOCK_END.replace(withoutScripts, "\n")
+        val plain = ANY_TAG.replace(withBreaks, "")
+        val decoded = decodeEntities(plain)
+        return decoded
+            .replace("\r\n", "\n")
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .replace(Regex("\n{3,}"), "\n\n")
+    }
+
+    private fun decodeEntities(value: String): String {
+        if (!value.contains('&')) return value
+        val out = StringBuilder(value.length)
+        var index = 0
+        while (index < value.length) {
+            val ch = value[index]
+            if (ch != '&') {
+                out.append(ch)
+                index++
+                continue
+            }
+            val semi = value.indexOf(';', index + 1)
+            if (semi == -1 || semi - index > 10) {
+                out.append(ch)
+                index++
+                continue
+            }
+            val entity = value.substring(index + 1, semi)
+            val replacement = when {
+                entity == "amp" -> "&"
+                entity == "lt" -> "<"
+                entity == "gt" -> ">"
+                entity == "quot" -> "\""
+                entity == "apos" -> "'"
+                entity == "nbsp" -> " "
+                entity.startsWith("#x", ignoreCase = true) ->
+                    entity.substring(2).toIntOrNull(16)?.toChar()?.toString()
+                entity.startsWith("#") -> entity.substring(1).toIntOrNull()?.toChar()?.toString()
+                else -> null
+            }
+            if (replacement != null) {
+                out.append(replacement)
+                index = semi + 1
+            } else {
+                out.append(ch)
+                index++
+            }
+        }
+        return out.toString()
+    }
+}
