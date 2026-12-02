@@ -20,6 +20,7 @@ import com.mtolba.printerhubpro.core.JobCancelMessages
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.core.OnlinePrinterIdentityResolver
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
+import com.mtolba.printerhubpro.core.QueueHealthDigest
 import com.mtolba.printerhubpro.core.RuntimeCoreOrchestrator
 import com.mtolba.printerhubpro.core.web.LocalWebBackendApi
 import com.mtolba.printerhubpro.core.web.LocalWebServiceBackend
@@ -96,6 +97,8 @@ import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.PrintJobQueue
+import com.mtolba.printerhubpro.printing.PrintQueueHealthController
+import com.mtolba.printerhubpro.printing.QueuedJob
 import com.mtolba.printerhubpro.printing.SecurePrintGuard
 import com.mtolba.printerhubpro.printing.WaitingJobInfo
 import com.mtolba.printerhubpro.printing.WaitingJobObserver
@@ -290,6 +293,10 @@ class PrinterRepository(
      * jobs the print path enqueued.
      */
     private val printJobQueue = PrintJobQueueHolder.queue
+    // Spec 33.5: the queue's health and audit, taken over the snapshot this process holds. The
+    // controller keeps nothing between calls, so the previous snapshot lives with the queue.
+    private val queueHealth = PrintQueueHealthController()
+    private val queueNoProgressAfterMs = 5 * 60 * 1000L
 
     /** Prints that were still waiting for their turn when the app last died (nothing was sent). */
     suspend fun lostWaitingJobs(): List<QueuedPrintJobEntity> {
@@ -1942,22 +1949,26 @@ class PrinterRepository(
             .take(maxPrinters.coerceIn(1, 64))
 
         var checked = 0
+        // A probe that ran and got nothing back is a fact about that printer now. It is the only
+        // reachability this cycle actually measured, so it is the only one passed on as such.
+        val probeUnreachable = mutableSetOf<String>()
         printers.forEach { printer ->
             val shouldProbe = shouldProbePrinterInBackground(printer, now)
             if (shouldProbe) {
                 runCatching {
-                    testPrinter(
+                    val probe = testPrinter(
                         printer = printer,
                         currentSettings = currentSettings,
                         saveResult = true,
                         allowOnlineEnrichment = false
                     )
+                    if (!probe.pingOk) probeUnreachable += printer.id
                     checked += 1
-                }
+                }.onFailure { probeUnreachable += printer.id }
             }
         }
 
-        val jobsUpdated = reconcileLiveJobs(now)
+        val jobsUpdated = reconcileLiveJobs(now, probeUnreachable)
         val nextDelayMs = when {
             jobsUpdated > 0 -> 8_000L
             checked > 0 -> 12_000L
@@ -1972,7 +1983,10 @@ class PrinterRepository(
         )
     }
 
-    suspend fun reconcileLiveJobs(now: Long = System.currentTimeMillis()): Int {
+    suspend fun reconcileLiveJobs(
+        now: Long = System.currentTimeMillis(),
+        probeUnreachable: Set<String> = emptySet()
+    ): Int {
         val printersById = printerDao.getAllOnce().associateBy { it.id }
         val jobs = jobDao.getAllOnce()
         val ippPollingEnabled = runCatching { settings.first().ippJobPollingEnabled }.getOrDefault(true)
@@ -1999,7 +2013,64 @@ class PrinterRepository(
                 updatedCount += 1
             }
         }
+        reportQueueHealth(printersById, probeUnreachable, now)
         return updatedCount
+    }
+
+    /**
+     * Spec 33.5: one health pass over the queue per monitoring cycle, and the one place the queue's
+     * three different truths are written down. Logged rather than shown: the held-jobs screen is
+     * another slice's, and a report nobody reads yet is still worth taking, because the alternative
+     * is a queue that looks frozen from every angle.
+     *
+     * @param probeUnreachable printers this cycle probed and got nothing back from
+     * @param nowMs the clock reading of the cycle
+     */
+    private fun reportQueueHealth(
+        printersById: Map<String, PrinterDevice>,
+        probeUnreachable: Set<String>,
+        nowMs: Long
+    ) {
+        val next = printJobQueue.snapshot()
+        // A printer that has never reported its state cannot vouch for a job on it. That is the only
+        // second unreachable signal this loop has without a new query, and it is passed as its own
+        // set: the report echoes both, so a caller can tell a failed probe from a printer that never
+        // spoke.
+        val pollUnreachable = printersById.values
+            .filter { it.onlineTruth == PrinterOnlineState.NOT_REPORTED.name }
+            .mapTo(mutableSetOf()) { it.id }
+        val report = queueHealth.observe(
+            previous = PrintJobQueueHolder.lastHealthSnapshot,
+            next = next,
+            noProgressAfterMs = queueNoProgressAfterMs,
+            probeUnreachable = probeUnreachable,
+            pollUnreachable = pollUnreachable
+        )
+        PrintJobQueueHolder.lastHealthSnapshot = next
+        val lines = QueueHealthDigest.digest(
+            report = report,
+            jobs = next,
+            activeCheckpoints = jobJournal.active(),
+            nowMs = nowMs
+        )
+        lines.forEach { line ->
+            if (line.kind == QueueHealthDigest.Kind.MOVING) return@forEach
+            logPipeline(
+                "QUEUE_HEALTH",
+                "job=${line.jobId} printer=${line.printerId} kind=${line.kind} health=${line.health?.name ?: "none"} ${line.detail}"
+            )
+        }
+        // health() counts a missing retry count as zero attempts, which is the claim "never
+        // retried". Say when that claim has nothing behind it instead of passing it on.
+        if (report.attemptsUnknown.isNotEmpty()) {
+            logPipeline(
+                "QUEUE_HEALTH",
+                "retry count unknown for ${report.attemptsUnknown.size} job(s): ${report.attemptsUnknown.joinToString(",")}"
+            )
+        }
+        report.audit.forEach { entry ->
+            logPipeline("QUEUE_HEALTH", "audit kind=${entry.kind} job=${entry.jobId} ${entry.detail}")
+        }
     }
 
     /** Persists a job_events row only when the live reconcile actually moved the lifecycle state. */
@@ -6379,4 +6450,11 @@ data class SecurePrintOffer(
  */
 private object PrintJobQueueHolder {
     val queue = PrintJobQueue()
+
+    /**
+     * The snapshot the last health report was taken over. It lives here, with the queue, because a
+     * PrinterRepository is constructed in four places and an audit taken against a per-instance
+     * "previous" would report every job as new on the first cycle of whichever instance ran next.
+     */
+    var lastHealthSnapshot: List<QueuedJob> = emptyList()
 }

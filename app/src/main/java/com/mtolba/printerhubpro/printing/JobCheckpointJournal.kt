@@ -369,6 +369,17 @@ class JobCheckpointJournal(
         items.values.filter { it.stage == CheckpointStage.PREPARED }
     }
 
+    /**
+     * The entries that are on their way out right now: stage SENDING and nothing else. This is the
+     * set a caller compares against the live queue, because it is the only stage that means "bytes
+     * have gone to a printer and the outcome is not known yet". A PREPARED entry has not been sent,
+     * ACCEPTED/COMPLETED are finished with, and INTERRUPTED_UNCERTAIN is a decision for the user, not
+     * a job in flight.
+     */
+    fun active(): List<JobCheckpoint> = synchronized(lock) {
+        items.values.filter { it.stage == CheckpointStage.SENDING }
+    }
+
     private fun move(key: String, to: CheckpointStage, from: Set<CheckpointStage>, detail: String = ""): Boolean =
         synchronized(lock) {
             val cur = items[key] ?: return false
