@@ -16,14 +16,72 @@ enum class CheckpointStage {
     val terminal: Boolean get() = this == COMPLETED || this == FAILED
 }
 
+/**
+ * Spec 34.2/34.8/34.9: progress at copy and page granularity, not one total counter.
+ * A unit is one page of one copy: unit = (copyIndex - 1) * pagesPerCopy + pageIndex.
+ * The three watermarks are monotonic maxima, so a late or out-of-order report can never
+ * move them backwards and re-send a page that is already on paper.
+ */
+data class JobProgress(
+    val copies: Int = 0,
+    val pagesPerCopy: Int = 0,
+    val lastSubmittedUnit: Int = 0,
+    val lastAcceptedUnit: Int = 0,
+    val lastConfirmedUnit: Int = 0
+) {
+    val totalUnits: Int get() = if (copies > 0 && pagesPerCopy > 0) copies * pagesPerCopy else 0
+
+    /** Units the printer has not confirmed. Zero when the plan is unknown. */
+    val remainingUnits: Int get() = if (totalUnits > 0) (totalUnits - lastConfirmedUnit).coerceAtLeast(0) else 0
+
+    /** Submitted but never confirmed: these may or may not be on paper. */
+    val uncertainUnits: Int get() = (lastSubmittedUnit - lastConfirmedUnit).coerceAtLeast(0)
+
+    /** 1-based unit index, or -1 when the copy/page pair cannot exist in this plan. */
+    fun unitOf(copyIndex: Int, pageIndex: Int): Int {
+        if (pagesPerCopy <= 0 || copyIndex < 1 || pageIndex < 1) return -1
+        if (copies > 0 && copyIndex > copies) return -1
+        if (pageIndex > pagesPerCopy) return -1
+        return (copyIndex - 1) * pagesPerCopy + pageIndex
+    }
+
+    fun copyOf(unit: Int): Int = if (pagesPerCopy > 0 && unit > 0) (unit - 1) / pagesPerCopy + 1 else 0
+
+    fun pageOf(unit: Int): Int = if (pagesPerCopy > 0 && unit > 0) (unit - 1) % pagesPerCopy + 1 else 0
+
+    companion object {
+        /** null when the plan cannot describe real work (0 pages, 0 copies). */
+        fun plan(copies: Int, pagesPerCopy: Int): JobProgress? =
+            if (copies in 1..999 && pagesPerCopy >= 1) JobProgress(copies = copies, pagesPerCopy = pagesPerCopy) else null
+    }
+}
+
 data class JobCheckpoint(
     val idempotencyKey: String,
     val printerId: String,
     val stage: CheckpointStage,
     val attempt: Int,
     val updatedAtMs: Long,
-    val detail: String = ""
+    val detail: String = "",
+    val progress: JobProgress = JobProgress()
 )
+
+/**
+ * What a resume planner needs to rebuild the unfinished part of a job (spec 34.2/34.5).
+ * [confirmedUnits] is on paper, [uncertainUnits] may be, [remainingUnits] is not.
+ */
+data class ResumeCandidate(
+    val idempotencyKey: String,
+    val printerId: String,
+    val stage: CheckpointStage,
+    val attempt: Int,
+    val progress: JobProgress,
+    val detail: String
+) {
+    val confirmedUnits: Int get() = progress.lastConfirmedUnit
+    val uncertainUnits: Int get() = progress.uncertainUnits
+    val remainingUnits: Int get() = progress.remainingUnits
+}
 
 /** The user's choice after an interrupted or uncertain send. */
 sealed class InterruptedChoice {
@@ -74,7 +132,8 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                     add(
                         JobCheckpoint(
                             key, o.optString("printerId"), stage,
-                            o.optInt("attempt", 1), o.optLong("updatedAtMs"), o.optString("detail")
+                            o.optInt("attempt", 1), o.optLong("updatedAtMs"), o.optString("detail"),
+                            readProgress(o.optJSONObject("progress"))
                         )
                     )
                 }
@@ -89,6 +148,14 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                 JSONObject().put("key", it.idempotencyKey).put("printerId", it.printerId)
                     .put("stage", it.stage.name).put("attempt", it.attempt)
                     .put("updatedAtMs", it.updatedAtMs).put("detail", it.detail)
+                    .put(
+                        "progress",
+                        JSONObject().put("copies", it.progress.copies)
+                            .put("pagesPerCopy", it.progress.pagesPerCopy)
+                            .put("lastSubmittedUnit", it.progress.lastSubmittedUnit)
+                            .put("lastAcceptedUnit", it.progress.lastAcceptedUnit)
+                            .put("lastConfirmedUnit", it.progress.lastConfirmedUnit)
+                    )
             )
         }
         file.parentFile?.mkdirs()
@@ -99,6 +166,24 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             check(tmp.renameTo(file)) { "checkpoint rename failed" }
         }
     }
+}
+
+/**
+ * Reads a stored progress object. An entry written before per-unit progress existed, or a
+ * corrupt one, reads as "no plan" rather than as invented progress.
+ */
+private fun readProgress(o: JSONObject?): JobProgress {
+    if (o == null) return JobProgress()
+    val copies = o.optInt("copies", 0)
+    val pagesPerCopy = o.optInt("pagesPerCopy", 0)
+    if (copies !in 1..999 || pagesPerCopy < 1) return JobProgress()
+    return JobProgress(
+        copies = copies,
+        pagesPerCopy = pagesPerCopy,
+        lastSubmittedUnit = o.optInt("lastSubmittedUnit", 0).coerceIn(0, copies * pagesPerCopy),
+        lastAcceptedUnit = o.optInt("lastAcceptedUnit", 0).coerceIn(0, copies * pagesPerCopy),
+        lastConfirmedUnit = o.optInt("lastConfirmedUnit", 0).coerceIn(0, copies * pagesPerCopy)
+    )
 }
 
 class JobCheckpointJournal(
@@ -213,6 +298,68 @@ class JobCheckpointJournal(
         move(key, CheckpointStage.INTERRUPTED_UNCERTAIN, setOf(CheckpointStage.SENDING), detail)
     fun markFailed(key: String, detail: String) =
         move(key, CheckpointStage.FAILED, setOf(CheckpointStage.PREPARED, CheckpointStage.SENDING, CheckpointStage.ACCEPTED), detail)
+
+    // ---- Spec 34.2/34.8/34.9: per-copy, per-page progress ----
+
+    /**
+     * Records how big the job is: [copies] copies of [pagesPerCopy] pages. Returns false when the
+     * plan is impossible or the entry is already finished, so a stale caller cannot reopen it.
+     */
+    fun setPlan(key: String, copies: Int, pagesPerCopy: Int): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        if (cur.stage.terminal) return false
+        val plan = JobProgress.plan(copies, pagesPerCopy) ?: return false
+        items[key] = cur.copy(progress = plan, updatedAtMs = clock())
+        persist()
+        true
+    }
+
+    /** One page of one copy was written to the transport. */
+    fun recordUnitSubmitted(key: String, copyIndex: Int, pageIndex: Int): Boolean =
+        recordUnit(key, copyIndex, pageIndex) { p, unit ->
+            p.copy(lastSubmittedUnit = maxOf(p.lastSubmittedUnit, unit))
+        }
+
+    /** The printer acknowledged this page (IPP/job-sheet evidence), not just the socket write. */
+    fun recordUnitAccepted(key: String, copyIndex: Int, pageIndex: Int): Boolean =
+        recordUnit(key, copyIndex, pageIndex) { p, unit ->
+            p.copy(lastAcceptedUnit = maxOf(p.lastAcceptedUnit, unit))
+        }
+
+    /** The printer confirmed this page came out. The only watermark that may claim paper. */
+    fun recordUnitConfirmed(key: String, copyIndex: Int, pageIndex: Int): Boolean =
+        recordUnit(key, copyIndex, pageIndex) { p, unit ->
+            p.copy(lastConfirmedUnit = maxOf(p.lastConfirmedUnit, unit))
+        }
+
+    fun progressOf(key: String): JobProgress? = synchronized(lock) { items[key]?.progress }
+
+    /**
+     * Spec 34.5 read seam: every job that is not finished, with its progress, so a resume
+     * planner can rebuild only what is missing. Finished jobs are not resumable and are left out.
+     */
+    fun resumeCandidates(): List<ResumeCandidate> = synchronized(lock) {
+        items.values.filter { !it.stage.terminal }.map {
+            ResumeCandidate(it.idempotencyKey, it.printerId, it.stage, it.attempt, it.progress, it.detail)
+        }
+    }
+
+    private fun recordUnit(
+        key: String,
+        copyIndex: Int,
+        pageIndex: Int,
+        apply: (JobProgress, Int) -> JobProgress
+    ): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        val progress = cur.progress
+        val unit = progress.unitOf(copyIndex, pageIndex)
+        if (unit <= 0) return false
+        val next = apply(progress, unit)
+        if (next == progress) return true // already recorded: nothing to write
+        items[key] = cur.copy(progress = next, updatedAtMs = clock())
+        persist()
+        true
+    }
 
     fun get(key: String): JobCheckpoint? = synchronized(lock) { items[key] }
     fun pendingUserDecisions(): List<JobCheckpoint> = synchronized(lock) {
