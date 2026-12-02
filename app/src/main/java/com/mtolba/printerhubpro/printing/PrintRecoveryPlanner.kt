@@ -123,7 +123,11 @@ object PrintRecoveryPlanner {
         policy: Policy = Policy(),
         nowMs: Long = System.currentTimeMillis()
     ): Plan {
-        val latest = latestPerUnit(progress)
+        // Foreign records cannot establish either completion or work safe to resend for this job.
+        val foreignRecords = progress.any { it.originJobId != null && it.originJobId != jobId }
+        val latest = latestPerUnit(progress.filter { it.originJobId == null || it.originJobId == jobId })
+        val boundToJob = jobId.isNotBlank() && !foreignRecords && latest.isNotEmpty() &&
+            latest.all { it.originJobId == jobId }
         val confirmed = latest.filter { it.state == UnitState.CONFIRMED }
             .map { it.key }.sortedBy { it.sequenceIndex }
         val unknown = latest
@@ -145,6 +149,16 @@ object PrintRecoveryPlanner {
         // JobNeeds.pages counts document pages, each already one printed side. Duplex puts two
         // document pages on a sheet; it does not create a second unit for every document page.
         val unitsPerCopy = pagesPerCopy
+        val expectedUnits = unitsPerCopy?.takeIf { it > 0 && needs.copies > 0 }
+            ?.toLong()?.times(needs.copies.toLong())
+        val completeRecord = expectedUnits != null && expectedUnits == latest.size.toLong() &&
+            latest.withIndex().all { (index, unit) ->
+                unit.key.sequenceIndex == index && unit.key.copyIndex in 0 until needs.copies &&
+                    unit.key.pageIndex in 0 until unitsPerCopy!!
+            } && latest.map { it.key.copyIndex to it.key.pageIndex }.distinct().size == latest.size &&
+            latest.groupingBy { it.key.copyIndex }.eachCount().let { perCopy ->
+                perCopy.size == needs.copies && perCopy.values.all { it == unitsPerCopy }
+            }
         val copiesCompleted = if (unitsPerCopy != null && unitsPerCopy > 0) {
             val confirmedPerCopy = confirmed.groupingBy { it.copyIndex }.eachCount()
             (0 until needs.copies.coerceAtLeast(1)).count { copy ->
@@ -228,6 +242,7 @@ object PrintRecoveryPlanner {
         // 34.18: anything unresolved above stops automatic continuation even when the user enabled it.
         val blockedAutomatically = unknown.isNotEmpty() ||
             !orderPreserved ||
+            !completeRecord || !boundToJob ||
             targetNeedsConfirmation ||
             originalMayStillBeRunning ||
             splitNeedsApproval ||
@@ -238,6 +253,13 @@ object PrintRecoveryPlanner {
         val needsApproval = !policy.allowAutoContinue || blockedAutomatically
         val autoAllowed = policy.allowAutoContinue && !blockedAutomatically
 
+        if (!completeRecord || !boundToJob) {
+            reasons += Reason(
+                "RECOVERY_RECORD_INCOMPLETE",
+                "سجل التقدم غير كامل أو غير مرتبط بهذه المهمة؛ لا يمكن الاستكمال تلقائيًا.",
+                null
+            )
+        }
         if (target != null && targetNeedsConfirmation) {
             reasons += Reason(
                 "RECOVERY_TARGET_NEEDS_CONFIRMATION",
