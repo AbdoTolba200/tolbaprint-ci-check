@@ -91,10 +91,12 @@ object QueueHealthDigest {
         }
         val queueIds = byId.keys
         activeCheckpoints.forEach { checkpoint ->
-            // INTERRUPTED_UNCERTAIN is not an orphan: it is waiting for a decision from the user and
-            // the queue is not supposed to hold it. Reporting it here would turn a deliberate state
-            // into a fault every cycle.
-            if (checkpoint.stage == CheckpointStage.INTERRUPTED_UNCERTAIN) return@forEach
+            // UNKNOWN is not an orphan: it is waiting for a decision from the user and the queue is
+            // not supposed to hold it. Reporting it here would turn a deliberate state into a fault
+            // every cycle. Since spec 34.1's single uncertain state, one constant covers every cause
+            // (app died mid-send, printer purged the job, status unreadable), so this one skip is the
+            // whole of that rule rather than a list that can fall behind.
+            if (checkpoint.stage == CheckpointStage.UNKNOWN) return@forEach
             if (checkpoint.stage.terminal) return@forEach
             if (checkpoint.idempotencyKey in queueIds) return@forEach
             if (nowMs - checkpoint.updatedAtMs < orphanGraceMs) return@forEach

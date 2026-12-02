@@ -131,11 +131,11 @@ class QueueHealthDigestTest {
     }
 
     @Test
-    fun `interrupted uncertain waits for the user and is not an orphan`() {
+    fun `an unknown outcome waits for the user and is not an orphan`() {
         val checkpoint = JobCheckpoint(
             idempotencyKey = "k1",
             printerId = "p1",
-            stage = CheckpointStage.INTERRUPTED_UNCERTAIN,
+            stage = CheckpointStage.UNKNOWN,
             attempt = 1,
             updatedAtMs = now - 3_600_000L
         )
