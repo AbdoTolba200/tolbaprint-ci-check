@@ -52,13 +52,18 @@ object QueueHealthDigest {
      *        out. A submission writes its checkpoint and enters the queue inside one call, so a
      *        checkpoint younger than this is not evidence of anything; the caller chooses the window
      *        because it knows how long that call can take.
+     * @param neverReportedPrinters printers that have never reported their state at all. A job on one
+     *        of these is not a job whose connection was lost - nothing was ever known about it - so
+     *        it comes back [Kind.UNMEASURED] whatever the health row says, unless the row is a real
+     *        probe failure, which is a fact this cycle measured.
      */
     fun digest(
         report: PrintQueueHealthController.Report,
         jobs: List<QueuedJob>,
         activeCheckpoints: List<JobCheckpoint>,
         nowMs: Long,
-        orphanGraceMs: Long = 30_000L
+        orphanGraceMs: Long = 30_000L,
+        neverReportedPrinters: Set<String> = emptySet()
     ): List<Line> {
         val byId = jobs.associateBy { it.id }
         val lines = mutableListOf<Line>()
@@ -68,12 +73,21 @@ object QueueHealthDigest {
                 job.state == QueuedJobState.QUEUED -> Kind.NOT_STARTED
                 job.state != QueuedJobState.RUNNING -> return@forEach
                 row.health != PrintQueueHealth.Health.HEALTHY -> Kind.NOT_MOVED
+                // A printer that has never reported anything cannot lose a connection it never had.
+                // Calling that LOST_CONNECTION sends the user looking for a cable that was never
+                // plugged in, so the row is downgraded to what is actually known: nothing.
+                job.printerId in neverReportedPrinters -> Kind.UNMEASURED
                 // HEALTHY with nothing to measure from means nothing was measured, not that the job
                 // moved. The controller already separates these ids; this is where they stay apart.
                 row.jobId in report.unmeasured -> Kind.UNMEASURED
                 else -> Kind.MOVING
             }
-            lines += Line(row.jobId, job.printerId, kind, row.health, row.detail)
+            val detail = if (kind == Kind.UNMEASURED && job.printerId in neverReportedPrinters) {
+                "the printer has never reported its state; nothing is known about this job"
+            } else {
+                row.detail
+            }
+            lines += Line(row.jobId, job.printerId, kind, row.health, detail)
         }
         val queueIds = byId.keys
         activeCheckpoints.forEach { checkpoint ->

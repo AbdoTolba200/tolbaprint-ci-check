@@ -2032,10 +2032,11 @@ class PrinterRepository(
         nowMs: Long
     ) {
         val next = printJobQueue.snapshot()
-        // A printer that has never reported its state cannot vouch for a job on it. That is the only
-        // second unreachable signal this loop has without a new query, and it is passed as its own
-        // set: the report echoes both, so a caller can tell a failed probe from a printer that never
-        // spoke.
+        // A printer that has never reported its state cannot vouch for a job on it, and it has not
+        // lost a connection either - nothing was ever known. It is kept out of the health verdict
+        // entirely and handed to the digest as its own set, so a job on such a printer reads as
+        // unmeasured rather than as LOST_CONNECTION. Only a probe that actually ran and got nothing
+        // back is allowed to say a connection failed.
         val pollUnreachable = printersById.values
             .filter { it.onlineTruth == PrinterOnlineState.NOT_REPORTED.name }
             .mapTo(mutableSetOf()) { it.id }
@@ -2044,14 +2045,18 @@ class PrinterRepository(
             next = next,
             noProgressAfterMs = queueNoProgressAfterMs,
             probeUnreachable = probeUnreachable,
-            pollUnreachable = pollUnreachable
+            // Deliberately empty: health() merges the two sets into one LOST_CONNECTION verdict, and
+            // "never reported" is not that verdict. The never-reported printers go to the digest
+            // below, which says what is actually known about them.
+            pollUnreachable = emptySet()
         )
         PrintJobQueueHolder.lastHealthSnapshot = next
         val lines = QueueHealthDigest.digest(
             report = report,
             jobs = next,
             activeCheckpoints = jobJournal.active(),
-            nowMs = nowMs
+            nowMs = nowMs,
+            neverReportedPrinters = pollUnreachable
         )
         lines.forEach { line ->
             if (line.kind == QueueHealthDigest.Kind.MOVING) return@forEach

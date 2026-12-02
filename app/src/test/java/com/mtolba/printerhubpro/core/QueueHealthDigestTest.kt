@@ -158,4 +158,32 @@ class QueueHealthDigestTest {
         )
         assertEquals(listOf(QueueHealthDigest.Kind.MOVING), lines.map { it.kind })
     }
+
+    @Test
+    fun `a job on a printer that never reported is unmeasured, never lost`() {
+        val jobs = listOf(job("a", QueuedJobState.RUNNING, printerId = "p9", startedAtMs = now - 5_000L, lastProgressAtMs = now - 1_000L))
+        val lines = QueueHealthDigest.digest(
+            report = report(listOf(row("a", PrintQueueHealth.Health.HEALTHY))),
+            jobs = jobs,
+            activeCheckpoints = emptyList(),
+            nowMs = now,
+            neverReportedPrinters = setOf("p9")
+        )
+        assertEquals(QueueHealthDigest.Kind.UNMEASURED, lines.single().kind)
+        assertTrue(lines.single().detail.contains("never reported"))
+    }
+
+    @Test
+    fun `a probe that ran and failed still says lost, even on a printer that never reported`() {
+        val jobs = listOf(job("a", QueuedJobState.RUNNING, printerId = "p9", startedAtMs = now - 5_000L))
+        val lines = QueueHealthDigest.digest(
+            report = report(listOf(row("a", PrintQueueHealth.Health.LOST_CONNECTION, "probe failed"))),
+            jobs = jobs,
+            activeCheckpoints = emptyList(),
+            nowMs = now,
+            neverReportedPrinters = setOf("p9")
+        )
+        assertEquals(QueueHealthDigest.Kind.NOT_MOVED, lines.single().kind)
+        assertEquals("probe failed", lines.single().detail)
+    }
 }
