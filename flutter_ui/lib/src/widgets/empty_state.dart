@@ -41,19 +41,24 @@ class EmptyState extends StatelessWidget {
                 color: TolbaColors.primary.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                size: compact ? 26 : 34,
-                color: TolbaColors.primary.withValues(alpha: 0.75),
+              child: ExcludeSemantics(
+                child: Icon(
+                  icon,
+                  size: compact ? 26 : 34,
+                  color: TolbaColors.primary.withValues(alpha: 0.75),
+                ),
               ),
             ),
             SizedBox(height: compact ? TolbaSpacing.md : TolbaSpacing.xl),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: compact
-                  ? Theme.of(context).textTheme.titleMedium
-                  : Theme.of(context).textTheme.headlineSmall,
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: compact
+                    ? Theme.of(context).textTheme.titleMedium
+                    : Theme.of(context).textTheme.headlineSmall,
+              ),
             ),
             if (message != null && message!.isNotEmpty) ...[
               const SizedBox(height: TolbaSpacing.sm),

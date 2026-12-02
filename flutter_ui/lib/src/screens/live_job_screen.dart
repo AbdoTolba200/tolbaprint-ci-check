@@ -10,6 +10,8 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fault_explanation_line.dart';
+import '../widgets/job_progress_strings.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_header.dart';
@@ -265,6 +267,9 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                   title: isTerminal ? l10n.liveTerminalTitle : l10n.liveMonitoringTitle,
                   subtitle: isTerminal ? l10n.liveTerminalSub : l10n.liveMonitoringSub,
                 ),
+                const SizedBox(height: 16),
+                // Step 5 of the print journey (same stepper as the other steps).
+                const PrintFlowStepper(current: PrintFlowStep.live),
                 const SizedBox(height: 32),
 
                 // Progress ring — determinate at the REAL reported progress.
@@ -377,6 +382,14 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                           variant: InlineBannerVariant.critical,
                           message: _humanReadableError(l10n, active.failureReason, active.explanation),
                         ),
+                        if (active.status.toLowerCase() == 'failed') ...[
+                          const SizedBox(height: 12),
+                          FaultExplanationLine(
+                            key: ValueKey('job-fault-${active.id}'),
+                            bridge: widget.bridge,
+                            jobId: active.id,
+                          ),
+                        ],
                         if (hint.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           InlineBanner(
@@ -566,12 +579,22 @@ class _StatusCenter extends StatelessWidget {
 
     return Column(
       children: [
-        SizedBox(
+        Semantics(
+          container: true,
+          label: label,
+          // Real reported progress only; terminal states have no percent.
+          value: isTerminal
+              ? null
+              : (active.progress == null
+                  ? jobProgressText(Localizations.localeOf(context).languageCode, 'unknown')
+                  : '${(active.progress!.clamp(0.0, 1.0) * 100).round()}%'),
+          child: ExcludeSemantics(
+            child: SizedBox(
           width: 200,
           height: 200,
           child: CustomPaint(
             painter: _ProgressPainter(
-              progress: active.progress.clamp(0.0, 1.0),
+              progress: active.progress?.clamp(0.0, 1.0),
               color: statusColor,
               backgroundColor: statusColor.withValues(alpha: 0.1),
             ),
@@ -583,16 +606,28 @@ class _StatusCenter extends StatelessWidget {
                         key: ValueKey('live-ring-${active.status}'),
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '${(active.progress.clamp(0.0, 1.0) * 100).round()}%',
-                            style: const TextStyle(
-                              fontSize: 42,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -1,
+                          // Scales down instead of overflowing the ring at large
+                          // text sizes.
+                          SizedBox(
+                            width: 130,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                active.progress == null
+                                    ? '\u2014'
+                                    : '${(active.progress!.clamp(0.0, 1.0) * 100).round()}%',
+                                style: const TextStyle(
+                                  fontSize: 42,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -1,
+                                ),
+                              ),
                             ),
                           ),
                           Text(
-                            l10n.livePercentDone,
+                            active.progress == null
+                                ? jobProgressText(Localizations.localeOf(context).languageCode, 'unknown')
+                                : l10n.livePercentDone,
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                               fontWeight: FontWeight.bold,
@@ -620,6 +655,8 @@ class _StatusCenter extends StatelessWidget {
             ),
           ),
         ),
+            ),
+        ),
         const SizedBox(height: 24),
         AnimatedContainer(
           duration: TolbaMotion.medium,
@@ -628,12 +665,16 @@ class _StatusCenter extends StatelessWidget {
             color: statusColor.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(100),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: statusColor,
-              fontWeight: FontWeight.w900,
-              fontSize: 18,
+          // Status changes (e.g. printing -> completed / failed) are announced.
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: statusColor,
+                fontWeight: FontWeight.w900,
+                fontSize: 18,
+              ),
             ),
           ),
         ),
@@ -850,7 +891,8 @@ class _TimelineNode extends StatelessWidget {
 }
 
 class _ProgressPainter extends CustomPainter {
-  final double progress;
+  /// Null draws the empty track only: unknown is not a number.
+  final double? progress;
   final Color color;
   final Color backgroundColor;
 
@@ -881,10 +923,12 @@ class _ProgressPainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
+    final p = progress;
+    if (p == null) return;
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: radius),
       -math.pi / 2,
-      2 * math.pi * progress,
+      2 * math.pi * p,
       false,
       progressPaint,
     );
@@ -942,7 +986,12 @@ class _TechnicalDetails extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
       ),
       child: ExpansionTile(
-        title: const Text('بيانات تقنية متقدمة', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+        title: Text(
+          Localizations.localeOf(context).languageCode == 'ar'
+              ? 'بيانات تقنية متقدمة'
+              : 'Advanced technical details',
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+        ),
         childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
+
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import 'banner.dart';
+import 'credentials_strings.dart';
 import 'section_card.dart';
 
 /// Phase 2c: lets the user save the login a password-protected printer asks
@@ -36,6 +39,31 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
   }
 
   bool get _ar => Localizations.localeOf(context).languageCode == 'ar';
+
+  /// Removing the saved login cannot be undone: the password is never shown again, so one mis-tap
+  /// next to Save could cost the user a password they cannot retype. Ask before destroying it.
+  Future<void> _confirmClear() async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.credClearConfirmTitle),
+        content: Text(l10n.credClearConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.credClearCancel),
+          ),
+          FilledButton(
+            key: const ValueKey('credentials-clear-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.credClearConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _save(clear: true);
+  }
 
   Future<void> _save({bool clear = false}) async {
     if (_busy) return;
@@ -109,6 +137,14 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
                     ? 'مفيش بيانات محفوظة. احفظها لو الطابعة بترفض الطباعة.'
                     : 'No login saved. Add one if the printer rejects print jobs.'),
           ),
+          if (credentialsSentInCleartext(printer.primaryProtocol)) ...[
+            const SizedBox(height: 12),
+            InlineBanner(
+              key: const ValueKey('credentials-plain-ipp-warning'),
+              variant: InlineBannerVariant.warning,
+              message: credentialsText(_ar ? 'ar' : 'en', 'plainIppWarn'),
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             key: const ValueKey('credentials-user'),
@@ -129,6 +165,10 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
             obscureText: _obscure,
             autocorrect: false,
             enableSuggestions: false,
+            // Same set as the secure-print PIN field: the keyboard learning store and autofill are
+            // exactly the leak this protects against, and obscureText alone does not stop either.
+            enableIMEPersonalizedLearning: false,
+            autofillHints: const <String>[],
             decoration: InputDecoration(
               labelText: saved
                   ? (_ar ? 'كلمة مرور جديدة (اتركها فاضية للإبقاء على المحفوظة)' : 'New password (leave empty to keep the saved one)')
@@ -152,15 +192,6 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
           const SizedBox(height: 16),
           Row(
             children: [
-              if (saved)
-                Expanded(
-                  child: OutlinedButton(
-                    key: const ValueKey('credentials-clear'),
-                    onPressed: _busy ? null : () => _save(clear: true),
-                    child: Text(_ar ? 'مسح' : 'Remove'),
-                  ),
-                ),
-              if (saved) const SizedBox(width: 12),
               Expanded(
                 flex: 2,
                 child: FilledButton.icon(
@@ -177,6 +208,23 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
               ),
             ],
           ),
+          // Removing a saved login destroys something the user may not be able to retype, so
+          // it is separated from Save and it asks first.
+          if (saved) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey('credentials-clear'),
+                onPressed: _busy ? null : _confirmClear,
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: Text(AppLocalizations.of(context).credClearConfirm),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

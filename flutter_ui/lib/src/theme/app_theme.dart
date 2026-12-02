@@ -29,6 +29,12 @@ class TolbaColors {
   static const Color darkTextSecondary = Color(0xFF93A4BE);
   static const Color darkBorder = Color(0xFF27395B);
 
+  // Neutral "no data / unknown / muted" tone and ink-bar tracks. These were
+  // repeated as raw hex literals across widgets; keep one source of truth.
+  static const Color neutral = Color(0xFF9DB1CE);
+  static const Color trackLight = Color(0xFFEDF2FB);
+  static const Color trackDark = Color(0xFF223455);
+
   // Semantic
   static const Color success = Color(0xFF16A34A);
   static const Color warning = Color(0xFFF59E0B);

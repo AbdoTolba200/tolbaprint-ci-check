@@ -5,6 +5,7 @@ import '../bridge/tolba_bridge.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/link_print_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
@@ -81,6 +82,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final preview = widget.bridge.preview;
+    final known = widget.bridge.previewKnown;
     final hasSource = preview.hasSource;
 
     return SafeArea(
@@ -142,7 +144,13 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                           ),
                         ),
                         if ((preview.error ?? '').isNotEmpty)
-                          Icon(Icons.error_rounded, color: Theme.of(context).colorScheme.error),
+                          Semantics(
+                            label: l10n.sourceErrorLabel,
+                            child: Icon(
+                              Icons.error_rounded,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -172,6 +180,33 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                       Text(
                         preview.userMessage,
                         style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                    // An error is never an icon on its own: it always has text that a screen reader
+                    // reports and a sighted user can read, even when the core sent no message.
+                    if ((preview.error ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_rounded,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              preview.userMessage.isNotEmpty
+                                  ? preview.userMessage
+                                  : l10n.sourceErrorBody,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                     Builder(builder: (context) {
@@ -221,6 +256,16 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                     }),
                   ],
                 ),
+              ),
+            )
+          else if (!known)
+            // The core has not answered yet, so this is not "no file" and must not say so.
+            StaggeredEntrance(
+              index: 0,
+              child: EmptyState(
+                icon: Icons.hourglass_empty_rounded,
+                title: l10n.previewNotKnownTitle,
+                message: l10n.previewNotKnownBody,
               ),
             )
           else
@@ -273,6 +318,18 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          // Spec 52: print a PDF/JPEG/PNG from a pasted link (file download only).
+          StaggeredEntrance(
+            index: 2,
+            child: LinkPrintCard(
+              fetch: widget.bridge.fetchUrlForPrint,
+              useFile: widget.bridge.useScannedFile,
+              onReady: () {
+                if (mounted) widget.setSection(AppSection.preview);
+              },
             ),
           ),
           const SizedBox(height: 24),

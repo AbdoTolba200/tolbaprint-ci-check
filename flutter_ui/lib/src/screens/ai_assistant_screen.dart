@@ -70,6 +70,15 @@ class AiAssistantChatController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Drops the last turn if it is the user's: a question that got no answer
+  /// must not stay in the history, or the next call sends two user turns.
+  void dropDanglingUser() {
+    if (turns.isNotEmpty && turns.last.role == 'user') {
+      turns.removeLast();
+      notifyListeners();
+    }
+  }
+
   void clear() {
     turns.clear();
     notifyListeners();
@@ -148,6 +157,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Future<void> _runExplain() async {
     final printerId = _selectedPrinterId;
     if (printerId == null || printerId.isEmpty || _explaining) return;
+    final askedFor = printerId;
     setState(() {
       _explaining = true;
       _explanationError = null;
@@ -159,14 +169,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           );
       if (!mounted) return;
       setState(() {
-        _explanation = explanation;
         _explaining = false;
+        if (_selectedPrinterId == askedFor) _explanation = explanation;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _explanationError = e.toString();
         _explaining = false;
+        if (_selectedPrinterId == askedFor) _explanationError = e.toString();
       });
     }
   }
@@ -189,16 +199,21 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             _aiCallTimeout,
             onTimeout: () => throw TimeoutException(_aiTimeoutMessage),
           );
-      if (!mounted) return;
+      // The chat history is app-scoped: record the answer even if the user
+      // left this section while it was in flight.
       _chat.addAssistant(
         reply.answer.isNotEmpty
             ? reply.answer
             : ac(widget.bridge.settings.languageCode, 'chatNoAnswer'),
       );
+      if (!mounted) return;
       setState(() => _sending = false);
       _scrollChatToBottom();
     } catch (e) {
+      _chat.dropDanglingUser();
       if (!mounted) return;
+      // Give the user their words back instead of making them retype.
+      if (_inputController.text.isEmpty) _inputController.text = text;
       setState(() {
         _chatError = e.toString();
         _sending = false;
@@ -381,7 +396,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           hintText: l10n.aiChoosePrinter,
         ),
         items: items,
-        onChanged: (value) => setState(() => _selectedPrinterId = value),
+        onChanged: (value) => setState(() {
+          _selectedPrinterId = value;
+          // An explanation belongs to the printer it was made for.
+          _explanation = null;
+          _explanationError = null;
+        }),
       ),
     );
   }
@@ -501,6 +521,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   const SizedBox(width: 8),
                   IconButton.filled(
                     onPressed: _sending ? null : _sendChat,
+                    tooltip: ac(lang, 'chatSend'),
                     icon: _sending
                         ? const SizedBox(
                             width: 18,
@@ -666,7 +687,7 @@ class _FactGroup extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         ...facts.map((f) => Padding(
-              padding: const EdgeInsets.only(top: 3, left: TolbaSpacing.xl),
+              padding: const EdgeInsetsDirectional.only(top: 3, start: TolbaSpacing.xl),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -717,7 +738,7 @@ class _SimpleGroup extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         ...items.map((item) => Padding(
-              padding: const EdgeInsets.only(top: 3, left: TolbaSpacing.xl),
+              padding: const EdgeInsetsDirectional.only(top: 3, start: TolbaSpacing.xl),
               child: Text(
                 '• $item',
                 style: const TextStyle(fontSize: 12, height: 1.35),
@@ -738,7 +759,11 @@ class _ChatBubble extends StatelessWidget {
     final isUser = turn.role == 'user';
     // Directional alignment: the user's own messages sit on the trailing edge
     // (right in LTR, left in RTL) — flips automatically with Directionality.
-    return Align(
+    final lang = AppLocalizations.of(context).localeName;
+    return Semantics(
+      container: true,
+      label: ac(lang, isUser ? 'chatYou' : 'chatAssistant'),
+      child: Align(
       alignment: isUser ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
@@ -765,7 +790,7 @@ class _ChatBubble extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -826,9 +851,12 @@ class _TypingBubble extends StatelessWidget {
 const Map<String, Map<String, String>> _aiStrings = {
   'chatErrorPrefix': {'ar': 'تعذر إرسال الرسالة', 'en': 'Message failed'},
   'chatCannot': {
-    'ar': 'لا يخترع المساعد معلومات: إن لم تتوفر بيانات حقيقية كافية سيقول ذلك صراحة.',
-    'en': 'The assistant never invents facts — when real data is missing it says so.',
+    'ar': 'الردود من نموذج ذكاء اصطناعي وقد تكون خاطئة. تحقق من أي معلومة مهمة قبل الاعتماد عليها.',
+    'en': 'Answers come from an AI model and can be wrong. Check anything important before relying on it.',
   },
+  'chatSend': {'ar': 'إرسال', 'en': 'Send'},
+  'chatYou': {'ar': 'أنت', 'en': 'You'},
+  'chatAssistant': {'ar': 'المساعد', 'en': 'Assistant'},
   'chatTyping': {'ar': 'يكتب…', 'en': 'Typing…'},
   'chatNoAnswer': {
     'ar': 'لم يُرجع المزود ردًا هذه المرة.',

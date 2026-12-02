@@ -25,7 +25,7 @@ void main() {
         'reachable': true,
         'classification': 'printer',
         'protocol': 'IPP',
-        'confidence': 0.86,
+        'confidence': 86,
       };
     });
 
@@ -37,6 +37,61 @@ void main() {
     expect(result.protocol, 'IPP');
     expect(result.confidence, '86%');
     expect(result.hasClassification, isTrue);
+  });
+
+  test('a confidence of 1 stays 1%, not 100%', () async {
+    // Regression: the bridge used to treat any value <= 1 as a fraction and multiply
+    // it by 100, so a probe that reported 1 on the 0-100 scale rendered "100%".
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      return <String, dynamic>{
+        'reachable': true,
+        'classification': 'printer',
+        'protocol': 'IPP',
+        'confidence': 1,
+      };
+    });
+
+    final bridge = TolbaBridge();
+    final result = await bridge.probeHostAddress('192.168.1.51', 631);
+    expect(result.confidence, '1%');
+  });
+
+  test('confidence is rendered as a 0-100 percentage and clamped', () async {
+    Future<String> probeWith(Object confidence) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        return <String, dynamic>{
+          'reachable': true,
+          'classification': 'printer',
+          'confidence': confidence,
+        };
+      });
+      final result = await TolbaBridge().probeHostAddress('192.168.1.52', 631);
+      return result.confidence;
+    }
+
+    expect(await probeWith(0), '0%');
+    expect(await probeWith(73), '73%');
+    expect(await probeWith(100), '100%');
+    expect(await probeWith(140), '100%');
+    expect(await probeWith(-5), '0%');
+    expect(await probeWith('64'), '64%');
+  });
+
+  test('confidenceScore is used when confidence is absent', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      return <String, dynamic>{
+        'reachable': true,
+        'classification': 'printer',
+        'confidenceScore': 42,
+      };
+    });
+
+    final bridge = TolbaBridge();
+    final result = await bridge.probeHostAddress('192.168.1.53', 631);
+    expect(result.confidence, '42%');
   });
 
   test('missing bridge method returns a structured unavailable result', () async {

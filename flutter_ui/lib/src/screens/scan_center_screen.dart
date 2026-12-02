@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../navigation/app_destinations.dart';
+import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
+import '../models/scan_adjustment.dart';
+import '../widgets/scan_options.dart';
+import 'brain_strings.dart';
+import 'scan_strings.dart';
 
 /// Truthful scanner surface. It exposes only capabilities returned by the
 /// native eSCL/AirScan probe. Single-page acquisition, ADF selection, camera
@@ -22,8 +28,18 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   Map<String, dynamic>? _capabilities;
   bool _loading = false;
   bool _scanning = false;
+  // A partial scan or a timeout stays on screen until dismissed.
+  String? _notice;
   bool _cameraBusy = false;
-  String? _error;
+  // Error is stored as a key (+ optional detail) and localized in build(), so a
+  // language change never leaves a stale-language message on screen.
+  String? _errorKey;
+  String? _errorDetail;
+  ScanChoices _choices = const ScanChoices();
+  ScanSelection _sel = const ScanSelection(useAdf: false);
+
+  String _t(String key) =>
+      scanText(Localizations.localeOf(context).languageCode, key);
 
   @override
   void initState() {
@@ -36,12 +52,16 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   Future<void> _load() async {
     final id = _printerId;
     if (id == null || id.isEmpty) {
-      setState(() => _error = 'لا توجد طابعة محددة لفحص إمكانيات المسح.');
+      setState(() {
+        _errorKey = 'noPrinter';
+        _errorDetail = null;
+      });
       return;
     }
     setState(() {
       _loading = true;
-      _error = null;
+      _errorKey = null;
+      _errorDetail = null;
     });
     try {
       final result = await widget.bridge.getScannerCapabilities(id)
@@ -49,13 +69,16 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
       if (!mounted) return;
       setState(() {
         _capabilities = result;
+        _choices = ScanChoices.fromCapabilities(result);
+        _sel = ScanSelection.defaults(_choices);
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'تعذر الاستعلام عن إمكانيات الماسح: $e';
+        _errorKey = 'queryFailed';
+        _errorDetail = '$e';
       });
     }
   }
@@ -69,31 +92,100 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   Future<void> _scanOnePage() async {
     final id = _printerId;
     if (id == null || id.isEmpty || _scanning) return;
-    setState(() => _scanning = true);
+    setState(() {
+      _scanning = true;
+      // A warning about the previous scan must not outlive it.
+      _notice = null;
+    });
+    // The resolution the user is asking for, kept so the engine's answer can be
+    // compared with it instead of assumed.
+    final requestedDpi = _sel.dpi ?? 300;
     final result = await widget.bridge.scanOnePage(
       id,
-      useAdf: _capabilities?['adf'] == true,
+      useAdf: _sel.useAdf,
+      duplex: _sel.effectiveDuplex(_choices),
+      // Only values the scanner advertised are sent; null keeps the engine default.
+      resolutionDpi: requestedDpi,
+      colorMode: _sel.colorMode ?? 'RGB24',
+      paperSize: _sel.paperSize ?? 'A4',
     ).timeout(
       const Duration(seconds: 45),
       onTimeout: () => const {'available': true, 'ok': false, 'reason': 'TIMEOUT'},
     );
     if (!mounted) return;
     setState(() => _scanning = false);
+    final code = '${result['reason'] ?? ''}';
+    // The host decides the real resolution; it reports the difference in the
+    // same map, and nothing here is shown unless it did.
+    final adjustment = ScanAdjustment.fromMap(result, requestedDpi: requestedDpi);
+    final dpiChanged = adjustment != null && adjustment.usedDifferentDpi(requestedDpi);
+    final lang = Localizations.localeOf(context).languageCode;
+    // A notice left on this screen is not read if the app has already moved on.
+    var navigatedAway = false;
     String message;
     if (result['ok'] == true) {
       final path = result['outputPath']?.toString() ?? '';
       final preview = await widget.bridge.useScannedFile(path);
       if (!mounted) return;
+      final pages = result['pages'];
+      final count = pages is num ? pages.toInt() : 0;
+      // The name the file was saved under: the host's own name when it sends
+      // one, otherwise the last part of the output path. Never a full path.
+      final savedName = scanSavedName(result['fileName'], path);
+      final extra = [
+        if (savedName.isNotEmpty) '${bs(lang, 'scan.savedAs')}: $savedName',
+        // Feeder scans are merged into one PDF; say how many pages it holds.
+        if (count > 1) '${_t('pagesScanned')}: $count',
+        if (scanHitPageLimit('${result['reason']}')) _t('pageLimit'),
+        // The engine can scan at a resolution other than the one asked for.
+        // Saying so is the difference between a surprise and a known trade-off.
+        if (dpiChanged)
+          scanDpiAdjustedText(lang, adjustment.dpiUsed!, adjustment.adjustedFrom ?? requestedDpi),
+      ].join(' ');
       if (preview != null) {
-        message = 'اكتمل المسح وتمت إضافة المستند إلى مسار الملفات.';
+        message = extra.isEmpty ? _t('scanDoneAdded') : '${_t('scanDoneAdded')} $extra';
+        navigatedAway = true;
         widget.setSection(AppSection.printSource);
       } else {
-        message = 'اكتمل المسح: $path';
+        // savedName is already in extra; never repeat it, and never show a full
+        // path in a snackbar (the comment above this block says so).
+        final base = savedName.isEmpty && path.isNotEmpty
+            ? '${_t('scanDone')}: $path'
+            : _t('scanDone');
+        message = extra.isEmpty ? base : '$base $extra';
       }
     } else {
-      message = 'تعذر المسح: ${result['reason'] ?? 'UNKNOWN'}';
+      // The code is only ever in 'reason'. Unknown codes get a generic localized message.
+      final key = scanReasonKey(code) ?? 'refGeneric';
+      final http = scanHttpStatus(code);
+      final suggested = adjustment?.suggestedDpi;
+      if (suggested != null) {
+        // The engine named a resolution it does support: the refusal says so
+        // instead of leaving the user to guess, and nothing is started.
+        message = key == 'refDpi'
+            ? scanDpiRefusalSuggested(lang, suggested)
+            : '${_t(key)} ${scanDpiSuggestedText(lang, suggested)}';
+      } else {
+        message = _t(key);
+      }
+      if (http != null) message = '$message ($http)';
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    // A partial scan or a timeout is exactly what must not be missed, so it stays
+    // on screen until dismissed instead of riding a four second snackbar.
+    final persistent = !navigatedAway &&
+        (code == 'TIMEOUT' ||
+            scanHitPageLimit(code) ||
+            scanReasonKey(code) == 'refPartial' ||
+            // A scan that came out at a different resolution than the one asked
+            // for is not an error, but it is exactly the kind of thing a
+            // snackbar hides. When the app moves on it rides the snackbar
+            // instead, because a notice on a screen the user left is not read.
+            dpiChanged);
+    if (persistent) {
+      setState(() => _notice = message);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _captureCamera() async {
@@ -105,11 +197,11 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     if (result != null && result['fileName'] != null) {
       widget.setSection(AppSection.printSource);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم التقاط الصورة وإضافتها إلى مسار الملفات.')),
+        SnackBar(content: Text(_t('cameraAdded'))),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر التقاط الصورة أو تم إلغاء الكاميرا.')),
+        SnackBar(content: Text(_t('cameraFailed'))),
       );
     }
   }
@@ -119,43 +211,85 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     final available = _capabilities?['available'] == true;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('مركز المسح')),
+      appBar: AppBar(title: Text(_t('title'))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(TolbaSpacing.xl),
           children: [
-            Text('إمكانيات المسح الفعلية', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            const Text('يتم عرض ما أكدته الطابعة عبر eSCL/AirScan فقط؛ لا يتم إنشاء حالة ماسح افتراضية.'),
-            const SizedBox(height: 20),
-            if (_loading) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
-            if (!_loading && _error != null) _StatusCard(icon: Icons.error_outline, text: _error!, color: theme.colorScheme.error),
-            if (!_loading && _error == null && !available)
+            Semantics(
+              header: true,
+              child: Text(_t('heading'), style: theme.textTheme.headlineSmall),
+            ),
+            const SizedBox(height: TolbaSpacing.sm),
+            Text(_t('intro')),
+            if (_notice != null) ...[
+              const SizedBox(height: TolbaSpacing.lg),
+              InlineBanner(
+                key: const ValueKey('scan-notice'),
+                variant: InlineBannerVariant.warning,
+                message: _notice!,
+                actionLabel: Localizations.localeOf(context).languageCode == 'ar' ? 'إخفاء' : 'Dismiss',
+                onAction: () => setState(() => _notice = null),
+              ),
+            ],
+            const SizedBox(height: TolbaSpacing.xl),
+            if (_loading)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(TolbaSpacing.xxxl),
+                  child: CircularProgressIndicator(semanticsLabel: _t('loading')),
+                ),
+              ),
+            if (!_loading && _errorKey != null)
+              _StatusCard(
+                icon: Icons.error_outline,
+                text: _errorDetail == null
+                    ? _t(_errorKey!)
+                    : '${_t(_errorKey!)}: $_errorDetail',
+                color: theme.colorScheme.error,
+                live: true,
+              ),
+            if (!_loading && _errorKey == null && !available)
               _StatusCard(
                 icon: Icons.document_scanner_outlined,
                 text: (_capabilities?['reason']?.toString().isNotEmpty == true)
                     ? _capabilities!['reason'].toString()
-                    : 'لم تُثبت الطابعة دعم المسح عبر eSCL/AirScan.',
+                    : _t('notProven'),
               ),
-            if (!_loading && available) ...[
-              _StatusCard(icon: Icons.check_circle_outline, text: 'تم اكتشاف ماسح حقيقي عبر ${_capabilities?['protocol'] ?? 'eSCL'}.'),
+            // A failed refresh must not leave the previous "scanner found" state
+            // under the error card: that reads as two contradictory answers.
+            if (!_loading && _errorKey == null && available) ...[
+              _StatusCard(icon: Icons.check_circle_outline, text: '${_t('found')} ${_capabilities?['protocol'] ?? 'eSCL'}.'),
               const SizedBox(height: 12),
-              _CapabilitySection(title: 'الدقة (DPI)', values: _strings('resolutionsDpi')),
-              _CapabilitySection(title: 'أوضاع الألوان', values: _strings('colorModes')),
-              _CapabilitySection(title: 'أحجام الصفحات', values: _strings('pageSizes')),
-              _CapabilitySection(title: 'مصادر الورق', values: [
+              _CapabilitySection(title: _t('dpi'), values: _strings('resolutionsDpi')),
+              _CapabilitySection(title: _t('colorModes'), values: _strings('colorModes')),
+              _CapabilitySection(title: _t('pageSizes'), values: _strings('pageSizes')),
+              _CapabilitySection(title: _t('sources'), values: [
                 if (_capabilities?['flatbed'] == true) 'Flatbed',
                 if (_capabilities?['adf'] == true) 'ADF',
                 if (_capabilities?['duplex'] == true) 'Duplex',
               ]),
+              _OptionsCard(
+                choices: _choices,
+                selection: _sel,
+                t: _t,
+                onChanged: (s) => setState(() => _sel = s),
+              ),
+              if (_choices.formats.isNotEmpty)
+                _CapabilitySection(title: _t('formats'), values: _choices.formats),
+              if (_choices.feederCapacity != null)
+                _StatusCard(
+                  icon: Icons.layers_outlined,
+                  text: '${_t('feeder')}: ${_choices.feederCapacity} ${_t('sheets')}',
+                ),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: _scanning ? null : _scanOnePage,
                 icon: _scanning
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.document_scanner_outlined),
-                label: Text(_scanning ? 'جارٍ المسح…' : 'مسح صفحة واحدة'),
+                label: Text(_scanning ? _t('scanning') : _t('scanOne')),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -163,10 +297,10 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                 icon: _cameraBusy
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.camera_alt_outlined),
-                label: Text(_cameraBusy ? 'جارٍ فتح الكاميرا…' : 'التقاط من الكاميرا'),
+                label: Text(_cameraBusy ? _t('cameraBusy') : _t('camera')),
               ),
               const SizedBox(height: 12),
-              const _StatusCard(icon: Icons.info_outline, text: 'يتم حفظ المستند الناتج في مساحة التطبيق المحلية. إدارة المستندات متعددة الصفحات المتقدمة ما زالت تحتاج مسارًا مستقلًا.'),
+              _StatusCard(icon: Icons.info_outline, text: _t('storageNote')),
             ],
           ],
         ),
@@ -175,19 +309,90 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   }
 }
 
+/// Scan options built only from advertised capabilities. A group with fewer
+/// than two real choices is hidden (nothing to choose).
+class _OptionsCard extends StatelessWidget {
+  const _OptionsCard({required this.choices, required this.selection, required this.t, required this.onChanged});
+  final ScanChoices choices;
+  final ScanSelection selection;
+  final String Function(String) t;
+  final ValueChanged<ScanSelection> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = choices;
+    final s = selection;
+    final groups = <Widget>[
+      if (c.canChooseSource)
+        _group(context, t('optSource'), [
+          _chip(t('srcGlass'), !s.useAdf, () => onChanged(s.copyWith(useAdf: false, duplex: false)), 'opt-glass'),
+          _chip(t('srcAdf'), s.useAdf, () => onChanged(s.copyWith(useAdf: true)), 'opt-adf'),
+        ]),
+      if (s.useAdf && c.adfDuplex)
+        _group(context, t('optDuplex'), [
+          _chip(t('optDuplex'), s.duplex, () => onChanged(s.copyWith(duplex: !s.duplex)), 'opt-duplex'),
+        ]),
+      if (c.colorTokens.length > 1)
+        _group(context, t('optColor'), [
+          for (final tok in c.colorTokens)
+            _chip(scanColorKey(tok) == null ? tok : t(scanColorKey(tok)!), s.colorMode == tok,
+                () => onChanged(s.copyWith(colorMode: tok)), 'opt-color-$tok'),
+        ]),
+      if (c.paperSizes.length > 1)
+        _group(context, t('optPaper'), [
+          for (final p in c.paperSizes)
+            _chip(p, s.paperSize == p, () => onChanged(s.copyWith(paperSize: p)), 'opt-paper-$p'),
+        ]),
+      if (c.dpis.length > 1)
+        _group(context, t('optDpi'), [
+          for (final d in c.dpis) _chip('$d', s.dpi == d, () => onChanged(s.copyWith(dpi: d)), 'opt-dpi-$d'),
+        ]),
+    ];
+    if (groups.isEmpty) return const SizedBox.shrink();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Semantics(header: true, child: Text(t('options'), style: Theme.of(context).textTheme.titleMedium)),
+          for (final g in groups) ...[const SizedBox(height: 12), g],
+        ]),
+      ),
+    );
+  }
+
+  Widget _group(BuildContext context, String title, List<Widget> chips) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: chips),
+        ],
+      );
+
+  Widget _chip(String label, bool selected, VoidCallback onTap, String key) => ChoiceChip(
+        key: ValueKey(key),
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onTap(),
+      );
+}
+
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.icon, required this.text, this.color});
+  const _StatusCard({required this.icon, required this.text, this.color, this.live = false});
   final IconData icon;
   final String text;
   final Color? color;
+  final bool live;
   @override
   Widget build(BuildContext context) => Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(TolbaSpacing.lg),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(icon, color: color),
-            const SizedBox(width: 12),
-            Expanded(child: Text(text)),
+            ExcludeSemantics(child: Icon(icon, color: color)),
+            const SizedBox(width: TolbaSpacing.md),
+            // The live region belongs on the text itself: a container node with
+            // no label would announce nothing.
+            Expanded(child: Semantics(liveRegion: live, child: Text(text))),
           ]),
         ),
       );
@@ -204,11 +409,27 @@ class _CapabilitySection extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: values.map((v) => Chip(label: Text(v))).toList()),
         ]),
       ),
     );
   }
+}
+
+/// File name to show after a scan. Takes the host's name if it sent one,
+/// else the last segment of [path]. Path separators and control characters
+/// are cut and the length is capped, so a stray value cannot flood the UI.
+String scanSavedName(Object? hostName, String path) {
+  String last(String v) {
+    final parts = v.split(RegExp(r'[\\/]'));
+    return parts.isEmpty ? '' : parts.last;
+  }
+
+  final raw = hostName is String && hostName.trim().isNotEmpty
+      ? last(hostName.trim())
+      : last(path.trim());
+  final clean = raw.replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), '').trim();
+  return clean.length > 80 ? clean.substring(0, 80) : clean;
 }

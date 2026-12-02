@@ -1,0 +1,401 @@
+import '../dialect/arabic_dialect.dart';
+import '../dialect/brain_dialects.dart';
+import '../models/brain_models.dart';
+import '../widgets/unsupported_feature_strings.dart';
+
+/// Strings for the suggestion surfaces, consent screen and saved-suggestions
+/// screen. Kept out of the ARB files on purpose (separate, easy to review).
+///
+/// The Arabic text is Egyptian-friendly Modern Standard Arabic and is
+/// MARKED FOR NATIVE REVIEW: do not treat it as final copy.
+/// Every entry below is part of that review (`kBrainStringsNeedNativeReview`).
+const bool kBrainStringsNeedNativeReview = true;
+
+String bs(String languageCode, String key) {
+  final entry = _brainStrings[key];
+  if (entry == null) return '';
+  if (languageCode == 'ar' && !kBrainNoDialect(key)) {
+    final v = _dialectOverride(brainDialectOverride, key);
+    if (v != null) return v;
+  }
+  return entry[languageCode == 'ar' ? 'ar' : 'en'] ?? entry['en'] ?? '';
+}
+
+/// Consent and delete/reset wording always uses the standard text, never a
+/// dialect: people must read exactly what they agree to or erase.
+bool kBrainNoDialect(String key) =>
+    key.startsWith('consent.') ||
+    key.startsWith('dialect.') ||
+    key.endsWith('.reset') ||
+    key.endsWith('.resetBody') ||
+    key.endsWith('.resetPhrases') ||
+    key.endsWith('.resetPhrasesBody') ||
+    key.endsWith('.delete') ||
+    key.endsWith('.cancel');
+
+String? _dialectOverride(
+    Map<String, String>? Function(ArabicDialect) pick, String key) {
+  final d = DialectState.effective;
+  if (d == ArabicDialect.cairene) return null;
+  return pick(d)?[key];
+}
+
+/// Alexandrian or Saidi text for a key, or null (Cairene shows then).
+Map<String, String>? brainDialectOverride(ArabicDialect d) =>
+    d == ArabicDialect.alexandrian ? kBrainAlexandrian : kBrainSaidi;
+
+/// Fault and action keys the UI can explain (Team 1 enums). A fault key not
+/// in this list falls back to the generic `fault.UNKNOWN` line.
+const List<String> kKnownFaultKeys = <String>[
+  'PRINTER_OFFLINE',
+  'PAPER_EMPTY',
+  'PAPER_JAMMED',
+  'TONER_LOW',
+  'TONER_EMPTY',
+  'TRAY_MISMATCH',
+  'SLOW_RESPONSE',
+  'UNKNOWN',
+];
+
+const List<String> kKnownActionKeys = <String>[
+  'CHECK_POWER_AND_NETWORK',
+  'REFILL_PAPER',
+  'CLEAR_JAM',
+  'REPLACE_TONER',
+  'SWITCH_TRAY',
+  'RETRY_LATER',
+  'USE_ANOTHER_PRINTER',
+];
+
+String faultText(String languageCode, String faultKey) => bs(
+    languageCode,
+    kKnownFaultKeys.contains(faultKey) ? 'fault.$faultKey' : 'fault.UNKNOWN');
+
+String actionText(String languageCode, String actionKey) =>
+    bs(languageCode, 'action.$actionKey');
+
+/// The six settings, named for the lines below.
+String settingText(String languageCode, String key) =>
+    bs(languageCode, 'setting.$key');
+
+/// One short question for a value the request left open.
+String clarifyText(String languageCode, String key) =>
+    bs(languageCode, 'clarify.$key');
+
+/// One line saying why a setting stayed as it was. [reason] is a host code;
+/// a code this build does not know gets the plain wording.
+String refusalText(String languageCode, String reason, String settingKey) {
+  // Finishing (staple, punch, bind) the printer cannot do: it names the thing
+  // and says it was not applied, whatever the code.
+  if (kFinishingKeys.contains(settingKey)) {
+    return finishingRefusalText(languageCode, settingKey);
+  }
+  final key =
+      kRefusalReasons.contains(reason) ? 'refuse.$reason' : 'refuse.UNKNOWN';
+  return bs(languageCode, key)
+      .replaceAll('{setting}', settingText(languageCode, settingKey));
+}
+
+/// Every key defined below, for the parity test.
+Iterable<String> get brainStringKeys => _brainStrings.keys;
+
+const Map<String, Map<String, String>> _brainStrings = {
+  // ---- suggestions in print setup ----
+  'suggest.history': {
+    'en': 'Pre-selected based on your last prints',
+    'ar': 'تم الاختيار مسبقًا بناءً على آخر طباعاتك',
+  },
+  'suggest.printer': {
+    'en': 'Pre-selected for this printer',
+    'ar': 'تم الاختيار مسبقًا لهذه الطابعة',
+  },
+  'suggest.undo': {'en': 'Undo', 'ar': 'تراجع'},
+
+  // ---- free-text request in print setup ----
+  'request.label': {'en': 'Tell us how you want it', 'ar': 'اكتب كيف تريد الطباعة'},
+  'request.hint': {
+    'en': 'For example: color, both sides',
+    'ar': 'مثال: ملون وعلى الوجهين',
+  },
+  'request.same': {
+    'en': 'Already set that way. Nothing changed.',
+    'ar': 'الإعدادات مضبوطة بهذا الشكل بالفعل. لم يتغير شيء.',
+  },
+  'request.unsupported': {
+    'en': 'This printer does not offer that option. Nothing changed.',
+    'ar': 'هذه الطابعة لا توفر هذا الخيار. لم يتغير شيء.',
+  },
+  'request.go': {'en': 'Apply', 'ar': 'تطبيق'},
+  'request.local': {'en': 'Handled on this phone', 'ar': 'تتم المعالجة على هذا الهاتف'},
+  'request.done': {'en': 'Settings updated from your note', 'ar': 'تم تحديث الإعدادات من ملاحظتك'},
+  'request.none': {
+    'en': 'Could not match that to a setting. Choose below.',
+    'ar': 'تعذر ربط ذلك بإعداد. اختر من الأسفل.',
+  },
+
+  // ---- what the document looks like ----
+  'doc.label': {'en': 'Looks like', 'ar': 'يبدو أنه'},
+  'doc.photo': {'en': 'a photo', 'ar': 'صورة'},
+  'doc.document': {'en': 'a document', 'ar': 'مستند'},
+  'doc.spreadsheet': {'en': 'a spreadsheet', 'ar': 'جدول بيانات'},
+  'doc.slides': {'en': 'slides', 'ar': 'عرض تقديمي'},
+  'doc.form': {'en': 'a form', 'ar': 'نموذج'},
+  'doc.id_card': {'en': 'an ID card', 'ar': 'بطاقة هوية'},
+  'doc.receipt': {'en': 'a receipt', 'ar': 'إيصال'},
+  'doc.other': {'en': 'a file', 'ar': 'ملف'},
+
+  // ---- job failure help and scan name ----
+  'jobfault.title': {'en': 'Why it failed and what to try', 'ar': 'لماذا فشلت وماذا تجرب'},
+  'scan.savedAs': {'en': 'Saved as', 'ar': 'تم الحفظ باسم'},
+
+  // ---- fault explanations in diagnostics ----
+  'fault.title': {'en': 'What this usually means', 'ar': 'ماذا يعني هذا عادةً'},
+  'fault.PRINTER_OFFLINE': {
+    'en': 'The printer cannot be reached on the network.',
+    'ar': 'لا يمكن الوصول إلى الطابعة على الشبكة.',
+  },
+  'fault.PAPER_EMPTY': {
+    'en': 'The printer is out of paper.',
+    'ar': 'الورق في الطابعة خلص.',
+  },
+  'fault.PAPER_JAMMED': {
+    'en': 'Paper is stuck inside the printer.',
+    'ar': 'فيه ورقة عالقة داخل الطابعة.',
+  },
+  'fault.TONER_LOW': {
+    'en': 'Toner or ink is running low.',
+    'ar': 'الحبر أو التونر قارب على الانتهاء.',
+  },
+  'fault.TONER_EMPTY': {
+    'en': 'Toner or ink has run out.',
+    'ar': 'الحبر أو التونر خلص.',
+  },
+  'fault.TRAY_MISMATCH': {
+    'en': 'The paper in the tray does not match the job.',
+    'ar': 'الورق الموجود في الدرج لا يطابق المطلوب في الطباعة.',
+  },
+  'fault.SLOW_RESPONSE': {
+    'en': 'The printer is answering slowly.',
+    'ar': 'الطابعة بطيئة في الرد.',
+  },
+  'fault.UNKNOWN': {
+    'en': 'We could not tell exactly what is wrong. Check the printer and try again.',
+    'ar': 'لم نتمكن من معرفة المشكلة بالضبط. افحص الطابعة وحاول مرة أخرى.',
+  },
+  'action.CHECK_POWER_AND_NETWORK': {
+    'en': 'Check that the printer is on and on the same Wi-Fi as this phone.',
+    'ar': 'تأكد أن الطابعة شغالة وعلى نفس شبكة الواي فاي التي عليها الهاتف.',
+  },
+  'action.REFILL_PAPER': {
+    'en': 'Load paper in the tray.',
+    'ar': 'ضع ورقًا في الدرج.',
+  },
+  'action.CLEAR_JAM': {
+    'en': 'Open the covers and remove the stuck paper.',
+    'ar': 'افتح الأغطية وأخرج الورقة العالقة.',
+  },
+  'action.REPLACE_TONER': {
+    'en': 'Replace the toner or ink cartridge.',
+    'ar': 'غيّر خرطوشة الحبر أو التونر.',
+  },
+  'action.SWITCH_TRAY': {
+    'en': 'Choose another tray, or load the right paper in this one.',
+    'ar': 'اختر درجًا آخر، أو ضع الورق المناسب في هذا الدرج.',
+  },
+  'action.RETRY_LATER': {
+    'en': 'Wait a minute and try again.',
+    'ar': 'انتظر دقيقة ثم حاول مرة أخرى.',
+  },
+  'action.USE_ANOTHER_PRINTER': {
+    'en': 'Try another printer.',
+    'ar': 'جرّب طابعة أخرى.',
+  },
+
+  // ---- consent (shown when a cloud key is added) ----
+  'consent.title': {
+    'en': 'Use your own cloud key?',
+    'ar': 'تستخدم مفتاحك السحابي؟',
+  },
+  'consent.sent': {
+    'en': 'What is sent: technical facts only, such as printer model, print '
+        'options, document type, page count and error codes. Never file '
+        'contents, file names or document text.',
+    'ar': 'ما الذي يتم إرساله: معلومات تقنية فقط، مثل طراز الطابعة وخيارات '
+        'الطباعة ونوع المستند وعدد الصفحات ورموز الأعطال. لا يتم إرسال '
+        'محتوى الملفات ولا أسماءها ولا نص المستندات أبدًا.',
+  },
+  'consent.to': {
+    'en': 'Sent to: the provider you chose',
+    'ar': 'يُرسل إلى: المزود الذي اخترته',
+  },
+  'consent.optional': {
+    'en': 'This is optional. The app works without it, using suggestions that '
+        'stay on this device.',
+    'ar': 'هذا اختياري. التطبيق يعمل بدونه، بالاقتراحات التي تبقى على هذا '
+        'الجهاز.',
+  },
+  'consent.learn': {
+    'en': 'Answers you accept may be saved on this device to improve your '
+        'suggestions. You can see and delete them in Settings.',
+    'ar': 'الإجابات التي تقبلها قد تُحفظ على هذا الجهاز لتحسين اقتراحاتك. '
+        'تقدر تشوفها وتحذفها من الإعدادات.',
+  },
+  'consent.revoke': {
+    'en': 'You can turn this off any time by removing the key in Settings.',
+    'ar': 'تقدر توقف هذا في أي وقت بحذف المفتاح من الإعدادات.',
+  },
+  'consent.accept': {'en': 'Accept and save key', 'ar': 'موافق وحفظ المفتاح'},
+  'consent.decline': {'en': 'Decline', 'ar': 'رفض'},
+  'consent.declined': {
+    'en': 'Key not saved. Cloud features stay off.',
+    'ar': 'لم يتم حفظ المفتاح. الميزات السحابية تبقى متوقفة.',
+  },
+  'consent.failed': {
+    'en': 'Could not record your choice, so the key was not saved.',
+    'ar': 'تعذر تسجيل اختيارك، لذلك لم يتم حفظ المفتاح.',
+  },
+
+  // ---- ask screen gate ----
+  'ask.needKey': {
+    'en': 'Add your own cloud key in Settings to use this section.',
+    'ar': 'أضف مفتاحك السحابي من الإعدادات لاستخدام هذا القسم.',
+  },
+  'ask.openSettings': {'en': 'Open Settings', 'ar': 'فتح الإعدادات'},
+
+  // ---- saved suggestions (settings) ----
+  'saved.title': {'en': 'Saved suggestions', 'ar': 'الاقتراحات المحفوظة'},
+  'saved.subtitle': {
+    'en': 'What this device remembered from choices you accepted',
+    'ar': 'ما حفظه هذا الجهاز من اختياراتك المقبولة',
+  },
+  'saved.empty': {'en': 'Nothing saved yet.', 'ar': 'لا يوجد شيء محفوظ بعد.'},
+  'saved.unavailable': {
+    'en': 'Saved suggestions are not available right now.',
+    'ar': 'الاقتراحات المحفوظة غير متاحة حاليًا.',
+  },
+  'saved.delete': {'en': 'Delete', 'ar': 'حذف'},
+  'saved.deleteBody': {
+    'en': 'Delete this saved suggestion? It cannot be undone.',
+    'ar': 'سيتم حذف هذا الاقتراح المحفوظ نهائيًا. هل تريد المتابعة؟',
+  },
+  'saved.reset': {'en': 'Delete all', 'ar': 'حذف الكل'},
+  'saved.resetBody': {
+    'en': 'All saved suggestions will be deleted from this device.',
+    'ar': 'سيتم حذف كل الاقتراحات المحفوظة من هذا الجهاز.',
+  },
+  'saved.cancel': {'en': 'Cancel', 'ar': 'إلغاء'},
+  'saved.failed': {
+    'en': 'That did not work. Try again.',
+    'ar': 'لم تنجح العملية. حاول مرة أخرى.',
+  },
+  'saved.kind.choice': {'en': 'Choice', 'ar': 'اختيار'},
+  'saved.kind.term': {'en': 'Term', 'ar': 'مصطلح'},
+  'saved.kind.habit': {'en': 'Habit', 'ar': 'عادة'},
+
+  // ---- what the app learned (settings) ----
+  'memory.title': {'en': 'What the app learned', 'ar': 'اللي التطبيق اتعلمه'},
+  'memory.subtitle': {
+    'en': 'Kept on this phone only. You can delete any of it.',
+    'ar': 'محفوظ على الموبايل ده بس. تقدر تمسح أي حاجة منه.',
+  },
+  'memory.learning': {'en': 'Keep learning from my choices', 'ar': 'كمّل تعلّم من اختياراتي'},
+  'memory.learningOff': {
+    'en': 'Learning is off. Nothing new is saved.',
+    'ar': 'التعلّم واقف. مفيش حاجة جديدة بتتحفظ.',
+  },
+  'memory.empty': {'en': 'Nothing learned yet.', 'ar': 'لسه مفيش حاجة اتعلمها.'},
+  'memory.unavailable': {
+    'en': 'This is not available right now.',
+    'ar': 'ده مش متاح دلوقتي.',
+  },
+  'memory.reset': {'en': 'Delete everything', 'ar': 'امسح كل حاجة'},
+  'memory.resetBody': {
+    'en': 'Everything the app learned will be deleted from this phone. This cannot be undone.',
+    'ar': 'كل اللي التطبيق اتعلمه هيتمسح من الموبايل ده. مينفعش ترجّعه.',
+  },
+  'memory.delete': {'en': 'Delete', 'ar': 'مسح'},
+  'memory.deleteBody': {
+    'en': 'Delete this one? It cannot be undone.',
+    'ar': 'تمسح الحاجة دي؟ مش هينفع ترجعها.',
+  },
+  'memory.cancel': {'en': 'Cancel', 'ar': 'إلغاء'},
+  'memory.failed': {
+    'en': 'That did not work. Try again.',
+    'ar': 'العملية ما نجحتش. جرب تاني.',
+  },
+  'memory.kind.example': {'en': 'Examples', 'ar': 'أمثلة'},
+  'memory.kind.glossary': {'en': 'Terms', 'ar': 'مصطلحات'},
+  'memory.kind.phrases': {'en': 'Learned phrases', 'ar': 'عبارات اتعلمها'},
+  'memory.resetPhrases': {'en': 'Delete learned phrases', 'ar': 'امسح العبارات اللي اتعلمها'},
+  'memory.resetPhrasesBody': {
+    'en': 'The phrases the app learned will be deleted from this phone. Other things it learned stay.',
+    'ar': 'العبارات اللي التطبيق اتعلمها هتتمسح من الموبايل ده. باقي اللي اتعلمه هيفضل.',
+  },
+  'memory.kind.pref': {'en': 'Preferences', 'ar': 'تفضيلات'},
+  'memory.kind.audit': {'en': 'Activity log', 'ar': 'سجل النشاط'},
+  'memory.kind.history': {'en': 'History', 'ar': 'السجل'},
+
+  // ---- provider choice (no hidden default) ----
+  'provider.choose': {'en': 'Choose a provider', 'ar': 'اختر المزود'},
+  'provider.required': {
+    'en': 'Choose a provider first, then save the key.',
+    'ar': 'اختر المزود أولًا، ثم احفظ المفتاح.',
+  },
+
+  // ---- Arabic wording choice (settings) ----
+  'dialect.title': {'en': 'Arabic wording', 'ar': 'لهجة الكلام'},
+  'dialect.auto': {'en': 'Automatic (follow what I type)', 'ar': 'تلقائي (حسب اللي بكتبه)'},
+  'dialect.cairene': {'en': 'Cairene (plain Egyptian)', 'ar': 'مصري (قاهري)'},
+  'dialect.alexandrian': {'en': 'Alexandrian', 'ar': 'إسكندراني'},
+  'dialect.saidi': {'en': 'Saidi', 'ar': 'صعيدي'},
+
+  // ---- settings tile text ----
+  'ask.tile': {'en': 'Ask about printing', 'ar': 'اسأل عن الطباعة'},
+
+  // ---- one question when the request left a value open ----
+  'clarify.paperSize': {'en': 'Which paper size?', 'ar': 'أنهي مقاس ورق تحب؟'},
+  'clarify.colorMode': {
+    'en': 'Color or black and white?',
+    'ar': 'تحب الطباعة ملونة ولا أبيض وأسود؟',
+  },
+  'clarify.duplexMode': {
+    'en': 'One side or both sides?',
+    'ar': 'تحب على وش واحد ولا الوشين؟',
+  },
+  'clarify.quality': {
+    'en': 'Normal quality or higher?',
+    'ar': 'تحب الجودة عادية ولا أعلى؟',
+  },
+  'clarify.paperSource': {'en': 'Which tray?', 'ar': 'تحب من أنهي درج؟'},
+  'clarify.copies': {'en': 'How many copies?', 'ar': 'تحب كام نسخة؟'},
+
+  // ---- the settings, named in one line ----
+  'setting.paperSize': {'en': 'paper size', 'ar': 'مقاس الورق'},
+  'setting.colorMode': {'en': 'color', 'ar': 'الألوان'},
+  'setting.duplexMode': {'en': 'double-sided printing', 'ar': 'الطباعة على الوشين'},
+  'setting.quality': {'en': 'quality', 'ar': 'الجودة'},
+  'setting.paperSource': {'en': 'the tray', 'ar': 'الدرج'},
+  'setting.copies': {'en': 'the number of copies', 'ar': 'عدد النسخ'},
+
+  // ---- why a setting stayed as it was (never swap a value in silence) ----
+  'refuse.NOT_SUPPORTED': {
+    'en': 'This printer cannot do {setting} that way, so the setting stayed as it was.',
+    'ar': 'الطابعة دي مش بتدعم {setting} بالشكل اللي طلبته، والإعداد فضل زي ما هو.',
+  },
+  'refuse.CAPABILITY_UNKNOWN': {
+    'en': 'We could not read what this printer can do, so the setting stayed as it was.',
+    'ar': 'معرفناش نقرا إمكانيات الطابعة، والإعداد فضل زي ما هو.',
+  },
+  'refuse.GATE_REJECTED': {
+    'en': 'The printer refused {setting} before sending, so the setting stayed as it was.',
+    'ar': 'الطابعة رفضت {setting} قبل ما نرسل، والإعداد فضل زي ما هو.',
+  },
+  'refuse.CONFLICT': {
+    'en': 'The request contradicted itself on {setting}, so the setting stayed as it was.',
+    'ar': 'الطلب كان فيه تعارض في {setting}، والإعداد فضل زي ما هو.',
+  },
+  'refuse.UNKNOWN': {
+    'en': 'This printer will not take {setting} that way, so the setting stayed as it was.',
+    'ar': 'الطابعة مش بتاخد {setting} بالشكل اللي طلبته، والإعداد فضل زي ما هو.',
+  },
+};

@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/shared_link_intake.dart';
 import 's1_strings.dart';
 
 /// Navigation shell:
@@ -41,6 +42,10 @@ class TolbaAppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // App level, once per session: holds the app lost (e.g. after a process
+    // death) are taken here, not per screen, so the notice is shown once and a
+    // dismissal sticks. The call is a no-op after the first one.
+    bridge.ensureDroppedUndoHoldsLoaded();
     final width = MediaQuery.of(context).size.width;
     final useRail = !TolbaBreakpoints.isCompact(width);
     final primary = destinations.where((d) => d.group == 'main').toList(growable: false);
@@ -102,7 +107,11 @@ class TolbaAppShell extends StatelessWidget {
       ],
     );
 
-    return PopScope(
+    // A link shared to the app is offered here, once, before anything is fetched.
+    return SharedLinkIntake(
+      bridge: bridge,
+      onReady: () => setSection(AppSection.preview),
+      child: PopScope(
       canPop: isHome,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !isHome) setSection(AppSection.dashboard);
@@ -147,6 +156,7 @@ class TolbaAppShell extends StatelessWidget {
                 ),
               ),
             ),
+      ),
     );
   }
 
@@ -160,6 +170,8 @@ class TolbaAppShell extends StatelessWidget {
     for (final d in [...primary, ...secondary]) {
       if (d.section == activeSection) return destinationLabel(l10n, d);
     }
+    // The question screen is not a destination (key-gated, opened from Settings).
+    if (activeSection == AppSection.aiAssistant) return l10n.navAiAssistant;
     // liveJob has no destination entry; the jobs label is the honest title.
     return l10n.navJobs;
   }

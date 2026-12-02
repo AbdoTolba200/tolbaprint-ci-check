@@ -83,7 +83,7 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
   });
 
-  testWidgets('wide layout uses a rail and exposes the 13 secondary destinations', (tester) async {
+  testWidgets('wide layout uses a rail and exposes the secondary destinations', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -94,7 +94,9 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     // Secondary destinations that were unreachable on wide screens before B4.
     expect(find.text('التشخيص'), findsOneWidget);
-    expect(find.text('مساعد الذكاء'), findsOneWidget);
+    // The question screen is not a destination: it appears only with a saved
+    // cloud key, so the rail must not offer it.
+    expect(find.text('مساعد الذكاء'), findsNothing);
     expect(find.text('خدمة الويب'), findsOneWidget);
 
     await tester.tap(find.text('التشخيص'));

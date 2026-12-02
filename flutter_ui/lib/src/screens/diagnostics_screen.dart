@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/diagnostic_row.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fault_explanation_line.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
@@ -272,6 +273,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   child: _buildProblemCard(context, l10n, diag),
                 ),
                 const SizedBox(height: 16),
+                FaultExplanationLine(
+                  key: ValueKey('fault-$effectiveId-${_lastRun?.millisecondsSinceEpoch}'),
+                  bridge: widget.bridge,
+                  printerId: effectiveId,
+                ),
                 if (_stepsOf(diag).isNotEmpty)
                   StaggeredEntrance(
                     index: 2,

@@ -211,7 +211,22 @@ void main() {
       var hasKey = false;
       const masked = 'AIza***789';
       final (bridge, calls) = bootBridge(
+        // The provider is an explicit choice now (no hidden default).
+        bootstrapPayload: const {
+          'printers': <Map<String, dynamic>>[],
+          'jobs': <Map<String, dynamic>>[],
+          'settings': <String, dynamic>{'aiProviderId': 'gemini'},
+        },
         respond: (method, args) => switch (method) {
+          // Cloud consent is recorded before the key is saved.
+          'getCloudConsentStatus' => {
+              'ok': true,
+              'accepted': false,
+              'acceptedVersion': 0,
+              'currentVersion': 1,
+            },
+          'grantCloudConsent' => {'ok': true, 'accepted': true, 'acceptedVersion': 1, 'currentVersion': 1},
+          'revokeCloudConsent' => {'ok': true, 'accepted': false},
           'getAiKeyStatus' => {
               'ok': true,
               'hasKey': hasKey,
@@ -268,8 +283,16 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('حفظ المفتاح'));
       await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 1)); // sheet slide-in
+      // Consent screen first: nothing is saved until Accept.
+      expect(find.byKey(const Key('consent-accept')), findsOneWidget);
+      expect(calls.containsKey('saveAiApiKey'), isFalse);
+      await tester.tap(find.byKey(const Key('consent-accept')));
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(seconds: 1));
 
+      expect(calls['grantCloudConsent']!['version'], 1);
+      expect(calls['grantCloudConsent']!['providerId'], 'gemini');
       expect(calls['saveAiApiKey']!['apiKey'], 'test-key-123');
       expect(find.text('تم حفظ المفتاح.'), findsOneWidget);
       expect(find.text('مفتاح محفوظ'), findsOneWidget);
@@ -294,6 +317,7 @@ void main() {
       await tester.tap(find.text('تأكيد'));
       await tester.pumpAndSettle();
       expect(calls.containsKey('clearAiApiKey'), isTrue);
+      expect(calls.containsKey('revokeCloudConsent'), isTrue);
       expect(find.text('تم مسح المفتاح.'), findsOneWidget);
       expect(find.text('لا يوجد مفتاح محفوظ'), findsOneWidget);
 

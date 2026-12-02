@@ -11,6 +11,8 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/diagnostic_row.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/photo_source_label.dart';
+import '../widgets/live_status_line.dart';
 import '../widgets/printer_card.dart' show PrinterVisual;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
@@ -19,6 +21,7 @@ import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/supplies_panel.dart';
+import '../widgets/tls_pin_card.dart';
 import 'live_job_screen.dart';
 import 'preview_screen.dart';
 import 'print_confirm_screen.dart';
@@ -61,6 +64,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
   final Set<String> _busy = <String>{};
   Timer? _autoRefreshTimer;
   bool _autoRefreshInFlight = false;
+  // When the last probe (manual or automatic) finished, for the hero's live
+  // status line. Null until the first one completes in this visit.
+  DateTime? _lastCheckedAt;
 
   @override
   void initState() {
@@ -81,12 +87,13 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
         widget.bridge.printerById(printerId) == null) {
       return;
     }
-    _autoRefreshInFlight = true;
+    setState(() => _autoRefreshInFlight = true);
     try {
       await widget.bridge
           .rescanPrinter(printerId)
           .timeout(const Duration(seconds: 20));
       if (mounted && widget.bridge.selectedPrinterId == printerId) {
+        _lastCheckedAt = DateTime.now();
         _invalidate();
       }
     } catch (_) {
@@ -94,6 +101,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
       // refresh must never replace it with a fabricated offline state/banner.
     } finally {
       _autoRefreshInFlight = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -196,12 +204,26 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
   /// Spec §5.1: let the user set (or remove) their own photo of the printer.
   Future<void> _photoMenu(BuildContext context, PrinterSummaryVm printer) async {
     final ar = Localizations.localeOf(context).languageCode == 'ar';
+    // What the hero shows right now, so the sheet can say where it comes from.
+    String currentSource = 'none';
+    try {
+      currentSource = (await _heroImageFuture)?.source ?? 'none';
+    } catch (_) {}
+    if (!context.mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              key: const ValueKey('printer-photo-current'),
+              dense: true,
+              leading: const Icon(Icons.image_outlined),
+              title: Text(ar ? 'الصورة الحالية' : 'Current image'),
+              subtitle: Text(photoSourceLabel(ar: ar, source: currentSource)),
+            ),
+            const Divider(height: 1),
             ListTile(
               key: const ValueKey('printer-photo-pick'),
               leading: const Icon(Icons.photo_library_rounded),
@@ -215,7 +237,11 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               key: const ValueKey('printer-photo-clear'),
               leading: const Icon(Icons.auto_fix_high_rounded),
               title: Text(ar ? 'استخدام الصورة التلقائية' : 'Use the automatic image'),
-              onTap: () => Navigator.of(ctx).pop('clear'),
+              // Only meaningful while a user photo is set.
+              enabled: canClearUserPhoto(currentSource),
+              onTap: canClearUserPhoto(currentSource)
+                  ? () => Navigator.of(ctx).pop('clear')
+                  : null,
             ),
           ],
         ),
@@ -223,8 +249,16 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     );
     if (choice == null || !context.mounted) return;
     if (choice == 'clear') {
-      await widget.bridge.clearPrinterImage(printer.id);
+      final cleared = await widget.bridge.clearPrinterImage(printer.id);
       if (mounted) _invalidate();
+      if (context.mounted) {
+        _snack(
+          context,
+          cleared
+              ? (ar ? 'رجعت الصورة التلقائية' : 'The automatic image is back')
+              : (ar ? 'تعذّر إزالة صورتك' : 'Could not remove your photo'),
+        );
+      }
       return;
     }
     final r = await widget.bridge.pickPrinterImage(printer.id);
@@ -237,7 +271,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     } else if (!r.cancelled && context.mounted) {
       final msg = switch (r.error) {
         'IMAGE_TOO_LARGE' => ar ? 'الصورة كبيرة جدًا (الحد 6 ميجا)' : 'The image is too large (6 MB max)',
-        'NOT_AN_IMAGE' => ar ? 'الملف ده مش صورة صالحة' : 'That file is not a valid image',
+        'NOT_AN_IMAGE' => ar ? 'الملف المختار ليس صورة صالحة' : 'That file is not a valid image',
         _ => ar ? 'تعذّر حفظ الصورة' : 'Could not save the photo',
       };
       _snack(context, msg);
@@ -247,33 +281,20 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
   /// Spec §15: rename the printer (the user's own display name).
   Future<void> _rename(BuildContext context, PrinterSummaryVm printer) async {
     final ar = Localizations.localeOf(context).languageCode == 'ar';
-    final controller = TextEditingController(text: printer.displayName);
+    // The dialog owns its controller: disposing one right after showDialog
+    // returns runs while the route is still animating out.
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ar ? 'تغيير اسم الطابعة' : 'Rename printer'),
-        content: TextField(
-          key: const ValueKey('printer-rename-field'),
-          controller: controller,
-          autofocus: true,
-          maxLength: 60,
-          decoration: InputDecoration(labelText: ar ? 'الاسم' : 'Name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(ar ? 'إلغاء' : 'Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('printer-rename-save'),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(ar ? 'حفظ' : 'Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _RenamePrinterDialog(ar: ar, initial: printer.displayName),
     );
-    controller.dispose();
-    if (name == null || name.isEmpty || name == printer.displayName) return;
+    if (name == null || name == printer.displayName) return;
+    if (name.isEmpty) {
+      // Saving an empty name changes nothing: say so instead of closing silently.
+      if (context.mounted) {
+        _snack(context, ar ? 'لا يمكن أن يكون الاسم فارغًا' : 'The name cannot be empty');
+      }
+      return;
+    }
     final result = await widget.bridge.renamePrinter(printer.id, name);
     if (!mounted || !context.mounted) return;
     if (result.ok) {
@@ -303,6 +324,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     // Always re-fuse the visual profile + details after a re-probe (or its
     // failure), and ALWAYS release the busy flag.
     if (mounted) {
+      if (result.ok) _lastCheckedAt = DateTime.now();
       _invalidate();
       setState(() => _busy.remove('refresh'));
     }
@@ -718,6 +740,12 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               ),
             ],
           ),
+          const SizedBox(height: TolbaSpacing.xs),
+          LiveStatusLine(
+            checking: busyRefresh || _autoRefreshInFlight,
+            intervalSeconds: 30,
+            lastCheckedAt: _lastCheckedAt,
+          ),
           const SizedBox(height: 10),
           // Action row — real bridge ops with per-action busy states.
           Wrap(
@@ -800,14 +828,16 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
         : lastSeenText;
   }
 
-  String _onlineLabel(String onlineState) =>
-      switch (onlineState.toUpperCase()) {
-        'ONLINE' || 'READY' => 'متصل',
-        'OFFLINE' => 'غير متصل',
-        'BUSY' => 'مشغولة',
-        'DEGRADED' => 'محدودة',
-        _ => 'الحالة غير مؤكدة',
-      };
+  String _onlineLabel(String onlineState) {
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    return switch (onlineState.toUpperCase()) {
+      'ONLINE' || 'READY' => ar ? 'متصل' : 'Online',
+      'OFFLINE' => ar ? 'غير متصل' : 'Offline',
+      'BUSY' => ar ? 'مشغولة' : 'Busy',
+      'DEGRADED' => ar ? 'محدودة' : 'Limited',
+      _ => ar ? 'الحالة غير مؤكدة' : 'Status unconfirmed',
+    };
+  }
 
   StatusBadgeVariant _onlineVariant(String onlineState) {
     final state = onlineState.toUpperCase();
@@ -863,6 +893,17 @@ class _OverviewTab extends StatelessWidget {
           key: ValueKey('credentials-${printer.id}-${printer.hasSavedCredentials}'),
           bridge: bridge,
           printer: printer,
+        ),
+        const SizedBox(height: 16),
+        // Spec 22/42: explicit, user-confirmed TLS certificate trust (IPPS).
+        TlsPinCard(
+          key: ValueKey('tls-pin-${printer.id}'),
+          load: () => bridge.getTlsPinStatus(printer.id),
+          // The op takes the printer id only: the engine pins what the printer
+          // presents now and answers CERT_CHANGED_SINCE_SHOWN when it moved on.
+          // The fingerprint is what the user compared on screen, not an argument.
+          trust: (_) => bridge.trustPrinterTlsCertificate(printer.id),
+          clear: () => bridge.clearPrinterTlsPin(printer.id),
         ),
       ],
     );
@@ -1174,7 +1215,13 @@ class _HeroThumb extends StatelessWidget {
     // image (DPR-aware, capped so huge-DPR devices stay bounded).
     final decodePx =
         (64 * MediaQuery.devicePixelRatioOf(context)).round().clamp(96, 256);
-    return SizedBox(
+    return Semantics(
+      image: true,
+      label: printer.catalogDisplayLabel.isNotEmpty
+          ? printer.catalogDisplayLabel
+          : printer.displayName,
+      child: ExcludeSemantics(
+        child: SizedBox(
       width: 64,
       height: 64,
       child: ClipRRect(
@@ -1201,6 +1248,8 @@ class _HeroThumb extends StatelessWidget {
             }
             return _network(image.remoteUrl!, fallback, decodePx);
           },
+        ),
+      ),
         ),
       ),
     );
@@ -1238,7 +1287,7 @@ class _HeroAction extends StatelessWidget {
     return OutlinedButton.icon(
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 38),
+        minimumSize: const Size(0, 44), // comfortable touch target (was 38)
         padding: const EdgeInsets.symmetric(horizontal: 12),
         side: BorderSide(
             color: dark ? TolbaColors.darkBorder : TolbaColors.border),
@@ -1265,3 +1314,53 @@ class _HeroAction extends StatelessWidget {
 
 /// Shared DiagnosticRow import shim — the real widget lives in
 /// widgets/diagnostic_row.dart and is imported above.
+
+/// Rename prompt. It owns its text controller so the controller outlives the
+/// dialog's closing animation.
+class _RenamePrinterDialog extends StatefulWidget {
+  const _RenamePrinterDialog({required this.ar, required this.initial});
+
+  final bool ar;
+  final String initial;
+
+  @override
+  State<_RenamePrinterDialog> createState() => _RenamePrinterDialogState();
+}
+
+class _RenamePrinterDialogState extends State<_RenamePrinterDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.ar ? 'تغيير اسم الطابعة' : 'Rename printer'),
+        content: TextField(
+          key: const ValueKey('printer-rename-field'),
+          controller: _controller,
+          autofocus: true,
+          maxLength: 60,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: widget.ar ? 'الاسم' : 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(widget.ar ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('printer-rename-save'),
+            onPressed: _submit,
+            child: Text(widget.ar ? 'حفظ' : 'Save'),
+          ),
+        ],
+      );
+}

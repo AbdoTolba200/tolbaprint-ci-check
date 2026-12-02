@@ -217,7 +217,7 @@ class _TestPageScreenState extends State<TestPageScreen> {
           ),
         _ => (
             TestPageStrings.of(context, 'badgeNone'),
-            const Color(0xFF9DB1CE),
+            TolbaColors.neutral,
           ),
       };
 
@@ -507,7 +507,7 @@ class _TestPageScreenState extends State<TestPageScreen> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF9DB1CE).withValues(alpha: 0.12),
+                    color: TolbaColors.neutral.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: Text(

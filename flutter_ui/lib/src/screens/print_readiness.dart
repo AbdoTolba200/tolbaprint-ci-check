@@ -22,6 +22,12 @@ class PrintReadiness {
     final out = <ReadinessBlocker>[];
     if (!hasPrinter) out.add(ReadinessBlocker.noPrinter);
     if (!setup.canSubmit) out.add(ReadinessBlocker.capabilityNotReady);
+    // A picked document whose page count the app never learned is its own
+    // reason; the generic line above does not explain it. Zero and below mean
+    // "not reported" (the engine's own convention), never "no pages".
+    if (!setup.canSubmit && setup.fileName.isNotEmpty && setup.pageCount <= 0) {
+      out.add(ReadinessBlocker.pageCountUnknown);
+    }
     return out;
   }
 

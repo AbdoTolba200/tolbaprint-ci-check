@@ -6,6 +6,7 @@ import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import 'printer_visual_panel.dart';
 import 'premium_widgets.dart';
+import 'supplies_strings.dart';
 
 /// Screens 07/08 — truthful supplies & trays rendering.
 ///
@@ -27,13 +28,25 @@ class InkLevelVm {
   final int? percent; // null = NOT REPORTED
 }
 
+/// Output bin as received (SNMP prtOutputTable via the merged status).
+/// [state] is one of FULL, NEAR_FULL, READY, UNKNOWN, NOT_REPORTED; anything
+/// else is shown as NOT_REPORTED. [freePercent] is null when not reported.
+class OutputBinVm {
+  const OutputBinVm({required this.name, required this.state, this.freePercent});
+  final String name;
+  final String state;
+  final int? freePercent;
+}
+
 class TrayVm {
   const TrayVm({required this.index, required this.fields});
   final int index;
   final Map<String, String> fields;
 }
 
-List<InkLevelVm> parseInkLevels(String inkLevelsJson) {
+/// [languageCode] picks the channel names; 'ar' stays the default so existing
+/// callers and tests are unchanged.
+List<InkLevelVm> parseInkLevels(String inkLevelsJson, {String languageCode = 'ar'}) {
   Map<String, dynamic>? parsed;
   try {
     final decoded = jsonDecode(inkLevelsJson.isEmpty ? '{}' : inkLevelsJson);
@@ -43,10 +56,10 @@ List<InkLevelVm> parseInkLevels(String inkLevelsJson) {
   }
   if (parsed == null || parsed.isEmpty) return const [];
   const meta = {
-    'K': ('أسود', Color(0xFF17243A)),
-    'C': ('سماوي', Color(0xFF00AECB)),
-    'M': ('أرجواني', Color(0xFFD539B5)),
-    'Y': ('أصفر', Color(0xFFF2C300)),
+    'K': Color(0xFF17243A),
+    'C': Color(0xFF00AECB),
+    'M': Color(0xFFD539B5),
+    'Y': Color(0xFFF2C300),
   };
   final levels = <InkLevelVm>[];
   for (final entry in meta.entries) {
@@ -54,8 +67,8 @@ List<InkLevelVm> parseInkLevels(String inkLevelsJson) {
     final value = raw is num ? raw.toInt() : int.tryParse('$raw');
     levels.add(InkLevelVm(
       key: entry.key,
-      label: entry.value.$1,
-      color: entry.value.$2,
+      label: suppliesText(languageCode, entry.key),
+      color: entry.value,
       // Anything outside 0..100 (e.g. -1 NOT-REPORTED, -2/-3 sensor states) is Unknown.
       percent: (value != null && value >= 0 && value <= 100) ? value : null,
     ));
@@ -71,6 +84,7 @@ List<TrayVm> parseTrays(String trayStatusJson) {
     for (var i = 0; i < decoded.length; i++) {
       final item = decoded[i];
       if (item is Map) {
+        if ('${item['kind']}' == 'output') continue; // output bins: parseOutputBins
         trays.add(TrayVm(
           index: i + 1,
           fields: item.map((k, v) => MapEntry('$k', '$v')),
@@ -78,6 +92,31 @@ List<TrayVm> parseTrays(String trayStatusJson) {
       }
     }
     return trays;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Output bins are entries of trayStatusJson with kind == "output"
+/// (name, state, freePercent). Never infers FULL: only a received FULL is FULL.
+List<OutputBinVm> parseOutputBins(String trayStatusJson) {
+  const known = {'FULL', 'NEAR_FULL', 'READY', 'UNKNOWN', 'NOT_REPORTED'};
+  try {
+    final decoded = jsonDecode(trayStatusJson.isEmpty ? '[]' : trayStatusJson);
+    if (decoded is! List) return const [];
+    final bins = <OutputBinVm>[];
+    for (final item in decoded) {
+      if (item is! Map || '${item['kind']}' != 'output') continue;
+      final rawState = '${item['state'] ?? ''}'.trim().toUpperCase();
+      final fp = item['freePercent'];
+      final pct = fp is num ? fp.toInt() : int.tryParse('$fp');
+      bins.add(OutputBinVm(
+        name: '${item['name'] ?? ''}'.trim(),
+        state: known.contains(rawState) ? rawState : 'NOT_REPORTED',
+        freePercent: (pct != null && pct >= 0 && pct <= 100) ? pct : null,
+      ));
+    }
+    return bins;
   } catch (_) {
     return const [];
   }
@@ -107,15 +146,18 @@ class SuppliesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inks = parseInkLevels(printer.inkLevelsJson);
+    final lang = Localizations.localeOf(context).languageCode;
+    String t(String k) => suppliesText(lang, k);
+    final inks = parseInkLevels(printer.inkLevelsJson, languageCode: lang);
     final trays = parseTrays(printer.trayStatusJson);
+    final bins = parseOutputBins(printer.trayStatusJson);
     final channels = _pviChannels;
     final pviTrays = _pviTrays;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('الحبر والتونر', style: Theme.of(context).textTheme.titleMedium),
+        Semantics(header: true, child: Text(t('inkTitle'), style: Theme.of(context).textTheme.titleMedium)),
         const SizedBox(height: 10),
         if (channels.isNotEmpty)
           Wrap(
@@ -126,9 +168,9 @@ class SuppliesPanel extends StatelessWidget {
         else if (inks.isNotEmpty)
           ...inks.map((ink) => _InkBar(ink: ink))
         else
-          const _UnknownBox(text: 'لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).'),
+          _UnknownBox(text: t('inkNone')),
         const SizedBox(height: 18),
-        Text('الأدراج والورق', style: Theme.of(context).textTheme.titleMedium),
+        Semantics(header: true, child: Text(t('trayTitle'), style: Theme.of(context).textTheme.titleMedium)),
         const SizedBox(height: 10),
         if (pviTrays.isNotEmpty)
           Column(children: [for (final tray in pviTrays) ...[
@@ -138,12 +180,21 @@ class SuppliesPanel extends StatelessWidget {
         else if (trays.isNotEmpty)
           ...trays.map((tray) => _TrayCard(tray: tray))
         else
-          const _UnknownBox(text: 'لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).'),
+          _UnknownBox(text: t('trayNone')),
+        if (bins.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Semantics(header: true, child: Text(t('outputTitle'), style: Theme.of(context).textTheme.titleMedium)),
+          const SizedBox(height: 10),
+          for (final bin in bins) ...[
+            _OutputBinCard(bin: bin),
+            const SizedBox(height: 8),
+          ],
+        ],
         const SizedBox(height: 18),
-        Text('حالات مرتجلة', style: Theme.of(context).textTheme.titleMedium),
+        Semantics(header: true, child: Text(t('statusTitle'), style: Theme.of(context).textTheme.titleMedium)),
         const SizedBox(height: 10),
-        _KeyValueRow(label: 'حالة التونر', value: printer.tonerStatus),
-        _KeyValueRow(label: 'حالة الورق', value: printer.paperStatus),
+        _KeyValueRow(label: t('tonerStatus'), value: printer.tonerStatus),
+        _KeyValueRow(label: t('paperStatus'), value: printer.paperStatus),
       ],
     );
   }
@@ -156,7 +207,13 @@ class _InkBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final percent = ink.percent;
-    return Padding(
+    final lang = Localizations.localeOf(context).languageCode;
+    return Semantics(
+      container: true,
+      label: ink.label,
+      value: percent == null ? suppliesText(lang, 'unknown') : '$percent%',
+      child: ExcludeSemantics(
+        child: Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
@@ -167,7 +224,7 @@ class _InkBar extends StatelessWidget {
           Expanded(
             child: percent == null
                 ? Text(
-                    'غير معروف (لم تُبلّغ الطابعة)',
+                    suppliesText(Localizations.localeOf(context).languageCode, 'unknownNotReported'),
                     style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12),
                   )
                 : ClipRRect(
@@ -184,7 +241,7 @@ class _InkBar extends StatelessWidget {
             width: 44,
             child: Text(
               percent == null ? '—' : '$percent%',
-              textAlign: TextAlign.left,
+              textAlign: TextAlign.end, // was physical left: wrong side in RTL
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
@@ -193,6 +250,75 @@ class _InkBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Friendly label for the two paper fields; other keys stay as received.
+String _trayFieldLabel(String lang, String key) =>
+    (key == 'mediaName' || key == 'mediaType') ? suppliesText(lang, key) : key;
+
+class _OutputBinCard extends StatelessWidget {
+  const _OutputBinCard({required this.bin});
+  final OutputBinVm bin;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = Localizations.localeOf(context).languageCode;
+    final cs = Theme.of(context).colorScheme;
+    final name = bin.name.isEmpty ? suppliesText(lang, 'outputDefault') : bin.name;
+    final stateText = suppliesText(lang, 'out${bin.state}');
+    final pct = bin.freePercent;
+    final warn = bin.state == 'FULL' || bin.state == 'NEAR_FULL';
+    final stateColor = bin.state == 'FULL'
+        ? cs.error
+        : warn
+            ? cs.tertiary
+            : cs.outline;
+    final spoken = pct == null
+        ? '$name, $stateText'
+        : '$name, $stateText, ${suppliesText(lang, 'freeSpace')} $pct%';
+    return Semantics(
+      container: true,
+      label: spoken,
+      child: ExcludeSemantics(
+        child: GlassCard(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(warn ? Icons.warning_amber_rounded : Icons.move_to_inbox_outlined,
+                      size: 18, color: stateColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                  ),
+                  Text(stateText,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: stateColor)),
+                ],
+              ),
+              if (pct != null) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(TolbaRadius.sm),
+                  child: LinearProgressIndicator(
+                    value: pct / 100.0,
+                    minHeight: 8,
+                    backgroundColor: cs.surfaceContainerHighest,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('${suppliesText(lang, 'freeSpace')}: $pct%',
+                    style: TextStyle(fontSize: 11, color: cs.outline)),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -209,7 +335,7 @@ class _TrayCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('الدرج ${tray.index}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+          Text('${suppliesText(Localizations.localeOf(context).languageCode, 'tray')} ${tray.index}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
           const SizedBox(height: 6),
           ...tray.fields.entries.map(
             (e) => Padding(
@@ -217,7 +343,7 @@ class _TrayCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${e.key}: ',
+                  Text('${_trayFieldLabel(Localizations.localeOf(context).languageCode, e.key)}: ',
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(context).colorScheme.outline)),
                   Expanded(child: Text(e.value, style: const TextStyle(fontSize: 12))),
@@ -266,7 +392,7 @@ class _KeyValueRow extends StatelessWidget {
           Text('$label: ', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
           Expanded(
             child: Text(
-              value.isEmpty ? 'غير معروف' : value,
+              value.isEmpty ? suppliesText(Localizations.localeOf(context).languageCode, 'unknown') : value,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),

@@ -16,6 +16,24 @@ void main() {
     expect(b, contains(ReadinessBlocker.capabilityNotReady));
   });
 
+  test('a picked document with no page count explains itself', () {
+    final unknownCount = PrintSetupVm.fromMap({
+      'canSubmit': false,
+      'fileName': 'invoice.pdf',
+      'pageCount': 0,
+    });
+    final b = PrintReadiness.blockers(hasPrinter: true, setup: unknownCount);
+    expect(b, contains(ReadinessBlocker.pageCountUnknown));
+  });
+
+  test('a ready setup never reports the page-count blocker', () {
+    final b = PrintReadiness.blockers(
+      hasPrinter: true,
+      setup: PrintSetupVm.fromMap({'canSubmit': true, 'fileName': 'a.pdf'}),
+    );
+    expect(b, isEmpty);
+  });
+
   test('optionLabel falls back to id', () {
     const options = [OptionItemVm(id: 'MONO', label: 'أبيض وأسود')];
     expect(PrintReadiness.optionLabel(options, 'MONO'), 'أبيض وأسود');

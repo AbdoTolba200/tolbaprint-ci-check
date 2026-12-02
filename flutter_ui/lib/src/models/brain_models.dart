@@ -1,0 +1,548 @@
+// View models for the on-device suggestion layer (suggestion bridge methods).
+//
+// Every parser is tolerant: a missing or wrongly typed field becomes an
+// honest default and never throws. The UI treats `ok == false` as "no
+// suggestion" and shows nothing.
+
+/// Print options a suggestion may carry. Anything else is dropped.
+const List<String> kSuggestionKeys = <String>[
+  'paperSize',
+  'colorMode',
+  'duplexMode',
+  'quality',
+];
+
+/// Extra keys a typed request may fill: the number of copies (a number
+/// string) and the paper tray. Only used by the free-text field.
+const List<String> kRequestExtraKeys = <String>['copies', 'paperSource'];
+
+/// Document kinds the host may report. Anything else is dropped.
+const List<String> kDocKinds = <String>[
+  'photo',
+  'document',
+  'spreadsheet',
+  'slides',
+  'form',
+  'receipt',
+  'id_card',
+  'other',
+];
+
+/// Longest free-text request the host accepts.
+const int kRequestMaxLength = 280;
+
+/// The settings the on-device model fills, and the only ones the UI reads
+/// back from it. A key outside this list is dropped.
+const List<String> kSettingKeys = <String>[
+  'paperSize',
+  'colorMode',
+  'duplexMode',
+  'quality',
+  'paperSource',
+  'copies',
+];
+
+/// Finishing the engine can be asked for but this app has no control for. A
+/// refusal may name one of these; a value or a question may not.
+const List<String> kFinishingKeys = <String>['staple', 'punch', 'bind'];
+
+/// Why a setting the user asked for could not be used as asked. Any other
+/// code, or none, gets the plain wording (`refuse.UNKNOWN`).
+const List<String> kRefusalReasons = <String>[
+  'NOT_SUPPORTED',
+  'CAPABILITY_UNKNOWN',
+  'GATE_REJECTED',
+  'CONFLICT',
+];
+
+/// A setting the user asked for that the printer will not take that way, and
+/// what the screen kept instead. The UI says this out loud: a value swapped
+/// without a word is a bug.
+class RefusalVm {
+  const RefusalVm({
+    required this.key,
+    this.requested = '',
+    this.applied = '',
+    this.reason = '',
+  });
+
+  /// One of [kSettingKeys]. The parser drops anything else.
+  final String key;
+
+  /// The value that was asked for (a host value id, or empty).
+  final String requested;
+
+  /// The value the screen kept (empty when nothing was set).
+  final String applied;
+
+  /// One of [kRefusalReasons], or empty when the host named none.
+  final String reason;
+
+  factory RefusalVm.fromMap(Map<dynamic, dynamic> map) => RefusalVm(
+        key: map['key']?.toString() ?? '',
+        requested: map['requested']?.toString() ?? '',
+        applied: map['applied']?.toString() ?? '',
+        // The host names the reason as `code` (older builds: `reason`).
+        reason: map['code']?.toString() ?? map['reason']?.toString() ?? '',
+      );
+}
+
+/// A value the request left open, which the user has to pick before the
+/// setting can be filled. The host names the setting and the values it
+/// allows; the question itself is always the app's own text, never the
+/// host's words.
+class ClarificationVm {
+  const ClarificationVm({required this.key, this.options = const <String>[]});
+
+  const ClarificationVm.none()
+      : key = '',
+        options = const <String>[];
+
+  /// One of [kSettingKeys], or empty when there is nothing to ask.
+  final String key;
+
+  /// Values the host allows for [key], in the order it sent them.
+  final List<String> options;
+
+  bool get asks => key.isNotEmpty;
+
+  /// Tolerant: the host may send a map with `key` (or `setting`) and
+  /// `options` (or `values`), or just the setting name as a string. Any
+  /// wording it sends is ignored on purpose, so no text from the host ever
+  /// reaches the screen.
+  factory ClarificationVm.fromMap(Object? raw) {
+    String key = '';
+    Object? options;
+    if (raw is Map) {
+      key = raw['key']?.toString() ?? raw['setting']?.toString() ?? '';
+      options = raw['options'] ?? raw['values'];
+    } else if (raw is String) {
+      key = raw;
+    }
+    if (!kSettingKeys.contains(key)) return const ClarificationVm.none();
+    final out = <String>[];
+    if (options is List) {
+      for (final o in options) {
+        final v = o is Map
+            ? (o['id'] ?? o['value'])?.toString() ?? ''
+            : o?.toString() ?? '';
+        if (v.isNotEmpty && !out.contains(v)) out.add(v);
+      }
+    }
+    return ClarificationVm(key: key, options: out);
+  }
+}
+
+List<RefusalVm> _refusalsOf(Object? raw) {
+  if (raw is! List) return const <RefusalVm>[];
+  final out = <RefusalVm>[];
+  for (final e in raw) {
+    if (e is! Map) continue;
+    final r = RefusalVm.fromMap(e);
+    if (!kSettingKeys.contains(r.key) && !kFinishingKeys.contains(r.key)) continue;
+    // One line per setting: a repeated key would only say it twice.
+    if (out.any((x) => x.key == r.key)) continue;
+    out.add(r);
+  }
+  return out;
+}
+
+class BrainConsentVm {
+  const BrainConsentVm({
+    required this.available,
+    required this.ok,
+    this.accepted = false,
+    this.acceptedVersion = 0,
+    this.currentVersion = 1,
+    this.acceptedAtMs = 0,
+    this.providerId = '',
+    this.needsReask = false,
+    this.error = '',
+  });
+
+  /// Host without the methods (old native build) or a failed channel call.
+  const BrainConsentVm.unavailable()
+      : available = false,
+        ok = false,
+        accepted = false,
+        acceptedVersion = 0,
+        currentVersion = 1,
+        acceptedAtMs = 0,
+        providerId = '',
+        needsReask = false,
+        error = 'UNAVAILABLE';
+
+  final bool available;
+  final bool ok;
+  final bool accepted;
+  final int acceptedVersion;
+  final int currentVersion;
+  final int acceptedAtMs;
+
+  /// Provider the consent was granted for (empty when none).
+  final String providerId;
+
+  /// The host asks for a fresh consent (version or terms changed).
+  final bool needsReask;
+  final String error;
+
+  /// True only when the user accepted the CURRENT consent version and the
+  /// host does not ask again.
+  bool get upToDate =>
+      ok && accepted && acceptedVersion >= currentVersion && !needsReask;
+
+  /// Up to date AND granted for [provider]. A different provider needs a new
+  /// consent, so this is what the key-entry flow checks.
+  bool coversProvider(String provider) =>
+      upToDate && provider.isNotEmpty && providerId == provider;
+
+  factory BrainConsentVm.fromMap(Map<dynamic, dynamic>? map) => BrainConsentVm(
+        available: true,
+        ok: map?['ok'] == true,
+        accepted: map?['accepted'] == true,
+        acceptedVersion: _int(map?['acceptedVersion']),
+        currentVersion: _int(map?['currentVersion'], 1),
+        acceptedAtMs: _int(map?['acceptedAtMs']),
+        providerId: map?['providerId']?.toString() ?? '',
+        needsReask: map?['needsReask'] == true,
+        error: map?['error']?.toString() ?? '',
+      );
+}
+
+class SuggestionVm {
+  const SuggestionVm({
+    required this.ok,
+    this.values = const <String, String>{},
+    this.reason = '',
+    this.docKind = '',
+    this.clarification = const ClarificationVm.none(),
+    this.refusals = const <RefusalVm>[],
+  });
+
+  const SuggestionVm.none()
+      : ok = false,
+        values = const <String, String>{},
+        reason = '',
+        docKind = '',
+        clarification = const ClarificationVm.none(),
+        refusals = const <RefusalVm>[];
+
+  final bool ok;
+
+  /// Only keys in [kSuggestionKeys] and [kRequestExtraKeys], only non-empty
+  /// strings.
+  final Map<String, String> values;
+
+  /// Plain reason key: `history` (your last prints) or `printer`.
+  final String reason;
+
+  /// What the host thinks the document is (one of [kDocKinds]), or empty.
+  final String docKind;
+
+  /// A value the request left open, when the host asks for one.
+  final ClarificationVm clarification;
+
+  /// Settings the host narrowed or refused, with the reason it gave.
+  final List<RefusalVm> refusals;
+
+  bool get hasValues => ok && values.isNotEmpty;
+
+  factory SuggestionVm.fromMap(Map<dynamic, dynamic>? map) {
+    final raw = map?['values'];
+    final out = <String, String>{};
+    if (raw is Map) {
+      for (final key in [...kSuggestionKeys, ...kRequestExtraKeys]) {
+        final v = raw[key]?.toString() ?? '';
+        if (v.isNotEmpty) out[key] = v;
+      }
+    }
+    return SuggestionVm(
+      ok: map?['ok'] == true,
+      values: out,
+      reason: map?['reason']?.toString() ?? '',
+      docKind: kDocKinds.contains(map?['docKind']?.toString())
+          ? map!['docKind'].toString()
+          : '',
+      clarification: ClarificationVm.fromMap(
+          map?['clarify'] ?? map?['clarification'] ?? map?['ask']),
+      refusals: _refusalsOf(map?['refusals'] ?? map?['narrowed']),
+    );
+  }
+}
+
+class FaultExplanationVm {
+  const FaultExplanationVm({
+    required this.ok,
+    this.faultKey = '',
+    this.actionKeys = const <String>[],
+  });
+
+  const FaultExplanationVm.none() : this(ok: false);
+
+  final bool ok;
+  final String faultKey;
+  final List<String> actionKeys;
+
+  factory FaultExplanationVm.fromMap(Map<dynamic, dynamic>? map) {
+    final raw = map?['actionKeys'];
+    return FaultExplanationVm(
+      ok: map?['ok'] == true,
+      faultKey: map?['faultKey']?.toString() ?? '',
+      actionKeys: raw is List
+          ? raw
+              .map((e) => e?.toString() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+          : const <String>[],
+    );
+  }
+}
+
+class SavedItemVm {
+  const SavedItemVm({
+    required this.id,
+    required this.kind,
+    required this.label,
+    this.createdAtMs = 0,
+  });
+
+  final String id;
+
+  /// `choice`, `term` or `habit`. Unknown kinds are shown as `choice`.
+  final String kind;
+  final String label;
+  final int createdAtMs;
+
+  factory SavedItemVm.fromMap(Map<dynamic, dynamic> map) => SavedItemVm(
+        id: map['id']?.toString() ?? '',
+        kind: map['kind']?.toString() ?? 'choice',
+        label: map['label']?.toString() ?? '',
+        createdAtMs: _int(map['createdAtMs']),
+      );
+}
+
+class SavedItemsVm {
+  const SavedItemsVm({
+    required this.available,
+    required this.ok,
+    this.items = const <SavedItemVm>[],
+    this.totalBytes = 0,
+  });
+
+  const SavedItemsVm.unavailable() : this(available: false, ok: false);
+
+  final bool available;
+  final bool ok;
+  final List<SavedItemVm> items;
+  final int totalBytes;
+
+  factory SavedItemsVm.fromMap(Map<dynamic, dynamic>? map) {
+    final raw = map?['items'];
+    return SavedItemsVm(
+      available: true,
+      ok: map?['ok'] == true,
+      items: raw is List
+          ? raw
+              .whereType<Map>()
+              .map(SavedItemVm.fromMap)
+              .where((e) => e.id.isNotEmpty)
+              .toList(growable: false)
+          : const <SavedItemVm>[],
+      totalBytes: _int(map?['totalBytes']),
+    );
+  }
+}
+
+/// The kinds of things the device may have learned (MemoryDataApi kinds).
+const List<String> kMemoryKinds = <String>[
+  'example',
+  'glossary',
+  'phrases',
+  'pref',
+  'audit',
+  'history',
+];
+
+/// The host sends ok as true or as the string "true".
+bool memoryOk(Object? v) => v == true || v == 'true';
+
+bool? _memoryBool(Object? v) {
+  if (v is bool) return v;
+  if (v == 'true') return true;
+  if (v == 'false') return false;
+  return null;
+}
+
+/// Host stats key for each kind (`phrases` has its own list methods) (the host names them differently).
+const Map<String, String> kMemoryStatsKeys = <String, String>{
+  'example': 'examples',
+  'glossary': 'glossary',
+  'phrases': 'phrases',
+  'pref': 'prefs',
+  'audit': 'audit',
+  'history': 'pastPrints',
+};
+
+/// Counts per kind, plus the learning switch when the host reports one.
+class MemoryStatsVm {
+  const MemoryStatsVm({
+    required this.ok,
+    this.counts = const <String, int>{},
+    this.learningEnabled,
+  });
+
+  const MemoryStatsVm.none() : this(ok: false);
+
+  final bool ok;
+
+  /// Keyed by [kMemoryKinds].
+  final Map<String, int> counts;
+
+  /// Null when the host does not report a learning switch.
+  final bool? learningEnabled;
+
+  int get total => counts.values.fold(0, (a, b) => a + b);
+
+  factory MemoryStatsVm.fromMap(Map<dynamic, dynamic>? map) {
+    final out = <String, int>{};
+    kMemoryStatsKeys.forEach((kind, key) {
+      final v = map?[key];
+      final n = v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
+      if (n != null && n >= 0) out[kind] = n;
+    });
+    return MemoryStatsVm(
+      ok: memoryOk(map?['ok']),
+      counts: out,
+      learningEnabled: _memoryBool(map?['learningEnabled']),
+    );
+  }
+}
+
+class MemoryItemVm {
+  const MemoryItemVm({
+    required this.id,
+    required this.title,
+    this.detail = '',
+    this.when = '',
+  });
+
+  /// Empty for audit lines, which cannot be deleted.
+  final String id;
+
+  /// Readable text, never the id: what was typed, the term, the setting...
+  final String title;
+  final String detail;
+  final String when;
+
+  bool get deletable => id.isNotEmpty;
+
+  static String _s(Object? v) {
+    if (v is String) return v.trim();
+    if (v is num || v is bool) return v.toString();
+    return '';
+  }
+
+  static String _time(Object? v) {
+    if (v is! num || v <= 0) return '';
+    final ms = v > 100000000000 ? v.toInt() : v.toInt() * 1000;
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  static String _join(Iterable<String> parts, [String sep = ' · ']) =>
+      parts.where((e) => e.isNotEmpty).join(sep);
+
+  /// Shapes (MemoryDataApi): example {id, task, input, output, createdAt},
+  /// glossary {id, term, canonical}, pref {id, key, value, count},
+  /// audit {ts, event, task, code} (no id), history {id, printerId, paper,
+  /// color, duplex, quality, copies, ts}.
+  factory MemoryItemVm.fromMap(String kind, Map<dynamic, dynamic> m) {
+    final id = _s(m['id']);
+    switch (kind) {
+      case 'example':
+        return MemoryItemVm(
+          id: id,
+          title: _s(m['input']).isEmpty ? _s(m['task']) : _s(m['input']),
+          detail: _s(m['output']),
+          when: _time(m['createdAt']),
+        );
+      case 'glossary':
+        return MemoryItemVm(
+          id: id,
+          title: _s(m['term']),
+          detail: _s(m['canonical']),
+        );
+      case 'phrases':
+        // {id, phrase, settings:{paperSize, ...}, count, createdAt}
+        final st = m['settings'];
+        final n = m['count'] is num ? (m['count'] as num).toInt() : 0;
+        return MemoryItemVm(
+          id: id,
+          title: _s(m['phrase']),
+          detail: _join([
+            if (st is Map) ...st.values.map(_s),
+            if (n > 1) '×$n',
+          ]),
+          when: _time(m['createdAt']),
+        );
+      case 'pref':
+        final count = m['count'] is num ? (m['count'] as num).toInt() : 0;
+        return MemoryItemVm(
+          id: id,
+          title: _s(m['key']),
+          detail: _join([_s(m['value']), if (count > 1) '×$count']),
+        );
+      case 'audit':
+        return MemoryItemVm(
+          id: '',
+          title: _s(m['event']),
+          detail: _join([_s(m['task']), _s(m['code'])]),
+          when: _time(m['ts']),
+        );
+      case 'history':
+        final copies = m['copies'] is num ? (m['copies'] as num).toInt() : 0;
+        return MemoryItemVm(
+          id: id,
+          title: _s(m['printerId']),
+          detail: _join([
+            _s(m['paper']),
+            _s(m['color']),
+            _s(m['duplex']),
+            _s(m['quality']),
+            if (copies > 0) '×$copies',
+          ]),
+          when: _time(m['ts']),
+        );
+    }
+    return MemoryItemVm(id: id, title: id);
+  }
+}
+
+class MemoryListVm {
+  const MemoryListVm({required this.ok, this.items = const <MemoryItemVm>[]});
+
+  const MemoryListVm.none() : this(ok: false);
+
+  final bool ok;
+  final List<MemoryItemVm> items;
+
+  factory MemoryListVm.fromMap(String kind, Map<dynamic, dynamic>? map) {
+    final raw = map?['items'];
+    return MemoryListVm(
+      ok: memoryOk(map?['ok']),
+      items: raw is List
+          ? raw
+              .whereType<Map>()
+              .map((m) => MemoryItemVm.fromMap(kind, m))
+              // Everything but the audit log needs an id to be deletable;
+              // a line with neither text nor id is junk.
+              .where((e) => e.title.isNotEmpty && (kind == 'audit' || e.id.isNotEmpty))
+              .toList(growable: false)
+          : const <MemoryItemVm>[],
+    );
+  }
+}
+
+int _int(Object? raw, [int fallback = 0]) =>
+    raw is num ? raw.toInt() : fallback;

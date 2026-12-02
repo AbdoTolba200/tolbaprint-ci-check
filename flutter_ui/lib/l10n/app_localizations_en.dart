@@ -54,7 +54,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navWebService => 'Web service';
 
   @override
-  String get navAiAssistant => 'AI assistant';
+  String get navAiAssistant => 'Ask';
 
   @override
   String get navHelp => 'Help';
@@ -66,7 +66,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navSecondaryTitle => 'Advanced sections';
 
   @override
-  String get aiTitle => 'AI Assistant';
+  String get aiTitle => 'Ask about printing';
 
   @override
   String get aiSubtitle =>
@@ -108,7 +108,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No printer selected (general conversation)';
 
   @override
-  String get aiLinkedPrinter => 'Printer linked to the assistant';
+  String get aiLinkedPrinter => 'Printer for this question';
 
   @override
   String get aiChoosePrinter => 'Choose a printer…';
@@ -124,7 +124,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiExplainHint =>
-      'Select a printer first so the assistant can analyze its real data from the last check.';
+      'Select a printer first so its real data from the last check can be analyzed.';
 
   @override
   String get aiConfirmedFacts => 'Confirmed facts';
@@ -152,11 +152,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get aiChatTitle => 'Assistant chat';
+  String get aiChatTitle => 'Your questions';
 
   @override
   String get aiChatEmpty =>
-      'Ask about any printing problem or option — the assistant only sees the printer state and recent jobs.';
+      'Ask about any printing problem or option. Only the printer state and recent jobs are shared.';
 
   @override
   String get aiChatHint => 'Type your question…';
@@ -773,7 +773,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsGroupAi => 'AI';
 
   @override
-  String get settingsAiAssistantTile => 'AI assistant';
+  String get settingsAiAssistantTile => 'Ask about printing';
 
   @override
   String get settingsAiEngine => 'Analysis engine';
@@ -1017,6 +1017,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previewNoFileTitle => 'No file chosen';
+  String get previewNotKnownTitle => 'Document not checked yet';
+  String get sourceErrorLabel => 'Document error';
+  String get credClearConfirmTitle => 'Remove the saved sign-in?';
+  String get credClearConfirmBody => 'The saved password is deleted from this device and cannot be shown or recovered afterwards. You will have to type it again to print to this printer.';
+  String get credClearCancel => 'Cancel';
+  String get credClearConfirm => 'Remove';
+  String get sourceErrorBody => 'This document could not be prepared for printing.';
+  String get previewNotKnownBody => 'The app has not asked the core for the document state yet, so it does not show "no file" as a fact.';
 
   @override
   String get previewNoFileBody =>
@@ -1151,15 +1159,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get confirmNoPrinter => 'Choose a printer first.';
-
-  @override
-  String get confirmSubmitFailedNoReason =>
-      'Submission failed without a clear reason.';
-
-  @override
-  String confirmSubmitFailed(String error) {
-    return 'Failed to send the job: $error';
-  }
 
   @override
   String get confirmLoadFailed => 'Couldn\'t load the confirmation screen.';
@@ -1358,11 +1357,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Keep the printer and phone on the same network, reserve the printer’s IP (DHCP reservation) when possible, and enable “IPP job tracking” to catch dropouts early.';
 
   @override
-  String get helpFaqAiQ => 'What does the AI assistant do?';
+  String get helpFaqAiQ => 'What is Ask about printing?';
 
   @override
   String get helpFaqAiA =>
-      'It explains printer state and failures in plain language using real diagnostic data only, separates confirmed facts from inferences, and suggests practical steps.';
+      'After you add your own cloud key in Settings, you can ask about printer state and failures. It uses real diagnostic data only, separates confirmed facts from inferences, and suggests practical steps.';
 
   @override
   String get savedTitle => 'Manage saved printers';

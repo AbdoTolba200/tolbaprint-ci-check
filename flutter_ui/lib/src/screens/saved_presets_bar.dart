@@ -32,6 +32,10 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
   List<Map<String, dynamic>>? _presets;
   bool _busy = false;
 
+  /// Which load is current, so a slow answer for the previous printer cannot
+  /// land after the list was reset for the new one.
+  int _loadEpoch = 0;
+
   bool get _ar => widget.locale == 'ar';
 
   @override
@@ -47,38 +51,31 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
   }
 
   Future<void> _load() async {
+    final epoch = ++_loadEpoch;
+    // The list belongs to one printer: drop it before asking for the next one,
+    // so a chip for the old printer can never be tapped under the new one.
+    if (_presets != null) setState(() => _presets = null);
     final list = await widget.bridge.getPrinterPresets(widget.printerId);
-    if (mounted) setState(() => _presets = list);
+    if (!mounted || epoch != _loadEpoch) return;
+    setState(() => _presets = list);
   }
 
   Future<void> _save() async {
-    final controller = TextEditingController();
+    // The dialog owns its controller and disposes it with its own State, not
+    // right after showDialog returns while the route is still animating out.
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(_ar ? 'حفظ الإعدادات الحالية' : 'Save current settings'),
-        content: TextField(
-          key: const ValueKey('saved-preset-name'),
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          decoration: InputDecoration(labelText: _ar ? 'اسم الإعداد' : 'Preset name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(_ar ? 'إلغاء' : 'Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('saved-preset-save'),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(_ar ? 'حفظ' : 'Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _PresetNameDialog(ar: _ar),
     );
-    controller.dispose();
-    if (name == null || name.isEmpty) return;
+    if (name == null) return;
+    if (name.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_ar ? 'اكتب اسمًا للإعداد' : 'Give the preset a name')),
+        );
+      }
+      return;
+    }
     setState(() => _busy = true);
     final values = widget.currentValues();
     final list = await widget.bridge
@@ -96,6 +93,24 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
   }
 
   Future<void> _delete(String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_ar ? 'حذف الإعداد؟' : 'Delete this preset?'),
+        content: Text(name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(_ar ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(_ar ? 'حذف' : 'Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     final list = await widget.bridge.deletePrinterPreset(widget.printerId, name);
     if (!mounted) return;
@@ -103,6 +118,11 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
       _busy = false;
       if (list != null) _presets = list;
     });
+    if (list == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_ar ? 'تعذّر حذف الإعداد' : 'Could not delete the preset')),
+      );
+    }
   }
 
   @override
@@ -149,4 +169,52 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
       ],
     );
   }
+}
+
+/// Name prompt for a saved preset. It owns its text controller so the
+/// controller outlives the dialog's closing animation.
+class _PresetNameDialog extends StatefulWidget {
+  const _PresetNameDialog({required this.ar});
+
+  final bool ar;
+
+  @override
+  State<_PresetNameDialog> createState() => _PresetNameDialogState();
+}
+
+class _PresetNameDialogState extends State<_PresetNameDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.ar ? 'حفظ الإعدادات الحالية' : 'Save current settings'),
+        content: TextField(
+          key: const ValueKey('saved-preset-name'),
+          controller: _controller,
+          autofocus: true,
+          maxLength: 40,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: widget.ar ? 'اسم الإعداد' : 'Preset name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(widget.ar ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('saved-preset-save'),
+            onPressed: _submit,
+            child: Text(widget.ar ? 'حفظ' : 'Save'),
+          ),
+        ],
+      );
 }

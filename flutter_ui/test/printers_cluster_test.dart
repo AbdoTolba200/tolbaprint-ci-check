@@ -818,7 +818,7 @@ void main() {
               'reachable': true,
               'classification': 'network-printer',
               'protocol': 'IPP',
-              'confidence': 0.9,
+              'confidence': 90,
             };
           case 'saveManualPrinter':
             return {

@@ -29,7 +29,7 @@ class StatusBadge extends StatelessWidget {
           TolbaColors.error,
         StatusBadgeVariant.warning || StatusBadgeVariant.low =>
           TolbaColors.warning,
-        StatusBadgeVariant.unknown => const Color(0xFF9DB1CE),
+        StatusBadgeVariant.unknown => TolbaColors.neutral,
       };
 
   @override

@@ -107,7 +107,7 @@ void main() {
       expect(vm.status, 'queued');
       expect(vm.canRetry, isFalse);
       expect(vm.canCancel, isFalse);
-      expect(vm.progress, 0);
+      expect(vm.progress, isNull); // not reported is unknown, never 0
     });
   });
 

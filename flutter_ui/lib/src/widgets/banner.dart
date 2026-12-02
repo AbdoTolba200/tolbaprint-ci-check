@@ -46,7 +46,11 @@ class InlineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _color;
-    return Container(
+    return Semantics(
+      container: true,
+      // Warnings and errors are announced when they appear; info is not.
+      liveRegion: variant != InlineBannerVariant.info,
+      child: Container(
       padding: EdgeInsets.all(dense ? TolbaSpacing.md : TolbaSpacing.lg),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
@@ -56,7 +60,9 @@ class InlineBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon ?? _defaultIcon, color: color, size: 20),
+          ExcludeSemantics(
+            child: Icon(icon ?? _defaultIcon, color: color, size: 20),
+          ),
           const SizedBox(width: TolbaSpacing.md),
           Expanded(
             child: Text(
@@ -80,6 +86,7 @@ class InlineBanner extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }

@@ -1,0 +1,86 @@
+ALEXANDRIAN | suggest.history | CAIRENE: تم الاختيار مسبقًا بناءً على آخر طباعاتك | ALEXANDRIAN: اتختار من الأول على حسب آخر طباعاتك
+ALEXANDRIAN | suggest.printer | CAIRENE: تم الاختيار مسبقًا لهذه الطابعة | ALEXANDRIAN: اتختار من الأول للطابعة دي
+ALEXANDRIAN | request.label | CAIRENE: اكتب كيف تريد الطباعة | ALEXANDRIAN: اكتب عاوز تطبع إزاي
+ALEXANDRIAN | request.hint | CAIRENE: مثال: ملون وعلى الوجهين | ALEXANDRIAN: مثلا: ملون وعلى الوشين
+ALEXANDRIAN | request.local | CAIRENE: تتم المعالجة على هذا الهاتف | ALEXANDRIAN: بتتعالج على الموبايل دا
+ALEXANDRIAN | request.done | CAIRENE: تم تحديث الإعدادات من ملاحظتك | ALEXANDRIAN: الإعدادات اتغيرت من كلامك
+ALEXANDRIAN | request.none | CAIRENE: تعذر ربط ذلك بإعداد. اختر من الأسفل. | ALEXANDRIAN: مافهمتش ده يطابق أنهي إعداد. اختار من تحت.
+ALEXANDRIAN | jobfault.title | CAIRENE: لماذا فشلت وماذا تجرب | ALEXANDRIAN: ليه فشلت وأجرب إيه
+ALEXANDRIAN | scan.savedAs | CAIRENE: تم الحفظ باسم | ALEXANDRIAN: اتحفظ باسم
+ALEXANDRIAN | fault.title | CAIRENE: ماذا يعني هذا عادةً | ALEXANDRIAN: ده معناه إيه في العادة
+ALEXANDRIAN | fault.PRINTER_OFFLINE | CAIRENE: لا يمكن الوصول إلى الطابعة على الشبكة. | ALEXANDRIAN: مش قادر أوصل للطابعة على الشبكة.
+ALEXANDRIAN | fault.PAPER_EMPTY | CAIRENE: الورق في الطابعة خلص. | ALEXANDRIAN: الورق في الطابعة خلص.
+ALEXANDRIAN | fault.PAPER_JAMMED | CAIRENE: فيه ورقة عالقة داخل الطابعة. | ALEXANDRIAN: فيه ورقة عالقة جوا الطابعة.
+ALEXANDRIAN | fault.TONER_LOW | CAIRENE: الحبر أو التونر قارب على الانتهاء. | ALEXANDRIAN: الحبر أو التونر قرب يخلص.
+ALEXANDRIAN | fault.TONER_EMPTY | CAIRENE: الحبر أو التونر خلص. | ALEXANDRIAN: الحبر أو التونر خلص.
+ALEXANDRIAN | fault.TRAY_MISMATCH | CAIRENE: الورق الموجود في الدرج لا يطابق المطلوب في الطباعة. | ALEXANDRIAN: الورق اللي في الدرج مش زي اللي مطلوب في الطباعة.
+ALEXANDRIAN | fault.SLOW_RESPONSE | CAIRENE: الطابعة بطيئة في الرد. | ALEXANDRIAN: الطابعة بطيئة في الرد.
+ALEXANDRIAN | fault.UNKNOWN | CAIRENE: لم نتمكن من معرفة المشكلة بالضبط. افحص الطابعة وحاول مرة أخرى. | ALEXANDRIAN: ماعرفتش المشكلة فين بالظبط. شوف الطابعة وجرب تاني.
+ALEXANDRIAN | action.CHECK_POWER_AND_NETWORK | CAIRENE: تأكد أن الطابعة شغالة وعلى نفس شبكة الواي فاي التي عليها الهاتف. | ALEXANDRIAN: اتأكد إن الطابعة شغالة وعلى نفس الواي فاي اللي عليه الموبايل.
+ALEXANDRIAN | action.REFILL_PAPER | CAIRENE: ضع ورقًا في الدرج. | ALEXANDRIAN: حط ورق في الدرج.
+ALEXANDRIAN | action.CLEAR_JAM | CAIRENE: افتح الأغطية وأخرج الورقة العالقة. | ALEXANDRIAN: افتح الأغطية وطلع الورقة العالقة.
+ALEXANDRIAN | action.REPLACE_TONER | CAIRENE: غيّر خرطوشة الحبر أو التونر. | ALEXANDRIAN: غير خرطوشة الحبر أو التونر.
+ALEXANDRIAN | action.SWITCH_TRAY | CAIRENE: اختر درجًا آخر، أو ضع الورق المناسب في هذا الدرج. | ALEXANDRIAN: اختار درج تاني، أو حط الورق المناسب في الدرج دا.
+ALEXANDRIAN | action.RETRY_LATER | CAIRENE: انتظر دقيقة ثم حاول مرة أخرى. | ALEXANDRIAN: استنى دقيقة وجرب تاني.
+ALEXANDRIAN | action.USE_ANOTHER_PRINTER | CAIRENE: جرّب طابعة أخرى. | ALEXANDRIAN: جرب طابعة تانية.
+ALEXANDRIAN | ask.needKey | CAIRENE: أضف مفتاحك السحابي من الإعدادات لاستخدام هذا القسم. | ALEXANDRIAN: ضيف مفتاحك السحابي من الإعدادات علشان تستخدم القسم دا.
+ALEXANDRIAN | saved.subtitle | CAIRENE: ما حفظه هذا الجهاز من اختياراتك المقبولة | ALEXANDRIAN: اللي الجهاز دا فكره من اختياراتك اللي وافقت عليها
+ALEXANDRIAN | saved.empty | CAIRENE: لا يوجد شيء محفوظ بعد. | ALEXANDRIAN: مافيش حاجة محفوظة لسه.
+ALEXANDRIAN | saved.unavailable | CAIRENE: الاقتراحات المحفوظة غير متاحة حاليًا. | ALEXANDRIAN: الاقتراحات المحفوظة مش متاحة دلوقت.
+ALEXANDRIAN | saved.failed | CAIRENE: لم تنجح العملية. حاول مرة أخرى. | ALEXANDRIAN: ماحصلش كدا. جرب تاني.
+ALEXANDRIAN | memory.title | CAIRENE: اللي التطبيق اتعلمه | ALEXANDRIAN: اللي التطبيق اتعلمه
+ALEXANDRIAN | memory.subtitle | CAIRENE: محفوظ على الموبايل ده بس. تقدر تمسح أي حاجة منه. | ALEXANDRIAN: محفوظ على الموبايل دا بس. تقدر تمسح أي حاجة منه.
+ALEXANDRIAN | memory.learning | CAIRENE: كمّل تعلّم من اختياراتي | ALEXANDRIAN: كمل تعلم من اختياراتي
+ALEXANDRIAN | memory.learningOff | CAIRENE: التعلّم واقف. مفيش حاجة جديدة بتتحفظ. | ALEXANDRIAN: التعلم واقف. مافيش حاجة جديدة بتتحفظ.
+ALEXANDRIAN | memory.empty | CAIRENE: لسه مفيش حاجة اتعلمها. | ALEXANDRIAN: لسه مافيش حاجة اتعلمها.
+ALEXANDRIAN | memory.unavailable | CAIRENE: ده مش متاح دلوقتي. | ALEXANDRIAN: ده مش متاح دلوقت.
+ALEXANDRIAN | memory.failed | CAIRENE: العملية ما نجحتش. جرب تاني. | ALEXANDRIAN: ماحصلش كدا. جرب تاني.
+ALEXANDRIAN | provider.required | CAIRENE: اختر المزود أولًا، ثم احفظ المفتاح. | ALEXANDRIAN: اختار المزود الأول، وبعدين احفظ المفتاح.
+ALEXANDRIAN | guide.jam.title | CAIRENE: إصلاح الورقة المحشورة | ALEXANDRIAN: إصلاح الورقة العالقة
+ALEXANDRIAN | guide.jam.s2 | CAIRENE: افتح الغطا أو الباب الخلفي للطابعة. الورقة المفروض تبان من الفتحة. | ALEXANDRIAN: افتح الغطا أو الباب اللي ورا الطابعة. الورقة المفروض تبان من الفتحة.
+ALEXANDRIAN | guide.jam.s3 | CAIRENE: امسك الورقة المحشورة بإيديك الاتنين واسحبها براحة وعلى استقامتها. اسحب لحد ما الورقة تطلع كاملة. | ALEXANDRIAN: امسك الورقة العالقة بإيديك الاتنين واسحبها براحة وعدل. اسحب لحد ما الورقة تطلع كاملة.
+ALEXANDRIAN | guide.jam.s4 | CAIRENE: بص جوه الطابعة وشوف لو فيه قصاصات ورق مقطوعة. لو لقيت، شيلها كلها. | ALEXANDRIAN: بص جوا الطابعة وشوف لو فيه قصاصات ورق مقطوعة. لو لقيت، شيلها كلها.
+ALEXANDRIAN | guide.jam.s5 | CAIRENE: اقفل الغطا ووصّل الطابعة وشغّلها وجرب تطبع تاني. | ALEXANDRIAN: اقفل الغطا ووصل الطابعة وشغلها وجرب تطبع تاني دلوقت.
+SAIDI | suggest.history | CAIRENE: تم الاختيار مسبقًا بناءً على آخر طباعاتك | SAIDI: اتختار من جبل على حسب آخر طباعاتك
+SAIDI | suggest.printer | CAIRENE: تم الاختيار مسبقًا لهذه الطابعة | SAIDI: اتختار من جبل للطابعة دي
+SAIDI | request.label | CAIRENE: اكتب كيف تريد الطباعة | SAIDI: جول عاوز تطبع إزاي
+SAIDI | request.hint | CAIRENE: مثال: ملون وعلى الوجهين | SAIDI: مثلا: ملون وعلى الوشين
+SAIDI | request.local | CAIRENE: تتم المعالجة على هذا الهاتف | SAIDI: بتتعالج على الموبايل ده
+SAIDI | request.done | CAIRENE: تم تحديث الإعدادات من ملاحظتك | SAIDI: الإعدادات اتغيرت من كلامك
+SAIDI | request.none | CAIRENE: تعذر ربط ذلك بإعداد. اختر من الأسفل. | SAIDI: ماجدرتش أربطه بإعداد. اختار من تحت.
+SAIDI | jobfault.title | CAIRENE: لماذا فشلت وماذا تجرب | SAIDI: ليه فشلت وأجرب إيه
+SAIDI | scan.savedAs | CAIRENE: تم الحفظ باسم | SAIDI: اتحفظ باسم
+SAIDI | fault.title | CAIRENE: ماذا يعني هذا عادةً | SAIDI: ده معناه إيه في العادة
+SAIDI | fault.PRINTER_OFFLINE | CAIRENE: لا يمكن الوصول إلى الطابعة على الشبكة. | SAIDI: مجدرش أوصل للطابعة على الشبكة.
+SAIDI | fault.PAPER_EMPTY | CAIRENE: الورق في الطابعة خلص. | SAIDI: الورج في الطابعة خلص.
+SAIDI | fault.PAPER_JAMMED | CAIRENE: فيه ورقة عالقة داخل الطابعة. | SAIDI: فيه ورجة محشورة جوه الطابعة.
+SAIDI | fault.TONER_LOW | CAIRENE: الحبر أو التونر قارب على الانتهاء. | SAIDI: الحبر أو التونر جرب يخلص.
+SAIDI | fault.TONER_EMPTY | CAIRENE: الحبر أو التونر خلص. | SAIDI: الحبر أو التونر خلص.
+SAIDI | fault.TRAY_MISMATCH | CAIRENE: الورق الموجود في الدرج لا يطابق المطلوب في الطباعة. | SAIDI: الورج اللي في الدرج مش زي المطلوب في الطباعة.
+SAIDI | fault.SLOW_RESPONSE | CAIRENE: الطابعة بطيئة في الرد. | SAIDI: الطابعة بطيئة في الرد.
+SAIDI | fault.UNKNOWN | CAIRENE: لم نتمكن من معرفة المشكلة بالضبط. افحص الطابعة وحاول مرة أخرى. | SAIDI: معرفتش المشكلة فين بالضبط. شوف الطابعة وجرب تاني.
+SAIDI | action.CHECK_POWER_AND_NETWORK | CAIRENE: تأكد أن الطابعة شغالة وعلى نفس شبكة الواي فاي التي عليها الهاتف. | SAIDI: اتأكد إن الطابعة شغالة وعلى نفس الواي فاي اللي عليه الموبايل.
+SAIDI | action.REFILL_PAPER | CAIRENE: ضع ورقًا في الدرج. | SAIDI: حط ورج في الدرج.
+SAIDI | action.CLEAR_JAM | CAIRENE: افتح الأغطية وأخرج الورقة العالقة. | SAIDI: افتح الأغطية وطلع الورجة المحشورة.
+SAIDI | action.REPLACE_TONER | CAIRENE: غيّر خرطوشة الحبر أو التونر. | SAIDI: غير خرطوشة الحبر أو التونر.
+SAIDI | action.SWITCH_TRAY | CAIRENE: اختر درجًا آخر، أو ضع الورق المناسب في هذا الدرج. | SAIDI: اختار درج تاني، أو حط الورج المناسب في الدرج ده.
+SAIDI | action.RETRY_LATER | CAIRENE: انتظر دقيقة ثم حاول مرة أخرى. | SAIDI: استنى دجيجة وجرب تاني.
+SAIDI | action.USE_ANOTHER_PRINTER | CAIRENE: جرّب طابعة أخرى. | SAIDI: جرب طابعة تانية.
+SAIDI | ask.needKey | CAIRENE: أضف مفتاحك السحابي من الإعدادات لاستخدام هذا القسم. | SAIDI: ضيف مفتاحك السحابي من الإعدادات علشان تستخدم القسم ده.
+SAIDI | saved.subtitle | CAIRENE: ما حفظه هذا الجهاز من اختياراتك المقبولة | SAIDI: اللي الجهاز ده فكره من اختياراتك اللي وافجت عليها
+SAIDI | saved.empty | CAIRENE: لا يوجد شيء محفوظ بعد. | SAIDI: مافيهوش حاجة محفوظة لساته.
+SAIDI | saved.unavailable | CAIRENE: الاقتراحات المحفوظة غير متاحة حاليًا. | SAIDI: الاقتراحات المحفوظة مش متاحة دلوك.
+SAIDI | saved.failed | CAIRENE: لم تنجح العملية. حاول مرة أخرى. | SAIDI: ماحصلش إكده. جرب تاني.
+SAIDI | memory.title | CAIRENE: اللي التطبيق اتعلمه | SAIDI: اللي التطبيق اتعلمه
+SAIDI | memory.subtitle | CAIRENE: محفوظ على الموبايل ده بس. تقدر تمسح أي حاجة منه. | SAIDI: محفوظ على الموبايل ده بس. تجدر تمسح أي حاجة منه.
+SAIDI | memory.learning | CAIRENE: كمّل تعلّم من اختياراتي | SAIDI: كمل تعلم من اختياراتي
+SAIDI | memory.learningOff | CAIRENE: التعلّم واقف. مفيش حاجة جديدة بتتحفظ. | SAIDI: التعلم واجف. مافيهوش حاجة جديدة بتتحفظ.
+SAIDI | memory.empty | CAIRENE: لسه مفيش حاجة اتعلمها. | SAIDI: لساته مافيهوش حاجة اتعلمها.
+SAIDI | memory.unavailable | CAIRENE: ده مش متاح دلوقتي. | SAIDI: ده مش متاح دلوك.
+SAIDI | memory.failed | CAIRENE: العملية ما نجحتش. جرب تاني. | SAIDI: ماحصلش إكده. جرب تاني.
+SAIDI | provider.required | CAIRENE: اختر المزود أولًا، ثم احفظ المفتاح. | SAIDI: اختار المزود الأول، وبعدين احفظ المفتاح.
+SAIDI | guide.jam.title | CAIRENE: إصلاح الورقة المحشورة | SAIDI: إصلاح الورجة المحشورة
+SAIDI | guide.jam.s2 | CAIRENE: افتح الغطا أو الباب الخلفي للطابعة. الورقة المفروض تبان من الفتحة. | SAIDI: افتح الغطا أو الباب اللي ورا الطابعة. الورجة المفروض تبان من الفتحة.
+SAIDI | guide.jam.s3 | CAIRENE: امسك الورقة المحشورة بإيديك الاتنين واسحبها براحة وعلى استقامتها. اسحب لحد ما الورقة تطلع كاملة. | SAIDI: امسك الورجة المحشورة بإيديك الاتنين واسحبها بشويش وعدل. اسحب لحد ما الورجة تطلع كاملة.
+SAIDI | guide.jam.s4 | CAIRENE: بص جوه الطابعة وشوف لو فيه قصاصات ورق مقطوعة. لو لقيت، شيلها كلها. | SAIDI: بص جوه الطابعة وشوف لو فيه قصاصات ورج مجطوعة. لو لجيت، شيلها كلها.
+SAIDI | guide.jam.s5 | CAIRENE: اقفل الغطا ووصّل الطابعة وشغّلها وجرب تطبع تاني. | SAIDI: اقفل الغطا ووصل الطابعة وشغلها وجرب تطبع تاني دلوك.

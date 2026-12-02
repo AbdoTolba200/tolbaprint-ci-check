@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/gradient_hero.dart';
+import '../widgets/lost_waiting_jobs_notice.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/printer_card.dart';
@@ -196,6 +197,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 children: [
                   _buildHeader(context, greeting, dateText),
                   const SizedBox(height: 24),
+                  LostWaitingJobsNotice(bridge: widget.bridge),
                   StaggeredEntrance(
                     index: 0,
                     child: Column(
@@ -272,6 +274,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _GlassCircleButton(
           icon: Icons.person_outline_rounded,
           onTap: () => widget.setSection(AppSection.settings),
+          label: l10n.navSettings,
           tooltip: l10n.navSettings,
         ),
       ],
@@ -1057,7 +1060,7 @@ class _ActiveJobCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final progress = job.progress.clamp(0.0, 1.0);
+    final progress = job.progress?.clamp(0.0, 1.0);
     return Card(
       child: InkWell(
         onTap: onTap,
@@ -1121,7 +1124,9 @@ class _ActiveJobCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(100),
                 child: LinearProgressIndicator(
-                  value: progress > 0 && progress <= 1 ? progress : null,
+                  // Unknown or not-yet-started progress is an indeterminate bar,
+                  // never an empty or full one.
+                  value: progress != null && progress > 0 && progress < 1 ? progress : null,
                   minHeight: 6,
                   backgroundColor: TolbaColors.primary.withValues(alpha: 0.12),
                   valueColor: const AlwaysStoppedAnimation<Color>(TolbaColors.primary),
@@ -1218,9 +1223,18 @@ class _RecentJobCard extends StatelessWidget {
 }
 
 class _GlassCircleButton extends StatelessWidget {
-  const _GlassCircleButton({required this.icon, required this.onTap, this.tooltip});
+  const _GlassCircleButton({
+    required this.icon,
+    required this.onTap,
+    required this.label,
+    this.tooltip,
+  });
   final IconData icon;
   final VoidCallback onTap;
+
+  /// The accessible name. Required: a button with no name is not a button for a
+  /// screen reader, and a generic "Action" tells the user nothing.
+  final String label;
   final String? tooltip;
 
   @override
@@ -1234,12 +1248,20 @@ class _GlassCircleButton extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: ex.glassBorder),
       ),
-      child: InkWell(
+      child: Semantics(
+        button: true,
+        // A button node without a tap action focuses and then does nothing for a
+        // screen reader, and a null label leaves it unnamed.
         onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: tooltip != null
-            ? Tooltip(message: tooltip, child: Icon(icon, size: 26))
-            : Icon(icon, size: 26),
+        label: label,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: tooltip != null
+              ? Tooltip(message: tooltip, child: Icon(icon, size: 26))
+              : Icon(icon, size: 26),
+        ),
       ),
     );
   }

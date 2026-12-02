@@ -40,6 +40,8 @@ class AppDestination {
   final IconData icon;
   final String group;
 
+  // aiAssistant is NOT in defaultSet: the question screen is reachable only
+  // from Settings, and only while a cloud key is saved (KeyGatedAssistant).
   static const defaultSet = [
     // PART 4: the five primary tabs — Home / Printers / Jobs / Files / Settings.
     AppDestination(section: AppSection.dashboard, label: 'الرئيسية', icon: Icons.home_rounded),
@@ -62,7 +64,6 @@ class AppDestination {
     AppDestination(section: AppSection.savedPrinters, label: 'الطابعات المحفوظة', icon: Icons.bookmark_border_rounded, group: 'secondary'),
     AppDestination(section: AppSection.manualAdd, label: 'إضافة يدويًا', icon: Icons.add_link_rounded, group: 'secondary'),
     AppDestination(section: AppSection.webService, label: 'خدمة الويب', icon: Icons.language_rounded, group: 'secondary'),
-    AppDestination(section: AppSection.aiAssistant, label: 'مساعد الذكاء', icon: Icons.auto_awesome_outlined, group: 'secondary'),
     AppDestination(section: AppSection.help, label: 'المساعدة', icon: Icons.help_outline_rounded, group: 'secondary'),
     AppDestination(section: AppSection.about, label: 'عن التطبيق', icon: Icons.info_outline_rounded, group: 'secondary'),
   ];

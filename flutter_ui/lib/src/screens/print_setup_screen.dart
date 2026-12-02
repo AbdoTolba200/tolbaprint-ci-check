@@ -6,9 +6,12 @@ import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../widgets/loading_pane.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
+import '../widgets/print_request_field.dart';
+import '../widgets/suggestion_line.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import 'saved_presets_bar.dart';
@@ -166,6 +169,50 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(text)));
     }
+  }
+
+  String _docKind = '';
+
+  void _setDocKind(String kind) {
+    if (!mounted || kind == _docKind) return;
+    setState(() => _docKind = kind);
+  }
+
+  /// Fills draft fields from a suggestion (or its undo). Draft only: nothing
+  /// is submitted, the user still reviews and continues.
+  void _applySuggestedValues(Map<String, String> values) {
+    setState(() {
+      values.forEach((key, value) {
+        switch (key) {
+          case 'paperSize':
+            _paperSize = value;
+            break;
+          case 'colorMode':
+            _colorMode = value;
+            break;
+          case 'duplexMode':
+            _duplexMode = value;
+            break;
+          case 'quality':
+            _quality = value;
+            break;
+          case 'paperSource':
+            _paperSource = value;
+            break;
+          case 'copies':
+            final n = int.tryParse(value);
+            if (n == null) return;
+            _copies = n.clamp(1, 999);
+            widget.bridge.updatePrintDraftValue(key, _copies);
+            return;
+          default:
+            return;
+        }
+        widget.bridge.updatePrintDraftValue(key, value);
+      });
+      _activePreset = null;
+      _presetEpoch++;
+    });
   }
 
   /// Applies one of the user's saved presets. Only values this printer's option
@@ -358,7 +405,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             future: _ensureSetupFuture(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
+                return const LoadingPane(
+                  arLabel: 'جارٍ قراءة خيارات الطابعة…',
+                  enLabel: 'Reading the printer options…',
+                );
               }
               final setup = snapshot.data;
               if (setup == null) {
@@ -386,6 +436,39 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
+                  if (selectedPrinter != null)
+                    SuggestionLine(
+                      key: ValueKey('suggestion-${selectedPrinter.id}'),
+                      bridge: widget.bridge,
+                      printerId: selectedPrinter.id,
+                      setup: setup,
+                      readCurrent: () => <String, String>{
+                        'paperSize': _paperSize,
+                        'colorMode': _colorMode,
+                        'duplexMode': _duplexMode,
+                        'quality': _quality,
+                      },
+                      onApply: _applySuggestedValues,
+                      onDocKind: _setDocKind,
+                    ),
+                  if (selectedPrinter != null)
+                    PrintRequestField(
+                      bridge: widget.bridge,
+                      printerId: selectedPrinter.id,
+                      setup: setup,
+                      readCurrent: () => <String, String>{
+                        'paperSize': _paperSize,
+                        'colorMode': _colorMode,
+                        'duplexMode': _duplexMode,
+                        'quality': _quality,
+                        'paperSource': _paperSource,
+                        'copies': '$_copies',
+                      },
+                      supportsCopies: _isAvailable(setup.support['copies']),
+                      supportsTray: _isAvailable(setup.support['tray']),
+                      onApply: _applySuggestedValues,
+                      onDocKind: _setDocKind,
+                    ),
                   // Document + printer identity.
                   GlassCard(
                     padding: const EdgeInsets.all(20),
@@ -427,6 +510,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   fontWeight: FontWeight.bold,
                                   color: TolbaColors.primary.withValues(alpha: 0.8),
                                 ),
+                              ),
+                              DocKindLabel(
+                                languageCode: widget.bridge.settings.languageCode,
+                                docKind: _docKind,
                               ),
                             ],
                           ),

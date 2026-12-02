@@ -707,7 +707,22 @@ class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
                 ],
               ),
               const SizedBox(height: 12),
-              if (records.isEmpty)
+              if (snap.hasError)
+                // An error is not "no history yet": saying so would be a false claim.
+                Text(
+                  lang == 'ar'
+                      ? 'تعذّر تحميل سجل الاكتشاف. هذه ليست قائمة فارغة.'
+                      : 'The discovery history could not be loaded. This is not an empty list.',
+                  key: const ValueKey('disc-history-error'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else if (snap.connectionState != ConnectionState.done)
+                // Still loading: do not claim "no history yet" before we know.
+                const LinearProgressIndicator(
+                  key: ValueKey('disc-history-loading'),
+                  minHeight: 3,
+                )
+              else if (records.isEmpty)
                 Text(
                   s1(lang, 'discHistoryEmpty'),
                   style: Theme.of(context).textTheme.bodySmall,
@@ -717,14 +732,19 @@ class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
                   if (i > 0)
                     Divider(
                       height: 16,
-                      color: TolbaColors.border.withValues(alpha: 0.4),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .outlineVariant
+                          .withValues(alpha: 0.6),
                     ),
-                  Row(
+                  // One reading per event (name, "new", ip/method, time).
+                  MergeSemantics(
+                    child: Row(
                     children: [
                       Icon(
                         _methodIcon(records[i].method),
                         size: 18,
-                        color: TolbaColors.textSecondary,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -784,6 +804,7 @@ class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                     ],
+                  ),
                   ),
                 ],
             ],

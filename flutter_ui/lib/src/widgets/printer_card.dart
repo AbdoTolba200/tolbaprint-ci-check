@@ -403,14 +403,25 @@ class PrinterCard extends StatelessWidget {
                               ),
                               // Honest state flags: favorite star (filled/hollow)
                               // and the default pin. Empty when not flagged.
-                              Icon(
-                                printer.isFavorite
-                                    ? Icons.star_rounded
-                                    : Icons.star_border_rounded,
-                                size: 20,
-                                color: printer.isFavorite
-                                    ? TolbaColors.warning
-                                    : Theme.of(context).colorScheme.outline,
+                              // The star is the only place "favorite" shows, so
+                              // screen readers get it as text when set; the
+                              // hollow star is decoration.
+                              Semantics(
+                                // Its own node, so a reader (and an accessibility
+                                // test) hears the flag on its own instead of merged
+                                // into the card's tap target.
+                                container: printer.isFavorite,
+                                label: printer.isFavorite ? l10n.filterFavorites : null,
+                                excludeSemantics: true,
+                                child: Icon(
+                                  printer.isFavorite
+                                      ? Icons.star_rounded
+                                      : Icons.star_border_rounded,
+                                  size: 20,
+                                  color: printer.isFavorite
+                                      ? TolbaColors.warning
+                                      : Theme.of(context).colorScheme.outline,
+                                ),
                               ),
                               if (printer.isDefault) ...[
                                 const SizedBox(width: 6),

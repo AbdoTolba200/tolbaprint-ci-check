@@ -3,13 +3,26 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/engine_flags.dart';
+import '../models/interrupted_send.dart';
+import '../models/print_decision.dart';
+import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../widgets/interrupted_send_dialog.dart';
+import '../widgets/interrupted_send_strings.dart';
+import '../widgets/loading_pane.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/print_decision_panel.dart';
+import '../widgets/printer_ack_dialog.dart';
 import '../widgets/section_card.dart';
+import '../widgets/secure_print_card.dart';
+import '../widgets/secure_print_strings.dart';
 import '../widgets/section_header.dart';
+import '../widgets/undo_hold_card.dart';
+import '../widgets/undo_hold_strings.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
 
@@ -43,10 +56,143 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   bool _submitting = false;
   String? _submitError;
 
+  // The plan the user is looking at (null: panel hidden or host cannot answer).
+  PrintDecisionVm? _shownDecision;
+  bool _checkingDecision = false;
+
+  // Undo window (62a). Off by default: with 0 the engine dispatches at once,
+  // and the window only exists while the app still controls the job.
+  int _holdSeconds = 0;
+
+  // A held submit: the engine accepted the job and is holding it. The screen
+  // keeps what the interrupted-send choice needs.
+  //
+  // [_holdId] is the ACTIVE hold: while it is set the app still controls the
+  // job, so Print stays disabled and no second job is stacked behind it.
+  // [_cardHoldId] is what the undo card is showing; it outlives the active hold
+  // so the final state (cancelled, sent, failed) stays readable on screen.
+  String? _holdId;
+  String? _cardHoldId;
+  PrintSetupVm? _holdSetup;
+  String _holdPrinterId = '';
+  // Set when the engine reported a job that may have printed (DISPATCH_FAILED or
+  // OUTCOME_UNCERTAIN). The next Print asks the user to confirm they checked the
+  // printer first: a one-tap resend is exactly what duplicates a page.
+  bool _needsPrinterAck = false;
+
+  /// The printer and document the acknowledgement belongs to: see _ackIdentity.
+  String _ackKey = '';
+
+  // The engine's recorded decision for the print on screen: the id, and which
+  // print it belongs to. Kept only while that print is unchanged, so a job for
+  // another printer, document, page range or copy count never carries the
+  // decision the user made about a different one.
+  String? _decisionId;
+  String _decisionIdKey = '';
+
+  // Secure print: the PIN exists only in this controller until submit.
+  final TextEditingController _pinController = TextEditingController();
+  EngineFlags _flags = const EngineFlags();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.bridge.getEngineFlags().then((f) {
+      if (!mounted) return;
+      setState(() => _flags = f);
+      // The dialog below is what replaces the engine's legacy second-press.
+      if (f.interruptedSendChoice) widget.bridge.setInterruptedSendDialogAvailable(true);
+    });
+    // Holds the app lost are taken once at app level (app_shell). This only
+    // makes sure the take happened if the shell has not built yet; it is a
+    // no-op after the first call, so opening this screen twice cannot re-take
+    // them or bring back a dismissed notice.
+    widget.bridge.ensureDroppedUndoHoldsLoaded();
+    // Seeded, not left empty: the first build must not look like a change of
+    // printer or document, or it would wipe an acknowledgement that was just set.
+    _ackKey = _ackIdentity() ?? '';
+  }
+
+  @override
+  void dispose() {
+    // The engine's "the UI can show the interrupted-send dialog" announcement is
+    // per screen: leaving the screen hands the decision back to the engine's
+    // legacy path instead of leaving the flag set app-wide.
+    if (_flags.interruptedSendChoice) widget.bridge.setInterruptedSendDialogAvailable(false);
+    _pinController.clear();
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  /// What one print is, for the decision trail: printer, document, pages and
+  /// copies. A change in any of them is a different print, and a different print
+  /// must not inherit the previous decision id.
+  String _printIdentity(String printerId, PrintSetupVm setup,
+      Map<String, dynamic> draft, String? rangeOverride) {
+    final range = rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange);
+    final copies = _draftInt(draft, 'copies', 1);
+    return '$printerId|${setup.fileName}|${setup.pageCount}|$range|$copies';
+  }
+
+  /// The page count this print puts through the printer: the same number the
+  /// cost estimate uses. 0 means it is not known, and then it is not sent.
+  int _printPages(PrintSetupVm setup) =>
+      setup.supportsPageSelection && setup.selectedPages.isNotEmpty
+          ? setup.selectedPages.length
+          : setup.pageCount;
+
+  /// The decision id for this print, written once per print. Null when the host
+  /// cannot write one: the submit then goes without an id instead of not going.
+  Future<String?> _decisionIdFor(String printerId, PrintSetupVm setup,
+      Map<String, dynamic> draft, String? rangeOverride) async {
+    final identity = _printIdentity(printerId, setup, draft, rangeOverride);
+    if (identity == _decisionIdKey) return _decisionId;
+    // A different print: drop the old id before asking for a new one, so a slow
+    // answer can never leave the previous print's id on this one.
+    _decisionIdKey = identity;
+    _decisionId = null;
+    final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
+    final id = await widget.bridge.recordPrintDecision(
+      pages: _printPages(setup),
+      copies: _draftInt(draft, 'copies', 1).clamp(1, 999),
+      // Colour content of the document is not known here, so it is not claimed.
+      wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
+      mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+      mediaType: _draftValue(draft, 'mediaType', 'Auto'),
+      quality: _draftValue(draft, 'quality', 'NORMAL'),
+      // The engine reads printerIds, not a single id: the record is about the
+      // printer this job actually goes to.
+      printerIds: [printerId],
+    );
+    // The print changed while the engine was writing: that id belongs to the
+    // print it was written for, not to this one.
+    if (identity != _decisionIdKey) return null;
+    _decisionId = id;
+    return id;
+  }
+
   String _signature() {
     final preview = widget.bridge.preview;
     final printerId = widget.bridge.selectedPrinterId ?? '';
     return '$printerId|${preview.fileName}|${preview.mimeType}|${preview.totalPages}|${preview.pageRange}';
+  }
+
+  /// What the printer acknowledgement belongs to: the printer and the document,
+  /// nothing else. The model carries no document id, so the preview's file name,
+  /// mime type and page count stand in for it. Deliberately not the page range
+  /// and not the printer list: changing the selection is the same document, and
+  /// a list refresh is the same printer, so neither may wipe an acknowledgement
+  /// about whether an earlier job printed.
+  ///
+  /// Null when the identity is not complete yet (no printer, no file, no page
+  /// count): half a state is not a different job, and treating it as one would
+  /// wipe the acknowledgement while the screen is still loading.
+  String? _ackIdentity() {
+    final preview = widget.bridge.preview;
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    final fileName = preview.fileName.trim();
+    if (printerId.isEmpty || fileName.isEmpty || preview.totalPages <= 0) return null;
+    return '$printerId|$fileName|${preview.mimeType}|${preview.totalPages}';
   }
 
   Future<PrintSetupVm> _ensureSetupFuture() {
@@ -105,6 +251,73 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return fallback;
   }
 
+  /// Read-only plan for this job. Missing inputs stay missing: colour content
+  /// of the document is not known here, so it is not claimed.
+  Future<PrintDecisionVm?> _loadDecision(PrintSetupVm setup, Map<String, dynamic> draft) {
+    final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
+    return widget.bridge.explainPrintDecision(
+      pages: _draftValue(draft, 'pageRange', setup.pageRange),
+      copies: _draftInt(draft, 'copies', 1),
+      wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
+      mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+      mediaType: _draftValue(draft, 'mediaType', 'Auto'),
+      quality: _draftValue(draft, 'quality', 'NORMAL'),
+    );
+  }
+
+  /// Re-checks the plan the user is looking at, right before sending.
+  /// Read-only: it never switches printer or tray. Returns false when the send
+  /// must stop, either because the user went back or because the check itself
+  /// could not run to completion.
+  Future<bool> _decisionStillValid(
+    String printerId,
+    PrintSetupVm setup,
+    Map<String, dynamic> draft,
+  ) async {
+    final shown = _shownDecision;
+    // Only re-check the plan that is actually being sent: if the engine
+    // suggested another printer and the user kept theirs, there is no plan to
+    // confirm for this job.
+    if (shown == null || !shown.hasChoice || shown.chosenPrinterId != printerId) return true;
+    if (_checkingDecision) return false;
+    _checkingDecision = true;
+    try {
+      // Both request-only facts describe the plan the user was shown, for that
+      // printer. They only count for the printer being revalidated now, and two
+      // empty ids never count as a match. The rule lives in a pure function so it
+      // can be asserted without a widget.
+      final memory = decisionMemoryFor(shown: shown, revalidatingPrinterId: printerId);
+      final check = await widget.bridge.revalidatePrintDecision(
+        printerId: shown.chosenPrinterId,
+        trayId: shown.trayId.isEmpty ? null : shown.trayId,
+        trayName: shown.trayName.isEmpty ? null : shown.trayName,
+        duplex: shown.duplexRaw,
+        color: shown.colorRaw,
+        pages: _draftValue(draft, 'pageRange', setup.pageRange),
+        copies: _draftInt(draft, 'copies', 1),
+        mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+        mediaType: _draftValue(draft, 'mediaType', 'Auto'),
+        quality: _draftValue(draft, 'quality', 'NORMAL'),
+        // What this user has already been shown for this plan, so an
+        // acknowledged low tray does not re-ask on every Print, and whether it
+        // needed confirmation then. Both are absent when the plan was shown for a
+        // different printer, or for no printer at all.
+        shownWarnings: memory.shownWarnings.isEmpty ? null : memory.shownWarnings,
+        previouslyNeedsConfirmation: memory.previouslyNeedsConfirmation,
+      );
+      if (!mounted) return false;
+      // No answer: make no claim and do not block.
+      if (check == null) return true;
+      if (check.valid == true && !check.mustReaskUser) return true;
+      final changes = check.changes.isNotEmpty ? check.changes : check.warnings;
+      final proceed = await showDecisionChangesDialog(context, changes);
+      if (!mounted) return false;
+      return proceed;
+    } finally {
+      _checkingDecision = false;
+    }
+  }
+
   /// Honest sheets estimate: copies × actually-selected pages. Returns null
   /// (unknown) when the core never reported a usable page count.
   int? estimateSheets(PrintSetupVm setup, int copies) {
@@ -115,7 +328,172 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return copies * pages;
   }
 
-  Future<void> _submit(PrintSetupVm setup) async {
+  bool _lastAttemptHadPin = false;
+
+  /// After a failed or timed-out send: if the engine recorded an uncertain
+  /// send for this printer a moment ago, ask what to do. Never guesses pages.
+  /// [knownKey]: the engine named the interrupted send itself
+  /// (INTERRUPTED_SEND_DECISION_REQUIRED + submissionKey), so no lookup is needed.
+  /// Without it (older engine, or a timeout where the reply was lost) the
+  /// engine's pending list is checked as a fallback.
+  Future<void> _offerInterruptedChoice(PrintSetupVm setup, String printerId, {String? knownKey}) async {
+    if (!mounted) return;
+    final InterruptedSendVm? pending;
+    if (knownKey != null && knownKey.isNotEmpty) {
+      pending = InterruptedSendVm(
+        submissionKey: knownKey,
+        printerId: printerId,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    } else {
+      if (!_flags.interruptedSendChoice) return;
+      pending = InterruptedSendVm.latestFor(
+        await widget.bridge.getInterruptedSends(),
+        printerId: printerId,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+    if (pending == null || !mounted) return;
+    // Read once, before the closures below: a local that is assigned after
+    // its declaration is not promoted inside them, so `pending` would stay
+    // nullable there and the key could not be read.
+    final key = pending.submissionKey;
+    final preview = widget.bridge.preview;
+    final isPdf = preview.mimeType == 'application/pdf' || preview.fileName.toLowerCase().endsWith('.pdf');
+    final draft = widget.bridge.printDraft;
+    final originalRange = _draftValue(draft, 'pageRange', setup.pageRange);
+    final total = preview.totalPages > 0 ? preview.totalPages : (setup.pageCount > 0 ? setup.pageCount : null);
+    final lang = AppLocalizations.of(context).localeName;
+    final choice = await showInterruptedSendDialog(context, canContinue: isPdf, totalPages: total);
+    if (choice == null || !mounted) return;
+    // The PIN was cleared after the failed attempt: never re-send a secure job without it.
+    if (_lastAttemptHadPin && _pinController.text.isEmpty) {
+      setState(() => _submitError = interruptedText(lang, 'pinAgain'));
+      return;
+    }
+    if (choice.kind == InterruptedChoiceKind.resendAll) {
+      // Close the interrupted entry only once the new job was accepted: a
+      // failed resend must leave the old entry pending.
+      await _submit(setup, afterSuccess: () async {
+        await widget.bridge.resolveInterruptedSend(submissionKey: key, choice: 'resendAll');
+      });
+      return;
+    }
+    if (choice.kind == InterruptedChoiceKind.pageSelection) {
+      // The user typed which pages to send. The engine parses and validates it;
+      // its reason is shown as received and nothing is submitted on a refusal.
+      final plan = await widget.bridge.planResume(
+        originalRange: originalRange,
+        totalPages: total,
+        isPdf: isPdf,
+        pageSelection: choice.pages ?? '',
+      );
+      if (!mounted) return;
+      if (plan.invalidSelection) {
+        setState(() => _submitError = plan.reason.isNotEmpty
+            ? plan.reason
+            : interruptedText(lang, 'pagesInvalid'));
+        return;
+      }
+      if (!plan.hasPageSelection) {
+        setState(() => _submitError = interruptedText(lang, 'planFailed'));
+        return;
+      }
+      // Pages the first attempt never asked for: warn, and send only if the
+      // user says so again.
+      if (plan.outsideOriginalSelection.isNotEmpty) {
+        final proceed = await showOutsideOriginalSelectionDialog(
+          context,
+          pages: plan.outsideOriginalSelection,
+        );
+        if (!mounted || proceed != true) return;
+      }
+      await _submit(setup, rangeOverride: plan.range, afterSuccess: () async {
+        await widget.bridge.resolveInterruptedSend(
+          submissionKey: key,
+          choice: 'pageSelection',
+          pageSelection: plan.range,
+          originalRange: originalRange,
+          totalPages: total,
+        );
+      });
+      return;
+    }
+    final page = choice.page!;
+    final plan = await widget.bridge.planResume(
+      originalRange: originalRange,
+      totalPages: total,
+      startPage: page,
+      isPdf: isPdf,
+    );
+    if (!mounted) return;
+    if (plan.nothingLeft) {
+      setState(() => _submitError = interruptedText(lang, 'nothingLeft'));
+      return;
+    }
+    if (!plan.canContinue || !plan.hasRange) {
+      setState(() => _submitError = interruptedText(lang, 'planFailed'));
+      return;
+    }
+    await _submit(setup, rangeOverride: plan.range, afterSuccess: () async {
+      await widget.bridge.resolveInterruptedSend(
+        submissionKey: key,
+        choice: 'continueFromPage',
+        page: page,
+      );
+    });
+  }
+
+  /// What a finished hold changes ON SCREEN, read from the model's table.
+  ///
+  /// The secure-print store is not touched here: the bridge watches the hold and
+  /// releases it on its own, so the store is cleared even if this screen was
+  /// closed long before the hold ended. This method is the visible half only.
+  Future<void> _afterHoldEnded(UndoHoldKind kind, String holdId) async {
+    try {
+      final effects = holdEndEffects(kind);
+      if (!effects.isFinal || !mounted) return;
+      if (effects.clearPinField) _pinController.clear();
+      if (effects.followJob) {
+        // The engine registers a dispatched held job under the hold id without
+        // its "HOLD_" prefix. A hold id that does not carry the prefix selects
+        // nothing, rather than a guessed id.
+        final jobId = _traceIdForHold(holdId);
+        if (jobId.isNotEmpty) widget.bridge.selectJob(jobId);
+      }
+    } catch (_) {
+      // Nothing here is worth an error on screen: the card already shows the
+      // state, and a failed selection only means no job is followed.
+    }
+  }
+
+  /// The trace id behind a hold id, and only when the engine's naming says so.
+  static String _traceIdForHold(String holdId) {
+    const prefix = 'HOLD_';
+    final id = holdId.trim();
+    return id.startsWith(prefix) ? id.substring(prefix.length) : '';
+  }
+
+  /// Print, with the acknowledgement a job that may have printed requires.
+  /// Cancelling leaves everything as it was: the PIN text stays, the banner
+  /// stays, and nothing is sent.
+  Future<void> _submitWithAck(PrintSetupVm setup) async {
+    if (_needsPrinterAck) {
+      final checked = await showPrinterAckDialog(
+        context,
+        languageCode: AppLocalizations.of(context).localeName,
+      );
+      if (!mounted || !checked) return;
+      setState(() => _needsPrinterAck = false);
+    }
+    await _submit(setup);
+  }
+
+  Future<void> _submit(
+    PrintSetupVm setup, {
+    String? rangeOverride,
+    Future<void> Function()? afterSuccess,
+  }) async {
     final l10n = AppLocalizations.of(context);
     // Explicit selection only — never printers.first.
     final printerId = widget.bridge.selectedPrinterId ?? '';
@@ -125,12 +503,57 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     }
 
     final draft = widget.bridge.printDraft;
+    // Nothing is sent on a plan that changed without the user seeing it.
+    if (!await _decisionStillValid(printerId, setup, draft)) return;
+    final protocol = _draftValue(draft, 'protocol', 'AUTO');
+    final pin = securePrintFieldAvailable(flags: _flags, protocol: protocol) ? _pinController.text : '';
+    _lastAttemptHadPin = pin.isNotEmpty;
+    final traceId = pin.isEmpty ? null : 'ui-${DateTime.now().microsecondsSinceEpoch}';
     setState(() {
       _submitting = true;
       _submitError = null;
+      // A card from the previous job describes that job, not this one.
+      _cardHoldId = null;
     });
-
+    // PIN lifetime: the engine reads the PIN from its in-memory store at
+    // DISPATCH, when the hold's timer fires, not inside submitPrintPlan.
+    //  - [settled]: the submit call came back with a real outcome. Only then may
+    //    the engine hold be dropped; a timeout leaves the call in flight, so the
+    //    hold is left to expire on the engine instead. A held submit is NOT
+    //    settled: its PIN is still ahead of it, so the store stays until the
+    //    hold reaches CANCELLED, FAILED or DISPATCHED (_afterHoldEnded).
+    //  - [sent]: something actually printed. Only then may the field be cleared;
+    //    any other outcome keeps the text so a retry cannot go out without it.
+    var settled = false;
+    var sent = false;
     try {
+      // Announce the in-flight submit so nothing else opens a dialog on top of it.
+      // First statement inside the try: nothing can run between the flag going up
+      // and the finally that takes it down. Counted, so a resend inside a submit
+      // does not clear it early.
+      widget.bridge.beginSubmit();
+      if (traceId != null) {
+        final code = await widget.bridge.setSecurePrint(
+          requestTraceId: traceId,
+          pin: pin,
+          protocol: protocol,
+        );
+        if (code != null) {
+          // Nothing was sent: never fall back to printing without the PIN.
+          if (!mounted) return;
+          setState(() {
+            _submitError = securePrintErrorText(l10n.localeName, code);
+            _submitting = false;
+          });
+          return;
+        }
+      }
+      // The engine's decision trail: record what this print is about to use and
+      // carry its id on the submit, so the job and the decision it followed are
+      // one record. Optional — a host that cannot write a record still prints.
+      final decisionId =
+          await _decisionIdFor(printerId, setup, draft, rangeOverride);
+      if (!mounted) return;
       // 20s watchdog: a wedged host must surface as an honest inline failure
       // and re-enable the submit button, never leave it disabled forever.
       final response = await widget.bridge
@@ -146,40 +569,152 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
         scalingMode: _draftValue(draft, 'scalingMode', 'Fit'),
         mediaType: _draftValue(draft, 'mediaType', 'Auto'),
-        pageRange: _draftValue(draft, 'pageRange', setup.pageRange),
+        pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
+        requestTraceId: traceId,
+        decisionId: decisionId,
+        holdSeconds: _holdSeconds,
       ).timeout(const Duration(seconds: 20));
       if (!mounted) return;
 
-      if (response['submitted'] != true) {
+      // A held submit is not a failure: the engine accepted the job and is
+      // holding it, so it must never reach the error branches below.
+      //
+      // The flag is read tolerantly (true, 1 or "true"): a host that serialises
+      // a boolean as a string still means the job is held, and reading that as
+      // "not held" would report a sent job that is only being held.
+      if (undoHeldFlag(response['held'])) {
+        final holdId = '${response['holdId'] ?? ''}'.trim();
+        // Deliberately NOT settled: the call is over, the job is not. The engine
+        // reads the secure-print PIN at dispatch, when the hold's timer fires,
+        // so clearing the store or the field here would drop the PIN before it
+        // was ever used.
+        // The engine reads the PIN at dispatch, so the store is tracked by the
+        // bridge until the hold ends. With no hold id nothing can report that
+        // end, so nothing is tracked: the store is left to the engine's own
+        // expiry rather than cleared blind while the job may still be sent.
+        widget.bridge.trackHeldJob(holdId, traceId);
         setState(() {
-          _submitError =
-              response['error']?.toString() ?? l10n.confirmSubmitFailedNoReason;
           _submitting = false;
+          _holdId = holdId.isEmpty ? null : holdId;
+          _cardHoldId = holdId.isEmpty ? null : holdId;
+          _holdSetup = setup;
+          _holdPrinterId = printerId;
+          if (holdId.isEmpty) {
+            // Held, but with no handle: there is nothing here to undo, so this
+            // cannot be shown as a hold the user can cancel.
+            _submitError = undoHoldText(l10n.localeName, 'heldNoHandle');
+          }
         });
         return;
       }
 
+      settled = true;
+
+      // Only an explicit submitted == true counts as sent.
+      if (response['submitted'] != true) {
+        if (response['error'] == kInterruptedSendDecisionRequired) {
+          setState(() {
+            _submitError = interruptedText(l10n.localeName, 'title');
+            _submitting = false;
+          });
+          await _offerInterruptedChoice(setup, printerId, knownKey: '${response['submissionKey'] ?? ''}');
+          return;
+        }
+        if (kSecurePrintRefusalCodes.contains('${response['error'] ?? ''}')) {
+          // The engine refused the secure print before dispatch: provably not
+          // sent, so a plain message and no printer acknowledgement.
+          setState(() {
+            _submitError = securePrintErrorText(l10n.localeName, '${response['error']}');
+            _submitting = false;
+          });
+          return;
+        }
+        if (response['error'] == 'OUTCOME_UNCERTAIN') {
+          // The one failure code known to mean "the job may have printed and the
+          // engine does not know". Said exactly that, with no retry offered.
+          setState(() {
+            _submitError = undoHoldText(l10n.localeName, 'outcomeUncertain');
+            _submitting = false;
+            _needsPrinterAck = true;
+          });
+          return;
+        }
+        // The code and the host message stay in the log for a bug report; the
+        // screen shows a line the user can act on instead.
+        debugPrint('[print_confirm] submit failed: code=${response['error']} '
+            'message=${response['message'] ?? ''}');
+        if (response['error'] == 'INVALID_REQUEST_TRACE_ID') {
+          // The engine refused the request before it did anything with it: the
+          // one failure this screen can prove sent nothing. Said plainly, with no
+          // acknowledgement in the way of a retry.
+          setState(() {
+            _submitError = undoHoldText(l10n.localeName, 'submitNotSent');
+            _submitting = false;
+          });
+          return;
+        }
+        // Anything else arrives as flutter_bridge_error with a host message and
+        // no stable code: a printer not found or an offline printer cannot be
+        // told apart from a failure after dispatch. Treated as unconfirmed, so
+        // the next Print asks about the printer first, and neither the code nor
+        // the host message is put on screen.
+        setState(() {
+          _submitError = undoHoldText(l10n.localeName, 'submitUnconfirmed');
+          _submitting = false;
+          _needsPrinterAck = true;
+        });
+        return;
+      }
+
+      sent = true;
       // Track the real job/request id so the live monitor watches THIS job.
       final jobMap = response['job'];
       final jobId = jobMap is Map && jobMap['id'] != null
           ? jobMap['id'].toString()
           : (response['requestId']?.toString() ?? response['jobId']?.toString() ?? '');
       setState(() => _submitting = false);
+      if (afterSuccess != null) await afterSuccess();
       if (jobId.isNotEmpty) {
         widget.bridge.selectJob(jobId);
       }
       widget.setSection(AppSection.liveJob);
     } catch (e) {
+      // A call that threw or timed out may still be in flight on the engine side,
+      // so this is not a proven no-send either. Same unconfirmed line and the
+      // same acknowledgement; the exception itself goes to the log only.
+      debugPrint('[print_confirm] submit threw: $e');
       if (!mounted) return;
       setState(() {
-        _submitError = l10n.confirmSubmitFailed(e.toString());
+        _submitError = undoHoldText(l10n.localeName, 'submitUnconfirmed');
         _submitting = false;
+        _needsPrinterAck = true;
       });
+      await _offerInterruptedChoice(setup, printerId);
+    } finally {
+      widget.bridge.endSubmit();
+      if (traceId != null) {
+        // A settled call is over: dropping the hold is safe. A timed-out or
+        // failed call may still be in flight, so its hold is left alone.
+        if (settled) widget.bridge.clearSecurePrint(traceId);
+        if (sent) _pinController.clear();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // A different printer or document is a different job: an acknowledgement
+    // about the last one does not carry over to it. Idempotent plain assignment
+    // with no setState, so it does not depend on a parent building a new widget
+    // and a repaint cannot wipe the acknowledgement: it changes only when the
+    // identity really changed.
+    final identity = _ackIdentity();
+    // An incomplete identity keeps the old key: it is not a different job, it is
+    // the same job not fully loaded.
+    if (identity != null && identity != _ackKey) {
+      _ackKey = identity;
+      _needsPrinterAck = false;
+    }
     final l10n = AppLocalizations.of(context);
     // Explicit selection only. Null → prompt, never printers.first.
     final printer = widget.bridge.printerById(widget.bridge.selectedPrinterId ?? '');
@@ -189,7 +724,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         future: _ensureSetupFuture(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingPane(
+              arLabel: 'جارٍ تجهيز ملخص الطباعة…',
+              enLabel: 'Preparing the print summary…',
+            );
           }
           final setup = snapshot.data;
           if (setup == null) {
@@ -200,7 +738,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           final draft = widget.bridge.printDraft;
           final copies = _draftInt(draft, 'copies', 1);
           final sheets = estimateSheets(setup, copies);
-          final canSubmitNow = setup.canSubmit && printer != null && !_submitting;
+          // A held job still belongs to the app: sending another one behind it
+          // is how a duplicate page comes out of the printer.
+          final canSubmitNow =
+              setup.canSubmit && printer != null && !_submitting && _holdId == null;
 
           return Stack(
             children: [
@@ -377,6 +918,20 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  // Read-only print plan: printer, tray, why, and what was
+                  // ruled out. It never switches anything; using a suggested
+                  // printer is an explicit tap.
+                  PrintDecisionPanel(
+                    key: ValueKey('decision-${_signature()}'),
+                    load: () => _loadDecision(setup, draft),
+                    selectedPrinterId: printer?.id ?? '',
+                    onUsePrinter: (id) {
+                      widget.bridge.selectPrinter(id);
+                      setState(() {});
+                    },
+                    onLoaded: (d) => _shownDecision = d,
+                  ),
                   if (widget.bridge.settings.simpleMode == false) ...[
                     const SizedBox(height: 16),
                     SectionCard(
@@ -417,6 +972,15 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                           : AppSection.printSetup),
                     ),
                   ],
+                  // Secure print (IPP only). Hidden entirely when unsupported.
+                  if (_flags.securePrintPin) ...[
+                    const SizedBox(height: 16),
+                    if (securePrintFieldAvailable(
+                        flags: _flags, protocol: _draftValue(draft, 'protocol', 'AUTO')))
+                      SecurePrintCard(controller: _pinController, enabled: !_submitting)
+                    else
+                      const SecurePrintNeedsIppNote(),
+                  ],
                   // Real submit failure — retry-safe, button stays enabled.
                   if ((_submitError ?? '').isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -432,6 +996,103 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                           : null,
                     ),
                   ],
+                  // A held job: the window, its countdown and the undo control.
+                  if (_cardHoldId != null) ...[
+                    const SizedBox(height: 16),
+                    UndoHoldCard(
+                      key: ValueKey('undo-hold-$_cardHoldId'),
+                      load: () => widget.bridge.getUndoHoldState(_cardHoldId!),
+                      undo: (id) => widget.bridge.undoPrintHold(id),
+                      onInterrupted: (key) async {
+                        final heldSetup = _holdSetup;
+                        final shownId = _cardHoldId;
+                        if (heldSetup == null) return;
+                        await _offerInterruptedChoice(heldSetup, _holdPrinterId, knownKey: key);
+                        if (!mounted) return;
+                        // The decision was made, so the old hold no longer
+                        // describes this screen: it is cleared rather than left
+                        // behind. A resend inside the choice set its own hold and
+                        // is left alone.
+                        if (_cardHoldId == shownId) {
+                          setState(() {
+                            _holdId = null;
+                            _cardHoldId = null;
+                          });
+                        }
+                      },
+                      onEnded: (kind) async {
+                        if (!mounted) return;
+                        final endedHold = _holdId ?? _cardHoldId ?? '';
+                        // A final state: Print is free again and the window
+                        // choice comes back, while the card keeps the final state
+                        // on screen. DISPATCHING does not come through here.
+                        setState(() {
+                          _holdId = null;
+                          // A state the app gave up asking about is not a safe
+                          // state: the job may still be held, so Print comes back
+                          // only behind the "I checked the printer" step.
+                          if (kind == UndoHoldKind.other) _needsPrinterAck = true;
+                        });
+                        await _afterHoldEnded(kind, endedHold);
+                      },
+                      onUncertain: () {
+                        if (!mounted) return;
+                        setState(() => _needsPrinterAck = true);
+                      },
+                      onDismiss: () => setState(() => _cardHoldId = null),
+                      refreshOn: widget.bridge.undoHoldFailure,
+                    ),
+                  ],
+                  // The undo window is a choice, and it is off unless asked for.
+                  if (_holdId == null) ...[
+                    const SizedBox(height: 16),
+                    Text(undoHoldText(l10n.localeName, 'holdWindowLabel'),
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    // The group carries the label, so a screen reader says what
+                    // the chips are for instead of reading three bare numbers.
+                    Semantics(
+                      container: true,
+                      label: undoHoldText(l10n.localeName, 'holdWindowLabel'),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final seconds in const [0, 5, 10])
+                            ChoiceChip(
+                              key: ValueKey('hold-window-$seconds'),
+                              selected: _holdSeconds == seconds,
+                              onSelected: _submitting
+                                  ? null
+                                  : (_) => setState(() => _holdSeconds = seconds),
+                              label: Text(seconds == 0
+                                  ? undoHoldText(l10n.localeName, 'holdOff')
+                                  : undoHoldCountdown(l10n.localeName, seconds)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  // Holds the app lost while it was closed. Taken once at app
+                  // level, so a second visit does not repeat it; dismissable,
+                  // and it never claims nothing was printed: the app does not
+                  // know that, so it sends the user to the queue instead.
+                  ValueListenableBuilder<List<Map<String, dynamic>>>(
+                    valueListenable: widget.bridge.droppedUndoHolds,
+                    builder: (context, dropped, _) {
+                      if (dropped.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: InlineBanner(
+                          key: const ValueKey('undo-dropped-banner'),
+                          variant: InlineBannerVariant.warning,
+                          message: undoHoldDropped(l10n.localeName, dropped.length),
+                          dense: true,
+                          actionLabel: undoHoldText(l10n.localeName, 'dismiss'),
+                          onAction: widget.bridge.dismissDroppedUndoHolds,
+                        ),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 32),
                   Row(
                     children: [
@@ -448,7 +1109,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         flex: 2,
                         child: FilledButton.icon(
                           key: const Key('confirm-submit'),
-                          onPressed: canSubmitNow ? () => _submit(setup) : null,
+                          onPressed: canSubmitNow ? () => _submitWithAck(setup) : null,
                           style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
                           icon: _submitting
                               ? const SizedBox(

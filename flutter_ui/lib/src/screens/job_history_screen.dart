@@ -599,7 +599,7 @@ class _HistoryJobCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(100),
                 child: LinearProgressIndicator(
-                  value: job.progress.clamp(0, 1),
+                  value: job.progress?.clamp(0.0, 1.0),
                   backgroundColor: statusColor.withValues(alpha: 0.1),
                   color: statusColor,
                   minHeight: 6,

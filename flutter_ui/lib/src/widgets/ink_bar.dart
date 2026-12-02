@@ -33,7 +33,7 @@ class InkBar extends StatelessWidget {
     required this.note,
     this.height = 10,
   })  : state = InkBarState.unknown,
-        color = const Color(0xFF9DB1CE),
+        color = TolbaColors.neutral,
         level = null,
         showPercent = false,
         lowLevelThreshold = InkBarDefaults.lowLevel;
@@ -45,7 +45,7 @@ class InkBar extends StatelessWidget {
     required this.note,
     this.height = 10,
   })  : state = InkBarState.notReported,
-        color = const Color(0xFF9DB1CE),
+        color = TolbaColors.neutral,
         level = null,
         showPercent = false,
         lowLevelThreshold = InkBarDefaults.lowLevel;
@@ -67,15 +67,27 @@ class InkBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final trackColor = dark ? const Color(0xFF223455) : const Color(0xFFEDF2FB);
+    final trackColor = dark ? TolbaColors.trackDark : TolbaColors.trackLight;
     final fillColor = _isLow ? TolbaColors.warning : color;
 
-    return Padding(
+    // Fixed label/value columns grow with the user's text size so Arabic
+    // labels and "Not reported" notes are not clipped at large font scales.
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    final semanticsValue = switch (state) {
+      InkBarState.reported => '$level%',
+      InkBarState.unknown || InkBarState.notReported => note ?? '',
+    };
+    return Semantics(
+      container: true,
+      label: label,
+      value: semanticsValue,
+      child: ExcludeSemantics(
+        child: Padding(
       padding: const EdgeInsets.only(bottom: TolbaSpacing.sm + 2),
       child: Row(
         children: [
           SizedBox(
-            width: 64,
+            width: 64 * scale,
             child: Text(
               label,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
@@ -99,7 +111,7 @@ class InkBar extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 46,
+            width: 46 * scale,
             child: Text(
               switch (state) {
                 InkBarState.reported when showPercent => '$level%',
@@ -117,6 +129,8 @@ class InkBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
@@ -194,7 +208,7 @@ class _HatchPainter extends CustomPainter {
     canvas.drawRRect(rrect, Paint()..color = track);
 
     final hatch = Paint()
-      ..color = (dark ? TolbaColors.darkTextSecondary : const Color(0xFF9DB1CE))
+      ..color = (dark ? TolbaColors.darkTextSecondary : TolbaColors.neutral)
           .withValues(alpha: 0.45)
       ..strokeWidth = 2;
     for (var x = -size.height; x < size.width; x += 8) {

@@ -181,7 +181,17 @@ class PrintFlowStepper extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final currentIndex = _order.indexOf(current);
 
-    return Container(
+    // One spoken summary ("Step 3 of 5: Setup") instead of five unlabeled
+    // icons; the visual row is hidden from the semantics tree.
+    final spoken = '${pfsFmt(locale, 'stepOf', values: {
+          'n': '${currentIndex + 1}',
+          'total': '${_order.length}',
+        })}: ${pfs(locale, _stepKey(current))}';
+    return Semantics(
+      container: true,
+      label: spoken,
+      child: ExcludeSemantics(
+        child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
@@ -222,6 +232,8 @@ class PrintFlowStepper extends StatelessWidget {
             ],
           ),
         ],
+      ),
+        ),
       ),
     );
   }

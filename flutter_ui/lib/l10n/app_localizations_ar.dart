@@ -54,7 +54,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get navWebService => 'خدمة الويب';
 
   @override
-  String get navAiAssistant => 'مساعد الذكاء';
+  String get navAiAssistant => 'اسأل';
 
   @override
   String get navHelp => 'المساعدة';
@@ -66,7 +66,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get navSecondaryTitle => 'أقسام متقدمة';
 
   @override
-  String get aiTitle => 'مساعد الذكاء الاصطناعي';
+  String get aiTitle => 'اسأل عن الطباعة';
 
   @override
   String get aiSubtitle =>
@@ -107,7 +107,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get aiNoPrinterSelected => 'بدون طابعة محددة (محادثة عامة)';
 
   @override
-  String get aiLinkedPrinter => 'الطابعة المرتبطة بالمساعد';
+  String get aiLinkedPrinter => 'الطابعة الخاصة بهذا السؤال';
 
   @override
   String get aiChoosePrinter => 'اختر طابعة…';
@@ -123,7 +123,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get aiExplainHint =>
-      'اختر طابعة أولًا ليحلل المساعد بياناتها الحقيقية من آخر فحص.';
+      'اختر طابعة أولًا ليتم تحليل بياناتها الحقيقية من آخر فحص.';
 
   @override
   String get aiConfirmedFacts => 'حقائق مؤكدة';
@@ -151,11 +151,11 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get aiChatTitle => 'محادثة المساعد';
+  String get aiChatTitle => 'أسئلتك';
 
   @override
   String get aiChatEmpty =>
-      'اسأل عن أي مشكلة طباعة أو خيار — المساعد يرى حالة الطابعة والمهام الأخيرة فقط.';
+      'اسأل عن أي مشكلة طباعة أو خيار. تتم مشاركة حالة الطابعة والمهام الأخيرة فقط.';
 
   @override
   String get aiChatHint => 'اكتب سؤالك…';
@@ -768,7 +768,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsGroupAi => 'الذكاء الاصطناعي';
 
   @override
-  String get settingsAiAssistantTile => 'مساعد الذكاء الاصطناعي';
+  String get settingsAiAssistantTile => 'اسأل عن الطباعة';
 
   @override
   String get settingsAiEngine => 'محرك التحليل';
@@ -1009,6 +1009,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get previewNoFileTitle => 'لم يتم اختيار ملف';
+  String get previewNotKnownTitle => 'لم نتحقق بعد من المستند';
+  String get sourceErrorLabel => 'خطأ في المستند';
+  String get credClearConfirmTitle => 'مسح بيانات الدخول المحفوظة؟';
+  String get credClearConfirmBody => 'تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.';
+  String get credClearCancel => 'إلغاء';
+  String get credClearConfirm => 'مسح';
+  String get sourceErrorBody => 'تعذر تجهيز هذا المستند للطباعة.';
+  String get previewNotKnownBody => 'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.';
 
   @override
   String get previewNoFileBody =>
@@ -1143,14 +1151,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get confirmNoPrinter => 'اختر طابعة أولًا.';
-
-  @override
-  String get confirmSubmitFailedNoReason => 'فشل الإرسال بدون سبب واضح.';
-
-  @override
-  String confirmSubmitFailed(String error) {
-    return 'فشل إرسال المهمة: $error';
-  }
 
   @override
   String get confirmLoadFailed => 'تعذر تحميل شاشة التأكيد.';
@@ -1345,11 +1345,11 @@ class AppLocalizationsAr extends AppLocalizations {
       'اجعل الطابعة والهاتف على نفس الشبكة، وثبّت عنوان IP للطابعة (حجز DHCP) إن أمكن، وفعّل «متابعة مهام IPP» لرصد أي انقطاع مبكرًا.';
 
   @override
-  String get helpFaqAiQ => 'ماذا يفعل مساعد الذكاء الاصطناعي؟';
+  String get helpFaqAiQ => 'ما هو قسم «اسأل عن الطباعة»؟';
 
   @override
   String get helpFaqAiA =>
-      'يشرح حالة الطابعة والأعطال بلغة مبسطة اعتمادًا على بيانات التشخيص الحقيقية فقط، ويميز بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.';
+      'بعد أن تضيف مفتاحك السحابي من الإعدادات، تقدر تسأل عن حالة الطابعة والأعطال. يعتمد على بيانات التشخيص الحقيقية فقط، ويفرّق بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.';
 
   @override
   String get savedTitle => 'إدارة الطابعات المحفوظة';

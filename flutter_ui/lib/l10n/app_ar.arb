@@ -15,11 +15,11 @@
   "navSavedPrinters": "الطابعات المحفوظة",
   "navManualAdd": "إضافة يدويًا",
   "navWebService": "خدمة الويب",
-  "navAiAssistant": "مساعد الذكاء",
+  "navAiAssistant": "اسأل",
   "navHelp": "المساعدة",
   "navAbout": "عن التطبيق",
   "navSecondaryTitle": "أقسام متقدمة",
-  "aiTitle": "مساعد الذكاء الاصطناعي",
+  "aiTitle": "اسأل عن الطباعة",
   "aiSubtitle": "شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط",
   "aiHealthCheckFailed": "تعذر فحص الاتصال: {error}",
   "@aiHealthCheckFailed": {
@@ -51,12 +51,12 @@
   "aiHealthCheckAction": "فحص الاتصال",
   "aiHealthReadyHint": "جاهز — تأكد من تفعيل الذكاء الاصطناعي وإدخال مفتاح المزود من الإعدادات أولًا.",
   "aiNoPrinterSelected": "بدون طابعة محددة (محادثة عامة)",
-  "aiLinkedPrinter": "الطابعة المرتبطة بالمساعد",
+  "aiLinkedPrinter": "الطابعة الخاصة بهذا السؤال",
   "aiChoosePrinter": "اختر طابعة…",
   "aiExplainTitle": "شرح حالة الطابعة",
   "aiExplaining": "جارٍ التحليل…",
   "aiExplainNow": "اشرح الآن",
-  "aiExplainHint": "اختر طابعة أولًا ليحلل المساعد بياناتها الحقيقية من آخر فحص.",
+  "aiExplainHint": "اختر طابعة أولًا ليتم تحليل بياناتها الحقيقية من آخر فحص.",
   "aiConfirmedFacts": "حقائق مؤكدة",
   "aiInferredPossibilities": "احتمالات مستنتجة",
   "aiUnknowns": "غير معروف",
@@ -78,8 +78,8 @@
       }
     }
   },
-  "aiChatTitle": "محادثة المساعد",
-  "aiChatEmpty": "اسأل عن أي مشكلة طباعة أو خيار — المساعد يرى حالة الطابعة والمهام الأخيرة فقط.",
+  "aiChatTitle": "أسئلتك",
+  "aiChatEmpty": "اسأل عن أي مشكلة طباعة أو خيار. تتم مشاركة حالة الطابعة والمهام الأخيرة فقط.",
   "aiChatHint": "اكتب سؤالك…",
   "discoveryTitle": "اكتشاف الطابعات",
   "discoverySubtitle": "نبحث الآن عن أجهزة الطباعة المتاحة في شبكتك",
@@ -322,7 +322,7 @@
   "settingsDiagnosticsTile": "التشخيص المتقدم",
   "settingsHelpTile": "المساعدة والدعم",
   "settingsGroupAi": "الذكاء الاصطناعي",
-  "settingsAiAssistantTile": "مساعد الذكاء الاصطناعي",
+  "settingsAiAssistantTile": "اسأل عن الطباعة",
   "settingsAiEngine": "محرك التحليل",
   "settingsAiEngineSub": "دعم الشرح الذكي للتشخيص",
   "settingsOnboardingTile": "شاشة الترحيب",
@@ -419,6 +419,14 @@
       }
     }
   },
+  "credClearConfirmTitle": "مسح بيانات الدخول المحفوظة؟",
+  "credClearConfirmBody": "تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.",
+  "credClearCancel": "إلغاء",
+  "credClearConfirm": "مسح",
+  "sourceErrorLabel": "خطأ في المستند",
+  "sourceErrorBody": "تعذر تجهيز هذا المستند للطباعة.",
+  "previewNotKnownTitle": "لم نتحقق بعد من المستند",
+  "previewNotKnownBody": "لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.",
   "previewNoFileTitle": "لم يتم اختيار ملف",
   "previewNoFileBody": "يرجى العودة واختيار ملف لكي نتمكن من عرضه لك.",
   "previewChooseFile": "اختيار ملف",
@@ -505,15 +513,6 @@
   "setupBack": "رجوع",
   "setupConfirmPrint": "تأكيد الطباعة",
   "confirmNoPrinter": "اختر طابعة أولًا.",
-  "confirmSubmitFailedNoReason": "فشل الإرسال بدون سبب واضح.",
-  "confirmSubmitFailed": "فشل إرسال المهمة: {error}",
-  "@confirmSubmitFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "confirmLoadFailed": "تعذر تحميل شاشة التأكيد.",
   "confirmTitle": "الخطوة 5: تأكيد الطباعة",
   "confirmSubtitle": "راجع ملخص المهمة ثم اضغط Print",
@@ -601,8 +600,8 @@
   "helpFaqInkUnknownA": "بعض الطابعات لا تبلّغ عن مستوياتها عبر الشبكة أو عبر بروتوكول SNMP/IPP المستخدم. يعرض TolbaPrint الحقيقة فقط دون توليد نسب مختلقة.",
   "helpFaqConnectionQ": "كيف أحافظ على اتصال مستقر بالطابعة؟",
   "helpFaqConnectionA": "اجعل الطابعة والهاتف على نفس الشبكة، وثبّت عنوان IP للطابعة (حجز DHCP) إن أمكن، وفعّل «متابعة مهام IPP» لرصد أي انقطاع مبكرًا.",
-  "helpFaqAiQ": "ماذا يفعل مساعد الذكاء الاصطناعي؟",
-  "helpFaqAiA": "يشرح حالة الطابعة والأعطال بلغة مبسطة اعتمادًا على بيانات التشخيص الحقيقية فقط، ويميز بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.",
+  "helpFaqAiQ": "ما هو قسم «اسأل عن الطباعة»؟",
+  "helpFaqAiA": "بعد أن تضيف مفتاحك السحابي من الإعدادات، تقدر تسأل عن حالة الطابعة والأعطال. يعتمد على بيانات التشخيص الحقيقية فقط، ويفرّق بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.",
   "savedTitle": "إدارة الطابعات المحفوظة",
   "savedSubtitle": "قائمة الطابعات المحفوظة والمفضلة",
   "visualTapHint": "اضغط على أي مؤشر لعرض تفاصيل المكون. المواقع وفق تخطيط عائلة الجهاز في الكتالوج.",

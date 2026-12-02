@@ -16,7 +16,13 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
+import 'brain_strings.dart';
+import 'cloud_consent_sheet.dart';
+import '../dialect/arabic_dialect.dart';
+import 'memory_screen.dart';
+import 'saved_suggestions_screen.dart';
 import '../widgets/status_badge.dart';
+import '../dialect/dialect_rebuild.dart';
 
 /// Settings (S5) — fully localized (ar/en), every control wired to the REAL
 /// bridge surface:
@@ -48,7 +54,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<SettingsScreen> {
   static const _providers = [
     'gemini',
     'openai',
@@ -95,6 +101,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _refreshKeyStatus();
     _refreshWebState();
     _loadNotifPrefs();
+  }
+
+  Future<void> _pickDialect(BuildContext context) async {
+    const options = <(ArabicDialectPref, String)>[
+      (ArabicDialectPref.auto, 'dialect.auto'),
+      (ArabicDialectPref.cairene, 'dialect.cairene'),
+      (ArabicDialectPref.alexandrian, 'dialect.alexandrian'),
+      (ArabicDialectPref.saidi, 'dialect.saidi'),
+    ];
+    final picked = await showDialog<ArabicDialectPref>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(bs('ar', 'dialect.title')),
+        children: [
+          for (final o in options)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(o.$1),
+              child: Semantics(
+                inMutuallyExclusiveGroup: true,
+                checked: DialectState.pref == o.$1,
+                child: Row(
+                children: [
+                  Icon(
+                    DialectState.pref == o.$1
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(bs('ar', o.$2))),
+                ],
+              ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    DialectState.setPref(picked);
+    setState(() {});
   }
 
   Future<void> _loadNotifPrefs() async {
@@ -229,6 +275,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _savingKey = true;
       _keyFeedback = null;
     });
+    final lang = widget.bridge.settings.languageCode;
+    // A provider must be chosen explicitly (no hidden default).
+    if (!_providers.contains(widget.bridge.settings.aiProvider)) {
+      setState(() {
+        _savingKey = false;
+        _keyFeedback = bs(lang, 'provider.required');
+      });
+      return;
+    }
+    // Consent first, fail closed: the key is saved only after the user
+    // accepted the current consent version and the host recorded it.
+    final consentOk = await _ensureCloudConsent(lang);
+    if (!mounted) return;
+    if (consentOk != null) {
+      setState(() {
+        _savingKey = false;
+        _keyFeedback = consentOk;
+      });
+      return;
+    }
     BridgeOpResult result;
     try {
       result = await widget.bridge.saveAiApiKey(key).timeout(const Duration(seconds: 20));
@@ -250,6 +316,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _keyFeedback = _opErrorText(result.error, result.message, result.available);
       });
     }
+  }
+
+  /// Returns null when consent for the current version is recorded, or the
+  /// message to show when it is not (declined, or the host could not record).
+  Future<String?> _ensureCloudConsent(String lang) async {
+    final consent = await widget.bridge.getCloudConsent();
+    if (!consent.ok) return bs(lang, 'consent.failed');
+    if (consent.coversProvider(widget.bridge.settings.aiProvider)) return null;
+    if (!mounted) return bs(lang, 'consent.failed');
+    final accepted = await showCloudConsent(
+      context,
+      languageCode: lang,
+      providerName: widget.bridge.settings.aiProvider.toUpperCase(),
+    );
+    if (!accepted) return bs(lang, 'consent.declined');
+    final saved = await widget.bridge
+        .setCloudConsent(
+            accepted: true,
+            version: consent.currentVersion,
+            providerId: widget.bridge.settings.aiProvider);
+    return saved.ok ? null : bs(lang, 'consent.failed');
   }
 
   Future<void> _clearKey() async {
@@ -275,6 +362,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     if (!mounted) return;
     if (result.available && result.ok) {
+      // Removing the key also withdraws cloud consent (best effort here; the
+      // host revokes it on key removal too).
+      await widget.bridge.setCloudConsent(accepted: false, version: 0);
+      if (!mounted) return;
       setState(() {
         _clearingKey = false;
         _keyFeedback = l10n.keyClearedMessage;
@@ -769,6 +860,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildCostSection(BuildContext context, AppSettingsVm settings) {
+    final lang = Localizations.localeOf(context).languageCode;
+    String t(String k) => sc(lang, k);
     Widget field(String label, String key, double value) => Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: TextFormField(
@@ -783,20 +876,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
     return SectionCard(
-      title: 'تكلفة الطباعة (اختيارية)',
+      title: t('costTitle'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('اترك الأسعار فارغة إذا لم ترد تقديرًا. لا يتم اختلاق تكلفة عند غيابها.'),
+        Text(t('costHint')),
         const SizedBox(height: 12),
         TextFormField(
           initialValue: settings.costCurrency,
-          decoration: const InputDecoration(labelText: 'العملة', isDense: true),
+          decoration: InputDecoration(labelText: t('costCurrency'), isDense: true),
           onFieldSubmitted: (value) => _saveSetting('costCurrency', {'costCurrency': value.trim()}),
         ),
         const SizedBox(height: 10),
-        field('تكلفة الورقة', 'paperCostPerSheet', settings.paperCostPerSheet),
-        field('تكلفة الصفحة', 'pageCost', settings.pageCost),
-        field('إضافة الصفحة الملونة', 'colorSurchargePerPage', settings.colorSurchargePerPage),
-        field('تكلفة كل 1% تونر مستهلك', 'tonerCostPerPercent', settings.tonerCostPerPercent),
+        field(t('costPaper'), 'paperCostPerSheet', settings.paperCostPerSheet),
+        field(t('costPage'), 'pageCost', settings.pageCost),
+        field(t('costColor'), 'colorSurchargePerPage', settings.colorSurchargePerPage),
+        field(t('costToner'), 'tonerCostPerPercent', settings.tonerCostPerPercent),
       ]),
     );
   }
@@ -880,29 +973,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _mt(
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: TolbaColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
+            // The question screen exists only while a cloud key is saved.
+            if (keyStatus?.hasKey == true) ...[
+              _mt(
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: TolbaColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      color: TolbaColors.primary,
+                      size: TolbaSizes.iconMd,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.auto_awesome_outlined,
-                    color: TolbaColors.primary,
-                    size: TolbaSizes.iconMd,
-                  ),
+                  title: Text(l10n.settingsAiAssistantTile,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(l10n.aiSubtitle, style: const TextStyle(fontSize: 12)),
+                  trailing: Icon(_forwardChevron(context), size: 20),
+                  onTap: () => widget.setSection(AppSection.aiAssistant),
                 ),
-                title: Text(l10n.settingsAiAssistantTile,
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text(l10n.aiSubtitle, style: const TextStyle(fontSize: 12)),
-                trailing: Icon(_forwardChevron(context), size: 20),
-                onTap: () => widget.setSection(AppSection.aiAssistant),
               ),
-            ),
-            _divider(),
+              _divider(),
+            ],
             _mt(
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -910,8 +1006,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text(l10n.settingsAiEngineSub, style: const TextStyle(fontSize: 12)),
                 trailing: DropdownButton<String>(
-                  value:
-                      _providers.contains(settings.aiProvider) ? settings.aiProvider : 'gemini',
+                  // No silent default: until the user picks a provider the
+                  // dropdown shows a hint and saving a key is refused.
+                  value: _providers.contains(settings.aiProvider) ? settings.aiProvider : null,
+                  hint: Text(bs(lang, 'provider.choose'),
+                      style: const TextStyle(fontSize: 13)),
                   underline: const SizedBox(),
                   onChanged: (value) {
                     if (value != null) widget.bridge.updateAiProvider(value);
@@ -942,6 +1041,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: _keyField,
               obscureText: true,
               enabled: !_savingKey,
+              // An API key is a secret like the PIN: keep it out of the keyboard learning store and
+              // out of autofill, not only out of plain sight.
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              autofillHints: const <String>[],
               decoration: InputDecoration(
                 hintText: sc(lang, 'aiKeyFieldHint'),
                 prefixIcon: const Icon(Icons.key_rounded, size: 20),
@@ -1323,10 +1428,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 () => widget.setSection(AppSection.diagnostics)),
             _divider(),
             // Compact phones have no secondary-destinations panel (>=600px
-            // only) — without this tile the AI assistant was unreachable.
-            _navTile(context, Icons.smart_toy_outlined, sc(widget.bridge.settings.languageCode, 'aiAssistantTile'),
-                () => widget.setSection(AppSection.aiAssistant)),
+            // only). The question screen is listed only while a cloud key is
+            // saved.
+            if (_keyStatus?.hasKey == true) ...[
+              _navTile(context, Icons.chat_bubble_outline_rounded,
+                  bs(widget.bridge.settings.languageCode, 'ask.tile'),
+                  () => widget.setSection(AppSection.aiAssistant)),
+              _divider(),
+            ],
+            _navTile(context, Icons.lightbulb_outline_rounded,
+                bs(widget.bridge.settings.languageCode, 'saved.title'),
+                () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => SavedSuggestionsScreen(bridge: widget.bridge)))),
             _divider(),
+            _navTile(context, Icons.psychology_alt_outlined,
+                bs(widget.bridge.settings.languageCode, 'memory.title'),
+                () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => MemoryScreen(bridge: widget.bridge)))),
+            _divider(),
+            if (widget.bridge.settings.languageCode == 'ar') ...[
+              _navTile(context, Icons.translate_rounded,
+                  bs('ar', 'dialect.title'), () => _pickDialect(context)),
+              _divider(),
+            ],
             _navTile(context, Icons.help_outline_rounded, l10n.settingsHelpTile,
                 () => widget.setSection(AppSection.help)),
             _divider(),
@@ -1496,7 +1620,18 @@ const Map<String, Map<String, String>> _clusterStrings = {
     'ar': 'قناة جاهزية صادقة: NFC يُبلغ عن أقرب وسم ولا يفحص طابعات نشطة مثل الشبكة.',
     'en': 'Honest readiness channel: NFC reports tag support — it does not actively scan printers like the network does.',
   },
-  'aiAssistantTile': {'ar': 'المساعد الذكي', 'en': 'AI Assistant'},
+  'aiAssistantTile': {'ar': 'اسأل عن الطباعة', 'en': 'Ask about printing'},
+  // Print cost section (was Arabic-only).
+  'costTitle': {'ar': 'تكلفة الطباعة (اختيارية)', 'en': 'Print cost (optional)'},
+  'costHint': {
+    'ar': 'اترك الأسعار فارغة إذا لم ترد تقديرًا. لا يتم اختلاق تكلفة عند غيابها.',
+    'en': 'Leave prices empty if you do not want an estimate. No cost is invented when they are missing.',
+  },
+  'costCurrency': {'ar': 'العملة', 'en': 'Currency'},
+  'costPaper': {'ar': 'تكلفة الورقة', 'en': 'Cost per sheet'},
+  'costPage': {'ar': 'تكلفة الصفحة', 'en': 'Cost per page'},
+  'costColor': {'ar': 'إضافة الصفحة الملونة', 'en': 'Color page surcharge'},
+  'costToner': {'ar': 'تكلفة كل 1% تونر مستهلك', 'en': 'Cost per 1% toner used'},
 };
 
 /// Resolves a settings-cluster string for [languageCode] ('ar' fallback).

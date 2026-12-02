@@ -165,6 +165,7 @@ class PviStrings {
       'typeOutputBin' => ar ? 'درج الإخراج' : 'Output bin',
       'typeAdf' => ar ? 'وحدة التغذية التلقائية' : 'Document feeder (ADF)',
       'typeMediaRoll' => ar ? 'بكرة وسائط' : 'Media roll',
+      'typeSupply' => ar ? 'قطعة استهلاكية' : 'Supply part',
       // Ink channels
       'chBlack' => ar ? 'أسود' : 'Black',
       'chPhotoBlack' => ar ? 'أسود فوتوغرافي' : 'Photo black',
@@ -195,6 +196,9 @@ class PviStrings {
       'capEmpty' => ar
           ? 'لم تُرجع النواة حِزمة القدرات — لا نعرض قدرات مُخترعة.'
           : 'The core returned no capability payload — no invented capabilities are shown.',
+      'capQueryFailed' => ar
+          ? 'تعذّر قراءة قدرات الطابعة. لم تصل إجابة، فلا ندّعي شيئًا عنها.'
+          : 'Could not read the printer capabilities. No answer came back, so nothing is claimed about them.',
       'capAdvanced' => ar ? 'حمولة القدرات الخام' : 'Raw capabilities payload',
       'diagUserMessage' => ar ? 'ما المشكلة؟' : 'What is wrong?',
       'diagLikelyCause' => ar ? 'السبب المرجح' : 'Likely cause',
@@ -231,7 +235,7 @@ Color pviChannelColor(String colorChannel, String colorHex) {
     'gray' => const Color(0xFF8A94A6),
     'lightCyan' => const Color(0xFF7FD6E8),
     'lightMagenta' => const Color(0xFFEB9AD6),
-    _ => const Color(0xFF9DB1CE),
+    _ => TolbaColors.neutral,
   };
 }
 
@@ -267,6 +271,7 @@ String pviTypeLabel(BuildContext context, String type) => switch (type) {
       'outputBin' => PviStrings.of(context, 'typeOutputBin'),
       'adf' => PviStrings.of(context, 'typeAdf'),
       'mediaRoll' => PviStrings.of(context, 'typeMediaRoll'),
+      'supply' => PviStrings.of(context, 'typeSupply'),
       _ => type.isEmpty ? PviStrings.of(context, 'pviUnknown') : type,
     };
 
@@ -281,6 +286,7 @@ IconData pviTypeIcon(String type) => switch (type) {
       'wasteToner' || 'wasteInk' => Icons.delete_outline_rounded,
       'maintenanceKit' => Icons.build_circle_rounded,
       'mediaRoll' => Icons.receipt_long_rounded,
+      'supply' => Icons.inventory_2_rounded,
       _ => Icons.widgets_rounded,
     };
 
@@ -414,7 +420,7 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.help_outline_rounded, size: 15, color: Color(0xFF9DB1CE)),
+              const Icon(Icons.help_outline_rounded, size: 15, color: TolbaColors.neutral),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -969,6 +975,19 @@ class _PviPulsingDotState extends State<_PviPulsingDot> with SingleTickerProvide
   late final AnimationController _controller =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
 
+  // Decorative pulse: honour the system "reduce motion" setting. When it is on
+  // the controller is parked at 1.0 (ring fully faded) and stops ticking.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 1.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -1282,7 +1301,7 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
               label: pviDataQualityLabel(context, component.dataQuality),
               color: component.dataQuality == 'documented'
                   ? TolbaColors.success
-                  : (component.dataQuality == 'regional' ? TolbaColors.warning : const Color(0xFF9DB1CE)),
+                  : (component.dataQuality == 'regional' ? TolbaColors.warning : TolbaColors.neutral),
               icon: Icons.verified_outlined,
             ),
             if (approximate && component.isPositioned)
@@ -1678,7 +1697,7 @@ class PviTrayCard extends StatelessWidget {
                   ? TolbaColors.error
                   : (pviStatusVariant(status) == StatusBadgeVariant.ok
                       ? TolbaColors.success
-                      : const Color(0xFF9DB1CE)),
+                      : TolbaColors.neutral),
               dark: dark,
             ),
           ),
@@ -1774,7 +1793,7 @@ class _PviMiniTrayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final bodyPaint = Paint()
-      ..color = dark ? TolbaColors.darkBorder.withValues(alpha: 0.5) : const Color(0xFFEDF2FB);
+      ..color = dark ? TolbaColors.darkBorder.withValues(alpha: 0.5) : TolbaColors.trackLight;
     final rRect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8));
     canvas.drawRRect(rRect, bodyPaint);
 
@@ -1794,12 +1813,12 @@ class _PviMiniTrayPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2
-          ..color = const Color(0xFF9DB1CE),
+          ..color = TolbaColors.neutral,
       );
     } else {
       // Open-box glyph: honest "no paper level" mark (never a guessed fill).
       final glyph = Paint()
-        ..color = emptyConfirmed ? TolbaColors.error.withValues(alpha: 0.55) : const Color(0xFF9DB1CE)
+        ..color = emptyConfirmed ? TolbaColors.error.withValues(alpha: 0.55) : TolbaColors.neutral
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..strokeCap = StrokeCap.round;
@@ -1846,7 +1865,7 @@ class _PviComponentListSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final consumables =
-        components.where((c) => c.isConsumableChannel || c.type == 'wasteToner' || c.type == 'wasteInk').toList();
+        components.where((c) => c.isConsumableChannel || c.isSupply || c.type == 'wasteToner' || c.type == 'wasteInk').toList();
     final trays = components.where((c) => c.isTray).toList();
     final hardware = components
         .where((c) => !consumables.contains(c) && !trays.contains(c))
@@ -2340,6 +2359,19 @@ class _PulsingDotState extends State<_PulsingDot> with SingleTickerProviderState
   late final AnimationController _controller =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
 
+  // Decorative pulse: honour the system "reduce motion" setting. When it is on
+  // the controller is parked at 1.0 (ring fully faded) and stops ticking.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 1.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -2529,7 +2561,7 @@ class _TrayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final bodyPaint = Paint()..color = dark ? TolbaColors.darkBorder.withValues(alpha: 0.5) : const Color(0xFFEDF2FB);
+    final bodyPaint = Paint()..color = dark ? TolbaColors.darkBorder.withValues(alpha: 0.5) : TolbaColors.trackLight;
     final rRect = RRect.fromRectAndRadius(
       Offset.zero & size,
       const Radius.circular(8),
@@ -2554,12 +2586,12 @@ class _TrayPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2
-          ..color = const Color(0xFF9DB1CE),
+          ..color = TolbaColors.neutral,
       );
     } else {
       // Honest "no data" hatch instead of a guessed fill.
       final hatch = Paint()
-        ..color = const Color(0xFF9DB1CE).withValues(alpha: 0.45)
+        ..color = TolbaColors.neutral.withValues(alpha: 0.45)
         ..strokeWidth = 2;
       for (var x = -size.height; x < size.width; x += 9) {
         canvas.drawLine(Offset(x.toDouble(), size.height), Offset(x + size.height, 0), hatch);
@@ -2619,7 +2651,7 @@ class _GenericPrinterPainter extends CustomPainter {
     final bodyColor = dark ? const Color(0xFF27395B) : const Color(0xFFDCE7F7);
     final body = Paint()..color = bodyColor;
     final line = Paint()
-      ..color = dark ? TolbaColors.darkTextSecondary : const Color(0xFF9DB1CE)
+      ..color = dark ? TolbaColors.darkTextSecondary : TolbaColors.neutral
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
 

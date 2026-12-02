@@ -7,6 +7,7 @@ import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/diagnostic_row.dart';
+import '../widgets/loading_pane.dart';
 import '../widgets/printer_visual_panel.dart';
 import '../widgets/section_card.dart';
 import '../widgets/status_chip.dart';
@@ -66,11 +67,41 @@ class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingPane(
+              arLabel: 'جارٍ قراءة إمكانيات الطابعة…',
+              enLabel: 'Reading the printer capabilities…',
+            );
           }
-          return CapabilitiesPanel(
-            capabilities: snap.data,
-            legacyRows: const [],
+          // A failed read is not an answer: say the read failed instead of
+          // showing the "no capability payload" note, which claims the core
+          // returned nothing.
+          if (snap.hasError) {
+            return ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                InlineBanner(
+                  variant: InlineBannerVariant.critical,
+                  message: PviStrings.of(context, 'capQueryFailed'),
+                  actionLabel: PviStrings.of(context, 'retry'),
+                  onAction: _reload,
+                ),
+              ],
+            );
+          }
+          // Pull to refresh, same as the reload button.
+          return RefreshIndicator(
+            onRefresh: () async {
+              _reload();
+              try {
+                await _future;
+              } catch (_) {
+                // The builder reports the failure; the indicator only has to stop.
+              }
+            },
+            child: CapabilitiesPanel(
+              capabilities: snap.data,
+              legacyRows: const [],
+            ),
           );
         },
       ),
@@ -177,8 +208,8 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
         if (grouped.supported.isEmpty &&
             grouped.unsupported.isEmpty &&
             grouped.unknown.isEmpty) ...[
-          const Text('getPrinterCapabilities',
-              style: TextStyle(fontWeight: FontWeight.w800)),
+          Text(PviStrings.of(context, 'tabCapabilities'),
+              style: const TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           ...widget.legacyRows.map((row) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -260,6 +291,18 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     );
   }
 
+  /// Localizes the three plain words; any other status string from the core
+  /// (e.g. "confirmed", "partial") is shown as received, never reworded.
+  String _statusLabel(BuildContext context, Object? raw) {
+    final text = (raw ?? 'unknown').toString();
+    return switch (text.toLowerCase().replaceAll('_', '')) {
+      'supported' => PviStrings.of(context, 'capSupported'),
+      'unsupported' || 'notsupported' => PviStrings.of(context, 'capUnsupported'),
+      'unknown' => PviStrings.of(context, 'capUnknown'),
+      _ => text.toUpperCase(),
+    };
+  }
+
   Widget _attributeGroup(BuildContext context, String title,
       List<Map<String, dynamic>> attrs, String kind) {
     if (attrs.isEmpty) return const SizedBox.shrink();
@@ -294,9 +337,7 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
                     ),
                     const SizedBox(width: 8),
                     StatusChip(
-                      label: (attr['status'] ?? 'unknown')
-                          .toString()
-                          .toUpperCase(),
+                      label: _statusLabel(context, attr['status']),
                       kind: kind,
                     ),
                   ],

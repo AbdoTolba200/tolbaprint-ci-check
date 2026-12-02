@@ -71,6 +71,7 @@ class PrinterSummaryVm {
     this.authUser = '',
     this.inkLevelsJson = '',
     this.trayStatusJson = '',
+    this.printerCategory = '',
     this.tonerStatus = '',
     this.paperStatus = '',
     this.serialHint = '',
@@ -118,6 +119,10 @@ class PrinterSummaryVm {
   // Screen 06/08 — truthful supplies payloads (values -1 = NOT REPORTED).
   final String inkLevelsJson;
   final String trayStatusJson;
+
+  /// Engine key `printerCategory`: inkjet, laser, thermal, label or empty
+  /// (generic). An inference by the engine, so unknown means generic.
+  final String printerCategory;
   final String tonerStatus;
   final String paperStatus;
   final String serialHint;
@@ -167,6 +172,7 @@ class PrinterSummaryVm {
         authUser: map['authUser']?.toString() ?? '',
         inkLevelsJson: map['inkLevelsJson']?.toString() ?? '',
         trayStatusJson: map['trayStatusJson']?.toString() ?? '',
+        printerCategory: map['printerCategory']?.toString() ?? '',
         tonerStatus: map['tonerStatus']?.toString() ?? '',
         paperStatus: map['paperStatus']?.toString() ?? '',
         serialHint: map['serialHint']?.toString() ?? '',
@@ -456,6 +462,11 @@ class PviComponentVm {
   bool get isConsumableChannel =>
       type == 'toner' || type == 'ink' || type == 'inkTank' || type == 'ribbon';
 
+  /// Generic wear/waste part (drum, fuser, waste container) reported as
+  /// `supply`. It has no ink channel, so it is listed with the consumables but
+  /// never drawn as a level bar for a colour.
+  bool get isSupply => type == 'supply';
+
   bool get isTray =>
       type == 'tray' || type == 'multipurposeTray' || type == 'manualFeed';
 }
@@ -554,6 +565,17 @@ class DiscoveryStageVm {
   }
 }
 
+/// Reads a job's progress as 0..1, or null when it is not reported. The engine
+/// sends `progressReported: false` when it has no real figure; a missing or
+/// non-numeric value is treated the same way, so 0 is never invented.
+double? jobProgressFromMap(Map<dynamic, dynamic> map, {String key = 'progress', double scale = 1}) {
+  final reported = map['progressReported'];
+  if (reported == false || reported == 'false') return null;
+  final v = map[key];
+  if (v is! num || v.isNaN) return null;
+  return (v.toDouble() / scale).clamp(0.0, 1.0);
+}
+
 class JobVm {
   const JobVm({
     required this.id,
@@ -585,7 +607,9 @@ class JobVm {
   final String fileType;
   final int pagesPrinted;
   final int totalPages;
-  final double progress;
+  /// 0..1, or null when the core does not report progress. Null means
+  /// "unknown": never shown as 0% or 100%.
+  final double? progress;
   final String explanation;
   final String failureReason;
   final bool canRetry;
@@ -604,7 +628,7 @@ class JobVm {
         fileType: map['fileType']?.toString() ?? '',
         pagesPrinted: (map['pagesPrinted'] as num?)?.toInt() ?? 0,
         totalPages: (map['totalPages'] as num?)?.toInt() ?? 1,
-        progress: (map['progress'] as num?)?.toDouble() ?? 0,
+        progress: jobProgressFromMap(map),
         explanation: map['explanation']?.toString() ?? '',
         failureReason: map['failureReason']?.toString() ?? '',
         canRetry: map['canRetry'] == true,
@@ -724,7 +748,13 @@ class PreviewStateVm {
     required this.userMessage,
     required this.technicalMessage,
     this.error,
+    this.known = false,
   });
+
+  /// False until the core has actually answered about the document. A screen must not read
+  /// [hasSource] as a fact before this is true: an unreachable host would otherwise render
+  /// "no document selected" for a question the app never asked.
+  final bool known;
 
   final bool hasSource;
   final String previewKind;
@@ -742,6 +772,7 @@ class PreviewStateVm {
   final String? error;
 
   factory PreviewStateVm.fromMap(Map<dynamic, dynamic> map) => PreviewStateVm(
+        known: true,
         hasSource: map['hasSource'] == true,
         previewKind: map['previewKind']?.toString() ?? 'none',
         fileName: map['fileName']?.toString() ?? '',
@@ -978,7 +1009,7 @@ class AppSettingsVm {
           : (previous?.languageCode ?? 'ar'),
       discoveryProfile: 'balanced',
       preferredProtocol: 'auto',
-      aiProvider: map['aiProviderId']?.toString() ?? 'gemini',
+      aiProvider: map['aiProviderId']?.toString() ?? '',
       webService: webRaw is Map
           ? WebServiceVm.fromMap(webRaw)
           : previous?.webService,

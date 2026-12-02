@@ -29,10 +29,16 @@ void main() {
       expect(sections.toSet().length, sections.length);
     });
 
-    test('every section except liveJob is reachable through destinations', () {
+    test('every section except liveJob and the key-gated question screen is reachable', () {
       final destinationSections = AppDestination.defaultSet.map((d) => d.section).toSet();
-      final expected = AppSection.values.where((s) => s != AppSection.liveJob).toSet();
+      final expected = AppSection.values
+          .where((s) => s != AppSection.liveJob && s != AppSection.aiAssistant)
+          .toSet();
       expect(destinationSections, expected);
+    });
+
+    test('the question screen is not a navigation destination (opened from Settings, key-gated)', () {
+      expect(AppDestination.defaultSet.any((d) => d.section == AppSection.aiAssistant), isFalse);
     });
   });
 

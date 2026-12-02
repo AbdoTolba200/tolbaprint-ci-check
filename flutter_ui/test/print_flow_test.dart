@@ -13,6 +13,7 @@ import 'package:tolbaprint_flutter_ui/src/screens/print_confirm_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_source_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_strings.dart';
 
 /// Print-flow cluster acceptance tests (S4): the memoized setup future (no
 /// channel spam on rebuilds), honest option gating from PrintSetupVm, the
@@ -541,7 +542,11 @@ void main() {
       await tester.tap(find.byKey(const Key('confirm-submit')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('PRINTER_UNREACHABLE'), findsOneWidget);
+      // The screen never puts the engine's code on screen: it says it could not
+      // confirm the send and asks the user to check the printer. The code goes to
+      // the log, not to the user.
+      expect(find.textContaining(undoHoldText('ar', 'submitUnconfirmed')), findsOneWidget);
+      expect(find.textContaining('PRINTER_UNREACHABLE'), findsNothing);
       // Button re-enabled after the failure (retry-safe).
       final submit =
           tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
@@ -940,7 +945,10 @@ void main() {
       // Past the watchdog: honest failure + retry-safe re-enabled button.
       await tester.pump(const Duration(seconds: 21));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('TimeoutException'), findsOneWidget);
+      // A call that timed out is not a proven no-send, so the screen says it could
+      // not confirm the send; the exception text stays in the log.
+      expect(find.textContaining(undoHoldText('ar', 'submitUnconfirmed')), findsOneWidget);
+      expect(find.textContaining('TimeoutException'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('confirm-submit')))
@@ -1037,6 +1045,158 @@ void main() {
       await tester.pumpAndSettle();
       expect(exportKinds, ['jobsCsv']);
       expect(find.textContaining('/exports/empty.csv'), findsOneWidget);
+
+      bridge.dispose();
+    });
+  });
+
+  group('print decision trail (7f9)', () {
+    testWidgets('the recorded decision id rides the submit for that print',
+        (tester) async {
+      useTallViewport(tester);
+      final records = <Map<String, dynamic>>[];
+      final submits = <Map<String, dynamic>>[];
+      final bridge = await bootstrappedBridge(
+        printers: [printerMap()],
+        onMethod: (call) {
+          if (call.method == 'getPrintSetupState') return setupPayload();
+          if (call.method == 'recordPrintDecision') {
+            records.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {
+              'ok': true,
+              'id': 'dec-${records.length}',
+              'createdAt': '2026-12-01T10:00:00Z',
+            };
+          }
+          if (call.method == 'submitPrintPlan') {
+            submits.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {
+              'submitted': true,
+              'job': {'id': 'j-1'},
+            };
+          }
+          return null;
+        },
+      );
+      bridge.selectPrinter('p1');
+
+      await tester.pumpWidget(
+        harness(bridge,
+            (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pumpAndSettle();
+
+      expect(records, hasLength(1), reason: 'one print, one recorded decision');
+      // The engine's own argument names: a printerIds list, no single printerId,
+      // no tray.
+      expect(records.single['printerIds'], ['p1']);
+      expect(records.single.containsKey('printerId'), isFalse);
+      expect(records.single.containsKey('trayId'), isFalse);
+      expect(records.single.containsKey('trayName'), isFalse);
+      expect(records.single['copies'], 1);
+      expect(submits, hasLength(1));
+      expect(submits.single['decisionId'], 'dec-1',
+          reason: 'the submit carries the id of the decision it followed');
+
+      bridge.dispose();
+    });
+
+    testWidgets('a different print records its own decision, never the old id',
+        (tester) async {
+      useTallViewport(tester);
+      final records = <Map<String, dynamic>>[];
+      final submits = <Map<String, dynamic>>[];
+      final bridge = await bootstrappedBridge(
+        printers: [printerMap(), printerMap(id: 'p2', name: 'Rear Office')],
+        onMethod: (call) {
+          if (call.method == 'getPrintSetupState') return setupPayload();
+          if (call.method == 'recordPrintDecision') {
+            records.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {'ok': true, 'id': 'dec-${records.length}'};
+          }
+          if (call.method == 'submitPrintPlan') {
+            submits.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {
+              'submitted': true,
+              'job': {'id': 'j-1'},
+            };
+          }
+          return null;
+        },
+      );
+      bridge.selectPrinter('p1');
+
+      await tester.pumpWidget(
+        harness(bridge,
+            (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pumpAndSettle();
+      expect(submits.single['decisionId'], 'dec-1');
+
+      // Another printer is another print: it gets its own record, and the id
+      // written for the first one is not reused on it.
+      bridge.selectPrinter('p2');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pumpAndSettle();
+
+      expect(records, hasLength(2));
+      expect(records.last['printerIds'], ['p2']);
+      expect(submits, hasLength(2));
+      expect(submits.last['decisionId'], 'dec-2');
+      expect(submits.last['decisionId'], isNot(submits.first['decisionId']));
+
+      bridge.dispose();
+    });
+
+    testWidgets('a host that cannot record still submits, with no decision id',
+        (tester) async {
+      useTallViewport(tester);
+      final submits = <Map<String, dynamic>>[];
+      final bridge = await bootstrappedBridge(
+        printers: [printerMap()],
+        onMethod: (call) {
+          if (call.method == 'getPrintSetupState') return setupPayload();
+          if (call.method == 'submitPrintPlan') {
+            submits.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {
+              'submitted': true,
+              'job': {'id': 'j-1'},
+            };
+          }
+          // recordPrintDecision is not answered: an older host.
+          return null;
+        },
+      );
+      bridge.selectPrinter('p1');
+
+      await tester.pumpWidget(
+        harness(bridge,
+            (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pumpAndSettle();
+
+      expect(submits, hasLength(1),
+          reason: 'the print must not be blocked by a missing trail');
+      expect(submits.single.containsKey('decisionId'), isFalse,
+          reason: 'no id was written, so none is claimed');
 
       bridge.dispose();
     });

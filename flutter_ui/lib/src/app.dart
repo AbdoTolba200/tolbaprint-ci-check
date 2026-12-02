@@ -5,7 +5,6 @@ import '../l10n/app_localizations.dart';
 import 'models/app_models.dart';
 import 'navigation/app_destinations.dart';
 import 'screens/about_system_screen.dart';
-import 'screens/ai_assistant_screen.dart';
 import 'screens/alerts_screen.dart';
 import 'screens/app_shell.dart';
 import 'screens/dashboard_screen.dart';
@@ -13,6 +12,7 @@ import 'screens/diagnostics_screen.dart';
 import 'screens/discovery_results_screen.dart';
 import 'screens/discovery_screen.dart';
 import 'screens/help_support_screen.dart';
+import 'screens/key_gated_assistant.dart';
 import 'screens/job_history_screen.dart';
 import 'screens/live_job_screen.dart';
 import 'screens/manual_add_printer_screen.dart';
@@ -210,7 +210,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       case AppSection.webService:
         return WebServiceScreen(bridge: _bridge);
       case AppSection.aiAssistant:
-        return AiAssistantScreen(bridge: _bridge, setSection: setSection);
+        return KeyGatedAssistant(bridge: _bridge, setSection: setSection);
       case AppSection.help:
         return HelpSupportScreen(
           bridge: _bridge,

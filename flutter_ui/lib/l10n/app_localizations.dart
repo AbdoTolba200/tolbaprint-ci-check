@@ -1964,6 +1964,36 @@ abstract class AppLocalizations {
   /// **'خطأ: {error}'**
   String previewErrorPrefix(String error);
 
+  /// No description provided for @credClearConfirmTitle.
+  String get credClearConfirmTitle;
+
+  /// No description provided for @credClearConfirmBody.
+  String get credClearConfirmBody;
+
+  /// No description provided for @credClearCancel.
+  String get credClearCancel;
+
+  /// No description provided for @credClearConfirm.
+  String get credClearConfirm;
+
+  /// No description provided for @sourceErrorLabel.
+  String get sourceErrorLabel;
+
+  /// No description provided for @sourceErrorBody.
+  String get sourceErrorBody;
+
+  /// No description provided for @previewNotKnownTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم نتحقق بعد من المستند'**
+  String get previewNotKnownTitle;
+
+  /// No description provided for @previewNotKnownBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يطلب التطبيق حالة المستند من النواة بعد، فلا نعرض "لا يوجد ملف" كأنها حقيقة.'**
+  String get previewNotKnownBody;
+
   /// No description provided for @previewNoFileTitle.
   ///
   /// In ar, this message translates to:
@@ -2209,18 +2239,6 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'اختر طابعة أولًا.'**
   String get confirmNoPrinter;
-
-  /// No description provided for @confirmSubmitFailedNoReason.
-  ///
-  /// In ar, this message translates to:
-  /// **'فشل الإرسال بدون سبب واضح.'**
-  String get confirmSubmitFailedNoReason;
-
-  /// No description provided for @confirmSubmitFailed.
-  ///
-  /// In ar, this message translates to:
-  /// **'فشل إرسال المهمة: {error}'**
-  String confirmSubmitFailed(String error);
 
   /// No description provided for @confirmLoadFailed.
   ///

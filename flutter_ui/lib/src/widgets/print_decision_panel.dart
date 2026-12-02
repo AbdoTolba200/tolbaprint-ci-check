@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+
+import '../models/print_decision.dart';
+import 'banner.dart';
+import 'print_decision_strings.dart';
+
+/// Read-only print plan: which printer and tray the engine would use, why,
+/// warnings with their source, and the other printers. It never switches
+/// printers: "Use this printer" is an explicit user tap that the screen handles.
+class PrintDecisionPanel extends StatefulWidget {
+  const PrintDecisionPanel({
+    super.key,
+    required this.load,
+    required this.selectedPrinterId,
+    required this.onUsePrinter,
+    required this.onLoaded,
+  });
+
+  final Future<PrintDecisionVm?> Function() load;
+  final String selectedPrinterId;
+  final void Function(String printerId) onUsePrinter;
+
+  /// The plan the user is looking at (null when unavailable); needed to
+  /// re-check it right before sending.
+  final void Function(PrintDecisionVm? shown) onLoaded;
+
+  @override
+  State<PrintDecisionPanel> createState() => _PrintDecisionPanelState();
+}
+
+class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
+  PrintDecisionVm? _d;
+  bool _loading = true;
+
+  /// Which load is current. A slower earlier answer must never land on top of a
+  /// newer one: the panel would then name a printer the user is not on, and the
+  /// pre-send revalidation would receive that stale plan.
+  int _loadEpoch = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void didUpdateWidget(PrintDecisionPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A different printer means a different plan: the one on screen was the
+    // engine's answer for the old selection, and showing it under this one
+    // would name the wrong printer.
+    if (widget.selectedPrinterId != oldWidget.selectedPrinterId) _reload();
+  }
+
+  Future<void> _reload() async {
+    final epoch = ++_loadEpoch;
+    setState(() => _loading = true);
+    PrintDecisionVm? d;
+    try {
+      d = await widget.load();
+    } catch (_) {
+      d = null; // unavailable, never an endless progress bar
+    }
+    if (!mounted || epoch != _loadEpoch) return;
+    setState(() {
+      _d = d;
+      _loading = false;
+    });
+    widget.onLoaded(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = Localizations.localeOf(context).languageCode;
+    String t(String k) => decisionText(lang, k);
+    final cs = Theme.of(context).colorScheme;
+    final d = _d;
+    return Card(
+      key: const ValueKey('decision-panel'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.route_outlined, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(t('title'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('decision-refresh'),
+                tooltip: t('refresh'),
+                onPressed: _loading ? null : _reload,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ]),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: LinearProgressIndicator(),
+              )
+            else if (d == null)
+              Text(t('unavailable'), key: const ValueKey('decision-unavailable'), style: TextStyle(color: cs.outline))
+            else ...[
+              if (!d.hasChoice)
+                Text(t('noChoice'), key: const ValueKey('decision-nochoice'))
+              else ...[
+                _row(context, t('printer'), d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName),
+                if (d.trayName.isNotEmpty) _row(context, t('tray'), d.trayName),
+                if (duplexLabel(lang, d.duplexRaw) != null) _row(context, t('sides'), duplexLabel(lang, d.duplexRaw)!),
+                if (colourLabel(lang, d.colorRaw) != null) _row(context, t('colour'), colourLabel(lang, d.colorRaw)!),
+                if (d.chosenPrinterId != widget.selectedPrinterId) ...[
+                  const SizedBox(height: 8),
+                  Text(t('differs'), key: const ValueKey('decision-differs'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  OutlinedButton(
+                    key: const ValueKey('decision-use-chosen'),
+                    onPressed: () => widget.onUsePrinter(d.chosenPrinterId),
+                    child: Text('${t('useSuggested')}: ${d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName}'),
+                  ),
+                ],
+              ],
+              if (d.needsUserConfirmation) ...[
+                const SizedBox(height: 8),
+                Text(t('needsConfirm'), key: const ValueKey('decision-needs-confirm'), style: TextStyle(color: cs.tertiary)),
+              ],
+              if (d.explanation.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(t('engineText'), style: TextStyle(fontSize: 11, color: cs.outline)),
+                for (final line in d.explanation) Text(line, style: const TextStyle(fontSize: 13)),
+              ],
+              if (d.warnings.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Semantics(header: true, child: Text(t('warnings'), style: const TextStyle(fontWeight: FontWeight.w800))),
+                const SizedBox(height: 6),
+                for (final w in d.warnings) ...[
+                  InlineBanner(
+                    variant: InlineBannerVariant.warning,
+                    dense: true,
+                    message: w.source.isEmpty ? w.text : '${w.text}\n${t('source')}: ${w.source}',
+                  ),
+                  const SizedBox(height: 6),
+                ],
+              ],
+              if (d.eligible.where((c) => c.printerId != d.chosenPrinterId).isNotEmpty)
+                ExpansionTile(
+                  key: const ValueKey('decision-alternatives'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(t('alternatives'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  children: [
+                    for (final c in d.eligible.where((c) => c.printerId != d.chosenPrinterId))
+                      _candidate(context, c, action: c.printerId == widget.selectedPrinterId
+                          ? null
+                          : OutlinedButton(
+                              onPressed: () => widget.onUsePrinter(c.printerId),
+                              child: Text('${t('useSuggested')}: ${c.name.isEmpty ? c.printerId : c.name}'),
+                            )),
+                  ],
+                ),
+              if (d.rejected.isNotEmpty)
+                ExpansionTile(
+                  key: const ValueKey('decision-rejected'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(t('rejected'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  children: [for (final c in d.rejected) _candidate(context, c)],
+                ),
+              if (d.snapshotFacts.isNotEmpty)
+                ExpansionTile(
+                  key: const ValueKey('decision-facts'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(t('facts'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  children: [
+                    for (final f in d.snapshotFacts)
+                      Align(alignment: AlignmentDirectional.centerStart, child: Text(f, style: const TextStyle(fontSize: 12))),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, String label, String value) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(children: [
+          Text('$label: ', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+        ]),
+      );
+
+  Widget _candidate(BuildContext context, DecisionCandidate c, {Widget? action}) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(c.name.isEmpty ? c.printerId : c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            for (final r in c.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+            if (action != null) Padding(padding: const EdgeInsets.only(top: 4), child: action),
+          ],
+        ),
+      );
+}
+
+/// "Something changed" re-confirmation shown right before sending.
+/// Returns true only when the user explicitly confirms.
+Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> changes) async {
+  final lang = Localizations.localeOf(context).languageCode;
+  String t(String k) => decisionText(lang, k);
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('decision-changes-dialog'),
+      title: Text(t('changedTitle')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t('changedBody')),
+            const SizedBox(height: 10),
+            for (final c in changes) ...[
+              Text(c.text, style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (c.source.isNotEmpty)
+                Text('${t('source')}: ${c.source}', style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('decision-changes-back'),
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(t('goBack')),
+        ),
+        FilledButton(
+          key: const ValueKey('decision-changes-confirm'),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(t('printAnyway')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}

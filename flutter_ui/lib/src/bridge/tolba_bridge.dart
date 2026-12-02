@@ -7,6 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
+import '../models/brain_models.dart';
+import '../models/engine_flags.dart';
+import '../models/interrupted_send.dart';
+import '../models/lost_waiting_jobs.dart';
+import '../models/print_decision.dart';
+import '../models/undo_hold.dart';
 
 class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _channel =
@@ -17,6 +23,39 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventsChannel = EventChannel('com.mtolba.printerhubpro/events');
   static const _eventJobsUpdate = 'jobs_update';
   static const _eventMonitoringSnapshot = 'monitoring_snapshot';
+  static const _eventSharedLink = 'shared_link';
+  static const _eventUndoHoldFailed = 'undo_hold_failed';
+
+  /// Doorbell for a shared link: the event carries no URL, so the UI takes the
+  /// pending link itself (`takePendingSharedLink`). Incremented once per event.
+  final ValueNotifier<int> sharedLinkDoorbell = ValueNotifier<int>(0);
+
+  /// The last `undo_hold_failed` event: {holdId, failureCode}. A hold that fails
+  /// while dispatching announces itself here; the card refreshes on it instead of
+  /// waiting for its next poll.
+  final ValueNotifier<Map<String, dynamic>?> undoHoldFailure = ValueNotifier(null);
+
+  /// True while a print submit is in flight. The shared-link intake reads it so
+  /// it never opens a sheet on top of a submit; the confirm screen is the only
+  /// writer, so there is no second source of truth.
+  final ValueNotifier<bool> submitInFlight = ValueNotifier<bool>(false);
+
+  /// How many submits are in flight. A resend from inside a submit must not clear
+  /// the flag while the outer submit is still finishing, so the depth is counted
+  /// and [submitInFlight] only turns false at zero.
+  int _submitDepth = 0;
+
+  /// Marks a submit as started. Always paired with [endSubmit] in a `finally`, so
+  /// a return or a throw cannot leave the flag stuck at true.
+  void beginSubmit() {
+    _submitDepth++;
+    if (!submitInFlight.value) submitInFlight.value = true;
+  }
+
+  void endSubmit() {
+    if (_submitDepth > 0) _submitDepth--;
+    if (_submitDepth == 0 && submitInFlight.value) submitInFlight.value = false;
+  }
 
   TolbaBridge() {
     WidgetsBinding.instance.addObserver(this);
@@ -64,8 +103,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     pageRange: 'All',
     canSubmit: false,
     previewAvailable: false,
-    userMessage: 'لا يوجد مصدر طباعة محدد.',
-    technicalMessage: 'Call pickPrintSource to select a file.',
+    // Nothing is known before the first bootstrap, so this carries no copy at all. The words for
+    // "not checked yet" and for "no document" both belong to the screens, through l10n.
+    userMessage: '',
+    technicalMessage: '',
   );
   AppSettingsVm _settings = const AppSettingsVm(
     themeMode: ThemeMode.dark,
@@ -73,7 +114,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     languageCode: 'ar',
     discoveryProfile: 'balanced',
     preferredProtocol: 'auto',
-    aiProvider: 'gemini',
+    aiProvider: '',
   );
   WebServiceVm _webService = const WebServiceVm(
     running: false,
@@ -91,6 +132,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   String lastMonitorSummary = '';
 
   List<PrinterSummaryVm> get printers => _printers;
+
+  /// False until the core has answered about the print source at least once.
+  bool get previewKnown => _preview.known;
   List<JobVm> get jobs => _jobs;
   List<AlertVm> get alerts => _alerts;
   AppSettingsVm get settings => _settings;
@@ -258,6 +302,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
                 .toList(growable: false);
             _alerts = _deriveAlertsFromLiveState();
           }
+          _setEventsHealth(true);
+          break;
+        case _eventUndoHoldFailed:
+          if (data is Map) {
+            undoHoldFailure.value = {
+              'holdId': '${data['holdId'] ?? ''}',
+              'failureCode': '${data['failureCode'] ?? ''}',
+            };
+          }
+          _setEventsHealth(true);
+          break;
+        case _eventSharedLink:
+          // Doorbell only: no URL in the payload. The intake takes the link.
+          sharedLinkDoorbell.value++;
           _setEventsHealth(true);
           break;
         case _eventMonitoringSnapshot:
@@ -452,6 +510,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       isFavorite: map['isFavorite'] == true,
       inkLevelsJson: (map['inkLevelsJson'] ?? '').toString(),
       trayStatusJson: (map['trayStatusJson'] ?? '').toString(),
+      printerCategory: (map['printerCategory'] ?? '').toString(),
     );
   }
 
@@ -531,10 +590,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   JobVm _jobFromWebMap(Map<String, dynamic> map) {
     final totalPages =
         ((map['pageCount'] as num?)?.toInt() ?? 1).clamp(1, 9999);
-    final progressPercent =
-        ((map['progressPercent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
-    final pagesPrinted =
-        ((totalPages * (progressPercent / 100.0)).round()).clamp(0, totalPages);
+    final progress =
+        jobProgressFromMap(map, key: 'progressPercent', scale: 100);
+    final pagesPrinted = progress == null
+        ? 0
+        : (totalPages * progress).round().clamp(0, totalPages);
     final lifecycle = (map['lifecycleState']?.toString() ??
             map['status']?.toString() ??
             'queued')
@@ -559,7 +619,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       fileType: map['fileType']?.toString() ?? '',
       pagesPrinted: pagesPrinted,
       totalPages: totalPages,
-      progress: progressPercent / 100.0,
+      progress: progress,
       explanation:
           map['message']?.toString() ?? map['explanation']?.toString() ?? '',
       failureReason: normalized == 'failed'
@@ -644,7 +704,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       _alerts = _deriveAlertsFromLiveState();
     } catch (e) {
-      bootstrapMessage = 'تعذر تحديث الحالة الحية.';
+      bootstrapMessage = 'تعذر تحديث الحالة الحية: $e';
     }
     _scheduleNotify();
   }
@@ -665,7 +725,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _channel.invokeMethod('startDiscovery');
       } catch (e) {
-        bootstrapMessage = 'فشل بدء الاكتشاف.';
+        bootstrapMessage = 'فشل بدء الاكتشاف: $e';
       }
     }
 
@@ -722,7 +782,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       _scheduleNotify();
       return _preview.hasSource;
     } catch (e) {
-      bootstrapMessage = 'تعذر اختيار الملف.';
+      bootstrapMessage = 'تعذر اختيار الملف: $e';
       _scheduleNotify();
       return false;
     }
@@ -741,7 +801,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (e) {
       if (!silent) {
-        bootstrapMessage = 'تعذر تحميل حالة المعاينة.';
+        bootstrapMessage = 'تعذر تحميل حالة المعاينة: $e';
       }
     }
     _scheduleNotify();
@@ -826,12 +886,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// One page from the printer's own scanner. Keys: available, ok, outputPath,
-  /// contentType, bytes, pages, reason, dpiUsed, adjustedFrom, suggestedDpi.
-  /// dpiUsed is the dpi the scanner was actually asked for and is 0 when
-  /// nothing was planned. adjustedFrom is the dpi the user asked for and is
-  /// non-null only when a different one was used: show it. suggestedDpi is
-  /// advice carried by a refusal. Read the map with [ScanOnePageResult].
   Future<Map<String, dynamic>> scanOnePage(
     String printerId, {
     int resolutionDpi = 300,
@@ -856,100 +910,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           'colorMode': colorMode,
           'paperSize': paperSize,
           'useAdf': useAdf,
-          'duplex': duplex,
+          // Engine 16a: refuses with DUPLEX_NOT_ADVERTISED when unsupported.
+          if (duplex) 'duplex': true,
         },
       );
       return result?.cast<String, dynamic>() ??
           const {'available': false, 'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
-      debugPrint('scanOnePage failed: ${e.runtimeType}');
-      return const {'available': true, 'ok': false, 'reason': 'BRIDGE_ERROR'};
-    }
-  }
-
-  /// Spec 50: suggests blank pages in the CURRENT print source. Keys: ok,
-  /// reason (stable code: OK | NO_SOURCE | UNSUPPORTED_SOURCE | SOURCE_UNREADABLE |
-  /// SCAN_FAILED | ANDROID_HOST_REQUIRED | NO_RESPONSE; map it, never show it raw),
-  /// scanned (int), blankPages (List<int>, 1-based), complete (false when the
-  /// 200-page cap cut the scan short), sourceId (String; equals the preview
-  /// state's sourceId for the file that was scanned: DISCARD the result when the
-  /// current sourceId differs). A suggestion only: never remove a page without
-  /// the user's tap, and say faint pages can be mistaken for blank.
-  /// One call for the preview: {sourceId, hasSource, totalPages|null,
-  /// selectedPagesCount|null, sizeBytes|null (null = unknown, never 0),
-  /// estimate:{available, reason|...cost fields}, blankPages:{same as detectBlankPages}}.
-  /// Pass the user's own prices; no price means estimate.available == false.
-  /// Discard the whole result when sourceId differs from the current preview's.
-  Future<Map<String, dynamic>> getPreviewSummary([Map<String, dynamic> args = const {}]) async {
-    if (kIsWeb) return const {'hasSource': false, 'sourceId': '', 'reason': 'ANDROID_HOST_REQUIRED'};
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPreviewSummary', args);
-      if (raw == null) return const {'hasSource': false, 'sourceId': '', 'reason': 'NO_RESPONSE'};
-      return Map<String, dynamic>.from(raw);
-    } catch (e) {
-      debugPrint('getPreviewSummary failed: ${e.runtimeType}');
-      return const {'hasSource': false, 'sourceId': '', 'reason': 'BRIDGE_ERROR'};
-    }
-  }
-
-  /// Phase 62a undo window. submitPrintPlan accepts holdSeconds (0..30, default 0 = no
-  /// hold). When > 0 the reply has held=true and holdId and NOTHING is sent yet.
-  /// getUndoHoldState(holdId): {state: HELD | DISPATCHING | DISPATCHED | CANCELLED |
-  /// FAILED | UNKNOWN_HOLD, remainingMs (null if unknown), undoPossible, label,
-  /// printerName, failureCode}. Show the Undo button only while undoPossible is true;
-  /// afterwards say plainly the job was sent to the printer.
-  Future<Map<String, dynamic>> getUndoHoldState(String holdId) =>
-      _undoCall('getUndoHoldState', holdId);
-
-  /// outcome: CANCELLED (never sent) | ALREADY_DISPATCHED | FAILED_AFTER_DISPATCH | UNKNOWN_HOLD.
-  Future<Map<String, dynamic>> undoPrintHold(String holdId) => _undoCall('undoPrintHold', holdId);
-
-  Future<Map<String, dynamic>> _undoCall(String method, String holdId) async {
-    if (kIsWeb) return const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD'};
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(method, {'holdId': holdId});
-      return raw == null ? const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD'} : Map<String, dynamic>.from(raw);
-    } catch (e) {
-      debugPrint('$method failed: ${e.runtimeType}');
-      return const {'state': 'UNKNOWN_HOLD', 'outcome': 'UNKNOWN_HOLD', 'reason': 'BRIDGE_ERROR'};
-    }
-  }
-
-  /// Holds that were still waiting when the app process died: they were NOT printed
-  /// (dropped, never sent later). Call once at startup and tell the user. Returns each
-  /// record once. Empty list when none (or on bridge failure).
-  Future<List<Map<String, dynamic>>> takeDroppedUndoHolds() async {
-    if (kIsWeb) return const [];
-    try {
-      final raw = await _channel.invokeMethod<List<dynamic>>('takeDroppedUndoHolds');
-      return (raw ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList(growable: false);
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  Future<Map<String, dynamic>> detectBlankPages() async {
-    if (kIsWeb) return const {'ok': false, 'reason': 'ANDROID_HOST_REQUIRED', 'blankPages': <int>[]};
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('detectBlankPages');
-      return raw?.cast<String, dynamic>() ??
-          const {'ok': false, 'reason': 'NO_RESPONSE', 'blankPages': <int>[]};
-    } catch (e) {
-      return const {'ok': false, 'reason': 'SCAN_FAILED', 'blankPages': <int>[]};
-    }
-  }
-
-  /// Spec 52b: the http(s) link the user shared to the app (or opened a document
-  /// URL with it), once. Empty string when none. This is the ONLY source of the
-  /// link. The event channel sends {type: 'shared_link'} as a doorbell with no
-  /// URL: on it (and once at bootstrap) call this method and show one sheet for
-  /// a non-empty answer. Then call fetchUrlForPrint(url).
-  Future<String> takePendingSharedLink() async {
-    if (kIsWeb) return '';
-    try {
-      return (await _channel.invokeMethod<String>('takePendingSharedLink')) ?? '';
-    } catch (_) {
-      return '';
+      return {'available': true, 'ok': false, 'reason': e.toString()};
     }
   }
 
@@ -957,33 +925,32 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// reason (DOWNLOADED | URL_* | HTTP_* | FILE_TOO_LARGE | UNSUPPORTED_FILE_TYPE
   /// | REDIRECT_DOWNGRADES_TO_HTTP ...), outputPath, bytes, finalUrl, insecure
   /// (true = plain http; warn the user). Then pass outputPath to useScannedFile.
-  Future<bool> cancelUrlFetch(String token) async {
-    if (kIsWeb) return false;
-    try {
-      final r = await _channel.invokeMethod<Map<dynamic, dynamic>>('cancelUrlFetch', {'token': token});
-      return r?['found'] == true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Phase 52f: pass a unique [token] to get `url_fetch_progress` events on the jobs
-  /// event stream ({type, token, bytes, total|null}) and to cancel with
-  /// cancelUrlFetch(token); a cancelled download completes with reason CANCELLED.
-  /// Without a token nothing changes. Other reasons now also include TIMEOUT and NETWORK_ERROR.
-  Future<Map<String, dynamic>> fetchUrlForPrint(String url, {String? token}) async {
+  Future<Map<String, dynamic>> fetchUrlForPrint(String url) async {
     if (url.trim().isEmpty || kIsWeb) {
       return const {'ok': false, 'reason': 'URL_INVALID'};
     }
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'fetchUrlForPrint',
-        {'url': url.trim(), if (token != null) 'token': token},
+        {'url': url.trim()},
       );
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
-      debugPrint('fetchUrlForPrint failed: ${e.runtimeType}');
-      return const {'ok': false, 'reason': 'BRIDGE_ERROR'};
+      return {'ok': false, 'reason': e.toString()};
+    }
+  }
+
+  /// Spec 52b: the http(s) link the user shared to the app (or opened a document
+  /// URL with it), once. Empty string when none. This is the ONLY source of the
+  /// link: the event channel sends `shared_link` as a doorbell with no URL, so on
+  /// that event (and once at bootstrap) call this and show one sheet for a
+  /// non-empty answer. Then call [fetchUrlForPrint].
+  Future<String> takePendingSharedLink() async {
+    if (kIsWeb) return '';
+    try {
+      return (await _channel.invokeMethod<String>('takePendingSharedLink')) ?? '';
+    } catch (_) {
+      return '';
     }
   }
 
@@ -997,34 +964,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return raw?.cast<String, dynamic>();
     } catch (_) {
       return null;
-    }
-  }
-
-  /// Phase 61a: true only when the platform document scanner (Google Play services)
-  /// is usable. When false, HIDE the entry point (do not offer a worse fallback).
-  Future<bool> isDocumentScannerAvailable() async {
-    if (kIsWeb) return false;
-    try {
-      return await _channel.invokeMethod<bool>('isDocumentScannerAvailable') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Phase 61a: photograph a page (edge detection and perspective correction by the
-  /// platform scanner), up to 10 pages as one PDF, and make it the current print
-  /// source. Keys: ok, reason (OK | SCANNER_UNAVAILABLE | SCAN_CANCELLED |
-  /// SCAN_IN_PROGRESS | SCAN_FAILED), pageCount, outputPath, preview (same map as
-  /// the preview state). Quality is the phone camera's, not a scanner's: say so.
-  Future<Map<String, dynamic>> scanDocumentWithCamera() async {
-    if (kIsWeb) return const {'ok': false, 'reason': 'SCANNER_UNAVAILABLE'};
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('scanDocumentWithCamera');
-      if (raw == null) return const {'ok': false, 'reason': 'SCAN_FAILED'};
-      return Map<String, dynamic>.from(raw);
-    } catch (e) {
-      debugPrint('scanDocumentWithCamera failed: ${e.runtimeType}');
-      return const {'ok': false, 'reason': 'SCAN_FAILED'};
     }
   }
 
@@ -1068,7 +1007,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       return setup;
     } catch (e) {
-      return _emptySetup('SETUP_STATE_UNAVAILABLE');
+      return _emptySetup('Failed to load print setup state: $e');
     }
   }
 
@@ -1175,12 +1114,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required String scalingMode,
     required String mediaType,
     required String pageRange,
-    // Phase 62a: 0 = send now (default). 1..30 = hold in the app; reply has held=true + holdId.
+    String? requestTraceId,
+    String? decisionId,
     int holdSeconds = 0,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
       {
+        // Same id that was given to setSecurePrint; the engine joins on it.
+        if (requestTraceId != null && requestTraceId.isNotEmpty) 'requestTraceId': requestTraceId,
+        // The recorded decision this print belongs to (7f9). Optional: a host
+        // that could not write a record submits without one.
+        if (decisionId != null && decisionId.isNotEmpty) 'decisionId': decisionId,
+        // 0 keeps the immediate dispatch. The engine clamps to 0..30.
+        if (holdSeconds > 0) 'holdSeconds': holdSeconds,
         'printerId': printerId,
         'copies': copies,
         'protocol': protocol,
@@ -1193,12 +1140,495 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'scalingMode': scalingMode,
         'mediaType': mediaType,
         'pageRange': pageRange,
-        'holdSeconds': holdSeconds,
       },
     );
     await _tick();
     return (result?.cast<String, dynamic>() ??
         {'submitted': false, 'error': 'No response'});
+  }
+
+  /// `getUndoHoldState` — the state of one undo hold. Keys: state, remainingMs,
+  /// label, printerName, failureCode, failureKey, undoPossible. Null when the host
+  /// cannot answer; an unknown state is the caller's to treat as unknown.
+  Future<Map<String, dynamic>?> getUndoHoldState(String holdId) async {
+    if (holdId.trim().isEmpty || kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getUndoHoldState',
+        {'holdId': holdId},
+      );
+      if (raw == null) return null;
+      return {for (final e in raw.entries) e.key.toString(): e.value};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `undoPrintHold` — asks the engine to cancel a held job. Keys: outcome (an
+  /// engine outcome name) and hold (the state map after the attempt). Null when
+  /// the host cannot answer, which is not a success.
+  Future<Map<String, dynamic>?> undoPrintHold(String holdId) async {
+    if (holdId.trim().isEmpty || kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'undoPrintHold',
+        {'holdId': holdId},
+      );
+      if (raw == null) return null;
+      return {for (final e in raw.entries) e.key.toString(): e.value};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `takeDroppedUndoHolds` — holds the app lost, for example after a process
+  /// death. Taking them clears them on the engine side, so the result is shown
+  /// once. Empty on an older host or a failure.
+  Future<List<Map<String, dynamic>>> takeDroppedUndoHolds() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('takeDroppedUndoHolds');
+      if (raw == null) return const [];
+      final holds = <Map<String, dynamic>>[];
+      for (final item in raw) {
+        if (item is Map) {
+          holds.add({for (final e in item.entries) e.key.toString(): e.value});
+        }
+      }
+      return holds;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Held jobs and the secure-print store behind them.
+  //
+  // The engine reads the PIN at dispatch, not at submit, so the store has to
+  // outlive the screen that started it: a user who leaves the confirm screen
+  // while the job is held still has a PIN waiting on the engine, and a disposed
+  // State cannot be the thing that clears it. So the bridge watches the hold
+  // itself and releases the store when the engine reports a final state. The
+  // card only displays; nothing about the store depends on it being on screen.
+  //
+  // The engine is not relied on to expire the store: it has not been confirmed
+  // to do so.
+  // ---------------------------------------------------------------------
+  static const Duration _holdPollEvery = Duration(seconds: 2);
+
+  /// 90 rounds at two seconds: a 30s hold plus a dispatch, with room to spare.
+  static const int _holdPollMaxRounds = 90;
+
+  final Map<String, _HeldJobWatch> _heldJobs = <String, _HeldJobWatch>{};
+  Timer? _holdTicker;
+
+  /// Starts watching a held job. Both ids are needed, so a held answer with no
+  /// hold id is not tracked: nothing could ever report its end.
+  void trackHeldJob(String holdId, String? requestTraceId) {
+    final id = holdId.trim();
+    final trace = (requestTraceId ?? '').trim();
+    if (id.isEmpty || trace.isEmpty || _disposed) return;
+    _heldJobs[id] = _HeldJobWatch(id, trace);
+    // One listener, however many holds are watched: addListener does not dedupe.
+    if (!_holdListenerOn) {
+      undoHoldFailure.addListener(_onHoldFailure);
+      _holdListenerOn = true;
+    }
+    _holdTicker ??= Timer.periodic(_holdPollEvery, (_) {
+      // Skipped, not queued: a slow getUndoHoldState must not make the ticker
+      // hammer the poll and burn the rounds. A skipped tick is the next tick's
+      // work.
+      if (!_polling) _pollHeldJobs();
+    });
+    // One immediate look: a hold can already be over by the time this runs.
+    _pollHeldJobs();
+  }
+
+  void _onHoldFailure() {
+    if (_disposed) return;
+    // The engine announced a failure: look now, and give an exhausted watch
+    // another chance. Nothing else about a hold is announced. The ticker may
+    // have been stopped when every watch was exhausted, so it is restarted here.
+    for (final watch in _heldJobs.values) {
+      watch.exhausted = false;
+      watch.rounds = 0;
+    }
+    _holdTicker ??= Timer.periodic(_holdPollEvery, (_) {
+      if (!_polling) _pollHeldJobs();
+    });
+    // The listener's own call is the one that may queue behind a running poll.
+    _pollHeldJobs();
+  }
+
+  /// One poll at a time. The ticker and an undo_hold_failed event can ask for a
+  /// poll in the same moment; without this, the second pass would count rounds
+  /// against the same hold twice and reach the cap early.
+  bool _polling = false;
+
+  /// A call that arrived while a poll was running. Only trackHeldJob and the
+  /// failure listener can set it, because the ticker skips instead of queueing:
+  /// the running poll then goes round again, so an event that lands mid-poll
+  /// still gets its look in.
+  bool _pollAgain = false;
+
+  /// Whether _onHoldFailure is attached, so a second hold does not attach it
+  /// twice.
+  bool _holdListenerOn = false;
+
+  Future<void> _pollHeldJobs() async {
+    if (_disposed) return;
+    if (_polling) {
+      _pollAgain = true;
+      return;
+    }
+    _polling = true;
+    try {
+      do {
+        _pollAgain = false;
+        await _pollOnce();
+      } while (_pollAgain && !_disposed);
+    } finally {
+      _polling = false;
+      _stopHoldTickerIfIdle();
+    }
+  }
+
+  Future<void> _pollOnce() async {
+    for (final watch in _heldJobs.values.toList(growable: false)) {
+      if (watch.finished || watch.exhausted) continue;
+      watch.rounds++;
+      final vm = UndoHoldVm.fromMap(await getUndoHoldState(watch.holdId));
+      if (_disposed) return;
+      if (vm != null && holdEndEffects(vm.kind).isFinal) {
+        await _releaseWatch(watch);
+        continue;
+      }
+      if (watch.rounds >= _holdPollMaxRounds) {
+        // Bounded. A hold the engine will not describe is not cleared here: the
+        // job may still be held, and the engine reads the PIN at dispatch, so a
+        // blind clear could break a send that is still coming. The watch stays
+        // in the map (trace ids only, never a PIN), stops polling, and a later
+        // undo_hold_failed event or an explicit release can still end it.
+        watch.exhausted = true;
+      }
+    }
+  }
+
+  /// Stops what no longer has anything to do. Two different questions:
+  ///  - is anything left to poll? An exhausted watch is not polled, so the
+  ///    ticker can stop while such a watch is still in the map;
+  ///  - is anything left at all? Only when every watch is finished is the
+  ///    listener removed, so an exhausted watch can still be revived by an
+  ///    undo_hold_failed event.
+  void _stopHoldTickerIfIdle() {
+    // A disposed ChangeNotifier must not be listened to, unlistened or ticked.
+    if (_disposed) return;
+    final anyUnfinished = _heldJobs.values.any((w) => !w.finished);
+    if (!anyUnfinished) {
+      _holdTicker?.cancel();
+      _holdTicker = null;
+      if (_holdListenerOn) {
+        undoHoldFailure.removeListener(_onHoldFailure);
+        _holdListenerOn = false;
+      }
+      return;
+    }
+    final anyPollable = _heldJobs.values.any((w) => !w.finished && !w.exhausted);
+    if (!anyPollable) {
+      _holdTicker?.cancel();
+      _holdTicker = null;
+    }
+  }
+
+  /// Releases the store for [holdId] now, whatever the poll thinks. Returns the
+  /// trace id it cleared, or null when nothing was cleared.
+  Future<String?> releaseHeldJob(String holdId) async {
+    final watch = _heldJobs[holdId.trim()];
+    if (watch == null) return null;
+    return _releaseWatch(watch);
+  }
+
+  /// Clears the store and forgets the hold, in that order: the entry is removed
+  /// only after the clear went through, so a failed clear leaves the hold
+  /// tracked and a later answer can try again.
+  Future<String?> _releaseWatch(_HeldJobWatch watch) async {
+    if (watch.finished) return null;
+    watch.finished = true;
+    var cleared = false;
+    try {
+      final outcome = await _invokeOp('clearSecurePrint', <String, dynamic>{
+        'requestTraceId': watch.traceId,
+      });
+      cleared = outcome.available &&
+          outcome.error.isEmpty &&
+          outcome.payload?['ok'] != false;
+    } catch (_) {
+      cleared = false;
+    }
+    if (!cleared) {
+      watch.finished = false;
+      return null;
+    }
+    _heldJobs.remove(watch.holdId);
+    _stopHoldTickerIfIdle();
+    return watch.traceId;
+  }
+
+  /// Holds the app lost, for example after a process death, kept at app level.
+  ///
+  /// `takeDroppedUndoHolds` clears them on the engine side, so they are taken
+  /// once per app session: a second visit to the print screen must not report
+  /// them again, and dismissing the notice must stick. Empty until loaded.
+  final ValueNotifier<List<Map<String, dynamic>>> droppedUndoHolds =
+      ValueNotifier<List<Map<String, dynamic>>>(const []);
+  bool _droppedUndoHoldsLoaded = false;
+
+  /// Takes the dropped holds once, at app level. Safe to call from any build:
+  /// only the first call reaches the host.
+  Future<void> ensureDroppedUndoHoldsLoaded() async {
+    if (_droppedUndoHoldsLoaded) return;
+    _droppedUndoHoldsLoaded = true;
+    final holds = await takeDroppedUndoHolds();
+    if (_disposed || holds.isEmpty) return;
+    droppedUndoHolds.value = holds;
+  }
+
+  /// Puts the dropped-holds notice away. The engine side was already cleared by
+  /// the take, so nothing is lost by dismissing it.
+  void dismissDroppedUndoHolds() {
+    droppedUndoHolds.value = const [];
+  }
+
+  /// `getEngineFlags` — capability flags; all false on older hosts or failure.
+  Future<EngineFlags> getEngineFlags() async {
+    if (kIsWeb) return const EngineFlags();
+    final outcome = await _invokeOp('getEngineFlags');
+    if (!outcome.available) return const EngineFlags();
+    return EngineFlags.fromMap(outcome.payload);
+  }
+
+  /// `setSecurePrint` — holds the PIN in engine memory for [requestTraceId].
+  /// Returns null on success, or the engine's error code. The PIN is never
+  /// logged or stored on the Flutter side.
+  Future<String?> setSecurePrint({
+    required String requestTraceId,
+    required String pin,
+    String? holdUntil,
+    required String protocol,
+  }) async {
+    final outcome = await _invokeOp('setSecurePrint', <String, dynamic>{
+      'requestTraceId': requestTraceId,
+      'pin': pin,
+      if (holdUntil != null && holdUntil.isNotEmpty) 'holdUntil': holdUntil,
+      'protocol': protocol,
+    });
+    if (!outcome.available) return 'UNAVAILABLE';
+    if (outcome.error.isNotEmpty) return outcome.error;
+    final payload = outcome.payload;
+    if (payload != null && payload['ok'] == true) return null;
+    return payload?['error']?.toString() ?? 'UNKNOWN';
+  }
+
+  /// `clearSecurePrint` — best effort; the engine also expires it after 10 min.
+  Future<void> clearSecurePrint(String requestTraceId) async {
+    if (kIsWeb) return;
+    await _invokeOp('clearSecurePrint', <String, dynamic>{'requestTraceId': requestTraceId});
+  }
+
+  /// `getLostWaitingJobs` — prints that were waiting and never sent; empty on any failure.
+  Future<List<LostWaitingJobVm>> getLostWaitingJobs() async {
+    if (kIsWeb) return const [];
+    final outcome = await _invokeOp('getLostWaitingJobs');
+    if (!outcome.available) return const [];
+    return LostWaitingJobVm.listFromMap(outcome.payload);
+  }
+
+  /// `dismissLostWaitingJobs` — best effort; the notice is already hidden.
+  Future<void> dismissLostWaitingJobs() async {
+    if (kIsWeb) return;
+    await _invokeOp('dismissLostWaitingJobs');
+  }
+
+  /// `setInterruptedSendDialogAvailable` — tells the engine the UI can show the
+  /// interrupted-send choice, which switches off the legacy "press twice" path.
+  Future<void> setInterruptedSendDialogAvailable(bool enabled) async {
+    if (kIsWeb) return;
+    await _invokeOp('setInterruptedSendDialogAvailable', <String, dynamic>{'enabled': enabled});
+  }
+
+  /// `getInterruptedSends` — pending uncertain sends; empty on any failure.
+  Future<List<InterruptedSendVm>> getInterruptedSends() async {
+    if (kIsWeb) return const [];
+    final outcome = await _invokeOp('getInterruptedSends');
+    if (!outcome.available) return const [];
+    return InterruptedSendVm.listFromMap(outcome.payload);
+  }
+
+  /// `planResume` — what a resume would send (PDF only).
+  ///
+  /// With [pageSelection] the engine parses and validates the typed selection
+  /// (Arabic digits and the Arabic comma are accepted) and answers with a
+  /// `pageSelection` plan, or `invalidSelection` with a reason to show as
+  /// received. Without it the `startPage` behaviour is unchanged.
+  Future<ResumePlanVm> planResume({
+    String originalRange = '',
+    int? totalPages,
+    int? startPage,
+    required bool isPdf,
+    String? pageSelection,
+  }) async {
+    final selection = pageSelection?.trim() ?? '';
+    final outcome = await _invokeOp('planResume', <String, dynamic>{
+      if (originalRange.isNotEmpty) 'originalRange': originalRange,
+      if (totalPages != null && totalPages > 0) 'totalPages': totalPages,
+      if (startPage != null) 'startPage': startPage,
+      'isPdf': isPdf,
+      if (selection.isNotEmpty) 'pageSelection': selection,
+    });
+    if (!outcome.available) return const ResumePlanVm(canContinue: false);
+    return ResumePlanVm.fromMap(outcome.payload);
+  }
+
+  /// `resolveInterruptedSend` — records the user's pick. True when the engine said ok.
+  /// [choice] is `resendAll`, `continueFromPage` or `pageSelection`.
+  Future<bool> resolveInterruptedSend({
+    required String submissionKey,
+    required String choice,
+    int? page,
+    String? pageSelection,
+    String? originalRange,
+    int? totalPages,
+  }) async {
+    final selection = pageSelection?.trim() ?? '';
+    final outcome = await _invokeOp('resolveInterruptedSend', <String, dynamic>{
+      'submissionKey': submissionKey,
+      'choice': choice,
+      if (page != null) 'page': page,
+      if (selection.isNotEmpty) 'pageSelection': selection,
+      if (originalRange != null && originalRange.isNotEmpty) 'originalRange': originalRange,
+      if (totalPages != null && totalPages > 0) 'totalPages': totalPages,
+    });
+    return outcome.available && outcome.error.isEmpty && outcome.payload?['ok'] == true;
+  }
+
+  /// `explainPrintDecision` — read-only: which printer and tray the engine
+  /// would use for this job, why, and what it ruled out. It never switches
+  /// anything. Null when the host cannot answer, so the UI hides the panel
+  /// instead of inventing a plan.
+  Future<PrintDecisionVm?> explainPrintDecision({
+    String? pages,
+    int? copies,
+    bool? colorContent,
+    bool? wantsDuplex,
+    String? mediaSize,
+    String? mediaType,
+    String? quality,
+    List<String>? printerIds,
+  }) async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('explainPrintDecision', <String, dynamic>{
+      if (pages != null && pages.trim().isNotEmpty) 'pages': pages.trim(),
+      if (copies != null && copies > 0) 'copies': copies,
+      if (colorContent != null) 'colorContent': colorContent,
+      if (wantsDuplex != null) 'wantsDuplex': wantsDuplex,
+      if (mediaSize != null && mediaSize.isNotEmpty) 'mediaSize': mediaSize,
+      if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
+      if (quality != null && quality.isNotEmpty) 'quality': quality,
+      if (printerIds != null && printerIds.isNotEmpty) 'printerIds': printerIds,
+    });
+    if (!outcome.available) return null;
+    return PrintDecisionVm.fromMap(outcome.payload);
+  }
+
+  /// `revalidatePrintDecision` — the same read-only plan, checked again right
+  /// before sending. [duplex] and [color] are passed back exactly as the plan
+  /// reported them. `valid == true` means go ahead; `mustReaskUser` means the
+  /// UI shows [PrintDecisionVm.changes] and the user confirms again.
+  Future<PrintDecisionVm?> revalidatePrintDecision({
+    required String printerId,
+    String? trayId,
+    String? trayName,
+    Object? duplex,
+    Object? color,
+    String? pages,
+    int? copies,
+    bool? colorContent,
+    bool? wantsDuplex,
+    String? mediaSize,
+    String? mediaType,
+    String? quality,
+    List<Map<String, String>>? shownWarnings,
+    bool? previouslyNeedsConfirmation,
+  }) async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('revalidatePrintDecision', <String, dynamic>{
+      'printerId': printerId,
+      if (trayId != null && trayId.isNotEmpty) 'trayId': trayId,
+      if (trayName != null && trayName.isNotEmpty) 'trayName': trayName,
+      if (duplex != null) 'duplex': duplex,
+      if (color != null) 'color': color,
+      if (pages != null && pages.trim().isNotEmpty) 'pages': pages.trim(),
+      if (copies != null && copies > 0) 'copies': copies,
+      if (colorContent != null) 'colorContent': colorContent,
+      if (wantsDuplex != null) 'wantsDuplex': wantsDuplex,
+      if (mediaSize != null && mediaSize.isNotEmpty) 'mediaSize': mediaSize,
+      if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
+      if (quality != null && quality.isNotEmpty) 'quality': quality,
+      // The engine's own parameter names: already-seen warnings, each carrying the
+      // printer it was shown for, and whether the plan needed confirmation when
+      // the user saw it.
+      if (shownWarnings != null && shownWarnings.isNotEmpty)
+        'shownWarnings': shownWarnings,
+      if (previouslyNeedsConfirmation != null)
+        'previouslyNeedsConfirmation': previouslyNeedsConfirmation,
+    });
+    if (!outcome.available) return null;
+    return PrintDecisionVm.fromMap(outcome.payload);
+  }
+
+  /// `recordPrintDecision` — the engine's write-once decision trail (spec §29,
+  /// 7f9). Returns the id of the record it wrote, or null when this host cannot
+  /// write one.
+  ///
+  /// Optional by design: the id is passed on `submitPrintPlan` when it exists,
+  /// and a print is never blocked, or repeated, because the trail could not be
+  /// written. The arguments are the engine's own, as its handler reads them:
+  /// a page count (kept only above 0), copies (clamped 1..999), the content and
+  /// duplex facts, the media/quality strings (blank = absent), the candidate
+  /// printer ids (absent = every printer) and the submission key when there is
+  /// one. It reads no single `printerId` and no tray.
+  Future<String?> recordPrintDecision({
+    int? pages,
+    int? copies,
+    bool? colorContent,
+    bool? wantsDuplex,
+    String? mediaSize,
+    String? mediaType,
+    String? quality,
+    List<String>? printerIds,
+    String? submissionKey,
+  }) async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('recordPrintDecision', <String, dynamic>{
+      if (pages != null && pages > 0) 'pages': pages,
+      if (copies != null) 'copies': copies.clamp(1, 999),
+      if (colorContent != null) 'colorContent': colorContent,
+      if (wantsDuplex != null) 'wantsDuplex': wantsDuplex,
+      if (mediaSize != null && mediaSize.trim().isNotEmpty)
+        'mediaSize': mediaSize.trim(),
+      if (mediaType != null && mediaType.trim().isNotEmpty)
+        'mediaType': mediaType.trim(),
+      if (quality != null && quality.trim().isNotEmpty) 'quality': quality.trim(),
+      if (printerIds != null && printerIds.isNotEmpty) 'printerIds': printerIds,
+      if (submissionKey != null && submissionKey.trim().isNotEmpty)
+        'submissionKey': submissionKey.trim(),
+    });
+    // No answer (older host) or an explicit refusal: no id. Never a guess.
+    if (!outcome.available) return null;
+    final payload = outcome.payload;
+    if (payload == null || payload['ok'] == false) return null;
+    final id = '${payload['id'] ?? ''}'.trim();
+    return id.isEmpty ? null : id;
   }
 
   Future<bool> cancelJob(String jobId) async {
@@ -1258,7 +1688,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           available: true, error: e.code, message: e.message ?? '');
     } catch (e) {
       return _OpOutcome(
-          available: true, error: 'BRIDGE_ERROR', message: '');
+          available: true, error: 'BRIDGE_ERROR', message: e.toString());
     }
   }
 
@@ -1340,7 +1770,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       return (ok: false, cancelled: false, error: e.code);
     } catch (e) {
-      return (ok: false, cancelled: false, error: 'BRIDGE_ERROR');
+      return (ok: false, cancelled: false, error: e.toString());
     }
   }
 
@@ -1467,27 +1897,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Spec 22/42: TLS pin state for a printer. Map keys: ok, available, host,
   /// port, state (NO_ENDPOINT | NO_CERT_SEEN | NOT_PINNED | PINNED_MATCH |
-  /// PINNED_NOT_SEEN | PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
+  /// PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
   Future<Map<String, dynamic>?> getTlsPinStatus(String printerId) =>
       _tlsPinCall('getTlsPinStatus', printerId);
 
-  /// Pins the certificate whose SHA-256 [fingerprint] the user was shown in the
-  /// dialog (presentedFingerprint from getTlsPinStatus). Refused with ok=false and
-  /// error INVALID_FINGERPRINT | NOT_PRESENTED_NOW | CERT_CHANGED_SINCE_SHOWN |
-  /// FINGERPRINT_REQUIRED | STORE_UNAVAILABLE when it does not match what the
-  /// printer presents now. Never call without the user's explicit confirmation.
-  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId, String fingerprint) =>
-      _tlsPinCall('trustPrinterTlsCertificate', printerId, {'fingerprint': fingerprint});
+  /// Pins the certificate the printer last presented. Call ONLY after the user
+  /// confirmed the fingerprint shown in a dialog. ok=false + error
+  /// NO_CERTIFICATE_SEEN when no HTTPS handshake has happened yet.
+  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId) =>
+      _tlsPinCall('trustPrinterTlsCertificate', printerId);
 
   Future<Map<String, dynamic>?> clearPrinterTlsPin(String printerId) =>
       _tlsPinCall('clearPrinterTlsPin', printerId);
 
-  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId,
-      [Map<String, dynamic> extra = const {}]) async {
+  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId) async {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         method,
-        {'printerId': printerId, ...extra},
+        {'printerId': printerId},
       );
       if (raw == null) return null;
       return {for (final e in raw.entries) e.key.toString(): e.value};
@@ -1789,7 +2216,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       return VisualProfileVm.unavailable(printerId, e.code);
     } catch (e) {
-      return VisualProfileVm.unavailable(printerId, 'BRIDGE_ERROR');
+      return VisualProfileVm.unavailable(printerId, e.toString());
     }
   }
 
@@ -2116,11 +2543,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               '')
           .toString();
       final confidenceRaw = raw['confidence'] ?? raw['confidenceScore'];
+      // Classification confidence arrives on a 0-100 scale, always: the native prober
+      // clamps it (protocol_detector.rs, confidence_score.clamp(0, 100)) and the Kotlin
+      // side reads it with optInt. Multiplying anything <= 1 by 100 turned a real
+      // confidence of 1 into a confident-looking "100%".
       String confidence = '';
-      if (confidenceRaw is num) {
-        final percent =
-            confidenceRaw <= 1 ? confidenceRaw * 100 : confidenceRaw;
-        confidence = '${percent.round()}%';
+      final confidenceValue = confidenceRaw is num
+          ? confidenceRaw
+          : num.tryParse(confidenceRaw?.toString().trim() ?? '');
+      if (confidenceValue != null) {
+        confidence = '${confidenceValue.round().clamp(0, 100)}%';
       } else if (confidenceRaw != null) {
         confidence = confidenceRaw.toString();
       }
@@ -2149,7 +2581,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return HostProbeResult(
         available: true,
         reachable: false,
-        message: 'تعذر فحص الاتصال',
+        message: 'تعذر فحص الاتصال: $e',
       );
     }
   }
@@ -2182,6 +2614,208 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       },
     );
     return AiChatReplyVm.fromMap(raw ?? const {});
+  }
+
+  // ---- Suggestions, cloud consent, saved suggestions ----
+  //
+  // Host methods are answered by the Kotlin brain bridge. Every call is
+  // short-bounded and fails closed: no host support, a timeout or an error
+  // gives "nothing to show" (suggestions) or "not consented" (consent).
+
+  Future<Map<dynamic, dynamic>?> _brainCall(String method,
+      [Map<String, dynamic>? args, int seconds = 3]) async {
+    final outcome = await _invokeOp(method, args).timeout(
+      Duration(seconds: seconds),
+      onTimeout: () => const _OpOutcome(available: false, error: 'TIMEOUT'),
+    );
+    return outcome.available && outcome.error.isEmpty ? outcome.payload : null;
+  }
+
+  /// `suggestSettings` for the current printer. Short budget: the setup screen
+  /// never waits on it.
+  Future<SuggestionVm> suggestPrintSettings(String printerId) async {
+    final args = <String, dynamic>{'printerId': printerId, ..._documentHints()};
+    final raw = await _brainCall('suggestSettings', args, 4);
+    return raw == null ? const SuggestionVm.none() : SuggestionVm.fromMap(raw);
+  }
+
+  /// `interpretPrintRequest`: the user's own words (Arabic, Egyptian or
+  /// English) turned into print options on the device. Short budget; a failure
+  /// is the same as "not understood".
+  Future<SuggestionVm> interpretPrintRequest(String printerId, String text,
+      {Map<String, String> current = const <String, String>{}}) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return const SuggestionVm.none();
+    // The host refuses longer text, so cut here instead.
+    final capped = clean.length > kRequestMaxLength
+        ? clean.substring(0, kRequestMaxLength)
+        : clean;
+    final raw = await _brainCall(
+      'interpretRequest',
+      {
+        'printerId': printerId,
+        'text': capped,
+        if (current.isNotEmpty) 'current': current,
+        ..._documentHints(),
+      },
+      4,
+    );
+    return raw == null ? const SuggestionVm.none() : SuggestionVm.fromMap(raw);
+  }
+
+  /// `explainJobFailure` for a failed job (same answer shape as explainFault).
+  Future<FaultExplanationVm> explainJobFailure(String jobId) async {
+    final raw = await _brainCall('explainJobFailure', {'jobId': jobId}, 4);
+    return raw == null
+        ? const FaultExplanationVm.none()
+        : FaultExplanationVm.fromMap(raw);
+  }
+
+  /// Optional hints about the document, only what the app really knows.
+  Map<String, dynamic> _documentHints() {
+    final args = <String, dynamic>{};
+    final name = preview.fileName.trim().toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final mime = preview.mimeType.trim().toLowerCase();
+    final format = dot >= 0 && dot < name.length - 1
+        ? name.substring(dot + 1)
+        : (mime.contains('/') ? mime.split('/').last : '');
+    if (format.isNotEmpty) args['fileFormat'] = format;
+    if (preview.totalPages > 0) args['pageCount'] = preview.totalPages;
+    if (mime.startsWith('image/')) {
+      args['kind'] = 'image';
+    } else if (mime.isNotEmpty || format.isNotEmpty) {
+      args['kind'] = 'document';
+    }
+    return args;
+  }
+
+  /// `explainFault` for a printer's current fault.
+  Future<FaultExplanationVm> explainFault(String printerId) async {
+    final raw = await _brainCall('explainFault', {'printerId': printerId}, 4);
+    return raw == null
+        ? const FaultExplanationVm.none()
+        : FaultExplanationVm.fromMap(raw);
+  }
+
+  /// `getCloudConsentStatus` — fails closed when the host cannot answer.
+  Future<BrainConsentVm> getCloudConsent() async {
+    final raw = await _brainCall('getCloudConsentStatus', null, 10);
+    return raw == null
+        ? const BrainConsentVm.unavailable()
+        : BrainConsentVm.fromMap(raw);
+  }
+
+  /// `grantCloudConsent {providerId, version}` (accepted) or
+  /// `revokeCloudConsent` (declined or key removed). [version] is the consent
+  /// version the user was shown, [providerId] the provider chosen in Settings.
+  Future<BrainConsentVm> setCloudConsent(
+      {required bool accepted, required int version, String providerId = ''}) async {
+    // Fails closed: a grant always names the provider the user chose.
+    if (accepted && providerId.trim().isEmpty) {
+      return const BrainConsentVm(available: true, ok: false, error: 'NO_PROVIDER');
+    }
+    final raw = accepted
+        ? await _brainCall(
+            'grantCloudConsent', {'providerId': providerId, 'version': version}, 10)
+        : await _brainCall('revokeCloudConsent', null, 10);
+    return raw == null
+        ? const BrainConsentVm.unavailable()
+        : BrainConsentVm.fromMap(raw);
+  }
+
+  // ---- What the device learned (memory data methods) ----
+  //
+  // The host answers these with a JSON string. Anything that is not a JSON
+  // object, an error or a timeout gives null, which the screen shows as
+  // "not available".
+
+  /// Method for the learning switch. Proposed name; change here only.
+  static const String memorySetLearningMethod = 'memorySetLearning';
+
+  Future<Map<dynamic, dynamic>?> _memoryCall(String method,
+      [Map<String, dynamic>? args]) async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Object?>(method, args)
+          .timeout(const Duration(seconds: 6));
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      return decoded is Map ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<MemoryStatsVm> memoryStats() async {
+    final raw = await _memoryCall('memoryStats', <String, dynamic>{});
+    return raw == null ? const MemoryStatsVm.none() : MemoryStatsVm.fromMap(raw);
+  }
+
+  Future<MemoryListVm> memoryList(String kind, {int limit = 100, int offset = 0}) async {
+    if (!kMemoryKinds.contains(kind)) return const MemoryListVm.none();
+    final raw = kind == 'phrases'
+        ? await _memoryCall('memoryPhrases', {'limit': limit, 'offset': offset})
+        : await _memoryCall(
+            'memoryList', {'kind': kind, 'limit': limit, 'offset': offset});
+    return raw == null ? const MemoryListVm.none() : MemoryListVm.fromMap(kind, raw);
+  }
+
+  Future<bool> memoryDelete(String kind, String id) async {
+    // The audit log has no ids and is read-only.
+    if (!kMemoryKinds.contains(kind) || kind == 'audit' || id.isEmpty) return false;
+    final raw = kind == 'phrases'
+        ? await _memoryCall('memoryPhraseDelete', {'id': id})
+        : await _memoryCall('memoryDelete', {'kind': kind, 'id': id});
+    // {ok, deleted}: deleted is false or 0 when nothing matched.
+    final deleted = raw?['deleted'];
+    return memoryOk(raw?['ok']) && deleted != false && deleted != 0 && deleted != 'false';
+  }
+
+  /// Deletes everything learned. The host refuses without confirm = true, so
+  /// the screen asks first and only then calls this.
+  Future<bool> memoryReset() async {
+    final raw = await _memoryCall('memoryReset', {'confirm': true});
+    return memoryOk(raw?['ok']);
+  }
+
+  /// Deletes only the learned phrases (memoryReset deletes everything).
+  Future<bool> memoryPhrasesReset() async {
+    final raw = await _memoryCall('memoryPhrasesReset', {'confirm': true});
+    return memoryOk(raw?['ok']);
+  }
+
+  /// The user dismissed a typed-request proposal for this printer: tell the
+  /// host so it does not repeat it. Best effort, never throws.
+  Future<void> dismissRequestProposal(String printerId) async {
+    if (printerId.isEmpty) return;
+    await _memoryCall('memoryDismissRequest', {'scope': printerId});
+  }
+
+  Future<bool> setLearningEnabled(bool enabled) async {
+    final raw = await _memoryCall(memorySetLearningMethod, {'enabled': enabled});
+    return memoryOk(raw?['ok']);
+  }
+
+  /// `listSavedSuggestions` — what the device remembered (Settings).
+  Future<SavedItemsVm> listSavedSuggestions() async {
+    final raw = await _brainCall('listSavedSuggestions', null, 10);
+    return raw == null
+        ? const SavedItemsVm.unavailable()
+        : SavedItemsVm.fromMap(raw);
+  }
+
+  Future<BridgeOpResult> deleteSavedSuggestion(String id) async {
+    final raw = await _brainCall('deleteSavedSuggestion', {'id': id}, 10);
+    return raw == null
+        ? const BridgeOpResult(available: false, ok: false, error: 'UNAVAILABLE')
+        : BridgeOpResult.fromMap(raw);
+  }
+
+  Future<BridgeOpResult> resetSavedSuggestions() async {
+    final raw = await _brainCall('resetSavedSuggestions', null, 10);
+    return raw == null
+        ? const BridgeOpResult(available: false, ok: false, error: 'UNAVAILABLE')
+        : BridgeOpResult.fromMap(raw);
   }
 
   Future<void> saveAppSettings(Map<String, dynamic> patch) async {
@@ -2246,7 +2880,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         _scheduleNotify();
       }
     } catch (e) {
-      bootstrapMessage = 'تعذر حفظ الإعدادات.';
+      bootstrapMessage = 'تعذر حفظ الإعدادات: $e';
       _scheduleNotify();
     }
   }
@@ -2304,58 +2938,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _ticker?.cancel();
     _eventsSub?.cancel();
     _eventsSub = null;
+    _holdTicker?.cancel();
+    _holdTicker = null;
+    undoHoldFailure.removeListener(_onHoldFailure);
+    droppedUndoHolds.dispose();
     super.dispose();
   }
-}
-
-/// Typed view of one `scanOnePage` result (patches 16a6, 16a7).
-/// [dpiUsed] is the dpi the scanner was asked for and is 0 when nothing was
-/// planned. [adjustedFrom] is the dpi the user asked for, non-null only when a
-/// different one was used. [suggestedDpi] is advice carried by a refusal.
-/// Read the keys here rather than by string, so a missing key is zero or null
-/// instead of a crash.
-class ScanOnePageResult {
-  const ScanOnePageResult({
-    required this.available,
-    required this.ok,
-    this.outputPath = '',
-    this.contentType = '',
-    this.bytes = 0,
-    this.pages = 0,
-    this.reason = '',
-    this.dpiUsed = 0,
-    this.adjustedFrom,
-    this.suggestedDpi,
-  });
-
-  factory ScanOnePageResult.fromMap(Map<String, dynamic> raw) {
-    return ScanOnePageResult(
-      available: raw['available'] == true,
-      ok: raw['ok'] == true,
-      outputPath: (raw['outputPath'] as String?) ?? '',
-      contentType: (raw['contentType'] as String?) ?? '',
-      bytes: (raw['bytes'] as num?)?.toInt() ?? 0,
-      pages: (raw['pages'] as num?)?.toInt() ?? 0,
-      reason: (raw['reason'] as String?) ?? '',
-      dpiUsed: (raw['dpiUsed'] as num?)?.toInt() ?? 0,
-      adjustedFrom: (raw['adjustedFrom'] as num?)?.toInt(),
-      suggestedDpi: (raw['suggestedDpi'] as num?)?.toInt(),
-    );
-  }
-
-  final bool available;
-  final bool ok;
-  final String outputPath;
-  final String contentType;
-  final int bytes;
-  final int pages;
-  final String reason;
-  final int dpiUsed;
-  final int? adjustedFrom;
-  final int? suggestedDpi;
-
-  /// True when the scan used a dpi other than the one the user asked for.
-  bool get dpiAdjusted => adjustedFrom != null && dpiUsed > 0;
 }
 
 /// Structured outcome of a manual host probe (manual add screen).
@@ -2380,6 +2968,23 @@ class HostProbeResult {
   final String message;
 
   bool get hasClassification => classification.trim().isNotEmpty;
+}
+
+/// One held job the bridge is watching until the engine reports a final state.
+class _HeldJobWatch {
+  _HeldJobWatch(this.holdId, this.traceId);
+
+  final String holdId;
+  final String traceId;
+
+  /// Polls done so far.
+  int rounds = 0;
+
+  /// The store was cleared and the hold forgotten.
+  bool finished = false;
+
+  /// The bounded poll gave up. The store is deliberately left alone.
+  bool exhausted = false;
 }
 
 /// Internal outcome of one V2 bridge invocation before it is shaped into a
