@@ -16,7 +16,9 @@ data class TransportPreview(
     val resolved: PrinterProtocol,
     val sequence: List<PrinterProtocol>,
     val transportEncrypted: Boolean?,
-    val fallbackAllowed: Boolean
+    val fallbackAllowed: Boolean,
+    /** Why an unencrypted transport is used, or that the user chose it. Null when not known. */
+    val reason: TransportReason? = null
 )
 
 object TransportPreviewPolicy {

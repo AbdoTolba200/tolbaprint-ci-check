@@ -21,6 +21,11 @@ interface PrintJobDao {
     @Query("SELECT * FROM print_jobs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): PrintJob?
 
+    // traceId is the app job id. Blank means none was assigned, so it never matches; the
+    // column is not indexed, so this scans print_jobs.
+    @Query("SELECT * FROM print_jobs WHERE traceId = :traceId AND traceId != '' ORDER BY createdAt DESC LIMIT 1")
+    suspend fun findByTraceId(traceId: String): PrintJob?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: PrintJob)
 

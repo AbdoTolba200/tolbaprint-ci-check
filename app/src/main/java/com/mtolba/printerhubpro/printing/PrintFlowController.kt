@@ -71,10 +71,10 @@ class PrintFlowController(
             capabilityState = caps,
             protocol = currentProtocol,
             paperSource = chooseOption(state.paperSource, caps.paperSources, PaperSource.AUTO),
-            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.A4),
-            quality = chooseOption(state.quality, caps.qualities, PrintQuality.NORMAL),
-            colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.MONO),
-            duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.SIMPLEX),
+            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.UNKNOWN),
+            quality = chooseOption(state.quality, caps.qualities, PrintQuality.UNKNOWN),
+            colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.AUTO),
+            duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.AUTO),
             mediaType = chooseMedia(state.mediaType, caps.mediaTypes),
             copies = if (caps.support.copies.isSelectable()) state.copies.coerceIn(1, 999) else 1
         )
@@ -175,10 +175,10 @@ class PrintFlowController(
             protocol = value,
             capabilityState = caps,
             paperSource = chooseOption(state.paperSource, caps.paperSources, PaperSource.AUTO),
-            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.A4),
-            quality = chooseOption(state.quality, caps.qualities, PrintQuality.NORMAL),
-            colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.MONO),
-            duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.SIMPLEX),
+            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.UNKNOWN),
+            quality = chooseOption(state.quality, caps.qualities, PrintQuality.UNKNOWN),
+            colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.AUTO),
+            duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.AUTO),
             mediaType = chooseMedia(state.mediaType, caps.mediaTypes),
             copies = if (caps.support.copies.isSelectable()) state.copies.coerceIn(1, 999) else 1
         )

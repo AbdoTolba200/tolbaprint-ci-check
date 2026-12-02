@@ -277,6 +277,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                     // Printer Visual Intelligence (spec §3): attach per-model hotspots.
                     FlutterUiBridgeMapper.printerSummary(printer).toMutableMap().apply {
                         put("hotspots", repo.visualHotspots(printer))
+                        // Left out when nothing can be said; the UI reads a missing key as unknown.
+                        repo.printerUsability(printer)?.let { put("usability", it.toBridgeMap()) }
                     }
                 }
             }
@@ -562,6 +564,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     port = port,
                     outputDir = File(cacheDir, "scans"),
                     request = com.mtolba.printerhubpro.scan.EslScanPlan.Request(
+                        // A chosen default and a request for the scan geometry, not a reported scanner capability.
                         paperSize = call.argument<String>("paperSize") ?: "A4",
                         useAdf = call.argument<Boolean>("useAdf") == true,
                         duplex = call.argument<Boolean>("duplex") == true,
@@ -1209,14 +1212,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val traceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
                 val preview = repo.transportPreview(printerId, requested, traceId)
                     ?: return@respondAsync mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
-                mapOf(
-                    "ok" to true,
-                    "requested" to preview.requested.name,
-                    "resolved" to preview.resolved.name,
-                    "sequence" to preview.sequence.map { it.name },
-                    "transportEncrypted" to preview.transportEncrypted,
-                    "fallbackAllowed" to preview.fallbackAllowed
-                )
+                // Unknown keys are left out, never sent empty.
+                buildMap<String, Any> {
+                    put("ok", true)
+                    put("requested", preview.requested.name)
+                    put("resolved", preview.resolved.name)
+                    put("sequence", preview.sequence.map { it.name })
+                    preview.transportEncrypted?.let { put("transportEncrypted", it) }
+                    put("fallbackAllowed", preview.fallbackAllowed)
+                    preview.reason?.let { put("reason", it.name) }
+                }
             }
 
             FlutterUiBridgeContract.METHOD_GET_LOST_WAITING_JOBS -> respondAsync(result) {
@@ -2396,13 +2401,26 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "margins" to optionAvailability(capabilityState.support.margins),
                 "pageRange" to optionAvailability(capabilityState.support.pageRange)
             ),
+            // The transport a job will use. Left out when it cannot be said; a non-AUTO default protocol is the
+            // user's pick (the only writer besides backup restore is the manual-add form).
+            "transport" to repo.transportDecision(
+                printer = printer,
+                requested = safeProtocol(printer.defaultProtocol),
+                requestedByUser = safeProtocol(printer.defaultProtocol) != PrinterProtocol.AUTO
+            )?.toBridgeMap(),
             "defaults" to mapOf(
                 "protocol" to safeProtocol(printer.defaultProtocol).name,
                 "copies" to printer.defaultCopies.coerceIn(1, 999),
                 "orientation" to safeOrientation(printer.defaultOrientation).name,
-                "paperSize" to safePaperSize(printer.defaultPaperSize).name,
+                // A stored device default only counts when the printer listed that size; a stored
+                // "A4" cannot be told from the old built-in default, so it is not treated as a pick.
+                "paperSize" to safePaperSize(printer.defaultPaperSize)
+                    .takeIf { it in capabilityState.paperSizes && it != PaperSize.UNKNOWN }
+                    .let { it ?: PaperSize.UNKNOWN }.name,
                 "paperSource" to safePaperSource(printer.defaultPaperSource).name,
-                "quality" to safeQuality(printer.defaultQuality).name,
+                "quality" to safeQuality(printer.defaultQuality)
+                    .takeIf { it in capabilityState.qualities && it != PrintQuality.UNKNOWN }
+                    .let { it ?: PrintQuality.UNKNOWN }.name,
                 "colorMode" to safeColorMode(printer.defaultColorMode).name,
                 "duplexMode" to safeDuplexMode(printer.defaultDuplexMode).name,
                 "scalingMode" to "Fit",

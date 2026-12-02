@@ -27,4 +27,13 @@
     <exclude domain="file" path="models" />
     <exclude domain="sharedpref" path="tolbaprint_brain_controls.xml" />
     <exclude domain="file" path="job_checkpoints.json" />
+    <!--
+      tls_pins_v1 is deliberately NOT backed up or transferred. It holds the certificate
+      fingerprints a user chose to trust on THIS device. A restore must not carry that
+      trust to another device: nobody there was shown the fingerprint or agreed to it.
+      Unlisted files are backed up, so a new prefs file that holds a trust decision or a
+      secret has to be excluded here by name. Do not copy a neighbouring pattern without
+      reading why it is there.
+    -->
+    <exclude domain="sharedpref" path="tls_pins_v1.xml" />
 </full-backup-content>

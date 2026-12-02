@@ -171,6 +171,8 @@ object PresetValidator {
     // ---- Rule: paper size (R-PAPER-SIZE / R-UNKNOWN) ----
 
     private fun validatePaperSize(preset: PaperSize, supportedRaw: String): PresetAdjustment? {
+        // UNKNOWN is not a pick: nothing to validate, and it must never be "adjusted" to a listed size.
+        if (preset == PaperSize.UNKNOWN) return null
         val tokens = supportedTokens(supportedRaw)
         if (tokens.isEmpty()) return null // R-UNKNOWN: no evidence either way.
         if (tokens.any { matchesPaperSize(it, preset) }) return null
@@ -242,6 +244,7 @@ object PresetValidator {
         raw.split(',').map { it.trim() }.filter { it.isNotBlank() }
 
     private fun matchesPaperSize(token: String, size: PaperSize): Boolean {
+        if (size == PaperSize.UNKNOWN) return false
         val t = token.trim().lowercase(Locale.US)
         if (t == size.name.lowercase(Locale.US)) return true
         return when (size) {
@@ -249,6 +252,7 @@ object PresetValidator {
             PaperSize.LETTER -> t.contains("letter")
             PaperSize.LEGAL -> t.contains("legal")
             PaperSize.A5 -> t.contains("a5")
+            PaperSize.UNKNOWN -> false
         }
     }
 

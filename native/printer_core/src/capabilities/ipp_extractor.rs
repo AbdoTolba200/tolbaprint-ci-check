@@ -278,19 +278,34 @@ impl IppCapabilityExtractor {
         None
     }
 
+    /// Spec item 22 / 42: the pinned verifier only runs for an https endpoint, and it is only
+    /// worth running for a host:port the user already pinned. So a stored pin is the one thing
+    /// that turns on both `allow_self_signed_tls` and the "ipps" scheme hint (the scheme comes
+    /// from the hint, so the flag alone changes nothing). With no pin this is (false, "ipp") and
+    /// nothing changes. The flag is never true unconditionally: that would be the same as
+    /// turning certificate verification off.
+    fn tls_settings_for(host: &str, port: i32) -> (bool, &'static str) {
+        if crate::ipp::lookup_tls_pin(host, port).is_some() {
+            (true, "ipps")
+        } else {
+            (false, "ipp")
+        }
+    }
+
     fn try_extract_from_port(
         &self,
         printer: &PrinterDevice,
         port: u16,
     ) -> Option<IppCapabilityResult> {
+        let (allow_self_signed_tls, protocol_hint) = Self::tls_settings_for(&printer.ip, port as i32);
         let endpoint = IppEndpointInput {
             host: printer.ip.clone(),
             port: port as i32,
             path: "/ipp/print".to_string(),
             service_type: "printer".to_string(),
-            protocol_hint: "ipp".to_string(),
+            protocol_hint: protocol_hint.to_string(),
             timeout_ms: self.timeout_ms as i32,
-            allow_self_signed_tls: false,
+            allow_self_signed_tls,
         };
 
         // Get printer attributes via IPP

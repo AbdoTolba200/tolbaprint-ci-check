@@ -43,13 +43,6 @@ object PrintServiceMapping {
     val KNOWN_PAPER_SIZE_TOKENS = listOf("A4", "LETTER", "LEGAL", "A5")
 
     /**
-     * Fallback media set when the capability snapshot is empty/unparsable. The framework
-     * requires at least one media size, so a minimal A4+Letter set is offered instead of
-     * inventing a full tray catalog. The fallback is deliberately minimal.
-     */
-    val FALLBACK_PAPER_SIZE_TOKENS = listOf("A4", "LETTER")
-
-    /**
      * Eligibility predicate for offering a saved printer as READY in the system print
      * dialog. Honest by design: a printer counts as available only when its
      * availability is verified (reachabilityTruth == REACHABLE, onlineTruth == ONLINE,
@@ -105,12 +98,19 @@ object PrintServiceMapping {
         return displayPrinterName(customName, name, ip).isNotBlank()
     }
 
-    fun includePrinterInSession(printer: PrinterDevice): Boolean = includePrinterInSession(
-        ignored = printer.ignored,
-        customName = printer.customName,
-        name = printer.name,
-        ip = printer.ip
-    )
+    /**
+     * The framework requires at least one media size, and A4 is not invented for a printer that
+     * reported none, so such a printer is not offered to the system print dialog. The app's own
+     * flow still prints to it with media omitted (the printer uses its own default).
+     */
+    fun includePrinterInSession(printer: PrinterDevice): Boolean =
+        parsePaperSizeTokens(printer.supportedPaperSizes).isNotEmpty() &&
+            includePrinterInSession(
+                ignored = printer.ignored,
+                customName = printer.customName,
+                name = printer.name,
+                ip = printer.ip
+            )
 
     /**
      * The REAL printer name, always: user's custom name, else the discovered/actual
@@ -169,14 +169,14 @@ object PrintServiceMapping {
 
     /**
      * Default media token: the printer's persisted default when it is among the
-     * advertised sizes, else the first advertised size (tokens are never empty —
-     * [mediaSizeTokensForPrinter] falls back to the minimal A4+Letter set).
+     * advertised sizes, else the first advertised size (tokens may be empty when the printer reported no size —
+     * [mediaSizeTokensForPrinter] never invents one).
      */
     fun defaultMediaSizeToken(defaultPaperSize: String, tokens: List<String>): String {
         val wanted = defaultPaperSize.trim().uppercase(java.util.Locale.US)
         return tokens.firstOrNull { it == wanted }
             ?: tokens.firstOrNull()
-            ?: FALLBACK_PAPER_SIZE_TOKENS.first()
+            ?: ""
     }
 
     /**
@@ -241,11 +241,8 @@ object PrintServiceMapping {
             .distinct()
     }
 
-    /** Parsed sizes, or the minimal documented fallback set when nothing parses. */
-    fun mediaSizeTokensForPrinter(raw: String): List<String> {
-        val parsed = parsePaperSizeTokens(raw)
-        return parsed.ifEmpty { FALLBACK_PAPER_SIZE_TOKENS }
-    }
+    /** Parsed sizes. Empty when the printer reported none; no size is invented. */
+    fun mediaSizeTokensForPrinter(raw: String): List<String> = parsePaperSizeTokens(raw)
 
     /** Canonical color-mode tokens (MONO/COLOR/AUTO) present in the snapshot string. */
     fun parseColorModeTokens(raw: String): List<String> {

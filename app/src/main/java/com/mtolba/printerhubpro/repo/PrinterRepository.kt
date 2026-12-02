@@ -50,6 +50,7 @@ import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.model.ReachabilityTruth
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.model.SupplySnapshotEntity
 import com.mtolba.printerhubpro.model.TrayTelemetryState
@@ -85,6 +86,12 @@ import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.DocxTextExtractor
 import com.mtolba.printerhubpro.printing.TransportPreview
 import com.mtolba.printerhubpro.printing.TransportPreviewPolicy
+import com.mtolba.printerhubpro.printing.BackgroundProbeSchedule
+import com.mtolba.printerhubpro.printing.PrinterUsability
+import com.mtolba.printerhubpro.printing.PrinterUsabilityPolicy
+import com.mtolba.printerhubpro.printing.UsabilityEvidence
+import com.mtolba.printerhubpro.printing.TransportDecision
+import com.mtolba.printerhubpro.printing.TransportDecisionPolicy
 import com.mtolba.printerhubpro.printing.PdfPageRotator
 import com.mtolba.printerhubpro.printing.PresetValidationResult
 import com.mtolba.printerhubpro.printing.PresetValidator
@@ -1250,7 +1257,9 @@ class PrinterRepository(
             quality = preset.quality.ifBlank { printer.defaultQuality },
             colorMode = preset.colorMode.ifBlank { printer.defaultColorMode },
             duplexMode = preset.duplexMode.ifBlank { printer.defaultDuplexMode },
-            margins = "Normal",
+            // A preset has no margins field. Use the printer's own stored default, as the other
+            // blank preset fields do, instead of a literal the printer never reported.
+            margins = printer.defaultMargins,
             supportedPaperSources = printer.supportedPaperSources,
             supportedPaperSizes = printer.supportedPaperSizes,
             supportedColorModes = printer.supportedColorModes,
@@ -1306,26 +1315,31 @@ class PrinterRepository(
             RustNetBridge.setIppCredentials(host, port, user, password)
         }
         // Phase 4o: load the user-trusted certificate pin (or clear it) for this endpoint.
-        TlsPinStore.apply(host, port)
+        // The pin is saved under the printer's own host; this attempt may dial the resolved IP.
+        TlsPinStore.applyFor(resolveIppEndpointConfig(printer)?.host.orEmpty(), host, port)
     }
 
     /** Phase 4o: TLS pin state for a printer's IPP endpoint (for the trust dialog). */
     fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port, tlsDialAliases(printer, it)) }
+
+    /** Every address an IPP attempt for this printer may dial; the pin applies to all of them, as the same fingerprint. */
+    private fun tlsDialAliases(printer: PrinterDevice, config: IppEndpointConfig): List<String> =
+        buildIppEndpointPlan(printer, config).candidates.map { it.host }
 
     /** Phase 4o: explicit user action. Pins the certificate fingerprint the user was shown. */
     fun trustShownTlsCertificate(printer: PrinterDevice, shownFingerprint: String): TlsPinStore.TrustOutcome =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint, tlsDialAliases(printer, it)) }
             ?: TlsPinStore.TrustOutcome.NOT_PRESENTED_NOW
 
     fun clearTlsPin(printer: PrinterDevice) {
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port, tlsDialAliases(printer, it)) }
     }
 
     private fun tlsPinMap(printer: PrinterDevice): Map<String, Any?> {
         val endpoint = resolveIppEndpointConfig(printer)
             ?: return mapOf("ok" to true, "available" to false, "state" to "NO_ENDPOINT")
-        val st = TlsPinStore.status(endpoint.host, endpoint.port)
+        val st = TlsPinStore.status(endpoint.host, endpoint.port, tlsDialAliases(printer, endpoint))
         return mapOf(
             "ok" to true,
             "available" to true,
@@ -2375,16 +2389,17 @@ class PrinterRepository(
     }
 
     private fun shouldProbePrinterInBackground(printer: PrinterDevice, now: Long): Boolean {
-        val age = lastProbeAgeMs(printer, now)
-        val state = parseOnlineState(printer.status)
-        return when {
-            printer.endpointPort in setOf(8631, 10631, 18631) -> age >= 8_000L
-            state == PrinterOnlineState.UNKNOWN -> age >= 8_000L
-            state == PrinterOnlineState.DEGRADED || state == PrinterOnlineState.BUSY -> age >= 10_000L
-            printer.lastPingOk.not() -> age >= 12_000L
-            else -> age >= 20_000L
-        }
+        return BackgroundProbeSchedule.due(
+            ageMs = lastProbeAgeMs(printer, now),
+            endpointPort = printer.endpointPort,
+            state = parseOnlineState(printer.status),
+            lastPingOk = printer.lastPingOk
+        )
     }
+
+    /** How old a probe may get before the background monitor probes again. The usability window uses the same number. */
+    private fun backgroundProbeIntervalMs(printer: PrinterDevice): Long =
+        BackgroundProbeSchedule.intervalMs(printer.endpointPort, parseOnlineState(printer.status), printer.lastPingOk)
 
     private fun lastProbeAgeMs(printer: PrinterDevice, now: Long): Long {
         val anchor = maxOf(printer.lastSeen, printer.lastCapabilitiesSync, printer.lastSuccessAt)
@@ -4046,10 +4061,107 @@ class PrinterRepository(
     }
 
     /**
+     * The transport object for the print setup payload. Takes the preview from [transportPreview],
+     * the same path the preview call uses, which asks fallbackSequence, the function the submit loop
+     * uses; nothing here chooses a transport. Adds two derived facts: whether the printer is recorded
+     * with an encrypted endpoint, and whether an https/ipps certificate would be accepted (system
+     * roots when self-signed is not allowed, else a saved pin for the address that is dialled first).
+     * Returns null when no concrete protocol resolves, so the payload carries nothing.
+     */
+    suspend fun transportDecision(
+        printer: PrinterDevice,
+        requested: PrinterProtocol,
+        requestedByUser: Boolean,
+        requestTraceId: String = ""
+    ): TransportDecision? = buildTransport(printer, requested, requestedByUser, requestTraceId).second
+
+    /**
+     * The one place a transport is described. [TransportPreview] is built from fallbackSequence (the
+     * function every submit path calls) and the fallback rule; [TransportDecision] adds the two derived
+     * facts. The preview that is returned carries the decision's encrypted and reason, so the setup
+     * payload and the preview call cannot give two answers to the same question.
+     */
+    private suspend fun buildTransport(
+        printer: PrinterDevice,
+        requested: PrinterProtocol,
+        requestedByUser: Boolean,
+        requestTraceId: String
+    ): Pair<TransportPreview, TransportDecision?> {
+        val allowFallback = runCatching { settingsStore.settings.first().vendorFallbackEnabled }.getOrDefault(true)
+        val config = runCatching { resolveIppEndpointConfig(printer) }.getOrNull()
+        val ippEncrypted: Boolean? = config?.let { ippEndpointIsEncrypted(it) }
+        val raw = TransportPreviewPolicy.build(
+            requested = requested,
+            rawSequence = fallbackSequence(printer, requested, allowFallback, requestTraceId),
+            ippEndpointEncrypted = ippEncrypted
+        )
+        val encryptedOffered: Boolean? = when {
+            printer.supportedProtocolsOrdered().isEmpty() -> null
+            !printer.supportsProtocol(PrinterProtocol.IPP) -> false
+            else -> ippEncrypted
+        }
+        val certificateTrustable: Boolean? = if (config == null || ippEncrypted != true) null else ippCertificateWillBeChecked(printer, config)
+        val decision = TransportDecisionPolicy.decide(raw, requestedByUser, encryptedOffered, certificateTrustable)
+        return TransportDecisionPolicy.merge(raw, decision) to decision
+    }
+
+    /**
+     * For an https/ipps endpoint: true when the certificate will be checked (system roots when self-signed is
+     * not allowed, else a saved pin for the address dialled first), false when a print would be refused for
+     * lack of a pin. One rule, used by the transport decision and by the printers-list usability.
+     */
+    private suspend fun ippCertificateWillBeChecked(printer: PrinterDevice, config: IppEndpointConfig): Boolean {
+        val selfSigned = runCatching { settingsStore.settings.first().ippAllowSelfSignedTls }.getOrDefault(false)
+        return !selfSigned || tlsPinForFirstDial(printer, config).isNotBlank()
+    }
+
+    /**
+     * Whether a print to this printer would be refused for lack of a trusted certificate: true or false when
+     * that is known, null when the IPP endpoint cannot be resolved for a printer that offers IPP.
+     */
+    private suspend fun printNeedsTrust(printer: PrinterDevice): Boolean? {
+        if (!printer.supportsProtocol(PrinterProtocol.IPP)) return false
+        val config = runCatching { resolveIppEndpointConfig(printer) }.getOrNull() ?: return null
+        if (!ippEndpointIsEncrypted(config)) return false
+        return !ippCertificateWillBeChecked(printer, config)
+    }
+
+    /**
+     * The usability verdict for the printers list, or null when nothing can be said. The probe fields come from
+     * the latest diagnostics_history row, the only per-probe record with its own time (lastSeen is also written by
+     * job tracking and saves, so it is not an observation time). ranAt is written after the probe returns, so it can
+     * be later than the check by the probe's duration. The window is the engine's own background re-probe interval.
+     */
+    suspend fun printerUsability(printer: PrinterDevice, nowMs: Long = System.currentTimeMillis()): PrinterUsability? {
+        val run = runCatching { historyDao.getDiagnosticsByPrinter(printer.id, 1).firstOrNull() }.getOrNull()
+        return PrinterUsabilityPolicy.compose(
+            UsabilityEvidence(
+                probeAtMs = run?.ranAt,
+                probeOnline = run?.let { parseOnlineState(it.onlineTruth) },
+                probeReachable = run?.let { r -> ReachabilityTruth.entries.firstOrNull { it.name == r.reachabilityTruth } },
+                protocolsKnown = printer.supportedProtocolsOrdered().isNotEmpty(),
+                needsTrust = printNeedsTrust(printer),
+                nowMs = nowMs,
+                windowMs = backgroundProbeIntervalMs(printer)
+            )
+        )
+    }
+
+    /** The fingerprint the engine would enforce on the address a print dials first (same rule as TlsPinStore.applyFor). */
+    private fun tlsPinForFirstDial(printer: PrinterDevice, config: IppEndpointConfig): String {
+        val dial = buildIppEndpointPlan(printer, config).candidates.firstOrNull()?.host.orEmpty()
+        return TlsPinStore.pinForDial(
+            TlsPinStore.pinned(config.host, config.port),
+            if (dial.isBlank()) "" else TlsPinStore.pinned(dial, config.port)
+        )
+    }
+
+    /**
      * What a job to this printer will do, readable before submit: the transport it tries first,
      * whether that is encrypted, and what follows if it fails. Read-only; nothing is sent and no
      * printer is probed. The sequence is the same one the submit loop walks (fallbackSequence, then
-     * the fallback rule), so it cannot show a fallback the loop would refuse. Returns null when the
+     * the fallback rule), so it cannot show a fallback the loop would refuse. transportEncrypted and
+     * reason come from the same decision as the print setup payload. Returns null when the
      * printer id is unknown.
      */
     suspend fun transportPreview(
@@ -4058,14 +4170,8 @@ class PrinterRepository(
         requestTraceId: String = ""
     ): TransportPreview? {
         val printer = runCatching { getPrinter(printerId.trim()) }.getOrNull() ?: return null
-        val allowFallback = runCatching { settingsStore.settings.first().vendorFallbackEnabled }.getOrDefault(true)
-        val ippEncrypted: Boolean? = runCatching { resolveIppEndpointConfig(printer) }.getOrNull()
-            ?.let { ippEndpointIsEncrypted(it) }
-        return TransportPreviewPolicy.build(
-            requested = requested,
-            rawSequence = fallbackSequence(printer, requested, allowFallback, requestTraceId),
-            ippEndpointEncrypted = ippEncrypted
-        )
+        // The protocol in the preview call is the user's live choice: anything but AUTO is a pick.
+        return buildTransport(printer, requested, requested != PrinterProtocol.AUTO, requestTraceId).first
     }
 
     /**
@@ -6408,8 +6514,8 @@ class PrinterRepository(
             defaultPaperSource = optString("defaultPaperSource", PaperSource.AUTO.name),
             defaultCopies = optInt("defaultCopies", 1),
             defaultOrientation = optString("defaultOrientation", PageOrientation.PORTRAIT.name),
-            defaultPaperSize = optString("defaultPaperSize", PaperSize.A4.name),
-            defaultQuality = optString("defaultQuality", PrintQuality.NORMAL.name),
+            defaultPaperSize = optString("defaultPaperSize", PaperSize.UNKNOWN.name),
+            defaultQuality = optString("defaultQuality", PrintQuality.UNKNOWN.name),
             defaultColorMode = optString("defaultColorMode", ColorMode.AUTO.name),
             defaultDuplexMode = optString("defaultDuplexMode", DuplexMode.AUTO.name),
             defaultMargins = optString("defaultMargins", "Normal"),

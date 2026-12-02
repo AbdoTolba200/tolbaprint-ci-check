@@ -241,10 +241,13 @@ data class PrintSetupState(
     val paperSource: PaperSource = PaperSource.AUTO,
     val copies: Int = 1,
     val orientation: PageOrientation = PageOrientation.PORTRAIT,
-    val paperSize: PaperSize = PaperSize.A4,
-    val quality: PrintQuality = PrintQuality.NORMAL,
-    val colorMode: ColorMode = ColorMode.MONO,
-    val duplexMode: DuplexMode = DuplexMode.SIMPLEX,
+    // UNKNOWN until the user picks: nothing is chosen for them and nothing is reported.
+    val paperSize: PaperSize = PaperSize.UNKNOWN,
+    val quality: PrintQuality = PrintQuality.UNKNOWN,
+    // AUTO, not MONO: nothing is chosen for the user and no colour claim is made until they pick.
+    val colorMode: ColorMode = ColorMode.AUTO,
+    // AUTO, not SIMPLEX: no sides attribute is sent until the user picks.
+    val duplexMode: DuplexMode = DuplexMode.AUTO,
     val scalingMode: String = "Fit",
     val mediaType: String = "Auto",
     val useFrameworkPath: Boolean = false,
@@ -429,10 +432,10 @@ fun resolveCapabilityState(
             truth = truth,
             protocolOptions = protocolOptions,
             paperSources = listOf(PaperSource.AUTO),
-            paperSizes = listOf(PaperSize.A4),
-            qualities = listOf(PrintQuality.NORMAL),
-            colorModes = listOf(ColorMode.MONO),
-            duplexModes = listOf(DuplexMode.SIMPLEX),
+            paperSizes = listOf(PaperSize.UNKNOWN),
+            qualities = listOf(PrintQuality.UNKNOWN),
+            colorModes = listOf(ColorMode.AUTO),
+            duplexModes = listOf(DuplexMode.AUTO),
             mediaTypes = listOf("Auto"),
             support = support,
             hintPaperSources = hintPaperSources,
@@ -460,10 +463,12 @@ fun resolveCapabilityState(
         truth = truth,
         protocolOptions = protocolOptions,
         paperSources = paperSources.ifEmpty { listOf(PaperSource.AUTO) },
-        paperSizes = paperSizes.ifEmpty { listOf(PaperSize.A4) },
-        qualities = qualities.ifEmpty { listOf(PrintQuality.NORMAL) },
-        colorModes = colorModes.ifEmpty { listOf(ColorMode.MONO) },
-        duplexModes = duplexModes.ifEmpty { listOf(DuplexMode.SIMPLEX) },
+        // AVAILABLE only says the printer answered something, not that it listed media: an empty
+        // media list here is a normal state, and the only honest option is "printer default".
+        paperSizes = paperSizes.ifEmpty { listOf(PaperSize.UNKNOWN) },
+        qualities = qualities.ifEmpty { listOf(PrintQuality.UNKNOWN) },
+        colorModes = colorModes.ifEmpty { listOf(ColorMode.AUTO) },
+        duplexModes = duplexModes.ifEmpty { listOf(DuplexMode.AUTO) },
         mediaTypes = mediaTypes.ifEmpty { listOf("Auto") },
         support = support,
         source = "حقيقة القدرات مشتقة من البروتوكول: ${truth.label}."
@@ -479,10 +484,10 @@ fun emptyCapabilityState(
         truth = printer?.let { parseCapabilityAvailability(it.capabilityTruth) } ?: CapabilityAvailability.UNKNOWN,
         protocolOptions = listOf(PrinterProtocol.AUTO),
         paperSources = listOf(PaperSource.AUTO),
-        paperSizes = listOf(PaperSize.A4),
-        qualities = listOf(PrintQuality.NORMAL),
-        colorModes = listOf(ColorMode.MONO),
-        duplexModes = listOf(DuplexMode.SIMPLEX),
+        paperSizes = listOf(PaperSize.UNKNOWN),
+        qualities = listOf(PrintQuality.UNKNOWN),
+        colorModes = listOf(ColorMode.AUTO),
+        duplexModes = listOf(DuplexMode.AUTO),
         mediaTypes = listOf("Auto"),
         support = resolvePrintOptionSupport(printer, protocol, hasPdfPageSelection),
         source = "لا توجد بيانات مؤكدة لقدرات الطابعة."
@@ -658,25 +663,40 @@ fun enforceCanonicalPayload(
         }
     }
 
+    // Not selectable is not the same as unsupported. UNKNOWN (the printer reported nothing) keeps
+    // what the user asked for, sent as a labelled request; UNKNOWN stays UNKNOWN and is omitted.
+    // UNSUPPORTED (this path cannot carry it) sends nothing. A4 / NORMAL are never filled in.
     val normalizedPaperSize = when {
         frameworkManaged -> requestedPayload.paperSize
         support.paperSize.isSelectable() -> requestedPayload.paperSize
-        else -> {
-            if (requestedPayload.paperSize != PaperSize.A4) {
-                limitations += "مقاس الورق غير متاح في هذا المسار؛ سيتم الإرسال بمقاس A4."
+        support.paperSize == OptionAvailability.UNKNOWN -> {
+            if (requestedPayload.paperSize != PaperSize.UNKNOWN) {
+                limitations += "الطابعة لم تُبلّغ عن مقاسات الورق؛ سيتم طلب المقاس الذي اخترته (${requestedPayload.paperSize.label}) منها."
             }
-            PaperSize.A4
+            requestedPayload.paperSize
+        }
+        else -> {
+            if (requestedPayload.paperSize != PaperSize.UNKNOWN) {
+                limitations += "مقاس الورق غير متاح في هذا المسار؛ ستستخدم الطابعة مقاسها الافتراضي."
+            }
+            PaperSize.UNKNOWN
         }
     }
 
     val normalizedQuality = when {
         frameworkManaged -> requestedPayload.quality
         support.quality.isSelectable() -> requestedPayload.quality
-        else -> {
-            if (requestedPayload.quality != PrintQuality.NORMAL) {
-                limitations += "الجودة غير متاحة في هذا المسار؛ سيتم الإرسال بجودة عادية."
+        support.quality == OptionAvailability.UNKNOWN -> {
+            if (requestedPayload.quality != PrintQuality.UNKNOWN) {
+                limitations += "الطابعة لم تُبلّغ عن مستويات الجودة؛ سيتم طلب الجودة التي اخترتها (${requestedPayload.quality.label}) منها."
             }
-            PrintQuality.NORMAL
+            requestedPayload.quality
+        }
+        else -> {
+            if (requestedPayload.quality != PrintQuality.UNKNOWN) {
+                limitations += "الجودة غير متاحة في هذا المسار؛ ستستخدم الطابعة جودتها الافتراضية."
+            }
+            PrintQuality.UNKNOWN
         }
     }
 

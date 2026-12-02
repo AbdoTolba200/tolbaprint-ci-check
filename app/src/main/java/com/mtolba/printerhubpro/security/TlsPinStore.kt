@@ -59,6 +59,36 @@ object TlsPinStore {
     }
 
     /**
+     * The one fingerprint the engine is told to enforce when it dials [dialHost] for a printer whose
+     * pin is kept under its own host name: the pin saved under the printer's host, else a pin saved
+     * under the dialled address itself. One value, never a list, never blank while either exists.
+     * An alias only changes WHICH saved fingerprint is checked; the engine still compares the
+     * presented leaf certificate hash to it, so a lookup never succeeds without a match.
+     */
+    fun pinForDial(pinnedUnderHost: String, pinnedUnderDial: String): String =
+        pinnedUnderHost.ifBlank { pinnedUnderDial }
+
+    /**
+     * Before an IPP attempt: loads the pin for the address the engine will actually dial. The engine
+     * keys pins by that exact address, and the print path dials the resolved IP first, while the user
+     * saves trust under the printer's host. [pinHost] is the printer's own host, [dialHost] the address
+     * of this attempt.
+     */
+    fun applyFor(pinHost: String, dialHost: String, port: Int) {
+        if (dialHost.isBlank()) return
+        if (pinHost.isBlank() || key(pinHost, port) == key(dialHost, port)) {
+            apply(dialHost, port)
+            return
+        }
+        val store = prefs ?: return
+        val stored = pinForDial(
+            store.getString(key(pinHost, port), "").orEmpty(),
+            store.getString(key(dialHost, port), "").orEmpty()
+        )
+        RustNetBridge.setIppTlsPin(dialHost, port, stored)
+    }
+
+    /**
      * Loads the pin stored for [pinHost] into the engine under [pinHost] AND every alias
      * the engine may dial for the same printer (resolved IP, printer.ip). The engine keys
      * pins by the exact host it connects to, so a pin set for the hostname did not apply
@@ -82,9 +112,20 @@ object TlsPinStore {
     fun anySeenEquals(shown: String, seenValues: List<String>): Boolean =
         seenValues.any { it.isNotBlank() && normalize(it) == normalize(shown) }
 
+    /**
+     * The handshake record the user should be shown: the aliases are asked first, the host last.
+     * The print and probe path dial the resolved IP first, so the fingerprint recorded under that
+     * address is the one the next print will be challenged on; an older record kept under the host
+     * name must not win over it. [lookup] returns the record for one address ("" when none).
+     */
+    fun seenRecord(host: String, aliases: Collection<String>, port: Int, lookup: (String) -> String): String {
+        val hosts = allHosts(host, aliases, port)
+        return firstSeen((hosts.drop(1) + hosts.take(1)).map(lookup))
+    }
+
     fun status(host: String, port: Int, aliases: Collection<String> = emptyList()): Status {
         val p = pinned(host, port)
-        val seen = firstSeen(allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) })
+        val seen = seenRecord(host, aliases, port) { RustNetBridge.lastIppTlsFingerprint(it, port) }
         return Status(decide(p, seen), p, seen)
     }
 

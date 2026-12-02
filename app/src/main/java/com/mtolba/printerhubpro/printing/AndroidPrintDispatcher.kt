@@ -40,26 +40,41 @@ object AndroidPrintDispatcher {
     }
 
     fun attributesFromPayload(payload: PrintPayload): PrintAttributes {
-        val media = when (payload.paperSize) {
+        // UNKNOWN: the media size / resolution are not set at all, so the platform picks. If the
+        // framework rejects a job without them that is an honest failure at print time; A4 is not
+        // invented to avoid it.
+        val media: PrintAttributes.MediaSize? = when (payload.paperSize) {
             PaperSize.A4 -> PrintAttributes.MediaSize.ISO_A4
             PaperSize.LETTER -> PrintAttributes.MediaSize.NA_LETTER
             PaperSize.LEGAL -> PrintAttributes.MediaSize.NA_LEGAL
             PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.UNKNOWN -> null
         }
-        val resolutionDpi = when (payload.quality) {
+        val resolutionDpi: Int? = when (payload.quality) {
             PrintQuality.DRAFT -> 300
             PrintQuality.NORMAL -> 600
             PrintQuality.HIGH -> 1200
+            PrintQuality.UNKNOWN -> null
+        }
+        if (media == null || resolutionDpi == null) {
+            android.util.Log.i(
+                "AndroidPrintDispatcher",
+                "framework attributes: paperSize=${payload.paperSize} quality=${payload.quality}; " +
+                    "UNKNOWN values are not set (platform default)"
+            )
         }
         val builder = PrintAttributes.Builder()
-            .setMediaSize(
+        if (media != null) {
+            builder.setMediaSize(
                 if (payload.orientation == PageOrientation.LANDSCAPE) {
                     media.asLandscape()
                 } else {
                     media.asPortrait()
                 }
             )
-            .setResolution(
+        }
+        if (resolutionDpi != null) {
+            builder.setResolution(
                 PrintAttributes.Resolution(
                     "tolbaprint_${resolutionDpi}dpi",
                     "$resolutionDpi DPI",
@@ -67,11 +82,13 @@ object AndroidPrintDispatcher {
                     resolutionDpi
                 )
             )
-            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+        }
+        builder.setMinMargins(PrintAttributes.Margins.NO_MARGINS)
 
         val colorMode = when (payload.colorMode) {
             ColorMode.MONO -> PrintAttributes.COLOR_MODE_MONOCHROME
             ColorMode.COLOR -> PrintAttributes.COLOR_MODE_COLOR
+            // How the platform renders the page, not a printer capability: never an IPP print-color-mode or PJL RENDERMODE.
             ColorMode.AUTO -> PrintAttributes.COLOR_MODE_COLOR
         }
         builder.setColorMode(colorMode)
@@ -79,6 +96,7 @@ object AndroidPrintDispatcher {
         val duplexMode = when (payload.duplexMode) {
             DuplexMode.DUPLEX_LONG -> PrintAttributes.DUPLEX_MODE_LONG_EDGE
             DuplexMode.DUPLEX_SHORT -> PrintAttributes.DUPLEX_MODE_SHORT_EDGE
+            // How the platform renders the page, not a printer capability: never an IPP sides value or PJL DUPLEX line.
             DuplexMode.SIMPLEX, DuplexMode.AUTO -> PrintAttributes.DUPLEX_MODE_NONE
         }
         builder.setDuplexMode(duplexMode)

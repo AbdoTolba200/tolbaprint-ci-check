@@ -1328,11 +1328,13 @@ object PrinterNetworkTools {
             PaperSize.LETTER -> "LETTER"
             PaperSize.LEGAL -> "LEGAL"
             PaperSize.A5 -> "A5"
+            PaperSize.UNKNOWN -> ""
         }
         val quality = when (payload.quality) {
             PrintQuality.DRAFT -> "FASTRES1200"
             PrintQuality.NORMAL -> "600"
             PrintQuality.HIGH -> "1200"
+            PrintQuality.UNKNOWN -> ""
         }
         val duplex = when (payload.duplexMode) {
             DuplexMode.AUTO -> ""
@@ -1349,8 +1351,9 @@ object PrinterNetworkTools {
         builder.append("\u001B%-12345X@PJL JOB NAME=\"TolbaPrint\"\r\n")
         builder.append("@PJL SET COPIES=${payload.copies.coerceAtLeast(1)}\r\n")
         builder.append("@PJL SET ORIENTATION=$orientation\r\n")
-        builder.append("@PJL SET PAPER=$paper\r\n")
-        builder.append("@PJL SET RESOLUTION=$quality\r\n")
+        // UNKNOWN: the whole line is left out, never sent with an empty value.
+        if (paper.isNotEmpty()) builder.append("@PJL SET PAPER=$paper\r\n")
+        if (quality.isNotEmpty()) builder.append("@PJL SET RESOLUTION=$quality\r\n")
         builder.append("@PJL SET MEDIASOURCE=$tray\r\n")
         builder.append(duplex)
         builder.append(color)

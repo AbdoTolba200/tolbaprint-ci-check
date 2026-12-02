@@ -55,6 +55,7 @@ object UIUtils {
             PaperSize.LETTER -> stringResource(R.string.print_size_letter)
             PaperSize.LEGAL -> stringResource(R.string.print_size_legal)
             PaperSize.A5 -> "A5"
+            PaperSize.UNKNOWN -> size.label
         }
     }
 
@@ -64,6 +65,7 @@ object UIUtils {
             PrintQuality.DRAFT -> stringResource(R.string.print_quality_draft)
             PrintQuality.NORMAL -> stringResource(R.string.print_quality_normal)
             PrintQuality.HIGH -> stringResource(R.string.print_quality_high)
+            PrintQuality.UNKNOWN -> quality.label
         }
     }
 

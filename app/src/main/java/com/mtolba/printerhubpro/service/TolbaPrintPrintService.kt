@@ -257,18 +257,29 @@ class TolbaPrintPrintService : PrintService() {
         val capsBuilder = PrinterCapabilitiesInfo.Builder(printerId)
 
         val sizeEnums = snapshot.mediaSizeTokens.mapNotNull { token ->
-            PaperSize.entries.firstOrNull { it.name == token }
+            PaperSize.entries.firstOrNull { it.name == token && it != PaperSize.UNKNOWN }
         }.distinct()
+        // The framework needs at least one media size, and A4 is not invented for a printer that
+        // reported none: such a printer is not offered to the system dialog
+        // (PrintServiceMapping.includePrinterInSession). Reaching here without sizes is a bug.
+        if (sizeEnums.isEmpty()) {
+            android.util.Log.w(
+                "TolbaPrintService",
+                "printer ${snapshot.printerId} reached toFrameworkPrinter with no reported media size; " +
+                    "includePrinterInSession should have left it out"
+            )
+        }
+        check(sizeEnums.isNotEmpty()) { "printer ${snapshot.printerId} has no reported media size" }
         val defaultSize = sizeEnums.firstOrNull { it.name == snapshot.defaultMediaToken }
-            ?: sizeEnums.firstOrNull()
-            ?: PaperSize.A4
-        sizeEnums.ifEmpty { listOf(PaperSize.A4) }.forEach { size ->
+            ?: sizeEnums.first()
+        sizeEnums.forEach { size ->
             capsBuilder.addMediaSize(size.toMediaSize(), size == defaultSize)
         }
 
         // The framework requires exactly one default resolution. The TolbaPrint transport
         // (RAW/IPP/LPD) does not consume a DPI claim, so the persisted snapshot is used
         // when present and a neutral 300 DPI is the documented fallback otherwise.
+        // Render resolution for the spooled page, not a printer capability: never an IPP attribute or PJL line.
         val dpi = snapshot.resolutionDpi.coerceAtLeast(300)
         capsBuilder.addResolution(
             PrintAttributes.Resolution("tolbaprint_$dpi", "$dpi DPI", dpi, dpi),
@@ -319,6 +330,7 @@ class TolbaPrintPrintService : PrintService() {
             PaperSize.LETTER -> PrintAttributes.MediaSize.NA_LETTER
             PaperSize.LEGAL -> PrintAttributes.MediaSize.NA_LEGAL
             PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.UNKNOWN -> throw IllegalArgumentException("UNKNOWN has no framework media size")
         }
     }
 }

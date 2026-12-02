@@ -19,12 +19,18 @@ enum class PageOrientation(val label: String) {
     PORTRAIT("طولي"), LANDSCAPE("عرضي")
 }
 
+/**
+ * UNKNOWN means nobody chose a size and the printer reported none: the media attribute is OMITTED
+ * from the job and the printer uses its own setting ("Printer default"). It is never a capability.
+ * Rust already omits an empty media; this brings Kotlin up to the same rule.
+ */
 enum class PaperSize(val label: String) {
-    A4("A4"), LETTER("ليتر"), LEGAL("ليجال"), A5("A5")
+    A4("A4"), LETTER("ليتر"), LEGAL("ليجال"), A5("A5"), UNKNOWN("حسب الطابعة")
 }
 
+/** UNKNOWN: print-quality is omitted from the job (printer default). See [PaperSize]. */
 enum class PrintQuality(val label: String) {
-    DRAFT("مسودة"), NORMAL("عادي"), HIGH("عالية")
+    DRAFT("مسودة"), NORMAL("عادي"), HIGH("عالية"), UNKNOWN("حسب الطابعة")
 }
 
 enum class ColorMode(val label: String) {
@@ -328,8 +334,8 @@ data class PrinterDevice(
     val defaultPaperSource: String = PaperSource.AUTO.name,
     val defaultCopies: Int = 1,
     val defaultOrientation: String = PageOrientation.PORTRAIT.name,
-    val defaultPaperSize: String = PaperSize.A4.name,
-    val defaultQuality: String = PrintQuality.NORMAL.name,
+    val defaultPaperSize: String = PaperSize.UNKNOWN.name,
+    val defaultQuality: String = PrintQuality.UNKNOWN.name,
     val defaultColorMode: String = ColorMode.AUTO.name,
     val defaultDuplexMode: String = DuplexMode.AUTO.name,
     val defaultMargins: String = "عادي",
@@ -566,8 +572,8 @@ val defaultPresets = listOf(
 fun safeProtocol(value: String?) = PrinterProtocol.entries.firstOrNull { it.name == value } ?: PrinterProtocol.AUTO
 fun safePaperSource(value: String?) = PaperSource.entries.firstOrNull { it.name == value } ?: PaperSource.AUTO
 fun safeOrientation(value: String?) = PageOrientation.entries.firstOrNull { it.name == value } ?: PageOrientation.PORTRAIT
-fun safePaperSize(value: String?) = PaperSize.entries.firstOrNull { it.name == value } ?: PaperSize.A4
-fun safeQuality(value: String?) = PrintQuality.entries.firstOrNull { it.name == value } ?: PrintQuality.NORMAL
+fun safePaperSize(value: String?) = PaperSize.entries.firstOrNull { it.name == value } ?: PaperSize.UNKNOWN
+fun safeQuality(value: String?) = PrintQuality.entries.firstOrNull { it.name == value } ?: PrintQuality.UNKNOWN
 fun safeColorMode(value: String?) = ColorMode.entries.firstOrNull { it.name == value } ?: ColorMode.AUTO
 fun safeDuplexMode(value: String?) = DuplexMode.entries.firstOrNull { it.name == value } ?: DuplexMode.AUTO
 fun safeJobStatus(value: String?) = JobStatus.entries.firstOrNull { it.name == value } ?: JobStatus.PENDING
@@ -636,8 +642,9 @@ fun PrinterDevice.supportedProtocolsOrdered(): List<PrinterProtocol> {
 }
 
 fun parsePaperSources(value: String) = value.split(',').mapNotNull { raw -> PaperSource.entries.firstOrNull { it.name == raw.trim() } }
-fun parsePaperSizes(value: String) = value.split(',').mapNotNull { raw -> PaperSize.entries.firstOrNull { it.name == raw.trim() } }
-fun parseQualities(value: String) = value.split(',').mapNotNull { raw -> PrintQuality.entries.firstOrNull { it.name == raw.trim() } }
+// UNKNOWN is "not reported", never a reported capability, so it is not parsed into a list.
+fun parsePaperSizes(value: String) = value.split(',').mapNotNull { raw -> PaperSize.entries.firstOrNull { it.name == raw.trim() && it != PaperSize.UNKNOWN } }
+fun parseQualities(value: String) = value.split(',').mapNotNull { raw -> PrintQuality.entries.firstOrNull { it.name == raw.trim() && it != PrintQuality.UNKNOWN } }
 fun parseColorModes(value: String) = value.split(',').mapNotNull { raw -> ColorMode.entries.firstOrNull { it.name == raw.trim() } }
 fun parseDuplexModes(value: String) = value.split(',').mapNotNull { raw -> DuplexMode.entries.firstOrNull { it.name == raw.trim() } }
 fun parseCommaList(value: String) = value.split(',').map { it.trim() }.filter { it.isNotBlank() }

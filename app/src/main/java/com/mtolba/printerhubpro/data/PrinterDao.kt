@@ -15,6 +15,15 @@ interface PrinterDao {
     @Query("SELECT * FROM printers")
     suspend fun getAllOnce(): List<PrinterDevice>
 
+    @Query("SELECT * FROM printers WHERE category = :category ORDER BY isDefault DESC, isFavorite DESC, name COLLATE NOCASE ASC")
+    fun observeByCategory(category: String): Flow<List<PrinterDevice>>
+
+    @Query("SELECT DISTINCT category FROM printers ORDER BY category COLLATE NOCASE ASC")
+    suspend fun getCategories(): List<String>
+
+    @Query("UPDATE printers SET category = :category WHERE id = :id")
+    suspend fun updateCategory(id: String, category: String): Int
+
     @Query("SELECT * FROM printers WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): PrinterDevice?
 

@@ -121,6 +121,8 @@ fun buildIppJobAttributePlan(
         PaperSize.LETTER -> "na_letter_8.5x11in"
         PaperSize.LEGAL -> "na_legal_8.5x14in"
         PaperSize.A5 -> "iso_a5_148x210mm"
+        // Nobody chose and the printer reported none: no media attribute, the printer decides.
+        PaperSize.UNKNOWN -> ""
     }
     val mediaSourceKeyword = when (payload.paperSource) {
         PaperSource.TRAY1 -> "tray-1"
@@ -143,6 +145,8 @@ fun buildIppJobAttributePlan(
         PrintQuality.DRAFT -> 3
         PrintQuality.NORMAL -> 4
         PrintQuality.HIGH -> 5
+        // 0 is outside the registry range 3..5, so the Rust encoder omits print-quality.
+        PrintQuality.UNKNOWN -> 0
     }
     // P-2 (RFC 8011 5.3.6): landscape -> enum 3, portrait -> enum 4, encoded by the
     // Rust engine as "orientation-requested"; the reverse variants (5/6) are NOT

@@ -86,10 +86,16 @@ class PrintServiceMappingTest {
     }
 
     @Test
-    fun `empty paper size snapshot falls back to minimal A4 and Letter set`() {
-        assertEquals(listOf("A4", "LETTER"), PrintServiceMapping.mediaSizeTokensForPrinter(""))
-        assertEquals(listOf("A4", "LETTER"), PrintServiceMapping.mediaSizeTokensForPrinter("unsupported-junk"))
+    fun `empty paper size snapshot yields no sizes and the printer is not offered to the system dialog`() {
+        // The framework needs at least one media size, so A4 is never invented for a printer
+        // that reported none: it is left out of the system dialog instead.
+        assertTrue(PrintServiceMapping.mediaSizeTokensForPrinter("").isEmpty())
+        assertTrue(PrintServiceMapping.mediaSizeTokensForPrinter("unsupported-junk").isEmpty())
         assertEquals(listOf("A4", "LEGAL"), PrintServiceMapping.mediaSizeTokensForPrinter("A4,LEGAL"))
+        val silent = PrinterDevice(name = "p", ip = "192.0.2.10", supportedPaperSizes = "")
+        val reporting = PrinterDevice(name = "p", ip = "192.0.2.10", supportedPaperSizes = "LETTER")
+        assertFalse(PrintServiceMapping.includePrinterInSession(silent))
+        assertTrue(PrintServiceMapping.includePrinterInSession(reporting))
     }
 
     @Test
