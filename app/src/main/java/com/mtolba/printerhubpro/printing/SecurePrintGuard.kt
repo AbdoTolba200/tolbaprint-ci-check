@@ -38,6 +38,9 @@ object SecurePrintGuard {
      * @param transportEncrypted true when the endpoint is TLS (ipps).
      * @param passwordSupported printer announces job-password-supported.
      * @param maxPasswordLength the printer's own maximum PIN length, 0 when it stated none.
+     * @param passwordRepertoireConfigured the printer's job-password-repertoire-configured, or null
+     *   when it never named one. A printer that states a length but no repertoire still supports a
+     *   PIN, so the feature is not refused; what is refused is a PIN we cannot prove it accepts.
      * @param pinLengthUnit how that maximum is counted: characters when it came from
      *   job-password-length-supported, octets when it came from job-password-supported. The two are
      *   not interchangeable - four Arabic-Indic digits are four characters and eight octets - so the
@@ -54,6 +57,7 @@ object SecurePrintGuard {
         passwordSupported: Boolean?,
         maxPasswordLength: Int,
         pinLengthUnit: PinLengthUnit,
+        passwordRepertoireConfigured: String?,
         holdSupported: Boolean?,
         allowCleartextPin: Boolean = false
     ): Decision {
@@ -118,6 +122,16 @@ object SecurePrintGuard {
             }
         }
 
+        if (pin.isNotEmpty() && passwordRepertoireConfigured == null && pin.any { it.code !in 0x20..0x7E }) {
+            // PWG 5100.11 6.4.4-6.4.7: a printer that supplies the length range MUST also supply the
+            // repertoire attributes. When it does not, ASCII is the only repertoire we can assume, so
+            // an ASCII PIN still prints and a non-ASCII one is refused here rather than at the device.
+            return Decision.Refuse(
+                "SECURE_PRINT_PIN_REPERTOIRE_UNKNOWN",
+                "الطابعة لم تذكر مجموعة الأحرف التي تقبلها في رمز المهمة، والرمز يحتوي حروفاً خارج الأحرف اللاتينية الأساسية. لن تُرسل المهمة."
+            )
+        }
+
         if (holdUntil.isNotEmpty() && holdSupported != true) {
             return Decision.Refuse(
                 if (holdSupported == false) "JOB_HOLD_UNSUPPORTED" else "JOB_HOLD_CAPABILITY_UNKNOWN",
@@ -139,7 +153,9 @@ object SecurePrintGuard {
         /** The printer's maximum PIN length; 0 = it stated none. */
         val maxPasswordLength: Int = 0,
         /** How [maxPasswordLength] is counted. Characters only when the range attribute supplied it. */
-        val pinLengthUnit: PinLengthUnit = PinLengthUnit.OCTETS
+        val pinLengthUnit: PinLengthUnit = PinLengthUnit.OCTETS,
+        /** `job-password-repertoire-configured`, null when the printer named none. */
+        val passwordRepertoireConfigured: String? = null
     )
 
     /** How a printer's PIN length limit is counted. */
@@ -179,7 +195,8 @@ object SecurePrintGuard {
             holdSupported = if (hold.isEmpty()) null
             else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
             maxPasswordLength = if (charUpper > 0) charUpper else octetLimit,
-            pinLengthUnit = if (charUpper > 0) PinLengthUnit.CHARACTERS else PinLengthUnit.OCTETS
+            pinLengthUnit = if (charUpper > 0) PinLengthUnit.CHARACTERS else PinLengthUnit.OCTETS,
+            passwordRepertoireConfigured = values("job-password-repertoire-configured").firstOrNull()
         )
     }
 

@@ -115,6 +115,7 @@ class SecurePrintOfferTest {
             passwordSupported = false,
             maxPasswordLength = 0,
             pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
+            passwordRepertoireConfigured = null,
             holdSupported = null
         )
         assertEquals(

@@ -880,6 +880,8 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         // PWG 5100.11-2024: the character range supersedes the octet limit when a printer answers
         // it. requested-attributes filters the reply, so it has to be asked for or it never arrives.
         "job-password-length-supported",
+        "job-password-repertoire-configured",
+        "job-password-repertoire-supported",
         "job-hold-until-supported",
         // Device-supplied imagery (RFC 8011): lets the app show the printer's
         // OWN icon before any catalog/online lookup. Values arrive as ordinary
@@ -2385,6 +2387,8 @@ mod tests {
             "printer-make-and-model",
             "job-password-supported",
             "job-password-length-supported",
+            "job-password-repertoire-configured",
+            "job-password-repertoire-supported",
             "job-hold-until-supported",
         ] {
             assert!(

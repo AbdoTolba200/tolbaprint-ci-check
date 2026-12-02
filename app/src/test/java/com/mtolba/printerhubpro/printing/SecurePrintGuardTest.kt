@@ -15,6 +15,7 @@ class SecurePrintGuardTest {
         passwordSupported: Boolean? = true,
         maxPasswordLength: Int = 8,
         pinLengthUnit: SecurePrintGuard.PinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
+        repertoire: String? = null,
         holdSupported: Boolean? = true,
         allowCleartext: Boolean = false
     ) = SecurePrintGuard.decide(
@@ -26,6 +27,7 @@ class SecurePrintGuardTest {
         passwordSupported = passwordSupported,
         maxPasswordLength = maxPasswordLength,
         pinLengthUnit = pinLengthUnit,
+        passwordRepertoireConfigured = repertoire,
         holdSupported = holdSupported,
         allowCleartextPin = allowCleartext
     )
@@ -160,12 +162,12 @@ class SecurePrintGuardTest {
         val pin = "\u0661\u0662\u0663\u0664"
         // A printer whose range is 4 to 4 characters accepts it; the same PIN is eight octets.
         assertTrue(
-            decide(pin = pin, maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.CHARACTERS)
+            decide(pin = pin, maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.CHARACTERS, repertoire = "arabic-digits")
                 is SecurePrintGuard.Decision.Allow
         )
         assertEquals(
             "SECURE_PRINT_PIN_TOO_LONG",
-            code(decide(pin = pin, maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS))
+            code(decide(pin = pin, maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS, repertoire = "arabic-digits"))
         )
     }
 
@@ -181,5 +183,35 @@ class SecurePrintGuardTest {
         val caps = SecurePrintGuard.capabilitiesFrom(listOf("job-password-supported" to "0"), holdUntil = "")
         assertEquals(false, caps.passwordSupported)
         assertEquals(0, caps.maxPasswordLength)
+    }
+
+    @Test
+    fun `a non ascii pin is refused when the printer never said which characters it takes`() {
+        // PWG 5100.11 makes a repertoire attribute mandatory beside the character range. A printer
+        // that omits it still supports job-password, so the feature is not refused - but a PIN we
+        // cannot prove it accepts is, because the device would reject the job.
+        val caps = SecurePrintGuard.capabilitiesFrom(
+            listOf("job-password-length-supported" to "4-4"),
+            holdUntil = ""
+        )
+        assertEquals(
+            "SECURE_PRINT_PIN_REPERTOIRE_UNKNOWN",
+            code(decide(pin = "\u0661\u0662\u0663\u0664", maxPasswordLength = caps.maxPasswordLength, pinLengthUnit = caps.pinLengthUnit, repertoire = caps.passwordRepertoireConfigured))
+        )
+    }
+
+    @Test
+    fun `the same pin is allowed when the printer names a repertoire that takes it`() {
+        val caps = SecurePrintGuard.capabilitiesFrom(
+            listOf(
+                "job-password-length-supported" to "4-4",
+                "job-password-repertoire-configured" to "arabic-digits"
+            ),
+            holdUntil = ""
+        )
+        assertTrue(
+            decide(pin = "\u0661\u0662\u0663\u0664", maxPasswordLength = caps.maxPasswordLength, pinLengthUnit = caps.pinLengthUnit, repertoire = caps.passwordRepertoireConfigured)
+                is SecurePrintGuard.Decision.Allow
+        )
     }
 }
