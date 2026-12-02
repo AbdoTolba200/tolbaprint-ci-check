@@ -66,7 +66,7 @@ class DocumentJobPlannerTest {
             )
         )
         val duplexWarning = job.warnings.firstOrNull { it.code == "DUPLEX_ASSUMPTION" }
-        assertTrue(duplexWarning != null && duplexWarning.message.startsWith("المستند 1:"))
+        assertTrue(duplexWarning != null && duplexWarning.textAr.startsWith("المستند 1:"))
     }
 
     @Test
@@ -92,6 +92,6 @@ class DocumentJobPlannerTest {
         val suggestions = DocumentJobPlanner.recommendations(DocumentFacts(totalPages = 10, colourPages = 0))
         assertTrue(suggestions.any { it.code == "SUGGEST_DUPLEX" })
         assertTrue(suggestions.any { it.code == "SUGGEST_DRAFT" })
-        assertTrue(suggestions.all { it.message.contains("اقتراح") })
+        assertTrue(suggestions.all { it.textAr.contains("اقتراح") })
     }
 }
