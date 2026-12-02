@@ -109,7 +109,7 @@ object Ber {
 /** One TLV read back out of a BER buffer. */
 data class BerElement(val tag: Int, val content: ByteArray, val end: Int)
 
-object BerReader {
+object SnmpBerReader {
 
     fun read(bytes: ByteArray, offset: Int = 0): BerElement? {
         if (offset + 2 > bytes.size) return null
@@ -295,34 +295,34 @@ object SnmpV3Client {
 
     /** Reads a response: engine id, the values it carried, and what kind of PDU it was. */
     fun parseResponse(bytes: ByteArray): ParsedResponse {
-        val outer = BerReader.read(bytes) ?: return ParsedResponse(reason = "not a BER message")
+        val outer = SnmpBerReader.read(bytes) ?: return ParsedResponse(reason = "not a BER message")
         if (outer.tag != 0x30) return ParsedResponse(reason = "not a sequence")
-        val parts = BerReader.children(outer.content)
+        val parts = SnmpBerReader.children(outer.content)
         if (parts.size < 4) return ParsedResponse(reason = "short v3 message")
-        val version = BerReader.integerValue(parts[0])
+        val version = SnmpBerReader.integerValue(parts[0])
         if (version != 3) return ParsedResponse(reason = "not SNMP v3 (version $version)")
-        val securityParameters = BerReader.read(parts[2].content)
-        val usm = securityParameters?.let { BerReader.children(it.content) }.orEmpty()
+        val securityParameters = SnmpBerReader.read(parts[2].content)
+        val usm = securityParameters?.let { SnmpBerReader.children(it.content) }.orEmpty()
         val engineId = usm.getOrNull(0)?.content ?: ByteArray(0)
-        val boots = BerReader.integerValue(usm.getOrNull(1))
-        val time = BerReader.integerValue(usm.getOrNull(2))
+        val boots = SnmpBerReader.integerValue(usm.getOrNull(1))
+        val time = SnmpBerReader.integerValue(usm.getOrNull(2))
 
         // parts[3] is the scoped PDU sequence itself; its content is the sequence body.
         if (parts[3].tag != 0x30) {
             return ParsedResponse(reason = "scoped PDU is not a sequence", engineId = engineId)
         }
-        val scopedParts = BerReader.children(parts[3].content)
+        val scopedParts = SnmpBerReader.children(parts[3].content)
         val pdu = scopedParts.lastOrNull()
             ?: return ParsedResponse(reason = "empty scoped PDU", engineId = engineId)
         val isReport = pdu.tag == 0xA8
-        val pduParts = BerReader.children(pdu.content)
+        val pduParts = SnmpBerReader.children(pdu.content)
         val varbinds = pduParts.lastOrNull()
         val values = linkedMapOf<String, String>()
         if (varbinds != null) {
-            BerReader.children(varbinds.content).forEach { varbind ->
-                val pair = BerReader.children(varbind.content)
-                val oid = BerReader.oidValue(pair.getOrNull(0))
-                val value = BerReader.stringValue(pair.getOrNull(1))
+            SnmpBerReader.children(varbinds.content).forEach { varbind ->
+                val pair = SnmpBerReader.children(varbind.content)
+                val oid = SnmpBerReader.oidValue(pair.getOrNull(0))
+                val value = SnmpBerReader.stringValue(pair.getOrNull(1))
                 if (oid.isNotBlank()) values[oid] = value
             }
         }
