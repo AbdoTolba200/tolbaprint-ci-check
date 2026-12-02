@@ -13,6 +13,7 @@ class SecurePrintGuardTest {
         protocol: String = "IPPS",
         encrypted: Boolean = true,
         passwordSupported: Boolean? = true,
+        maxPasswordLength: Int = 8,
         holdSupported: Boolean? = true,
         allowCleartext: Boolean = false
     ) = SecurePrintGuard.decide(
@@ -22,6 +23,7 @@ class SecurePrintGuardTest {
         protocolName = protocol,
         transportEncrypted = encrypted,
         passwordSupported = passwordSupported,
+        maxPasswordLength = maxPasswordLength,
         holdSupported = holdSupported,
         allowCleartextPin = allowCleartext
     )
@@ -85,5 +87,43 @@ class SecurePrintGuardTest {
         assertTrue(SecurePrintGuard.requiresIppOnly(requestedAtSubmit = true, pin = "", holdUntil = ""))
         assertTrue(SecurePrintGuard.requiresIppOnly(requestedAtSubmit = false, pin = "", holdUntil = "indefinite"))
         assertTrue(!SecurePrintGuard.requiresIppOnly(requestedAtSubmit = false, pin = "", holdUntil = ""))
+    }
+
+    @Test
+    fun `a pin longer than the printer's own limit refuses`() {
+        // The printer said it takes up to 4 octets; a 6-digit PIN must never reach it.
+        assertEquals("SECURE_PRINT_PIN_TOO_LONG", code(decide(pin = "123456", maxPasswordLength = 4)))
+    }
+
+    @Test
+    fun `a pin exactly at the printer's limit is allowed`() {
+        assertTrue(decide(pin = "1234", maxPasswordLength = 4) is SecurePrintGuard.Decision.Allow)
+    }
+
+    @Test
+    fun `one octet over the limit refuses`() {
+        assertEquals("SECURE_PRINT_PIN_TOO_LONG", code(decide(pin = "12345", maxPasswordLength = 4)))
+    }
+
+    @Test
+    fun `support with no stated limit refuses instead of assuming the protocol maximum`() {
+        assertEquals("SECURE_PRINT_PIN_LENGTH_UNKNOWN", code(decide(maxPasswordLength = 0)))
+    }
+
+    @Test
+    fun `a hold without a pin is not held to the pin length limit`() {
+        assertTrue(
+            decide(pin = "", hold = "indefinite", maxPasswordLength = 0) is SecurePrintGuard.Decision.Allow
+        )
+    }
+
+    @Test
+    fun `the limit is the strictest length the printer announced`() {
+        val caps = SecurePrintGuard.capabilitiesFrom(
+            listOf("job-password-supported" to "4", "job-password-supported" to "8"),
+            holdUntil = ""
+        )
+        assertEquals(4, caps.maxPasswordLength)
+        assertEquals(true, caps.passwordSupported)
     }
 }

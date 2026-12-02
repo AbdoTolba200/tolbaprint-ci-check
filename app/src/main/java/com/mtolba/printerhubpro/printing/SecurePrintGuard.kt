@@ -37,6 +37,9 @@ object SecurePrintGuard {
      * @param protocolName "IPP", "IPPS", "RAW", "LPD", "AUTO".
      * @param transportEncrypted true when the endpoint is TLS (ipps).
      * @param passwordSupported printer announces job-password-supported.
+     * @param maxPasswordLength the announced maximum PIN length in octets, 0 when it announced
+     *   support without a usable number. A PIN longer than the printer's own limit is refused here
+     *   rather than sent and rejected: the printer's limit is the printer's, not the protocol's 255.
      * @param holdSupported printer announces job-hold-until-supported.
      * @param allowCleartextPin explicit user consent to send a PIN without TLS. Default false.
      */
@@ -47,6 +50,7 @@ object SecurePrintGuard {
         protocolName: String,
         transportEncrypted: Boolean,
         passwordSupported: Boolean?,
+        maxPasswordLength: Int,
         holdSupported: Boolean?,
         allowCleartextPin: Boolean = false
     ): Decision {
@@ -87,6 +91,26 @@ object SecurePrintGuard {
             )
         }
 
+        if (pin.isNotEmpty()) {
+            // job-password-supported is the printer's own limit in octets. Sending a longer PIN and
+            // letting the printer refuse it is the failure this guard exists to prevent: on firmware
+            // that ignores the attribute the job prints openly. Support with no stated limit is not
+            // a limit either, so it refuses under its own code instead of guessing 255.
+            val pinOctets = pin.toByteArray(Charsets.UTF_8).size
+            if (maxPasswordLength <= 0) {
+                return Decision.Refuse(
+                    "SECURE_PRINT_PIN_LENGTH_UNKNOWN",
+                    "الطابعة تقبل رمز مهمة لكنها لم تذكر أقصى طول للرمز، ولن أرسل رمزاً بلا حد معروف في مهمة سرية."
+                )
+            }
+            if (pinOctets > maxPasswordLength) {
+                return Decision.Refuse(
+                    "SECURE_PRINT_PIN_TOO_LONG",
+                    "رمز المهمة أطول من الحد الذي تعلنه الطابعة ($maxPasswordLength). لن تُرسل المهمة؛ قصّر الرمز."
+                )
+            }
+        }
+
         if (holdUntil.isNotEmpty() && holdSupported != true) {
             return Decision.Refuse(
                 if (holdSupported == false) "JOB_HOLD_UNSUPPORTED" else "JOB_HOLD_CAPABILITY_UNKNOWN",
@@ -102,7 +126,12 @@ object SecurePrintGuard {
     }
 
     /** What the printer announced. `null` = it never said (treated as unsupported). */
-    data class Capabilities(val passwordSupported: Boolean?, val holdSupported: Boolean?)
+    data class Capabilities(
+        val passwordSupported: Boolean?,
+        val holdSupported: Boolean?,
+        /** `job-password-supported` maximum length in characters; 0 = the printer never said. */
+        val maxPasswordLength: Int = 0
+    )
 
     /**
      * Reads `job-password-supported` (integer, maximum PIN length, 0 = none) and
@@ -120,9 +149,42 @@ object SecurePrintGuard {
             passwordSupported = if (password.isEmpty()) null
             else password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 },
             holdSupported = if (hold.isEmpty()) null
-            else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) }
+            else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
+            maxPasswordLength = password.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.minOrNull() ?: 0
         )
     }
+
+    /**
+     * Whether the PIN field may be OFFERED, which is a different question from whether a job may be
+     * sent. The field is shown only when the printer itself said it takes a job password and said how
+     * long that password may be: a printer that said no, a printer that never answered, and a printer
+     * reachable only in the clear all come back UNKNOWN or UNSUPPORTED, and the caller hides the
+     * field. [decide] is unchanged and stays the backstop at submit; this only stops the app offering
+     * something it cannot honour.
+     */
+    fun offerFrom(capabilities: Capabilities, transportEncrypted: Boolean): Offer {
+        if (!transportEncrypted) return Offer(OfferState.UNKNOWN, 0)
+        return when (capabilities.passwordSupported) {
+            true -> if (capabilities.maxPasswordLength > 0) {
+                Offer(OfferState.SUPPORTED, capabilities.maxPasswordLength)
+            } else {
+                // "supported" with no usable length cannot be capped honestly, so it is not offered.
+                Offer(OfferState.UNKNOWN, 0)
+            }
+            false -> Offer(OfferState.UNSUPPORTED, 0)
+            null -> Offer(OfferState.UNKNOWN, 0)
+        }
+    }
+
+    /** What the UI may show: SUPPORTED with a length, UNSUPPORTED, or UNKNOWN (never offered). */
+    enum class OfferState { SUPPORTED, UNSUPPORTED, UNKNOWN }
+
+    /**
+     * SUPPORTED always carries a positive [maxPinLength]. The Flutter side shows the field on that
+     * pair alone and normalises SUPPORTED with 0 to UNKNOWN, so the host must never produce it: the
+     * boundary between the two languages is exactly here, and it is written down on both sides.
+     */
+    data class Offer(val state: OfferState, val maxPinLength: Int)
 
     /** True when this trace id must never be sent through a non-IPP protocol. */
     fun requiresIppOnly(requestedAtSubmit: Boolean, pin: String, holdUntil: String): Boolean =

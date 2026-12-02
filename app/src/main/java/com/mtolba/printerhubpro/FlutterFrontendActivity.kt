@@ -1181,6 +1181,22 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("ok" to true)
             }
 
+            // The offer, not the send: the confirm screen asks this before it shows a PIN field, so a
+            // printer that never announced job-password never gets a field it cannot honour.
+            FlutterUiBridgeContract.METHOD_SECURE_PRINT_OFFER -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) {
+                    return@respondAsync mapOf("ok" to false, "error" to "PRINTER_ID_REQUIRED")
+                }
+                val offer = repo.securePrintOffer(printerId)
+                mapOf(
+                    "ok" to true,
+                    "state" to offer.state,
+                    "maxPinLength" to offer.maxPinLength,
+                    "holdSupported" to offer.holdSupported
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_LOST_WAITING_JOBS -> respondAsync(result) {
                 mapOf(
                     "ok" to true,

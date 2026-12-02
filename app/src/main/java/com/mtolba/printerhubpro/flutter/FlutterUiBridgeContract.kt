@@ -233,6 +233,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_ENGINE_FLAGS = "getEngineFlags"
     const val METHOD_SET_SECURE_PRINT = "setSecurePrint"
     const val METHOD_CLEAR_SECURE_PRINT = "clearSecurePrint"
+    // What the PRINTER says about a print PIN, so the field is offered only when it can be honoured.
+    const val METHOD_SECURE_PRINT_OFFER = "securePrintOffer"
     const val METHOD_GET_INTERRUPTED_SENDS = "getInterruptedSends"
     const val METHOD_PLAN_RESUME = "planResume"
     const val METHOD_RESOLVE_INTERRUPTED_SEND = "resolveInterruptedSend"

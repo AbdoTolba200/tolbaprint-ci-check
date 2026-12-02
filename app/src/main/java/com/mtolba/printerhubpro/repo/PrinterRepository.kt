@@ -3832,6 +3832,30 @@ class PrinterRepository(
     }
 
     /**
+     * What this printer says about a print PIN right now, so the confirm screen can decide whether to
+     * offer the field at all. Read through the same Get-Printer-Attributes call the submit gate uses,
+     * with the same rule: an unreachable printer, a missing attribute, or a transport that cannot
+     * carry a PIN in the clear all come back UNKNOWN, and the UI hides the field rather than offering
+     * something the printer will not honour. Never throws; a failure is UNKNOWN, not "supported".
+     */
+    suspend fun securePrintOffer(printerId: String): SecurePrintOffer {
+        val id = printerId.trim()
+        if (id.isEmpty()) return SecurePrintOffer.unknown()
+        val printer = runCatching { getPrinter(id) }.getOrNull() ?: return SecurePrintOffer.unknown()
+        val endpoint = runCatching { resolveIppEndpointConfig(printer) }.getOrNull()
+            ?: return SecurePrintOffer.unknown()
+        if (!ippEndpointIsEncrypted(endpoint)) return SecurePrintOffer.unknown()
+        val capabilities = runCatching { readSecurePrintCapabilities(printer, endpoint, holdUntil = "") }
+            .getOrDefault(SecurePrintGuard.Capabilities(null, null))
+        val offer = SecurePrintGuard.offerFrom(capabilities, transportEncrypted = true)
+        return SecurePrintOffer(
+            state = offer.state.name,
+            maxPinLength = offer.maxPinLength,
+            holdSupported = capabilities.holdSupported
+        )
+    }
+
+    /**
      * Spec 43 fail-closed gate, run after the paper preflight on every submit path. Returns
      * the user-facing refusal (Arabic) or null when the job may go out. It asks the printer
      * what it supports at this moment (job-password / job-hold-until) because those values
@@ -3863,6 +3887,7 @@ class PrinterRepository(
             },
             transportEncrypted = encrypted,
             passwordSupported = capabilities.passwordSupported,
+            maxPasswordLength = capabilities.maxPasswordLength,
             holdSupported = capabilities.holdSupported
         )
         if (decision is SecurePrintGuard.Decision.Refuse) {
@@ -6150,5 +6175,22 @@ class PrinterRepository(
             lastJobDocumentName = optString("lastJobDocumentName").ifBlank { null },
             lastJobFilePath = optString("lastJobFilePath").ifBlank { null }
         )
+    }
+}
+
+/**
+ * What a printer reported about a print PIN, as the UI needs it: a state, the
+ * printer's own maximum PIN length (0 when it never said), and whether it takes
+ * a hold token. Produced by [PrinterRepository.securePrintOffer]; the UI shows
+ * the PIN field only for SUPPORTED with a positive length.
+ */
+data class SecurePrintOffer(
+    val state: String,
+    val maxPinLength: Int,
+    val holdSupported: Boolean?
+) {
+    companion object {
+        /** The printer was not asked, could not be reached, or did not answer. */
+        fun unknown() = SecurePrintOffer("UNKNOWN", 0, null)
     }
 }
