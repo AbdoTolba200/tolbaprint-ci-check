@@ -1326,6 +1326,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                             // The state names what the evidence supports, so the UI does not have to
                             // infer it from three nullable numbers.
                             "state" to item.state.name,
+                            // TERMINAL covers both COMPLETED and FAILED, so the state on its own cannot
+                            // say which of the two happened. The stage goes through unchanged - not
+                            // mapped onto another value, not substituted when there is none - so the UI
+                            // can say which terminal outcome the record holds, and say nothing when the
+                            // job is not terminal.
+                            "stage" to item.stage.name,
                             // True only when a plan was recorded. False is not "nothing printed"; the
                             // units below are null in that case and the UI must say it cannot tell.
                             "pagesPrintedKnown" to (item.confirmedUnits != null),
