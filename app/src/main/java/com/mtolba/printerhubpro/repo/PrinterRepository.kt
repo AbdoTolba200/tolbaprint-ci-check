@@ -100,6 +100,7 @@ import com.mtolba.printerhubpro.printing.PrintJobQueue
 import com.mtolba.printerhubpro.printing.PrintQueueHealthController
 import com.mtolba.printerhubpro.printing.PrintRecoveryOnStart
 import com.mtolba.printerhubpro.printing.QueuedJob
+import com.mtolba.printerhubpro.printing.QueuedJobState
 import com.mtolba.printerhubpro.printing.SecurePrintGuard
 import com.mtolba.printerhubpro.printing.WaitingJobInfo
 import com.mtolba.printerhubpro.printing.WaitingJobObserver
@@ -4323,20 +4324,30 @@ class PrinterRepository(
                     } catch (t: Throwable) {
                         // The journal rethrows a failed or cancelled send. The queue has to hear about it
                         // here, or a job that threw stays in the queue as if it were still moving.
-                        printJobQueue.fail(key)
+                        // close(), not fail(): a throw that lands before onProceed has run leaves the
+                        // entry QUEUED, and fail() moves a RUNNING entry only - it would return false
+                        // and leave the entry waiting for ever.
+                        printJobQueue.close(key, QueuedJobState.FAILED)
                         throw t
                     }
                     // The submission is over either way: accepted by the transport, refused, or failed.
                     // DONE here means "left the queue", not "printed" - whether paper came out is the
                     // journal's question, and it answers it only from printer evidence.
-                    if (outcome.isSuccess) printJobQueue.complete(key) else printJobQueue.fail(key)
+                    // close(), not complete()/fail(), for the same reason: onProceed's takeNext can
+                    // find another entry RUNNING and leave this one QUEUED, and then neither
+                    // complete() nor fail() would move it.
+                    printJobQueue.close(
+                        key,
+                        if (outcome.isSuccess) QueuedJobState.DONE else QueuedJobState.FAILED
+                    )
                     outcome
                 }
             } catch (t: Throwable) {
                 // Anything that escapes the lane leaves the entry behind. A job that is not being sent
                 // must not sit in the queue as if it were, so the entry is closed here as well as
-                // inside the lane.
-                printJobQueue.fail(key)
+                // inside the lane - and by state, not by transition: a cancellation while the job is
+                // still waiting leaves it QUEUED, which fail() cannot move.
+                printJobQueue.close(key, QueuedJobState.FAILED)
                 throw t
             }
         }

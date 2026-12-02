@@ -160,6 +160,32 @@ class PrintJobQueue(
     fun fail(id: String): Boolean = finish(id, QueuedJobState.FAILED)
 
     /**
+     * Closes an entry the sender has finished with, whether or not anything ever started it.
+     *
+     * [complete] and [fail] move a RUNNING entry only, which is right for a send that was on the wire
+     * and wrong for the entry the send path creates at the waiting point. When a submission throws or
+     * is cancelled before [takeNext] reaches its entry, that entry is still QUEUED, so both of them
+     * return false and leave it there. Nothing purges a QUEUED entry, so it would sit in the queue for
+     * the life of the process, count in [waitingCount] for ever, and be started by the next
+     * [takeNext] for that printer - and from then on the entry is RUNNING with no sender, which makes
+     * every later takeNext for that printer return null.
+     *
+     * [to] must be DONE or FAILED: those are the two states that mean the entry is over. A queued job
+     * that will never be sent is FAILED rather than CANCELED because that is the vocabulary the rest
+     * of the app reads; CANCELED means a person cancelled it through [cancel]. Returns false when the
+     * entry is already finished, so closing twice cannot reopen anything.
+     */
+    fun close(id: String, to: QueuedJobState): Boolean = synchronized(lock) {
+        require(to == QueuedJobState.DONE || to == QueuedJobState.FAILED) {
+            "close() ends an entry as DONE or FAILED, not $to"
+        }
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.QUEUED && j.state != QueuedJobState.RUNNING) return false
+        jobs[id] = j.copy(state = to)
+        true
+    }
+
+    /**
      * Puts a failed job back in the queue for another try, and counts the retry. Returns false when
      * the job is not FAILED: a running job is already on the wire and retrying it would send it
      * twice, and a done one must never be sent again. The new attempt starts clean - no start time,
