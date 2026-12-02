@@ -53,7 +53,9 @@ object PrintRecoveryPlanner {
         val state: UnitState,
         /** Where this state came from: an IPP job state, a job sheet, a vendor API, the user. */
         val evidence: String = "",
-        val updatedAtMs: Long = 0L
+        val updatedAtMs: Long = 0L,
+        /** Stable app job identity from the source record, never inferred by the planner. */
+        val originJobId: String? = null
     )
 
     /** One setting the replacement printer cannot match. [material] means the result would differ. */
