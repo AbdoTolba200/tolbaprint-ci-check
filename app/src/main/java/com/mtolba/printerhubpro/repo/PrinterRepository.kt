@@ -1618,18 +1618,23 @@ class PrinterRepository(
             masterEnabled = masterEnabled,
             printerOffline = prefs.printerOffline,
             paperOut = prefs.paperOut,
-            tonerLow = prefs.tonerLow
+            tonerLow = prefs.tonerLow,
+            // Row 21.2: the switch that has been stored since the setting existed and that nothing
+            // read until now, because the event it gates was never emitted.
+            errorRaised = prefs.criticalError
         )
         val request = PrinterAlertTransitions.Request(
             previous = PrinterAlertState.fromTruths(
                 onlineTruth = previous.onlineTruth,
                 paperTruth = previous.paperTruth,
-                consumablesTruth = previous.consumablesTruth
+                consumablesTruth = previous.consumablesTruth,
+                errorTruth = previous.errorTruth
             ),
             current = PrinterAlertState.fromTruths(
                 onlineTruth = current.onlineTruth,
                 paperTruth = current.paperTruth,
-                consumablesTruth = current.consumablesTruth
+                consumablesTruth = current.consumablesTruth,
+                errorTruth = current.errorTruth
             ),
             lastNotified = synchronized(alertStateLock) { lastNotifiedAlertStateByPrinterId[current.id] },
             gates = gates
