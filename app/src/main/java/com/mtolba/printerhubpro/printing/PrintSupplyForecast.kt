@@ -168,7 +168,7 @@ object PrintSupplyForecast {
             null
         }
         val verdict = when {
-            !needed || remaining == null -> Verdict.UNKNOWN
+            !needed || remaining == null || pages == null -> Verdict.UNKNOWN
             remaining >= pages -> Verdict.ENOUGH
             else -> Verdict.MAY_NOT_BE_ENOUGH
         }
