@@ -15,6 +15,9 @@ class SnmpV3ClientTest {
 
     private fun hex(bytes: ByteArray): String = bytes.joinToString("") { String.format("%02x", it) }
 
+    /** Literal bytes, so the decoder is checked against a document and not against the encoder. */
+    private fun bytes(vararg values: Int): ByteArray = values.map { it.toByte() }.toByteArray()
+
     @Test
     fun rfc3414Md5KeysMatchThePublishedVectors() {
         // RFC 3414 A.3.1: passphrase "maplesyrup", engineID ...0002.
@@ -61,13 +64,60 @@ class SnmpV3ClientTest {
         assertEquals("06082b06010201010200", hex(Ber.oid("1.3.6.1.2.1.1.2.0")))
     }
 
+    /**
+     * The varint fix must not move a single byte for an OID the app actually sends. These
+     * four are captured from the encoder as it stood before the fix.
+     */
+    @Test
+    fun theIdentityOidsEncodeToTheSameBytesAsBeforeTheVarintFix() {
+        assertEquals("06082b06010201010100", hex(Ber.oid(SnmpV3Client.IDENTITY_OIDS.getValue("sysDescr"))))
+        assertEquals("06082b06010201010200", hex(Ber.oid(SnmpV3Client.IDENTITY_OIDS.getValue("sysObjectID"))))
+        assertEquals("060b2b06010201190302010301", hex(Ber.oid(SnmpV3Client.IDENTITY_OIDS.getValue("hrDeviceDescr"))))
+        assertEquals("060b2b060102012b0501011001", hex(Ber.oid(SnmpV3Client.IDENTITY_OIDS.getValue("prtGeneralPrinterName"))))
+    }
+
+    @Test
+    fun anArcAboveOneTwentySevenIsEncodedAsAVarint() {
+        // 1.3.6.1.4.1.9999: 9999 = 78 * 128 + 15, so the last subidentifier is 0xCE 0x0F.
+        val oid = "1.3.6.1.4.1.9999"
+        assertEquals("06072b06010401ce0f", hex(Ber.oid(oid)))
+        assertEquals(
+            oid,
+            SnmpBerReader.oidValue(
+                SnmpBerReader.read(bytes(0x06, 0x07, 0x2b, 0x06, 0x01, 0x04, 0x01, 0xce, 0x0f))
+            )
+        )
+        // 2435 = 19 * 128 + 3, the shape a vendor enterprise number takes.
+        assertEquals("06072b060104019303", hex(Ber.oid("1.3.6.1.4.1.2435")))
+    }
+
+    @Test
+    fun aTwoArcOidSplitsOnTheSubidentifierValueNotTheFirstByte() {
+        // 2.100 packs to 40 * 2 + 100 = 180 = 1 * 128 + 52, so 0x81 0x34, not one byte.
+        assertEquals("0603813403", hex(Ber.oid("2.100.3")))
+        assertEquals(
+            "2.100.3",
+            SnmpBerReader.oidValue(SnmpBerReader.read(bytes(0x06, 0x03, 0x81, 0x34, 0x03)))
+        )
+        // 2.48 is the first 2.x arc that needs a second byte: 40 * 2 + 48 = 128.
+        assertEquals("0603810033", hex(Ber.oid("2.48.51")))
+        assertEquals(
+            "2.48.51",
+            SnmpBerReader.oidValue(SnmpBerReader.read(bytes(0x06, 0x03, 0x81, 0x00, 0x33)))
+        )
+        // The split is on the value, so 0.x, 1.x and 2.x all decode from one rule.
+        assertEquals("0.39", SnmpBerReader.oidValue(SnmpBerReader.read(bytes(0x06, 0x01, 0x27))))
+        assertEquals("1.39", SnmpBerReader.oidValue(SnmpBerReader.read(bytes(0x06, 0x01, 0x4f))))
+        assertEquals("2.39", SnmpBerReader.oidValue(SnmpBerReader.read(bytes(0x06, 0x01, 0x77))))
+    }
+
     @Test
     fun everyIdentityOidSurvivesAnEncodeDecodeRoundTrip() {
         SnmpV3Client.IDENTITY_OIDS.forEach { (_, oid) ->
             val encoded = Ber.oid(oid)
-            val decoded = BerReader.read(encoded)
+            val decoded = SnmpBerReader.read(encoded)
             assertEquals(0x06, decoded?.tag)
-            assertEquals(oid, BerReader.oidValue(decoded))
+            assertEquals(oid, SnmpBerReader.oidValue(decoded))
         }
     }
 
@@ -80,12 +130,12 @@ class SnmpV3ClientTest {
             engineTime = 100,
             credentials = SnmpV3Credentials("monitor", SnmpV3Auth.SHA1, "maplesyrup")
         )
-        val parts = BerReader.children(BerReader.read(message)!!.content)
-        assertEquals(3, BerReader.integerValue(parts[0]))
-        val flags = BerReader.children(parts[1].content)[2].content[0].toInt() and 0xFF
+        val parts = SnmpBerReader.children(SnmpBerReader.read(message)!!.content)
+        assertEquals(3, SnmpBerReader.integerValue(parts[0]))
+        val flags = SnmpBerReader.children(parts[1].content)[2].content[0].toInt() and 0xFF
         assertTrue("auth flag must be set", flags and 0x01 != 0)
         assertTrue("reportable flag must be set", flags and 0x04 != 0)
-        val usm = BerReader.children(BerReader.read(parts[2].content)!!.content)
+        val usm = SnmpBerReader.children(SnmpBerReader.read(parts[2].content)!!.content)
         assertEquals("monitor", String(usm[3].content, Charsets.UTF_8))
         assertEquals(12, usm[4].content.size)
         assertTrue("auth parameter must not be all zeros", usm[4].content.any { it.toInt() != 0 })
@@ -100,10 +150,10 @@ class SnmpV3ClientTest {
             engineTime = 0,
             credentials = SnmpV3Credentials("monitor", SnmpV3Auth.NONE, "")
         )
-        val parts = BerReader.children(BerReader.read(message)!!.content)
-        val flags = BerReader.children(parts[1].content)[2].content[0].toInt() and 0xFF
+        val parts = SnmpBerReader.children(SnmpBerReader.read(message)!!.content)
+        val flags = SnmpBerReader.children(parts[1].content)[2].content[0].toInt() and 0xFF
         assertEquals(0x04, flags)
-        val usm = BerReader.children(BerReader.read(parts[2].content)!!.content)
+        val usm = SnmpBerReader.children(SnmpBerReader.read(parts[2].content)!!.content)
         assertEquals(0, usm[4].content.size)
     }
 
@@ -117,16 +167,16 @@ class SnmpV3ClientTest {
             credentials = SnmpV3Credentials("monitor", SnmpV3Auth.SHA1, "maplesyrup"),
             oids = emptyList()
         )
-        val parts = BerReader.children(BerReader.read(message)!!.content)
-        val usm = BerReader.children(BerReader.read(parts[2].content)!!.content)
+        val parts = SnmpBerReader.children(SnmpBerReader.read(message)!!.content)
+        val usm = SnmpBerReader.children(SnmpBerReader.read(parts[2].content)!!.content)
         assertEquals(0, usm[0].content.size)
         // No engine id yet means no localized key, so the auth field stays empty even
         // though a passphrase is configured.
         assertEquals(0, usm[4].content.size)
-        val scoped = BerReader.children(parts[3].content)
-        val pdu = BerReader.children(scoped.last().content)
+        val scoped = SnmpBerReader.children(parts[3].content)
+        val pdu = SnmpBerReader.children(scoped.last().content)
         assertEquals(0xA0, scoped.last().tag)
-        val varbinds = BerReader.children(pdu.last().content)
+        val varbinds = SnmpBerReader.children(pdu.last().content)
         assertEquals(0, varbinds.size)
     }
 

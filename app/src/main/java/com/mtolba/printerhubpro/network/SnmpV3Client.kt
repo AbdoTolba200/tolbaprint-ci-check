@@ -85,24 +85,30 @@ object Ber {
 
     fun nullValue(): ByteArray = tlv(0x05, ByteArray(0))
 
-    /** Encodes a dotted OID; the first two arcs are packed as 40 * first + second. */
+    /**
+     * Encodes a dotted OID. Every subidentifier is a base-128 varint, including the first
+     * one: 40 * first + second, which is why 2.100 is two bytes and not one.
+     */
     fun oid(dotted: String): ByteArray {
         val arcs = dotted.split('.').mapNotNull { it.toIntOrNull() }
         if (arcs.size < 2) return tlv(0x06, ByteArray(0))
         val out = ByteArrayOutputStream()
-        out.write(arcs[0] * 40 + arcs[1])
-        arcs.drop(2).forEach { arc ->
-            var value = arc
-            val stack = ArrayDeque<Int>()
-            stack.addFirst(value and 0x7F)
-            value = value shr 7
-            while (value > 0) {
-                stack.addFirst((value and 0x7F) or 0x80)
-                value = value shr 7
-            }
-            stack.forEach { out.write(it) }
-        }
+        writeSubidentifier(out, arcs[0] * 40 + arcs[1])
+        arcs.drop(2).forEach { arc -> writeSubidentifier(out, arc) }
         return tlv(0x06, out.toByteArray())
+    }
+
+    /** Base-128 varint: leading bytes carry the high 7-bit groups with the top bit set. */
+    private fun writeSubidentifier(out: ByteArrayOutputStream, subidentifier: Int) {
+        val stack = ArrayDeque<Int>()
+        var value = subidentifier
+        stack.addFirst(value and 0x7F)
+        value = value shr 7
+        while (value > 0) {
+            stack.addFirst((value and 0x7F) or 0x80)
+            value = value shr 7
+        }
+        stack.forEach { out.write(it) }
     }
 }
 
@@ -148,16 +154,31 @@ object SnmpBerReader {
         return value
     }
 
+    /**
+     * Decodes a dotted OID. Every subidentifier is a base-128 varint, so the first one is
+     * read as a varint too and split on its value: below 40 is 0.x, below 80 is 1.(x - 40),
+     * anything else is 2.(x - 80). Reading the first byte alone only works while it is
+     * below 0x80, which is the special case that hid the bug.
+     */
     fun oidValue(element: BerElement?): String {
         if (element == null || element.content.isEmpty()) return ""
-        val first = element.content[0].toInt() and 0xFF
-        val arcs = mutableListOf(first / 40, first % 40)
+        val arcs = mutableListOf<Int>()
         var value = 0
-        element.content.drop(1).forEach { byte ->
+        var firstSeen = false
+        element.content.forEach { byte ->
             val b = byte.toInt() and 0xFF
             value = (value shl 7) or (b and 0x7F)
             if (b and 0x80 == 0) {
-                arcs += value
+                if (!firstSeen) {
+                    firstSeen = true
+                    when {
+                        value < 40 -> { arcs += 0; arcs += value }
+                        value < 80 -> { arcs += 1; arcs += value - 40 }
+                        else -> { arcs += 2; arcs += value - 80 }
+                    }
+                } else {
+                    arcs += value
+                }
                 value = 0
             }
         }
