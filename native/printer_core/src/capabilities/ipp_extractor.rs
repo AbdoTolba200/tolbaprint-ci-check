@@ -181,9 +181,12 @@ fn parse_resolution_value(raw: &str) -> Option<(u32, u32, u8)> {
 }
 
 /// Convert a resolution to dots per inch, keeping the reported value when it is
-/// already dpi. A dpcm value cannot convert exactly (236 dpcm is 599.44 dpi), so the
-/// result is rounded and the original units are lost with it: callers that must show
-/// the device's own words should read the attribute, not this.
+/// already dpi. A dpcm value almost never converts exactly, so the result is rounded to
+/// the nearest whole dpi, never truncated: 118 dpcm is 299.72 dpi and must read as 300,
+/// because truncation would report 299 for a 300 dpi printer and nothing downstream
+/// could tell the difference. 236 dpcm is 599.44 and rounds down to 599. The original
+/// units are lost in the conversion, so a caller that must show the device's own words
+/// reads the attribute, not this.
 fn to_dpi(value: u32, units: u8) -> u32 {
     if units == 4 {
         ((value as f64) * 2.54).round() as u32
@@ -891,6 +894,20 @@ mod production_shape_tests {
         assert_eq!(caps.resolutions[0].horizontal_dpi, 599);
         assert_eq!(caps.resolutions[0].vertical_dpi, 599);
         assert!(caps.resolutions[0].is_default);
+    }
+
+    /// 118 dpcm is 299.72 dpi, so a truncating conversion reports 299 for a 300 dpi
+    /// printer. 236 dpcm is 599.44 and rounds down. The two together pin rounding in
+    /// both directions, which a value that divides evenly would not.
+    #[test]
+    fn a_dpcm_value_that_does_not_divide_evenly_rounds_to_the_nearest() {
+        let caps = capabilities(vec![("printer-resolution-supported", 0x32, "118x118dpcm")]);
+        assert_eq!(caps.resolutions.len(), 1);
+        assert_eq!(caps.resolutions[0].horizontal_dpi, 300);
+        assert_eq!(caps.resolutions[0].vertical_dpi, 300);
+        let caps = capabilities(vec![("printer-resolution-supported", 0x32, "236x236dpcm")]);
+        assert_eq!(caps.resolutions[0].horizontal_dpi, 599);
+        assert_eq!(caps.resolutions[0].vertical_dpi, 599);
     }
 
     /// finishings-supported is a set of enums, not keywords.
