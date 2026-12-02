@@ -45,7 +45,13 @@ object PrintDecisionInputs {
             isDefault = printer.isDefault,
             stateSource = "PrinterDevice.status/onlineTruth/reachabilityTruth (lastSeen)",
             capabilitySource = "PrinterDevice.supported* lists",
-            snapshotAgeSeconds = ((nowMs - printer.lastSeen).coerceAtLeast(0L)) / 1000L
+            snapshotAgeSeconds = ((nowMs - printer.lastSeen).coerceAtLeast(0L)) / 1000L,
+            // 29.5 / 30.5: where the capability values above came from, how old they are, and whether
+            // the printer confirmed them. This is the first production caller of the trust rules, so
+            // the engine's capability scoring stops being a library and starts being behaviour.
+            // expectedRemainingMs stays unset on purpose: the queue estimate comes from the live
+            // queue, and inventing one here would be exactly the guess this mapper exists to avoid.
+            capabilityTrust = CapabilityTrustRules.resolve(printer, nowMs)
         )
     }
 
