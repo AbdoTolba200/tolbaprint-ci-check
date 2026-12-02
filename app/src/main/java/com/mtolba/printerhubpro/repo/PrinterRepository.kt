@@ -98,6 +98,7 @@ import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.PrintJobQueue
 import com.mtolba.printerhubpro.printing.PrintQueueHealthController
+import com.mtolba.printerhubpro.printing.PrintRecoveryOnStart
 import com.mtolba.printerhubpro.printing.QueuedJob
 import com.mtolba.printerhubpro.printing.SecurePrintGuard
 import com.mtolba.printerhubpro.printing.WaitingJobInfo
@@ -268,7 +269,27 @@ class PrinterRepository(
     // left in SENDING by a killed process is UNCERTAIN before any new submission starts.
     private val jobJournal = JobCheckpointJournal(
         FileCheckpointStore(java.io.File(context.filesDir, "job_checkpoints.json"))
-    ).also { runCatching { it.recoverAfterRestart() } }
+    )
+
+    /**
+     * Spec 34: the jobs that were in flight when the process last stopped.
+     *
+     * recoverAfterRestart() answers with the checkpoints it moved out of SENDING, and that answer used
+     * to be discarded - the call sat inside runCatching for its side effect and its return value went
+     * nowhere - so the app could say "a send was interrupted" and nothing else. The list is kept now,
+     * and still inside a runCatching: a journal that cannot be read must never stop the app starting,
+     * and an empty list here means "nothing to recover", which is also what a first run means.
+     */
+    private val recoveredAtStart: List<JobCheckpoint> = runCatching { jobJournal.recoverAfterRestart() }
+        .getOrElse { cause ->
+            // Logged with a literal tag, not through logPipeline: this runs while the object is being
+            // constructed, before pipelineLogTag exists, so the helper would log through a null tag.
+            android.util.Log.i(
+                "PrintPipeline",
+                "[RECOVERY] journal recovery failed at start: ${cause.message ?: cause.javaClass.simpleName}"
+            )
+            emptyList()
+        }
     // Spec 29/33: one serial lane per printer (priority + arrival order).
     private val processStartMs = System.currentTimeMillis()
     private val queuedJobDao = db.queuedJobDao()
@@ -578,6 +599,22 @@ class PrinterRepository(
     @Volatile private var interruptedSendDialogAvailable = false
     fun setInterruptedSendDialogAvailable(available: Boolean) { interruptedSendDialogAvailable = available }
     fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
+
+    /**
+     * Spec 34: what the app can say at start about the jobs that were in flight, in the four terms a
+     * person needs - which job, on which printer, how much the printer confirmed, how much may already
+     * be on paper.
+     *
+     * This is the recovered list, not every checkpoint the journal holds: a checkpoint from an earlier
+     * run that is still waiting for a decision is [pendingInterruptedSends]'s business, and mixing the
+     * two would report an old decision as a fresh interruption. A job whose plan was never recorded
+     * comes back unmeasured rather than as zero, because "we cannot tell you" and "nothing printed"
+     * are different answers and only one of them is true.
+     *
+     * Read-only: it reports, it resumes nothing, and it decides nothing.
+     */
+    fun interruptedAtStart(nowMs: Long = System.currentTimeMillis()): PrintRecoveryOnStart.Report =
+        PrintRecoveryOnStart.report(recoveredAtStart, nowMs)
     fun resolveInterruptedSend(submissionKey: String, choice: InterruptedChoice): Boolean =
         jobJournal.resolveInterrupted(submissionKey, choice)
     private val pipelineLogTag = "PrintPipeline"
