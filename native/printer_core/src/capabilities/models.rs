@@ -7,6 +7,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use super::provenance::{AttributeClaim, CapabilityEvidence, CapabilitySource};
+
 /// Represents a discovered printer device
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterDevice {
@@ -189,6 +191,11 @@ pub struct PrinterCapabilities {
     pub last_updated: chrono::DateTime<chrono::Utc>,
     pub confidence: f32,               // 0.0 to 1.0
     pub source_protocols: Vec<String>, // which protocols provided this data
+
+    /// Per-attribute value, source, confidence and observation time (spec §6.36).
+    /// Absent from older snapshots, so it defaults to "nothing known".
+    #[serde(default)]
+    pub attribute_evidence: CapabilityEvidence,
 }
 
 impl Default for PrinterCapabilities {
@@ -230,6 +237,7 @@ impl Default for PrinterCapabilities {
             last_updated: chrono::Utc::now(),
             confidence: 0.0,
             source_protocols: vec![],
+            attribute_evidence: CapabilityEvidence::new(),
         }
     }
 }
@@ -240,13 +248,15 @@ impl PrinterCapabilities {
         Self::default()
     }
 
-    /// Merge another capabilities instance into this one
-    /// Higher confidence values take precedence
+    /// Merge another capabilities instance into this one.
+    ///
+    /// Provenance is merged first, per attribute, with the policy in
+    /// [super::provenance]: stronger source, then higher confidence, then newer
+    /// observation. A source with a lower overall confidence still contributes the
+    /// attributes the stronger source never reported — dropping it wholesale is what
+    /// used to leave whole capability groups unknown.
     pub fn merge(&mut self, other: PrinterCapabilities) {
-        // Only merge if other has higher confidence
-        if other.confidence <= self.confidence {
-            return;
-        }
+        self.attribute_evidence.merge(&other.attribute_evidence);
 
         // Merge media sizes (union)
         for size in other.supported_media_sizes {
@@ -386,6 +396,65 @@ impl PrinterCapabilities {
         }
     }
 
+    /// Record one attribute claim: its value, the source that produced it, the
+    /// confidence in that one attribute, and now as the observation time.
+    pub fn record_attribute(
+        &mut self,
+        attribute: &str,
+        value: serde_json::Value,
+        source: CapabilitySource,
+        confidence: f32,
+    ) {
+        self.attribute_evidence
+            .record(AttributeClaim::new(attribute, value, source, confidence));
+    }
+
+    /// Record a list-valued attribute (sizes, trays, modes) in one call.
+    pub fn record_attribute_list(
+        &mut self,
+        attribute: &str,
+        values: &[String],
+        source: CapabilitySource,
+        confidence: f32,
+    ) {
+        self.record_attribute(attribute, serde_json::json!(values), source, confidence);
+    }
+
+    /// The claim behind one attribute, or None when no source ever reported it.
+    pub fn attribute_claim(&self, attribute: &str) -> Option<&AttributeClaim> {
+        self.attribute_evidence.get(attribute)
+    }
+
+    /// Confidence for this attribute alone, not the printer's overall number.
+    pub fn attribute_confidence(&self, attribute: &str) -> Option<f32> {
+        self.attribute_evidence.confidence_of(attribute)
+    }
+
+    /// Which source currently owns this attribute.
+    pub fn attribute_source(&self, attribute: &str) -> Option<CapabilitySource> {
+        self.attribute_evidence.source_of(attribute)
+    }
+
+    /// How long ago this attribute was observed; None when it never was.
+    pub fn attribute_age(&self, attribute: &str) -> Option<chrono::Duration> {
+        self.attribute_evidence.age_of(attribute, Utc::now())
+    }
+
+    /// Attributes whose evidence is older than `max_age`, by name.
+    pub fn stale_attributes(&self, max_age: chrono::Duration) -> Vec<String> {
+        self.attribute_evidence.stale_attributes(Utc::now(), max_age)
+    }
+
+    /// Mean confidence over the attributes that were actually reported. Falls back to
+    /// the stored overall number for snapshots that carry no provenance.
+    pub fn aggregate_confidence(&self) -> f32 {
+        if self.attribute_evidence.is_empty() {
+            self.confidence
+        } else {
+            self.attribute_evidence.overall_confidence()
+        }
+    }
+
     /// Check if the capabilities are sufficient for basic printing
     pub fn is_basic_printing_supported(&self) -> bool {
         !self.supported_media_sizes.is_empty()
@@ -446,6 +515,66 @@ mod tests {
         assert_eq!(caps1.confidence, 0.65); // average
         assert!(caps1.is_color_supported());
         assert!(caps1.is_duplex_supported());
+    }
+
+    #[test]
+    fn lower_confidence_source_still_contributes_attributes_it_alone_reported() {
+        use crate::capabilities::provenance::{attribute, CapabilitySource};
+
+        let mut ipp = PrinterCapabilities::new();
+        ipp.confidence = 0.9;
+        ipp.record_attribute(
+            attribute::MEDIA_SIZES,
+            serde_json::json!(["A4"]),
+            CapabilitySource::Ipp,
+            0.9,
+        );
+
+        // A weaker source that happens to know a media type IPP never mentioned.
+        let mut snmp = PrinterCapabilities::new();
+        snmp.confidence = 0.2;
+        snmp.supported_media_types = vec![MediaType::Labels];
+        snmp.record_attribute(
+            attribute::MEDIA_TYPES,
+            serde_json::json!(["Labels"]),
+            CapabilitySource::Snmp,
+            0.4,
+        );
+
+        ipp.merge(snmp);
+
+        // The weaker source used to be dropped whole by the old confidence guard.
+        assert!(ipp.supported_media_types.contains(&MediaType::Labels));
+        assert_eq!(
+            ipp.attribute_source(attribute::MEDIA_TYPES),
+            Some(CapabilitySource::Snmp)
+        );
+        // And each attribute keeps its own confidence instead of one shared number.
+        assert_eq!(ipp.attribute_confidence(attribute::MEDIA_SIZES), Some(0.9));
+        assert_eq!(ipp.attribute_confidence(attribute::MEDIA_TYPES), Some(0.4));
+        assert!((ipp.aggregate_confidence() - 0.65).abs() < 0.001);
+    }
+
+    #[test]
+    fn attribute_age_is_reported_per_attribute_and_never_invented() {
+        use crate::capabilities::provenance::{attribute, AttributeClaim, CapabilitySource};
+
+        let mut caps = PrinterCapabilities::new();
+        caps.attribute_evidence.record(
+            AttributeClaim::new(
+                attribute::INPUT_TRAYS,
+                serde_json::json!(["Tray 1"]),
+                CapabilitySource::Ppd,
+                0.9,
+            )
+            .with_observed_at(chrono::Utc::now() - chrono::Duration::hours(30)),
+        );
+
+        let age = caps.attribute_age(attribute::INPUT_TRAYS).expect("age");
+        assert!(age.num_hours() >= 29);
+        assert_eq!(caps.stale_attributes(chrono::Duration::hours(1)), vec![attribute::INPUT_TRAYS.to_string()]);
+        // Never reported means no age, not age zero.
+        assert!(caps.attribute_age(attribute::PUNCHING).is_none());
     }
 
     #[test]

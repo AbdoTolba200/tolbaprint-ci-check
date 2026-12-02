@@ -4,6 +4,7 @@
 //! IPP is the most reliable and feature-rich protocol for modern printers.
 
 use crate::capabilities::models::*;
+use crate::capabilities::provenance::{attribute, CapabilitySource};
 use crate::ipp::{get_printer_attributes, IppEndpointInput};
 use std::collections::HashMap;
 
@@ -88,54 +89,126 @@ impl IppCapabilityExtractor {
         if let Some(media_sizes) = self.parse_media_sizes(&attributes) {
             capabilities.supported_media_sizes = media_sizes;
             confidence += 0.2;
+            let evidence_value = serde_json::to_value(&capabilities.supported_media_sizes)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::MEDIA_SIZES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse media types
         if let Some(media_types) = self.parse_media_types(&attributes) {
             capabilities.supported_media_types = media_types;
             confidence += 0.15;
+            let evidence_value = serde_json::to_value(&capabilities.supported_media_types)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::MEDIA_TYPES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse color capabilities
         if let Some(color_modes) = self.parse_color_modes(&attributes) {
             capabilities.color_modes = color_modes;
             confidence += 0.15;
+            let evidence_value = serde_json::to_value(&capabilities.color_modes)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::COLOR_MODES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse duplex capabilities
         if let Some(duplex_modes) = self.parse_duplex_modes(&attributes) {
             capabilities.duplex_modes = duplex_modes;
             confidence += 0.15;
+            let evidence_value = serde_json::to_value(&capabilities.duplex_modes)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::DUPLEX_MODES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse resolutions
         if let Some(resolutions) = self.parse_resolutions(&attributes) {
             capabilities.resolutions = resolutions;
             confidence += 0.1;
+            let evidence_value = serde_json::to_value(&capabilities.resolutions)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::RESOLUTIONS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse print qualities
         if let Some(print_qualities) = self.parse_print_qualities(&attributes) {
             capabilities.print_qualities = print_qualities;
             confidence += 0.1;
+            let evidence_value = serde_json::to_value(&capabilities.print_qualities)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::PRINT_QUALITIES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.85,
+            );
         }
 
         // Parse finishing options
         if let Some(finishing_options) = self.parse_finishing_options(&attributes) {
             capabilities.finishing_options = finishing_options;
             confidence += 0.05;
+            let evidence_value = serde_json::to_value(&capabilities.finishing_options)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::FINISHING_OPTIONS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.85,
+            );
         }
 
         // Parse input trays
         if let Some(input_trays) = self.parse_input_trays(&attributes) {
             capabilities.input_trays = input_trays;
             confidence += 0.05;
+            let evidence_value = serde_json::to_value(&capabilities.input_trays)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::INPUT_TRAYS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Parse output trays
         if let Some(output_trays) = self.parse_output_trays(&attributes) {
             capabilities.output_trays = output_trays;
             confidence += 0.05;
+            let evidence_value = serde_json::to_value(&capabilities.output_trays)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::OUTPUT_TRAYS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
         }
 
         // Always add IPP as supported protocol

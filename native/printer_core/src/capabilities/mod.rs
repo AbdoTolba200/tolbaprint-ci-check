@@ -18,6 +18,7 @@ pub mod http_extractor;
 pub mod ipp_extractor;
 pub mod models;
 pub mod pjl_extractor;
+pub mod provenance;
 pub mod snmp_extractor;
 
 use chrono;
