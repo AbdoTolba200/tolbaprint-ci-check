@@ -364,7 +364,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final originalRange = _draftValue(draft, 'pageRange', setup.pageRange);
     final total = preview.totalPages > 0 ? preview.totalPages : (setup.pageCount > 0 ? setup.pageCount : null);
     final lang = AppLocalizations.of(context).localeName;
-    final choice = await showInterruptedSendDialog(context, canContinue: isPdf, totalPages: total);
+    // [pending] is what the record said about this send: with unit counts the dialog names
+    // them, without them it says it cannot tell. It changes the wording only; the choices
+    // and their availability are unchanged.
+    final choice = await showInterruptedSendDialog(context,
+        canContinue: isPdf, totalPages: total, send: pending);
     if (choice == null || !mounted) return;
     // The PIN was cleared after the failed attempt: never re-send a secure job without it.
     if (_lastAttemptHadPin && _pinController.text.isEmpty) {
