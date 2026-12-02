@@ -43,6 +43,45 @@ object RustNetBridge {
         val valueTag: String
     )
 
+    /** One job the printer is holding, as Get-Jobs reported it. */
+    data class HeldJob(
+        val jobId: Int,
+        val jobName: String,
+        val jobState: String,
+        val jobStateReasons: List<String>,
+        val jobHoldUntil: String,
+        val user: String,
+        val sizeKOctets: Int
+    )
+
+    /**
+     * Spec 43.3. [jobs] is empty when the printer holds nothing, and [ok] is false with [reason] or
+     * [error] set when the query itself failed: an empty list is never used to mean "failed".
+     */
+    data class HeldJobsResult(
+        val ok: Boolean,
+        val operation: String,
+        val classification: String,
+        val reason: String,
+        val error: String,
+        val endpointUrl: String,
+        val printerUri: String,
+        val ippStatusCode: Int,
+        val ippStatusText: String,
+        val outcome: String,
+        val jobs: List<HeldJob>
+    )
+
+    /**
+     * Spec 43.3. Read from what the printer announced, never guessed: [malformed] is true when the
+     * attributes could not be read at all, which the screen must show as "unknown", not as "no".
+     */
+    data class PullPrintSupport(
+        val pullPrintSupported: Boolean,
+        val pinReleaseSupported: Boolean,
+        val malformed: Boolean = false
+    )
+
     data class IppJobOptions(
         val media: String = "",
         val mediaSource: String = "",
@@ -365,6 +404,31 @@ object RustNetBridge {
         allowSelfSignedTls: Boolean,
         timeoutMs: Int
     ): String
+
+    // Spec 43.3 pull printing. The JNI symbols are written against these exact signatures.
+    private external fun nativeIppGetHeldJobs(
+        host: String,
+        port: Int,
+        path: String,
+        serviceType: String,
+        protocolHint: String,
+        requestTraceId: String,
+        allowSelfSignedTls: Boolean,
+        timeoutMs: Int
+    ): String
+    private external fun nativeIppReleaseJob(
+        host: String,
+        port: Int,
+        path: String,
+        serviceType: String,
+        protocolHint: String,
+        requestTraceId: String,
+        jobId: Int,
+        jobPassword: String,
+        allowSelfSignedTls: Boolean,
+        timeoutMs: Int
+    ): String
+    private external fun nativeIppPullPrintSupport(attributesJson: String): String
 
     // Adaptive protocol discovery intelligence (algorithmic, port-agnostic).
     private external fun nativeAdaptiveProbe(
@@ -911,6 +975,66 @@ object RustNetBridge {
         return parseIppResult(responseJson, "Cancel-Job")
     }
 
+    /** Spec 43.3: the jobs this printer is holding, so the user can pick one and release it. */
+    fun ippGetHeldJobs(
+        endpoint: IppEndpoint,
+        timeoutMs: Int,
+        requestTraceId: String = ""
+    ): HeldJobsResult {
+        requireRuntimeActive()
+        val traceId = requestTraceId.ifBlank { "IPP_HELD_${System.currentTimeMillis()}" }
+        val responseJson = nativeIppGetHeldJobs(
+            host = endpoint.host,
+            port = endpoint.port,
+            path = endpoint.path,
+            serviceType = endpoint.serviceType,
+            protocolHint = endpoint.protocolHint,
+            requestTraceId = traceId,
+            allowSelfSignedTls = endpoint.allowSelfSignedTls,
+            timeoutMs = timeoutMs
+        )
+        return parseHeldJobs(responseJson, "Get-Jobs")
+    }
+
+    /**
+     * Spec 43.3: release one held job. The Rust side refuses a PIN over plain ipp and over an
+     * untrusted self-signed certificate; those come back as a reason the screen explains, never as a
+     * silent success.
+     */
+    fun ippReleaseJob(
+        endpoint: IppEndpoint,
+        jobId: Int,
+        jobPassword: String,
+        timeoutMs: Int,
+        requestTraceId: String = ""
+    ): IppOperationResult {
+        requireRuntimeActive()
+        val traceId = requestTraceId.ifBlank { "IPP_RELEASE_${System.currentTimeMillis()}" }
+        val responseJson = nativeIppReleaseJob(
+            host = endpoint.host,
+            port = endpoint.port,
+            path = endpoint.path,
+            serviceType = endpoint.serviceType,
+            protocolHint = endpoint.protocolHint,
+            requestTraceId = traceId,
+            jobId = jobId,
+            jobPassword = jobPassword,
+            allowSelfSignedTls = endpoint.allowSelfSignedTls,
+            timeoutMs = timeoutMs
+        )
+        return parseIppResult(responseJson, "Release-Job")
+    }
+
+    /**
+     * Spec 43.3: does this printer actually announce held jobs and PIN release. [attributesJson] is
+     * the attributes array of a Get-Printer-Attributes result, passed through unchanged so the answer
+     * comes from the printer and not from a guess.
+     */
+    fun ippPullPrintSupport(attributesJson: String): PullPrintSupport {
+        requireRuntimeActive()
+        return parsePullPrintSupport(nativeIppPullPrintSupport(attributesJson))
+    }
+
     fun ippPrintJob(
         endpoint: IppEndpoint,
         documentName: String,
@@ -953,6 +1077,68 @@ object RustNetBridge {
             payload = payload
         )
         return parseIppResult(responseJson, "Print-Job")
+    }
+
+    internal fun parseHeldJobs(rawJson: String, fallbackOperation: String = "Get-Jobs"): HeldJobsResult {
+        val obj = runCatching { JSONObject(rawJson) }.getOrElse { error ->
+            return HeldJobsResult(
+                ok = false,
+                operation = fallbackOperation,
+                classification = "Unsupported",
+                reason = "Rust returned malformed held-jobs payload: ${error.message}",
+                error = error.message ?: "Malformed JSON",
+                endpointUrl = "",
+                printerUri = "",
+                ippStatusCode = -1,
+                ippStatusText = "",
+                outcome = "failed",
+                jobs = emptyList()
+            )
+        }
+        val jobsJson = obj.optJSONArray("jobs") ?: JSONArray()
+        val jobs = buildList {
+            for (i in 0 until jobsJson.length()) {
+                val item = jobsJson.optJSONObject(i) ?: continue
+                val reasonsJson = item.optJSONArray("jobStateReasons") ?: JSONArray()
+                val reasons = buildList {
+                    for (r in 0 until reasonsJson.length()) add(reasonsJson.optString(r))
+                }
+                add(
+                    HeldJob(
+                        jobId = item.optInt("jobId", -1),
+                        jobName = item.optString("jobName"),
+                        jobState = item.optString("jobState"),
+                        jobStateReasons = reasons,
+                        jobHoldUntil = item.optString("jobHoldUntil"),
+                        user = item.optString("user"),
+                        sizeKOctets = item.optInt("sizeKOctets", -1)
+                    )
+                )
+            }
+        }
+        return HeldJobsResult(
+            ok = obj.optBoolean("ok", false),
+            operation = obj.optString("operation", fallbackOperation),
+            classification = obj.optString("classification", "Unsupported"),
+            reason = obj.optString("reason"),
+            error = obj.optString("error"),
+            endpointUrl = obj.optString("endpointUrl"),
+            printerUri = obj.optString("printerUri"),
+            ippStatusCode = obj.optInt("ippStatusCode", -1),
+            ippStatusText = obj.optString("ippStatusText"),
+            outcome = obj.optString("outcome", "failed"),
+            jobs = jobs
+        )
+    }
+
+    internal fun parsePullPrintSupport(rawJson: String): PullPrintSupport {
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+            ?: return PullPrintSupport(pullPrintSupported = false, pinReleaseSupported = false, malformed = true)
+        return PullPrintSupport(
+            pullPrintSupported = obj.optBoolean("pullPrintSupported", false),
+            pinReleaseSupported = obj.optBoolean("pinReleaseSupported", false),
+            malformed = false
+        )
     }
 
     private fun parseIppResult(rawJson: String, fallbackOperation: String): IppOperationResult {
