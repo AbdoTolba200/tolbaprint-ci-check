@@ -20,7 +20,9 @@ class SecurePrintWiringTest {
         // ...so the guard refuses instead of printing openly.
         val decision = SecurePrintGuard.decide(
             requestedAtSubmit = store.wasRequested("t1"), pin = "", holdUntil = "",
-            protocolName = "IPPS", transportEncrypted = true, passwordSupported = true, holdSupported = true
+            protocolName = "IPPS", transportEncrypted = true, passwordSupported = true,
+            maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
+            passwordRepertoireConfigured = null, holdSupported = true
         )
         assertEquals("SECURE_PRINT_CREDENTIALS_LOST", (decision as SecurePrintGuard.Decision.Refuse).code)
     }
@@ -66,7 +68,14 @@ class SecurePrintWiringTest {
         assertEquals(false, zero.passwordSupported)
         assertEquals(false, zero.holdSupported)
         // and the guard turns both into a refusal
-        val d = SecurePrintGuard.decide(true, "1234", "", "IPPS", true, none.passwordSupported, none.holdSupported)
+        // Named, not positional: a positional call is what let a new parameter turn a Boolean into an
+        // Int at the call site and still look plausible.
+        val d = SecurePrintGuard.decide(
+            requestedAtSubmit = true, pin = "1234", holdUntil = "", protocolName = "IPPS",
+            transportEncrypted = true, passwordSupported = none.passwordSupported,
+            maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
+            passwordRepertoireConfigured = null, holdSupported = none.holdSupported
+        )
         assertEquals("SECURE_PRINT_CAPABILITY_UNKNOWN", (d as SecurePrintGuard.Decision.Refuse).code)
     }
 }
