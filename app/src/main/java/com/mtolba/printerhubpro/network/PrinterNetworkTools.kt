@@ -195,7 +195,8 @@ object PrinterNetworkTools {
         timeoutMs: Int = 350,
         snmpEnabled: Boolean = false,
         snmpCommunity: String = "public",
-        aggressiveWebFingerprint: Boolean = true
+        aggressiveWebFingerprint: Boolean = true,
+        snmpV3: SnmpV3Credentials = SnmpV3Credentials()
     ): PrinterHealthResult {
         return runCatching {
             val started = System.currentTimeMillis()
@@ -207,7 +208,7 @@ object PrinterNetworkTools {
                 else -> ""
             }
             val web = if (webUrl.isNotBlank()) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
-            val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
+            val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs, snmpV3) }.getOrNull() else null
             val reverseHost = reverseDns(ip)
             // §51.4: SNMP is not always reachable, but the kernel's ARP table already
             // holds this host's MAC, so the OUI stays readable without SNMP.
@@ -290,7 +291,8 @@ object PrinterNetworkTools {
                         timeoutMs = settings.timeoutMs,
                         snmpEnabled = settings.snmpEnabled,
                         snmpCommunity = settings.snmpCommunity,
-                        aggressiveWebFingerprint = settings.advancedWebFingerprint
+                        aggressiveWebFingerprint = settings.advancedWebFingerprint,
+                        snmpV3 = snmpV3From(settings)
                     )
                 }.onFailure { error ->
                     android.util.Log.w("PrinterNetworkTools", "Probe error at ${settings.defaultSubnet}.$last: ${error.message}")
@@ -318,7 +320,8 @@ object PrinterNetworkTools {
                     snmpEnabled = settings.snmpEnabled,
                     snmpCommunity = settings.snmpCommunity,
                     aggressiveWebFingerprint = settings.advancedWebFingerprint,
-                    mdnsHint = hint
+                    mdnsHint = hint,
+                    snmpV3 = snmpV3From(settings)
                 )
                 if (probedHint != null) {
                     byIp[ip] = enrichWithMdns(probedHint, hint)
@@ -573,7 +576,8 @@ object PrinterNetworkTools {
         snmpEnabled: Boolean,
         snmpCommunity: String,
         aggressiveWebFingerprint: Boolean,
-        mdnsHint: MdnsServiceResult? = null
+        mdnsHint: MdnsServiceResult? = null,
+        snmpV3: SnmpV3Credentials = SnmpV3Credentials()
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
         val pingOk = ping(ip, timeoutMs)
@@ -604,7 +608,7 @@ object PrinterNetworkTools {
         }
 
         val page = if (web) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
-        val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
+        val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs, snmpV3) }.getOrNull() else null
 
         val reverseHost = runCatching { reverseDns(ip) }.getOrDefault("")
         // §51.4: ARP gives the MAC of a host that answers nothing, which is exactly the
@@ -1400,7 +1404,33 @@ object PrinterNetworkTools {
         return regex.find(html)?.groupValues?.getOrNull(1)?.replace("\\s+".toRegex(), " ")?.trim().orEmpty()
     }
 
-    private fun querySnmpMetadata(host: String, community: String, timeoutMs: Int): SnmpMetadata? {
+    private fun querySnmpMetadata(
+        host: String,
+        community: String,
+        timeoutMs: Int,
+        v3: SnmpV3Credentials = SnmpV3Credentials()
+    ): SnmpMetadata? {
+        // 51.9: a printer with SNMP v3 enabled ignores community requests, so v3 goes first
+        // when the user configured it. v1/v2c stays the path for everything else.
+        if (v3.isUsable) {
+            val v3Result = SnmpV3Client.probe(host, v3, timeoutMs)
+            if (v3Result.ok) {
+                val sysDescr = v3Result.values["sysDescr"].orEmpty()
+                val deviceDescr = v3Result.values["hrDeviceDescr"].orEmpty()
+                val printerName = v3Result.values["prtGeneralPrinterName"].orEmpty()
+                val combined = listOf(sysDescr, deviceDescr, printerName).joinToString(" ")
+                return SnmpMetadata(
+                    sysDescr = sysDescr,
+                    sysName = "",
+                    location = "",
+                    printerName = printerName,
+                    serial = "",
+                    model = deviceDescr.ifBlank { sysDescr },
+                    mac = "",
+                    capabilities = snmpCapabilities(combined)
+                )
+            }
+        }
         return runCatching {
             if (!RustNetBridge.isRuntimeLoaded()) {
                 return@runCatching null
@@ -1419,13 +1449,10 @@ object PrinterNetworkTools {
                 rustResult.model,
                 rustResult.hrDeviceDescr
             ).joinToString(" ")
-            val caps = buildString {
-                if (combined.contains("duplex", true)) append("Duplex ")
-                if (combined.contains("color", true)) append("Color ")
-                if (combined.contains("pcl", true)) append("PCL ")
-                if (combined.contains("postscript", true)) append("PS ")
-                if (rustResult.trayCount > 0) append("TrayTelemetry ")
-            }.trim()
+            val caps = listOf(
+                snmpCapabilities(combined),
+                if (rustResult.trayCount > 0) "TrayTelemetry" else ""
+            ).filter { it.isNotBlank() }.joinToString(" ")
             if (!rustResult.ok && combined.isBlank()) {
                 return@runCatching null
             }
@@ -1441,6 +1468,25 @@ object PrinterNetworkTools {
             )
         }.getOrNull()
     }
+
+    /** 51.9: the capability words the identity text itself supports, nothing inferred. */
+    private fun snmpCapabilities(combined: String): String = buildString {
+        if (combined.contains("duplex", true)) append("Duplex ")
+        if (combined.contains("color", true)) append("Color ")
+        if (combined.contains("pcl", true)) append("PCL ")
+        if (combined.contains("postscript", true)) append("PS ")
+    }.trim()
+
+    /** 51.9: the v3 credentials from settings, or an unusable placeholder when not set. */
+    internal fun snmpV3From(settings: AppSettings): SnmpV3Credentials = SnmpV3Credentials(
+        user = settings.snmpV3User,
+        authProtocol = when (settings.snmpV3Auth.trim().uppercase(Locale.US)) {
+            "MD5" -> SnmpV3Auth.MD5
+            "SHA", "SHA1" -> SnmpV3Auth.SHA1
+            else -> SnmpV3Auth.NONE
+        },
+        authPassphrase = settings.snmpV3AuthPass
+    )
 
     private fun normalizeMac(value: String): String {
         val clean = value.filter { it.isLetterOrDigit() }

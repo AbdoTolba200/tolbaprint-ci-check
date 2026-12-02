@@ -3161,7 +3161,12 @@ class PrinterRepository(
         root.put("app", "TolbaPrint")
         root.put("developer", "Abdul-Rahman Tolba Mohamed")
         root.put("secretsRedacted", !includeSecrets)
-        root.put("settings", settings.toJson())
+        // 51.9: the SNMP v3 passphrase never leaves the device in a redacted backup.
+        // includeSecrets=true is the existing explicit opt-in for credentials.
+        root.put(
+            "settings",
+            settings.toJson().apply { if (!includeSecrets) put("snmpV3AuthPass", "") }
+        )
         root.put("printers", JSONArray().apply { printers.forEach { put(it.toJson(includeSecrets)) } })
         root.put("jobs", JSONArray().apply { jobs.forEach { put(it.toJson()) } })
         return root.toString(2)
@@ -5885,6 +5890,9 @@ class PrinterRepository(
             put("usbDiscoveryEnabled", usbDiscoveryEnabled)
             put("snmpEnabled", snmpEnabled)
             put("snmpCommunity", snmpCommunity)
+            put("snmpV3User", snmpV3User)
+            put("snmpV3Auth", snmpV3Auth)
+            put("snmpV3AuthPass", snmpV3AuthPass)
             put("vendorFallbackEnabled", vendorFallbackEnabled)
             put("advancedWebFingerprint", advancedWebFingerprint)
             put("askBeforePrinting", askBeforePrinting)
@@ -6074,6 +6082,9 @@ class PrinterRepository(
             usbDiscoveryEnabled = optBoolean("usbDiscoveryEnabled", false),
             snmpEnabled = optBoolean("snmpEnabled", false),
             snmpCommunity = optString("snmpCommunity", "public"),
+            snmpV3User = optString("snmpV3User", ""),
+            snmpV3Auth = optString("snmpV3Auth", "NONE"),
+            snmpV3AuthPass = optString("snmpV3Auth", ""),
             vendorFallbackEnabled = optBoolean("vendorFallbackEnabled", true),
             advancedWebFingerprint = optBoolean("advancedWebFingerprint", true),
             askBeforePrinting = optBoolean("askBeforePrinting", false),

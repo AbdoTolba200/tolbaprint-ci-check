@@ -187,6 +187,10 @@ data class AppSettings(
     val usbDiscoveryEnabled: Boolean = true,
     val snmpEnabled: Boolean = true,
     val snmpCommunity: String = "public",
+    // 51.9 SNMP v3 (USM). Empty user means v3 is not configured and v1/v2c is used.
+    val snmpV3User: String = "",
+    val snmpV3Auth: String = "NONE",
+    val snmpV3AuthPass: String = "",
     val vendorFallbackEnabled: Boolean = true,
     val advancedWebFingerprint: Boolean = true,
     val askBeforePrinting: Boolean = false,
