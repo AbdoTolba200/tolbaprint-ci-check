@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::capabilities::models::JobPasswordSupport;
+
 const IPP_VERSION_MAJOR: u8 = 0x01;
 const IPP_VERSION_MINOR: u8 = 0x01;
 
@@ -280,6 +282,16 @@ pub struct IppOperationResult {
     pub copies_supported_reported: bool,
     pub copies_supported_values: String,
     pub attributes: Vec<IppAttributeEntry>,
+    /// Spec 43 secure print: the PIN answer for this exact response, kept as three
+    /// states so a caller reads one decision instead of parsing the rows again.
+    /// Serialized as {"state":"upTo","limit":N}, {"state":"disabled"} or
+    /// {"state":"notReported"}.
+    #[serde(default)]
+    pub job_password_support: JobPasswordSupport,
+    /// PWG 5100.11 job-hold-until-supported: the keywords this device accepts for a
+    /// deferred job, in the order it sent them. Empty = it reported none.
+    #[serde(default)]
+    pub job_hold_until_supported: Vec<String>,
     pub job_id: i32,
     pub job_state: i32,
     /// "failed" = definitive failure. "uncertain" = the request body reached the
@@ -643,12 +655,7 @@ fn execute_ipp_operation(
         }
     };
 
-    result.request_id = parsed.request_id as i32;
-    result.ipp_status_code = parsed.status_code as i32;
-    result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
-    result.attributes = parsed.attributes;
-    result.job_id = parsed.job_id;
-    result.job_state = parsed.job_state;
+    apply_parsed_response(&mut result, &parsed);
     let copies_supported_values = extract_attribute_values(&result.attributes, "copies-supported");
     result.copies_supported_reported = !copies_supported_values.is_empty();
     result.copies_supported_values = copies_supported_values.join(",");
@@ -703,6 +710,17 @@ fn execute_ipp_operation(
     result
 }
 
+/// Copies a decoded response onto the result. Kept as one function so what the result
+/// reports and what the response said cannot drift apart.
+fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResponse) {
+    result.request_id = parsed.request_id as i32;
+    result.ipp_status_code = parsed.status_code as i32;
+    result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
+    result.attributes = parsed.attributes.clone();
+    result.job_id = parsed.job_id;
+    result.job_state = parsed.job_state;
+}
+
 fn base_result(
     operation: &str,
     input: &IppEndpointInput,
@@ -742,6 +760,8 @@ fn base_result(
         copies_supported_reported: false,
         copies_supported_values: String::new(),
         attributes: Vec::new(),
+        job_password_support: JobPasswordSupport::NotReported,
+        job_hold_until_supported: Vec::new(),
         job_id: -1,
         job_state: -1,
         outcome: "failed".to_string(),
@@ -2543,4 +2563,85 @@ mod tests {
             assert!(result.reason.contains("positive job-id"));
         }
     }
+
+    /// A response built the way a device builds one: literal bytes, the printer group,
+    /// the attribute rows in wire order, end-of-attributes.
+    fn response_result(rows: &[(&str, u8, &str)]) -> IppOperationResult {
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0x01, 0x01, 0x00, 0x00]);
+        body.extend_from_slice(&9u32.to_be_bytes());
+        body.push(TAG_PRINTER_ATTRIBUTES);
+        for (name, tag, value) in rows {
+            // A device sends an integer as four big-endian bytes and a range as two of
+            // them, not as the decimal text. Encoding them as text is how a test ends up
+            // agreeing with a decoder that has the same mistake.
+            match *tag {
+                TAG_INTEGER => {
+                    let number: i32 = value.parse().expect("test rows carry a number here");
+                    append_attr_integer(&mut body, name, number);
+                }
+                TAG_RANGE_OF_INTEGER => {
+                    let (low, high) = value.split_once('-').expect("a range is low-high");
+                    append_page_range_value(
+                        &mut body,
+                        Some(name),
+                        low.parse().expect("range low"),
+                        high.parse().expect("range high"),
+                    );
+                }
+                _ => append_attr_string(&mut body, *tag, name, value),
+            }
+        }
+        body.push(TAG_END_OF_ATTRIBUTES);
+        let parsed = parse_ipp_response(&body).expect("response should parse");
+        let input = IppEndpointInput {
+            host: "printer.local".to_string(),
+            port: 631,
+            path: "/ipp/print".to_string(),
+            service_type: "_ipp._tcp".to_string(),
+            protocol_hint: "ipp".to_string(),
+            timeout_ms: 4000,
+            allow_self_signed_tls: false,
+        };
+        let mut result = base_result("Get-Printer-Attributes", &input, "trace-1");
+        apply_parsed_response(&mut result, &parsed);
+        result
+    }
+
+    /// The caller reads the PIN answer off the result, so the result has to carry the
+    /// state the device reported rather than the rows for someone to re-parse.
+    #[test]
+    fn a_response_carries_the_pin_state_the_device_reported() {
+        let limit = response_result(&[("job-password-supported", TAG_INTEGER, "8")]);
+        assert_eq!(limit.job_password_support, JobPasswordSupport::UpTo(8));
+        let range = response_result(&[(
+            "job-password-length-supported",
+            TAG_RANGE_OF_INTEGER,
+            "4-12",
+        )]);
+        assert_eq!(range.job_password_support, JobPasswordSupport::UpTo(12));
+        let unsupported = response_result(&[("job-password-supported", 0x13, "")]);
+        assert_eq!(
+            unsupported.job_password_support,
+            JobPasswordSupport::NotReported
+        );
+        let absent = response_result(&[("printer-name", TAG_NAME_WITHOUT_LANGUAGE, "Quiet 200")]);
+        assert_eq!(absent.job_password_support, JobPasswordSupport::NotReported);
+    }
+
+    /// The same for the deferral keywords: the list travels on the result.
+    #[test]
+    fn a_response_carries_the_hold_keywords_the_device_reported() {
+        let result = response_result(&[
+            ("job-hold-until-supported", TAG_KEYWORD, "indefinite"),
+            ("job-hold-until-supported", TAG_KEYWORD, "day-time"),
+        ]);
+        assert_eq!(
+            result.job_hold_until_supported,
+            vec!["indefinite".to_string(), "day-time".to_string()]
+        );
+        let absent = response_result(&[("printer-name", TAG_NAME_WITHOUT_LANGUAGE, "Quiet 200")]);
+        assert!(absent.job_hold_until_supported.is_empty());
+    }
+
 }

@@ -1113,4 +1113,48 @@ mod job_password_tests {
             JobPasswordSupport::UpTo(300)
         );
     }
+
+    /// job-hold-until-supported is the device's own list of deferral keywords.
+    #[test]
+    fn hold_until_keywords_are_reported_in_the_order_sent() {
+        let result = extract(vec![
+            ("job-hold-until-supported", 0x44, "indefinite"),
+            ("job-hold-until-supported", 0x44, "day-time"),
+            ("job-hold-until-supported", 0x44, "weekend"),
+        ]);
+        assert_eq!(
+            result.capabilities.job_hold_until_supported,
+            vec![
+                "indefinite".to_string(),
+                "day-time".to_string(),
+                "weekend".to_string()
+            ]
+        );
+        assert!(result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_HOLD_UNTIL));
+    }
+
+    /// A device that says nothing about holding has not said it cannot hold.
+    #[test]
+    fn an_absent_hold_attribute_leaves_no_options_and_no_evidence() {
+        let result = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert!(result.capabilities.job_hold_until_supported.is_empty());
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_HOLD_UNTIL));
+    }
+
+    /// Out-of-band 'unsupported' is not a keyword and must not become one.
+    #[test]
+    fn an_out_of_band_hold_value_is_not_a_keyword() {
+        let result = extract(vec![("job-hold-until-supported", 0x13, "")]);
+        assert!(result.capabilities.job_hold_until_supported.is_empty());
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::JOB_HOLD_UNTIL));
+    }
 }

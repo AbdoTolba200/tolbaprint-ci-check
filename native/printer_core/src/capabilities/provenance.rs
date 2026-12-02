@@ -51,6 +51,9 @@ pub mod attribute {
     /// What the device reported about PIN support, kept as one of three states
     /// (see JobPasswordSupport) rather than reduced to a boolean.
     pub const JOB_PASSWORD_SUPPORT: &str = "job_password_support";
+    /// PWG 5100.11 job-hold-until-supported: the keywords the device accepts for a
+    /// deferred job, kept as the list it sent.
+    pub const JOB_HOLD_UNTIL: &str = "job_hold_until_supported";
 }
 
 /// Where a capability claim came from.

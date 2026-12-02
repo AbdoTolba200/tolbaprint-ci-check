@@ -252,6 +252,12 @@ pub struct PrinterCapabilities {
     #[serde(default)]
     pub job_password_support: JobPasswordSupport,
 
+    /// PWG 5100.11 job-hold-until-supported: the keywords this device accepts for
+    /// deferring a job, in the order it sent them. Empty means it reported none, which
+    /// is not the same as reporting that holding is unsupported.
+    #[serde(default)]
+    pub job_hold_until_supported: Vec<String>,
+
     /// Per-attribute value, source, confidence and observation time (spec §6.36).
     /// Absent from older snapshots, so it defaults to "nothing known".
     #[serde(default)]
@@ -299,6 +305,7 @@ impl Default for PrinterCapabilities {
             source_protocols: vec![],
             attribute_evidence: CapabilityEvidence::new(),
             job_password_support: JobPasswordSupport::NotReported,
+            job_hold_until_supported: Vec::new(),
         }
     }
 }
