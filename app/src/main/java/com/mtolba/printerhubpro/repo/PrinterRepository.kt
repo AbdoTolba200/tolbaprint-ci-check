@@ -1643,15 +1643,10 @@ class PrinterRepository(
     private suspend fun notifyPrinterAlertTransitions(previous: PrinterDevice, current: PrinterDevice) {
         val prefs = runCatching { notificationPrefsOnce() }.getOrNull() ?: return
         val masterEnabled = runCatching { settings.first().eventNotificationsEnabled }.getOrDefault(true)
-        val gates = PrinterAlertGates(
-            masterEnabled = masterEnabled,
-            printerOffline = prefs.printerOffline,
-            paperOut = prefs.paperOut,
-            tonerLow = prefs.tonerLow,
-            // Row 21.2: the switch that has been stored since the setting existed and that nothing
-            // read until now, because the event it gates was never emitted.
-            errorRaised = prefs.criticalError
-        )
+        // Row 21.2: the gates come from one pure function, so the wiring that reads the stored
+        // critical-error switch is covered by a test instead of only by a careful reading. Building
+        // them inline here is what let the switch exist with nothing reading it.
+        val gates = gatesFromNotificationPrefs(masterEnabled, prefs)
         val request = PrinterAlertTransitions.Request(
             previous = PrinterAlertState.fromTruths(
                 onlineTruth = previous.onlineTruth,

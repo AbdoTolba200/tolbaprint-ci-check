@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.data.NotificationPrefs
+
 /**
  * I-6 (spec §21): pure decision logic for printer-alert notifications
  * (offline / paper-out / toner-low / reported error) raised from the live-monitor
@@ -79,6 +81,33 @@ data class PrinterAlertGates(
      */
     val errorRaised: Boolean = false
 )
+
+/**
+ * Row 21.2: the gates, built from what the user stored and nothing else.
+ *
+ * A pure function on purpose, and the reason is a specific failure rather than tidiness. The part of
+ * this feature that goes missing is never the enum member or the branch that shows a notification:
+ * it is the one line at the call site that reads the stored switch and hands it to the alert path.
+ * That line was absent from a tree once, and the suite was green - 1534 tests, one pre-existing
+ * failure - because every test drove [PrinterAlertTransitions] and [PrinterEventNotifications]
+ * directly and none of them touched the place where the switch is read. A function that takes the
+ * snapshot and returns the gates can be tested without a repository, a database or a printer, so a
+ * dropped switch fails at test time instead of at the user's printer.
+ *
+ * What it does not prove: that the notification actually reaches the user when a printer reports
+ * ERROR. That needs a device or an instrumentation harness, and this test does not stand in for it.
+ */
+fun gatesFromNotificationPrefs(masterEnabled: Boolean, prefs: NotificationPrefs): PrinterAlertGates =
+    PrinterAlertGates(
+        masterEnabled = masterEnabled,
+        printerOffline = prefs.printerOffline,
+        paperOut = prefs.paperOut,
+        tonerLow = prefs.tonerLow,
+        // The switch that existed since the setting did and that nothing read, because the event it
+        // gates was never emitted. It is stored under a60_alert_critical_enabled; the key name is
+        // historical and the property is criticalError.
+        errorRaised = prefs.criticalError
+    )
 
 object PrinterAlertTransitions {
 

@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.data.NotificationPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -178,5 +179,83 @@ class PrinterAlertTransitionsTest {
             lastNotified = PrinterAlertState()
         )
         assertEquals(listOf(PrinterAlertKind.ERROR_RAISED), relapse)
+    }
+
+    // ---- Row 21.2: the seam between what the user stored and what the alert path reads ----
+
+    private fun gatesFrom(
+        master: Boolean = true,
+        printerOffline: Boolean = true,
+        paperOut: Boolean = true,
+        tonerLow: Boolean = true,
+        criticalError: Boolean = true
+    ) = gatesFromNotificationPrefs(
+        masterEnabled = master,
+        prefs = NotificationPrefs(
+            printerOffline = printerOffline,
+            paperOut = paperOut,
+            tonerLow = tonerLow,
+            criticalError = criticalError
+        )
+    )
+
+    @Test
+    fun `a stored critical error switch reaches the error gate, on and off`() {
+        // The switch has existed since the setting did and was read by nothing for that whole time,
+        // so this is the one line whose absence the rest of the suite could not see.
+        assertTrue(gatesFrom(criticalError = true).errorRaised)
+        assertFalse(gatesFrom(criticalError = false).errorRaised)
+    }
+
+    @Test
+    fun `the master switch reaches the gates unchanged`() {
+        assertTrue(gatesFrom(master = true).masterEnabled)
+        assertFalse(gatesFrom(master = false).masterEnabled)
+    }
+
+    @Test
+    fun `each stored per-event switch reaches its own gate and leaves the others alone`() {
+        val offline = gatesFrom(printerOffline = false)
+        assertFalse(offline.printerOffline)
+        assertTrue(offline.paperOut)
+        assertTrue(offline.tonerLow)
+        assertTrue(offline.errorRaised)
+
+        val paper = gatesFrom(paperOut = false)
+        assertTrue(paper.printerOffline)
+        assertFalse(paper.paperOut)
+        assertTrue(paper.tonerLow)
+        assertTrue(paper.errorRaised)
+
+        val toner = gatesFrom(tonerLow = false)
+        assertTrue(toner.printerOffline)
+        assertTrue(toner.paperOut)
+        assertFalse(toner.tonerLow)
+        assertTrue(toner.errorRaised)
+
+        val error = gatesFrom(criticalError = false)
+        assertTrue(error.printerOffline)
+        assertTrue(error.paperOut)
+        assertTrue(error.tonerLow)
+        assertFalse(error.errorRaised)
+    }
+
+    @Test
+    fun `the gates the function builds are the gates the alert path acts on`() {
+        // End to end inside the pure layer: a stored switch that is off silences the event, and one
+        // that is on lets it through. Still no repository, no database, no printer.
+        val silenced = compute(
+            previous = PrinterAlertState(),
+            current = PrinterAlertState(errorRaised = true),
+            gates = gatesFrom(criticalError = false)
+        )
+        val allowed = compute(
+            previous = PrinterAlertState(),
+            current = PrinterAlertState(errorRaised = true),
+            gates = gatesFrom(criticalError = true)
+        )
+
+        assertTrue(silenced.isEmpty())
+        assertEquals(listOf(PrinterAlertKind.ERROR_RAISED), allowed)
     }
 }
