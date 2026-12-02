@@ -13,7 +13,7 @@ class PrintRecoveryConfirmationTest {
     private fun plan(candidates: List<PrinterSnapshot>) = PrintRecoveryPlanner.plan(
         "job", JobNeeds(pages = 1),
         listOf(PrintRecoveryPlanner.UnitProgress(PrintRecoveryPlanner.UnitKey(0, 0, 0),
-            PrintRecoveryPlanner.UnitState.NOT_STARTED)),
+            PrintRecoveryPlanner.UnitState.NOT_STARTED, originJobId = "job")),
         "p", false, candidates, PrintRecoveryPlanner.Policy(allowAutoContinue = true)
     )
 
