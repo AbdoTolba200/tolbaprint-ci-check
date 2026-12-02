@@ -1,0 +1,359 @@
+package com.mtolba.printerhubpro.printing
+
+/**
+ * Spec §34: what to do after a job stops part-way.
+ *
+ * One rule decides everything here. Only a unit the printer confirmed is skipped. A unit that was
+ * submitted or accepted but never confirmed may already be on paper, so it is never resent
+ * automatically, never counted as printed, and never used to promise a duplicate-free continuation.
+ *
+ * A "unit" is one side of one sheet of one copy, so a 20 page document printed 5 times with duplex
+ * has 100 units and the plan can say exactly which of them are done. Units carry three indexes the
+ * spec asks for by name: the copy, the page, and the position in the order the job was sent.
+ *
+ * Pure Kotlin: no Android, no Room, no clock of its own. The caller supplies the recorded progress
+ * and the printer snapshots, so the same plan can be stored next to the job and explained later.
+ */
+object PrintRecoveryPlanner {
+
+    /**
+     * What the evidence says about one unit.
+     *
+     * [SUBMITTED] and [ACCEPTED] are not progress: they say the app handed the job over and the
+     * printer took it, nothing about paper. [CONFIRMED] is the only state that means printed.
+     * [FAILED] is a refusal the printer reported for that unit, so the unit did not print.
+     */
+    enum class UnitState {
+        NOT_STARTED,
+        SUBMITTED,
+        ACCEPTED,
+        CONFIRMED,
+        FAILED,
+        UNKNOWN
+    }
+
+    /** How fine the printer's own reporting was, so the plan never claims more than it can see. */
+    enum class EvidenceLevel { PAGE, JOB, NONE }
+
+    data class UnitKey(
+        val copyIndex: Int,
+        val pageIndex: Int,
+        val sequenceIndex: Int,
+        val side: Int = 1
+    ) {
+        /**
+         * 34.20: a stable id for this unit across retries. It names the unit, not the attempt, so a
+         * resend of the same unit carries the same key and the backend can refuse a duplicate.
+         */
+        fun stableKey(jobId: String): String = "$jobId:$copyIndex:$pageIndex:$side"
+    }
+
+    data class UnitProgress(
+        val key: UnitKey,
+        val state: UnitState,
+        /** Where this state came from: an IPP job state, a job sheet, a vendor API, the user. */
+        val evidence: String = "",
+        val updatedAtMs: Long = 0L
+    )
+
+    /** One setting the replacement printer cannot match. [material] means the result would differ. */
+    data class Mismatch(
+        val setting: String,
+        val original: String,
+        val replacement: String,
+        val material: Boolean
+    )
+
+    data class Policy(
+        /**
+         * 34.18: recovery asks the user by default. Automatic continuation exists only for a user
+         * who turned it on, and even then it is refused whenever anything below is unresolved.
+         */
+        val allowAutoContinue: Boolean = false,
+        /**
+         * 34.12: a copy that is already half printed on the original printer is not continued on a
+         * second one unless the user said that is acceptable. Collation and finishing depend on it.
+         */
+        val allowSplitAcrossPrinters: Boolean = false,
+        /** 34.6: evidence older than this is reported as stale rather than used as current truth. */
+        val maxEvidenceAgeMs: Long = 15 * 60 * 1000L
+    )
+
+    data class Plan(
+        val jobId: String,
+        val targetPrinterId: String?,
+        val targetPrinterName: String?,
+        /** Units that certainly did not print: safe to send. */
+        val toResend: List<UnitKey>,
+        /** Units the printer confirmed. Never resent. */
+        val confirmed: List<UnitKey>,
+        /** Units that may already be on paper. Never resent without the user saying so. */
+        val unknown: List<UnitKey>,
+        val copiesCompleted: Int,
+        val copiesUntouched: List<Int>,
+        val duplicateRisk: Boolean,
+        val needsUserApproval: Boolean,
+        val autoContinueAllowed: Boolean,
+        val orderPreserved: Boolean,
+        val evidenceLevel: EvidenceLevel,
+        val evidenceStale: Boolean,
+        val mismatches: List<Mismatch>,
+        val reasons: List<Reason>,
+        /** 34.25: the record of why this plan looks the way it does. */
+        val audit: List<String>,
+        val idempotencyKeys: List<String>
+    )
+
+    /**
+     * Builds the recovery plan for a job that stopped.
+     *
+     * [originalMayStillBeRunning] is true when the app could not confirm that the original job
+     * stopped: a timeout, a lost connection, an unreadable job state. In that case nothing is sent
+     * anywhere automatically, because the original printer may still be producing pages (34.23).
+     */
+    fun plan(
+        jobId: String,
+        needs: JobNeeds,
+        progress: List<UnitProgress>,
+        originalPrinterId: String,
+        originalMayStillBeRunning: Boolean,
+        candidates: List<PrinterSnapshot>,
+        policy: Policy = Policy(),
+        nowMs: Long = System.currentTimeMillis()
+    ): Plan {
+        val latest = latestPerUnit(progress)
+        val confirmed = latest.filter { it.state == UnitState.CONFIRMED }
+            .map { it.key }.sortedBy { it.sequenceIndex }
+        val unknown = latest
+            .filter { it.state == UnitState.SUBMITTED || it.state == UnitState.ACCEPTED || it.state == UnitState.UNKNOWN }
+            .map { it.key }.sortedBy { it.sequenceIndex }
+        val notPrinted = latest
+            .filter { it.state == UnitState.NOT_STARTED || it.state == UnitState.FAILED }
+            .map { it.key }.sortedBy { it.sequenceIndex }
+
+        val evidenceLevel = evidenceLevelOf(latest)
+        val evidenceStale = latest.any { unit ->
+            unit.state != UnitState.NOT_STARTED && unit.updatedAtMs > 0L &&
+                nowMs - unit.updatedAtMs > policy.maxEvidenceAgeMs
+        }
+
+        val pagesPerCopy = needs.pages?.let { total ->
+            (needs.selectedPages ?: total).coerceAtLeast(0)
+        }
+        val sidesPerPage = if (needs.wantsDuplex) 2 else 1
+        val unitsPerCopy = pagesPerCopy?.let { it * sidesPerPage }
+        val copiesCompleted = if (unitsPerCopy != null && unitsPerCopy > 0) {
+            val confirmedPerCopy = confirmed.groupingBy { it.copyIndex }.eachCount()
+            (0 until needs.copies.coerceAtLeast(1)).count { copy ->
+                (confirmedPerCopy[copy] ?: 0) >= unitsPerCopy
+            }
+        } else {
+            0
+        }
+        val startedCopies = latest.filter { it.state != UnitState.NOT_STARTED }.map { it.key.copyIndex }.toSet()
+        val copiesUntouched = (0 until needs.copies.coerceAtLeast(1)).filter { it !in startedCopies }
+
+        val reasons = mutableListOf<Reason>()
+        val original = candidates.firstOrNull { it.printerId == originalPrinterId }
+        val others = candidates.filter { it.printerId != originalPrinterId }
+        val remainderNeeds = needs.copy(pages = null, selectedPages = null)
+
+        var target: PrinterSnapshot? = null
+        if (originalMayStillBeRunning) {
+            reasons += Reason(
+                "ORIGINAL_UNCONFIRMED",
+                "لم أتأكد أن المهمة الأصلية توقفت؛ قد تكون الطابعة ما زالت تطبع. لن أبدأ استكمالًا تلقائيًا.",
+                original?.stateSource
+            )
+        } else if (original != null) {
+            val decision = PrintDecisionEngine.decide(remainderNeeds, listOf(original), DecisionPolicy())
+            if (decision.chosenPrinterId != null) {
+                target = original
+            } else {
+                reasons += Reason(
+                    "ORIGINAL_UNAVAILABLE",
+                    "الطابعة الأصلية لا تستطيع الاستكمال الآن: " +
+                        decision.rejected.flatMap { it.blockers }.joinToString("؛ ") { it.textAr },
+                    original.stateSource
+                )
+            }
+        }
+
+        if (target == null) {
+            val decision = PrintDecisionEngine.decide(remainderNeeds, others, DecisionPolicy())
+            val alternative = others.firstOrNull { it.printerId == decision.chosenPrinterId }
+            if (alternative == null) {
+                // 34.16 / 34.25: the printers that were considered and refused are part of the record.
+                decision.rejected.forEach { rejected ->
+                    reasons += Reason(
+                        "ALTERNATIVE_REJECTED_${rejected.printerId}",
+                        "${rejected.displayName}: ${rejected.blockers.joinToString("؛ ") { it.textAr }}",
+                        null
+                    )
+                }
+                reasons += Reason(
+                    "NO_ALTERNATIVE",
+                    "لا توجد طابعة بديلة تحقق شروط الاستكمال. المستند لن يُعاد تلقائيًا.",
+                    null
+                )
+            } else {
+                target = alternative
+                reasons += Reason(
+                    "ALTERNATIVE_CHOSEN",
+                    "الطابعة البديلة: ${alternative.displayName}.",
+                    alternative.stateSource
+                )
+            }
+        }
+
+        val targetPrinter = target
+        val settingMismatches =
+            if (targetPrinter != null) mismatches(needs, targetPrinter) else emptyList<Mismatch>()
+
+        val firstUnit = (notPrinted + unknown).minByOrNull { it.sequenceIndex }
+        val splitCopy = firstUnit != null && confirmed.any { unit -> unit.copyIndex == firstUnit.copyIndex }
+        val splitAcrossPrinters =
+            targetPrinter != null && targetPrinter.printerId != originalPrinterId && splitCopy
+
+        val orderPreserved = isContiguous((notPrinted + unknown).sortedBy { it.sequenceIndex })
+        val duplicateRisk = unknown.isNotEmpty()
+
+        val splitNeedsApproval = splitAcrossPrinters && !policy.allowSplitAcrossPrinters
+        // 34.18: anything unresolved above stops automatic continuation even when the user enabled it.
+        val blockedAutomatically = unknown.isNotEmpty() ||
+            originalMayStillBeRunning ||
+            splitNeedsApproval ||
+            settingMismatches.any { it.material } ||
+            target == null ||
+            evidenceStale
+        // Asking is the default: without the user's own policy, a clean plan still waits for them.
+        val needsApproval = !policy.allowAutoContinue || blockedAutomatically
+        val autoAllowed = policy.allowAutoContinue && !blockedAutomatically
+
+        if (duplicateRisk) {
+            reasons += Reason(
+                "UNKNOWN_UNITS",
+                "${unknown.size} وحدة قد تكون خرجت من الطابعة ولم تتأكد. لن أعيدها تلقائيًا؛ " +
+                    "إعادة إرسالها قد تطبع نسخة مكررة.",
+                null
+            )
+        }
+        if (splitAcrossPrinters) {
+            reasons += Reason(
+                "COPY_SPLIT",
+                "النسخة ${firstUnit?.copyIndex?.plus(1) ?: 0} بدأت على الطابعة الأصلية وتكمل على " +
+                    "طابعة أخرى؛ قد يختل الترتيب أو التشطيب.",
+                null
+            )
+        }
+        settingMismatches.filter { it.material }.forEach { mismatch ->
+            reasons += Reason(
+                "SETTING_MISMATCH_${mismatch.setting.uppercase()}",
+                "الطابعة البديلة لا تطابق ${mismatch.setting}: الأصلي ${mismatch.original}، " +
+                    "البديل ${mismatch.replacement}.",
+                null
+            )
+        }
+        if (evidenceStale) {
+            reasons += Reason(
+                "EVIDENCE_STALE",
+                "آخر دليل تقدم أقدم من ${policy.maxEvidenceAgeMs / 60000} دقيقة؛ قد لا يعكس حالة المهمة الآن.",
+                null
+            )
+        }
+        if (evidenceLevel != EvidenceLevel.PAGE) {
+            reasons += Reason(
+                "NO_PAGE_LEVEL_EVIDENCE",
+                "الطابعة لم تبلغ عن تقدم على مستوى الصفحة؛ التصنيف مبني على حالة المهمة فقط.",
+                null
+            )
+        }
+
+        val audit = buildList {
+            add("job=$jobId original=$originalPrinterId target=${targetPrinter?.printerId ?: "none"}")
+            add("evidence=$evidenceLevel stale=$evidenceStale units=${latest.size}")
+            add("confirmed=${confirmed.size} unknown=${unknown.size} notPrinted=${notPrinted.size}")
+            add("copiesCompleted=$copiesCompleted copiesUntouched=${copiesUntouched.joinToString(",")}")
+            add("splitAcrossPrinters=$splitAcrossPrinters orderPreserved=$orderPreserved duplicateRisk=$duplicateRisk")
+            add("mismatches=${settingMismatches.joinToString("; ") { "${it.setting}:${it.material}" }}")
+            add("approval=$needsApproval auto=$autoAllowed")
+        }
+
+        return Plan(
+            jobId = jobId,
+            targetPrinterId = targetPrinter?.printerId,
+            targetPrinterName = targetPrinter?.displayName,
+            toResend = notPrinted,
+            confirmed = confirmed,
+            unknown = unknown,
+            copiesCompleted = copiesCompleted,
+            copiesUntouched = copiesUntouched,
+            duplicateRisk = duplicateRisk,
+            needsUserApproval = needsApproval,
+            autoContinueAllowed = autoAllowed,
+            orderPreserved = orderPreserved,
+            evidenceLevel = evidenceLevel,
+            evidenceStale = evidenceStale,
+            mismatches = settingMismatches,
+            reasons = reasons,
+            audit = audit,
+            idempotencyKeys = (notPrinted + unknown).map { it.stableKey(jobId) }
+        )
+    }
+
+    /**
+     * 34.2 / 34.13 / 34.24: what the recorded units mean after the app was closed, the phone
+     * restarted, or the connection dropped mid-job.
+     *
+     * Nothing that was in flight becomes a fact. A unit that was submitted or accepted when the app
+     * stopped is moved to [UnitState.UNKNOWN]: the printer may have finished it. A unit already
+     * confirmed stays confirmed, because that confirmation was evidence at the time it was written.
+     */
+    fun afterRestart(progress: List<UnitProgress>, evidence: String = "app-restart"): List<UnitProgress> =
+        progress.map { unit ->
+            when (unit.state) {
+                UnitState.SUBMITTED, UnitState.ACCEPTED ->
+                    unit.copy(state = UnitState.UNKNOWN, evidence = "${unit.evidence}->$evidence")
+                else -> unit
+            }
+        }
+
+    /** The newest record for each unit wins; an older duplicate never overrides newer evidence. */
+    private fun latestPerUnit(progress: List<UnitProgress>): List<UnitProgress> =
+        progress.groupBy { it.key }
+            .map { (_, records) -> records.maxByOrNull { it.updatedAtMs } ?: records.first() }
+            .sortedBy { it.key.sequenceIndex }
+
+    /**
+     * True when the remaining units form one unbroken run. A hole in the sequence means a unit's fate
+     * was never recorded, and sending the units after it would print out of order while pretending
+     * the record is complete.
+     */
+    private fun isContiguous(units: List<UnitKey>): Boolean {
+        if (units.size < 2) return true
+        return units.map { it.sequenceIndex }.zipWithNext().all { (a, b) -> b == a + 1 }
+    }
+
+    private fun evidenceLevelOf(units: List<UnitProgress>): EvidenceLevel = when {
+        units.any { it.state == UnitState.CONFIRMED && it.evidence.isNotBlank() } -> EvidenceLevel.PAGE
+        units.any { it.state == UnitState.SUBMITTED || it.state == UnitState.ACCEPTED } -> EvidenceLevel.JOB
+        else -> EvidenceLevel.NONE
+    }
+
+    /**
+     * 34.26 / 34.27: what the replacement printer cannot confirm it matches.
+     *
+     * A size or media type the replacement really lacks never reaches this function: the decision
+     * engine rejects that printer as a hard constraint first, and the rejection is carried into
+     * [Plan.reasons]. What is left here are the settings the engine can only call unknown, and for a
+     * recovery that is not good enough: the replacement has to confirm it, or the user decides.
+     */
+    private fun mismatches(needs: JobNeeds, target: PrinterSnapshot): List<Mismatch> = buildList {
+        if (needs.colorContent == true && target.supportsColor != true) {
+            add(Mismatch("color", "ملون", if (target.supportsColor == null) "غير مؤكد" else "أبيض وأسود", true))
+        }
+        if (needs.wantsDuplex && target.supportsDuplex != true) {
+            add(Mismatch("duplex", "وجهين", if (target.supportsDuplex == null) "غير مؤكد" else "وجه واحد", true))
+        }
+    }
+}
