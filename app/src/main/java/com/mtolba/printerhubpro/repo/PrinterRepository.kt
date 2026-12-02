@@ -95,6 +95,7 @@ import com.mtolba.printerhubpro.printing.JobCheckpointJournal
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
+import com.mtolba.printerhubpro.printing.PrintJobQueue
 import com.mtolba.printerhubpro.printing.SecurePrintGuard
 import com.mtolba.printerhubpro.printing.WaitingJobInfo
 import com.mtolba.printerhubpro.printing.WaitingJobObserver
@@ -281,6 +282,14 @@ class PrinterRepository(
             override suspend fun onLeftQueue(jobId: String) = queuedJobDao.delete(jobId)
         }
     )
+
+    /**
+     * Spec 29/33: the queue the print path writes to, and the one the health report reads.
+     * Process-wide through [PrintJobQueueHolder] because the repository is constructed in more
+     * than one place and a queue per construction would mean a health report that never sees the
+     * jobs the print path enqueued.
+     */
+    private val printJobQueue = PrintJobQueueHolder.queue
 
     /** Prints that were still waiting for their turn when the app last died (nothing was sent). */
     suspend fun lostWaitingJobs(): List<QueuedPrintJobEntity> {
@@ -4153,7 +4162,30 @@ class PrinterRepository(
                 printerId,
                 info = WaitingJobInfo(key, printerId, key.substringBefore('|'))
             ) {
-                jobJournal.runJournaled(key, printerId, secondPressConfirms = !interruptedSendDialogAvailable, block = block)
+                // Spec 29/33: the queue is fed here, after the duplicate guard and at the point the
+                // checkpoint is created, so a job the guard refused never enters it - a refused
+                // submission is not a job. The id is the submission key, the same identifier the
+                // journal uses, so a queue row and a checkpoint row name the same job and a health
+                // report is about ids the rest of the app knows.
+                printJobQueue.enqueue(key, printerId)
+                val outcome = try {
+                    jobJournal.runJournaled(
+                        key = key,
+                        printerId = printerId,
+                        secondPressConfirms = !interruptedSendDialogAvailable,
+                        block = block
+                    )
+                } catch (t: Throwable) {
+                    // The journal rethrows a failed or cancelled send. The queue has to hear about it
+                    // here, or a job that threw stays in the queue as if it were still moving.
+                    printJobQueue.fail(key)
+                    throw t
+                }
+                // The submission is over either way: accepted by the transport, refused, or failed.
+                // DONE here means "left the queue", not "printed" - whether paper came out is the
+                // journal's question, and it answers it only from printer evidence.
+                if (outcome.isSuccess) printJobQueue.complete(key) else printJobQueue.fail(key)
+                outcome
             }
         }
     }
@@ -6324,4 +6356,13 @@ data class SecurePrintOffer(
         /** The printer was not asked, could not be reached, or did not answer. */
         fun unknown() = SecurePrintOffer("UNKNOWN", 0, null)
     }
+}
+
+/**
+ * Holds the one [PrintJobQueue] for the process. See [PrinterRepository]'s `printJobQueue`: the queue
+ * cannot be an instance field because the repository is constructed in four places and the health
+ * report has to see the jobs the print path enqueued.
+ */
+private object PrintJobQueueHolder {
+    val queue = PrintJobQueue()
 }
