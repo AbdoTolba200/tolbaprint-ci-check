@@ -157,6 +157,18 @@ impl ReportedAttributes {
     }
 }
 
+/// Zero is a stated limit, not an absence: the device supports PINs and will not take
+/// one. A negative or unreadable number is not a limit at all.
+fn classify_pin_limit(limit: i64) -> JobPasswordSupport {
+    if limit < 0 {
+        JobPasswordSupport::NotReported
+    } else if limit == 0 {
+        JobPasswordSupport::Disabled
+    } else {
+        JobPasswordSupport::UpTo(limit as u32)
+    }
+}
+
 fn parse_value_tag(raw: &str) -> u8 {
     let trimmed = raw.trim();
     let hex = trimmed
@@ -391,6 +403,21 @@ impl IppCapabilityExtractor {
             );
         }
 
+        // Spec 43 secure print: what the device said about PIN support, kept as one of
+        // three states. Offering a PIN field or refusing a PIN is the print pipeline's
+        // decision; this records the report and nothing more.
+        capabilities.job_password_support = self.parse_job_password_support(&attributes);
+        if capabilities.job_password_support != JobPasswordSupport::NotReported {
+            let evidence_value = serde_json::to_value(capabilities.job_password_support)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::JOB_PASSWORD_SUPPORT,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
         // Always add IPP as supported protocol
         capabilities.supported_protocols.push(Protocol::IPP);
 
@@ -405,6 +432,35 @@ impl IppCapabilityExtractor {
             confidence,
             raw_attributes: raw_attribute_map(&attributes),
         }
+    }
+
+
+    /// PWG 5100.11 states the PIN limits with two attributes.
+    /// `job-password-length-supported` is a rangeOfInteger of accepted character counts;
+    /// `job-password-supported` is the set of accepted characters, and for a device that
+    /// reports only that one, the length of the set is the only limit it has stated.
+    /// Prefer the explicit range, fall back to the set, and when neither says anything
+    /// usable the device told us nothing: the state stays NotReported. No limit is
+    /// invented, and nothing is clamped to a remembered maximum.
+    fn parse_job_password_support(&self, attributes: &ReportedAttributes) -> JobPasswordSupport {
+        if let Some((_low, high)) = attributes.range("job-password-length-supported") {
+            return classify_pin_limit(high);
+        }
+        let Some(reported) = attributes.all("job-password-supported").into_iter().next() else {
+            return JobPasswordSupport::NotReported;
+        };
+        if let Some(limit) = reported.integer() {
+            return classify_pin_limit(limit);
+        }
+        // textWithoutLanguage and nameWithoutLanguage only. A keyword that happens to be
+        // three characters long is not a claim that three-character PINs are accepted.
+        if matches!(reported.tag, 0x41 | 0x42) {
+            let characters = reported.value.trim().chars().count();
+            if characters > 0 {
+                return JobPasswordSupport::UpTo(characters as u32);
+            }
+        }
+        JobPasswordSupport::NotReported
     }
 
     /// `media-size-supported` is a set of collections: 0x34 begins one, 0x4A names a
