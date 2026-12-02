@@ -326,6 +326,11 @@ impl PrinterCapabilities {
     pub fn merge(&mut self, other: PrinterCapabilities) {
         self.attribute_evidence.merge(&other.attribute_evidence);
         self.job_password_support = self.job_password_support.merge(other.job_password_support);
+        for hold in other.job_hold_until_supported {
+            if !self.job_hold_until_supported.contains(&hold) {
+                self.job_hold_until_supported.push(hold);
+            }
+        }
 
         // Merge media sizes (union)
         for size in other.supported_media_sizes {

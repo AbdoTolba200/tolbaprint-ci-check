@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::capabilities::ipp_extractor::{
+    job_hold_until_supported, job_password_support, ReportedAttributes,
+};
 use crate::capabilities::models::JobPasswordSupport;
 
 const IPP_VERSION_MAJOR: u8 = 0x01;
@@ -719,6 +722,11 @@ fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResp
     result.attributes = parsed.attributes.clone();
     result.job_id = parsed.job_id;
     result.job_state = parsed.job_state;
+    // The same two reads the capability extractor uses, so the submit-time caller and
+    // the stored snapshot cannot answer the secure-print clause differently.
+    let reported = ReportedAttributes::from_entries(&result.attributes);
+    result.job_password_support = job_password_support(&reported);
+    result.job_hold_until_supported = job_hold_until_supported(&reported);
 }
 
 fn base_result(

@@ -157,6 +157,35 @@ impl ReportedAttributes {
     }
 }
 
+/// The PIN answer for one response, as one function so the extractor and the
+/// get_printer_attributes result cannot answer it two different ways.
+pub fn job_password_support(attributes: &ReportedAttributes) -> JobPasswordSupport {
+    if let Some((_low, high)) = attributes.range("job-password-length-supported") {
+        return classify_pin_limit(high);
+    }
+    let Some(reported) = attributes.all("job-password-supported").into_iter().next() else {
+        return JobPasswordSupport::NotReported;
+    };
+    if let Some(limit) = reported.integer() {
+        return classify_pin_limit(limit);
+    }
+    // textWithoutLanguage and nameWithoutLanguage only. A keyword that happens to be
+    // three characters long is not a claim that three-character PINs are accepted.
+    if matches!(reported.tag, 0x41 | 0x42) {
+        let characters = reported.value.trim().chars().count();
+        if characters > 0 {
+            return JobPasswordSupport::UpTo(characters as u32);
+        }
+    }
+    JobPasswordSupport::NotReported
+}
+
+/// The deferral keywords a device accepts, in wire order, read by their keyword tag.
+/// Empty when the device reported none or answered out of band.
+pub fn job_hold_until_supported(attributes: &ReportedAttributes) -> Vec<String> {
+    attributes.keywords("job-hold-until-supported")
+}
+
 /// Zero is a stated limit, not an absence: the device supports PINs and will not take
 /// one. A negative or unreadable number is not a limit at all.
 fn classify_pin_limit(limit: i64) -> JobPasswordSupport {
@@ -418,6 +447,21 @@ impl IppCapabilityExtractor {
             );
         }
 
+        // PWG 5100.11 job-hold-until-supported: the keywords the device accepts for a
+        // deferred job. The list is what it sent; whether a particular hold is offered
+        // is the print pipeline's decision.
+        capabilities.job_hold_until_supported = job_hold_until_supported(&attributes);
+        if !capabilities.job_hold_until_supported.is_empty() {
+            let evidence_value = serde_json::to_value(&capabilities.job_hold_until_supported)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::JOB_HOLD_UNTIL,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
         // Always add IPP as supported protocol
         capabilities.supported_protocols.push(Protocol::IPP);
 
@@ -443,24 +487,7 @@ impl IppCapabilityExtractor {
     /// usable the device told us nothing: the state stays NotReported. No limit is
     /// invented, and nothing is clamped to a remembered maximum.
     fn parse_job_password_support(&self, attributes: &ReportedAttributes) -> JobPasswordSupport {
-        if let Some((_low, high)) = attributes.range("job-password-length-supported") {
-            return classify_pin_limit(high);
-        }
-        let Some(reported) = attributes.all("job-password-supported").into_iter().next() else {
-            return JobPasswordSupport::NotReported;
-        };
-        if let Some(limit) = reported.integer() {
-            return classify_pin_limit(limit);
-        }
-        // textWithoutLanguage and nameWithoutLanguage only. A keyword that happens to be
-        // three characters long is not a claim that three-character PINs are accepted.
-        if matches!(reported.tag, 0x41 | 0x42) {
-            let characters = reported.value.trim().chars().count();
-            if characters > 0 {
-                return JobPasswordSupport::UpTo(characters as u32);
-            }
-        }
-        JobPasswordSupport::NotReported
+        job_password_support(attributes)
     }
 
     /// `media-size-supported` is a set of collections: 0x34 begins one, 0x4A names a
