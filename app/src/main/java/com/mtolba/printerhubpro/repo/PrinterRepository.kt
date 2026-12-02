@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.ai.*
 import com.mtolba.printerhubpro.core.DiagnosticsEngine
 import com.mtolba.printerhubpro.core.DiscoveryCoreEngine
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.core.IppJobStateMapper
 import com.mtolba.printerhubpro.core.JobCancelMessages
 import com.mtolba.printerhubpro.core.JobTrackingEngine
