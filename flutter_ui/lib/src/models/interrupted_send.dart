@@ -16,6 +16,7 @@ class InterruptedSendVm {
     this.attempt = 0,
     this.detail = '',
     this.state = InterruptedSendState.unknown,
+    this.stage = InterruptedSendStage.unknown,
     this.pagesPrintedKnown = false,
     this.confirmedUnits,
     this.uncertainUnits,
@@ -37,6 +38,10 @@ class InterruptedSendVm {
   /// What the evidence supports. [InterruptedSendState.unknown] means the engine did
   /// not name a state, or named one this build does not know - it is not a verdict.
   final InterruptedSendState state;
+
+  /// Where the journal had got to. Only meaningful inside the TERMINAL state; see
+  /// [InterruptedSendStage].
+  final InterruptedSendStage stage;
 
   /// True only when a confirmed count exists. False is NOT "nothing printed": it means
   /// no plan was recorded, so the units below are null and the app must say it cannot
@@ -110,6 +115,45 @@ enum InterruptedSendState {
   }
 }
 
+/// The checkpoint stage the journal recorded for this send.
+///
+/// Read it only when [InterruptedSendVm.state] is [InterruptedSendState.terminal]. The engine
+/// derives TERMINAL from the stage being COMPLETED or FAILED (PrintRecoveryOnStart.describe:
+/// `checkpoint.stage.terminal -> TERMINAL`), so outside that state the stage says where the job
+/// was when the app stopped, not what came of it - a no-plan item still carries PREPARED,
+/// SENDING or INTERRUPTED_UNCERTAIN while its state reads NO_PROGRESS_RECORDED.
+///
+/// [unknown] is the client's own member, for a bridge that sent no stage or one this build does
+/// not know. It is the absence of a stage, not a stage.
+enum InterruptedSendStage {
+  prepared,
+  sending,
+  accepted,
+  completed,
+  failed,
+  interruptedUncertain,
+  unknown;
+
+  static InterruptedSendStage fromWire(Object? raw) {
+    switch ('${raw ?? ''}'.trim().toUpperCase()) {
+      case 'PREPARED':
+        return InterruptedSendStage.prepared;
+      case 'SENDING':
+        return InterruptedSendStage.sending;
+      case 'ACCEPTED':
+        return InterruptedSendStage.accepted;
+      case 'COMPLETED':
+        return InterruptedSendStage.completed;
+      case 'FAILED':
+        return InterruptedSendStage.failed;
+      case 'INTERRUPTED_UNCERTAIN':
+        return InterruptedSendStage.interruptedUncertain;
+      default:
+        return InterruptedSendStage.unknown;
+    }
+  }
+}
+
 /// The whole `getInterruptedSends` reply: the items plus the two counts the UI would
 /// otherwise have to compute from a list it may render lazily.
 ///
@@ -144,6 +188,7 @@ class InterruptedSendsReport {
           attempt: _intOrNull(i['attempt']) ?? 0,
           detail: '${i['detail'] ?? ''}',
           state: InterruptedSendState.fromWire(i['state']),
+          stage: InterruptedSendStage.fromWire(i['stage']),
           // Read as sent; only an explicit true makes it known.
           pagesPrintedKnown: i['pagesPrintedKnown'] == true,
           confirmedUnits: _intOrNull(i['confirmedUnits']),

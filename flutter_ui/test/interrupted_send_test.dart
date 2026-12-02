@@ -17,6 +17,7 @@ import 'package:tolbaprint_flutter_ui/src/widgets/interrupted_send_strings.dart'
 InterruptedSendVm _send({
   String key = 'k1',
   InterruptedSendState state = InterruptedSendState.resumableFromRecordedUnits,
+  InterruptedSendStage stage = InterruptedSendStage.unknown,
   bool known = true,
   int? confirmed,
   int? uncertain,
@@ -28,6 +29,7 @@ InterruptedSendVm _send({
       printerId: 'p1',
       updatedAtMs: 1700000000000,
       state: state,
+      stage: stage,
       pagesPrintedKnown: known,
       confirmedUnits: confirmed,
       uncertainUnits: uncertain,
@@ -344,6 +346,90 @@ void main() {
           expect(body.trim(), isNotEmpty);
         }
       }
+    });
+  });
+
+  group('the stage, read only inside TERMINAL', () {
+    test('the stage names arrive as themselves, and anything else is unknown', () {
+      expect(InterruptedSendStage.fromWire('COMPLETED'), InterruptedSendStage.completed);
+      expect(InterruptedSendStage.fromWire('FAILED'), InterruptedSendStage.failed);
+      expect(InterruptedSendStage.fromWire('SENDING'), InterruptedSendStage.sending);
+      expect(InterruptedSendStage.fromWire('INTERRUPTED_UNCERTAIN'),
+          InterruptedSendStage.interruptedUncertain);
+      expect(InterruptedSendStage.fromWire(' failed '), InterruptedSendStage.failed);
+      expect(InterruptedSendStage.fromWire(null), InterruptedSendStage.unknown,
+          reason: 'a bridge that sends no stage must not be read as any stage');
+      expect(InterruptedSendStage.fromWire('PARTIAL'), InterruptedSendStage.unknown,
+          reason: 'a stage this build does not know is the absence of a stage, not a guess');
+    });
+
+    test('an item carries its stage, and a missing one stays unknown', () {
+      final withStage = InterruptedSendsReport.fromMap({
+        'ok': true,
+        'items': [
+          {'submissionKey': 'k1', 'printerId': 'p1', 'state': 'TERMINAL', 'stage': 'COMPLETED'},
+        ],
+      }).items.single;
+      expect(withStage.state, InterruptedSendState.terminal);
+      expect(withStage.stage, InterruptedSendStage.completed);
+
+      final without = InterruptedSendsReport.fromMap({
+        'ok': true,
+        'items': [
+          {'submissionKey': 'k2', 'printerId': 'p1', 'state': 'TERMINAL'},
+        ],
+      }).items.single;
+      expect(without.stage, InterruptedSendStage.unknown,
+          reason: 'the state arrived and the stage did not: the title must fall back, not guess');
+    });
+
+    test('TERMINAL says which of the two it was, in both languages, and claims no print', () {
+      final cases = <MapEntry<InterruptedSendStage, String>>[
+        const MapEntry(InterruptedSendStage.completed, 'titleTerminalCompleted'),
+        const MapEntry(InterruptedSendStage.failed, 'titleTerminalFailed'),
+      ];
+      for (final c in cases) {
+        final s = _send(
+            state: InterruptedSendState.terminal, stage: c.key, confirmed: 0, remaining: 6);
+        for (final lang in ['ar', 'en']) {
+          final title = interruptedTitle(s, lang);
+          expect(title, interruptedText(lang, c.value),
+              reason: 'TERMINAL with stage ${c.key.name} must use its own sentence ($lang)');
+          expect(title.contains('@'), isFalse, reason: 'placeholder left in "$title"');
+          expect(title.toLowerCase().contains('printed'), isFalse,
+              reason: 'a stage is the record\'s own note, not proof that paper came out: "$title"');
+          expect(RegExp(r'[\u0600-\u06FF]').hasMatch(title), lang == 'ar',
+              reason: 'title is not in the language asked for ($lang): "$title"');
+        }
+      }
+    });
+
+    test('TERMINAL with an absent, unknown or non-terminal stage keeps the neutral title', () {
+      final stages = <InterruptedSendStage>[
+        InterruptedSendStage.unknown,
+        InterruptedSendStage.sending,
+        InterruptedSendStage.interruptedUncertain,
+      ];
+      for (final stage in stages) {
+        final s = _send(
+            state: InterruptedSendState.terminal, stage: stage, confirmed: 0, remaining: 6);
+        expect(interruptedTitle(s, 'en'), interruptedText('en', 'titleTerminal'),
+            reason: 'stage ${stage.name} cannot say which outcome it was, so the neutral title '
+                'must stand rather than guessing completed or failed');
+      }
+    });
+
+    test('state is read before stage: a terminal stage outside TERMINAL says nothing', () {
+      final s = _send(
+        state: InterruptedSendState.resumableFromRecordedUnits,
+        stage: InterruptedSendStage.completed,
+        confirmed: 3,
+        remaining: 4,
+      );
+      expect(interruptedTitle(s, 'en'), interruptedText('en', 'titleStopped'),
+          reason: 'a job that never reached a terminal state still carries a live stage; the '
+              'state decides which sentence family is used, and the stage is read only inside '
+              'TERMINAL (${_why(s)})');
     });
   });
 

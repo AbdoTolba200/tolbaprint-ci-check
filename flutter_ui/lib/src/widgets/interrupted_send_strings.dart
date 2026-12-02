@@ -86,6 +86,18 @@ const Map<String, Map<String, String>> _is = {
     'ar': 'السجل أغلق هذا الإرسال بالفعل',
     'en': 'The record has already closed this send',
   },
+  // Read only inside the TERMINAL state, and only from the stage: TERMINAL covers COMPLETED
+  // and FAILED both, and the stage is what separates them. Both sentences attribute the
+  // verdict to the record. Neither says the pages came out - a stage is the journal's own
+  // note, not proof that paper left the printer.
+  'titleTerminalCompleted': {
+    'ar': 'السجل يقول إن هذا الإرسال اكتمل',
+    'en': 'The record says this send completed',
+  },
+  'titleTerminalFailed': {
+    'ar': 'السجل يقول إن هذا الإرسال فشل',
+    'en': 'The record says this send failed',
+  },
   'bodyResume': {
     'ar': 'السجل يقول إن @c انتهت، و@r ما زالت للإرسال.',
     'en': 'The record counts @c done and @r still to send.',
@@ -123,12 +135,23 @@ String _fill(String lang, String key, Map<String, int> values) {
 /// With no units the old title stands: the app really cannot tell whether printing
 /// finished. With units it says what happened instead of claiming ignorance.
 String interruptedTitle(InterruptedSendVm send, String lang) {
-  if (!send.hasUnits) return interruptedText(lang, 'title');
-  // TERMINAL says the send is over and nothing about what printed: the engine's own
-  // meaning for it is not confirmed, and "over" is true whether it finished or failed.
+  // State first, always. TERMINAL is the only state in which the stage says what came of the
+  // job; reading the stage outside it would build a confident sentence out of a stage that
+  // describes where a job was, not how it ended.
   if (send.state == InterruptedSendState.terminal) {
-    return interruptedText(lang, 'titleTerminal');
+    // Inside TERMINAL, the stage is what separates the two outcomes TERMINAL covers. An
+    // absent, unrecognised or non-terminal stage falls back to the neutral title rather than
+    // guessing which of the two it was.
+    switch (send.stage) {
+      case InterruptedSendStage.completed:
+        return interruptedText(lang, 'titleTerminalCompleted');
+      case InterruptedSendStage.failed:
+        return interruptedText(lang, 'titleTerminalFailed');
+      default:
+        return interruptedText(lang, 'titleTerminal');
+    }
   }
+  if (!send.hasUnits) return interruptedText(lang, 'title');
   return interruptedText(lang, 'titleStopped');
 }
 
