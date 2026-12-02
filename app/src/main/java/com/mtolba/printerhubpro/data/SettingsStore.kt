@@ -57,6 +57,7 @@ object SecretSettings {
     /** Secret keys written by this build. */
     val KEYS: Set<String> = setOf(
         "snmpCommunity",
+        "snmpV3AuthPass",
         "printerPin",
         "printerPassword",
         "tlsPin",
@@ -73,7 +74,8 @@ object SecretSettings {
         "tlsPin",
         "ippCredential",
         "authToken",
-        "apiKey"
+        "apiKey",
+        "snmpV3AuthPass"
     )
 
     fun isSecret(key: String): Boolean {

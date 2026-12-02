@@ -42,4 +42,12 @@ class SecretSettingsTest {
     @Test
     fun declaredKeysAllReportAsSecret() =
         assertTrue(SecretSettings.all().all { SecretSettings.isSecret(it) })
+
+    @Test
+    fun snmpV3PassphraseIsSecretButNotUsername() {
+        assertTrue(SecretSettings.isSecret("snmpV3AuthPass"))
+        assertTrue(SecretSettings.isSecret("snmpV3AuthPass:10.0.0.5"))
+        assertFalse(SecretSettings.isSecret("snmpV3Username"))
+        assertFalse(SecretSettings.isSecret("snmpV3AuthProtocol"))
+    }
 }
