@@ -325,6 +325,182 @@ pub fn probe_printer(
     }
 }
 
+/// RFC 3805 columns. Each constant names a table *column*, never an instance.
+///
+/// prtInputTable is INDEX { hrDeviceIndex, prtInputIndex }, prtMarkerSuppliesTable is
+/// INDEX { hrDeviceIndex, prtMarkerSuppliesIndex } and prtOutputTable is
+/// INDEX { hrDeviceIndex, prtOutputIndex }, so an instance is
+/// `<column>.<hrDeviceIndex>.<tableIndex>`. Asking for `<column>.<tableIndex>` is the wrong
+/// request: a compliant agent answers noSuchInstance, which is what this module used to do.
+const PRT_INPUT_NAME: &str = "1.3.6.1.2.1.43.8.2.1.13";
+const PRT_INPUT_MAX_CAPACITY: &str = "1.3.6.1.2.1.43.8.2.1.9";
+const PRT_INPUT_CURRENT_LEVEL: &str = "1.3.6.1.2.1.43.8.2.1.10";
+const PRT_INPUT_STATUS: &str = "1.3.6.1.2.1.43.8.2.1.11";
+const PRT_INPUT_MEDIA_NAME: &str = "1.3.6.1.2.1.43.8.2.1.12";
+const PRT_INPUT_MEDIA_TYPE: &str = "1.3.6.1.2.1.43.8.2.1.21";
+
+const PRT_OUTPUT_NAME: &str = "1.3.6.1.2.1.43.9.2.1.7";
+const PRT_OUTPUT_MAX_CAPACITY: &str = "1.3.6.1.2.1.43.9.2.1.4";
+const PRT_OUTPUT_REMAINING: &str = "1.3.6.1.2.1.43.9.2.1.5";
+
+const PRT_MARKER_SUPPLIES_NAME: &str = "1.3.6.1.2.1.43.11.1.1.6";
+const PRT_MARKER_SUPPLIES_MAX: &str = "1.3.6.1.2.1.43.11.1.1.8";
+const PRT_MARKER_SUPPLIES_LEVEL: &str = "1.3.6.1.2.1.43.11.1.1.9";
+
+/// Cap on GETNEXT steps per column, so a broken agent that never leaves the subtree cannot
+/// hold the probe open. Eight supplies, six input trays and four output bins all fit.
+const MAX_WALK_STEPS: usize = 32;
+
+/// One column subtree as the agent answered it: (oid, decoded value) in answer order.
+type WalkedColumn = Vec<(String, String)>;
+
+/// True when `oid` is `column` plus at least one index sub-identifier.
+fn is_in_column(column: &str, oid: &str) -> bool {
+    if !oid.starts_with(column) {
+        return false;
+    }
+    let rest = &oid[column.len()..];
+    rest.starts_with('.') && rest.len() > 1
+}
+
+/// The index sub-identifiers that follow `column`, or None when `oid` is not in it.
+fn index_suffix(column: &str, oid: &str) -> Option<Vec<i64>> {
+    if !is_in_column(column, oid) {
+        return None;
+    }
+    let rest = &oid[column.len() + 1..];
+    let mut parts = Vec::new();
+    for part in rest.split('.') {
+        parts.push(part.parse::<i64>().ok()?);
+    }
+    Some(parts)
+}
+
+/// The value for table row `index`, from the instances the agent actually answered.
+///
+/// Both forms real agents use are accepted: the compliant `<column>.<hrDeviceIndex>.<index>`
+/// and the single-index `<column>.<index>` some firmware answers. A two-component suffix wins
+/// because it is the compliant form. Rows are looked up by index rather than by position, so
+/// an agent that answers out of order, or a walk that was cut short, still reads correctly and
+/// never invents a row it did not see.
+fn value_for_index(column: &str, rows: &WalkedColumn, index: i64) -> Option<String> {
+    let mut single: Option<&String> = None;
+    for (oid, value) in rows {
+        let suffix = match index_suffix(column, oid) {
+            Some(suffix) => suffix,
+            None => continue,
+        };
+        if suffix.len() == 2 && suffix[1] == index {
+            return Some(value.clone());
+        }
+        if suffix.len() == 1 && suffix[0] == index {
+            single = Some(value);
+        }
+    }
+    single.cloned()
+}
+
+/// Read one value for a table row: from the walk when the agent answered a walk at all,
+/// otherwise from a plain two-index GET, which is the fallback for agents that refuse GETNEXT.
+#[allow(clippy::too_many_arguments)]
+fn column_value(
+    walked: &WalkedColumn,
+    column: &str,
+    index: i64,
+    host: &str,
+    community: &str,
+    timeout: Duration,
+    request_count: &mut i32,
+    diagnostics: &mut Vec<String>,
+    oid_values: &mut Vec<SnmpValueEntry>,
+) -> String {
+    if !walked.is_empty() {
+        return match value_for_index(column, walked, index) {
+            Some(value) => value,
+            None => {
+                diagnostics.push(format!("{} has no row for index {}", column, index));
+                String::new()
+            }
+        };
+    }
+    let fallback_oid = format!("{}.1.{}", column, index);
+    query_optional(
+        host,
+        community,
+        &fallback_oid,
+        timeout,
+        request_count,
+        diagnostics,
+        oid_values,
+    )
+}
+
+/// Walk a column subtree with GETNEXT and collect whatever instances come back.
+#[allow(clippy::too_many_arguments)]
+fn walk_column(
+    host: &str,
+    community: &str,
+    column: &str,
+    timeout: Duration,
+    request_count: &mut i32,
+    diagnostics: &mut Vec<String>,
+    oid_values: &mut Vec<SnmpValueEntry>,
+) -> WalkedColumn {
+    let mut get_next = |oid: &str| snmp_get_next(host, community, oid, timeout);
+    walk_with(&mut get_next, column, request_count, diagnostics, oid_values)
+}
+
+/// The walk itself, with the transport injected so the awkward-agent cases can be tested
+/// without a socket. `get_next` is called with the cursor OID and returns one varbind.
+fn walk_with<F>(
+    get_next: &mut F,
+    column: &str,
+    request_count: &mut i32,
+    diagnostics: &mut Vec<String>,
+    oid_values: &mut Vec<SnmpValueEntry>,
+) -> WalkedColumn
+where
+    F: FnMut(&str) -> Result<SnmpDecodedValue, String>,
+{
+    let mut rows = WalkedColumn::new();
+    let mut cursor = column.to_string();
+    for _ in 0..MAX_WALK_STEPS {
+        *request_count += 1;
+        let decoded = match get_next(&cursor) {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                diagnostics.push(format!("walk {} stopped: {}", column, error));
+                break;
+            }
+        };
+        // endOfMibView (0x82) and noSuchInstance (0x81) end the walk; they are not values.
+        if decoded.tag == 0x81 || decoded.tag == 0x82 {
+            diagnostics.push(format!("walk {} ended at {}", column, decoded.oid));
+            break;
+        }
+        // An agent that answers the same OID it was asked about is not making progress;
+        // stop rather than filling the column with duplicates up to the step cap.
+        if decoded.oid == cursor {
+            diagnostics.push(format!("walk {} stuck at {}", column, decoded.oid));
+            break;
+        }
+        if !is_in_column(column, &decoded.oid) {
+            diagnostics.push(format!("walk {} ended at {}", column, decoded.oid));
+            break;
+        }
+        let text = decode_value(decoded.tag, &decoded.value);
+        oid_values.push(SnmpValueEntry {
+            oid: decoded.oid.clone(),
+            value: text.clone(),
+            value_type: value_tag_name(decoded.tag).to_string(),
+            reported: true,
+        });
+        cursor = decoded.oid.clone();
+        rows.push((decoded.oid, text));
+    }
+    rows
+}
+
 fn collect_trays(
     host: &str,
     community: &str,
@@ -333,77 +509,56 @@ fn collect_trays(
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
 ) -> Vec<SnmpTrayState> {
+    let mut walk = |column: &str| {
+        walk_column(
+            host,
+            community,
+            column,
+            timeout,
+            request_count,
+            diagnostics,
+            oid_values,
+        )
+    };
+    let names = walk(PRT_INPUT_NAME);
+    let capacities = walk(PRT_INPUT_MAX_CAPACITY);
+    let levels = walk(PRT_INPUT_CURRENT_LEVEL);
+    let statuses = walk(PRT_INPUT_STATUS);
+    let media_names = walk(PRT_INPUT_MEDIA_NAME);
+    let media_types = walk(PRT_INPUT_MEDIA_TYPE);
+
     let mut trays = Vec::new();
     for index in 1..=6 {
-        let name_oid = format!("1.3.6.1.2.1.43.8.2.1.18.{}", index);
-        let max_oid = format!("1.3.6.1.2.1.43.8.2.1.9.{}", index);
-        let level_oid = format!("1.3.6.1.2.1.43.8.2.1.10.{}", index);
-        let status_oid = format!("1.3.6.1.2.1.43.8.2.1.11.{}", index);
-        let media_oid = format!("1.3.6.1.2.1.43.8.2.1.12.{}", index);
-        // prtInputMediaType (RFC 3805, column 21).
-        let media_type_oid = format!("1.3.6.1.2.1.43.8.2.1.21.{}", index);
-
-        let name = query_optional(
-            host,
-            community,
-            &name_oid,
-            timeout,
-            request_count,
-            diagnostics,
+        let idx = index as i64;
+        let name = column_value(
+            &names, PRT_INPUT_NAME, idx, host, community, timeout, request_count, diagnostics,
             oid_values,
         );
-        let capacity = query_optional(
-            host,
-            community,
-            &max_oid,
-            timeout,
-            request_count,
-            diagnostics,
+        let capacity = column_value(
+            &capacities, PRT_INPUT_MAX_CAPACITY, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
+        )
+        .parse::<i32>()
+        .unwrap_or(-1);
+        let level = column_value(
+            &levels, PRT_INPUT_CURRENT_LEVEL, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
+        )
+        .parse::<i32>()
+        .unwrap_or(-1);
+        let status_code = column_value(
+            &statuses, PRT_INPUT_STATUS, idx, host, community, timeout, request_count, diagnostics,
             oid_values,
         )
         .parse::<i32>()
         .unwrap_or(-1);
-        let level = query_optional(
-            host,
-            community,
-            &level_oid,
-            timeout,
-            request_count,
-            diagnostics,
-            oid_values,
-        )
-        .parse::<i32>()
-        .unwrap_or(-1);
-        let status_code = query_optional(
-            host,
-            community,
-            &status_oid,
-            timeout,
-            request_count,
-            diagnostics,
-            oid_values,
-        )
-        .parse::<i32>()
-        .unwrap_or(-1);
-
-        let media_name = query_optional(
-            host,
-            community,
-            &media_oid,
-            timeout,
-            request_count,
-            diagnostics,
-            oid_values,
+        let media_name = column_value(
+            &media_names, PRT_INPUT_MEDIA_NAME, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
         );
-
-        let media_type = clean_media_type(&query_optional(
-            host,
-            community,
-            &media_type_oid,
-            timeout,
-            request_count,
-            diagnostics,
-            oid_values,
+        let media_type = clean_media_type(&column_value(
+            &media_types, PRT_INPUT_MEDIA_TYPE, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
         ));
 
         if name.is_empty() && capacity < 0 && level < 0 && status_code < 0 {
@@ -428,6 +583,7 @@ fn collect_trays(
     trays
 }
 
+
 /// Walks prtOutputTable rows 1..=4. Columns (RFC 3805): 4 MaxCapacity,
 /// 5 RemainingCapacity, 7 Name. Rows with no data at all are skipped.
 fn collect_output_trays(
@@ -438,22 +594,40 @@ fn collect_output_trays(
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
 ) -> Vec<SnmpOutputTrayState> {
+    let mut walk = |column: &str| {
+        walk_column(
+            host,
+            community,
+            column,
+            timeout,
+            request_count,
+            diagnostics,
+            oid_values,
+        )
+    };
+    let names = walk(PRT_OUTPUT_NAME);
+    let maxima = walk(PRT_OUTPUT_MAX_CAPACITY);
+    let remaining_rows = walk(PRT_OUTPUT_REMAINING);
+
     let mut bins = Vec::new();
     for index in 1..=4 {
-        let mut get = |column: u32| {
-            query_optional(
-                host,
-                community,
-                &format!("1.3.6.1.2.1.43.9.2.1.{}.{}", column, index),
-                timeout,
-                request_count,
-                diagnostics,
-                oid_values,
-            )
-        };
-        let max_capacity = get(4).parse::<i32>().unwrap_or(-1);
-        let remaining = get(5).parse::<i32>().unwrap_or(-1);
-        let name = get(7);
+        let idx = index as i64;
+        let name = column_value(
+            &names, PRT_OUTPUT_NAME, idx, host, community, timeout, request_count, diagnostics,
+            oid_values,
+        );
+        let max_capacity = column_value(
+            &maxima, PRT_OUTPUT_MAX_CAPACITY, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
+        )
+        .parse::<i32>()
+        .unwrap_or(-1);
+        let remaining = column_value(
+            &remaining_rows, PRT_OUTPUT_REMAINING, idx, host, community, timeout, request_count,
+            diagnostics, oid_values,
+        )
+        .parse::<i32>()
+        .unwrap_or(-1);
         if name.is_empty() && max_capacity < 0 && remaining == -1 {
             continue;
         }
@@ -471,6 +645,7 @@ fn collect_output_trays(
     }
     bins
 }
+
 
 /// Trims and strips control characters from an SNMP text value.
 fn clean_media_type(raw: &str) -> String {
@@ -506,25 +681,41 @@ fn collect_consumables(
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
 ) -> Vec<SnmpConsumableState> {
-    let mut consumables = Vec::new();
-    for index in 1..=8 {
-        let name_oid = format!("1.3.6.1.2.1.43.11.1.1.6.{}", index);
-        let max_oid = format!("1.3.6.1.2.1.43.11.1.1.8.{}", index);
-        let level_oid = format!("1.3.6.1.2.1.43.11.1.1.9.{}", index);
-
-        let name = query_optional(
+    let mut walk = |column: &str| {
+        walk_column(
             host,
             community,
-            &name_oid,
+            column,
+            timeout,
+            request_count,
+            diagnostics,
+            oid_values,
+        )
+    };
+    let names = walk(PRT_MARKER_SUPPLIES_NAME);
+    let maxima = walk(PRT_MARKER_SUPPLIES_MAX);
+    let levels = walk(PRT_MARKER_SUPPLIES_LEVEL);
+
+    let mut consumables = Vec::new();
+    for index in 1..=8 {
+        let idx = index as i64;
+        let name = column_value(
+            &names,
+            PRT_MARKER_SUPPLIES_NAME,
+            idx,
+            host,
+            community,
             timeout,
             request_count,
             diagnostics,
             oid_values,
         );
-        let max_capacity = query_optional(
+        let max_capacity = column_value(
+            &maxima,
+            PRT_MARKER_SUPPLIES_MAX,
+            idx,
             host,
             community,
-            &max_oid,
             timeout,
             request_count,
             diagnostics,
@@ -532,10 +723,12 @@ fn collect_consumables(
         )
         .parse::<i32>()
         .unwrap_or(-1);
-        let level = query_optional(
+        let level = column_value(
+            &levels,
+            PRT_MARKER_SUPPLIES_LEVEL,
+            idx,
             host,
             community,
-            &level_oid,
             timeout,
             request_count,
             diagnostics,
@@ -563,6 +756,7 @@ fn collect_consumables(
     }
     consumables
 }
+
 
 fn query_optional(
     host: &str,
@@ -697,6 +891,26 @@ fn snmp_get(
     oid: &str,
     timeout: Duration,
 ) -> Result<SnmpDecodedValue, String> {
+    snmp_request(host, community, oid, timeout, 0xA0)
+}
+
+/// GETNEXT: the request the walk uses. Same transport, different PDU tag.
+fn snmp_get_next(
+    host: &str,
+    community: &str,
+    oid: &str,
+    timeout: Duration,
+) -> Result<SnmpDecodedValue, String> {
+    snmp_request(host, community, oid, timeout, 0xA1)
+}
+
+fn snmp_request(
+    host: &str,
+    community: &str,
+    oid: &str,
+    timeout: Duration,
+    pdu_tag: u8,
+) -> Result<SnmpDecodedValue, String> {
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("bind failed: {}", e))?;
     socket
         .set_read_timeout(Some(timeout))
@@ -707,7 +921,7 @@ fn snmp_get(
 
     let addr = resolve_snmp_addr(host)?;
     let request_id = next_request_id();
-    let packet = build_snmp_get_request(community, request_id, oid)?;
+    let packet = build_snmp_request(community, request_id, oid, pdu_tag)?;
     socket
         .send_to(&packet, addr)
         .map_err(|e| format!("send failed: {}", e))?;
@@ -743,12 +957,17 @@ fn next_request_id() -> i32 {
     (now.as_millis() as i32) & 0x7fffffff
 }
 
-fn build_snmp_get_request(community: &str, request_id: i32, oid: &str) -> Result<Vec<u8>, String> {
+fn build_snmp_request(
+    community: &str,
+    request_id: i32,
+    oid: &str,
+    pdu_tag: u8,
+) -> Result<Vec<u8>, String> {
     let oid_encoded = encode_oid(oid)?;
     let var_bind = ber_sequence(&[ber_oid(&oid_encoded), ber_null()]);
     let var_bind_list = ber_sequence(&[var_bind]);
     let pdu = ber_constructed(
-        0xA0,
+        pdu_tag,
         &[
             ber_integer(request_id),
             ber_integer(0),
@@ -1189,5 +1408,185 @@ mod tests {
         // A reported capacity still drives LOW and OK from the ratio.
         assert_eq!(map_consumable_state(5, 100), "LOW");
         assert_eq!(map_consumable_state(60, 100), "OK");
+    }
+}
+
+
+#[cfg(test)]
+mod column_index_tests {
+    use super::*;
+
+    fn rows(pairs: &[(&str, &str)]) -> WalkedColumn {
+        pairs
+            .iter()
+            .map(|(o, v)| (o.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn compliant_two_index_rows_are_read_by_table_index() {
+        let walked = rows(&[
+            ("1.3.6.1.2.1.43.11.1.1.9.1.1", "4200"),
+            ("1.3.6.1.2.1.43.11.1.1.9.1.2", "1200"),
+        ]);
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 1), Some("4200".to_string()));
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 2), Some("1200".to_string()));
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 3), None);
+    }
+
+    #[test]
+    fn single_index_rows_are_accepted_from_agents_that_answer_that_way() {
+        let walked = rows(&[
+            ("1.3.6.1.2.1.43.8.2.1.10.1", "180"),
+            ("1.3.6.1.2.1.43.8.2.1.10.2", "40"),
+        ]);
+        assert_eq!(value_for_index(PRT_INPUT_CURRENT_LEVEL, &walked, 1), Some("180".to_string()));
+        assert_eq!(value_for_index(PRT_INPUT_CURRENT_LEVEL, &walked, 2), Some("40".to_string()));
+    }
+
+    #[test]
+    fn out_of_order_rows_still_read_correctly() {
+        let walked = rows(&[
+            ("1.3.6.1.2.1.43.11.1.1.9.1.3", "10"),
+            ("1.3.6.1.2.1.43.11.1.1.9.1.1", "4200"),
+            ("1.3.6.1.2.1.43.11.1.1.9.1.2", "1200"),
+        ]);
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 1), Some("4200".to_string()));
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 3), Some("10".to_string()));
+    }
+
+    #[test]
+    fn a_cut_short_walk_does_not_invent_the_rows_it_never_saw() {
+        let walked = rows(&[("1.3.6.1.2.1.43.11.1.1.9.1.1", "4200")]);
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 1), Some("4200".to_string()));
+        assert_eq!(value_for_index(PRT_MARKER_SUPPLIES_LEVEL, &walked, 2), None);
+    }
+
+    #[test]
+    fn the_compliant_form_wins_when_both_forms_are_present() {
+        let walked = rows(&[
+            ("1.3.6.1.2.1.43.8.2.1.10.1", "999"),
+            ("1.3.6.1.2.1.43.8.2.1.10.1.1", "180"),
+        ]);
+        assert_eq!(value_for_index(PRT_INPUT_CURRENT_LEVEL, &walked, 1), Some("180".to_string()));
+    }
+
+    #[test]
+    fn a_neighbouring_column_is_not_part_of_this_one() {
+        assert!(is_in_column(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.10.1.1"));
+        assert!(!is_in_column(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.100.1.1"));
+        assert!(!is_in_column(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.10"));
+        assert!(!is_in_column(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.9.1.1"));
+        assert_eq!(index_suffix(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.10.1.1"), Some(vec![1, 1]));
+        assert_eq!(index_suffix(PRT_INPUT_CURRENT_LEVEL, "1.3.6.1.2.1.43.8.2.1.10"), None);
+    }
+
+    #[test]
+    fn the_fallback_oid_is_the_compliant_two_index_form() {
+        let column = PRT_MARKER_SUPPLIES_LEVEL;
+        let fallback = format!("{}.1.{}", column, 1);
+        assert_eq!(fallback, "1.3.6.1.2.1.43.11.1.1.9.1.1");
+        assert!(is_in_column(column, &fallback));
+    }
+}
+
+
+#[cfg(test)]
+mod walk_tests {
+    use super::*;
+
+    fn value(tag: u8, oid: &str, bytes: &[u8]) -> SnmpDecodedValue {
+        SnmpDecodedValue {
+            oid: oid.to_string(),
+            tag,
+            value: bytes.to_vec(),
+        }
+    }
+
+    fn run(answers: Vec<Result<SnmpDecodedValue, String>>, column: &str) -> WalkedColumn {
+        let mut iter = answers.into_iter();
+        let mut get_next = |_cursor: &str| match iter.next() {
+            Some(answer) => answer,
+            None => Err("no more answers".to_string()),
+        };
+        let mut requests = 0;
+        let mut diagnostics = Vec::new();
+        let mut oid_values = Vec::new();
+        walk_with(
+            &mut get_next,
+            column,
+            &mut requests,
+            &mut diagnostics,
+            &mut oid_values,
+        )
+    }
+
+    #[test]
+    fn a_walk_collects_every_instance_until_the_subtree_ends() {
+        let column = PRT_MARKER_SUPPLIES_LEVEL;
+        let rows = run(
+            vec![
+                Ok(value(0x02, "1.3.6.1.2.1.43.11.1.1.9.1.1", &[0x10, 0x68])),
+                Ok(value(0x02, "1.3.6.1.2.1.43.11.1.1.9.1.2", &[0x03, 0x70])),
+                Ok(value(0x02, "1.3.6.1.2.1.43.11.1.1.10.1.1", &[0x00])),
+            ],
+            column,
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(value_for_index(column, &rows, 1), Some("4200".to_string()));
+        assert_eq!(value_for_index(column, &rows, 2), Some("880".to_string()));
+    }
+
+    #[test]
+    fn an_end_of_mib_answer_ends_the_walk_without_becoming_a_row() {
+        let column = PRT_INPUT_CURRENT_LEVEL;
+        let rows = run(
+            vec![
+                Ok(value(0x02, "1.3.6.1.2.1.43.8.2.1.10.1.1", &[0x00, 0xB4])),
+                Ok(value(0x82, "1.3.6.1.2.1.43.8.2.1.10.1.1", b"")),
+            ],
+            column,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(value_for_index(column, &rows, 1), Some("180".to_string()));
+    }
+
+    #[test]
+    fn an_agent_that_answers_the_same_oid_forever_stops_at_one_row() {
+        let column = PRT_MARKER_SUPPLIES_LEVEL;
+        let stuck: Vec<Result<SnmpDecodedValue, String>> = (0..10)
+            .map(|_| Ok(value(0x02, "1.3.6.1.2.1.43.11.1.1.9.1.1", &[0x10, 0x68])))
+            .collect();
+        let rows = run(stuck, column);
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn a_timeout_mid_walk_keeps_what_was_already_read() {
+        let column = PRT_MARKER_SUPPLIES_LEVEL;
+        let rows = run(
+            vec![
+                Ok(value(0x02, "1.3.6.1.2.1.43.11.1.1.9.1.1", &[0x10, 0x68])),
+                Err("timeout".to_string()),
+            ],
+            column,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(value_for_index(column, &rows, 1), Some("4200".to_string()));
+    }
+
+    #[test]
+    fn an_out_of_order_agent_is_read_by_index_not_position() {
+        let column = PRT_INPUT_CURRENT_LEVEL;
+        let rows = run(
+            vec![
+                Ok(value(0x02, "1.3.6.1.2.1.43.8.2.1.10.1.2", &[0x00, 0x28])),
+                Ok(value(0x02, "1.3.6.1.2.1.43.8.2.1.10.1.1", &[0x00, 0xB4])),
+                Ok(value(0x82, "1.3.6.1.2.1.43.8.2.1.10.1.1", b"")),
+            ],
+            column,
+        );
+        assert_eq!(value_for_index(column, &rows, 1), Some("180".to_string()));
+        assert_eq!(value_for_index(column, &rows, 2), Some("40".to_string()));
     }
 }
