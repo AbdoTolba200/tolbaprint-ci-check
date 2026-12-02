@@ -99,6 +99,12 @@ object RustNetBridge {
         val jobPassword: String = "",
         /** Spec 43 `job-hold-until` keyword, e.g. "indefinite"; empty = print now. */
         val jobHoldUntil: String = "",
+        /**
+         * Spec 43: the app recorded that this job must wait for a PIN at the printer. True with an
+         * empty [jobPassword] is a contradiction and the engine refuses it rather than printing the
+         * job openly; false means secure print was never asked for.
+         */
+        val securePrintRequested: Boolean = false,
         /** Content-derived key of one user submission. Empty = the job is not keyed (today's behaviour). */
         val idempotencyKey: String = "",
         /** True only for a send the user confirmed after an uncertain-outcome refusal. */
@@ -109,7 +115,8 @@ object RustNetBridge {
                 "printColorMode=$printColorMode, printQuality=$printQuality, printScaling=$printScaling, " +
                 "pageRange=$pageRange, marginsPreset=$marginsPreset, orientation=$orientation, " +
                 "mediaType=$mediaType, jobPassword=${if (jobPassword.isEmpty()) "" else "<redacted>"}, " +
-                "jobHoldUntil=$jobHoldUntil, idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
+                "jobHoldUntil=$jobHoldUntil, securePrintRequested=$securePrintRequested, " +
+                "idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
 
     data class IppOperationResult(
@@ -1053,6 +1060,7 @@ object RustNetBridge {
             put("mediaType", jobOptions.mediaType)
             if (jobOptions.jobPassword.isNotEmpty()) put("jobPassword", jobOptions.jobPassword)
             if (jobOptions.jobHoldUntil.isNotEmpty()) put("jobHoldUntil", jobOptions.jobHoldUntil)
+            if (jobOptions.securePrintRequested) put("securePrintRequested", true)
             if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
             if (jobOptions.resendUncertain) put("resendUncertain", true)
         }.toString()

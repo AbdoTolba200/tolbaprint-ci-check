@@ -151,17 +151,37 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-/// Credentials must not be sent over a TLS connection whose certificate nobody has
-/// verified. With `allow_self_signed_tls` and no stored pin the verifier accepts
-/// any certificate (first-use trust), so a man in the middle would read the
-/// Basic header. Plain `ipp://` is unchanged here: no certificate exists to check
-/// and the app has to warn about it.
+/// Credentials must not be sent over a connection nobody has verified.
+///
+/// Two connections fail that test. Plain `ipp://` has no certificate at all, so the Basic header is
+/// readable by every device on the path - a saved password is the one thing this engine can keep off
+/// the wire even when the document itself cannot be encrypted. And a self-signed TLS connection whose
+/// certificate is not pinned yet trusts whoever answered first, so the password would go to the first
+/// peer that presented a certificate.
+///
+/// A pin only means something on TLS, which is why `http` is refused whatever the pin registry says:
+/// there is no handshake for a pin to apply to.
 fn credentials_policy(scheme: &str, allow_self_signed_tls: bool, pin_present: bool) -> bool {
-    !(scheme == "https" && allow_self_signed_tls && !pin_present)
+    scheme == "https" && (!allow_self_signed_tls || pin_present)
 }
 
 fn credentials_may_be_sent(scheme: &str, allow_self_signed_tls: bool, host: &str, port: i32) -> bool {
     credentials_policy(scheme, allow_self_signed_tls, lookup_tls_pin(host, port).is_some())
+}
+
+/// Whether this request must wait for a trusted certificate before it may be written.
+///
+/// A document is the one thing here the user cannot take back: once it is on the wire, whoever
+/// answered has it. On a self-signed connection with no stored pin the verifier accepts the first
+/// certificate it sees, which is right for learning the fingerprint and wrong for handing over a
+/// document - the first peer to answer is trusted by definition. Probes and status reads still go
+/// through, because they are how the app learns the fingerprint to show the user.
+fn document_needs_a_trusted_certificate(
+    carries_document: bool,
+    allow_self_signed_tls: bool,
+    pin_present: bool,
+) -> bool {
+    carries_document && allow_self_signed_tls && !pin_present
 }
 
 fn basic_auth_header(user: &str, password: &str) -> String {
@@ -218,6 +238,11 @@ pub struct IppJobOptions {
     /// at the printer). Empty = print now. Only [a-z0-9-] keywords are sent.
     #[serde(default)]
     pub job_hold_until: String,
+    /// Spec 43 secure print: the app recorded that this job must wait for a PIN at the printer.
+    /// True with an empty `job_password` is a contradiction - the job would print openly on the
+    /// tray - so the send path refuses it. False means the app never asked for secure print.
+    #[serde(default)]
+    pub secure_print_requested: bool,
     /// PWG 5100.11 accounting: the account this job is booked to, sent as the
     /// name(127) operation attribute `job-account-id`. Empty = not sent.
     #[serde(default)]
@@ -254,6 +279,7 @@ impl std::fmt::Debug for IppJobOptions {
             .field("media_type", &self.media_type)
             .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
             .field("job_hold_until", &self.job_hold_until)
+            .field("secure_print_requested", &self.secure_print_requested)
             .field("job_account_id", &self.job_account_id)
             .field("job_accounting_user_id", &self.job_accounting_user_id)
             .field("idempotency_key", &self.idempotency_key)
@@ -751,6 +777,10 @@ fn execute_ipp_operation(
         &request_body,
         input.timeout_ms,
         input.allow_self_signed_tls,
+        // Only a job carries the document. Everything else here is a probe, a status read or a
+        // cancel, and those must keep working on an untrusted certificate or the app could never
+        // learn the fingerprint it is asking the user to trust.
+        operation == "Print-Job",
         trace_request_id,
     ) {
         Ok(http) => http,
@@ -771,7 +801,11 @@ fn execute_ipp_operation(
 
     if http.status_code == 401 || http.status_code == 403 {
         let had_credentials = lookup_ipp_credentials(&normalized.host, normalized.port as i32).is_some();
-        let withheld = had_credentials
+        // Two different reasons to withhold, and two different things the user has to do about it, so
+        // they are told apart here instead of sharing one sentence about certificates.
+        let withheld_cleartext = had_credentials && normalized.scheme != "https";
+        let withheld_unpinned = had_credentials
+            && normalized.scheme == "https"
             && !credentials_may_be_sent(
                 &normalized.scheme,
                 input.allow_self_signed_tls,
@@ -779,7 +813,12 @@ fn execute_ipp_operation(
                 normalized.port as i32,
             );
         result.classification = "ReachableButUnconfirmed".to_string();
-        result.reason = if withheld {
+        result.reason = if withheld_cleartext {
+            format!(
+                "Printer requires a username and password (HTTP {}). The saved credentials were not sent because this connection is not encrypted: anything sent over it can be read on the way. Connect to this printer over IPPS before saving credentials for it.",
+                http.status_code
+            )
+        } else if withheld_unpinned {
             format!(
                 "Printer requires a username and password (HTTP {}). The saved credentials were not sent because this printer's certificate is not trusted yet. Trust the certificate first.",
                 http.status_code
@@ -1343,6 +1382,17 @@ fn validate_secure_print_options(
     allow_self_signed_tls: bool,
     pin_present: bool,
 ) -> Result<(), (&'static str, String)> {
+    // The app said this job must wait for a PIN, and no PIN arrived. Sending it would print it
+    // openly on the tray, which is the one outcome secure print exists to prevent, so the job is
+    // refused here rather than downgraded. This is the belt to the Kotlin side's braces: that path
+    // already refuses a secure job whose credentials are gone, and this one refuses it again at the
+    // engine, where every transport decision is finally made.
+    if options.secure_print_requested && options.job_password.is_empty() {
+        return Err((
+            "SECURE_PRINT_PIN_MISSING",
+            "This job was set to wait for a PIN at the printer, but no PIN reached the print engine, so the job was not sent. Print it again from the app to enter the PIN.".to_string(),
+        ));
+    }
     if !options.job_password.is_empty() {
         if !valid_job_password(&options.job_password) {
             return Err((
@@ -1612,6 +1662,7 @@ fn send_http_ipp(
     body: &[u8],
     timeout_ms: i32,
     allow_self_signed_tls: bool,
+    carries_document: bool,
     trace_request_id: &str,
 ) -> Result<HttpIppResponse, HttpSendError> {
     let timeout = Duration::from_millis(timeout_ms.max(900) as u64);
@@ -1689,7 +1740,11 @@ fn send_http_ipp(
     } else if !may_send_credentials {
         rust_trace(
             trace_request_id,
-            "HTTP Basic credentials withheld: the TLS certificate is not pinned yet.",
+            if endpoint.scheme == "https" {
+                "HTTP Basic credentials withheld: the TLS certificate is not pinned yet."
+            } else {
+                "HTTP Basic credentials withheld: the connection is not encrypted."
+            },
         );
     }
     let request_header = format!(
@@ -1715,8 +1770,9 @@ fn send_http_ipp(
         .with_safe_default_protocol_versions()
         .unwrap();
 
+        let stored_pin = lookup_tls_pin(&endpoint.host, endpoint.port as i32);
         let config = if allow_self_signed_tls {
-            let pin = lookup_tls_pin(&endpoint.host, endpoint.port as i32);
+            let pin = stored_pin.clone();
             rust_trace(
                 trace_request_id,
                 if pin.is_some() {
@@ -1754,6 +1810,25 @@ fn send_http_ipp(
             })?;
 
         let mut tcp_stream = stream;
+        // The handshake is driven here rather than on the first write, so the certificate has been
+        // seen - and pinned, or not - before a single byte of the request can leave.
+        conn.complete_io(&mut tcp_stream).map_err(|e| HttpSendError {
+            stage: HttpSendStage::Connect,
+            message: format!("TLS handshake failed: {e}"),
+        })?;
+        if document_needs_a_trusted_certificate(
+            carries_document,
+            allow_self_signed_tls,
+            stored_pin.is_some(),
+        ) {
+            let seen = last_seen_tls_fingerprint(&endpoint.host, endpoint.port as i32);
+            return Err(HttpSendError {
+                stage: HttpSendStage::Connect,
+                message: format!(
+                    "This printer's certificate has not been trusted yet (SHA-256 {seen}), so the document was not sent. Trust this printer's certificate, then print again."
+                ),
+            });
+        }
         let mut tls_stream = rustls::Stream::new(&mut conn, &mut tcp_stream);
 
         rust_trace(trace_request_id, "TLS stream established.");
@@ -2276,20 +2351,45 @@ mod tests {
         assert_eq!(base64_encode(b"Aladdin:open sesame"), "QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
     }
 
+    /// The rule this pins used to be narrower: credentials were withheld only on an unpinned
+    /// self-signed TLS connection, and a plain `ipp://` printer was sent its password in the clear.
     #[test]
-    fn credentials_are_withheld_only_on_unpinned_self_signed_tls() {
+    fn credentials_are_withheld_on_cleartext_and_on_unpinned_self_signed_tls() {
+        // No TLS, no Basic header: a pin cannot apply to a connection with no handshake.
+        assert!(!credentials_policy("http", false, false));
+        assert!(!credentials_policy("http", true, false));
+        assert!(!credentials_policy("http", false, true));
+        assert!(!credentials_policy("http", true, true));
         // https + self-signed allowed + no pin: first-use trust, nothing secret goes out.
         assert!(!credentials_policy("https", true, false));
-        // pinned, or a normally validated certificate, or plain http (unchanged): sent.
+        // pinned, or a normally validated certificate: sent.
         assert!(credentials_policy("https", true, true));
         assert!(credentials_policy("https", false, false));
-        assert!(credentials_policy("http", true, false));
-        assert!(credentials_policy("http", false, false));
+    }
+
+    #[test]
+    fn a_document_waits_for_a_trusted_certificate_and_a_probe_does_not() {
+        // First use of a self-signed printer: the document waits, the probe goes through so the app
+        // can show the fingerprint.
+        assert!(document_needs_a_trusted_certificate(true, true, false));
+        assert!(!document_needs_a_trusted_certificate(false, true, false));
+        // Once the user trusts it, the document goes.
+        assert!(!document_needs_a_trusted_certificate(true, true, true));
+        // A normally validated certificate is already trusted; a plain job on a validated
+        // connection is untouched by this rule.
+        assert!(!document_needs_a_trusted_certificate(true, false, false));
+        // And a probe on a trusted connection is still a probe.
+        assert!(!document_needs_a_trusted_certificate(false, true, true));
     }
 
     #[test]
     fn credentials_follow_the_pin_registry() {
         let host = "cred-policy-test.local";
+        // Cleartext is refused even with a pin stored: the registry is about TLS, not about http.
+        let http_host = "cred-policy-http-test.local";
+        assert!(set_tls_pin(http_host, 631, &cert_sha256_hex(b"cred-policy-http-test")));
+        assert!(!credentials_may_be_sent("http", true, http_host, 631));
+        assert!(!credentials_may_be_sent("http", false, http_host, 631));
         assert!(!credentials_may_be_sent("https", true, host, 443));
         let fp = cert_sha256_hex(b"cred-policy-test");
         assert!(set_tls_pin(host, 443, &fp));
@@ -2521,6 +2621,32 @@ mod tests {
         assert!(validate_secure_print_options(&options, "https", false, false).is_ok());
         // A plain job (no PIN, no hold) is never blocked by this check.
         assert!(validate_secure_print_options(&IppJobOptions::default(), "http", true, false).is_ok());
+    }
+
+    /// A job the app marked secure must never go out without its PIN. The refusal is the whole
+    /// point: a downgrade to an open print is the failure mode secure print exists to stop.
+    #[test]
+    fn a_secure_job_without_a_pin_is_refused_not_printed_openly() {
+        let requested_without_pin = IppJobOptions {
+            secure_print_requested: true,
+            ..IppJobOptions::default()
+        };
+        let err = validate_secure_print_options(&requested_without_pin, "https", false, true).unwrap_err();
+        assert_eq!(err.0, "SECURE_PRINT_PIN_MISSING");
+        // Refused whatever the transport: an encrypted connection does not make an open print safe.
+        assert_eq!(
+            validate_secure_print_options(&requested_without_pin, "http", false, false).unwrap_err().0,
+            "SECURE_PRINT_PIN_MISSING"
+        );
+        // Requested and carrying a PIN: the PIN rules apply as before and the job is allowed.
+        let requested_with_pin = IppJobOptions {
+            secure_print_requested: true,
+            job_password: "4821".to_string(),
+            ..IppJobOptions::default()
+        };
+        assert!(validate_secure_print_options(&requested_with_pin, "https", false, true).is_ok());
+        // Not requested and no PIN: an ordinary job, untouched by this rule.
+        assert!(validate_secure_print_options(&IppJobOptions::default(), "http", false, false).is_ok());
     }
 
     #[test]

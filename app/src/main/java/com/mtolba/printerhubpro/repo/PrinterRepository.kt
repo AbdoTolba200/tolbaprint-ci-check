@@ -5769,7 +5769,13 @@ class PrinterRepository(
         // empty hold (or no PIN at all). A secure print whose entry is gone fails closed here.
         val secureEntry = securePrintStore.peek(requestTraceId)
         if (secureEntry == null && securePrintStore.wasRequested(requestTraceId)) {
-            throw IllegalStateException("SECURE_PRINT_CREDENTIALS_LOST")
+            // The code stays first so a caller matching on it still matches; the sentence after it is
+            // what a person reads. A secure job whose PIN is gone is refused, never sent openly.
+            throw IllegalStateException(
+                "SECURE_PRINT_CREDENTIALS_LOST: this job was set to wait for a PIN at the printer, " +
+                    "but its PIN is no longer available, so the job was not sent. Print it again from " +
+                    "the app to enter the PIN."
+            )
         }
         return RustNetBridge.IppJobOptions(
             media = plan.media,
@@ -5783,7 +5789,10 @@ class PrinterRepository(
             orientation = plan.orientation,
             mediaType = plan.mediaType,
             jobPassword = secureEntry?.pin.orEmpty(),
-            jobHoldUntil = secureEntry?.holdUntil.orEmpty()
+            jobHoldUntil = secureEntry?.holdUntil.orEmpty(),
+            // The engine refuses a job that says "secure" and carries no PIN, so the intent has to
+            // travel with the job rather than living only in this process's store.
+            securePrintRequested = secureEntry != null
         )
     }
 
