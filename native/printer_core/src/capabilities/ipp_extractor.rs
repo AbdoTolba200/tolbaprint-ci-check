@@ -480,3 +480,197 @@ mod tests {
         assert!(duplex_modes.contains(&DuplexMode::Auto));
     }
 }
+
+#[cfg(test)]
+mod production_shape_tests {
+    use super::*;
+
+    /// Exactly how try_extract_from_port builds the map today: every value is a
+    /// String, because IppAttributeEntry.value is a String.
+    fn reported(rows: Vec<(&'static str, u8, &'static str)>) -> HashMap<String, serde_json::Value> {
+        rows.into_iter()
+            .map(|(name, _tag, value)| {
+                (name.to_string(), serde_json::Value::String(value.to_string()))
+            })
+            .collect()
+    }
+
+    /// The rows a real Get-Printer-Attributes response carries for a device that is
+    /// colour, duplex, has a stapler, three paper sources, one output bin, 600 and
+    /// 1200 dpi, draft/normal/high quality, stationery and glossy media, and one A4
+    /// media-size collection.
+    fn colour_duplex_finisher() -> Vec<(&'static str, u8, &'static str)> {
+        vec![
+            ("printer-name", 0x42, "Office Colour 400"),
+            ("color-supported", 0x22, "true"),
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+            ("printer-resolution-supported", 0x32, "600x600dpi"),
+            ("printer-resolution-supported", 0x32, "1200x1200dpi"),
+            ("print-quality-supported", 0x23, "3"),
+            ("print-quality-supported", 0x23, "4"),
+            ("print-quality-supported", 0x23, "5"),
+            ("finishings-supported", 0x23, "3"),
+            ("finishings-supported", 0x23, "4"),
+            ("media-source-supported", 0x44, "auto"),
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "tray-2"),
+            ("output-bin-supported", 0x44, "default"),
+            ("media-type-supported", 0x44, "stationery"),
+            ("media-type-supported", 0x44, "photographic-glossy"),
+            ("media-size-supported", 0x34, ""),
+            ("media-size-supported", 0x4A, "x-dimension"),
+            ("media-size-supported", 0x21, "21000"),
+            ("media-size-supported", 0x4A, "y-dimension"),
+            ("media-size-supported", 0x21, "29700"),
+            ("media-size-supported", 0x4A, "media-size-name"),
+            ("media-size-supported", 0x44, "iso_a4_210x297mm"),
+            ("media-size-supported", 0x37, ""),
+        ]
+    }
+
+    fn capabilities(rows: Vec<(&'static str, u8, &'static str)>) -> PrinterCapabilities {
+        let extractor = IppCapabilityExtractor::new();
+        extractor.parse_attributes(reported(rows)).capabilities
+    }
+
+    #[test]
+    fn a_colour_duplex_finisher_is_reported_as_one() {
+        let caps = capabilities(colour_duplex_finisher());
+        assert!(
+            caps.color_modes.contains(&ColorMode::Color),
+            "a colour device must report colour, got {:?}",
+            caps.color_modes
+        );
+        assert!(
+            caps.duplex_modes.contains(&DuplexMode::Auto),
+            "a two-sided device must report duplex, got {:?}",
+            caps.duplex_modes
+        );
+        assert!(
+            caps.finishing_options.contains(&FinishingOption::Staple),
+            "a stapling device must report staple, got {:?}",
+            caps.finishing_options
+        );
+        assert_eq!(
+            caps.input_trays.len(),
+            3,
+            "three paper sources, got {:?}",
+            caps.input_trays
+        );
+        assert_eq!(caps.output_trays.len(), 1, "one output bin");
+        assert!(
+            caps.resolutions.iter().any(|r| r.horizontal_dpi == 600),
+            "600 dpi missing from {:?}",
+            caps.resolutions
+        );
+        assert!(
+            caps.resolutions.iter().any(|r| r.horizontal_dpi == 1200),
+            "1200 dpi missing from {:?}",
+            caps.resolutions
+        );
+        assert!(
+            caps.print_qualities.contains(&PrintQuality::Draft),
+            "draft missing from {:?}",
+            caps.print_qualities
+        );
+        assert!(
+            caps.supported_media_types.contains(&MediaType::Glossy),
+            "glossy missing from {:?}",
+            caps.supported_media_types
+        );
+        assert!(
+            caps.supported_media_sizes
+                .iter()
+                .any(|size| size.name == "iso_a4_210x297mm" && size.width_mm == 210),
+            "the A4 collection was not read: {:?}",
+            caps.supported_media_sizes
+        );
+    }
+
+    /// A set is every row, not the last one.
+    #[test]
+    fn a_set_keeps_every_value() {
+        let caps = capabilities(vec![
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+            ("media-source-supported", 0x44, "auto"),
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "tray-2"),
+        ]);
+        assert_eq!(caps.input_trays.len(), 3);
+        assert!(caps.duplex_modes.contains(&DuplexMode::Auto));
+    }
+
+    /// A boolean false is a value, and it must not be read as "unknown".
+    #[test]
+    fn a_monochrome_device_is_not_given_colour() {
+        let caps = capabilities(vec![("color-supported", 0x22, "false")]);
+        assert_eq!(caps.color_modes, vec![ColorMode::Monochrome]);
+    }
+
+    /// A device that reports nothing about these must not gain the model's defaults
+    /// as if it had reported them.
+    #[test]
+    fn an_absent_attribute_records_no_evidence() {
+        let extractor = IppCapabilityExtractor::new();
+        let result = extractor.parse_attributes(reported(vec![("printer-name", 0x42, "Quiet")]));
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::MEDIA_SIZES));
+        assert!(!result
+            .capabilities
+            .attribute_evidence
+            .contains(attribute::COLOR_MODES));
+    }
+
+    /// Out-of-band rows say the device could not answer, and are not values.
+    #[test]
+    fn an_out_of_band_value_is_not_a_value() {
+        let caps = capabilities(vec![
+            ("color-supported", 0x10, ""),
+            ("sides-supported", 0x10, ""),
+            ("media-source-supported", 0x10, ""),
+        ]);
+        assert!(!caps.attribute_evidence.contains(attribute::COLOR_MODES));
+        assert!(!caps.attribute_evidence.contains(attribute::DUPLEX_MODES));
+        assert!(!caps.attribute_evidence.contains(attribute::INPUT_TRAYS));
+    }
+
+    /// Dots per centimetre is not dots per inch: 236 dpcm is about 599 dpi, and the
+    /// conversion must happen rather than the number being relabelled.
+    #[test]
+    fn a_dpcm_resolution_is_converted_not_relabelled() {
+        let caps = capabilities(vec![("printer-resolution-supported", 0x32, "236x236dpcm")]);
+        assert_eq!(caps.resolutions.len(), 1);
+        assert_eq!(caps.resolutions[0].horizontal_dpi, 599);
+        assert_eq!(caps.resolutions[0].vertical_dpi, 599);
+        assert!(caps.resolutions[0].is_default);
+    }
+
+    /// finishings-supported is a set of enums, not keywords.
+    #[test]
+    fn finishings_are_read_as_enums() {
+        let caps = capabilities(vec![
+            ("finishings-supported", 0x23, "3"),
+            ("finishings-supported", 0x23, "4"),
+            ("finishings-supported", 0x23, "5"),
+            ("finishings-supported", 0x23, "10"),
+        ]);
+        assert!(caps.finishing_options.contains(&FinishingOption::Staple));
+        assert!(caps.finishing_options.contains(&FinishingOption::Punch));
+        assert!(caps.finishing_options.contains(&FinishingOption::Fold));
+        assert_eq!(caps.finishing_options.len(), 3, "3 = none must not be listed");
+    }
+
+    /// A tray's capacity is unknown unless the device said so.
+    #[test]
+    fn a_tray_capacity_is_not_invented() {
+        let caps = capabilities(vec![("media-source-supported", 0x44, "tray-1")]);
+        assert_eq!(caps.input_trays.len(), 1);
+        assert_eq!(caps.input_trays[0].capacity, None);
+        assert!(caps.input_trays[0].supported_media_types.is_empty());
+        assert!(caps.input_trays[0].supported_media_sizes.is_empty());
+    }
+}
