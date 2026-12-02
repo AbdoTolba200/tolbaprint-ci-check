@@ -407,4 +407,157 @@ object PrintRecoveryPlanner {
             add(Mismatch("duplex", "وجهين", if (target.supportsDuplex == null) "غير مؤكد" else "وجه واحد", true))
         }
     }
+
+    /**
+     * 34.14: what the printer itself says about the job.
+     *
+     * Every field but the state is optional because a printer answers at the resolution it has. One
+     * that reports "processing" without a page count has still said something true, and one that no
+     * longer lists the job has said nothing about what it printed.
+     */
+    enum class ReportedJobState {
+        /** The printer says the job is still in its queue. */
+        PROCESSING,
+        /** The printer says the job finished. */
+        COMPLETED,
+        /** The printer says the job was cancelled. */
+        CANCELED,
+        /** The printer says the job failed. */
+        FAILED,
+        /** The printer no longer lists the job and does not say how it ended. */
+        NOT_LISTED,
+        /** The printer was asked and the answer could not be read. */
+        UNKNOWN
+    }
+
+    data class PrinterJobReport(
+        val state: ReportedJobState,
+        /** Units the printer says it finished. null when it reports no count. */
+        val completedUnits: Int? = null,
+        /** When the printer said it, so the evidence carries its own timestamp. */
+        val reportedAtMs: Long = 0L,
+        val detail: String = ""
+    )
+
+    /**
+     * What a recovery starts from: the units it could classify, how fine the reporting was, which
+     * sources answered, what could not be read, and whether the original may still be printing.
+     */
+    data class EvidenceIntake(
+        val units: List<UnitProgress>,
+        val level: EvidenceLevel,
+        val sources: List<String>,
+        /** What could not be read, in the user's terms. Never silently absent. */
+        val gaps: List<String>,
+        /** 34.13 / 34.23: pass this to [plan] so a nested recovery is never started on a guess. */
+        val originalMayStillBeRunning: Boolean
+    )
+
+    /**
+     * 34.14: collects the progress evidence that exists and says what it could not get.
+     *
+     * The journal is the app's own record; the printer's report is the device's answer about the same
+     * job. Neither overrides the other in the wrong direction: a printer that confirms more units
+     * raises confidence, and a printer that reports fewer never lowers a unit the app already saw
+     * confirmed - that contradiction is reported instead, because one of the two is wrong and the
+     * user is about to be told what will be reprinted.
+     */
+    fun collectEvidence(
+        copies: Int,
+        pagesPerCopy: Int,
+        lastSubmittedUnit: Int,
+        lastAcceptedUnit: Int,
+        lastConfirmedUnit: Int,
+        printer: PrinterJobReport? = null
+    ): EvidenceIntake {
+        val journal = fromJournalUnits(
+            copies = copies,
+            pagesPerCopy = pagesPerCopy,
+            lastSubmittedUnit = lastSubmittedUnit,
+            lastAcceptedUnit = lastAcceptedUnit,
+            lastConfirmedUnit = lastConfirmedUnit,
+            evidence = "journal"
+        )
+        val total = if (copies > 0 && pagesPerCopy > 0) copies * pagesPerCopy else 0
+        val sources = mutableListOf("journal")
+        val gaps = mutableListOf<String>()
+        var mayStillBeRunning = lastSubmittedUnit > lastConfirmedUnit
+
+        if (printer == null) {
+            gaps += "لم تُقرأ حالة المهمة من الطابعة؛ هذا سجل التطبيق وحده."
+            return EvidenceIntake(journal, evidenceLevelOf(journal), sources, gaps, mayStillBeRunning)
+        }
+        sources += "printer"
+
+        // A count the plan cannot hold is reported, never distributed over invented units.
+        val capped: Int? = printer.completedUnits?.let { count ->
+            if (total <= 0) {
+                gaps += "أبلغت الطابعة عن $count وحدة مكتملة، لكن عدد وحدات المهمة غير معروف؛ لم أوزّعها على وحدات."
+                null
+            } else {
+                if (count > total) {
+                    gaps += "أبلغت الطابعة عن $count وحدة مكتملة، وهو أكثر من وحدات المهمة ($total)؛ لا أعتمد الزيادة."
+                }
+                count.coerceIn(0, total)
+            }
+        }
+
+        when (printer.state) {
+            ReportedJobState.PROCESSING -> {
+                mayStillBeRunning = true
+                if (capped == null) {
+                    gaps += "الطابعة تطبع المهمة الآن ولم تبلّغ بعدد الوحدات المكتملة."
+                }
+            }
+            ReportedJobState.COMPLETED -> mayStillBeRunning = false
+            ReportedJobState.CANCELED, ReportedJobState.FAILED -> {
+                mayStillBeRunning = false
+                if (capped == null) {
+                    gaps += "الطابعة تقول إن المهمة توقفت دون أن تبلّغ بما طُبع؛ ما كان قيد الإرسال يبقى غير معروف."
+                }
+            }
+            ReportedJobState.NOT_LISTED -> {
+                mayStillBeRunning = false
+                gaps += "المهمة لم تعد مدرجة في الطابعة؛ قد تكون اكتملت أو أُسقطت، ولا أعدّها مكتملة."
+            }
+            ReportedJobState.UNKNOWN -> gaps += "لم أستطع قراءة حالة المهمة من الطابعة."
+        }
+
+        if (capped != null && total > 0 && capped < lastConfirmedUnit) {
+            gaps += "الطابعة أبلغت عن $capped وحدة بينما سجّل التطبيق $lastConfirmedUnit مؤكدة؛ أبقي المؤكد كما هو."
+        }
+
+        if (printer.state == ReportedJobState.COMPLETED && total <= 0) {
+            gaps += "الطابعة تقول إن المهمة اكتملت، لكن عدد وحداتها غير معروف؛ لا أستطيع القول أي وحدة طُبعت."
+        }
+        val wholeJobCompleted = printer.state == ReportedJobState.COMPLETED && capped == null && total > 0
+        val units = when {
+            capped != null -> journal.map { unit ->
+                if (unit.key.sequenceIndex < capped) {
+                    unit.copy(
+                        state = UnitState.CONFIRMED,
+                        evidence = "printer:${printer.state.name.lowercase()}:unit=${unit.key.sequenceIndex + 1}",
+                        updatedAtMs = printer.reportedAtMs
+                    )
+                } else {
+                    unit
+                }
+            }
+            wholeJobCompleted -> journal.map { unit ->
+                unit.copy(
+                    state = UnitState.CONFIRMED,
+                    evidence = "printer:completed:job",
+                    updatedAtMs = printer.reportedAtMs
+                )
+            }
+            else -> journal
+        }
+
+        val level = when {
+            capped != null -> EvidenceLevel.PAGE
+            wholeJobCompleted -> EvidenceLevel.JOB
+            else -> evidenceLevelOf(units)
+        }
+        return EvidenceIntake(units, level, sources, gaps, mayStillBeRunning)
+    }
 }
