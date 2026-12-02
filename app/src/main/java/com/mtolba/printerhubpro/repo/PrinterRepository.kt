@@ -3888,6 +3888,7 @@ class PrinterRepository(
             transportEncrypted = encrypted,
             passwordSupported = capabilities.passwordSupported,
             maxPasswordLength = capabilities.maxPasswordLength,
+            pinLengthUnit = capabilities.pinLengthUnit,
             holdSupported = capabilities.holdSupported
         )
         if (decision is SecurePrintGuard.Decision.Refuse) {

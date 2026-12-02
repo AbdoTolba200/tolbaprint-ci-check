@@ -37,9 +37,11 @@ object SecurePrintGuard {
      * @param protocolName "IPP", "IPPS", "RAW", "LPD", "AUTO".
      * @param transportEncrypted true when the endpoint is TLS (ipps).
      * @param passwordSupported printer announces job-password-supported.
-     * @param maxPasswordLength the announced maximum PIN length in octets, 0 when it announced
-     *   support without a usable number. A PIN longer than the printer's own limit is refused here
-     *   rather than sent and rejected: the printer's limit is the printer's, not the protocol's 255.
+     * @param maxPasswordLength the printer's own maximum PIN length, 0 when it stated none.
+     * @param pinLengthUnit how that maximum is counted: characters when it came from
+     *   job-password-length-supported, octets when it came from job-password-supported. The two are
+     *   not interchangeable - four Arabic-Indic digits are four characters and eight octets - so the
+     *   caller must say which one it read.
      * @param holdSupported printer announces job-hold-until-supported.
      * @param allowCleartextPin explicit user consent to send a PIN without TLS. Default false.
      */
@@ -51,6 +53,7 @@ object SecurePrintGuard {
         transportEncrypted: Boolean,
         passwordSupported: Boolean?,
         maxPasswordLength: Int,
+        pinLengthUnit: PinLengthUnit,
         holdSupported: Boolean?,
         allowCleartextPin: Boolean = false
     ): Decision {
@@ -96,14 +99,18 @@ object SecurePrintGuard {
             // letting the printer refuse it is the failure this guard exists to prevent: on firmware
             // that ignores the attribute the job prints openly. Support with no stated limit is not
             // a limit either, so it refuses under its own code instead of guessing 255.
-            val pinOctets = pin.toByteArray(Charsets.UTF_8).size
+            val pinLength = if (pinLengthUnit == PinLengthUnit.CHARACTERS) {
+                pin.length
+            } else {
+                pin.toByteArray(Charsets.UTF_8).size
+            }
             if (maxPasswordLength <= 0) {
                 return Decision.Refuse(
                     "SECURE_PRINT_PIN_LENGTH_UNKNOWN",
                     "الطابعة تقبل رمز مهمة لكنها لم تذكر أقصى طول للرمز، ولن أرسل رمزاً بلا حد معروف في مهمة سرية."
                 )
             }
-            if (pinOctets > maxPasswordLength) {
+            if (pinLength > maxPasswordLength) {
                 return Decision.Refuse(
                     "SECURE_PRINT_PIN_TOO_LONG",
                     "رمز المهمة أطول من الحد الذي تعلنه الطابعة ($maxPasswordLength). لن تُرسل المهمة؛ قصّر الرمز."
@@ -129,15 +136,24 @@ object SecurePrintGuard {
     data class Capabilities(
         val passwordSupported: Boolean?,
         val holdSupported: Boolean?,
-        /** `job-password-supported` maximum length in characters; 0 = the printer never said. */
-        val maxPasswordLength: Int = 0
+        /** The printer's maximum PIN length; 0 = it stated none. */
+        val maxPasswordLength: Int = 0,
+        /** How [maxPasswordLength] is counted. Characters only when the range attribute supplied it. */
+        val pinLengthUnit: PinLengthUnit = PinLengthUnit.OCTETS
     )
+
+    /** How a printer's PIN length limit is counted. */
+    enum class PinLengthUnit { OCTETS, CHARACTERS }
 
     /**
      * Reads `job-password-supported` (integer, maximum PIN length, 0 = none) and
      * `job-hold-until-supported` (keywords) out of Get-Printer-Attributes attribute
      * rows (name, one value per row). An absent attribute stays `null`.
      */
+    /** Every integer in a rangeOfInteger value, however the bridge rendered it ("4-8", "4..8", "4:8"). */
+    private fun numbersIn(value: String): List<Int> =
+        Regex("\\d+").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+
     fun capabilitiesFrom(attributes: List<Pair<String, String>>, holdUntil: String): Capabilities {
         fun values(name: String) = attributes
             .filter { it.first.equals(name, ignoreCase = true) }
@@ -145,12 +161,25 @@ object SecurePrintGuard {
             .filter { it.isNotEmpty() }
         val password = values("job-password-supported")
         val hold = values("job-hold-until-supported")
+        // PWG 5100.11: job-password-length-supported is rangeOfInteger(4:1020) counted in CHARACTERS
+        // and is the 2024 attribute; job-password-supported is integer(0:255) counted in OCTETS and is
+        // kept for backward compatibility. When both are present the range is the limit. When neither
+        // is present the printer does not offer a PIN at all, and 255 is never assumed.
+        val charRange = values("job-password-length-supported").flatMap { numbersIn(it) }
+        val charUpper = charRange.maxOrNull() ?: 0
+        val octetLimit = password.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.minOrNull() ?: 0
+        val passwordSupported = when {
+            charUpper > 0 -> true
+            values("job-password-length-supported").isNotEmpty() -> false
+            password.isEmpty() -> null
+            else -> password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 }
+        }
         return Capabilities(
-            passwordSupported = if (password.isEmpty()) null
-            else password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 },
+            passwordSupported = passwordSupported,
             holdSupported = if (hold.isEmpty()) null
             else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
-            maxPasswordLength = password.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.minOrNull() ?: 0
+            maxPasswordLength = if (charUpper > 0) charUpper else octetLimit,
+            pinLengthUnit = if (charUpper > 0) PinLengthUnit.CHARACTERS else PinLengthUnit.OCTETS
         )
     }
 
