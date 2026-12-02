@@ -147,8 +147,15 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     final unsupported = <Map<String, dynamic>>[];
     final unknown = <Map<String, dynamic>>[];
     for (final item in raw.whereType<Map>()) {
-      final status =
-          (item['status'] ?? '').toString().toLowerCase().replaceAll('_', '');
+      // The engine sends each attribute's state under "state"
+      // (FlutterUiBridgeMapper.printerCapabilities emits "state"), so "status"
+      // is kept only as a fallback for older payloads. Reading "status" alone
+      // left every attribute in the unknown bucket, which showed a printer's
+      // reported duplex and paper sizes as غير معروف.
+      final status = (item['state'] ?? item['status'] ?? '')
+          .toString()
+          .toLowerCase()
+          .replaceAll('_', '');
       final map = Map<String, dynamic>.from(item);
       if (const {'supported', 'confirmed', 'ok', 'true'}.contains(status)) {
         supported.add(map);
@@ -208,13 +215,26 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
         if (grouped.supported.isEmpty &&
             grouped.unsupported.isEmpty &&
             grouped.unknown.isEmpty) ...[
-          Text(PviStrings.of(context, 'tabCapabilities'),
-              style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          ...widget.legacyRows.map((row) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: DiagnosticRow(item: row),
-              )),
+          if (widget.legacyRows.isNotEmpty) ...[
+            Text(PviStrings.of(context, 'tabCapabilities'),
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            ...widget.legacyRows.map((row) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: DiagnosticRow(item: row),
+                )),
+          ] else if (widget.capabilities != null)
+            // A payload that arrived with no attributes and no legacy rows:
+            // say so instead of leaving a bare heading over whitespace. (When
+            // the payload itself is null, the capEmpty banner above already
+            // says it.)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Text(
+                PviStrings.of(context, 'capEmpty'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
         ],
         const SizedBox(height: 8),
         SwitchListTile(
