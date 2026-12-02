@@ -364,7 +364,8 @@ object PrintRecoveryPlanner {
         lastSubmittedUnit: Int,
         lastAcceptedUnit: Int,
         lastConfirmedUnit: Int,
-        evidence: String = "journal"
+        evidence: String = "journal",
+        originJobId: String? = null
     ): List<UnitProgress> {
         val total = if (copies > 0 && pagesPerCopy > 0) copies * pagesPerCopy else 0
         if (total <= 0) {
@@ -372,7 +373,8 @@ object PrintRecoveryPlanner {
                 UnitProgress(
                     key = UnitKey(0, 0, 0),
                     state = UnitState.UNKNOWN,
-                    evidence = "$evidence:plan-unknown"
+                    evidence = "$evidence:plan-unknown",
+                    originJobId = originJobId
                 )
             )
         }
@@ -390,7 +392,8 @@ object PrintRecoveryPlanner {
             units += UnitProgress(
                 key = UnitKey(copyIndex = copyIndex, pageIndex = pageIndex, sequenceIndex = unit - 1),
                 state = state,
-                evidence = evidence
+                evidence = evidence,
+                originJobId = originJobId
             )
         }
         return units
@@ -480,7 +483,9 @@ object PrintRecoveryPlanner {
         val completedUnits: Int? = null,
         /** When the printer said it, so the evidence carries its own timestamp. */
         val reportedAtMs: Long = 0L,
-        val detail: String = ""
+        val detail: String = "",
+        /** App job identity resolved by the job-status adapter, not a printer-local numeric id. */
+        val originJobId: String? = null
     )
 
     /**
@@ -512,7 +517,8 @@ object PrintRecoveryPlanner {
         lastSubmittedUnit: Int,
         lastAcceptedUnit: Int,
         lastConfirmedUnit: Int,
-        printer: PrinterJobReport? = null
+        printer: PrinterJobReport? = null,
+        originJobId: String? = null
     ): EvidenceIntake {
         val journal = fromJournalUnits(
             copies = copies,
@@ -520,7 +526,8 @@ object PrintRecoveryPlanner {
             lastSubmittedUnit = lastSubmittedUnit,
             lastAcceptedUnit = lastAcceptedUnit,
             lastConfirmedUnit = lastConfirmedUnit,
-            evidence = "journal"
+            evidence = "journal",
+            originJobId = originJobId
         )
         val total = if (copies > 0 && pagesPerCopy > 0) copies * pagesPerCopy else 0
         val sources = mutableListOf("journal")
@@ -530,6 +537,10 @@ object PrintRecoveryPlanner {
         if (printer == null) {
             gaps += "لم تُقرأ حالة المهمة من الطابعة؛ هذا سجل التطبيق وحده."
             return EvidenceIntake(journal, evidenceLevelOf(journal), sources, gaps, mayStillBeRunning)
+        }
+        if (originJobId != null && printer.originJobId != originJobId) {
+            gaps += "تقرير الطابعة غير مرتبط بمعرف هذه المهمة؛ لم أستخدمه لتأكيد وحداتها."
+            return EvidenceIntake(journal, evidenceLevelOf(journal), sources, gaps, true)
         }
         sources += "printer"
 
