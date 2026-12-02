@@ -142,6 +142,18 @@ object PrintDecisionEngine {
         if (needs.pages == null) {
             warnings += Reason("PAGES_UNKNOWN", "عدد صفحات المستند غير معروف؛ التقديرات المبنية عليه غير مؤكدة.", null)
         }
+        // 29.6: the user's own approval limit. Above it, nothing is sent without them.
+        val overApprovalLimit = policy.approvalPageLimit?.let { limit ->
+            needs.effectivePages?.let { pages -> pages > limit }
+        } ?: false
+        if (overApprovalLimit) {
+            warnings += Reason(
+                "APPROVAL_LIMIT",
+                "المهمة ${needs.effectivePages} صفحة، وهو أكثر من حد الموافقة (${policy.approvalPageLimit}); " +
+                    "تحتاج موافقتك قبل الإرسال.",
+                null
+            )
+        }
         if (needs.colorContent == true && chosenSnapshot.supportsColor == null) {
             warnings += Reason("COLOR_UNCONFIRMED", "الطابعة لم تؤكد دعم الطباعة الملونة.", chosenSnapshot.capabilitySource)
         }
@@ -197,6 +209,7 @@ object PrintDecisionEngine {
             (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) ||
             (needs.colorContent == true && chosenSnapshot.supportsColor == true &&
                 chosenTrust != null && !chosenTrust.liveConfirmed) ||
+            overApprovalLimit ||
             chosenSnapshot.snapshotAgeSeconds > policy.staleAfterSeconds
 
         // 7a P1: every input here is something a printer reported or that we inferred from it.
@@ -218,6 +231,8 @@ object PrintDecisionEngine {
             val gap = ((best.score - runnerUp.score) * 10).toInt() / 10.0
             explanation += "الفارق بين أفضل طابعتين صغير ($gap نقطة)؛ الاختيار لك."
         }
+        // 30.4: the score orders printers. It does not promise a time or a quality.
+        explanation += "الدرجات ترتيب نسبي بين الطابعات، وليست ضمانًا للوقت أو الجودة."
 
         return PrintDecision(
             chosenPrinterId = chosenSnapshot.printerId,
@@ -374,6 +389,12 @@ object PrintDecisionEngine {
         if (snapshot.isDefault) {
             score += 3.0 * policy.weights.preference
             reasons += Reason("DEFAULT", "هي الطابعة الافتراضية للمستخدم.", null)
+        }
+        // 29.6: the printer the user named by hand outranks the system default. It is still only a
+        // score: a hard constraint above has already rejected it if it cannot take the job.
+        if (policy.preferredPrinterId != null && snapshot.printerId == policy.preferredPrinterId) {
+            score += 6.0 * policy.weights.preference
+            reasons += Reason("PREFERRED", "هذه هي الطابعة التي تفضّلها.", null)
         }
 
         return PrinterEvaluation(snapshot.printerId, snapshot.displayName, true, score, emptyList(), reasons)
@@ -628,6 +649,9 @@ data class JobNeeds(
         get() = pages?.let { total -> (selectedPages ?: total).coerceAtLeast(0) * copies.coerceAtLeast(1) }
 }
 
+/** 29.6: what the user says matters most. It moves weights, never the hard constraints. */
+enum class PrintPriority { SPEED, COST, QUALITY, BALANCED }
+
 data class DecisionWeights(
     val queue: Double = 1.0,
     val resources: Double = 1.0,
@@ -636,7 +660,27 @@ data class DecisionWeights(
     val preference: Double = 1.0,
     /** 30.5: how far a capability claim's provenance moves the score. */
     val capability: Double = 1.0
-)
+) {
+    companion object {
+        /** 30.4: the defaults live in one place so field calibration changes one line, not five. */
+        val DEFAULT = DecisionWeights()
+
+        /**
+         * 29.6: the user's stated priority, mapped onto the weights that actually exist.
+         *
+         * QUALITY raises freshness and capability rather than a quality score, because this engine
+         * has no quality score to raise: what it can honestly say about quality is how recently and
+         * how reliably the printer confirmed what it can do. Saying otherwise would be the kind of
+         * invented number the whole decision layer exists to avoid.
+         */
+        fun forPriority(priority: PrintPriority): DecisionWeights = when (priority) {
+            PrintPriority.SPEED -> DecisionWeights(queue = 1.6, freshness = 1.2)
+            PrintPriority.COST -> DecisionWeights(resources = 1.6)
+            PrintPriority.QUALITY -> DecisionWeights(freshness = 1.2, reliability = 1.2, capability = 1.5)
+            PrintPriority.BALANCED -> DEFAULT
+        }
+    }
+}
 
 data class DecisionPolicy(
     /**
@@ -649,7 +693,11 @@ data class DecisionPolicy(
     /** Two printers closer than this are a tie: ask instead of picking. */
     val closeScoreGap: Double = 8.0,
     val staleAfterSeconds: Long = 120,
-    val weights: DecisionWeights = DecisionWeights()
+    val weights: DecisionWeights = DecisionWeights(),
+    /** 29.6: the printer the user asked for by name. A bonus, never a way past the hard constraints. */
+    val preferredPrinterId: String? = null,
+    /** 29.6: above this many pages the user confirms before anything is sent. null means no limit. */
+    val approvalPageLimit: Int? = null
 )
 
 data class Reason(val code: String, val textAr: String, val source: String? = null)
