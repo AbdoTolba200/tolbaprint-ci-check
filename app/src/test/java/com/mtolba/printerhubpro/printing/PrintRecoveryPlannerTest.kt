@@ -61,7 +61,8 @@ class PrintRecoveryPlannerTest {
         val plan = PrintRecoveryPlanner.plan(
             jobId = "job-1",
             needs = JobNeeds(pages = 4, mediaSize = "A4"),
-            progress = progress,
+            // Explicit source ownership, without weakening the existing approval assertion.
+            progress = progress.map { it.copy(originJobId = "job-1") },
             originalPrinterId = "p1",
             originalMayStillBeRunning = false,
             candidates = listOf(printer("p1")),
@@ -172,7 +173,8 @@ class PrintRecoveryPlannerTest {
         val plan = PrintRecoveryPlanner.plan(
             jobId = "job-6",
             needs = JobNeeds(pages = 2, mediaSize = "A4"),
-            progress = progress,
+            // Bind the synthetic record to its actual job; unbound evidence must never authorize recovery.
+            progress = progress.map { it.copy(originJobId = "job-6") },
             originalPrinterId = "p1",
             originalMayStillBeRunning = false,
             candidates = listOf(printer("p1")),
@@ -302,7 +304,8 @@ class PrintRecoveryPlannerTest {
         val plan = PrintRecoveryPlanner.plan(
             jobId = "job-13",
             needs = JobNeeds(pages = 4, mediaSize = "A4"),
-            progress = progress,
+            // Bind the synthetic record to its actual job; unbound evidence must never authorize recovery.
+            progress = progress.map { it.copy(originJobId = "job-13") },
             originalPrinterId = "p1",
             originalMayStillBeRunning = false,
             candidates = listOf(printer("p1", reasons = listOf("media-jam")), printer("p2")),
