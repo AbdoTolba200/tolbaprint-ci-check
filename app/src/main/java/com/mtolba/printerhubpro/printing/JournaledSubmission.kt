@@ -62,8 +62,12 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
     }
     result.fold(
         onSuccess = {
+            // 34.2 / 34.7: a successful submit is the printer ACCEPTING the job, not paper coming
+            // out. These two were written together here, so a job the user had only just handed
+            // over showed as finished. Completion is recorded only from evidence that the printer
+            // actually finished it - markCompletedConfirmed - and an accepted job stays resumable
+            // until that evidence arrives.
             markAccepted(key)
-            markCompleted(key)
         },
         onFailure = { e ->
             if (e is PrintOutcomeUncertainException) markUncertain(key, e.message ?: "Uncertain outcome")

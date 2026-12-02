@@ -5,15 +5,33 @@ import org.json.JSONObject
 import java.io.File
 
 /** Spec 34: per-job checkpoints so a crash or kill never causes a silent resend. */
+/**
+ * Spec 34.1's state table, not a three-state simplification of it.
+ *
+ * Prepared, Sent, Accepted/Queued, Printing, Completed-Confirmed, Failed, Unknown/Uncertain. Only
+ * [COMPLETED] and [FAILED] are terminal: a job the printer accepted, is printing, or whose fate
+ * nobody can see is still an open question about paper, and treating any of them as done is how the
+ * app ends up telling the user something printed when all it knows is that it was handed over.
+ */
 enum class CheckpointStage {
     PREPARED,               // document built, nothing sent yet: safe to resume
-    SENDING,                // bytes may have left the device
-    ACCEPTED,               // printer acknowledged the job
-    COMPLETED,
+    SENDING,                // Sent: bytes may have left the device
+    ACCEPTED,               // Accepted/Queued: printer acknowledged the job, no paper evidence
+    PRINTING,               // Printing: the printer reports the job is executing
+    COMPLETED,              // Completed - Confirmed: printer evidence that it finished
     FAILED,                 // provably failed before/while sending: user may retry
-    INTERRUPTED_UNCERTAIN;  // app died during SENDING: may or may not have printed
+    /**
+     * Unknown/Uncertain: the job's paper outcome is not established. One state, several causes -
+     * the app died mid-send, the printer purged the job, the status could not be read. The cause
+     * belongs in the detail string, not in the state: two stages that both mean "we do not know"
+     * is how one of them gets dropped from a switch six months from now.
+     */
+    UNKNOWN;
 
     val terminal: Boolean get() = this == COMPLETED || this == FAILED
+
+    /** True while the job's paper outcome is not established either way. */
+    val uncertain: Boolean get() = this == UNKNOWN
 }
 
 /**
@@ -126,7 +144,13 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val stage = runCatching { CheckpointStage.valueOf(o.optString("stage")) }.getOrNull() ?: continue
+                    val rawStage = o.optString("stage")
+                    // Entries written before the states were folded stored INTERRUPTED_UNCERTAIN for
+                    // the same uncertainty. Map it instead of dropping the entry.
+                    val stage = runCatching {
+                        if (rawStage == "INTERRUPTED_UNCERTAIN") CheckpointStage.UNKNOWN
+                        else CheckpointStage.valueOf(rawStage)
+                    }.getOrNull() ?: continue
                     val key = o.optString("key")
                     if (key.isBlank()) continue
                     add(
@@ -201,14 +225,14 @@ class JobCheckpointJournal(
         store.load().forEach { items[it.idempotencyKey] = it }
     }
 
-    /** Call once at process start. SENDING becomes INTERRUPTED_UNCERTAIN; nothing is resent. */
+    /** Call once at process start. SENDING becomes UNKNOWN (cause: interrupted send); nothing is resent. */
     fun recoverAfterRestart(): List<JobCheckpoint> = synchronized(lock) {
         val now = clock()
         val changed = mutableListOf<JobCheckpoint>()
         items.values.toList().forEach {
             if (it.stage == CheckpointStage.SENDING) {
                 val u = it.copy(
-                    stage = CheckpointStage.INTERRUPTED_UNCERTAIN, updatedAtMs = now,
+                    stage = CheckpointStage.UNKNOWN, updatedAtMs = now,
                     detail = "App stopped while sending. The job may or may not have printed."
                 )
                 items[it.idempotencyKey] = u
@@ -227,7 +251,8 @@ class JobCheckpointJournal(
                 CheckpointStage.SENDING -> return BeginDecision.InFlight(existing)
                 CheckpointStage.ACCEPTED, CheckpointStage.COMPLETED ->
                     if (now - existing.updatedAtMs < sentDedupeMs) return BeginDecision.AlreadySent(existing)
-                CheckpointStage.INTERRUPTED_UNCERTAIN -> return BeginDecision.NeedsUserConfirmation(existing)
+                CheckpointStage.UNKNOWN,
+                CheckpointStage.PRINTING -> return BeginDecision.NeedsUserConfirmation(existing)
                 else -> {}
             }
         }
@@ -249,20 +274,20 @@ class JobCheckpointJournal(
     /** Explicit user decision to resend an uncertain job. Returns false if the key is not uncertain. */
     fun confirmResend(key: String): Boolean = synchronized(lock) {
         val cur = items[key] ?: return false
-        if (cur.stage != CheckpointStage.INTERRUPTED_UNCERTAIN) return false
+        if (cur.stage != CheckpointStage.UNKNOWN) return false
         items[key] = cur.copy(stage = CheckpointStage.PREPARED, attempt = cur.attempt + 1, updatedAtMs = clock(), detail = "User confirmed resend")
         persist()
         true
     }
 
     /**
-     * Records the user's decision for an INTERRUPTED_UNCERTAIN entry. ResendAll re-arms the key
+     * Records the user's decision for an UNKNOWN entry (cause: interrupted send). ResendAll re-arms the key
      * (same as confirmResend). ContinueFromPage closes the entry: the continuation is a different
      * job (different page range, so a different submission key) that the caller submits itself.
      */
     fun resolveInterrupted(key: String, choice: InterruptedChoice): Boolean = synchronized(lock) {
         val cur = items[key] ?: return false
-        if (cur.stage != CheckpointStage.INTERRUPTED_UNCERTAIN) return false
+        if (cur.stage != CheckpointStage.UNKNOWN) return false
         when (choice) {
             is InterruptedChoice.ResendAll -> {
                 items[key] = cur.copy(
@@ -292,10 +317,41 @@ class JobCheckpointJournal(
 
     fun markSending(key: String) = move(key, CheckpointStage.SENDING, setOf(CheckpointStage.PREPARED))
     fun markAccepted(key: String) = move(key, CheckpointStage.ACCEPTED, setOf(CheckpointStage.SENDING))
-    fun markCompleted(key: String) = move(key, CheckpointStage.COMPLETED, setOf(CheckpointStage.SENDING, CheckpointStage.ACCEPTED))
+
+    /** The printer says it is executing the job. Still not evidence that paper came out. */
+    fun markPrinting(key: String) = move(key, CheckpointStage.PRINTING, setOf(CheckpointStage.ACCEPTED))
+
+    /**
+     * 34.22 / 34.24: the job vanished from the printer's queue or its status could not be read, so
+     * whether it printed is unknown. Non-terminal, never auto-resent, and it asks the user.
+     */
+    fun markUnknown(key: String, detail: String) = move(
+        key,
+        CheckpointStage.UNKNOWN,
+        setOf(
+            CheckpointStage.SENDING,
+            CheckpointStage.ACCEPTED,
+            CheckpointStage.PRINTING
+        ),
+        detail
+    )
+
+    /**
+     * 34.7: completion from evidence the printer finished the job, never from a successful submit.
+     * The evidence string is required: a blank one is the same guess as no evidence at all.
+     */
+    fun markCompletedConfirmed(key: String, evidence: String): Boolean {
+        if (evidence.isBlank()) return false
+        return move(
+            key,
+            CheckpointStage.COMPLETED,
+            setOf(CheckpointStage.ACCEPTED, CheckpointStage.SENDING, CheckpointStage.PRINTING),
+            evidence
+        )
+    }
     /** Transport reported an uncertain outcome (may have printed). Same state a restart would produce. */
     fun markUncertain(key: String, detail: String) =
-        move(key, CheckpointStage.INTERRUPTED_UNCERTAIN, setOf(CheckpointStage.SENDING), detail)
+        move(key, CheckpointStage.UNKNOWN, setOf(CheckpointStage.SENDING), detail)
     fun markFailed(key: String, detail: String) =
         move(key, CheckpointStage.FAILED, setOf(CheckpointStage.PREPARED, CheckpointStage.SENDING, CheckpointStage.ACCEPTED), detail)
 
@@ -363,7 +419,7 @@ class JobCheckpointJournal(
 
     fun get(key: String): JobCheckpoint? = synchronized(lock) { items[key] }
     fun pendingUserDecisions(): List<JobCheckpoint> = synchronized(lock) {
-        items.values.filter { it.stage == CheckpointStage.INTERRUPTED_UNCERTAIN }
+        items.values.filter { it.stage.uncertain }
     }
     fun resumable(): List<JobCheckpoint> = synchronized(lock) {
         items.values.filter { it.stage == CheckpointStage.PREPARED }

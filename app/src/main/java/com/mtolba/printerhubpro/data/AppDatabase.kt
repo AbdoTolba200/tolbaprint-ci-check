@@ -154,17 +154,27 @@ abstract class AppDatabase : RoomDatabase() {
          * v11 -> v12 (discovery identity + consumables, spec 51.24 and 31.7): only ADDS three
          * columns to the existing `printers` table, nothing else is touched.
          *
-         * All three are NOT NULL with a default, because SQLite refuses to add a NOT NULL
-         * column to a table that already has rows without one, and every existing printer
-         * row must survive this upgrade. Each default here is the exact pair of the
-         * @ColumnInfo(defaultValue = ...) on the entity: Room validates the pair on open and
-         * fails loudly if they ever disagree.
+         * kindOverride and kindOverrideAt (51.24, the classification the user corrected by hand)
+         * are NOT NULL with a default, because SQLite refuses to add a NOT NULL column to a table
+         * that already has rows without one, and every existing printer row must survive this
+         * upgrade. Their defaults are the exact pair of the @ColumnInfo(defaultValue = ...) on the
+         * entity: Room validates the pair on open and fails loudly if they ever disagree. Both are
+         * live: PrinterRepository carries them across rediscovery and through backup export/import.
+         *
+         * consumablesJson (31.7) is the exception: nullable, no default. NULL means no consumables
+         * information was ever recorded for that printer. It does not mean the printer reported
+         * none, and it must never be read as one - "[]" is that statement, and it takes a writer.
+         * Nothing populates this column at this branch head, so every row holds NULL and will keep
+         * holding it until something writes it; the first reader to query it will be tempted to
+         * take NULL for an answer.
          */
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Nullable with no default on purpose. A row written before this column existed
-                // was never asked for its consumables, and NULL says exactly that; '[]' would say
-                // the printer reported none, which is a different sentence about the device.
+                // Nullable with no default on purpose, and the difference is the point: NULL means
+                // no consumables information was ever recorded for this printer. It does not mean
+                // the printer reported none - that is '[]', a value something has to write, and
+                // nothing writes this column at this branch head. Every row here is NULL, and a
+                // NULL must never be read as the printer having said anything about its supplies.
                 // kindOverride and kindOverrideAt keep their defaults because '' and 0 cannot be
                 // mistaken for something a printer said: they mean "never overridden" and "never".
                 db.execSQL("ALTER TABLE printers ADD COLUMN consumablesJson TEXT")

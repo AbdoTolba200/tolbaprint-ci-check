@@ -347,15 +347,18 @@ data class PrinterDevice(
     @ColumnInfo(defaultValue = "''") val kindOverride: String = "",
     @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0,
     /**
-     * 31.7: the consumables the printer reported, as JSON, for the per-device supply view.
+     * 31.7: storage for the consumables the printer reported, as JSON, for the per-device supply
+     * view.
      *
-     * Null means this row was never asked - every row written before v12 - and is not the same as
-     * "[]", which means the printer was asked and reported none. Nullable with no column default on
-     * purpose, so that difference lives in storage instead of in a convention every reader has to
-     * remember.
+     * Nullable with no column default on purpose, and that difference is the column's whole value:
+     * null means no consumables information was ever recorded for this printer. It is not the same
+     * as "[]", which means the printer reported none - that takes a writer, and null does not. A
+     * null must never be read as the printer having said it has no consumables.
      *
-     * Nothing writes this column at this branch head: the supply path is the intended writer and it
-     * is not wired yet, so a null here today means "nobody asked", never "the printer reported none".
+     * Nothing populates this column at this branch head, so null is what every row holds. Supply
+     * state has homes that are populated: SupplySnapshotEntity rows written through
+     * historyDao.insertSupplySnapshot, and on the printer itself inkLevelsJson, tonerStatus and
+     * consumablesTruth. This column is unpopulated storage, not a report.
      */
     val consumablesJson: String? = null
 )

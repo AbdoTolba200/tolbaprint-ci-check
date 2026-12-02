@@ -10,10 +10,13 @@ class JournaledSubmissionTest {
     private var now = 1_000L
     private fun journal(store: CheckpointStore = InMemoryCheckpointStore()) = JobCheckpointJournal(store, { now })
 
-    @Test fun successEndsCompletedAndBlocksImmediateDuplicate() = runBlocking {
+    @Test fun successEndsAcceptedAndBlocksImmediateDuplicate() = runBlocking {
         val j = journal()
         assertTrue(j.runJournaled("k", "p") { Result.success(1) }.isSuccess)
-        assertEquals(CheckpointStage.COMPLETED, j.get("k")!!.stage)
+        // This used to assert COMPLETED, which asserted the bug: a successful submit proves the
+        // printer accepted the job, not that paper came out (34.2, 34.7). Completion now needs
+        // printer evidence, so the duplicate block below is what this test really protects.
+        assertEquals(CheckpointStage.ACCEPTED, j.get("k")!!.stage)
         assertTrue(j.runJournaled("k", "p") { Result.success(1) }.isFailure)
     }
 
@@ -34,7 +37,7 @@ class JournaledSubmissionTest {
     @Test fun uncertainOutcomeNeedsOneConfirmationThenProceeds() = runBlocking {
         val j = journal()
         j.runJournaled<Int>("k", "p") { Result.failure(PrintOutcomeUncertainException("timeout after flush")) }
-        assertEquals(CheckpointStage.INTERRUPTED_UNCERTAIN, j.get("k")!!.stage)
+        assertEquals(CheckpointStage.UNKNOWN, j.get("k")!!.stage)
         var sent = 0
         val first = j.runJournaled("k", "p") { sent++; Result.success(1) }
         assertTrue(first.isFailure); assertEquals(0, sent)      // refused, nothing sent
@@ -56,6 +59,6 @@ class JournaledSubmissionTest {
         try {
             runBlocking { j.runJournaled<Int>("k", "p") { throw kotlinx.coroutines.CancellationException("c") } }
         } catch (_: kotlinx.coroutines.CancellationException) {}
-        assertEquals(CheckpointStage.INTERRUPTED_UNCERTAIN, j.get("k")!!.stage)
+        assertEquals(CheckpointStage.UNKNOWN, j.get("k")!!.stage)
     }
 }
