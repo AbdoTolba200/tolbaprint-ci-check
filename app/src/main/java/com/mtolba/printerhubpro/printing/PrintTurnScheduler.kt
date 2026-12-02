@@ -67,12 +67,14 @@ class PrintTurnScheduler(
     }
 
     /**
-     * How many jobs are waiting for this printer's turn.
+     * How many jobs are waiting for this printer's turn: the queue's QUEUED entries for that printer,
+     * and nothing else. Kept here because this is where the lane asks, and answered by the queue,
+     * which holds the entries.
      *
-     * Kept on the scheduler because that is where callers already ask for it - the lane tests assert
-     * on it directly, and so does the waiting-observer test - and answered by the queue, which holds
-     * the entries. Deleting it with the old home would have broken five call sites in two test files
-     * to no purpose: "how many are waiting" is the lane's own question.
+     * No production code calls it: the lane report that will ask this question is still to be built,
+     * so this is in-code with no caller rather than a wired path. Its arithmetic is pinned by
+     * PrintJobQueueWaitingCountTest, which calls both this and the queue's own method - an earlier
+     * version of this comment claimed five call sites in two test files, and there were none.
      */
     fun waitingCount(printerId: String): Int = queue.waitingCount(printerId.ifBlank { "unknown" })
 
