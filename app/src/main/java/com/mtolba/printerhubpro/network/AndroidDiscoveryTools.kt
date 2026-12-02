@@ -12,6 +12,8 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.nfc.NfcAdapter
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.mtolba.printerhubpro.core.DeviceBand
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.core.MdnsDiscovery
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.DiscoveryChannel
@@ -41,6 +43,12 @@ object AndroidDiscoveryTools {
             addAll(safeDiscover("LAN") { if (settings.lanDiscoveryEnabled) PrinterNetworkTools.scanSubnet(settings) else emptyList() })
             if (isCancelled()) return emptyList()
             addAll(safeDiscover("MDNS") { if (settings.mdnsEnabled) MdnsDiscovery.discoverMdns(context, settings.timeoutMs.coerceIn(2000, 8000)) else emptyList() })
+            if (isCancelled()) return emptyList()
+            // §3.1/§51.11: SSDP finds the printers that answer neither mDNS nor a probe but
+            // still publish a UPnP description. Same LAN toggle as the subnet sweep, because
+            // both are local-network channels; a dedicated switch would need an AppSettings
+            // field, which lives outside this slice.
+            addAll(safeDiscover("SSDP") { if (settings.lanDiscoveryEnabled) SsdpDiscovery.discover(context, settings.timeoutMs.coerceIn(2000, 5000), isCancelled) else emptyList() })
             if (isCancelled()) return emptyList()
             addAll(safeDiscover("WIFI_DIRECT") { if (settings.wifiDirectEnabled) discoverWifiDirect(context) else emptyList() })
             if (isCancelled()) return emptyList()
@@ -340,6 +348,13 @@ object AndroidDiscoveryTools {
         }
     }
 
+    /** §51.21: ordering used to decide which channel's verdict survives the merge. */
+    private fun verdictRank(printer: PrinterDevice): Int = when (DiscoveryFingerprint.bandOf(printer.diagnosticsJson)) {
+        DeviceBand.CONFIRMED_PRINTER -> 2
+        DeviceBand.PRINTER_CANDIDATE -> 1
+        else -> 0
+    }
+
     private fun mergeByIdentity(items: List<PrinterDevice>): List<PrinterDevice> {
         android.util.Log.d("AndroidDiscoveryTools", "mergeByIdentity: Starting merge of ${items.size} candidates")
         val map = linkedMapOf<String, PrinterDevice>()
@@ -353,7 +368,21 @@ object AndroidDiscoveryTools {
                 android.util.Log.v("AndroidDiscoveryTools", "mergeByIdentity: Processing key=$key, name=${printer.name}")
                 val current = map[key]
                 map[key] = if (current == null) printer else {
-                    current.copy(
+                    // §51.21: two channels describing one host must not downgrade the
+                    // fingerprint verdict. The stronger band wins, and its evidence,
+                    // deviceKind and summary travel with it instead of being dropped.
+                    val incomingStronger = verdictRank(printer) > verdictRank(current)
+                    val base = if (incomingStronger) {
+                        current.copy(
+                            deviceKind = printer.deviceKind,
+                            diagnosticsJson = printer.diagnosticsJson,
+                            serviceSummary = printer.serviceSummary.ifBlank { current.serviceSummary }
+                        )
+                    } else {
+                        current
+                    }
+                    val secondary = if (incomingStronger) current else printer
+                    base.copy(
                         discoveryChannels = (current.discoveryChannels.split(',') + printer.discoveryChannels.split(','))
                             .map { it.trim() }
                             .filter { it.isNotBlank() }
@@ -370,8 +399,8 @@ object AndroidDiscoveryTools {
                         endpointClassification = if (current.endpointClassification.equals("CustomIPP", true)) current.endpointClassification else printer.endpointClassification,
                         endpointReason = listOf(current.endpointReason, printer.endpointReason).filter { it.isNotBlank() }.distinct().joinToString(" | "),
                         endpointTxtRecords = listOf(current.endpointTxtRecords, printer.endpointTxtRecords).filter { it.isNotBlank() }.distinct().joinToString("\n"),
-                        healthSummary = listOf(current.healthSummary, printer.healthSummary).filter { it.isNotBlank() }.distinct().joinToString(" | "),
-                        lastStatusDetails = listOf(current.lastStatusDetails, printer.lastStatusDetails).filter { it.isNotBlank() }.distinct().joinToString("\n")
+                        healthSummary = listOf(base.healthSummary, secondary.healthSummary).filter { it.isNotBlank() }.distinct().joinToString(" | "),
+                        lastStatusDetails = listOf(base.lastStatusDetails, secondary.lastStatusDetails).filter { it.isNotBlank() }.distinct().joinToString("\n")
                     )
                 }
             }.onFailure { error ->

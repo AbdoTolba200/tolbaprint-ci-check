@@ -330,11 +330,15 @@ object DiscoveryFingerprint {
         // --- §51.11 SSDP/UPnP description.
         val ssdpType = signals.ssdpDeviceType.lowercase(Locale.US)
         if (ssdpType.contains("printer") || ssdpType.contains("print")) {
+            // §51.11: the device declaring urn:...:device:Printer:1 is its own statement,
+            // so it reaches the candidate band on its own. It still cannot be confirmed:
+            // §51.2 caps a single layer below CONFIRMED_THRESHOLD, and §51.5 says a
+            // self-description is identity, not a printing protocol that answered.
             evidence += FingerprintEvidence(
                 layer = FingerprintLayer.SSDP,
                 source = "SSDP device description",
                 claim = "UPnP device type ${signals.ssdpDeviceType.take(60)}",
-                weight = 25,
+                weight = 50,
                 observedAtMs = at
             )
         }
