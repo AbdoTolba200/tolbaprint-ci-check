@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/interrupted_send.dart';
 import 'interrupted_send_strings.dart';
 
 /// What the user picked. [page] is set only for [InterruptedChoiceKind.continueFromPage];
@@ -76,15 +77,25 @@ final TextInputFormatter _selectionFormatter = FilteringTextInputFormatter.allow
 
 /// Asks what to do after an uncertain send. Null = user chose to do nothing.
 /// [canContinue] must be true only when the engine says continuing is possible (PDF).
+///
+/// [send] is what the record said about this send, when it said anything. It only
+/// changes the wording: with unit counts the dialog says what the record counts, without
+/// them it says it cannot tell. It never decides anything and never enables a choice the
+/// engine refused.
 Future<InterruptedChoice?> showInterruptedSendDialog(
   BuildContext context, {
   required bool canContinue,
   int? totalPages,
+  InterruptedSendVm? send,
 }) {
   return showDialog<InterruptedChoice>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _InterruptedSendDialog(canContinue: canContinue, totalPages: totalPages),
+    builder: (_) => _InterruptedSendDialog(
+      canContinue: canContinue,
+      totalPages: totalPages,
+      send: send,
+    ),
   );
 }
 
@@ -134,9 +145,10 @@ Future<bool?> showOutsideOriginalSelectionDialog(
 enum _PageMode { continueFrom, selectPages }
 
 class _InterruptedSendDialog extends StatefulWidget {
-  const _InterruptedSendDialog({required this.canContinue, this.totalPages});
+  const _InterruptedSendDialog({required this.canContinue, this.totalPages, this.send});
   final bool canContinue;
   final int? totalPages;
+  final InterruptedSendVm? send;
 
   @override
   State<_InterruptedSendDialog> createState() => _InterruptedSendDialogState();
@@ -164,15 +176,36 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
     final pagesTyped = _pages.text.trim();
     final pagesOk = looksLikePageSelection(pagesTyped);
     final knownTotal = widget.totalPages != null && widget.totalPages! > 0;
+    // With units the record has already said how much it counts, so the old line about
+    // the app not knowing how much printed would be false here.
+    final cannotKnow = widget.send?.hasUnits == true
+        ? t('pagesCannotKnowWithUnits')
+        : t('pagesCannotKnow');
     return AlertDialog(
       key: const ValueKey('interrupted-send-dialog'),
-      title: Text(t('title')),
+      // What the record can say, not a constant: with units the dialog names the counts,
+      // without them it says it cannot tell. Both titles and bodies are whole sentences
+      // chosen in interrupted_send_strings.dart; nothing is assembled here.
+      title: Text(widget.send == null
+          ? t('title')
+          : interruptedTitle(widget.send!, lang)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(t('body')),
+            Text(widget.send == null
+                ? t('body')
+                : interruptedBody(widget.send!, lang)),
+            // The record is evidence, not proof: the choice stays the user's, and the
+            // line only appears when there is something to be evidence about.
+            if (widget.send?.hasUnits == true) ...[
+              const SizedBox(height: 8),
+              Text(
+                interruptedEvidenceHint(lang),
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+            ],
             const SizedBox(height: 16),
             if (widget.canContinue) ...[
               Wrap(
@@ -226,7 +259,7 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  knownTotal ? t('pagesCannotKnow') : '${t('pagesCannotKnow')} ${t('pagesUnknownTotal')}',
+                  knownTotal ? cannotKnow : '$cannotKnow ${t('pagesUnknownTotal')}',
                   style: TextStyle(fontSize: 12, color: cs.outline),
                 ),
               ],
