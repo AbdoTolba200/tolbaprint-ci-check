@@ -941,13 +941,18 @@ object PrinterNetworkTools {
         }
     }
 
-    internal fun classifyDeviceKind(printer: PrinterDevice): String = when (DiscoveryFingerprint.bandOf(printer.diagnosticsJson)) {
-        // §51.21: the card states the classification in the spec's own words.
-        DeviceBand.CONFIRMED_PRINTER -> "طابعة مؤكدة"
-        DeviceBand.PRINTER_CANDIDATE -> "جهاز محتمل"
-        DeviceBand.UNKNOWN_DEVICE -> "جهاز غير معروف"
-        null -> legacyDeviceKind(printer)
-    }
+    internal fun classifyDeviceKind(printer: PrinterDevice): String =
+        // 51.24: a correction the user made by hand outranks the machine verdict, so the
+        // next probe cannot silently undo it. The correction is only ever read from this
+        // one saved printer (51.26), never from a shared store.
+        DiscoveryFingerprint.correctionBand(printer.kindOverride)?.arabicLabel
+            ?: when (DiscoveryFingerprint.bandOf(printer.diagnosticsJson)) {
+                // §51.21: the card states the classification in the spec's own words.
+                DeviceBand.CONFIRMED_PRINTER -> "طابعة مؤكدة"
+                DeviceBand.PRINTER_CANDIDATE -> "جهاز محتمل"
+                DeviceBand.UNKNOWN_DEVICE -> "جهاز غير معروف"
+                null -> legacyDeviceKind(printer)
+            }
 
     private fun legacyDeviceKind(printer: PrinterDevice): String = when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> {

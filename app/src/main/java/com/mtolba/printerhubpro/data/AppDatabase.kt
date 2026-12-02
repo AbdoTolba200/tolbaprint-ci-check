@@ -49,7 +49,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         QueuedPrintJobEntity::class,
         PrintDecisionRecordEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -150,6 +150,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v11 -> v12 (discovery identity + consumables, spec 51.24 and 31.7): only ADDS three
+         * columns to the existing `printers` table, nothing else is touched.
+         *
+         * All three are NOT NULL with a default, because SQLite refuses to add a NOT NULL
+         * column to a table that already has rows without one, and every existing printer
+         * row must survive this upgrade. Each default here is the exact pair of the
+         * @ColumnInfo(defaultValue = ...) on the entity: Room validates the pair on open and
+         * fails loudly if they ever disagree.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE printers ADD COLUMN consumablesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE printers ADD COLUMN kindOverride TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE printers ADD COLUMN kindOverrideAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -162,7 +180,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                     // S-5 (spec §25-1): no fallbackToDestructiveMigration — an
                     // un-migrated upgrade must fail loudly, never wipe user data.
-                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .build()
                     .also { INSTANCE = it }
             }

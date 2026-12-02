@@ -990,7 +990,12 @@ class PrinterRepository(
             ippSupported = printer.ippSupported || currentByIp?.ippSupported == true || mergedEndpointProtocolGuess.equals("IPP", true) || mergedEndpointProtocolGuess.equals("IPPS", true),
             lpdSupported = printer.lpdSupported || currentByIp?.lpdSupported == true || mergedEndpointProtocolGuess.equals("LPD", true),
             status = printer.status.ifBlank { currentByIp?.status ?: deriveStatus(printer.lastPingOk, printer.responseTimeMs, printer.lastOpenPorts) },
-            deviceKind = printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
+            // 51.24: the saved correction survives every merge, and it decides the kind.
+            kindOverride = currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
+            kindOverrideAt = maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt),
+            deviceKind = DiscoveryFingerprint.correctionBand(
+                currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride }
+            )?.arabicLabel ?: printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
             serviceSummary = printer.serviceSummary.ifBlank { currentByIp?.serviceSummary ?: deriveServiceSummary(printer.lastOpenPorts.split(',').mapNotNull { it.trim().toIntOrNull() }) },
             supportedPaperSources = incoming.supportedPaperSources.ifBlank {
                 if (canReuseCurrentCapabilities) currentByIp?.supportedPaperSources.orEmpty() else ""
@@ -5750,6 +5755,8 @@ class PrinterRepository(
             put("connectionType", connectionType)
             put("status", status)
             put("deviceKind", deviceKind)
+            put("kindOverride", kindOverride)
+            put("kindOverrideAt", kindOverrideAt)
             put("serviceSummary", serviceSummary)
             put("notes", notes)
             put("brandHint", brandHint)
@@ -5942,6 +5949,8 @@ class PrinterRepository(
             connectionType = optString("connectionType", "Manual"),
             status = optString("status", "UNKNOWN"),
             deviceKind = optString("deviceKind", "Unknown device"),
+            kindOverride = optString("kindOverride", ""),
+            kindOverrideAt = optLong("kindOverrideAt", 0L),
             serviceSummary = optString("serviceSummary", ""),
             notes = optString("notes", ""),
             brandHint = optString("brandHint", ""),

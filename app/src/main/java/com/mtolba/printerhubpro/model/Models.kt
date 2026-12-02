@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -340,7 +341,11 @@ data class PrinterDevice(
     val responseTimeMs: Long = 0,
     val compatibilityScore: Int = 0,
     val healthSummary: String = "غير معروف",
-    val lastStatusDetails: String = ""
+    val lastStatusDetails: String = "",
+    // 51.24: the classification the user corrected by hand, kept so the next probe cannot
+    // throw it away. Empty/zero means no correction was ever made on this printer.
+    @ColumnInfo(defaultValue = "''") val kindOverride: String = "",
+    @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0
 )
 
 @Entity(tableName = "print_jobs")
