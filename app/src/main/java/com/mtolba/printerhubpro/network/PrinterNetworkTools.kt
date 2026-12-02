@@ -13,6 +13,8 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.mtolba.printerhubpro.core.DeviceBand
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
@@ -339,7 +341,11 @@ object PrinterNetworkTools {
                 val hasMdnsHint = candidate.mdnsName.isNotBlank() || candidate.hostName.isNotBlank()
                 val hasWebServer = candidate.webSupported || candidate.webTitle.isNotBlank() || candidate.webServer.isNotBlank()
                 
-                hasProtocol || hasManaged || hasMdnsHint || hasWebServer
+                // §51.16/§51.29: a device that was fingerprinted is kept even when it is
+                // not a printer, so it can be listed among the devices on the network.
+                val hasFingerprint = DiscoveryFingerprint.bandOf(candidate.diagnosticsJson) != null
+
+                hasProtocol || hasManaged || hasMdnsHint || hasWebServer || hasFingerprint
             }
             .sortedBy { it.ip }
     }
@@ -621,10 +627,37 @@ object PrinterNetworkTools {
             addAll(discoveredPorts)
             if (snmp != null && 161 !in this) add(161)
         }.distinct().sorted()
-        val confidenceBoost = (if (hasServiceHint) 45 else 0) + (if (customPortOpen) 25 else 0) +
-            (if (openPorts.any { it !in listOf(80, 443, 161) && it !in listOf(631, 9100, 515) }) 15 else 0)
-        val printerConfidence = printerConfidence(raw, ipp, lpd, snmp != null, page, snmp, brand, model) + confidenceBoost
-        if (printerConfidence < 40 && !hasServiceHint) return null
+        // §51.1/§51.5: protocol evidence comes from the read-only adaptive probe, so an
+        // open port is never mistaken for a working protocol. No document bytes, no PJL.
+        val protocolEvidence = probeProtocolEvidence(ip, openPorts, timeoutMs)
+        val verdict = DiscoveryFingerprint.evaluate(
+            DiscoveryFingerprint.signalsFromProbe(
+                ip = ip,
+                observedAtMs = System.currentTimeMillis(),
+                openPorts = openPorts,
+                httpAnswered = page.title.isNotBlank() || page.server.isNotBlank() || page.body.isNotBlank(),
+                web80 = web80,
+                web443 = web443,
+                snmpAnswered = snmp != null,
+                protocol = protocolEvidence?.protocol.orEmpty(),
+                protocolConfidence = protocolEvidence?.confidence ?: 0,
+                protocolBanner = protocolEvidence?.serviceBanner.orEmpty(),
+                httpTitle = page.title,
+                httpServer = page.server,
+                httpBody = page.body,
+                snmpSysDescr = snmp?.sysDescr.orEmpty(),
+                snmpModel = snmp?.model.orEmpty(),
+                snmpPrinterName = snmp?.printerName.orEmpty(),
+                macAddress = snmp?.mac.orEmpty(),
+                macVendor = macVendorLookup(snmp?.mac.orEmpty()).let { if (it == "Unknown vendor") "" else it },
+                mdnsServiceType = hintedServiceType,
+                mdnsTxtRecords = mdnsHint?.txtRecords.orEmpty(),
+                reverseDnsName = reverseHost
+            )
+        )
+        // §51.16/§51.29: a host that answered at all is a device on the network and is
+        // listed with its real confidence; only a host with no sign of life is dropped.
+        if (!pingOk && openPorts.isEmpty() && !hasServiceHint && verdict.evidence.isEmpty()) return null
         val name = when {
             snmp?.printerName?.isNotBlank() == true -> snmp.printerName
             model.isNotBlank() -> model
@@ -654,7 +687,11 @@ object PrinterNetworkTools {
             else -> 0
         }
         val hasOpenPrintPort = openPorts.any { it == 9100 || it == 631 || it == 515 }
-        val endpointConfirmed = (endpointPort in setOf(9100, 631, 515) && endpointPort in openPorts) || customPortOpen
+        // §51.5: an open port is not protocol proof. Confirmation requires the adaptive
+        // probe to have identified a printing protocol on this endpoint.
+        val endpointConfirmed = protocolEvidence != null &&
+            (protocolEvidence.port == endpointPort || protocolEvidence.supportsIpp ||
+                protocolEvidence.supportsRaw || protocolEvidence.supportsLpd)
         val (endpointClassification, endpointReason) = classifyEndpoint(
             protocolGuess = protocolGuess,
             serviceType = hintedServiceType,
@@ -679,20 +716,15 @@ object PrinterNetworkTools {
         } else {
             ""
         }
-        val summary = when {
-            hasOpenPrintPort -> "Print ports: ${openPorts.joinToString()}"
-            hasServiceHint -> {
-                val portText = if (endpointPort > 0) endpointPort.toString() else "unknown"
-                val pathText = hintedPath.ifBlank { "/" }
-                "Ping ${if (pingOk) "OK" else "Unknown"} / endpoint hint $protocolGuess $endpointHost:$portText$pathText"
-            }
-            snmp != null -> "Managed printer - SNMP/Web"
-            else -> "Printer candidate"
-        }
         val statusDetails = buildString {
             appendLine("Ping: ${if (pingOk) "OK" else "Failed"}")
             appendLine("Ports: ${if (openPorts.isEmpty()) "none" else openPorts.joinToString()}")
-            appendLine("Confidence: $printerConfidence")
+            appendLine("Confidence: ${verdict.confidence}% — ${DiscoveryFingerprint.bandLabel(verdict)}")
+            appendLine("Signals: ${verdict.evidence.size} across ${verdict.evidence.map { it.layer.specRow }.distinct().joinToString(",")}")
+            verdict.contradictions.forEach { appendLine("Contradiction: $it") }
+            verdict.evidence.take(6).forEach { item ->
+                appendLine("Evidence [${item.layer.specRow}] ${item.source}: ${item.claim}")
+            }
             if (brand.isNotBlank()) appendLine("Brand: $brand")
             if (model.isNotBlank()) appendLine("Model: $model")
             if (snmp?.sysName?.isNotBlank() == true) appendLine("Host: ${snmp.sysName}")
@@ -752,7 +784,8 @@ object PrinterNetworkTools {
             lastPingOk = pingOk,
             lastOpenPorts = openPorts.joinToString(","),
             responseTimeMs = responseMs,
-            healthSummary = summary,
+            healthSummary = DiscoveryFingerprint.summaryLine(verdict),
+            diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict),
             lastStatusDetails = statusDetails,
             connectionType = if (reverseHost.contains("wifi", true)) "Wi-Fi" else "Ethernet"
         )
@@ -855,28 +888,27 @@ object PrinterNetworkTools {
         }.distinct()
         return merged.joinToString("\n")
     }
-    private fun printerConfidence(
-        raw: Boolean,
-        ipp: Boolean,
-        lpd: Boolean,
-        snmpOk: Boolean,
-        page: WebIdentity,
-        snmp: SnmpMetadata?,
-        brand: String,
-        model: String
-    ): Int {
-        var score = 0
-        if (raw) score += 60
-        if (ipp) score += 60
-        if (lpd) score += 50
-        if (snmpOk) score += 25
-        if (brand.isNotBlank()) score += 20
-        if (model.isNotBlank()) score += 20
-        val printerText = listOf(page.title, page.server, page.body, snmp?.sysDescr, snmp?.printerName, snmp?.model).joinToString(" ").lowercase(Locale.US)
-        val keywords = listOf("printer", "laserjet", "officejet", "deskjet", "brother", "canon", "xerox", "ricoh", "epson", "mfc-", "hl-", "imagerunner", "imageclass", "bizhub", "kyocera", "lexmark", "syncthru", "print")
-        if (keywords.any { it in printerText }) score += 25
-        return score
+    /**
+     * §51.5/§51.18: read-only protocol evidence for the print-range ports. The adaptive
+     * probe sends no document bytes and no PJL, and only printer-related answers with a
+     * real confidence are adopted. Returns the strongest one, or null.
+     */
+    private fun probeProtocolEvidence(
+        ip: String,
+        openPorts: List<Int>,
+        timeoutMs: Int
+    ): RustNetBridge.AdaptiveProbeResult? {
+        if (!RustNetBridge.isRuntimeLoaded()) return null
+        val candidates = openPorts.filter { it in PROTOCOL_PROBE_PORTS }.take(4)
+        if (candidates.isEmpty()) return null
+        return runCatching {
+            RustNetBridge.adaptiveProbeMany(ip, candidates, timeoutMs.coerceIn(600, 2500))
+                .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
+                .maxByOrNull { it.confidence }
+        }.getOrNull()
     }
+
+    private val PROTOCOL_PROBE_PORTS = DiscoveryFingerprint.PROTOCOL_PROBE_PORTS
 
     private fun looksLikeManagedPrinter(printer: PrinterDevice): Boolean {
         val text = listOf(printer.brandHint, printer.modelHint, printer.webTitle, printer.webServer, printer.capabilitiesJson, printer.lastStatusDetails).joinToString(" ").lowercase(Locale.US)
@@ -884,7 +916,12 @@ object PrinterNetworkTools {
         return printer.snmpSupported && keywords.any { it in text }
     }
 
-    private fun classifyServiceSummary(printer: PrinterDevice): String = when {
+    private fun classifyServiceSummary(printer: PrinterDevice): String {
+        // §51.16/§51.21: an unknown device never shows a printing service it has not proven.
+        if (DiscoveryFingerprint.bandOf(printer.diagnosticsJson) == DeviceBand.UNKNOWN_DEVICE) {
+            return "لا بروتوكول طباعة مؤكد"
+        }
+        return when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> listOfNotNull(
             if (printer.rawSupported) "RAW" else null,
             if (printer.ippSupported) "IPP" else null,
@@ -894,9 +931,18 @@ object PrinterNetworkTools {
         ).joinToString(" + ")
         looksLikeManagedPrinter(printer) -> "Managed printer"
         else -> "Unknown device"
+        }
     }
 
-    private fun classifyDeviceKind(printer: PrinterDevice): String = when {
+    internal fun classifyDeviceKind(printer: PrinterDevice): String = when (DiscoveryFingerprint.bandOf(printer.diagnosticsJson)) {
+        // §51.21: the card states the classification in the spec's own words.
+        DeviceBand.CONFIRMED_PRINTER -> "طابعة مؤكدة"
+        DeviceBand.PRINTER_CANDIDATE -> "جهاز محتمل"
+        DeviceBand.UNKNOWN_DEVICE -> "جهاز غير معروف"
+        null -> legacyDeviceKind(printer)
+    }
+
+    private fun legacyDeviceKind(printer: PrinterDevice): String = when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> {
             if (printer.webSupported && (printer.lastStatusDetails.contains("scan", true) || printer.webTitle.contains("scan", true))) "Multi-function printer" else "Network printer"
         }

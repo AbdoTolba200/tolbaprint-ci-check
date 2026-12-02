@@ -421,6 +421,96 @@ object DiscoveryFingerprint {
 
     private val PRINT_PORTS = listOf(631, 9100, 9101, 9102, 9103, 9104, 9105, 9106, 9107, 515, 1515, 2515, 20515)
 
+    /** Ports the LAN probe asks the adaptive probe about (§51.5 non-standard print ports). */
+    val PROTOCOL_PROBE_PORTS: List<Int> = listOf(
+        631, 9100, 9101, 9102, 9103, 9104, 9105, 9106, 9107, 515, 1515, 2515, 20515
+    )
+
+    private val MDNS_MODEL_KEYS = listOf("ty", "product", "model", "mdl", "usb_mdl")
+
+    private val HTTP_PRINTER_KEYWORDS = listOf(
+        "printer", "laserjet", "officejet", "deskjet", "pagewide", "imagerunner",
+        "imageclass", "bizhub", "workcentre", "ecotank", "workforce", "pixma",
+        "laserwriter", "kyocera", "lexmark", "xerox", "brother", "canon", "epson"
+    )
+
+    /**
+     * Builds the §51 signal set from what a LAN probe actually observed. Pure on
+     * purpose: the caller owns the sockets, every rule below stays testable.
+     */
+    fun signalsFromProbe(
+        ip: String,
+        observedAtMs: Long,
+        openPorts: List<Int>,
+        httpAnswered: Boolean,
+        web80: Boolean,
+        web443: Boolean,
+        snmpAnswered: Boolean,
+        protocol: String,
+        protocolConfidence: Int,
+        protocolBanner: String,
+        httpTitle: String,
+        httpServer: String,
+        httpBody: String,
+        snmpSysDescr: String,
+        snmpModel: String,
+        snmpPrinterName: String,
+        macAddress: String,
+        macVendor: String,
+        mdnsServiceType: String,
+        mdnsTxtRecords: List<String>,
+        reverseDnsName: String
+    ): FingerprintSignals {
+        val proto = protocol.lowercase(Locale.US)
+        val strongProtocol = protocolConfidence >= 60
+        val bodyText = httpBody.lowercase(Locale.US)
+        val txtModel = mdnsTxtRecords
+            .mapNotNull { entry ->
+                val key = entry.substringBefore('=', "").trim().lowercase(Locale.US)
+                val value = entry.substringAfter('=', "").trim()
+                if (value.isBlank() || key !in MDNS_MODEL_KEYS) null else value
+            }
+            .firstOrNull()
+            .orEmpty()
+        val responding = buildList {
+            if (httpAnswered) {
+                if (web80) add(80)
+                if (web443) add(443)
+            }
+            if (snmpAnswered) add(161)
+        }
+        return FingerprintSignals(
+            ip = ip,
+            observedAtMs = observedAtMs,
+            macVendor = macVendor,
+            macAddress = macAddress,
+            openPorts = openPorts,
+            respondingPorts = responding,
+            ippAttributesAnswered = strongProtocol && proto.contains("ipp"),
+            rawGreetingHasPjl = strongProtocol && proto.contains("raw") &&
+                protocolBanner.lowercase(Locale.US).contains("pjl"),
+            lpdAcked = strongProtocol && proto.contains("lpd"),
+            httpTitle = httpTitle,
+            httpServer = httpServer,
+            httpBodyHasPrinterKeywords = HTTP_PRINTER_KEYWORDS.any { bodyText.contains(it) },
+            snmpSysDescr = snmpSysDescr,
+            snmpPrinterName = snmpPrinterName,
+            snmpModel = snmpModel,
+            mdnsServiceTypes = if (mdnsServiceType.isBlank()) emptyList() else listOf(mdnsServiceType),
+            mdnsTxtModel = txtModel,
+            reverseDnsName = reverseDnsName
+        )
+    }
+
+    /** §51.14-§51.16 band recorded in a printer profile, or null when none was stored. */
+    fun bandOf(diagnosticsJson: String): DeviceBand? = when {
+        diagnosticsJson.contains("\"band\":\"CONFIRMED_PRINTER\"") -> DeviceBand.CONFIRMED_PRINTER
+        diagnosticsJson.contains("\"band\":\"PRINTER_CANDIDATE\"") -> DeviceBand.PRINTER_CANDIDATE
+        diagnosticsJson.contains("\"band\":\"UNKNOWN_DEVICE\"") -> DeviceBand.UNKNOWN_DEVICE
+        else -> null
+    }
+
+
     private fun containsAny(text: String, markers: List<String>): Boolean {
         if (text.isBlank()) return false
         val lower = text.lowercase(Locale.US)
