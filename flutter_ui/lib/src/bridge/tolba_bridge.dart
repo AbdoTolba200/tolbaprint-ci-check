@@ -111,7 +111,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   AppSettingsVm _settings = const AppSettingsVm(
     themeMode: ThemeMode.dark,
     simpleMode: true,
-    languageCode: 'ar',
+    // 'system' follows the device locale until the user picks a language.
+    languageCode: 'system',
     discoveryProfile: 'balanced',
     preferredProtocol: 'auto',
     aiProvider: '',
@@ -2546,10 +2547,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  /// Switches the UI language ('ar' | 'en') and persists it through the
-  /// existing setUiPrefs channel. Anything else falls back to Arabic.
+  /// Switches the UI language ('ar' | 'en' | 'system') and persists it through
+  /// the existing setUiPrefs channel. 'system', a blank value and anything
+  /// unrecognised all mean "follow the device locale".
   void updateLanguageCode(String code) {
-    final normalized = code == 'en' ? 'en' : 'ar';
+    final normalized = (code == 'en' || code == 'ar') ? code : 'system';
     _settings = _settings.copyWith(languageCode: normalized);
     _scheduleNotify();
     setUiPrefs(languageCode: normalized).catchError((Object _) {});

@@ -610,7 +610,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       child: SectionCard(
         title: sc(lang, 'settingsGroupLanguage'),
         trailing: StatusBadge(
-          label: lang == 'en' ? sc(lang, 'langEnglish') : sc(lang, 'langArabic'),
+          label: settings.languageCode == 'en'
+              ? sc(lang, 'langEnglish')
+              : (settings.languageCode == 'ar'
+                  ? sc(lang, 'langArabic')
+                  : sc(lang, 'langSystem')),
           variant: StatusBadgeVariant.ok,
           dense: true,
         ),
@@ -619,6 +623,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           children: [
             PillSelector<String>(
               items: [
+                PillSelectorItem(
+                  value: 'system',
+                  label: sc(lang, 'langSystem'),
+                  icon: Icons.settings_suggest_rounded,
+                ),
                 PillSelectorItem(
                   value: 'ar',
                   label: sc('ar', 'langArabic'),
@@ -630,7 +639,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   icon: Icons.translate_rounded,
                 ),
               ],
-              value: settings.languageCode == 'en' ? 'en' : 'ar',
+              value: (settings.languageCode == 'en' || settings.languageCode == 'ar')
+                  ? settings.languageCode
+                  : 'system',
               onSelected: (code) => widget.bridge.updateLanguageCode(code),
             ),
             const SizedBox(height: 10),
@@ -1552,6 +1563,7 @@ IconData _forwardChevron(BuildContext context) =>
 const Map<String, Map<String, String>> _clusterStrings = {
   'settingsGroupLanguage': {'ar': 'اللغة', 'en': 'Language'},
   'langArabic': {'ar': 'العربية', 'en': 'Arabic'},
+  'langSystem': {'ar': 'حسب النظام', 'en': 'System'},
   'langEnglish': {'ar': 'English', 'en': 'English'},
   'langCurrent': {'ar': 'اللغة الحالية', 'en': 'Current language'},
   'langAppliesLive': {

@@ -72,9 +72,13 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     }
     // Persisted language preference (host apps that added languageCode to
     // uiPrefsSnapshot return it here; older hosts fall back to 'ar').
-    final languageCode = uiPrefs['languageCode']?.toString();
-    if (languageCode != null && languageCode.isNotEmpty && languageCode != _bridge.settings.languageCode) {
-      _bridge.updateLanguageCode(languageCode);
+    final languageCode = uiPrefs['languageCode']?.toString() ?? '';
+    // A blank value means no language was ever chosen; that and 'system' follow
+    // the device locale, which is what a fresh install has to do.
+    final normalizedLanguage =
+        (languageCode == 'en' || languageCode == 'ar') ? languageCode : 'system';
+    if (normalizedLanguage != _bridge.settings.languageCode) {
+      _bridge.updateLanguageCode(normalizedLanguage);
     }
 
     if (!mounted) return;
@@ -91,6 +95,9 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   }
 
   Locale? _resolveLocale(String languageCode) {
+    // No explicit choice: let Flutter resolve the device locale against
+    // supportedLocales, so an en-US device gets English and an ar device Arabic.
+    if (languageCode.isEmpty || languageCode == 'system') return null;
     const supported = AppLocalizations.supportedLocales;
     for (final locale in supported) {
       if (locale.languageCode == languageCode) return locale;

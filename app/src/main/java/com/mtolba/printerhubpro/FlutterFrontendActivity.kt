@@ -3264,7 +3264,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         return mapOf(
             "hasSeenOnboarding" to uiPrefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false),
             "simpleMode" to uiPrefs.getBoolean(KEY_SIMPLE_MODE, true),
-            "languageCode" to uiPrefs.getString(KEY_LANGUAGE_CODE, null).orEmpty().ifBlank { "ar" }
+            // Blank means the user never picked a language. The Dart side then
+            // follows the device locale instead of forcing Arabic on everyone.
+            "languageCode" to uiPrefs.getString(KEY_LANGUAGE_CODE, null).orEmpty()
         )
     }
 
