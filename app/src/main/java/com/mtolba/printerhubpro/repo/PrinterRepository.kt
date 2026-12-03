@@ -1,5 +1,9 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.printing.JobSettingLimits
+import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.JobSettingsRequest
+import com.mtolba.printerhubpro.printing.JobSettingsValidator
 import android.Manifest
 import android.content.Context
 import android.content.ContentResolver
@@ -2723,7 +2727,10 @@ class PrinterRepository(
             "user action received: printText printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
-        return runWithSubmissionGuard(submissionKey) {
+        return runWithSubmissionGuard(
+            submissionKey,
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+        ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
             JobTrackingEngine.markQueued(submissionId, "Text job queued")
@@ -2953,7 +2960,11 @@ class PrinterRepository(
             "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
-        return runWithSubmissionGuard(submissionKey, decisionId = decisionId) {
+        return runWithSubmissionGuard(
+            submissionKey,
+            decisionId = decisionId,
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+        ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
             val started = System.currentTimeMillis()
@@ -3115,7 +3126,10 @@ class PrinterRepository(
             "user action received: printFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${uris.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
-        return runWithSubmissionGuard(submissionKey) {
+        return runWithSubmissionGuard(
+            submissionKey,
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+        ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
             val started = System.currentTimeMillis()
@@ -4389,6 +4403,11 @@ class PrinterRepository(
          * not recorded in this process simply has nothing to compare against.
          */
         decisionId: String? = null,
+        /**
+         * Spec 7.1/7.2: the job settings this submission is about to use. Null for a caller that
+         * has none to check; every print path passes the payload's copies.
+         */
+        settings: JobSettingsRequest? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -4402,6 +4421,25 @@ class PrinterRepository(
         if (printerId.isBlank()) {
             logPipeline(key, "send refused: the submission key names no printer")
             return Result.failure<T>(UnidentifiedPrinterRefused(key))
+        }
+        // Spec 7.1/7.2: the job's own settings are checked against what this printer reported
+        // before the guard, the lane and the journal, so an impossible job never exists anywhere.
+        // A printer that reported nothing yields no limits, and no limits refuse nothing.
+        if (settings != null) {
+            val limits = printerDao.getById(printerId)?.let {
+                JobSettingLimits.fromCapabilities(it.capabilitiesJson)
+            } ?: JobSettingLimits(
+                copiesMin = null,
+                copiesMax = null,
+                pagesPerSheetSupported = null,
+                collationSupported = null
+            )
+            val violations = JobSettingsValidator.validate(settings, limits)
+            if (violations.isNotEmpty()) {
+                val first = violations.first()
+                logPipeline(key, "send refused: job settings not supported field=${first.field}")
+                return Result.failure<T>(JobSettingsRefused(first.field, first.reason))
+            }
         }
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.

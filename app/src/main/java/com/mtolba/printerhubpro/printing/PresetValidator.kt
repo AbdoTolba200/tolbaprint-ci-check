@@ -304,7 +304,42 @@ data class JobSettingLimits(
     val copiesMax: Int?,
     val pagesPerSheetSupported: List<Int>?,
     val collationSupported: Boolean?
-)
+) {
+    companion object {
+        /**
+         * Spec 7.1/7.2: the limits this printer's own capability record supports. Only what the
+         * printer reported is used. A blank or NOT_REPORTED copies range leaves both bounds null,
+         * so a printer that said nothing refuses nothing; a range like "1-5" gives both bounds.
+         * Pages per sheet and collation stay null because the app has no evidence for either -
+         * nothing in the print payload expresses n-up, and collation is by construction
+         * (TransportOwnership sends each segment COPIES=1) - and unknown stays unknown instead
+         * of being filled with a default.
+         */
+        fun fromCapabilities(capabilitiesJson: String): JobSettingLimits {
+            val obj = runCatching { org.json.JSONObject(capabilitiesJson) }.getOrNull()
+            val raw = obj?.optString("ippCopiesSupportedRaw", "").orEmpty().trim()
+            val reported = raw.isNotBlank() && !raw.equals("NOT_REPORTED", true)
+            val rangeMin = if (reported && raw.contains('-')) raw.substringBefore('-').trim().toIntOrNull() else null
+            val rangeMax = if (reported) raw.substringAfter('-', "").trim().toIntOrNull() else null
+            val fallbackMax = obj?.optInt("ippCopiesSupportedMax", 0)?.takeIf { it > 0 }
+            val max = rangeMax ?: fallbackMax
+            val min = if (rangeMax == null) null else rangeMin
+            return JobSettingLimits(
+                copiesMin = min,
+                copiesMax = max,
+                pagesPerSheetSupported = null,
+                collationSupported = null
+            )
+        }
+    }
+}
+
+/**
+ * Spec 7.1/7.2: a job whose settings the printer cannot take, refused before it is queued or
+ * journalled. It carries the field and the same sentence the validator produced, so the screen
+ * can show the specific reason ("the printer takes up to 5 copies") instead of a bare failure.
+ */
+class JobSettingsRefused(val field: String, val reason: String) : IllegalStateException(reason)
 
 data class JobSettingsRequest(
     val copies: Int,

@@ -97,4 +97,37 @@ class JobSettingsValidatorTest {
         assertEquals(listOf("copies", "pagesPerSheet", "collate"), r.map { it.field })
         assertTrue(r.all { it.reason.isNotBlank() })
     }
+
+    @Test
+    fun aReportedCopiesRangeRejectsMoreThanItAllows() {
+        // Spec 7.1/7.2: the printer reported 1-5, the job asks for 10, and it is refused with a
+        // reason that names the limit instead of a generic failure.
+        val limits = JobSettingLimits.fromCapabilities("{\"ippCopiesSupportedRaw\":\"1-5\"}")
+        assertEquals(1, limits.copiesMin)
+        assertEquals(5, limits.copiesMax)
+        val r = JobSettingsValidator.validate(JobSettingsRequest(copies = 10, pagesPerSheet = 1, collate = false), limits)
+        assertEquals(1, r.size)
+        assertEquals("copies", r.first().field)
+        assertTrue(r.first().reason.isNotBlank())
+        val refusal = JobSettingsRefused(r.first().field, r.first().reason)
+        assertEquals(r.first().reason, refusal.message)
+    }
+
+    @Test
+    fun aPrinterThatReportedNothingRefusesNothing() {
+        val limits = JobSettingLimits.fromCapabilities("{}")
+        assertEquals(null, limits.copiesMin)
+        assertEquals(null, limits.copiesMax)
+        assertEquals(null, limits.pagesPerSheetSupported)
+        assertEquals(null, limits.collationSupported)
+        assertTrue(JobSettingsValidator.validate(JobSettingsRequest(copies = 10, pagesPerSheet = 1, collate = false), limits).isEmpty())
+    }
+
+    @Test
+    fun aPrinterThatDidNotReportCopiesRefusesNothing() {
+        val limits = JobSettingLimits.fromCapabilities("{\"ippCopiesSupportedRaw\":\"NOT_REPORTED\"}")
+        assertEquals(null, limits.copiesMin)
+        assertEquals(null, limits.copiesMax)
+        assertTrue(JobSettingsValidator.validate(JobSettingsRequest(copies = 10, pagesPerSheet = 1, collate = false), limits).isEmpty())
+    }
 }
