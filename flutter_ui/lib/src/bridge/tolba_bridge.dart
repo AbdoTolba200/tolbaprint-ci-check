@@ -889,8 +889,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<Map<String, dynamic>> scanOnePage(
     String printerId, {
     int resolutionDpi = 300,
-    String colorMode = 'RGB24',
-    String paperSize = 'A4',
+    // Null means the scanner never advertised one: the request then carries no
+    // value at all and the engine applies its own default.
+    String? colorMode,
+    String? paperSize,
     bool useAdf = false,
     bool duplex = false,
   }) async {
@@ -907,8 +909,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         {
           'printerId': printerId,
           'resolutionDpi': resolutionDpi,
-          'colorMode': colorMode,
-          'paperSize': paperSize,
+          // Absent, not blank: an omitted key writes no scan attribute, so we
+          // have claimed nothing the scanner did not report.
+          if (colorMode != null && colorMode.trim().isNotEmpty)
+            'colorMode': colorMode.trim(),
+          if (paperSize != null && paperSize.trim().isNotEmpty)
+            'paperSize': paperSize.trim(),
           'useAdf': useAdf,
           // Engine 16a: refuses with DUPLEX_NOT_ADVERTISED when unsupported.
           if (duplex) 'duplex': true,

@@ -106,8 +106,8 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
       duplex: _sel.effectiveDuplex(_choices),
       // Only values the scanner advertised are sent; null keeps the engine default.
       resolutionDpi: requestedDpi,
-      colorMode: _sel.colorMode ?? 'RGB24',
-      paperSize: _sel.paperSize ?? 'A4',
+      colorMode: _sel.colorMode,
+      paperSize: _sel.paperSize,
     ).timeout(
       const Duration(seconds: 45),
       onTimeout: () => const {'available': true, 'ok': false, 'reason': 'TIMEOUT'},
