@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro
 
+import com.mtolba.printerhubpro.printing.NfcTagRow
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -350,7 +351,6 @@ class MainActivity : ComponentActivity() {
         if (!data.toString().startsWith("tolbaprint://printer", true)) return null
         val ip = data.getQueryParameter("ip").orEmpty()
         val name = data.getQueryParameter("name").orEmpty().ifBlank { "طابعة NFC" }
-        val model = data.getQueryParameter("model").orEmpty()
         val channel = data.getQueryParameter("channel").orEmpty().ifBlank { "NFC" }
         val endpoint = data.getQueryParameter("endpoint").orEmpty()
         val source = data.getQueryParameter("source").orEmpty()
@@ -359,22 +359,14 @@ class MainActivity : ComponentActivity() {
         // If no IP is provided, treat as a Notice/Incomplete profile
         val isNotice = ip.isBlank() || ip == "0.0.0.0"
 
-        return PrinterDevice(
+        return NfcTagRow.from(
+            ip = ip,
             name = decodedName,
-            customName = decodedName,
-            ip = ip.ifBlank { "0.0.0.0" },
-            modelHint = model,
-            category = if (isNotice) "Notice" else "NFC",
-            connectionType = "NFC",
-            connectionAddress = endpoint.ifBlank { source },
-            discoveryChannels = "NFC",
-            rawSupported = !isNotice,
-            ippSupported = !isNotice,
-            webSupported = !isNotice,
-            webUrl = if (!isNotice) "http://$ip" else "",
-            ippUrl = if (!isNotice) "http://$ip:631" else "",
+            channel = channel,
+            endpoint = endpoint,
+            source = source,
             healthSummary = if (isNotice) "ملف NFC غير مكتمل" else "تم اكتشاف ملف NFC",
-            lastStatusDetails = "القناة: $channel | نقطة الاتصال: ${endpoint.ifBlank { "-" }}"
+            statusDetails = "القناة: $channel | نقطة الاتصال: ${endpoint.ifBlank { "-" }}"
         )
     }
 
