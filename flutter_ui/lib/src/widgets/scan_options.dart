@@ -1,6 +1,13 @@
-/// Scan choices derived ONLY from what the scanner reported in
-/// `getScannerCapabilities`. Nothing is offered that the scanner did not
-/// advertise; the engine also refuses unsupported requests (see [scanReasonKey]).
+/// Scan choices derived from what the scanner reported in `getScannerCapabilities`.
+/// Nothing is offered that the scanner did not advertise, with one exception: when it
+/// advertises no page size at all the request still goes out as A4, so the paper control
+/// shows that default (plus Letter) instead of hiding a choice the user never saw. The
+/// engine refuses a size the scanner cannot do and the screen states the reason (see
+/// [scanReasonKey]), so a wrong pick is visible rather than silent.
+/// What the paper control offers when the scanner reports no page size. A4 first: it is
+/// the size the scan request has always defaulted to.
+const List<String> kScanFallbackPaperSizes = ['A4', 'Letter'];
+
 class ScanChoices {
   const ScanChoices({
     this.flatbed = false,
@@ -24,6 +31,10 @@ class ScanChoices {
 
   /// Glass and feeder both advertised: the user chooses where the page is.
   bool get canChooseSource => flatbed && adf;
+
+  /// The sizes the paper control offers: the advertised ones, or the standard pair when the
+  /// scanner reported none, so the default the request uses is visible and changeable.
+  List<String> get paperSizeOptions => paperSizes.isEmpty ? kScanFallbackPaperSizes : paperSizes;
 
   factory ScanChoices.fromCapabilities(Map<String, dynamic>? caps) {
     List<String> strings(String key) {
@@ -82,7 +93,10 @@ class ScanSelection {
         colorMode: c.colorTokens.isEmpty
             ? null
             : (c.colorTokens.contains('RGB24') ? 'RGB24' : c.colorTokens.first),
-        paperSize: c.paperSizes.isEmpty ? null : (c.paperSizes.contains('A4') ? 'A4' : c.paperSizes.first),
+        // Never null: a null paper size still went out as A4, and the control showed nothing.
+        paperSize: c.paperSizes.isEmpty
+            ? kScanFallbackPaperSizes.first
+            : (c.paperSizes.contains('A4') ? 'A4' : c.paperSizes.first),
         dpi: c.dpis.isEmpty ? null : (c.dpis.contains(300) ? 300 : c.dpis.first),
       );
 

@@ -338,9 +338,11 @@ class _OptionsCard extends StatelessWidget {
             _chip(scanColorKey(tok) == null ? tok : t(scanColorKey(tok)!), s.colorMode == tok,
                 () => onChanged(s.copyWith(colorMode: tok)), 'opt-color-$tok'),
         ]),
-      if (c.paperSizes.length > 1)
+      // Shown even when the scanner reported no size: the request uses A4 either way, so
+      // the choice has to be visible instead of leaving the screen without a control.
+      if (c.paperSizeOptions.isNotEmpty)
         _group(context, t('optPaper'), [
-          for (final p in c.paperSizes)
+          for (final p in c.paperSizeOptions)
             _chip(p, s.paperSize == p, () => onChanged(s.copyWith(paperSize: p)), 'opt-paper-$p'),
         ]),
       if (c.dpis.length > 1)

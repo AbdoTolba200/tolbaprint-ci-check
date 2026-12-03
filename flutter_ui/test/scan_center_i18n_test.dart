@@ -69,6 +69,10 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text(entry.value), findsOneWidget);
+      // The options card always carries a paper row now, so the primary action can sit below
+      // the fold on the test surface. Scroll to it rather than asserting it is above it.
+      await tester.scrollUntilVisible(find.text(scanText(entry.key, 'scanOne')), 200);
+      await tester.pumpAndSettle();
       expect(find.text(scanText(entry.key, 'scanOne')), findsOneWidget);
       expect(find.text(scanText(entry.key, 'dpi')), findsOneWidget);
       bridge.dispose();
