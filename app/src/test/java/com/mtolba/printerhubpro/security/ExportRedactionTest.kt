@@ -108,19 +108,30 @@ class ExportRedactionTest {
     }
 
     @Test
-    fun exportBackupWithSecretsOptInEmitsDecryptedPlaintextForFullTransfer() = runBlocking {
+    fun exportBackupWithSecretsOptInStillRedactsBecausePlaintextSecretsAreForbidden() = runBlocking {
         saveSecretPrinter("192.168.77.12")
+        // includeSecrets is still in the signature for callers that pass it, but the spec
+        // forbids exporting passwords or secret keys as plaintext with no opt-in and no
+        // exception, so it no longer changes what is written. This case used to assert the
+        // opposite; it now pins the rule the implementation follows.
         val json = repo.exportBackup(
             repo.printers.first(),
             repo.jobs.first(),
             repo.settings.first(),
             includeSecrets = true
         )
-        assertFalse("opt-in export must not set the redaction marker", JSONObject(json).getBoolean("secretsRedacted"))
-        assertEquals(
-            "opt-in export decrypts for a workable cross-device transfer",
-            secret,
-            exportedPrinterByIp(json, "192.168.77.12").getString("authPassword")
+        assertTrue(
+            "an opt-in export still marks secrets redacted",
+            JSONObject(json).getBoolean("secretsRedacted")
+        )
+        val exported = exportedPrinterByIp(json, "192.168.77.12")
+        assertFalse(
+            "no plaintext secret may be exported, opt-in or not",
+            exported.getString("authPassword").contains(secret)
+        )
+        assertFalse(
+            "no ciphertext either",
+            exported.getString("authPassword").contains("enc:v1:")
         )
     }
 
