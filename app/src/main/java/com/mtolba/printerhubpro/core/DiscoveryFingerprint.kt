@@ -634,6 +634,44 @@ object DiscoveryFingerprint {
         )
     }
 
+    /**
+     * §51.29/§51.10: the signal set for a candidate that exists only because a print service
+     * was announced for it. The announcement is what makes it a sign of life - a host answered
+     * the network - and everything else is what this scan actually observed at its address:
+     * whether the port it advertised accepted a connection. The service type names the port it
+     * advertised and nothing more, so an announced protocol is not a proven one.
+     */
+    fun signalsFromAnnouncement(
+        ip: String,
+        observedAtMs: Long,
+        serviceType: String,
+        txtRecords: List<String>,
+        advertisedPort: Int,
+        advertisedPortOpen: Boolean
+    ): FingerprintSignals = signalsFromProbe(
+        ip = ip,
+        observedAtMs = observedAtMs,
+        openPorts = listOfNotNull(advertisedPort.takeIf { it > 0 && advertisedPortOpen }),
+        httpAnswered = false,
+        web80 = false,
+        web443 = false,
+        snmpAnswered = false,
+        protocol = "",
+        protocolConfidence = 0,
+        protocolBanner = "",
+        httpTitle = "",
+        httpServer = "",
+        httpBody = "",
+        snmpSysDescr = "",
+        snmpModel = "",
+        snmpPrinterName = "",
+        macAddress = "",
+        macVendor = "",
+        mdnsServiceType = serviceType,
+        mdnsTxtRecords = txtRecords,
+        reverseDnsName = ""
+    )
+
     /** §51.14-§51.16 band recorded in a printer profile, or null when none was stored. */
     fun bandOf(diagnosticsJson: String): DeviceBand? = when {
         diagnosticsJson.contains("\"band\":\"CONFIRMED_PRINTER\"") -> DeviceBand.CONFIRMED_PRINTER

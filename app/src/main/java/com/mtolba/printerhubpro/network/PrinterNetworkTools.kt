@@ -328,7 +328,10 @@ object PrinterNetworkTools {
                 if (probedHint != null) {
                     byIp[ip] = enrichWithMdns(probedHint, hint)
                 } else if (hint.serviceType.contains("ipp", true) || hint.serviceType.contains("pdl-datastream", true)) {
-                    byIp[ip] = createMdnsCandidate(ip, hint)
+                    // §51.29: an announced service is a sign of life, so this candidate is decided
+                    // by the one listing rule inside createMdnsCandidate and is only dropped when
+                    // that rule says nothing was observed to list.
+                    createMdnsCandidate(ip, hint)?.let { byIp[ip] = it }
                 }
             } else {
                 byIp[ip] = enrichWithMdns(current, hint)
@@ -337,20 +340,6 @@ object PrinterNetworkTools {
 
         byIp.values
             .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
-            .filter { candidate ->
-                // Keep candidates that have at least one protocol hint OR any mDNS/discovery identity
-                // This allows virtual/mobile printers to reach fallback path safely
-                val hasProtocol = candidate.rawSupported || candidate.ippSupported || candidate.lpdSupported
-                val hasManaged = looksLikeManagedPrinter(candidate)
-                val hasMdnsHint = candidate.mdnsName.isNotBlank() || candidate.hostName.isNotBlank()
-                val hasWebServer = candidate.webSupported || candidate.webTitle.isNotBlank() || candidate.webServer.isNotBlank()
-                
-                // §51.16/§51.29: a device that was fingerprinted is kept even when it is
-                // not a printer, so it can be listed among the devices on the network.
-                val hasFingerprint = DiscoveryFingerprint.bandOf(candidate.diagnosticsJson) != null
-
-                hasProtocol || hasManaged || hasMdnsHint || hasWebServer || hasFingerprint
-            }
             .sortedBy { it.ip }
     }
 
@@ -468,7 +457,7 @@ object PrinterNetworkTools {
         )
     }.getOrDefault(printer)
 
-    private fun createMdnsCandidate(ip: String, hint: MdnsServiceResult): PrinterDevice = runCatching {
+    private fun createMdnsCandidate(ip: String, hint: MdnsServiceResult): PrinterDevice? = runCatching {
         val raw = hint.serviceType.contains("pdl-datastream", true)
         val ipp = hint.serviceType.contains("ipp", true)
         val pingOk = runCatching { ping(ip, 400) }.getOrDefault(false)
@@ -512,6 +501,24 @@ object PrinterNetworkTools {
         } else {
             ""
         }
+        // §51.29/§51.21: the candidate's own verdict, from what the announcement named and
+        // what this scan observed at its address. Without it the row carried no band at all,
+        // and the card read a missing band as a proven printing service.
+        val verdict = DiscoveryFingerprint.evaluate(
+            DiscoveryFingerprint.signalsFromAnnouncement(
+                ip = ip,
+                observedAtMs = System.currentTimeMillis(),
+                serviceType = hint.serviceType,
+                txtRecords = hint.txtRecords,
+                advertisedPort = endpointPort,
+                advertisedPortOpen = endpointConfirmed
+            )
+        )
+        // §51.29: the listing rule is the only decision, here as in probe(). The announcement
+        // is the sign of life, so what decides the state is the evidence it and this scan made.
+        if (DiscoveryFingerprint.listingFor(verdict, hasSignOfLife = true) == DeviceListing.HIDDEN) {
+            return@runCatching null
+        }
         val detailText = buildString {
             appendLine("mDNS: ${hint.serviceType} ${hint.instanceName}")
             appendLine("Endpoint host: ${endpointHost.ifBlank { "-" }}")
@@ -552,24 +559,16 @@ object PrinterNetworkTools {
             healthSummary = if (pingOk) "Reachable with mDNS endpoint hint" else "mDNS endpoint discovered",
             lastStatusDetails = detailText,
             lastSeen = System.currentTimeMillis(),
+            diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict),
             lastPingOk = pingOk,
             lastOpenPorts = if (endpointConfirmed) endpointPort.toString() else "",
             responseTimeMs = 0
         )
-    }.getOrElse {
-        PrinterDevice(
-            id = UUID.randomUUID().toString(),
-            name = "mDNS Error",
-            ip = ip,
-            category = "Notice",
-            connectionType = "MDNS",
-            discoveryChannels = "MDNS",
-            deviceKind = "Parse Error",
-            endpointClassification = "Unsupported",
-            endpointReason = "Failed to parse mDNS record",
-            healthSummary = "Failed to parse mDNS record",
-            lastStatusDetails = it.message.orEmpty()
-        )
+    }.getOrElse { error ->
+        // §51.29: an unparseable record is not a device that was observed, so nothing is
+        // listed for it; the failure stays in the scan log instead of becoming a row.
+        android.util.Log.w("PrinterNetworkTools", "mDNS candidate error at $ip: ${error.message}")
+        null
     }
 
     private fun probe(

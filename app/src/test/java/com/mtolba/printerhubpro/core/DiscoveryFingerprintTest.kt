@@ -363,4 +363,43 @@ class DiscoveryFingerprintSignalsTest {
         assertEquals(null, DiscoveryFingerprint.bandOf("{}"))
         assertEquals(null, DiscoveryFingerprint.bandOf(""))
     }
+
+    @Test
+    fun anAnnouncedPrintServiceIsListedButNeverAsAProvenProtocol() {
+        // §51.29/§51.21: an mDNS announcement is a sign of life - a host answered the network -
+        // so the host is listed; it is not proof that a protocol works, so the listing makes no
+        // printer claim, and the row carries a real band instead of none.
+        val signals = DiscoveryFingerprint.signalsFromAnnouncement(
+            ip = "192.168.1.60",
+            observedAtMs = 1_764_000_000_000L,
+            serviceType = "_ipp._tcp.",
+            txtRecords = listOf("ty=OfficeJet"),
+            advertisedPort = 631,
+            advertisedPortOpen = false
+        )
+        val verdict = DiscoveryFingerprint.evaluate(signals)
+        assertFalse(verdict.isConfirmedPrinter)
+        assertTrue(verdict.confidence < DiscoveryFingerprint.CONFIRMED_THRESHOLD)
+        assertTrue(DiscoveryFingerprint.listingFor(verdict, hasSignOfLife = true) != DeviceListing.HIDDEN)
+        // §51.21: the card reads the band out of this JSON. A missing band used to be read as a
+        // proven service, so the round trip has to hold for an announced-only candidate.
+        assertEquals(verdict.band, DiscoveryFingerprint.bandOf(DiscoveryFingerprint.evidenceJson(verdict)))
+    }
+
+    @Test
+    fun anAnnouncedServiceThatAnsweredItsPortIsStillNotConfirmed() {
+        // §51.29/§51.2: a port that accepted a connection is one layer, so it stays below the
+        // confirmed band even when the announced service type matches the open port.
+        val signals = DiscoveryFingerprint.signalsFromAnnouncement(
+            ip = "192.168.1.61",
+            observedAtMs = 1_764_000_000_000L,
+            serviceType = "_pdl-datastream._tcp.",
+            txtRecords = emptyList(),
+            advertisedPort = 9100,
+            advertisedPortOpen = true
+        )
+        val verdict = DiscoveryFingerprint.evaluate(signals)
+        assertFalse(verdict.isConfirmedPrinter)
+        assertTrue(DiscoveryFingerprint.listingFor(verdict, hasSignOfLife = true) != DeviceListing.HIDDEN)
+    }
 }
