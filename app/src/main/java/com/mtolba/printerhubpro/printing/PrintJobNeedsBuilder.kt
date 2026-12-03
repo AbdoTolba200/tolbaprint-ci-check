@@ -1,0 +1,160 @@
+package com.mtolba.printerhubpro.printing
+
+import com.mtolba.printerhubpro.model.ColorMode
+import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PrintQuality
+
+/**
+ * Spec §32 / §34: the job's needs, written down while they are still known.
+ *
+ * [JobCheckpointJournal] records how far a job got. It records nothing about what the job was, so
+ * after a restart the only honest answer about a job's needs is "not recorded" - which is exactly
+ * what [PrintRecoveryPlanBridge] has to say for every checkpoint this app writes today. This file is
+ * the missing writer: the one place that turns the live print setup into a value that can be stored
+ * next to the job and read back as [JobNeeds].
+ *
+ * Two rules decide every line.
+ *
+ * A value is recorded only when the setup determined it. [PrintSetupState] uses UNKNOWN and AUTO for
+ * settings nobody chose, and those are not values: [PaperSize.UNKNOWN] does not mean A4,
+ * [ColorMode.AUTO] does not mean black and white, [PrintQuality.UNKNOWN] does not mean normal, and a
+ * media type of "Auto" does not mean plain paper. Each of them records as null, which [JobNeeds]
+ * already reads as "not known". A default invented here is a job resent with a setting it never had.
+ *
+ * The engine's decision is deliberately not an input. [PrintDecisionEngine.decide] derives `color`
+ * and `duplex` from these same needs by downgrading them to what the chosen printer can do
+ * (`colorOut = needs.colorContent == true && supportsColor != false`). Storing the downgrade would
+ * turn "the user asked for duplex and that printer could not do it" into "the job wanted simplex",
+ * and a recovery onto a printer that can duplex would then print it on one side and never mention
+ * it. What the job needs is what was asked for; reporting the mismatch is
+ * [PrintRecoveryPlanner.mismatches]'s job, and it already does it.
+ */
+object PrintJobNeedsBuilder {
+
+    /**
+     * The needs to store for [setup], exactly as the submission will carry them.
+     *
+     * `copies` is the value the payload sends ([PrintSetupState.payload] coerces it into 1..999), so
+     * it is recorded as it stands rather than re-derived from anything. `wantsDuplex` is true only
+     * for an explicit duplex choice: AUTO sends no sides attribute and SIMPLEX asks for one side, so
+     * neither of them is a duplex requirement and neither may be reported as one.
+     */
+    fun record(setup: PrintSetupState): RecordedJobNeeds = RecordedJobNeeds(
+        pages = documentPages(setup),
+        copies = setup.copies,
+        colorContent = colorContentOf(setup.colorMode),
+        wantsDuplex = wantsDuplex(setup.duplexMode),
+        mediaSize = mediaSizeOf(setup.paperSize),
+        mediaType = mediaTypeOf(setup.mediaType),
+        quality = qualityOf(setup.quality),
+        selectedPages = selectedPagesOf(setup.pageSelection)
+    )
+
+    /**
+     * How many pages the document has, or null when nothing counted it.
+     *
+     * The page selection carries the count the submit gate already depends on
+     * ([PageSelectionState.hasPageSelection]); the preview carries the same number before a selection
+     * exists. Zero means "not counted" in both, never "an empty document", so it records as null.
+     */
+    private fun documentPages(setup: PrintSetupState): Int? =
+        setup.pageSelection.totalPages.takeIf { it > 0 }
+            ?: setup.documentPreview.totalPages.takeIf { it > 0 }
+
+    /** How many pages one copy prints: the selection when there is one, else unknown. */
+    private fun selectedPagesOf(selection: PageSelectionState): Int? =
+        selection.selectedPages.size.takeIf { selection.totalPages > 0 && it > 0 }
+
+    /** AUTO is "nothing chosen", and a colour claim nobody made must not become a mono claim. */
+    private fun colorContentOf(mode: ColorMode): Boolean? = when (mode) {
+        ColorMode.COLOR -> true
+        ColorMode.MONO -> false
+        ColorMode.AUTO -> null
+    }
+
+    /** AUTO and SIMPLEX both send no duplex requirement; only the two duplex modes ask for one. */
+    private fun wantsDuplex(mode: DuplexMode): Boolean = when (mode) {
+        DuplexMode.DUPLEX_LONG, DuplexMode.DUPLEX_SHORT -> true
+        DuplexMode.SIMPLEX, DuplexMode.AUTO -> false
+    }
+
+    /**
+     * The size in the canonical form every comparison in the app already uses ([MediaSizeKey]), so a
+     * recovery compares "a4" against "iso_a4_210x297mm" and gets an answer instead of a false
+     * mismatch. A size nobody can name stays null: it must never reject a printer later.
+     */
+    private fun mediaSizeOf(size: PaperSize): String? =
+        if (size == PaperSize.UNKNOWN) null else MediaSizeKey.canonical(size.name)
+
+    /** "Auto" is the setup's word for "nothing chosen", not a media type. */
+    private fun mediaTypeOf(mediaType: String): String? =
+        mediaType.trim().takeIf { it.isNotEmpty() && !it.equals("auto", ignoreCase = true) }
+
+    /** A stable token for the stored record, not the Arabic label the screen shows. */
+    private fun qualityOf(quality: PrintQuality): String? =
+        if (quality == PrintQuality.UNKNOWN) null else quality.name.lowercase()
+}
+
+/**
+ * A job's needs as they are stored in a checkpoint.
+ *
+ * Deliberately its own type rather than [JobNeeds]: what goes to disk is a storage shape, and
+ * [JobNeeds] is the decision engine's input. [copies] and [wantsDuplex] are the two fields [JobNeeds]
+ * cannot express as unknown - it defaults them to one copy and one side - so here they are nullable.
+ * A stored record missing either of them cannot describe a job, and [toJobNeeds] returns null for it
+ * instead of handing the recovery planner a one-copy simplex job nobody chose.
+ */
+data class RecordedJobNeeds(
+    val pages: Int? = null,
+    val copies: Int? = null,
+    val colorContent: Boolean? = null,
+    val wantsDuplex: Boolean? = null,
+    val mediaSize: String? = null,
+    val mediaType: String? = null,
+    val quality: String? = null,
+    val selectedPages: Int? = null
+) {
+    companion object {
+        /**
+         * The record for a [JobNeeds] that a decision was actually made with.
+         *
+         * Every field of a [JobNeeds] is a decided value - its copies and its sides are what the
+         * decision used, not placeholders - so this conversion records them as they stand. It exists
+         * for the decision record, which is written from a JobNeeds, so both stored records come from
+         * one type. The nullable fields above are for the checkpoint path, where nothing has decided
+         * a copy count yet.
+         */
+        fun from(needs: JobNeeds): RecordedJobNeeds = RecordedJobNeeds(
+            pages = needs.pages,
+            copies = needs.copies,
+            colorContent = needs.colorContent,
+            wantsDuplex = needs.wantsDuplex,
+            mediaSize = needs.mediaSize,
+            mediaType = needs.mediaType,
+            quality = needs.quality,
+            selectedPages = needs.selectedPages
+        )
+    }
+
+    /**
+     * The needs a recovery plan can be built from, or null when this record cannot describe one.
+     *
+     * Null here is what [PrintRecoveryPlanBridge] reports as `NeedsNotRecorded`. It never invents the
+     * copies or the sides a job would be resent with, and it never substitutes an empty [JobNeeds].
+     */
+    fun toJobNeeds(): JobNeeds? {
+        val copies = copies ?: return null
+        val wantsDuplex = wantsDuplex ?: return null
+        return JobNeeds(
+            pages = pages,
+            copies = copies,
+            colorContent = colorContent,
+            wantsDuplex = wantsDuplex,
+            mediaSize = mediaSize,
+            mediaType = mediaType,
+            quality = quality,
+            selectedPages = selectedPages
+        )
+    }
+}

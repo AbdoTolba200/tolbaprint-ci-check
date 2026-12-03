@@ -81,7 +81,17 @@ data class JobCheckpoint(
     val attempt: Int,
     val updatedAtMs: Long,
     val detail: String = "",
-    val progress: JobProgress = JobProgress()
+    val progress: JobProgress = JobProgress(),
+    /**
+     * Spec 32/34: what the job needed, recorded while the decision was still in hand.
+     *
+     * null is the only honest value for a checkpoint written before needs were stored, and for one
+     * whose needs were never recorded: [PrintRecoveryPlanBridge] reports that as NeedsNotRecorded, and
+     * an empty set of needs must never stand in for it. A record that is present but cannot describe
+     * a job ([RecordedJobNeeds.toJobNeeds] returns null) is read the same way, because a recovery that
+     * invents a copy count is a job resent with settings nobody chose.
+     */
+    val needs: RecordedJobNeeds? = null
 )
 
 /**
@@ -157,7 +167,8 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                         JobCheckpoint(
                             key, o.optString("printerId"), stage,
                             o.optInt("attempt", 1), o.optLong("updatedAtMs"), o.optString("detail"),
-                            readProgress(o.optJSONObject("progress"))
+                            readProgress(o.optJSONObject("progress")),
+                            readNeeds(o.optJSONObject("needs"))
                         )
                     )
                 }
@@ -168,19 +179,22 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
     override fun save(items: List<JobCheckpoint>) {
         val arr = JSONArray()
         items.forEach {
-            arr.put(
-                JSONObject().put("key", it.idempotencyKey).put("printerId", it.printerId)
-                    .put("stage", it.stage.name).put("attempt", it.attempt)
-                    .put("updatedAtMs", it.updatedAtMs).put("detail", it.detail)
-                    .put(
-                        "progress",
-                        JSONObject().put("copies", it.progress.copies)
-                            .put("pagesPerCopy", it.progress.pagesPerCopy)
-                            .put("lastSubmittedUnit", it.progress.lastSubmittedUnit)
-                            .put("lastAcceptedUnit", it.progress.lastAcceptedUnit)
-                            .put("lastConfirmedUnit", it.progress.lastConfirmedUnit)
-                    )
-            )
+            val entry = JSONObject().put("key", it.idempotencyKey).put("printerId", it.printerId)
+                .put("stage", it.stage.name).put("attempt", it.attempt)
+                .put("updatedAtMs", it.updatedAtMs).put("detail", it.detail)
+                .put(
+                    "progress",
+                    JSONObject().put("copies", it.progress.copies)
+                        .put("pagesPerCopy", it.progress.pagesPerCopy)
+                        .put("lastSubmittedUnit", it.progress.lastSubmittedUnit)
+                        .put("lastAcceptedUnit", it.progress.lastAcceptedUnit)
+                        .put("lastConfirmedUnit", it.progress.lastConfirmedUnit)
+                )
+            // Only when the needs were really recorded. An absent key means "not recorded", which is
+            // a different answer from a record whose every field is unknown, and only one of the two
+            // may ever become an empty plan.
+            it.needs?.let { needs -> entry.put("needs", writeNeeds(needs)) }
+            arr.put(entry)
         }
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
@@ -209,6 +223,56 @@ private fun readProgress(o: JSONObject?): JobProgress {
         lastConfirmedUnit = o.optInt("lastConfirmedUnit", 0).coerceIn(0, copies * pagesPerCopy)
     )
 }
+
+/**
+ * Reads a stored needs object. Absent means "never recorded" and stays null: the state
+ * [PrintRecoveryPlanBridge] reports as NeedsNotRecorded. A field the writer did not know is absent
+ * too, and reads as unknown rather than as a default.
+ */
+private fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
+    if (o == null) return null
+    return RecordedJobNeeds(
+        pages = o.intOrNull("pages"),
+        copies = o.intOrNull("copies"),
+        colorContent = o.booleanOrNull("colorContent"),
+        wantsDuplex = o.booleanOrNull("wantsDuplex"),
+        mediaSize = o.stringOrNull("mediaSize"),
+        mediaType = o.stringOrNull("mediaType"),
+        quality = o.stringOrNull("quality"),
+        selectedPages = o.intOrNull("selectedPages")
+    )
+}
+
+/**
+ * Writes only the fields that were decided: an absent field is unknown, never a default.
+ *
+ * This is the one writer for a [RecordedJobNeeds]. The checkpoint store here and the decision record
+ * in [com.mtolba.printerhubpro.repo.PrinterRepository] both call it, so the two stored records cannot
+ * describe the same job with two different shapes.
+ */
+internal fun writeNeeds(needs: RecordedJobNeeds): JSONObject {
+    val o = JSONObject()
+    needs.pages?.let { o.put("pages", it) }
+    needs.copies?.let { o.put("copies", it) }
+    needs.colorContent?.let { o.put("colorContent", it) }
+    needs.wantsDuplex?.let { o.put("wantsDuplex", it) }
+    needs.mediaSize?.let { o.put("mediaSize", it) }
+    needs.mediaType?.let { o.put("mediaType", it) }
+    needs.quality?.let { o.put("quality", it) }
+    needs.selectedPages?.let { o.put("selectedPages", it) }
+    return o
+}
+
+// optInt/optBoolean cannot tell a stored false from an absent key, and here that difference is the
+// whole point: absent is "never decided", false is "decided, one side".
+private fun JSONObject.intOrNull(name: String): Int? =
+    if (has(name) && !isNull(name)) optInt(name) else null
+
+private fun JSONObject.booleanOrNull(name: String): Boolean? =
+    if (has(name) && !isNull(name)) optBoolean(name) else null
+
+private fun JSONObject.stringOrNull(name: String): String? =
+    if (has(name) && !isNull(name)) optString(name).takeIf { it.isNotEmpty() } else null
 
 class JobCheckpointJournal(
     private val store: CheckpointStore,
@@ -389,6 +453,30 @@ class JobCheckpointJournal(
         }
 
     fun progressOf(key: String): JobProgress? = synchronized(lock) { items[key]?.progress }
+
+    /**
+     * Spec 32/34: records what the job needs, so a recovery can plan from it instead of answering
+     * NeedsNotRecorded for every job this app writes.
+     *
+     * Call it between [begin] and [markSending]: the needs are part of what the job is, and a job that
+     * goes out without them cannot be recovered later. Returns false for a key that does not exist or
+     * is already finished - a terminal checkpoint is a closed record, and rewriting its needs would
+     * change what happened after the fact.
+     *
+     * The checkpoint's timestamp is deliberately left alone: it belongs to the stage, and moving it
+     * would widen the duplicate-submission window [sentDedupeMs] measures.
+     */
+    fun recordNeeds(key: String, needs: RecordedJobNeeds): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        if (cur.stage.terminal) return false
+        if (cur.needs == needs) return true
+        items[key] = cur.copy(needs = needs)
+        persist()
+        true
+    }
+
+    /** The needs recorded for [key], or null when none were: never an empty set of needs. */
+    fun recordedNeeds(key: String): RecordedJobNeeds? = synchronized(lock) { items[key]?.needs }
 
     /**
      * Spec 34.5 read seam: every job that is not finished, with its progress, so a resume

@@ -105,6 +105,8 @@ import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
+import com.mtolba.printerhubpro.printing.RecordedJobNeeds
+import com.mtolba.printerhubpro.printing.writeNeeds
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.PrintJobQueue
 import com.mtolba.printerhubpro.printing.PrintQueueHealthController
@@ -411,7 +413,7 @@ class PrinterRepository(
             printerName = decision.chosenPrinterName.orEmpty(),
             createdAt = System.currentTimeMillis(),
             submissionKey = submissionKey?.takeIf { it.isNotBlank() },
-            needsJson = decisionNeedsJson(needs),
+            needsJson = decisionNeedsJson(RecordedJobNeeds.from(needs)),
             decisionJson = decisionJson(decision),
             confidence = decision.confidence.name
         )
@@ -555,16 +557,17 @@ class PrinterRepository(
         return false
     }
 
-    private fun decisionNeedsJson(needs: JobNeeds): String = org.json.JSONObject().apply {
-        put("pages", needs.pages ?: org.json.JSONObject.NULL)
-        put(com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract.ARG_COPIES, needs.copies)
-        put("colorContent", needs.colorContent ?: org.json.JSONObject.NULL)
-        put("wantsDuplex", needs.wantsDuplex)
-        put("mediaSize", needs.mediaSize ?: org.json.JSONObject.NULL)
-        put("mediaType", needs.mediaType ?: org.json.JSONObject.NULL)
-        put("quality", needs.quality ?: org.json.JSONObject.NULL)
-        put("selectedPages", needs.selectedPages ?: org.json.JSONObject.NULL)
-    }.toString()
+    /**
+     * The decision record's copy of the job's needs.
+     *
+     * Written by the same writer the checkpoint uses ([writeNeeds]) from the same type
+     * ([RecordedJobNeeds]), so the two records cannot describe one job with two different shapes: a
+     * field absent here is a field nobody decided, and it reads back as unknown on both sides.
+     *
+     * A [JobNeeds] is a decided value at this point - [decidePrintTarget] is computed from it - so
+     * every field is recorded as it stands rather than re-derived.
+     */
+    private fun decisionNeedsJson(needs: RecordedJobNeeds): String = writeNeeds(needs).toString()
 
     private fun decisionJson(decision: PrintDecision): String = org.json.JSONObject().apply {
         put("chosenPrinterId", decision.chosenPrinterId ?: org.json.JSONObject.NULL)
