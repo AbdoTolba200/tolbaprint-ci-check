@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/tls_pin_status.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/banner.dart';
 import '../widgets/gradient_hero.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/section_card.dart';
+import '../widgets/tls_pin_card.dart';
+import '../widgets/tls_pin_strings.dart';
 import 'live_job_screen.dart';
 import 'test_page_strings.dart';
 
@@ -53,6 +57,11 @@ class _TestPageScreenState extends State<TestPageScreen> {
   bool _sending = false;
   String? _sendError;
   bool _sendUnavailable = false;
+
+  // A test page is a generated document on the same TLS path, so the Print-Job
+  // gate can refuse it too. Same rule as print confirm: a step, not a failure.
+  PrintTrustStep _certTrust = PrintTrustStep.notRequired;
+  TlsPinStatusVm? _certStatus;
 
   @override
   void initState() {
@@ -107,6 +116,8 @@ class _TestPageScreenState extends State<TestPageScreen> {
       _sending = true;
       _sendError = null;
       _sendUnavailable = false;
+      _certTrust = PrintTrustStep.notRequired;
+      _certStatus = null;
     });
     BrandedTestPageResult result;
     try {
@@ -143,6 +154,35 @@ class _TestPageScreenState extends State<TestPageScreen> {
           builder: (_) => LiveJobScreen(bridge: widget.bridge),
         ),
       );
+      return;
+    }
+    // The Print-Job gate: the certificate is not trusted yet, so nothing was
+    // sent. The code is never shown raw and never joined with the host message.
+    if (kPrintTrustRequiredCodes.contains(result.error)) {
+      TlsPinStatusVm? certStatus;
+      var certRead = false;
+      try {
+        certStatus = TlsPinStatusVm.fromMap(
+            await widget.bridge.getTlsPinStatus(widget.printer.id));
+        certRead = true;
+      } catch (e) {
+        debugPrint('[test_page] cert status read failed: $e');
+      }
+      if (!mounted) return;
+      final step = printTrustStepFor(result.error,
+          statusRead: certRead, status: certStatus);
+      final lang = Localizations.localeOf(context).languageCode;
+      setState(() {
+        _sending = false;
+        _sendUnavailable = false;
+        _certTrust = step;
+        _certStatus = certStatus;
+        _sendError = tlsPinText(
+            lang,
+            step == PrintTrustStep.showFingerprint
+                ? 'printNeedsTrust'
+                : 'printNoFingerprint');
+      });
       return;
     }
     setState(() {
@@ -357,8 +397,30 @@ class _TestPageScreenState extends State<TestPageScreen> {
                 ),
               ),
             ),
+            // A certificate that is not trusted yet: a step, not a failure, and
+            // it leads to the fingerprint it is about.
+            if (_certTrust != PrintTrustStep.notRequired) ...[
+              InlineBanner(
+                key: const Key('test_page_cert_trust'),
+                variant: InlineBannerVariant.warning,
+                message: _sendError ?? '',
+              ),
+              if (_certTrust == PrintTrustStep.showFingerprint) ...[
+                const SizedBox(height: TolbaSpacing.md),
+                TlsPinCard(
+                  key: const ValueKey('test-page-tls-pin-card'),
+                  initialStatus: _certStatus,
+                  load: () => widget.bridge.getTlsPinStatus(widget.printer.id),
+                  trust: (_) =>
+                      widget.bridge.trustPrinterTlsCertificate(widget.printer.id),
+                  clear: () => widget.bridge.clearPrinterTlsPin(widget.printer.id),
+                ),
+              ],
+            ],
             // ---- Failure banner (REAL bridge error, never a fake message) ----
-            if (_sendError != null && _sendError!.trim().isNotEmpty)
+            if (_certTrust == PrintTrustStep.notRequired &&
+                _sendError != null &&
+                _sendError!.trim().isNotEmpty)
               Container(
                 key: const Key('test_page_send_error'),
                 width: double.infinity,

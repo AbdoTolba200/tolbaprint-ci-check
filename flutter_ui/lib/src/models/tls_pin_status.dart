@@ -55,3 +55,36 @@ class TlsPinStatusVm {
     );
   }
 }
+
+/// The Print-Job gate's refusal: a self-signed printer with no trusted pin.
+/// The engine refuses BEFORE it opens a connection, so nothing was sent and no
+/// job exists. The wire name is the engine's.
+const String kTlsPinRequiredForPrint = 'TLS_PIN_REQUIRED_FOR_PRINT';
+
+/// Codes that mean "the printer's certificate is not trusted yet, so the
+/// document was not sent". Kept separate from the secure-print refusal codes on
+/// purpose: a plain print must not inherit the secure-print wording.
+const Set<String> kPrintTrustRequiredCodes = {kTlsPinRequiredForPrint};
+
+/// What a screen must show after a submit answer, for this one refusal.
+///
+/// [showFingerprint] is the common case: the engine probes as part of the
+/// refusal, so a fingerprint is normally on record by the time the answer
+/// arrives. [couldNotRead] is the fallthrough - the status call failed, or
+/// nothing was recorded even after a refusal - and it is a reachability
+/// problem, not an untrusted certificate. There is no third empty state.
+enum PrintTrustStep { notRequired, showFingerprint, couldNotRead }
+
+PrintTrustStep printTrustStepFor(
+  String? errorCode, {
+  required bool statusRead,
+  required TlsPinStatusVm? status,
+}) {
+  if (errorCode == null || !kPrintTrustRequiredCodes.contains(errorCode)) {
+    return PrintTrustStep.notRequired;
+  }
+  if (!statusRead || status == null) return PrintTrustStep.couldNotRead;
+  return status.hasPresented
+      ? PrintTrustStep.showFingerprint
+      : PrintTrustStep.couldNotRead;
+}

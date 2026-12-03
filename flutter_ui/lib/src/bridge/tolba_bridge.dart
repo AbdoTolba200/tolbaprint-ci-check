@@ -1896,14 +1896,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Spec 22/42: TLS pin state for a printer. Map keys: ok, available, host,
-  /// port, state (NO_ENDPOINT | NO_CERT_SEEN | NOT_PINNED | PINNED_MATCH |
-  /// PINNED_CHANGED), pinnedFingerprint, presentedFingerprint. Null on failure.
+  /// port, state (NO_ENDPOINT | NO_CERT_SEEN | NOT_PINNED | PINNED_NOT_SEEN |
+  /// PINNED_MATCH | PINNED_CHANGED), pinnedFingerprint, presentedFingerprint.
+  /// Null on failure.
+  ///
+  /// This is also the read behind the Print-Job gate: when the engine refuses a
+  /// document with TLS_PIN_REQUIRED_FOR_PRINT it sends nothing, and the
+  /// fingerprint the user is asked to trust comes from here.
   Future<Map<String, dynamic>?> getTlsPinStatus(String printerId) =>
       _tlsPinCall('getTlsPinStatus', printerId);
 
   /// Pins the certificate the printer last presented. Call ONLY after the user
   /// confirmed the fingerprint shown in a dialog. ok=false + error
-  /// NO_CERTIFICATE_SEEN when no HTTPS handshake has happened yet.
+  /// NOT_PRESENTED_NOW when no handshake has recorded a fingerprint for this
+  /// printer yet. (An earlier version of this comment named the code
+  /// NO_CERTIFICATE_SEEN, which the engine does not use.)
   Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId) =>
       _tlsPinCall('trustPrinterTlsCertificate', printerId);
 

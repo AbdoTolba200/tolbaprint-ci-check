@@ -6,6 +6,7 @@ import '../models/app_models.dart';
 import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
+import '../models/tls_pin_status.dart';
 import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -21,6 +22,8 @@ import '../widgets/section_card.dart';
 import '../widgets/secure_print_card.dart';
 import '../widgets/secure_print_strings.dart';
 import '../widgets/section_header.dart';
+import '../widgets/tls_pin_card.dart';
+import '../widgets/tls_pin_strings.dart';
 import '../widgets/undo_hold_card.dart';
 import '../widgets/undo_hold_strings.dart';
 import 'print_flow_shared.dart';
@@ -55,6 +58,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
 
   bool _submitting = false;
   String? _submitError;
+
+  // The Print-Job gate refused because the printer's certificate is not trusted
+  // yet. Its own state: nothing was sent, no job exists, and the fingerprint
+  // sits under the refusal. Never folded into the generic submit failure, which
+  // says the job may have printed.
+  PrintTrustStep _certTrust = PrintTrustStep.notRequired;
+  TlsPinStatusVm? _certStatus;
 
   // The plan the user is looking at (null: panel hidden or host cannot answer).
   PrintDecisionVm? _shownDecision;
@@ -516,6 +526,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     setState(() {
       _submitting = true;
       _submitError = null;
+      _certTrust = PrintTrustStep.notRequired;
+      _certStatus = null;
       // A card from the previous job describes that job, not this one.
       _cardHoldId = null;
     });
@@ -622,6 +634,38 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
             _submitting = false;
           });
           await _offerInterruptedChoice(setup, printerId, knownKey: '${response['submissionKey'] ?? ''}');
+          return;
+        }
+        // The Print-Job gate: a self-signed printer with no trusted pin. The
+        // engine refuses BEFORE it opens a connection, so nothing was sent and
+        // there is no job to track or acknowledge. This is the first step of the
+        // fix, not a failure: read the certificate now so the fingerprint can
+        // sit under the refusal, and let a failed read be its own case.
+        final trustCode = '${response['error'] ?? ''}';
+        if (kPrintTrustRequiredCodes.contains(trustCode)) {
+          TlsPinStatusVm? certStatus;
+          var certRead = false;
+          try {
+            certStatus = TlsPinStatusVm.fromMap(
+                await widget.bridge.getTlsPinStatus(printerId));
+            certRead = true;
+          } catch (e) {
+            // A status call that threw says nothing about the certificate.
+            debugPrint('[print_confirm] cert status read failed: $e');
+          }
+          if (!mounted) return;
+          final step = printTrustStepFor(trustCode,
+              statusRead: certRead, status: certStatus);
+          setState(() {
+            _certTrust = step;
+            _certStatus = certStatus;
+            _submitError = tlsPinText(
+                l10n.localeName,
+                step == PrintTrustStep.showFingerprint
+                    ? 'printNeedsTrust'
+                    : 'printNoFingerprint');
+            _submitting = false;
+          });
           return;
         }
         if (kSecurePrintRefusalCodes.contains('${response['error'] ?? ''}')) {
@@ -989,7 +1033,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   if ((_submitError ?? '').isNotEmpty) ...[
                     const SizedBox(height: 16),
                     InlineBanner(
-                      variant: InlineBannerVariant.critical,
+                      // A certificate that is not trusted yet is a required
+                      // step, not a failed send: it keeps a warning's weight and
+                      // is announced (banner.dart announces warning and critical,
+                      // not info), without wearing the error colour.
+                      variant: _certTrust == PrintTrustStep.notRequired
+                          ? InlineBannerVariant.critical
+                          : InlineBannerVariant.warning,
                       message: _submitError!,
                       // Phase 2: printer asked for a password -> jump to its page.
                       actionLabel: PrintReadiness.looksLikeAuthFailure(_submitError!)
@@ -999,6 +1049,22 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                           ? () => widget.setSection(AppSection.printerDetails)
                           : null,
                     ),
+                    // The refusal leads to the exact fingerprint it is about.
+                    // Seeded with the status already read, so it cannot render
+                    // as an empty box under the sentence.
+                    if (_certTrust == PrintTrustStep.showFingerprint) ...[
+                      const SizedBox(height: 12),
+                      TlsPinCard(
+                        key: const ValueKey('confirm-tls-pin-card'),
+                        initialStatus: _certStatus,
+                        load: () => widget.bridge.getTlsPinStatus(
+                            widget.bridge.selectedPrinterId ?? ''),
+                        trust: (_) => widget.bridge.trustPrinterTlsCertificate(
+                            widget.bridge.selectedPrinterId ?? ''),
+                        clear: () => widget.bridge.clearPrinterTlsPin(
+                            widget.bridge.selectedPrinterId ?? ''),
+                      ),
+                    ],
                   ],
                   // A held job: the window, its countdown and the undo control.
                   if (_cardHoldId != null) ...[

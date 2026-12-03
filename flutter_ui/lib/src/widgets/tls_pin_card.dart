@@ -6,8 +6,10 @@ import 'tls_pin_strings.dart';
 
 typedef TlsPinCall = Future<Map<String, dynamic>?> Function();
 
-/// Trusts one fingerprint: the one the dialog showed. The engine refuses it when
-/// the printer no longer presents that certificate.
+/// Trusts the certificate the printer presents now. The argument is the
+/// fingerprint the user compared on screen; the wire call takes the printer id
+/// only, so the engine pins what it presents at that moment and answers
+/// CERT_CHANGED_SINCE_SHOWN when it moved on after the dialog was drawn.
 typedef TlsTrustCall = Future<Map<String, dynamic>?> Function(String fingerprint);
 
 /// TLS certificate status and explicit-trust controls for a printer.
@@ -15,11 +17,22 @@ typedef TlsTrustCall = Future<Map<String, dynamic>?> Function(String fingerprint
 /// "Trust this certificate" button, which shows the fingerprint first.
 /// Hidden when the host cannot report a pin state (older host, no IPP endpoint).
 class TlsPinCard extends StatefulWidget {
-  const TlsPinCard({super.key, required this.load, required this.trust, required this.clear});
+  const TlsPinCard({
+    super.key,
+    required this.load,
+    required this.trust,
+    required this.clear,
+    this.initialStatus,
+  });
 
   final TlsPinCall load;
   final TlsTrustCall trust;
   final TlsPinCall clear;
+
+  /// A status the caller already read. Seeded, the card renders that
+  /// certificate immediately instead of hiding until its own load returns,
+  /// which is what a caller that shows the card under a refusal needs.
+  final TlsPinStatusVm? initialStatus;
 
   @override
   State<TlsPinCard> createState() => _TlsPinCardState();
@@ -32,7 +45,14 @@ class _TlsPinCardState extends State<TlsPinCard> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    final seed = widget.initialStatus;
+    if (seed != null) {
+      // Already read by the caller: show it now. The refresh button and the
+      // post-trust refresh still read the host.
+      _status = seed;
+    } else {
+      _refresh();
+    }
   }
 
   Future<void> _refresh() async {

@@ -76,6 +76,17 @@ const Map<String, Map<String, String>> _tls = {
     'en': 'Warning: the certificate changed while you were reviewing. This is the one the printer presents now.',
   },
   'errGeneric': {'ar': 'تعذّر إتمام العملية. لم يتغيّر شيء.', 'en': 'Could not complete that. Nothing changed.'},
+  // The Print-Job gate. The engine refuses before it opens a connection, so
+  // nothing was sent: this is the step that unblocks printing, not a failure,
+  // and it says what the fingerprint is for.
+  'printNeedsTrust': {
+    'ar': 'لم تعتمد شهادة هذه الطابعة بعد، فلم يُرسَل المستند. اعتماد الشهادة هو الخطوة المطلوبة للطباعة: قارن البصمة أدناه ببصمة الطابعة من صفحة إعداداتها أو من تقريرها المطبوع، ثم اعتمدها. تُطبع من المحاولة التالية.',
+    'en': "This printer's certificate has not been trusted yet, so the document was not sent. Trusting the certificate is the step that unblocks printing: compare the fingerprint below with the one on the printer's settings page or printed report, then trust it. Printing works from the next attempt.",
+  },
+  'printNoFingerprint': {
+    'ar': 'لم تعتمد شهادة هذه الطابعة بعد، فلم يُرسَل المستند، ولم يتمكن التطبيق من قراءة شهادتها الآن. هذه مشكلة في الوصول إلى الطابعة وليست اعتمادًا ناقصًا. أعد المحاولة عندما تكون الطابعة متاحة، ثم اعتمد الشهادة.',
+    'en': "This printer's certificate has not been trusted yet, so the document was not sent, and the app could not read the certificate just now. That is a reachability problem, not a missing approval. Try again when the printer is reachable, then trust the certificate.",
+  },
 };
 
 String tlsPinText(String lang, String key) => _tls[key]?[lang] ?? _tls[key]?['ar'] ?? key;
