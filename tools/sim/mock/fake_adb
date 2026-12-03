@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# A stand-in for adb, only good enough to exercise the step files' control flow.
+# It records what it was asked to do and moves the mock app between screens.
+STATE="${MOCK_STATE:-/tmp/mockapp}"
+mkdir -p "$STATE"
+args=("$@")
+# drop "-s SERIAL"
+if [ "${args[0]}" = "-s" ]; then args=("${args[@]:2}"); fi
+cmd="${args[0]}"
+case "$cmd" in
+  push)
+    echo "1 file pushed"
+    exit 0 ;;
+  exec-out)
+    printf '\x89PNG\r\n\x1a\n' > /dev/null
+    printf 'fakepng'
+    exit 0 ;;
+  get-serialno)
+    echo "emulator-5554"; exit 0 ;;
+  shell)
+    shift_args=("${args[@]:1}")
+    sub="${shift_args[0]}"
+    case "$sub" in
+      pidof) echo "4242"; exit 0 ;;
+      input)
+        kind="${shift_args[1]}"
+        case "$kind" in
+          text)
+            printf '%s\n' "${shift_args[2]}" >> "$STATE/typed.txt"
+            exit 0 ;;
+          keyevent|tap) exit 0 ;;
+        esac
+        exit 0 ;;
+      am|content|cmd)
+        printf '%s\n' "${args[*]}" >> "$STATE/commands.txt"
+        if printf '%s' "${args[*]}" | grep -q " start "; then
+          # a SEND intent lands on preview, a plain launch on the dashboard
+          case "${args[*]}" in
+            *android.intent.action.SEND*) echo preview > "$STATE/screen" ;;
+            *) echo dashboard > "$STATE/screen" ;;
+          esac
+        fi
+        echo "Starting: Intent"
+        exit 0 ;;
+      uiautomator|cat) exit 0 ;;
+    esac
+    exit 0 ;;
+esac
+echo "fake_adb: unhandled: ${args[*]}" >&2
+exit 0

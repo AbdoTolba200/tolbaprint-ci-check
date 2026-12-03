@@ -1,0 +1,161 @@
+tools/sim/ui-selectors.txt
+==========================
+What the drive script can select on, screen by screen, taken from the app source at
+2d09f42 (flutter_ui/lib/src/screens/*.dart and flutter_ui/lib/l10n/app_{en,ar}.arb).
+
+READ THIS FIRST - three things that change what a selector can be
+-----------------------------------------------------------------
+1. Flutter widget keys are NOT visible to uiautomator. `ValueKey('confirm-submit')`
+   and `Key('live-cancel')` exist in the source, but Flutter does not publish widget
+   keys into the Android accessibility tree, and the app sets no
+   `Semantics(identifier: ...)` on any of the print-flow widgets. So a step cannot
+   select by key on this build. The keys below are listed because they are the right
+   handle for a Flutter `integration_test` (`find.byKey`), and because they are what
+   a one-line `Semantics(identifier:)` would expose if the app ever adds one. Until
+   then: text only.
+2. The app defaults to Arabic. `flutter_ui/lib/src/bridge/tolba_bridge.dart:114` sets
+   `languageCode: 'ar'`, and `app.dart` resolves the locale from it. Every string
+   below is given in both languages; the step helpers try Arabic first and fall back
+   to English, so a build whose language was switched to English still drives.
+3. The document picker is Android's, not the app's. `PrintSourceScreen._pick()` calls
+   `bridge.pickPrintSource()`, which opens the host document picker (DocumentsUI).
+   Driving that is a different UI with its own locale and no app strings. The steps
+   therefore never touch it: they push a PDF to the device and hand it to the app
+   through the share-sheet intake the manifest declares
+   (`ACTION_SEND`, mimeType `*/*`, on `.FlutterFrontendActivity`).
+
+Screen map, in the order a print goes
+-------------------------------------
+AppSection enum (lib/src/navigation/app_destinations.dart):
+dashboard, discovery, discoveryResults, printerDetails, printSource, printSetup,
+preview, printConfirm, liveJob, jobHistory, alerts, diagnostics, scanCenter,
+savedPrinters, manualAdd, settings, webService, aiAssistant, help, about.
+
+  dashboard      -> manualAdd (printer exists?) -> printSource -> preview
+                 -> printSetup -> printConfirm -> liveJob
+
+Per screen: selector text, source, and whether it exists today.
+Format: <AR string>  |  <EN string>  |  arb key  |  exists?
+
+DASHBOARD (dashboard_screen.dart)
+  لا توجد طابعات محفوظة بعد      | No printers yet                  | dashEmptyPrintersTitle   | yes
+  اكتشف الطابعات                 | Discover printers                | dashDiscoverAction       | yes
+  طباعة سريعة                    | Quick print                      | dashQuickPrint           | yes
+  اختر ملفك الآن                 | Pick a file now                  | dashQuickPrintSub        | yes
+  الطابعة الافتراضية             | Default printer                  | dashDefaultPrinter       | yes
+  Keys in source: none on the flow buttons. Not exposed.
+
+MANUAL ADD (manual_add_printer_screen.dart) - how the printer gets into the app
+  إضافة طابعة يدويًا             | Add a printer manually           | manualAddTitle           | yes
+  IP أو Hostname                 | IP or hostname                   | hostLabel                | yes (field label)
+  المنفذ                         | Port                             | portLabel                | yes
+  البروتوكول                     | Protocol                         | protocolLabel            | yes
+  الاسم الودي                    | Friendly name                    | friendlyNameLabel        | yes
+  اختبار الاتصال                 | Test connection                  | testConnection           | yes
+  حفظ الطابعة                    | Save printer                     | manualAddSave            | yes
+  تم حفظ الطابعة بنجاح.          | Printer saved successfully.      | manualAddSaved           | yes
+  لم يستجب الجهاز للفحص …        | The device did not respond …     | probeUnreachable         | yes
+  الجهاز يستجيب على العنوان …    | The device responds …            | probeReachable           | yes
+  الفحص اليدوي غير متاح …        | Manual connection testing is not available … | probeUnavailable | yes (only on a build where the bridge lacks it)
+  Entering text: tap the field label, then `adb shell input text`. The host field
+  accepts an IPv4 literal, so 127.0.0.1 works and is what adb reverse maps to.
+
+PRINT SOURCE (print_source_screen.dart)
+  الخطوة 1: اختيار الملف         | Step 1: choose a file            | sourceTitle              | yes
+  اختر PDF أو صورة ثم تابع …     | Choose a PDF or image, then …    | sourceSubtitle           | yes
+  اختيار ملف                     | Choose a file                    | sourcePickFile           | yes  (opens the SYSTEM picker)
+  متابعة إلى المعاينة            | Continue to preview              | sourceContinuePreview    | yes
+  تغيير الملف                    | Change file                      | sourceChangeFile         | yes
+  Not used by the steps: the SEND intent lands on preview with the source already set.
+
+PREVIEW (preview_screen.dart)
+  معاينة المستند                 | Document preview                 | previewTitle             | yes
+  المتابعة للطباعة               | Continue to print                | previewContinueToPrint   | yes
+  لم يتم اختيار ملف              | No file chosen                   | previewNoFileTitle       | yes
+  لم نتحقق بعد من المستند        | Document not checked yet         | previewNotKnownTitle     | yes
+  المعاينة غير متاحة             | Preview unavailable              | previewUnavailableTitle  | yes
+  Keys: ValueKey('preview-page-loading'), ValueKey('preview-page-failed'),
+        ValueKey('preview-page-<n>')  - in source, NOT visible to uiautomator.
+
+PRINT SETUP (print_setup_screen.dart) - the screen the paper controls live on
+  إعدادات الطباعة                | Print settings                   | setupTitle               | yes
+  الخطوة الأخيرة قبل التنفيذ      | The last step before printing    | setupSubtitle            | yes
+  حجم الورق                      | Paper size                       | setupPaperSize           | yes (dropdown label)
+  مصدر الورق (الدرج)             | Paper source (tray)              | setupPaperSource         | yes (dropdown label)
+  الألوان                        | Color                            | setupColorMode           | yes
+  الطباعة على الوجهين            | Duplex printing                  | setupDuplex              | yes
+  الجودة                         | Quality                          | setupQuality             | yes
+  اتجاه الطباعة                  | Orientation                      | setupOrientation         | yes
+  عدد النسخ                      | Copies                           | setupCopies              | yes
+  تأكيد الطباعة                  | Confirm printing                 | setupConfirmPrint        | yes (the submit button)
+  تعذر تحميل إعدادات الطباعة.    | Couldn't load print settings.    | setupLoadFailed          | yes
+  غير متاح                       | Unavailable                      | setupPagesUnavailable    | yes (per-option badge)
+  How the controls behave, from `_optionDropdown`:
+    - each is a `DropdownButtonFormField` whose label is the string above and whose
+      selected value is the printer's own option label (A4, Letter, Tray 1, ...);
+    - when the payload carries no options for that key, the field is DISABLED and
+      shows no value, with a badge: unsupported / unavailable / unknown;
+    - tapping an enabled field opens a menu whose items are the device's labels.
+  So "offers only the decide entry and nothing concrete" is checkable as: no concrete
+  size label appears on the screen, and the field carries the unavailable badge.
+  Keys: ValueKey('setup-option-paperSize-<sig>-<epoch>') and siblings - in source,
+        dynamic, NOT visible to uiautomator.
+
+PRINT CONFIRM (print_confirm_screen.dart)
+  الخطوة 5: تأكيد الطباعة        | Step 5: confirm printing         | confirmTitle             | yes
+  ملخص المهمة                    | Job summary                      | confirmSummaryTitle      | yes
+  الملف / الطابعة / النسخ / الصفحات | File / Printer / Copies / Pages | confirmLabelFile ...    | yes
+  ابدأ الطباعة                   | Start printing                   | confirmStartPrint        | yes
+  جاري الإرسال...                | Sending…                         | confirmSending           | yes
+  تعديل الإعدادات                | Edit settings                    | confirmEditSettings      | yes
+  Keys: Key('confirm-submit'), ValueKey('confirm-tls-pin-card') - in source, NOT visible.
+
+LIVE JOB (live_job_screen.dart)
+  حالة المهمة                    | Job status                       | liveTerminalTitle        | yes
+  اكتملت الطباعة بنجاح           | Printing completed successfully  | liveStatusCompleted      | yes
+  تعذر إكمال المهمة              | Couldn't finish the job          | liveStatusFailed         | yes
+  جاري الطباعة الآن              | Printing now                     | liveStatusPrinting       | yes
+  في قائمة الانتظار              | Queued                           | liveStatusQueued         | yes
+  لا يمكن الوصول للطابعة …       | The printer can't be reached …   | liveErrUnreachable       | yes
+  انتهت مهلة الاتصال …           | Connection timed out …           | liveErrTimeout           | yes
+  الطابعة تطلب المزيد من الورق.  | The printer is asking for more paper. | liveErrPaperOut     | yes
+  مؤكدة من الطابعة               | Confirmed by printer             | liveSourceConfirmed      | yes
+  تقديري                         | Estimated                        | liveSourceEstimated      | yes
+  إلغاء المهمة                   | Cancel job                       | liveCancelAction         | yes
+  Keys: Key('live-cancel'), Key('live-retry'), Key('live-retry-disabled'),
+        Key('live-back-jobs'), ValueKey('live-ring-<status>') - in source, NOT visible.
+
+CAPABILITIES PANEL (printer_details_screen.dart, "Capabilities" tab)
+  المميزات                       | Capabilities                     | detailsTabCapabilities   | yes (tab label)
+  خيارات الطباعة المدعومة        | Supported printing options       | detailsCapabilitiesTitle | yes
+  لا توجد معلومات عن القدرات …   | No capability information available right now. | detailsCapabilitiesEmpty | yes
+  غير متصل                       | Offline                          | detailsOffline           | yes
+  غير معروف                      | Unknown                          | detailsUnknownValue      | yes
+  لا توجد قياسات مباشرة …        | No direct measurements …         | visualNoLiveData         | yes
+  This is where a clamped or absent value is visible: the panel prints only what the
+  device reported, and "Unknown" where it reported nothing.
+
+WHAT THE DRIVE SCRIPT NEEDS AND THE APP DOES NOT EXPOSE
+-------------------------------------------------------
+1. No Semantics identifiers on any print-flow widget. Text is the only handle, and
+   text changes with language. A `Semantics(identifier: 'setup-paper-size')` on the
+   six controls, the submit button and the live status line would make every step
+   language-independent and layout-independent. This is the single highest-value
+   app change for testability.
+2. No way to reach the print flow with a printer already selected from the command
+   line: the app has no deep link that carries a host. The steps therefore add the
+   printer through the Manual add screen first.
+3. No accessibility service is enabled on a clean emulator image, and the app does
+   not call `SemanticsBinding.instance.ensureSemantics()`. On `aosp_atd` the tree is
+   the bare FlutterView with no text, so every selector misses. The steps detect this
+   and fail with that as the message rather than pretending. `google_apis` images
+   ship TalkBack, which the runner enables; `aosp_atd` does not.
+4. Nothing on screen states which certificate was trusted for IPPS beyond the
+   pin/refusal card (`confirm-tls-pin-card`). The self-signed step asserts the card
+   or a refusal, and fails if the screen says nothing at all.
+5. The paper-size list has no stable "let the printer decide" entry in the strings
+   table. What the screen shows when the device reports nothing is the disabled
+   field plus the unavailable badge, so that is what the no-media and answers-nothing
+   steps assert. If a decide entry exists in the payload it comes from the core, not
+   from the string table, and the step tolerates it by name pattern but never
+   accepts a concrete size.

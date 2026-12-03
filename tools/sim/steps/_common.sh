@@ -1,0 +1,497 @@
+#!/usr/bin/env bash
+# Shared preflight and flow helpers for the seven scenario steps.
+# Sourced by a step file AFTER lib.sh, so record/shot/adb/ui/tap_text/has_text/
+# wait_text and ARTIFACTS, PACKAGE, SIM_HOST, SIM_PORT, IPPS_PORT are in scope.
+# Never executed on its own.
+#
+# Two rules shape everything here.
+#
+# 1. Selectors are text only. Flutter widget keys are not in the Android
+#    accessibility tree on this build and the app sets no Semantics(identifier:),
+#    so a key is not a handle (ui-selectors.txt, "what the app does not expose").
+#    The app ships Arabic by default (tolba_bridge.dart:114 languageCode 'ar'),
+#    so every helper tries the Arabic string and then the English one.
+#
+# 2. A step that cannot run fails, loudly, with the screen it was looking at.
+#    There is no skip, no `|| true` around an assertion, and no exit 0 for a step
+#    that never happened. `blocked` from lib.sh is not used: BLOCKED reads as "the
+#    app was not tested", and a scenario whose steps exist has to produce a
+#    verdict about the app, not about the harness.
+
+WAIT="${WAIT:-25}"
+PACKAGE="${PACKAGE:-com.mtolba.printerhubpro}"
+FRONTEND="${PACKAGE}/.FlutterFrontendActivity"
+PDF_REMOTE="/sdcard/Download/tolba-sim.pdf"
+
+# Strings that are only ever true of a terminal job state, kept short on purpose
+# because ui.py matches a substring, case-insensitively.
+JOB_COMPLETED_AR="اكتملت الطباعة"
+JOB_COMPLETED_EN="Printing completed successfully"
+JOB_FAILED_AR="تعذر إكمال المهمة"
+JOB_FAILED_EN="Couldn't finish the job"
+JOB_UNREACHABLE_AR="لا يمكن الوصول للطابعة"
+JOB_UNREACHABLE_EN="printer can't be reached"
+JOB_TIMEOUT_AR="انتهت مهلة الاتصال"
+JOB_TIMEOUT_EN="Connection timed out"
+JOB_PAPEROUT_AR="المزيد من الورق"
+JOB_PAPEROUT_EN="asking for more paper"
+JOB_CONFIRMED_AR="مؤكدة من الطابعة"
+JOB_CONFIRMED_EN="Confirmed by printer"
+JOB_ESTIMATED_AR="تقديري"
+JOB_ESTIMATED_EN="Estimated"
+
+# A concrete paper size is anything a device could have named. Used to prove an
+# absence: if one of these is on the setup screen when the printer reported no
+# media, the app invented it.
+CONCRETE_PAPER_RE='(^|[^A-Za-z0-9])(A3|A4|A5|A6|B4|B5|Letter|Legal|Executive|Ledger|Tabloid)([^A-Za-z0-9]|$)'
+
+tap_exact() {
+  # tap_exact <text>: the node whose text IS this string. Needed wherever one label
+  # contains another: the dashboard says both "اكتشف الطابعات" (discover) and
+  # "الطابعات" (the printers section), and ui.py matches a substring, so a plain
+  # tap on "الطابعات" can open discovery instead.
+  ui tap-text "$1" --exact > /dev/null 2>&1
+}
+
+tap_any() {
+  # tap_any <text>: exact match first, substring only if nothing matched exactly.
+  local text="$1"
+  if ui tap-text "$text" --exact > /dev/null 2>&1; then return 0; fi
+  ui tap-text "$text" > /dev/null 2>&1
+}
+
+fail() {
+  # fail <step> <message>: screenshot, dump, record FAIL, stop.
+  local step="$1" message="$2"
+  shot "failed-$step" || true
+  ui dump --save "$ARTIFACTS/ui-$step.xml" --selectors "$ARTIFACTS/ui-$step.selectors.txt" \
+      > "$ARTIFACTS/screen-$step.txt" 2>&1 || true
+  record "$step" FAIL "$message"
+  echo "FAIL [$step]: $message" >&2
+  echo "  screen: $ARTIFACTS/screen-$step.txt" >&2
+  echo "  selectors on screen: $ARTIFACTS/ui-$step.selectors.txt" >&2
+  exit 1
+}
+
+pass() { record "$1" PASS "${2:-}"; }
+
+preflight() {
+  # The tree has to be readable at all, or every selector below is a guess.
+  if ! ui semantics > "$ARTIFACTS/semantics.txt" 2>&1; then
+    fail preflight "the accessibility tree has no usable nodes, so no selector can \
+match. This is the Flutter semantics gap, not a missing widget: no accessibility \
+service is enabled on this image and the app does not call ensureSemantics(). Use a \
+google_apis image (TalkBack ships there; the runner enables it) or add \
+SemanticsBinding.instance.ensureSemantics() behind a debug flag."
+  fi
+  local pid
+  pid=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r\n')
+  if [ -z "$pid" ]; then
+    fail preflight "the app is not running: pidof $PACKAGE returned nothing"
+  fi
+  pass preflight "semantics tree readable, $PACKAGE pid $pid"
+  dismiss_onboarding
+}
+
+dismiss_onboarding() {
+  # First run shows onboarding between the launcher and every screen below.
+  local i
+  for i in 1 2 3 4 5 6; do
+    if has_text "التالي" > /dev/null 2>&1; then tap_any "التالي"; sleep 1; continue; fi
+    if has_text "Next" > /dev/null 2>&1; then tap_any "Next"; sleep 1; continue; fi
+    if has_text "تخطي" > /dev/null 2>&1; then tap_any "تخطي"; sleep 1; continue; fi
+    if has_text "Skip" > /dev/null 2>&1; then tap_any "Skip"; sleep 1; continue; fi
+    return 0
+  done
+}
+
+require_text() {
+  # require_text <step> <ar> <en> <what it is>
+  local step="$1" ar="$2" en="$3" what="$4"
+  if wait_text "$ar" "$WAIT" > /dev/null 2>&1; then return 0; fi
+  if [ -n "$en" ] && wait_text "$en" "$WAIT" > /dev/null 2>&1; then return 0; fi
+  fail "$step" "expected $what and it never appeared (looked for \"$ar\" and \"$en\")"
+}
+
+tap_label() {
+  # tap_label <step> <ar> <en> <what it is>
+  local step="$1" ar="$2" en="$3" what="$4"
+  if tap_any "$ar"; then pass "$step" "tapped $what"; return 0; fi
+  if [ -n "$en" ] && tap_any "$en"; then pass "$step" "tapped $what"; return 0; fi
+  fail "$step" "could not tap $what: neither \"$ar\" nor \"$en\" is on screen"
+}
+
+open_printers() {
+  tap_label open-printers "الطابعات" "Printers" "the Printers section"
+  sleep 1
+}
+
+open_manual_add() {
+  # The Manual add destination sits either on the Printers screen or behind the
+  # "Advanced sections" sheet, depending on how the shell groups destinations.
+  if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
+    sleep 1; return 0
+  fi
+  if tap_any "أقسام متقدمة" || tap_any "Advanced sections"; then
+    sleep 1
+    if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
+      sleep 1; return 0
+    fi
+  fi
+  fail open-manual-add "neither the Manual add entry nor the Advanced sections sheet \
+could be opened from the Printers screen"
+}
+
+fill_field() {
+  # fill_field <step> <ar label> <en label> <value>: focus, type, prove it landed.
+  local step="$1" ar="$2" en="$3" value="$4"
+  if ! tap_any "$ar" && ! tap_any "$en"; then
+    fail "$step" "could not focus the field \"$ar\" / \"$en\""
+  fi
+  sleep 1
+  adb shell input text "$value" > /dev/null 2>&1 || true
+  sleep 1
+  if ! has_text "$value" > /dev/null 2>&1; then
+    fail "$step" "typed \"$value\" into \"$ar\" but it is not on screen, so the field \
+did not take it (wrong focus target, or the field rejects that input)"
+  fi
+  pass "$step" "$ar = $value"
+}
+
+set_protocol() {
+  # set_protocol <step> <protocol>: the field may be free text or a menu.
+  local step="$1" proto="$2"
+  if ! tap_any "البروتوكول" && ! tap_any "Protocol"; then
+    fail "$step" "could not focus the protocol field"
+  fi
+  sleep 1
+  if has_text "$proto" > /dev/null 2>&1; then
+    tap_any "$proto" || true
+    sleep 1
+  else
+    adb shell input text "$proto" > /dev/null 2>&1 || true
+    sleep 1
+  fi
+  if ! has_text "$proto" > /dev/null 2>&1; then
+    fail "$step" "the protocol field does not show \"$proto\" after choosing it"
+  fi
+  pass "$step" "protocol = $proto"
+}
+
+add_printer() {
+  # add_printer <step> <host> <port> <protocol>
+  local step="$1" host="$2" port="$3" proto="$4"
+  open_printers
+  open_manual_add
+  require_text "$step" "إضافة طابعة يدويًا" "Add a printer manually" "the Manual add screen"
+  fill_field "$step" "IP أو Hostname" "IP or hostname" "$host"
+  fill_field "$step" "المنفذ" "Port" "$port"
+  set_protocol "$step" "$proto"
+  adb shell input keyevent 111 > /dev/null 2>&1 || true   # ESC: close the keyboard
+  sleep 1
+}
+
+test_connection() {
+  # test_connection <step>: runs the probe and returns once a verdict is on screen.
+  # 0 responds, 1 does not respond, 2 probe unavailable on this build.
+  local step="$1" i f
+  tap_label "$step" "اختبار الاتصال" "Test connection" "Test connection"
+  for i in $(seq 1 30); do
+    f=$(dump_screen probe-check)
+    if grep -qE "يستجيب|responds" "$f" 2>/dev/null; then
+      pass "$step" "probe reported the device responds"; return 0
+    fi
+    if grep -qE "لم يستجب|did not respond" "$f" 2>/dev/null; then
+      pass "$step" "probe reported the device did not respond"; return 1
+    fi
+    if grep -qE "الفحص اليدوي غير متاح|Manual connection testing is not available" "$f" 2>/dev/null; then
+      pass "$step" "probe unavailable on this build"; return 2
+    fi
+    sleep 1
+  done
+  fail "$step" "the Test connection button produced no verdict within 30s: the probe \
+neither answered nor failed on screen"
+}
+
+saved_check() {
+  # True only if the app actually took the printer. The host string is not enough on
+  # its own: after a refused save the Manual add screen still shows it in the field
+  # the step typed it into, so the Manual add screen has to be gone first.
+  local f
+  f=$(dump_screen save-check)
+  if grep -qF "تم حفظ الطابعة" "$f" 2>/dev/null || grep -qF "Printer saved" "$f" 2>/dev/null; then
+    return 0
+  fi
+  if grep -qF "إضافة طابعة يدويًا" "$f" 2>/dev/null || grep -qF "Add a printer manually" "$f" 2>/dev/null; then
+    return 1
+  fi
+  grep -qF "$SIM_HOST" "$f" 2>/dev/null
+}
+
+try_save_printer() {
+  # try_save_printer <step>: tap save and wait for a verdict. Sets SAVED=yes|no and
+  # returns 0 when saved. Deliberately not a command substitution: fail() must be
+  # able to stop the whole step, which a subshell would swallow.
+  local step="$1" i
+  SAVED=no
+  tap_label "$step" "حفظ الطابعة" "Save printer" "Save printer"
+  for i in $(seq 1 15); do
+    if saved_check; then SAVED=yes; return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+save_printer() {
+  # save_printer <step>: the strict form, for scenarios where the printer must be kept.
+  local step="$1"
+  if ! try_save_printer "$step"; then
+    fail "$step" "Save printer produced neither the saved confirmation nor the printer \
+list with $SIM_HOST: the printer was not added, so the rest of this scenario cannot run"
+  fi
+  pass "$step" "the app saved the printer"
+}
+
+share_pdf() {
+  # share_pdf <step>: hand the app a PDF through the intake the manifest declares.
+  # The document picker belongs to the host (DocumentsUI) and has no app strings, so
+  # the steps never drive it. The manifest declares ACTION_SEND and ACTION_VIEW with
+  # mimeType */* on .FlutterFrontendActivity, exported.
+  local step="$1"
+  if [ ! -f "$FIXTURE_PDF" ]; then
+    fail "$step" "fixture PDF missing at $FIXTURE_PDF"
+  fi
+  adb push "$FIXTURE_PDF" "$PDF_REMOTE" > "$ARTIFACTS/push-pdf.log" 2>&1 \
+    || fail "$step" "could not push the fixture PDF to $PDF_REMOTE"
+  # MediaStore gives a content:// URI; file:// is the fallback and is recorded as such.
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+      -d "file://$PDF_REMOTE" > "$ARTIFACTS/media-scan.log" 2>&1 || true
+  sleep 2
+  local uri id
+  id=$(adb shell content query --uri content://media/external/file \
+        --projection _id --where "_data='$PDF_REMOTE'" 2>/dev/null \
+        | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r')
+  if [ -n "$id" ]; then
+    uri="content://media/external/file/$id"
+    pass "$step" "PDF shared as $uri"
+  else
+    uri="file://$PDF_REMOTE"
+    pass "$step" "PDF shared as $uri (MediaStore had no row, so this is the file:// fallback)"
+  fi
+  adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
+  sleep 1
+  adb shell am start -a android.intent.action.SEND -t application/pdf \
+      --eu android.intent.extra.STREAM "$uri" -n "$FRONTEND" \
+      > "$ARTIFACTS/share-intent.log" 2>&1 \
+    || fail "$step" "the SEND intent was refused; see $ARTIFACTS/share-intent.log"
+  sleep 2
+}
+
+enter_print_flow() {
+  # enter_print_flow <step>: after the SEND intent, get to the setup screen.
+  local step="$1"
+  if wait_text "معاينة المستند" 20 > /dev/null 2>&1 || wait_text "Document preview" 20 > /dev/null 2>&1; then
+    pass "$step" "the shared PDF landed on the preview screen"
+  elif wait_text "الخطوة 1: اختيار الملف" 15 > /dev/null 2>&1 || wait_text "Step 1: choose a file" 15 > /dev/null 2>&1; then
+    pass "$step" "the shared PDF landed on the print-source screen"
+    if ! has_text "المستند المحدد" > /dev/null 2>&1 && ! has_text "Selected document" > /dev/null 2>&1; then
+      fail "$step" "the print-source screen shows no selected document, so the shared \
+PDF was not picked up: the SEND intent was accepted and then dropped"
+    fi
+    tap_label "$step" "متابعة إلى المعاينة" "Continue to preview" "Continue to preview"
+    require_text "$step" "معاينة المستند" "Document preview" "the preview screen"
+  else
+    fail "$step" "the SEND intent started the app but neither the preview nor the \
+print-source screen appeared: the app accepts the share and shows nothing"
+  fi
+  tap_label "$step" "المتابعة للطباعة" "Continue to print" "Continue to print"
+}
+
+goto_setup() {
+  # goto_setup <step>: preview -> setup. Load failure is a verdict, not a crash.
+  local step="$1"
+  local i
+  for i in $(seq 1 "$WAIT"); do
+    if has_text "إعدادات الطباعة" > /dev/null 2>&1 || has_text "Print settings" > /dev/null 2>&1; then
+      pass "$step" "the print settings screen opened"; return 0
+    fi
+    if has_text "تعذر تحميل إعدادات الطباعة" > /dev/null 2>&1 \
+       || has_text "Couldn't load print settings" > /dev/null 2>&1; then
+      pass "$step" "the app reported it could not load print settings from this printer"
+      return 1
+    fi
+    sleep 1
+  done
+  fail "$step" "tapping Continue to print produced neither the print settings screen \
+nor a load-failure message"
+}
+
+confirm_and_start() {
+  # confirm_and_start <step>: setup -> confirm -> submit.
+  local step="$1"
+  tap_label "$step" "تأكيد الطباعة" "Confirm printing" "Confirm printing"
+  require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen"
+  pass "$step" "the confirmation screen opened"
+  if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \
+     || has_text "Talking to the printer" > /dev/null 2>&1; then
+    pass "$step" "the app said it was talking to the printer rather than claiming a send"
+  fi
+  tap_label "$step" "ابدأ الطباعة" "Start printing" "Start printing"
+}
+
+wait_job_outcome() {
+  # wait_job_outcome <step> <seconds>: poll for a terminal line, echo which one.
+  local step="$1" seconds="${2:-90}" i f
+  for i in $(seq 1 "$seconds"); do
+    f=$(dump_screen job-probe)
+    if grep -qE "اكتملت الطباعة|Printing completed successfully" "$f" 2>/dev/null; then
+      echo completed; return 0
+    fi
+    if grep -qE "تعذر إكمال المهمة|finish the job" "$f" 2>/dev/null; then
+      echo failed; return 0
+    fi
+    if grep -qE "لا يمكن الوصول للطابعة|printer can.t be reached" "$f" 2>/dev/null; then
+      echo unreachable; return 0
+    fi
+    if grep -qE "انتهت مهلة الاتصال|Connection timed out" "$f" 2>/dev/null; then
+      echo timeout; return 0
+    fi
+    if grep -qE "المزيد من الورق|asking for more paper" "$f" 2>/dev/null; then
+      echo paper-out; return 0
+    fi
+    sleep 1
+  done
+  echo none
+}
+
+assert_no_text() {
+  # assert_no_text <step> <text> <why it must not be there>
+  local step="$1" text="$2" why="$3" f
+  f=$(dump_screen "absent-$step")
+  if grep -qF -- "$text" "$f" 2>/dev/null; then
+    fail "$step" "$why (found \"$text\" on screen)"
+  fi
+  pass "$step" "no \"$text\" on screen"
+}
+
+text_counts() {
+  # text_counts <selectors file>: "<count>\t<text>" per distinct text on the screen.
+  sed -n "s/^text='\(.*\)' desc=.*/\1/p" "$1" 2>/dev/null | sort | uniq -c \
+    | awk '{c=$1; $1=""; sub(/^ /, ""); print c "\t" $0}'
+}
+
+new_texts() {
+  # new_texts <before file> <after file>: texts that appear more often after a tap.
+  # Counts, not sets: a dropdown shows its single entry in the field and again in the
+  # open menu, so the entry's text appears twice and a set difference would see
+  # nothing at all.
+  awk -F'\t' 'NR==FNR { before[$2]=$1; next } { if ($1 > before[$2]+0) print $2 }' \
+      <(text_counts "$1") <(text_counts "$2")
+}
+
+dump_screen() {
+  # dump_screen <label>: ONE accessibility read, selector file path on stdout.
+  # Every check below goes through this. Reading the tree is the expensive part on a
+  # device (a uiautomator dump is hundreds of ms), so a loop asking "is any of these
+  # ten strings on screen" must not do ten dumps per iteration.
+  local label="$1"
+  local f="$ARTIFACTS/ui-$label.selectors.txt"
+  ui dump --selectors "$f" > "$ARTIFACTS/screen-$label.txt" 2>&1 || true
+  printf '%s' "$f"
+}
+
+screen_selectors() {
+  # screen_selectors <label>: dump the screen and echo the complete selector file.
+  local label="$1"
+  local out="$ARTIFACTS/ui-$label.selectors.txt"
+  ui dump --save "$ARTIFACTS/ui-$label.xml" --selectors "$out" \
+      > "$ARTIFACTS/screen-$label.txt" 2>&1 || true
+  printf '%s' "$out"
+}
+
+assert_no_concrete_paper() {
+  # assert_no_concrete_paper <step> <label>: no size a device could have named.
+  local step="$1" label="$2" f hit
+  f=$(screen_selectors "$label")
+  if [ ! -s "$f" ]; then
+    fail "$step" "could not read the screen to check for paper sizes (empty dump)"
+  fi
+  hit=$(grep -oE "$CONCRETE_PAPER_RE" "$f" | tr -d '\n' | head -c 120)
+  if [ -n "$hit" ]; then
+    fail "$step" "the screen offers a concrete paper size ($hit) that this printer \
+never reported; a device that lists no media cannot justify one"
+  fi
+  pass "$step" "no concrete paper size on the $label screen"
+}
+
+assert_single_printer_default_entry() {
+  # assert_single_printer_default_entry <step> <ar label> <en label> <key>
+  #
+  # What the app does at 7489efe when a printer reports no sizes or no trays
+  # (PrintFlowModels.kt:469-470): the list is never empty, it holds exactly one
+  # sentinel entry (PaperSize.UNKNOWN / PaperSource.AUTO), the field stays enabled,
+  # and the entry's own label is the whole explanation the user gets. So this checks
+  # the shape, not any string:
+  #   1. the control is on the screen and responds to a tap (a disabled field would
+  #      tell the user they cannot choose, which is the failure mode being ruled out);
+  #   2. opening it adds exactly one entry;
+  #   3. that entry is not a concrete paper size;
+  #   4. its text is recorded, so the first run on a device names the label verbatim.
+  local step="$1" ar="$2" en="$3" key="$4" before after new count
+  require_text "$step" "$ar" "$en" "the $key control"
+  before=$(dump_screen "$key-closed")
+  if ! tap_any "$ar" && ! tap_any "$en"; then
+    fail "$step" "$key is on the screen but the label could not be tapped, so it is \
+not reachable"
+  fi
+  sleep 1
+  after=$(dump_screen "$key-open")
+  new=$(new_texts "$before" "$after")
+  count=$(printf '%s' "$new" | grep -c . || true)
+  if [ "$count" -eq 0 ]; then
+    fail "$step" "$key did not open when tapped: nothing new appeared. An enabled \
+dropdown opens its menu here, so this is a disabled field, which tells the user they \
+cannot choose. The two dumps are in $ARTIFACTS/screen-$key-closed.txt and \
+$ARTIFACTS/screen-$key-open.txt"
+  fi
+  if [ "$count" -gt 1 ]; then
+    fail "$step" "$key opened a menu with $count entries (\"$(printf '%s' "$new" | tr '\n' ' ')\"). \
+A printer that reported no options can justify exactly one entry, the printer-decide one"
+  fi
+  if printf '%s' "$new" | grep -qE "$CONCRETE_PAPER_RE"; then
+    fail "$step" "$key offers a concrete paper value (\"$new\") that this printer never \
+reported"
+  fi
+  pass "$step" "$key is enabled and offers exactly one entry, which reads: \"$new\""
+  adb shell input keyevent 4 > /dev/null 2>&1 || true
+  sleep 1
+}
+
+open_capabilities() {
+  # open_capabilities <step>: printers list -> this printer -> Capabilities tab.
+  local step="$1"
+  open_printers
+  if ! tap_any "$SIM_HOST"; then
+    fail "$step" "the saved printer $SIM_HOST is not on the Printers screen, so its \
+capability panel cannot be read"
+  fi
+  sleep 1
+  tap_label "$step" "المميزات" "Capabilities" "the Capabilities tab"
+  sleep 1
+}
+
+assert_percentages_in_range() {
+  # assert_percentages_in_range <step> <label>: every "NN%" on screen is 0..100.
+  local step="$1" label="$2" f bad
+  f=$(screen_selectors "$label")
+  if [ ! -s "$f" ]; then
+    fail "$step" "could not read the screen to check supply percentages (empty dump)"
+  fi
+  bad=$(grep -oE '\-?[0-9]+%' "$f" | tr -d '%' | awk '$1<0 || $1>100' | sort -u | head -5 | tr '\n' ' ')
+  if [ -n "$bad" ]; then
+    fail "$step" "the screen shows a percentage outside 0..100 ($bad): a level above \
+capacity or a negative level was printed as a number instead of being clamped or shown \
+as unknown"
+  fi
+  pass "$step" "every percentage on the $label screen is within 0..100"
+}

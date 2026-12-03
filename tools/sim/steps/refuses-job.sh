@@ -1,18 +1,46 @@
 #!/usr/bin/env bash
-# refuses-job - NOT WRITTEN YET. This is the shape of the file, not a working flow.
-#
-# Selectors, not coordinates: the collect run saved ui-selectors.txt next to this
-# scenario's screenshots, listing every text, content-desc and resource-id on the
-# first screen. Read that, then write steps like:
-#
-#   step open-add-printer tap_text "Add printer"
-#   step type-address     adb shell input text "$SIM_HOST"
-#   step connect          tap_text "Connect"
-#   step wait-connected   wait_text "Connected"
-#
-# A coordinate (tap_xy) is a last resort and refuses to run without
-# --allow-coordinates, because it only means anything on the pinned device profile.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${LIB:=$HERE/../lib.sh}"
+: "${UI:=$HERE/../ui.py}"
+: "${ARTIFACTS:=$PWD}"
+: "${ADB:=adb}"
+: "${SIM_HOST:=127.0.0.1}"
+: "${SIM_PORT:=631}"
+: "${IPPS_PORT:=6631}"
+: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+export ARTIFACTS UI ADB SERIAL
+mkdir -p "$ARTIFACTS"
 . "$LIB"
+. "$HERE/_common.sh"
+FIXTURE_PDF="${FIXTURE_PDF:-$HERE/../fixtures/tolba-test.pdf}"
+# refuses-job - printer-is-accepting-jobs=false, Print-Job answered with
+# client-error-not-possible (0x0406). A refusal is an answer, so the app has to
+# report a refusal and must not dress it up as a network failure or a queue.
+preflight
 
-shot "01-after-launch"
-blocked "steps not written: ui-selectors.txt lists what this screen offers"
+add_printer refuses-job "$SIM_HOST" "$SIM_PORT" IPP
+if ! test_connection refuses-job; then
+  fail refuses-job "the probe did not report the printer as responding; this device \
+answers on every transport and only refuses jobs"
+fi
+save_printer refuses-job
+
+share_pdf refuses-job
+enter_print_flow refuses-job
+if ! goto_setup refuses-job; then
+  fail refuses-job "the app could not load print settings from a device that answers \
+IPP and refuses only Print-Job"
+fi
+confirm_and_start refuses-job
+
+outcome=$(wait_job_outcome refuses-job 150)
+if [ "$outcome" != failed ]; then
+  fail refuses-job "expected the refusal to be reported as a failed job (\"تعذر إكمال \
+المهمة\"), got \"$outcome\". A device that answered 0x0406 did not fail to be reached"
+fi
+pass refuses-job "the refusal is reported as a failed job"
+assert_no_text refuses-job "$JOB_COMPLETED_AR" "a refused job must never be shown as completed"
+assert_no_text refuses-job "$JOB_UNREACHABLE_AR" "the device answered, so the app must not report it as unreachable"
+assert_no_text refuses-job "$JOB_UNREACHABLE_EN" "the device answered, so the app must not report it as unreachable"
+echo "PASS refuses-job"
