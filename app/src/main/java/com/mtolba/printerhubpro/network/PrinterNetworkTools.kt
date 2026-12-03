@@ -229,7 +229,8 @@ object PrinterNetworkTools {
                 macVendor
             ).joinToString(" ")
             val brand = detectBrand(combined)
-            val model = listOf(snmp?.model.orEmpty(), detectModel(combined)).firstOrNull { it.isNotBlank() }.orEmpty()
+            val modelFromPage = detectModel(combined)
+            val model = listOf(snmp?.model.orEmpty(), modelFromPage).firstOrNull { it.isNotBlank() }.orEmpty()
             val responseMs = System.currentTimeMillis() - started
             val summary = when {
                 openPorts.isEmpty() && !pingOk -> "غير متصلة"
@@ -259,7 +260,8 @@ object PrinterNetworkTools {
                 summary = summary,
                 responseMs = responseMs,
                 brand = brand,
-                model = model,
+                model = snmp?.model.orEmpty(),
+                modelInferred = modelFromPage,
                 hostName = snmp?.sysName?.ifBlank { reverseHost } ?: reverseHost,
                 mdnsName = "",
                 location = snmp?.location.orEmpty(),

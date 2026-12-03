@@ -91,7 +91,7 @@ class OnlinePrinterIdentityResolver(
         val confidence = maxOf(printer.compatibilityScore, 92)
         return printer.copy(
             catalogModelName = entry.canonicalName,
-            modelHint = if (printer.modelHint.isBlank()) entry.canonicalName else printer.modelHint,
+            modelHintInferred = if (printer.modelHintInferred.isBlank()) entry.canonicalName else printer.modelHintInferred,
             vendorProfile = entry.vendor.ifBlank { printer.vendorProfile },
             deviceKind = if (printer.deviceKind.contains("ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ") || printer.deviceKind.equals("Unknown", true)) entry.deviceKind else printer.deviceKind,
             deviceImageHint = entry.imageHint.ifBlank { printer.deviceImageHint },
@@ -124,7 +124,7 @@ class OnlinePrinterIdentityResolver(
         }
         return printer.copy(
             catalogModelName = canonicalName,
-            modelHint = canonicalName.ifBlank { printer.modelHint },
+            modelHintInferred = canonicalName.ifBlank { printer.modelHintInferred },
             catalogImageUrl = entry.imageUrl,
             catalogProductUrl = entry.productUrl,
             catalogDriverUrl = entry.driverUrl,

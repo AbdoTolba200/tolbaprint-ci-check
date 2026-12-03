@@ -49,7 +49,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         QueuedPrintJobEntity::class,
         PrintDecisionRecordEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -184,6 +184,22 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v12 -> v13: a model the device answered with and a model read off a web page are
+         * different things, and the column that carries evidence must never hold the second.
+         * modelHint stays the observed value; modelHintInferred holds one derived from a page's
+         * words or from a catalog match. '' rather than NULL because both mean nothing was
+         * recorded, and '' cannot be mistaken for something a printer said.
+         */
+        const val SQL_12_13_ADD_MODEL_HINT_INFERRED =
+            "ALTER TABLE printers ADD COLUMN modelHintInferred TEXT NOT NULL DEFAULT ''"
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SQL_12_13_ADD_MODEL_HINT_INFERRED)
+            }
+        }
+
+        /**
          * Every migration, in one place. The production builder and the migration test both read
          * this array, so a new version bump cannot leave one of them behind: a test that lists
          * migrations itself drifts silently the next time the database version moves.
@@ -192,7 +208,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_8_9,
             MIGRATION_9_10,
             MIGRATION_10_11,
-            MIGRATION_11_12
+            MIGRATION_11_12,
+            MIGRATION_12_13
         )
 
         @Volatile

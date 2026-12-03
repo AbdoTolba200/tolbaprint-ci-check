@@ -1841,7 +1841,8 @@ class PrinterRepository(
             ).filter { it.isNotBlank() }.joinToString(" | "),
             webUrl = printer.webUrl.ifBlank { health.webUrl },
             brandHint = listOf(coreBundle.printer.brandHint, health.brand).firstOrNull { it.isNotBlank() }.orEmpty(),
-            modelHint = listOf(coreBundle.printer.modelHint, health.model).firstOrNull { it.isNotBlank() }.orEmpty(),
+            modelHint = coreBundle.printer.modelHint.ifBlank { health.model },
+            modelHintInferred = health.modelInferred.ifBlank { coreBundle.printer.modelHintInferred },
             hostName = health.hostName.ifBlank { coreBundle.printer.hostName },
             mdnsName = health.mdnsName.ifBlank { coreBundle.printer.mdnsName },
             locationHint = health.location.ifBlank { coreBundle.printer.locationHint },
@@ -6319,6 +6320,7 @@ class PrinterRepository(
             put("notes", notes)
             put("brandHint", brandHint)
             put("modelHint", modelHint)
+            put("modelHintInferred", modelHintInferred)
             put("rawSupported", rawSupported)
             put("ippSupported", ippSupported)
             put("lpdSupported", lpdSupported)
@@ -6525,6 +6527,7 @@ class PrinterRepository(
             notes = optString("notes", ""),
             brandHint = optString("brandHint", ""),
             modelHint = optString("modelHint", ""),
+            modelHintInferred = optString("modelHintInferred", ""),
             rawSupported = optBoolean("rawSupported", false),
             ippSupported = optBoolean("ippSupported", false),
             lpdSupported = optBoolean("lpdSupported", false),

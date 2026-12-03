@@ -256,7 +256,11 @@ data class PrinterDevice(
     val tag: String = "",
     val notes: String = "",
     val brandHint: String = "",
+    // The model the device itself reported: an SNMP answer, its own UPnP description, the USB
+    // descriptor, or the core's analysis of protocol answers. Never a value read off a web page
+    // or a catalog - those go in modelHintInferred, and only this field is evidence.
     val modelHint: String = "",
+    @ColumnInfo(defaultValue = "''") val modelHintInferred: String = "",
     val connectionType: String = "يدوي",
     val status: String = "UNKNOWN",
     val deviceKind: String = "جهاز غير معروف",
@@ -469,6 +473,8 @@ data class PrinterHealthResult(
     val responseMs: Long = 0,
     val brand: String = "",
     val model: String = "",
+    /** A model read off a web page rather than answered by the device. Display only, never evidence. */
+    val modelInferred: String = "",
     val hostName: String = "",
     val mdnsName: String = "",
     val location: String = "",
