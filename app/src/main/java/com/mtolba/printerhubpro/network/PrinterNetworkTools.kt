@@ -230,7 +230,7 @@ object PrinterNetworkTools {
             ).joinToString(" ")
             val brand = detectBrand(combined)
             val modelFromPage = detectModel(combined)
-            val model = listOf(snmp?.model.orEmpty(), modelFromPage).firstOrNull { it.isNotBlank() }.orEmpty()
+            val model = snmp?.model.orEmpty()
             val responseMs = System.currentTimeMillis() - started
             val summary = when {
                 openPorts.isEmpty() && !pingOk -> "غير متصلة"
@@ -655,7 +655,8 @@ object PrinterNetworkTools {
             ssdp?.deviceType.orEmpty()
         ).joinToString(" ")
         val brand = detectBrand(combinedIdentity)
-        val model = listOf(snmp?.model.orEmpty(), detectModel(combinedIdentity)).firstOrNull { it.isNotBlank() }.orEmpty()
+        val model = snmp?.model.orEmpty()
+        val modelInferred = detectModel(combinedIdentity)
         val openPorts = buildList {
             addAll(discoveredPorts)
             if (snmp != null && 161 !in this) add(161)
@@ -829,6 +830,7 @@ object PrinterNetworkTools {
             category = "Discovered",
             brandHint = brand,
             modelHint = model,
+            modelHintInferred = modelInferred,
             rawSupported = raw,
             ippSupported = ipp,
             lpdSupported = lpd,
