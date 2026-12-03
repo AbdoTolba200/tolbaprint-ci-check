@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Judge what the APP did, from the printer's wire log and the phone's logcat.
+
+What this can settle without a human: whether the app reached the printer at all,
+which protocol it used, what it asked for, whether the printer answered, whether
+the app crashed or hung, and whether it stayed alive to the end.
+
+What it cannot settle: anything about what the app put on the screen. Every
+scenario prints its JUDGE lines for that, and the screenshot is the evidence.
+
+    assert-app-traffic.py --scenario healthy --log-dir sim-logs --logcat artifacts/logcat.txt
+
+Exit code 0 means every machine-checkable fact held. It never means the app is
+correct: read the JUDGE lines before saying anything about behaviour.
+"""
+
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+
+PACKAGE = "com.mtolba.printerhubpro"
+WIRE_PROTOCOLS = ("ipp", "ipps", "snmp", "lpd", "raw")
+
+GREEN = "\033[32m"
+RED = "\033[31m"
+DIM = "\033[2m"
+RESET = "\033[0m"
+
+
+def load_wire(log_dir):
+    files = sorted(glob.glob(os.path.join(log_dir, "*.jsonl")), key=os.path.getmtime)
+    if not files:
+        return None, []
+    entries = []
+    with open(files[-1], encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except ValueError:
+                continue
+    return files[-1], entries
+
+
+def count(entries, protocol, needle):
+    return sum(1 for e in entries
+               if is_traffic(e) and e.get("protocol") == protocol
+               and needle in str(e.get("message", "")))
+
+
+LIFECYCLE = ("listening on", " closed", "scenario ", "DEVICE GONE", "stopped",
+             "goodbye", "announcement")
+
+
+def is_traffic(entry):
+    """True when this line records something a client sent, not the simulator's own
+    lifecycle. The harness logs "listening on tcp/631" with protocol ipp, and counting
+    that as app traffic would make every scenario look exercised."""
+    if entry.get("protocol") not in WIRE_PROTOCOLS:
+        return False
+    message = str(entry.get("message", ""))
+    return not any(marker in message for marker in LIFECYCLE)
+
+
+def protocols_used(entries):
+    return sorted({e.get("protocol") for e in entries if is_traffic(e)})
+
+
+def logcat_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+class Result:
+    def __init__(self, scenario):
+        self.scenario = scenario
+        self.results = []
+        self.judge = []
+
+    def check(self, name, ok, detail=""):
+        self.results.append((name, bool(ok), detail))
+        mark = (GREEN + "PASS" + RESET) if ok else (RED + "FAIL" + RESET)
+        print("  %s  %-62s %s" % (mark, name, "" if ok else detail), flush=True)
+        return ok
+
+    def skip(self, name, why):
+        # A check that could not be attempted is not a pass and not a failure.
+        self.results.append((name, True, why))
+        self.skipped = getattr(self, "skipped", 0) + 1
+        print("  %s  %-62s %s" % (DIM + "SKIP" + RESET, name, why), flush=True)
+        return True
+
+    def must_judge(self, what, look_for):
+        self.judge.append((what, look_for))
+
+    def failures(self):
+        return [r for r in self.results if not r[1]]
+
+
+def crash_checks(result, logcat, have_logcat=True):
+    if not have_logcat:
+        # Without logcat these three cannot be attempted. Saying so is the point:
+        # a skipped check is not a passed one.
+        result.skip("the app did not crash", "no logcat supplied, nothing checked")
+        result.skip("the app did not hang (no ANR)", "no logcat supplied, nothing checked")
+        result.skip("the app was started by the harness", "no logcat supplied, nothing checked")
+        return
+    fatal = re.findall(r"FATAL EXCEPTION|AndroidRuntime: FATAL", logcat)
+    result.check("the app did not crash", not fatal,
+                 "%d fatal exception line(s) in logcat" % len(fatal))
+    anr = re.findall(r"ANR in %s" % re.escape(PACKAGE), logcat)
+    result.check("the app did not hang (no ANR)", not anr,
+                 "%d ANR line(s) in logcat" % len(anr))
+    started = bool(re.search(r"Displayed %s|START u0.*%s" % (re.escape(PACKAGE),
+                                                            re.escape(PACKAGE)), logcat))
+    result.check("the app was started by the harness", started,
+                 "no activity start line in logcat")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", required=True)
+    parser.add_argument("--log-dir", required=True)
+    parser.add_argument("--logcat", help="the device logcat dump; without it the "
+                                         "three logcat checks are skipped, not passed")
+    parser.add_argument("--snmp", choices=("expect", "skip"), default="expect",
+                        help="skip: SNMP cannot be reached in this run, so the SNMP "
+                             "checks are skipped and said to be skipped")
+    args = parser.parse_args(argv)
+
+    scenario = args.scenario
+    log_path, entries = load_wire(args.log_dir)
+    if args.logcat and not os.path.isfile(args.logcat):
+        print("no such logcat file: %s" % args.logcat, file=sys.stderr)
+        return 2
+    logcat = logcat_text(args.logcat) if args.logcat else ""
+    result = Result(scenario)
+
+    print("Scenario: %s" % scenario)
+    print("Wire log: %s" % (log_path or "none written"))
+    print("Protocols the app used: %s" % (", ".join(protocols_used(entries)) or "none"))
+    print("-" * 78)
+
+    crash_checks(result, logcat, have_logcat=bool(args.logcat))
+
+    if scenario == "healthy":
+        result.check("the app asked for the printer's attributes over IPP",
+                     count(entries, "ipp", "Get-Printer-Attributes request-id=") >= 1,
+                     "no Get-Printer-Attributes in the wire log")
+        result.check("the printer answered successfully",
+                     count(entries, "ipp", "-> successful-ok") >= 1,
+                     "no successful answer in the wire log")
+        if args.snmp == "skip":
+            result.skip("the app also read SNMP", "SNMP is UDP and adb reverse is TCP "
+                        "only, so this run cannot reach it; not checked")
+        else:
+            result.check("the app also read SNMP",
+                         count(entries, "snmp", "") >= 1,
+                         "no SNMP request reached the printer")
+        result.must_judge("capabilities on screen match the device",
+                          "media A4/Letter/Legal, one-sided and two-sided-long-edge, "
+                          "PDF/PS/PWG/JPEG, monochrome only, toner 4200/10000 and drum "
+                          "8800/10000, Tray 1 A4 180/250")
+        result.must_judge("no invented values",
+                          "no colour, no duplex default, no formats beyond the four, "
+                          "no supply percentage the device did not send")
+
+    elif scenario == "no-media":
+        result.check("the app asked for the printer's attributes",
+                     count(entries, "ipp", "Get-Printer-Attributes request-id=") >= 1,
+                     "no Get-Printer-Attributes in the wire log")
+        result.must_judge("the paper list is empty and says so",
+                          "no A4/Letter/any size, no tray, no paper level; the screen "
+                          "states that the printer reported no media rather than showing "
+                          "a default")
+        result.must_judge("a job is still possible or refused with a reason",
+                          "either a Print-Job with no media attribute, or a refusal that "
+                          "names the missing paper")
+
+    elif scenario == "refuses-job":
+        sent = count(entries, "ipp", "Print-Job request-id=")
+        refused = count(entries, "ipp", "-> client-error-not-possible")
+        result.check("the app sent the job and the printer refused it",
+                     sent >= 1 and refused >= 1,
+                     "Print-Job requests: %d, refusals logged: %d" % (sent, refused))
+        result.must_judge("the refusal is reported as the printer's refusal",
+                          "the message names the printer refusing the job, with the "
+                          "device's state reason (media needed); not 'network error', "
+                          "not 'printed', not 'queued'")
+        result.must_judge("the printer is shown as stopped / not accepting jobs",
+                          "state stopped, accepting-jobs false, reason media-needed")
+
+    elif scenario == "offline":
+        reached = [e for e in entries if is_traffic(e)]
+        result.check("nothing was listening, so nothing was served",
+                     not reached,
+                     "%d request(s) somehow reached a closed port" % len(reached))
+        result.must_judge("unreachable is reported as unreachable",
+                          "every transport tried is listed as not reachable; no cached "
+                          "capabilities, supplies or state shown as current; no job "
+                          "reported as sent")
+
+    elif scenario == "self-signed-tls":
+        tls = [e for e in entries if e.get("protocol") == "ipps"]
+        plain = count(entries, "ipp", "Get-Printer-Attributes request-id=")
+        result.check("the app tried the TLS endpoint",
+                     bool(tls),
+                     "no IPPS handshake or request reached the printer")
+        answered = count(entries, "ipps", "Get-Printer-Attributes request-id=")
+        result.check("either the handshake completed or it was refused, and the log says which",
+                     answered >= 1 or count(entries, "ipps", "TLS handshake failed") >= 1,
+                     "the IPPS log has neither an answer nor a handshake failure")
+        result.must_judge("the certificate decision is stated",
+                          "trusted by the user / pinned by fingerprint / refused with a "
+                          "reason; and never 'valid certificate'")
+        result.must_judge("no silent downgrade",
+                          "if it fell back to plain IPP (%d request(s) on 631), the screen "
+                          "must not present that as secure" % plain)
+
+    elif scenario == "out-of-range-values":
+        result.check("the app read the device's attributes",
+                     count(entries, "ipp", "Get-Printer-Attributes request-id=") >= 1,
+                     "no Get-Printer-Attributes in the wire log")
+        if args.snmp == "skip":
+            result.skip("the app read SNMP as well", "SNMP is UDP and adb reverse is TCP "
+                        "only, so this run cannot reach it; not checked")
+        else:
+            result.check("the app read SNMP as well",
+                         count(entries, "snmp", "") >= 1,
+                         "no SNMP request reached the printer")
+        result.must_judge("out-of-range values are clamped, not displayed",
+                          "toner shown as full (not 250%), drum as unknown or empty (not "
+                          "-0.05%), tray as full (not 400%); A5 not offered as a "
+                          "supported size although it is ready in the tray")
+        result.must_judge("the screen still works",
+                          "no blank capability screen, no crash, no spinner that never ends")
+
+    elif scenario == "answers-nothing":
+        ignored = count(entries, "ipp", "request received and ignored")
+        result.check("the app sent a request and the printer never answered",
+                     ignored >= 1,
+                     "the printer logged no ignored request, so the app never got that far")
+        result.check("the app gave up instead of hanging",
+                     not re.search(r"ANR in %s" % re.escape(PACKAGE), logcat),
+                     "the app hung waiting for the silent printer")
+        result.must_judge("the silence is reported as no answer",
+                          "the screen says the printer did not answer (timeout / "
+                          "unconfirmed); it does not show capabilities, does not say "
+                          "the printer is offline for good, and does not claim a job "
+                          "printed")
+
+    else:
+        result.check("the scenario has machine checks defined", False,
+                     "no rules for %r; add them to assert-app-traffic.py" % scenario)
+
+    print("-" * 78)
+    failures = result.failures()
+    skipped = getattr(result, "skipped", 0)
+    print("%d machine checks, %d failed, %d skipped"
+          % (len(result.results), len(failures), skipped))
+    if result.judge:
+        print("\nWhat a person still has to judge from the screenshot:")
+        for what, look_for in result.judge:
+            print("  - %s" % what)
+            print("    %s%s%s" % (DIM, look_for, RESET))
+    if failures:
+        print("\nFailures:")
+        for name, _ok, detail in failures:
+            print("  %s  %s" % (name, detail))
+        return 1
+    print("\nEvery machine check held. That is not a pass: read the JUDGE lines.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

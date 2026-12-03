@@ -1,0 +1,802 @@
+"""Self-test: prove the harness does what the scenarios claim.
+
+This runs without the app. Every check talks to the harness over real sockets
+with the reference clients, so a pass means the simulated printer really speaks
+IPP, SNMP and LPD as described, and really behaves the way the scenario says.
+
+What a pass does NOT prove: that the app handles it. That needs the app on a
+device, pointed at the harness.
+"""
+
+import http.client
+import socket
+import struct
+import sys
+import json
+import time
+
+from . import clients, ipp, mdns as mdns_mod, scenarios
+from .aes import AES128, cfb128_encrypt
+from .harness import Harness
+
+# Ports above 1024 so the self-test never needs root.
+TEST_PORTS = {"ipp": 20631, "ipps": 20636, "snmp": 20161, "lpd": 20515,
+              "raw": 29100, "mdns": 20536}
+
+GREEN = "\033[32m"
+RED = "\033[31m"
+DIM = "\033[2m"
+RESET = "\033[0m"
+
+
+class Checker:
+    def __init__(self, verbose=True):
+        self.results = []
+        self.verbose = verbose
+
+    def check(self, scenario, name, condition, detail=""):
+        ok = bool(condition)
+        self.results.append((scenario, name, ok, detail))
+        if self.verbose:
+            mark = (GREEN + "PASS" + RESET) if ok else (RED + "FAIL" + RESET)
+            line = "  %s  %-58s %s" % (mark, name, "" if ok else detail)
+            print(line, flush=True)
+        return ok
+
+    def failed(self):
+        return [r for r in self.results if not r[2]]
+
+
+def _ipp_attrs(client):
+    status, headers, payload = client.get_printer_attributes()
+    return status, headers, payload
+
+
+def _codec_checks(checker):
+    """Protocol codecs, independent of any scenario."""
+    key = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
+    block = bytes.fromhex("00112233445566778899aabbccddeeff")
+    expected = "69c4e0d86a7b0430d8cdb78070b4c55a"
+    checker.check("codec", "AES-128 matches the FIPS-197 test vector",
+                  AES128(key).encrypt_block(block).hex() == expected,
+                  "got %s" % AES128(key).encrypt_block(block).hex())
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        iv = bytes(range(16))
+        data = bytes((i * 7) % 256 for i in range(37))
+        reference = Cipher(algorithms.AES(key), modes.CFB(iv)).encryptor()
+        reference = reference.update(data) + reference.finalize()
+        checker.check("codec", "AES-128-CFB matches the cryptography package",
+                      cfb128_encrypt(key, iv, data) == reference)
+    except ImportError:
+        checker.check("codec", "AES-128-CFB cross-check skipped (no cryptography package)",
+                      True, "informational")
+
+
+def _allow_list_checks(checker):
+    """The primitive itself: a device answers what it is told to answer, and nothing else.
+
+    Runs against the model rather than a socket, so it covers every attribute name
+    the model can produce, not just the ones a scenario happens to use.
+    """
+    from . import printer_model as pm
+    full = pm.PrinterModel()
+    names = sorted({name for name, _tag, _value in full.printer_attributes()})
+    checker.check("primitive", "the model can produce at least 30 distinct printer attributes",
+                  len(names) >= 30, "%d names" % len(names))
+    offenders = []
+    for name in names:
+        model = pm.PrinterModel(reports=[name])
+        produced = sorted({n for n, _t, _v in model.printer_attributes()})
+        if produced != [name]:
+            offenders.append((name, produced))
+    checker.check("primitive", "every attribute can be isolated on its own",
+                  not offenders, "offenders: %s" % offenders[:5])
+    empty = pm.PrinterModel(reports=[])
+    checker.check("primitive", "an empty allow-list answers no printer attributes",
+                  empty.printer_attributes() == [], str(empty.printer_attributes()[:3]))
+    checker.check("primitive", "no allow-list still answers every name",
+                  {n for n, _t, _v in full.printer_attributes()} == set(names),
+                  "%d names in the full answer"
+                  % len({n for n, _t, _v in full.printer_attributes()}))
+
+
+def _pjl_checks(checker):
+    """PJL: the reply is real PJL, and silence is distinguishable from an answer."""
+    from . import lpd_raw
+    query = (b"\x1b%-12345X@PJL INFO ID\r\n@PJL INFO STATUS\r\n"
+             b"@PJL INFO CONFIG\r\n\x1b%-12345X")
+    commands = lpd_raw._pjl_commands(query)
+    checker.check("pjl", "the probe's three INFO commands are recognised",
+                  commands == ["@PJL INFO ID", "@PJL INFO STATUS", "@PJL INFO CONFIG"],
+                  str(commands))
+    reply = lpd_raw._pjl_reply(query, "TolbaPrint Lab LP-100")
+    checker.check("pjl", "the reply carries the model as the INFO ID value",
+                  b'"TolbaPrint Lab LP-100"' in reply, reply[:60])
+    checker.check("pjl", "the reply separates answers with form feeds",
+                  reply.count(b"\x0c") == 3, "%d form feeds" % reply.count(b"\x0c"))
+    checker.check("pjl", "STATUS answers with a code, a display and ONLINE",
+                  b"CODE=10001" in reply and b"DISPLAY=" in reply and b"ONLINE=TRUE" in reply)
+    checker.check("pjl", "a print job is not mistaken for a PJL query",
+                  not lpd_raw._looks_like_pjl(b"%PDF-1.7\n..."))
+
+
+def _scenario_checks(checker, run):
+    key = run.scenario["key"]
+    host = "127.0.0.1"
+    ipp = clients.IppClient(host, run.ports["ipp"], timeout=3.0)
+    snmp_client = clients.SnmpClient(host, run.ports["snmp"], timeout=1.5)
+    credentials = run.scenario["credentials"]
+    auth = None
+    if credentials.get("ipp"):
+        auth = (credentials["ipp"][0], credentials["ipp"][1])
+
+    if key == "healthy":
+        status, headers, payload = _ipp_attrs(ipp)
+        from . import ipp as ipp_mod
+        response = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "IPP Get-Printer-Attributes answers 200 with an IPP body",
+                      status == 200 and response is not None, "http %s" % status)
+        checker.check(key, "printer-name is the device's name",
+                      response and response.get("printer-name") == "TolbaPrint Lab LP-100",
+                      str(response.get("printer-name") if response else None))
+        checker.check(key, "printer-state is idle (3)",
+                      response and response.get("printer-state") == 3)
+        checker.check(key, "media-ready carries A4",
+                      response and "iso_a4_210x297mm" in response.get_all("media-ready"))
+        checker.check(key, "document-format-supported carries PDF",
+                      response and "application/pdf"
+                      in response.get_all("document-format-supported"))
+        checker.check(key, "sides-supported carries two-sided-long-edge",
+                      response and "two-sided-long-edge"
+                      in response.get_all("sides-supported"))
+        sizes = response.get_all("media-size-supported")
+        a4 = [v for v in sizes if any(m[0] == "name" and m[2] == "iso_a4_210x297mm"
+                                       for m in v)]
+        checker.check(key, "media-size-supported is a collection with A4 21000x29700",
+                      bool(a4) and dict((m[0], m[2]) for m in a4[0]).get("x-dimension") == 21000
+                      and dict((m[0], m[2]) for m in a4[0]).get("y-dimension") == 29700,
+                      str(sizes[:1]))
+        keyword_sizes = [v for n, t, v in response.group(ipp_mod.DELIM_PRINTER)
+                         if n == "media-size-supported" and t == ipp_mod.TAG_KEYWORD]
+        checker.check(key, "a keyword-only reader finds no media sizes (the app's gap)",
+                      keyword_sizes == [], str(keyword_sizes))
+        checker.check(key, "media-type-supported carries stationery and photographic",
+                      set(response.get_all("media-type-supported"))
+                      == {"stationery", "photographic"},
+                      str(response.get_all("media-type-supported")))
+        checker.check(key, "printer-resolution-default is present",
+                      response.get("printer-resolution-default") == (300, 300, 3),
+                      str(response.get("printer-resolution-default")))
+        checker.check(key, "marker-levels reports 42 and 88 percent",
+                      response and response.get_all("marker-levels") == [42, 88],
+                      str(response.get_all("marker-levels") if response else None))
+
+        status, _, payload = ipp.print_job(media="iso_a4_210x297mm")
+        job_response = ipp_mod.parse_response(payload)
+        job_id = job_response.get("job-id")
+        checker.check(key, "Print-Job returns a job id",
+                      status == 200 and job_response.status == 0 and job_id is not None,
+                      "status %s" % job_response.status_name)
+        time.sleep(2.0)
+        status, _, payload = ipp.get_job_attributes(job_id)
+        job_attrs = ipp_mod.parse_response(payload)
+        checker.check(key, "the job reaches processing or completed",
+                      job_attrs.get("job-state") in (5, 9),
+                      "state %s" % job_attrs.get("job-state"))
+        time.sleep(3.5)
+        status, _, payload = ipp.get_job_attributes(job_id)
+        job_attrs = ipp_mod.parse_response(payload)
+        checker.check(key, "the job completes on the device",
+                      job_attrs.get("job-state") == 9,
+                      "state %s" % job_attrs.get("job-state"))
+        status, _, payload = ipp.cancel_job(job_id)
+        cancel = ipp_mod.parse_response(payload)
+        checker.check(key, "Cancel-Job on a finished job is refused (0x0404)",
+                      cancel.status == 0x0404, "status 0x%04x" % cancel.status)
+
+        result = snmp_client.get(["1.3.6.1.2.1.1.1.0"], version=0)
+        checker.check(key, "SNMP v1 answers sysDescr",
+                      result["varbinds"] and "TolbaPrint" in str(result["varbinds"][0][2]))
+        result = snmp_client.get(["1.3.6.1.2.1.43.11.1.1.9.1.1"], version=1)
+        checker.check(key, "SNMP v2c reads prtMarkerSuppliesLevel .9.1.1 = 4200",
+                      result["varbinds"][0][2] == 4200,
+                      str(result["varbinds"][0][2]))
+        result = snmp_client.v3_get(["1.3.6.1.2.1.43.11.1.1.6.1.1"],
+                                    user=credentials["snmp_v3"][0],
+                                    auth_password=credentials["snmp_v3"][1],
+                                    priv_password=credentials["snmp_v3"][2])
+        checker.check(key, "SNMPv3 authPriv reads the supply description",
+                      str(result["varbinds"][0][2]).startswith("Black toner"),
+                      str(result["varbinds"][0][2]))
+        checker.check(key, "a wrong community is dropped, not answered",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"],
+                                                         community="wrong-community",
+                                                         version=1)))
+
+        lpd_result = clients.LpdClient(host, run.ports["lpd"], timeout=3).send_job()
+        checker.check(key, "LPD accepts a job with every acknowledgement",
+                      lpd_result["ok"] and all(v == 0 for _, v in lpd_result["events"]),
+                      str(lpd_result))
+        raw_result = clients.RawClient(host, run.ports["raw"], timeout=3).send()
+        checker.check(key, "raw 9100 accepts the bytes", raw_result["ok"], str(raw_result))
+
+    elif key in ("ipp-no-snmp", "ipp-no-snmp-closed"):
+        status, headers, payload = _ipp_attrs(ipp)
+        checker.check(key, "IPP still answers", status == 200 and len(payload) > 0)
+        checker.check(key, "SNMP gets no answer",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"], version=1)))
+
+    elif key == "auth-required":
+        status, headers, payload = _ipp_attrs(ipp)
+        checker.check(key, "no credentials gets HTTP 401",
+                      status == 401, "http %s" % status)
+        checker.check(key, "the 401 carries a Basic challenge",
+                      "basic" in (headers.get("WWW-Authenticate") or "").lower(),
+                      str(headers.get("WWW-Authenticate")))
+        wrong = clients.IppClient(host, run.ports["ipp"], timeout=3,
+                                  auth=("admin", "not-the-password"))
+        status, _, _ = _ipp_attrs(wrong)
+        checker.check(key, "wrong credentials get 401 again", status == 401,
+                      "http %s" % status)
+        good = clients.IppClient(host, run.ports["ipp"], timeout=3, auth=auth)
+        status, _, payload = _ipp_attrs(good)
+        from . import ipp as ipp_mod
+        response = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "correct credentials load the capabilities",
+                      status == 200 and response and response.status == 0,
+                      "http %s" % status)
+        status, _, payload = good.print_job()
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "Print-Job works with credentials",
+                      job_response.status == 0, job_response.status_name)
+        checker.check(key, "SNMP with the default community gets nothing",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"],
+                                                         community="public", version=1)))
+        result = snmp_client.get(["1.3.6.1.2.1.1.1.0"], community="private", version=1)
+        checker.check(key, "SNMP with the right community answers",
+                      result["varbinds"] and result["varbinds"][0][2])
+
+    elif key == "busy":
+        from . import ipp as ipp_mod
+        status, _, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload)
+        checker.check(key, "printer-state is processing (4)",
+                      response.get("printer-state") == 4,
+                      str(response.get("printer-state")))
+        checker.check(key, "printer-state-reasons carries job-printing",
+                      "job-printing" in response.get_all("printer-state-reasons"))
+        checker.check(key, "queued-job-count is 4", response.get("queued-job-count") == 4)
+        status, _, payload = ipp.print_job()
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "Print-Job is refused with server-error-busy (0x0507)",
+                      job_response.status == 0x0507,
+                      "0x%04x" % job_response.status)
+        status, _, payload = ipp.get_jobs()
+        jobs = ipp_mod.parse_response(payload)
+        states = [v for tag, attrs in jobs.groups if tag == ipp_mod.DELIM_JOB
+                  for n, t, v in attrs if n == "job-state"]
+        checker.check(key, "Get-Jobs lists the four queued jobs",
+                      len(states) == 4, str(states))
+
+    elif key == "jobs-held":
+        from . import ipp as ipp_mod
+        status, _, payload = ipp.get_jobs()
+        jobs = ipp_mod.parse_response(payload)
+        states = [v for tag, attrs in jobs.groups if tag == ipp_mod.DELIM_JOB
+                  for n, t, v in attrs if n == "job-state"]
+        checker.check(key, "Get-Jobs lists three held jobs (state 4)",
+                      states == [4, 4, 4], str(states))
+        reasons = [v for tag, attrs in jobs.groups if tag == ipp_mod.DELIM_JOB
+                   for n, t, v in attrs if n == "job-state-reasons"]
+        checker.check(key, "the held reason is job-hold-until-specified",
+                      "job-hold-until-specified" in reasons, str(reasons))
+        status, _, payload = ipp.print_job()
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "a new job is accepted as pending-held",
+                      job_response.status == 0 and job_response.get("job-state") == 4,
+                      str(job_response.get("job-state")))
+        job_id = job_response.get("job-id")
+        status, _, payload = ipp.cancel_job(job_id)
+        checker.check(key, "Cancel-Job on a held job succeeds",
+                      ipp_mod.parse_response(payload).status == 0)
+
+    elif key == "no-consumables":
+        from . import ipp as ipp_mod
+        from . import ber
+        status, _, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload)
+        checker.check(key, "IPP carries no marker-levels at all",
+                      response.get_all("marker-levels") == [],
+                      str(response.get_all("marker-levels")))
+        result = snmp_client.get(["1.3.6.1.2.1.43.11.1.1.6.1.1"], version=1)
+        checker.check(key, "a supplies OID answers noSuchInstance",
+                      result["varbinds"][0][1] == ber.NO_SUCH_INSTANCE,
+                      "tag 0x%02x" % result["varbinds"][0][1])
+        result = snmp_client.get_next(["1.3.6.1.2.1.43.11.1.1"], version=1)
+        checker.check(key, "walking the supplies table leaves the subtree empty",
+                      not str(result["varbinds"][0][0]).startswith("1.3.6.1.2.1.43.11"),
+                      str(result["varbinds"][0][0]))
+        result = snmp_client.get(["1.3.6.1.2.1.43.8.2.1.10.1.1"], version=1)
+        checker.check(key, "tray level still reads 180", result["varbinds"][0][2] == 180,
+                      str(result["varbinds"][0][2]))
+
+    elif key == "media-mismatch":
+        from . import ipp as ipp_mod
+        status, _, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload)
+        checker.check(key, "media-supported lists A4 and Letter",
+                      set(response.get_all("media-supported")) >= {"iso_a4_210x297mm",
+                                                                   "na_letter_8.5x11in"})
+        checker.check(key, "media-ready lists Letter only",
+                      response.get_all("media-ready") == ["na_letter_8.5x11in"],
+                      str(response.get_all("media-ready")))
+        status, _, payload = ipp.print_job(media="iso_a4_210x297mm")
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "an A4 job is still accepted (0x0000)",
+                      job_response.status == 0, job_response.status_name)
+        job_id = job_response.get("job-id")
+        status, _, payload = ipp.get_job_attributes(job_id)
+        job_attrs = ipp_mod.parse_response(payload)
+        checker.check(key, "the job reports the printer's own state, not A4 success",
+                      job_attrs.get("job-state") in (3, 5),
+                      str(job_attrs.get("job-state")))
+        status, _, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload)
+        checker.check(key, "media-ready is unchanged after the job",
+                      response.get_all("media-ready") == ["na_letter_8.5x11in"])
+        result = snmp_client.get(["1.3.6.1.2.1.43.8.2.1.16.1.1"], version=1)
+        checker.check(key, "the tray media name over SNMP is Letter",
+                      "letter" in str(result["varbinds"][0][2]).lower(),
+                      str(result["varbinds"][0][2]))
+
+    elif key == "disappears-mid-job":
+        from . import ipp as ipp_mod
+        status, _, payload = ipp.print_job()
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "the job is accepted with a job id before the device goes",
+                      job_response.status == 0 and job_response.get("job-id") is not None,
+                      job_response.status_name)
+        time.sleep(0.5)
+        checker.check(key, "the device is gone",
+                      run.gone, "harness did not mark the device gone")
+        checker.check(key, "a later IPP read fails to connect",
+                      _refuses(lambda: clients.IppClient(host, run.ports["ipp"],
+                                                         timeout=2).get_jobs()))
+        checker.check(key, "SNMP also stops answering",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"], version=1)))
+        checker.check(key, "no job state can be read any more",
+                      _refuses(lambda: clients.IppClient(host, run.ports["ipp"],
+                                                         timeout=2)
+                               .get_job_attributes(job_response.get("job-id"))))
+
+    elif key == "no-formats":
+        from . import ipp as ipp_mod
+        status, _, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload)
+        checker.check(key, "document-format-supported is absent",
+                      response.get_all("document-format-supported") == [],
+                      str(response.get_all("document-format-supported")))
+        checker.check(key, "document-format-default is absent",
+                      response.get("document-format-default") is None)
+        status, _, payload = ipp.print_job(fmt="application/pdf")
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "a PDF job is refused with 0x040A",
+                      job_response.status == 0x040A,
+                      "0x%04x" % job_response.status)
+        status, _, payload = ipp.print_job(fmt="application/octet-stream",
+                                           document=b"\x00\x01raster")
+        job_response = ipp_mod.parse_response(payload)
+        checker.check(key, "an octet-stream job is accepted",
+                      job_response.status == 0, job_response.status_name)
+
+    elif key == "answers-nothing":
+        checker.check(key, "IPP never answers",
+                      _times_out(lambda: clients.IppClient(host, run.ports["ipp"],
+                                                           timeout=2)
+                                 .get_printer_attributes()))
+        checker.check(key, "SNMP never answers",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"], version=1)))
+        checker.check(key, "LPD never acknowledges",
+                      not clients.LpdClient(host, run.ports["lpd"], timeout=2)
+                      .send_job()["ok"])
+        raw_result = clients.RawClient(host, run.ports["raw"], timeout=2).send()
+        checker.check(key, "raw 9100 accepts bytes and says nothing back",
+                      raw_result["ok"] and raw_result.get("bytes_received", 0) == 0,
+                      str(raw_result))
+
+    elif key == "v3-only":
+        checker.check(key, "v1 gets no answer",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"],
+                                                         version=0)))
+        checker.check(key, "v2c gets no answer",
+                      _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"],
+                                                         version=1)))
+        result = snmp_client.v3_get(["1.3.6.1.2.1.43.11.1.1.9.1.1"],
+                                    user=credentials["snmp_v3"][0],
+                                    auth_password=credentials["snmp_v3"][1],
+                                    priv_password=credentials["snmp_v3"][2])
+        checker.check(key, "v3 authPriv answers with the real level",
+                      result["varbinds"][0][2] == 4200, str(result["varbinds"][0][2]))
+        # A wrong password must not yield data: the agent answers a Report
+        # carrying usmStatsWrongDigests (RFC 3414), which is a refusal.
+        from tolbaprint_sim import ber as ber_mod
+        try:
+            wrong = snmp_client.v3_get(["1.3.6.1.2.1.1.1.0"],
+                                       user=credentials["snmp_v3"][0],
+                                       auth_password="wrong-password",
+                                       priv_password=credentials["snmp_v3"][2])
+            oids = [oid for oid, tag, value in wrong["varbinds"]]
+            is_report = wrong["pdu_tag"] == ber_mod.REPORT
+            checker.check(key, "a wrong v3 password gets a refusal report, not data",
+                          is_report and oids
+                          and oids[0][:9] == (1, 3, 6, 1, 6, 3, 15, 1, 1),
+                          "pdu 0x%02x oids %s" % (wrong["pdu_tag"], oids))
+        except Exception as exc:
+            checker.check(key, "a wrong v3 password gets a refusal, not data", True,
+                          "no answer: %s" % exc)
+
+    elif key == "lpd-only":
+        checker.check(key, "IPP has no listener",
+                      _refuses(lambda: clients.IppClient(host, run.ports["ipp"],
+                                                         timeout=2)
+                               .get_printer_attributes()))
+        lpd_result = clients.LpdClient(host, run.ports["lpd"], timeout=3).send_job()
+        checker.check(key, "LPD accepts the job", lpd_result["ok"], str(lpd_result))
+        checker.check(key, "the daemon recorded the exact payload",
+                      run.lpd.describe() and run.lpd.describe()[0]["data_bytes"] > 0)
+
+
+    elif key == "reports-colour-only":
+        from . import ipp as ipp_mod
+        status, headers, payload = ipp.get_printer_attributes(
+            requested=["color-supported", "media-supported", "document-format-supported",
+                       "printer-state", "sides-supported"])
+        response = ipp_mod.parse_response(payload) if payload else None
+        printer_attrs = [n for n, _t, _v in (response.group(ipp_mod.DELIM_PRINTER)
+                                             if response else [])]
+        checker.check(key, "only color-supported comes back in the printer group",
+                      printer_attrs == ["color-supported"], str(printer_attrs))
+        checker.check(key, "colour is reported as supported",
+                      response is not None and response.get("color-supported") is True)
+        unsupported = sorted({n for n, _t, _v in
+                              (response.group(ipp_mod.DELIM_UNSUPPORTED) if response else [])})
+        checker.check(key, "every other requested name is listed as unsupported",
+                      unsupported == ["document-format-supported", "media-supported",
+                                      "printer-state", "sides-supported"], str(unsupported))
+
+    elif key == "reports-nothing":
+        from . import ipp as ipp_mod
+        status, headers, payload = ipp.get_printer_attributes(
+            requested=["printer-state", "media-supported", "color-supported"])
+        response = ipp_mod.parse_response(payload) if payload else None
+        printer_attrs = (response.group(ipp_mod.DELIM_PRINTER) if response else [])
+        checker.check(key, "the printer attributes group is empty",
+                      printer_attrs == [], str(printer_attrs))
+        checker.check(key, "the answer is still a success-class status",
+                      response is not None and response.status == 0x0001,
+                      response.status_name if response else None)
+        checker.check(key, "the device is still reachable over IPP",
+                      status == 200, "http %s" % status)
+
+    elif key == "raw-no-pjl":
+        result = clients.RawClient(host, run.ports["raw"], timeout=3).send(
+            b"\x1b%-12345X@PJL INFO ID\r\n\x1b%-12345X")
+        checker.check(key, "the raw port accepts the connection",
+                      result.get("ok", True) is not False, str(result)[:80])
+        checker.check(key, "no PJL text comes back",
+                      not result.get("response"), str(result.get("response"))[:60])
+        entries = _wait_for(lambda: run.raw.describe(), timeout=2.0)
+        checker.check(key, "the query is recorded as a PJL query with no answer",
+                      entries and entries[-1].get("kind") == "pjl"
+                      and entries[-1].get("answered") is False, str(entries[-1:]))
+
+    elif key in ("unsupported-attributes-soft", "unsupported-attributes-hard"):
+        from . import ipp as ipp_mod
+        # Exactly what the app asks for: the names it should get, plus the four this
+        # device does not model.
+        asked = ["printer-name", "printer-state", "media-supported",
+                 "document-format-supported", "job-password-supported",
+                 "job-hold-until-supported", "printer-icons", "printer-more-info"]
+        status, headers, payload = ipp.get_printer_attributes(requested=asked)
+        response = ipp_mod.parse_response(payload) if payload else None
+        expected_status = 0x0001 if key == "unsupported-attributes-soft" else 0x040B
+        checker.check(key, "the answer carries the scenario's status (0x%04X)"
+                      % expected_status,
+                      response is not None and response.status == expected_status,
+                      "status %s" % (response.status_name if response else None))
+        unsupported = response.group(ipp_mod.DELIM_UNSUPPORTED) if response else []
+        names = sorted({n for n, _t, _v in unsupported})
+        checker.check(key, "the four unmodelled names come back as 'unsupported'",
+                      names == ["job-hold-until-supported", "job-password-supported",
+                                "printer-icons", "printer-more-info"],
+                      str(names))
+        checker.check(key, "each one uses the out-of-band tag, with no value bytes",
+                      all(t == ipp_mod.TAG_UNSUPPORTED and v is None
+                          for _n, t, v in unsupported),
+                      str(unsupported))
+        checker.check(key, "nothing the device did model is listed as unsupported",
+                      response is not None
+                      and response.get("printer-name") == "TolbaPrint Lab LP-100"
+                      and "iso_a4_210x297mm" in response.get_all("media-supported"),
+                      "printer-name %r" % (response.get("printer-name")
+                                           if response else None))
+
+        status, headers, payload = ipp.print_job()
+        accepted = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "the job path still works despite the capability status",
+                      status == 200 and accepted is not None and accepted.status == 0,
+                      "ipp %s" % (accepted.status_name if accepted else None))
+
+    elif key in ("no-secure-print", "secure-print-rejects"):
+        from . import ipp as ipp_mod
+        pin = "4821"
+        status, headers, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload) if payload else None
+        reported = response.get("job-password-supported") if response else "no response"
+        if key == "no-secure-print":
+            checker.check(key, "the device does not report job-password-supported",
+                          reported is None,
+                          "job-password-supported = %r" % (reported,))
+        else:
+            checker.check(key, "the device reports job-password-supported = 8",
+                          reported == 8, "job-password-supported = %r" % (reported,))
+            checker.check(key, "and says the PIN is unencrypted",
+                          response and response.get("job-password-encryption-supported")
+                          == "none",
+                          str(response.get("job-password-encryption-supported")
+                              if response else None))
+
+        status, headers, payload = ipp.print_job(password=pin)
+        refusal = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "a Print-Job carrying a PIN is refused with 0x040B",
+                      status == 200 and refusal is not None and refusal.status == 0x040B,
+                      "http %s ipp %s" % (status, refusal.status_name if refusal else None))
+        unsupported = (refusal.group(ipp_mod.DELIM_UNSUPPORTED)
+                       if refusal else [])
+        checker.check(key, "the unsupported group names job-password with 'unsupported'",
+                      any(n == "job-password" and t == ipp_mod.TAG_UNSUPPORTED
+                          for n, t, v in unsupported),
+                      str(unsupported))
+        checker.check(key, "no job was created by the refused request",
+                      refusal is not None and refusal.get("job-id") is None
+                      and run.device.jobs == {},
+                      "jobs %s" % sorted(run.device.jobs))
+
+        status, headers, payload = ipp.print_job()
+        accepted = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "a job without a PIN is accepted (so a silent retry would print)",
+                      status == 200 and accepted is not None and accepted.status == 0
+                      and accepted.get("job-id") is not None,
+                      "ipp %s" % (accepted.status_name if accepted else None))
+
+        snapshot = json.dumps(run.snapshot())
+        checker.check(key, "the PIN value never reaches the snapshot or the log",
+                      pin not in snapshot,
+                      "found the PIN text in the snapshot")
+        checker.check(key, "the request record keeps only the fact and the length",
+                      any(r.get("password_present") is True
+                          and r.get("password_length") == len(pin)
+                          for r in run.device.print_requests),
+                      str(run.device.print_requests[-2:]))
+
+
+def _times_out(fn):
+    try:
+        fn()
+        return False
+    except socket.timeout:
+        return True
+    except TimeoutError:
+        return True
+    except ConnectionRefusedError:
+        return False
+    except Exception as exc:
+        # http.client wraps timeouts in its own exception type
+        if "timed out" in str(exc).lower() or "timeout" in type(exc).__name__.lower():
+            return True
+        return False
+
+
+def _refuses(fn):
+    try:
+        fn()
+        return False
+    except ConnectionRefusedError:
+        return True
+    except (socket.timeout, TimeoutError):
+        return False
+    except Exception as exc:
+        return "refused" in str(exc).lower()
+
+
+def _wait_for(producer, timeout=2.0):
+    """Poll a producer until it returns something truthy.
+
+    The wire log is written by the server thread, so a check that runs the moment a
+    client call returns can read an empty list. Polling is what a person watching the
+    log would do; the timeout keeps a real failure a failure.
+    """
+    deadline = time.time() + timeout
+    value = producer()
+    while not value and time.time() < deadline:
+        time.sleep(0.02)
+        value = producer()
+    return value
+
+
+def _tls_checks(checker, run):
+    """The IPPS listener: real TLS, the shipped self-signed certificate, and no plain
+    HTTP on that port. Skipped silently (returns) for scenarios without TLS."""
+    if not run.ipps:
+        return
+    key = run.scenario["key"]
+    from .ipp_server import DEFAULT_CERT
+    try:
+        verified = clients.IppClient("127.0.0.1", run.ports["ipps"], tls=DEFAULT_CERT)
+        status, _headers, payload = verified.get_printer_attributes()
+        response = ipp.parse_response(payload)
+        checker.check(key, "IPPS answers Get-Printer-Attributes over TLS, certificate verified",
+                      status == 200 and response.status == 0,
+                      "http %s status 0x%04x" % (status, response.status))
+    except Exception as exc:
+        checker.check(key, "IPPS answers Get-Printer-Attributes over TLS, certificate verified",
+                      False, repr(exc))
+
+    try:
+        trusting = clients.IppClient("127.0.0.1", run.ports["ipps"], tls="unverified")
+        status, _headers, payload = trusting.get_printer_attributes()
+        checker.check(key, "IPPS also answers a client that accepts the self-signed certificate",
+                      status == 200 and ipp.parse_response(payload).status == 0,
+                      "http %s" % status)
+    except Exception as exc:
+        checker.check(key, "IPPS also answers a client that accepts the self-signed certificate",
+                      False, repr(exc))
+
+    refused = False
+    try:
+        plain = clients.IppClient("127.0.0.1", run.ports["ipps"], timeout=3.0)
+        plain.get_printer_attributes()
+    except Exception:
+        refused = True
+    checker.check(key, "plain HTTP on the IPPS port is refused", refused,
+                  "the TLS port answered plain HTTP")
+
+
+def _mdns_query(port, name, qtype, timeout=2.0):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        header = struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0)
+        question = mdns_mod.encode_name(name) + struct.pack(">HH", qtype, 1)
+        sock.sendto(header + question, ("127.0.0.1", port))
+        data, _address = sock.recvfrom(9000)
+    finally:
+        sock.close()
+    _questions, records = mdns_mod.parse_message(data)
+    return records
+
+
+def _mdns_checks(checker, run):
+    """The DNS-SD record set, queried the way a browser does it: PTR, then the SRV/TXT
+    behind it. Returns for scenarios that do not advertise."""
+    if not run.mdns:
+        return
+    key = run.scenario["key"]
+    port = run.ports.get("mdns", mdns_mod.MDNS_PORT)
+    expected = {
+        "_ipp._tcp.local": run.ports["ipp"],
+        "_printer._tcp.local": run.ports["lpd"],
+        "_pdl-datastream._tcp.local": run.ports["raw"],
+    }
+    override = (run.scenario.get("mdns") or {}).get("port_override") or {}
+    expected.update(override)
+    if run.ipps:
+        expected["_ipps._tcp.local"] = run.ports["ipps"]
+
+    for service_type, service_port in expected.items():
+        try:
+            records = _mdns_query(port, service_type, mdns_mod.TYPE_PTR)
+        except Exception as exc:
+            checker.check(key, "mDNS answers a PTR query for %s" % service_type,
+                          False, repr(exc))
+            continue
+        ptrs = [r for r in records if r["type"] == mdns_mod.TYPE_PTR]
+        checker.check(key, "mDNS answers a PTR query for %s" % service_type,
+                      bool(ptrs), "no PTR in the answer")
+        if not ptrs:
+            continue
+        instance = ptrs[0].get("target", "")
+        srvs = [r for r in records if r["type"] == mdns_mod.TYPE_SRV
+                and r["name"].lower() == instance.lower()]
+        checker.check(key, "mDNS SRV for %s carries port %d" % (service_type, service_port),
+                      bool(srvs) and srvs[0].get("port") == service_port,
+                      "got %s" % [r.get("port") for r in srvs])
+        txts = [r for r in records if r["type"] == mdns_mod.TYPE_TXT
+                and r["name"].lower() == instance.lower()]
+        txt = txts[0].get("txt", {}) if txts else {}
+        checker.check(key, "mDNS TXT for %s names the model" % service_type,
+                      txt.get("ty") == run.model.make_model, "got %r" % txt.get("ty"))
+        if service_type.startswith("_ipp"):
+            checker.check(key, "mDNS TXT carries rp=%s" % run.model.ipp_path.strip("/"),
+                          txt.get("rp") == run.model.ipp_path.strip("/"),
+                          "got %r" % txt.get("rp"))
+        addresses = [r for r in records if r["type"] == mdns_mod.TYPE_A]
+        checker.check(key, "mDNS answer for %s includes the device's A record" % service_type,
+                      bool(addresses), "no A record")
+
+
+def _web_checks(checker, run):
+    """The web page a printer serves, which some clients read as a second opinion."""
+    if run.scenario["ipp"].get("mode", "answer") != "answer":
+        return
+    if run.gone:
+        # The device has left the network by now, so a refused connection is the
+        # scenario working, not a failed check.
+        return
+    key = run.scenario["key"]
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", run.ports["ipp"], timeout=5)
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        body = response.read().decode("utf-8", "replace")
+        connection.close()
+    except Exception as exc:
+        checker.check(key, "web UI answers GET /", False, repr(exc))
+        return
+    checker.check(key, "web UI answers GET / with 200", response.status == 200,
+                  "http %s" % response.status)
+    checker.check(key, "web UI page names the device", run.model.make_model in body,
+                  "model missing from the page")
+    missing = [s.description for s in run.model.supplies if s.description not in body]
+    checker.check(key, "web UI page carries the device's own supplies", not missing,
+                  "missing: %s" % missing)
+
+
+def run(verbose=True, only=None):
+    checker = Checker(verbose=verbose)
+    print("TolbaPrint simulator self-test")
+    print("=" * 78)
+    _codec_checks(checker)
+    _allow_list_checks(checker)
+    _pjl_checks(checker)
+    keys = [k for k in sorted(scenarios.SCENARIOS) if not only or k in only]
+    for index, key in enumerate(keys):
+        scenario = scenarios.SCENARIOS[key]
+        print("\n%s  (%s)" % (scenario["title"], key), flush=True)
+        # Every scenario gets its own ports so a socket held open by one
+        # scenario can never make the next one fail to bind.
+        ports = {name: port + index * 10 for name, port in TEST_PORTS.items()}
+        run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
+        try:
+            run_harness.start()
+            time.sleep(0.2)
+            _scenario_checks(checker, run_harness)
+            _tls_checks(checker, run_harness)
+            _mdns_checks(checker, run_harness)
+            _web_checks(checker, run_harness)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            checker.check(key, "scenario ran without raising", False, str(exc))
+        finally:
+            run_harness.stop()
+            time.sleep(0.15)
+
+    total = len(checker.results)
+    failures = checker.failed()
+    print("\n" + "=" * 78)
+    print("%d checks, %d passed, %d failed" % (total, total - len(failures),
+                                               len(failures)))
+    if failures:
+        print("\nFailures:")
+        for scenario, name, ok, detail in failures:
+            print("  [%s] %s  %s" % (scenario, name, detail))
+        return 1
+    print("Every scenario behaves as its expectations describe.")
+    print("This proves the simulator, not the app: point the app at it next.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())

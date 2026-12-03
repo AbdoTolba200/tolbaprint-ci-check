@@ -1,0 +1,584 @@
+//! Wire-level tests for the REAL IPP engine against the Python printer simulator.
+//!
+//! The sibling wire tests (`ipp_wire.rs` and friends) drive the engine against an in-process
+//! fake that answers one canned response. This file drives the same engine against
+//! `tolbaprint-sim`, which is a device rather than a response: it has scenarios, a per-attribute
+//! allow-list, SNMP, LPD, PJL, and a JSONL wire log of everything that arrived.
+//!
+//! What that buys: the cases that used to need a phone and a printer. A device that answers
+//! about colour and nothing else, a device that answers no printer attributes at all, a strict
+//! device that refuses the request over a name it does not model - each is a scenario name here,
+//! and every assertion is made against the real engine's parsed result and the real wire.
+//!
+//! Prerequisites, all checked loudly rather than skipped:
+//!   1. `python3` on PATH (or `TOLBA_SIM_PYTHON` pointing at an interpreter).
+//!   2. The simulator directory (`TOLBA_SIM_DIR`, or a `tolbaprint-sim` sibling of the crate).
+//!   3. Four free loopback ports, found by binding to :0 and dropping.
+//!
+//! A skipped test would look like coverage and be nothing, so every prerequisite failure is a
+//! panic with the reason in it.
+//!
+//! Run: `cargo test --test printer_sim_wire -- --nocapture`
+
+// The engine source files are compiled into this binary verbatim, the same way
+// the sibling wire tests do it, because src/lib.rs keeps the engine modules
+// private. `capabilities`, `ipp` and `snmp` are declared here because src/ipp.rs
+// and src/capabilities/* import each other through `crate::`; without them
+// nothing under tests/ compiles at this ref (ipp_wire.rs is broken the same way).
+// The engine source is compiled into this binary verbatim, because src/lib.rs
+// keeps every module private and only exports the JNI entry points. This list
+// mirrors lib.rs's own module list exactly: declaring a subset leaves
+// `crate::` imports in the engine pointing at nothing, which is how
+// tests/ipp_wire.rs currently fails to compile at this ref.
+#![allow(dead_code)]
+#[path = "../src/perf_budget.rs"]
+pub mod perf_budget;
+#[path = "../src/label.rs"]
+pub mod label;
+#[path = "../src/capabilities/mod.rs"]
+pub mod capabilities;
+#[path = "../src/discovery/mod.rs"]
+pub mod discovery;
+#[path = "../src/duplicate_suppression.rs"]
+pub mod duplicate_suppression;
+#[path = "../src/identity.rs"]
+pub mod identity;
+#[path = "../src/ipp.rs"]
+pub mod ipp;
+#[path = "../src/merge.rs"]
+pub mod merge;
+#[path = "../src/net.rs"]
+pub mod net;
+#[path = "../src/pjl.rs"]
+pub mod pjl;
+#[path = "../src/snmp.rs"]
+pub mod snmp;
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use ipp::{get_printer_attributes, IppEndpointInput, IppOperationResult};
+
+/// The same endpoint the sibling tests build, expressed against this binary's
+/// `ipp` module so the types line up.
+fn ipp_endpoint(port: u16, timeout_ms: i32) -> IppEndpointInput {
+    IppEndpointInput {
+        host: "127.0.0.1".to_string(),
+        port: port as i32,
+        path: "/ipp/print".to_string(),
+        service_type: "_ipp._tcp.local".to_string(),
+        protocol_hint: "ipp".to_string(),
+        timeout_ms,
+        allow_self_signed_tls: false,
+    }
+}
+
+/// A loopback port with (almost certainly) nothing on it.
+fn find_closed_loopback_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind to find a free port");
+    let port = listener.local_addr().expect("local_addr").port();
+    drop(listener);
+    port
+}
+
+
+const TRACE: &str = "sim-wire-test";
+const READY_DEADLINE: Duration = Duration::from_secs(20);
+
+/// A running simulator, killed when the test ends, successful or not.
+struct Sim {
+    child: Child,
+    ipp_port: u16,
+    log_dir: PathBuf,
+    stderr_path: PathBuf,
+    scenario: String,
+}
+
+impl Drop for Sim {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Sim {
+    fn start(scenario: &str) -> Sim {
+        let dir = sim_dir();
+        let python = std::env::var("TOLBA_SIM_PYTHON").unwrap_or_else(|_| "python3".to_string());
+        let ipp_port = find_closed_loopback_port();
+        let snmp_port = find_closed_loopback_port();
+        let lpd_port = find_closed_loopback_port();
+        let raw_port = find_closed_loopback_port();
+        let log_dir =
+            std::env::temp_dir().join(format!("tolba-sim-{}-{}", scenario, std::process::id()));
+        fs::create_dir_all(&log_dir).expect("create simulator log directory");
+        let stderr_path = log_dir.join("simulator-stderr.txt");
+        let stderr = fs::File::create(&stderr_path).expect("create simulator stderr file");
+
+        let child = Command::new(&python)
+            .current_dir(&dir)
+            .args([
+                "-m",
+                "tolbaprint_sim.cli",
+                "serve",
+                "--scenario",
+                scenario,
+                "--host",
+                "127.0.0.1",
+                "--ipp-port",
+                &ipp_port.to_string(),
+                "--snmp-port",
+                &snmp_port.to_string(),
+                "--lpd-port",
+                &lpd_port.to_string(),
+                "--raw-port",
+                &raw_port.to_string(),
+                "--log-dir",
+                log_dir.to_str().expect("log dir is UTF-8"),
+                "--quiet",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(stderr))
+            .spawn()
+            .unwrap_or_else(|error| {
+                panic!(
+                    "could not start the simulator with {python:?} in {}: {error}. \
+                     Set TOLBA_SIM_PYTHON to an interpreter, or TOLBA_SIM_DIR to the simulator \
+                     directory. This test refuses to skip: without a device there is nothing \
+                     to prove.",
+                    dir.display()
+                )
+            });
+
+        let mut sim = Sim {
+            child,
+            ipp_port,
+            log_dir,
+            stderr_path,
+            scenario: scenario.to_string(),
+        };
+        sim.wait_until_listening();
+        sim
+    }
+
+    fn wait_until_listening(&mut self) {
+        let started = Instant::now();
+        while started.elapsed() < READY_DEADLINE {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                panic!(
+                    "simulator scenario {:?} exited before listening ({}). stderr:\n{}",
+                    self.scenario,
+                    status,
+                    self.stderr()
+                );
+            }
+            if TcpStream::connect(("127.0.0.1", self.ipp_port)).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!(
+            "simulator scenario {:?} was not listening on 127.0.0.1:{} after {:?}. stderr:\n{}",
+            self.scenario,
+            self.ipp_port,
+            READY_DEADLINE,
+            self.stderr()
+        );
+    }
+
+    fn stderr(&self) -> String {
+        fs::read_to_string(&self.stderr_path).unwrap_or_else(|_| "<no stderr captured>".into())
+    }
+
+    /// Every wire-log entry the simulator wrote, as raw JSON lines.
+    ///
+    /// The log is the point of the exercise: it says what the engine actually asked for, which
+    /// a parsed result cannot show.
+    fn wire_log(&self) -> Vec<String> {
+        let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+        let entries = fs::read_dir(&self.log_dir)
+            .unwrap_or_else(|error| panic!("no log directory at {}: {error}", self.log_dir.display()));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let modified = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            if newest.as_ref().map(|(time, _)| modified > *time).unwrap_or(true) {
+                newest = Some((modified, path));
+            }
+        }
+        let (_, path) = newest.unwrap_or_else(|| {
+            panic!(
+                "scenario {:?} wrote no .jsonl wire log into {}",
+                self.scenario,
+                self.log_dir.display()
+            )
+        });
+        let file = fs::File::open(&path).expect("open wire log");
+        BufReader::new(file)
+            .lines()
+            .map_while(Result::ok)
+            .filter(|line| !line.trim().is_empty())
+            .collect()
+    }
+
+    fn wire_log_contains(&self, needle: &str) -> bool {
+        self.wire_log().iter().any(|line| line.contains(needle))
+    }
+
+    fn wire_log_dump(&self) -> String {
+        self.wire_log().join("\n")
+    }
+}
+
+fn sim_dir() -> PathBuf {
+    if let Ok(explicit) = std::env::var("TOLBA_SIM_DIR") {
+        let path = PathBuf::from(explicit);
+        if path.join("tolbaprint_sim").is_dir() {
+            return path;
+        }
+        panic!(
+            "TOLBA_SIM_DIR points at {} which does not contain tolbaprint_sim/",
+            path.display()
+        );
+    }
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut tried = Vec::new();
+    for candidate in [
+        // The repo layout: native/printer_core -> <repo>/tools/printer-sim.
+        manifest.join("../../tools/printer-sim"),
+        manifest.join("../../tolbaprint-sim"),
+        manifest.join("../tolbaprint-sim"),
+        manifest.join("../../../tolbaprint-sim"),
+    ] {
+        tried.push(candidate.display().to_string());
+        if candidate.join("tolbaprint_sim").is_dir() {
+            return candidate;
+        }
+    }
+    panic!(
+        "could not find the printer simulator. Looked in: {}. Set TOLBA_SIM_DIR to the \
+         directory that contains tolbaprint_sim/. This test refuses to skip.",
+        tried.join(", ")
+    );
+}
+
+/// Attribute names the device actually reported, i.e. those in the Printer Attributes group.
+///
+/// RFC 8011 section 4.1.7: a name the device does not model comes back in a separate
+/// Unsupported Attributes group, with the out-of-band `unsupported` value and no data. The
+/// engine's parser keeps both groups in `attributes` and labels each entry with its group, so
+/// every capability assertion here filters on the group. Without that filter a device that says
+/// "I know nothing about media-supported" would read as a device that reported media-supported.
+fn reported_attributes(result: &IppOperationResult) -> Vec<(String, String)> {
+    result
+        .attributes
+        .iter()
+        .filter(|entry| entry.group == "printer-attributes")
+        .map(|entry| (entry.name.clone(), entry.value.clone()))
+        .collect()
+}
+
+fn unsupported_attributes(result: &IppOperationResult) -> Vec<(String, String)> {
+    result
+        .attributes
+        .iter()
+        .filter(|entry| entry.group == "unsupported-attributes")
+        .map(|entry| (entry.name.clone(), entry.value.clone()))
+        .collect()
+}
+
+fn reported_value<'a>(result: &'a IppOperationResult, name: &str) -> Option<&'a str> {
+    result
+        .attributes
+        .iter()
+        .find(|entry| entry.group == "printer-attributes" && entry.name == name)
+        .map(|entry| entry.value.as_str())
+}
+
+// ---------------------------------------------------------------------------
+// 1. A well-mannered device: capabilities arrive, and the wire shows the ask.
+// ---------------------------------------------------------------------------
+#[test]
+fn healthy_device_answers_capabilities_and_the_wire_shows_the_request() {
+    let sim = Sim::start("healthy");
+    let result = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
+
+    assert!(
+        result.ok,
+        "engine reported failure against a healthy device: reason={} error={} status={}",
+        result.reason, result.error, result.ipp_status_code
+    );
+    assert_eq!(result.operation, "Get-Printer-Attributes");
+    assert_eq!(result.ipp_status_code, 0, "successful-ok expected");
+
+    let media = reported_value(&result, "media-supported")
+        .expect("media-supported must be parsed from the device's answer");
+    assert!(
+        media.contains("iso_a4"),
+        "media-supported should carry A4, got {media:?}"
+    );
+    assert!(
+        unsupported_attributes(&result).is_empty(),
+        "a device that models every requested name still came back with an unsupported list: {:?}",
+        unsupported_attributes(&result)
+    );
+
+    // The log proves the engine asked, not merely that it parsed an answer.
+    assert!(
+        sim.wire_log_contains("Get-Printer-Attributes request-id="),
+        "the simulator did not record a Get-Printer-Attributes request. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+    assert!(
+        sim.wire_log_contains("-> successful-ok"),
+        "the simulator did not record a successful answer. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 2. The primitive: a device that answers one attribute and nothing else.
+//
+// The unknown-versus-unsupported case. The engine must carry exactly what the
+// device said and invent nothing for the rest.
+// ---------------------------------------------------------------------------
+#[test]
+fn colour_only_device_yields_colour_and_no_invented_capabilities() {
+    let sim = Sim::start("reports-colour-only");
+    let result = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
+
+    assert!(
+        result.ok,
+        "0x0001 is in the success class and must not be a failure: reason={} status={}",
+        result.reason, result.ipp_status_code
+    );
+    assert_eq!(
+        result.ipp_status_code, 0x0001,
+        "expected successful-ok-ignored-or-substituted-attributes, got {} ({})",
+        result.ipp_status_code, result.ipp_status_text
+    );
+
+    let reported = reported_attributes(&result);
+    let names: Vec<&str> = reported.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(
+        names.contains(&"color-supported"),
+        "the one attribute the device answered is missing: {names:?}"
+    );
+    assert_eq!(
+        reported_value(&result, "color-supported"),
+        Some("true"),
+        "color-supported should arrive as true"
+    );
+    for absent in [
+        "media-supported",
+        "media-size-supported",
+        "document-format-supported",
+        "printer-resolution-default",
+        "sides-supported",
+        "printer-state",
+    ] {
+        assert!(
+            reported_value(&result, absent).is_none(),
+            "{absent} was invented for a device that did not answer it: {reported:?}"
+        );
+    }
+
+    // The names the device refused must be present as refusals, not silently dropped: the
+    // difference between "this device does not model media-supported" and "we never asked"
+    // is exactly what the app has to be able to tell apart.
+    let refused = unsupported_attributes(&result);
+    let refused_names: Vec<&str> = refused.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(
+        refused_names.contains(&"media-supported"),
+        "the device listed media-supported as unsupported and the engine dropped the record: \
+         {refused_names:?}"
+    );
+    assert!(
+        refused.iter().all(|(_, value)| value.is_empty()),
+        "unsupported names carried a value: {refused:?}"
+    );
+    assert!(
+        sim.wire_log_contains("unsupported attribute(s)"),
+        "the simulator did not record the unsupported-attributes answer. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 3. The hardest negative: a device that answers no printer attributes at all.
+//
+// Reaching this device is not the same as knowing anything about it. The engine
+// may report success; it may not report capabilities.
+// ---------------------------------------------------------------------------
+#[test]
+fn silent_capability_device_reports_no_capabilities_and_no_defaults() {
+    let sim = Sim::start("reports-nothing");
+    let result = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
+
+    assert!(
+        result.ok,
+        "the device answered (0x0001), so the request succeeded: reason={} status={}",
+        result.reason, result.ipp_status_code
+    );
+    let reported = reported_attributes(&result);
+    assert!(
+        reported.is_empty(),
+        "a device that answered no printer attributes produced some anyway: {reported:?}"
+    );
+    assert!(
+        !result.copies_supported_reported,
+        "copies-supported was reported for a device that never sent it (value {:?})",
+        result.copies_supported_values
+    );
+    assert!(
+        !unsupported_attributes(&result).is_empty(),
+        "the device listed the requested names as unsupported and nothing reached the engine: {:?}",
+        result.attributes
+    );
+    assert!(
+        sim.wire_log_contains("unsupported attribute(s)"),
+        "the simulator did not record the unsupported-attributes answer. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 4. A strict device: the capability request itself fails.
+//
+// A different failure from 3, and the engine must not conflate them. Here the
+// device answers the names it models, lists the rest as unsupported, and fails
+// the whole operation with 0x040B. The outcome is a client error, not a success
+// with an empty capability set.
+// ---------------------------------------------------------------------------
+#[test]
+fn strict_device_refusal_is_a_failure_and_not_an_empty_success() {
+    let sim = Sim::start("unsupported-attributes-hard");
+    let result = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
+
+    assert!(
+        !result.ok,
+        "0x040B is a client error and must not be reported as success. reason={} status={}",
+        result.reason, result.ipp_status_code
+    );
+    assert_eq!(
+        result.ipp_status_code, 0x040B,
+        "expected client-error-attributes-or-values-not-supported, got {} ({})",
+        result.ipp_status_code, result.ipp_status_text
+    );
+    // This device answers what it models and refuses the rest, so the Printer Attributes group
+    // is not empty even though the operation failed. What must not happen is a refused name
+    // arriving as though it had been reported.
+    let reported: Vec<String> = reported_attributes(&result)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        reported.iter().any(|name| name == "media-supported"),
+        "the device answered media-supported and the engine dropped it: {reported:?}"
+    );
+    let refused: Vec<String> = unsupported_attributes(&result)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    for name in &refused {
+        assert!(
+            !reported.iter().any(|reported_name| reported_name == name),
+            "{name} was listed as unsupported and also arrived as a reported attribute: \
+             reported={reported:?} refused={refused:?}"
+        );
+    }
+    assert!(
+        sim.wire_log_contains("-> client-error-attributes-or-values-not-supported"),
+        "the simulator did not record the refusal. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The job, not the attributes.
+//
+// Everything above proves the engine can read a device. This proves it can print:
+// a real Print-Job goes to the simulated device over a real socket, the device
+// accepts it and returns a job id, the engine is told that id, and the device's
+// own log shows the request arriving. No UI, no emulator, no tap coordinates.
+// ---------------------------------------------------------------------------
+
+/// The engine submits a job and the device's log proves it arrived and completed.
+#[test]
+fn a_real_print_job_is_accepted_and_the_device_logs_it() {
+    let sim = Sim::start("healthy");
+    let document = b"%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+
+    let submitted = ipp::print_job(
+        ipp_endpoint(sim.ipp_port, 5000),
+        "Sim Wire.pdf",
+        "application/pdf",
+        document,
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(
+        submitted.ok,
+        "the device refused the job: ok={} reason={} error={} ipp={} ({})",
+        submitted.ok,
+        submitted.reason,
+        submitted.error,
+        submitted.ipp_status_code,
+        submitted.ipp_status_text
+    );
+    assert!(
+        submitted.job_id > 0,
+        "the device accepted the job but the engine did not get a job id back: {:?}",
+        submitted.job_id
+    );
+
+    // The wire log is the proof, not the parsed result: it is written by the device.
+    let wire = sim.wire_log_dump();
+    assert!(
+        wire.contains("Print-Job request-id="),
+        "the device never saw a Print-Job. Its log:\n{wire}"
+    );
+    assert!(
+        wire.contains("-> successful-ok"),
+        "the device logged no successful answer to the job. Its log:\n{wire}"
+    );
+
+    // The job the device logged is the job the engine was told about.
+    let job_id = submitted.job_id;
+    assert!(
+        wire.contains(&format!("Print-Job accepted: id={job_id}"))
+            || wire.contains(&format!("job-id={job_id}")),
+        "the engine was told job {job_id} but the device's log does not name it. Log:\n{wire}"
+    );
+
+    // And the device tracks it to a terminal state, which is what "printed" means
+    // here: the conversation completed, not that paper came out.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut last_state = -1;
+    let mut last_text = String::new();
+    while Instant::now() < deadline {
+        let job = ipp::get_job_attributes(ipp_endpoint(sim.ipp_port, 3000), job_id, TRACE);
+        last_state = job.job_state;
+        last_text = job.ipp_status_text.clone();
+        if job.ok && job.job_state == 9 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        last_state, 9,
+        "job {job_id} never reached completed (state {last_state}, last status {last_text}). \
+         The device's log:\n{}",
+        sim.wire_log_dump()
+    );
+}

@@ -1,0 +1,354 @@
+"""Starts and stops one simulated printer and keeps the wire log."""
+
+import json
+import os
+import socket
+import threading
+import time
+
+from . import ipp_server, lpd_raw, mdns, scenarios, snmp
+from .device import Device
+from .printer_model import PrinterModel
+
+# 631/161/515/9100 are the real ports; the TLS listener gets 6631 because a
+# container cannot bind 631 twice. A real printer answers IPPS on 631 itself,
+# so the port is a simulator concession, not a claim about the protocol.
+DEFAULT_PORTS = {"ipp": 631, "ipps": 6631, "snmp": 161, "lpd": 515, "raw": 9100}
+
+# Service types the app actually browses (MdnsParsing.PRINT_SERVICE_TYPES in the
+# Android source), mapped to the listener that answers on the advertised port.
+DEFAULT_MDNS_SERVICES = {
+    "_ipp._tcp.local": "ipp",
+    "_ipps._tcp.local": "ipps",
+    "_printer._tcp.local": "lpd",
+    "_pdl-datastream._tcp.local": "raw",
+}
+
+
+def local_addresses():
+    addresses = []
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("192.0.2.1", 9))
+        addresses.append(probe.getsockname()[0])
+        probe.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = info[4][0]
+            if address not in addresses and not address.startswith("127."):
+                addresses.append(address)
+    except OSError:
+        pass
+    if not addresses:
+        addresses.append("127.0.0.1")
+    return addresses
+
+
+class WireLog:
+    def __init__(self, path=None, echo=True):
+        self.path = path
+        self.echo = echo
+        self._lock = threading.Lock()
+        self._file = open(path, "w", encoding="utf-8") if path else None
+        self.entries = []
+
+    def __call__(self, protocol, message):
+        entry = {"ts": round(time.time(), 3), "t": time.strftime("%H:%M:%S"),
+                 "protocol": protocol, "message": message}
+        with self._lock:
+            self.entries.append(entry)
+            if self._file:
+                self._file.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                self._file.flush()
+            if self.echo:
+                print("[%s] %-5s %s" % (entry["t"], protocol, message), flush=True)
+
+    def close(self):
+        with self._lock:
+            if self._file:
+                self._file.close()
+                self._file = None
+
+
+class Harness:
+    def __init__(self, scenario_key, host="0.0.0.0", ports=None, log_path=None,
+                 echo=True, silent_hold_seconds=60, mdns_enabled=True):
+        self.scenario = scenarios.get(scenario_key)
+        self.host = host
+        self.ports = dict(DEFAULT_PORTS)
+        self.ports.update(ports or {})
+        self.log = WireLog(log_path, echo=echo)
+        self.silent_hold_seconds = silent_hold_seconds
+        # The automated emulator pass turns mDNS off: multicast does not cross the
+        # emulator's NAT, and binding 5353 on a shared machine only invites noise.
+        self.mdns_enabled = mdns_enabled
+        self._stop = threading.Event()
+        self._gone = threading.Event()
+        self.model = None
+        self.device = None
+        self.ipp = None
+        self.ipps = None
+        self.mdns = None
+        self.agent = None
+        self.lpd = None
+        self.raw = None
+        self.started_at = None
+
+    # ---- setup ----------------------------------------------------------
+    def _build_model(self):
+        device_spec = dict(self.scenario["device"])
+        device_spec["ipp_host"] = self.scenario.get("advertise_host") or self._advertise_host()
+        device_spec["ipp_port"] = self.ports["ipp"]
+        device_spec["ipp_path"] = "/ipp/print"
+        return PrinterModel(**device_spec)
+
+    def _advertise_host(self):
+        if self.host not in ("0.0.0.0", "", None):
+            return self.host
+        return local_addresses()[0]
+
+    def _build_users(self):
+        users = []
+        for spec in self.scenario["snmp"].get("users") or ():
+            users.append(snmp.UsmUser(
+                spec["name"],
+                auth_protocol=snmp.AUTH_SHA1,
+                auth_password=spec.get("auth"),
+                priv_protocol=snmp.AUTH_SHA1,
+                priv_password=spec.get("priv"),
+                require_auth=spec.get("require_auth", False),
+            ))
+        return users
+
+    def start(self):
+        self.started_at = time.time()
+        self.model = self._build_model()
+        self.device = Device(self.model, self.scenario.get("policy"), self.log)
+
+        disappear_after = self.scenario.get("policy", {}).get("disappear_after_jobs")
+        if disappear_after:
+            def _watch(device, limit=disappear_after):
+                if device.jobs_accepted >= limit and not self._gone.is_set():
+                    self._go_away("printer stopped answering after %d accepted job(s)"
+                                  % device.jobs_accepted)
+            self.device.on_job_accepted = _watch
+
+        ipp_spec = self.scenario["ipp"]
+        self.ipp = ipp_server.IppServer(
+            self.host, self.ports["ipp"], ["/ipp/print", "/", "/ipp", "/printers"],
+            self.device, self.log,
+            auth=ipp_spec.get("auth"),
+            mode=ipp_spec.get("mode", "answer"),
+            response_delay=ipp_spec.get("response_delay", 0.0),
+            http_error_on_ipp_error=ipp_spec.get("http_error_on_ipp_error", False),
+            stop_event=self._stop,
+            silent_hold_seconds=self.silent_hold_seconds,
+            unsupported_attributes_status=ipp_spec.get("unsupported_attributes_status"),
+        )
+        self.ipp.start()
+
+        if ipp_spec.get("tls"):
+            self.ipps = ipp_server.IppServer(
+                self.host, self.ports["ipps"], ["/ipp/print", "/"],
+                self.device, self.log,
+                auth=ipp_spec.get("tls_auth", ipp_spec.get("auth")),
+                mode=ipp_spec.get("mode", "answer"),
+                stop_event=self._stop,
+                silent_hold_seconds=self.silent_hold_seconds,
+                unsupported_attributes_status=ipp_spec.get("unsupported_attributes_status"),
+                tls=True,
+                web_ui=ipp_spec.get("web_ui", True),
+            )
+            self.ipps.start()
+
+        snmp_spec = self.scenario["snmp"]
+        self.agent = snmp.SnmpAgent(
+            self.host, self.ports["snmp"], self.model.build_mib(),
+            communities=snmp_spec.get("communities") or (),
+            users=self._build_users(),
+            mode=snmp_spec.get("mode", "answer"),
+            log=self.log,
+        )
+        self.agent.start()
+
+        lpd_spec = self.scenario["lpd"]
+        self.lpd = lpd_raw.LpdServer(
+            self.host, self.ports["lpd"], self.device, self.log,
+            mode=lpd_spec.get("mode", "answer"),
+            stop_event=self._stop,
+        )
+        self.lpd.start()
+
+        raw_spec = self.scenario["raw"]
+        raw_spec = self.scenario["raw"]
+        self.raw = lpd_raw.RawServer(
+            self.host, self.ports["raw"], self.device, self.log,
+            mode=raw_spec.get("mode", "answer"),
+            pjl_mode=raw_spec.get("pjl", "answer"),
+            stop_event=self._stop,
+        )
+        self.raw.start()
+
+        mdns_spec = self.scenario.get("mdns") if self.mdns_enabled else None
+        if mdns_spec:
+            services = []
+            for service_type, port_key in (mdns_spec.get("services")
+                                           or DEFAULT_MDNS_SERVICES).items():
+                port = (mdns_spec.get("port_override") or {}).get(service_type)
+                if port is None:
+                    port = self.ports[port_key]
+                services.append({
+                    "type": service_type,
+                    "port": port,
+                    "txt": self._mdns_txt(service_type),
+                })
+            self.mdns = mdns.MdnsResponder(
+                services,
+                hostname=mdns_spec.get("hostname", "tolbaprint-lab"),
+                address=mdns_spec.get("address") or self._advertise_host(),
+                log=self.log,
+                port=mdns_spec.get("port", self.ports.get("mdns", mdns.MDNS_PORT)),
+                instance=self.model.name,
+            )
+            self.mdns.start()
+
+        self.log("harness", "scenario %r started" % self.scenario["key"])
+        return self
+
+    def _mdns_txt(self, service_type):
+        """The TXT record a real printer publishes for this service type.
+
+        Values come from the device itself, so a client that trusts TXT over IPP
+        still sees what this printer really is.
+        """
+        model = self.model
+        common = {
+            "txtvers": "1",
+            "ty": model.make_model,
+            "product": "(%s)" % model.make_model,
+            "note": model.location,
+            "adminurl": "http://%s:%d/" % (model.ipp_host, self.ports["ipp"]),
+            "pdl": "application/pdf,image/jpeg,image/pwg-raster,image/urf",
+            "Color": "T" if model.color_supported else "F",
+            "Duplex": "T" if any("two-sided" in s for s in model.sides_supported) else "F",
+            "usb_MDL": model.make_model,
+            "usb_MFG": model.make_model.split(" ")[0],
+        }
+        if service_type.startswith("_ipp"):
+            common["rp"] = model.ipp_path.lstrip("/")
+            common["qtotal"] = "1"
+            common["UUID"] = "sim-%s" % model.serial
+        return common
+
+    # ---- going away ------------------------------------------------------
+    def _go_away(self, reason):
+        """Model the device leaving the network: listeners close, SNMP goes silent."""
+        if self._gone.is_set():
+            return
+        self._gone.set()
+        self.log("harness", "DEVICE GONE: %s" % reason)
+        try:
+            self.ipp.stop()
+        except Exception:
+            pass
+        if self.ipps:
+            try:
+                self.ipps.stop()
+            except Exception:
+                pass
+        if self.mdns:
+            # A device that leaves the network withdraws its advertisement: TTL 0.
+            try:
+                self.mdns.stop()
+            except Exception:
+                pass
+        try:
+            self.lpd.stop()
+        except Exception:
+            pass
+        try:
+            self.raw.stop()
+        except Exception:
+            pass
+        if self.agent:
+            self.agent.mode = "silent"
+
+    @property
+    def gone(self):
+        return self._gone.is_set()
+
+    # ---- teardown --------------------------------------------------------
+    def stop(self):
+        self._stop.set()
+        for server in (self.ipp, self.ipps, self.lpd, self.raw):
+            if server:
+                try:
+                    server.stop()
+                except Exception:
+                    pass
+        if self.mdns:
+            try:
+                self.mdns.stop()
+            except Exception:
+                pass
+            self.mdns = None
+        if self.agent:
+            self.agent.stop()
+        if self.device:
+            self.device.stop()
+        self.log("harness", "scenario %r stopped" % self.scenario["key"])
+        self.log.close()
+
+    # ---- reporting -------------------------------------------------------
+    def snapshot(self):
+        return {
+            "scenario": self.scenario["key"],
+            "title": self.scenario["title"],
+            "started_at": self.started_at,
+            "device_gone": self.gone,
+            "ports": dict(self.ports),
+            "addresses": local_addresses(),
+            "device": self.device.describe() if self.device else {},
+            "printer_attributes": {
+                "name": self.model.name,
+                "make_and_model": self.model.make_model,
+                "state": self.model.state,
+                "state_reasons": self.model.state_reasons,
+                "media_supported": self.model.media_supported,
+                "media_ready": self.model.media_ready,
+                "formats_supported": self.model.formats_supported,
+                "supplies": [
+                    {"name": s.description, "level": s.level, "max": s.max_capacity,
+                     "unit": s.unit} for s in self.model.supplies
+                ],
+                "trays": [
+                    {"name": t.name, "media": t.media_name, "level": t.level,
+                     "max": t.max_capacity} for t in self.model.trays
+                ],
+            },
+            "snmp_requests": self.agent.requests_seen if self.agent else 0,
+            "snmp_versions": self.agent.versions_seen if self.agent else {},
+            "mdns": self.mdns.describe() if self.mdns else None,
+            "tls": bool(self.ipps),
+            "lpd_jobs": self.lpd.describe() if self.lpd else [],
+            "raw_received": self.raw.describe() if self.raw else [],
+        }
+
+    def write_manifest(self, directory=None):
+        directory = directory or os.path.dirname(self.log.path or ".") or "."
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "manifest-%s.json" % self.scenario["key"])
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({
+                "scenario": self.scenario["key"],
+                "title": self.scenario["title"],
+                "intent": self.scenario["intent"],
+                "credentials": self.scenario["credentials"],
+                "expected": self.scenario["expected"],
+                "must_not": self.scenario["must_not"],
+                "ports": self.ports,
+                "addresses": local_addresses(),
+            }, handle, indent=2, ensure_ascii=False)
+        return path

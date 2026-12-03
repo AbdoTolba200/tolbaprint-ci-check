@@ -1,0 +1,329 @@
+TolbaPrint simulator self-test
+==============================================================================
+  [32mPASS[0m  AES-128 matches the FIPS-197 test vector                   
+/downloads/tolbaprint-sim/tolbaprint_sim/selftest.py:67: CryptographyDeprecationWarning: CFB has been moved to cryptography.hazmat.decrepit.ciphers.modes.CFB and will be removed from cryptography.hazmat.primitives.ciphers.modes in 49.0.0.
+  reference = Cipher(algorithms.AES(key), modes.CFB(iv)).encryptor()
+  [32mPASS[0m  AES-128-CFB matches the cryptography package               
+  [32mPASS[0m  the model can produce at least 30 distinct printer attributes 
+  [32mPASS[0m  every attribute can be isolated on its own                 
+  [32mPASS[0m  an empty allow-list answers no printer attributes          
+  [32mPASS[0m  no allow-list still answers every name                     
+  [32mPASS[0m  the probe's three INFO commands are recognised             
+  [32mPASS[0m  the reply carries the model as the INFO ID value           
+  [32mPASS[0m  the reply separates answers with form feeds                
+  [32mPASS[0m  STATUS answers with a code, a display and ONLINE           
+  [32mPASS[0m  a print job is not mistaken for a PJL query                
+
+Ports accept connections, nothing ever answers  (answers-nothing)
+  [32mPASS[0m  IPP never answers                                          
+  [32mPASS[0m  SNMP never answers                                         
+  [32mPASS[0m  LPD never acknowledges                                     
+  [32mPASS[0m  raw 9100 accepts bytes and says nothing back               
+
+Printer requires credentials  (auth-required)
+  [32mPASS[0m  no credentials gets HTTP 401                               
+  [32mPASS[0m  the 401 carries a Basic challenge                          
+  [32mPASS[0m  wrong credentials get 401 again                            
+  [32mPASS[0m  correct credentials load the capabilities                  
+  [32mPASS[0m  Print-Job works with credentials                           
+  [32mPASS[0m  SNMP with the default community gets nothing               
+  [32mPASS[0m  SNMP with the right community answers                      
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer is busy and refuses new jobs  (busy)
+  [32mPASS[0m  printer-state is processing (4)                            
+  [32mPASS[0m  printer-state-reasons carries job-printing                 
+  [32mPASS[0m  queued-job-count is 4                                      
+  [32mPASS[0m  Print-Job is refused with server-error-busy (0x0507)       
+  [32mPASS[0m  Get-Jobs lists the four queued jobs                        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer accepts the job, then disappears  (disappears-mid-job)
+  [32mPASS[0m  the job is accepted with a job id before the device goes   
+  [32mPASS[0m  the device is gone                                         
+  [32mPASS[0m  a later IPP read fails to connect                          
+  [32mPASS[0m  SNMP also stops answering                                  
+  [32mPASS[0m  no job state can be read any more                          
+
+Healthy printer: every protocol answers  (healthy)
+  [32mPASS[0m  IPP Get-Printer-Attributes answers 200 with an IPP body    
+  [32mPASS[0m  printer-name is the device's name                          
+  [32mPASS[0m  printer-state is idle (3)                                  
+  [32mPASS[0m  media-ready carries A4                                     
+  [32mPASS[0m  document-format-supported carries PDF                      
+  [32mPASS[0m  sides-supported carries two-sided-long-edge                
+  [32mPASS[0m  media-size-supported is a collection with A4 21000x29700   
+  [32mPASS[0m  a keyword-only reader finds no media sizes (the app's gap) 
+  [32mPASS[0m  media-type-supported carries stationery and photographic   
+  [32mPASS[0m  printer-resolution-default is present                      
+  [32mPASS[0m  marker-levels reports 42 and 88 percent                    
+  [32mPASS[0m  Print-Job returns a job id                                 
+  [32mPASS[0m  the job reaches processing or completed                    
+  [32mPASS[0m  the job completes on the device                            
+  [32mPASS[0m  Cancel-Job on a finished job is refused (0x0404)           
+  [32mPASS[0m  SNMP v1 answers sysDescr                                   
+  [32mPASS[0m  SNMP v2c reads prtMarkerSuppliesLevel .9.1.1 = 4200        
+  [32mPASS[0m  SNMPv3 authPriv reads the supply description               
+  [32mPASS[0m  a wrong community is dropped, not answered                 
+  [32mPASS[0m  LPD accepts a job with every acknowledgement               
+  [32mPASS[0m  raw 9100 accepts the bytes                                 
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 20671            
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20555        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29140 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+IPP answers, SNMP never replies  (ipp-no-snmp)
+  [32mPASS[0m  IPP still answers                                          
+  [32mPASS[0m  SNMP gets no answer                                        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+IPP answers, SNMP port closed  (ipp-no-snmp-closed)
+  [32mPASS[0m  IPP still answers                                          
+  [32mPASS[0m  SNMP gets no answer                                        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer is holding jobs  (jobs-held)
+  [32mPASS[0m  Get-Jobs lists three held jobs (state 4)                   
+  [32mPASS[0m  the held reason is job-hold-until-specified                
+  [32mPASS[0m  a new job is accepted as pending-held                      
+  [32mPASS[0m  Cancel-Job on a held job succeeds                          
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+LPD and raw only, no IPP  (lpd-only)
+  [32mPASS[0m  IPP has no listener                                        
+  [32mPASS[0m  LPD accepts the job                                        
+  [32mPASS[0m  the daemon recorded the exact payload                      
+
+Advertised over mDNS on a port that answers nothing  (mdns-stale-port)
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 9                
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20605        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29190 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Tray holds Letter, the job asks for A4  (media-mismatch)
+  [32mPASS[0m  media-supported lists A4 and Letter                        
+  [32mPASS[0m  media-ready lists Letter only                              
+  [32mPASS[0m  an A4 job is still accepted (0x0000)                       
+  [32mPASS[0m  the job reports the printer's own state, not A4 success    
+  [32mPASS[0m  media-ready is unchanged after the job                     
+  [32mPASS[0m  the tray media name over SNMP is Letter                    
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer reports no consumable levels  (no-consumables)
+  [32mPASS[0m  IPP carries no marker-levels at all                        
+  [32mPASS[0m  a supplies OID answers noSuchInstance                      
+  [32mPASS[0m  walking the supplies table leaves the subtree empty        
+  [32mPASS[0m  tray level still reads 180                                 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer never reports supported formats  (no-formats)
+  [32mPASS[0m  document-format-supported is absent                        
+  [32mPASS[0m  document-format-default is absent                          
+  [32mPASS[0m  a PDF job is refused with 0x040A                           
+  [32mPASS[0m  an octet-stream job is accepted                            
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that reports no media and no trays  (no-media)
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 20761            
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20645        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29230 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer without secure print: no PIN capability, and a PIN is refused  (no-secure-print)
+  [32mPASS[0m  the device does not report job-password-supported          
+  [32mPASS[0m  a Print-Job carrying a PIN is refused with 0x040B          
+  [32mPASS[0m  the unsupported group names job-password with 'unsupported' 
+  [32mPASS[0m  no job was created by the refused request                  
+  [32mPASS[0m  a job without a PIN is accepted (so a silent retry would print) 
+  [32mPASS[0m  the PIN value never reaches the snapshot or the log        
+  [32mPASS[0m  the request record keeps only the fact and the length      
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that is switched off: every port closed  (offline)
+
+Printer reports values outside its own declared ranges  (out-of-range-values)
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 20791            
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20675        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29260 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Raw port that does not speak PJL  (raw-no-pjl)
+  [32mPASS[0m  the raw port accepts the connection                        
+  [32mPASS[0m  no PJL text comes back                                     
+  [32mPASS[0m  the query is recorded as a PJL query with no answer        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that is not accepting jobs and refuses Print-Job  (refuses-job)
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 20811            
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20695        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29280 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that answers about colour and nothing else  (reports-colour-only)
+  [32mPASS[0m  only color-supported comes back in the printer group       
+  [32mPASS[0m  colour is reported as supported                            
+  [32mPASS[0m  every other requested name is listed as unsupported        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that answers no printer attributes at all  (reports-nothing)
+  [32mPASS[0m  the printer attributes group is empty                      
+  [32mPASS[0m  the answer is still a success-class status                 
+  [32mPASS[0m  the device is still reachable over IPP                     
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that claims secure print and then refuses the PIN  (secure-print-rejects)
+  [32mPASS[0m  the device reports job-password-supported = 8              
+  [32mPASS[0m  and says the PIN is unencrypted                            
+  [32mPASS[0m  a Print-Job carrying a PIN is refused with 0x040B          
+  [32mPASS[0m  the unsupported group names job-password with 'unsupported' 
+  [32mPASS[0m  no job was created by the refused request                  
+  [32mPASS[0m  a job without a PIN is accepted (so a silent retry would print) 
+  [32mPASS[0m  the PIN value never reaches the snapshot or the log        
+  [32mPASS[0m  the request record keeps only the fact and the length      
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+IPPS only over a self-signed certificate  (self-signed-tls)
+  [32mPASS[0m  IPPS answers Get-Printer-Attributes over TLS, certificate verified 
+  [32mPASS[0m  IPPS also answers a client that accepts the self-signed certificate 
+  [32mPASS[0m  plain HTTP on the IPPS port is refused                     
+  [32mPASS[0m  mDNS answers a PTR query for _ipp._tcp.local               
+  [32mPASS[0m  mDNS SRV for _ipp._tcp.local carries port 20851            
+  [32mPASS[0m  mDNS TXT for _ipp._tcp.local names the model               
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipp._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _printer._tcp.local           
+  [32mPASS[0m  mDNS SRV for _printer._tcp.local carries port 20735        
+  [32mPASS[0m  mDNS TXT for _printer._tcp.local names the model           
+  [32mPASS[0m  mDNS answer for _printer._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _pdl-datastream._tcp.local    
+  [32mPASS[0m  mDNS SRV for _pdl-datastream._tcp.local carries port 29320 
+  [32mPASS[0m  mDNS TXT for _pdl-datastream._tcp.local names the model    
+  [32mPASS[0m  mDNS answer for _pdl-datastream._tcp.local includes the device's A record 
+  [32mPASS[0m  mDNS answers a PTR query for _ipps._tcp.local              
+  [32mPASS[0m  mDNS SRV for _ipps._tcp.local carries port 20856           
+  [32mPASS[0m  mDNS TXT for _ipps._tcp.local names the model              
+  [32mPASS[0m  mDNS TXT carries rp=ipp/print                              
+  [32mPASS[0m  mDNS answer for _ipps._tcp.local includes the device's A record 
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Strict printer that fails the request over an unmodelled attribute  (unsupported-attributes-hard)
+  [32mPASS[0m  the answer carries the scenario's status (0x040B)          
+  [32mPASS[0m  the four unmodelled names come back as 'unsupported'       
+  [32mPASS[0m  each one uses the out-of-band tag, with no value bytes     
+  [32mPASS[0m  nothing the device did model is listed as unsupported      
+  [32mPASS[0m  the job path still works despite the capability status     
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+Printer that answers unmodelled attributes as a soft success  (unsupported-attributes-soft)
+  [32mPASS[0m  the answer carries the scenario's status (0x0001)          
+  [32mPASS[0m  the four unmodelled names come back as 'unsupported'       
+  [32mPASS[0m  each one uses the out-of-band tag, with no value bytes     
+  [32mPASS[0m  nothing the device did model is listed as unsupported      
+  [32mPASS[0m  the job path still works despite the capability status     
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+SNMPv3 only, v1 and v2c refused  (v3-only)
+  [32mPASS[0m  v1 gets no answer                                          
+  [32mPASS[0m  v2c gets no answer                                         
+  [32mPASS[0m  v3 authPriv answers with the real level                    
+  [32mPASS[0m  a wrong v3 password gets a refusal report, not data        
+  [32mPASS[0m  web UI answers GET / with 200                              
+  [32mPASS[0m  web UI page names the device                               
+  [32mPASS[0m  web UI page carries the device's own supplies              
+
+==============================================================================
+268 checks, 268 passed, 0 failed
+Every scenario behaves as its expectations describe.
+This proves the simulator, not the app: point the app at it next.

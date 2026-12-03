@@ -1,0 +1,181 @@
+name: printer-sim
+
+# Build the debug APK, run it against one simulated printer scenario per job, and
+# collect what the app did: the printer's wire log, logcat and a screenshot.
+#
+# Two modes:
+#   collect - build, install, launch, capture artefacts. Green means the APK built,
+#             installed and started. It does NOT mean the app behaved correctly.
+#   assert  - the same, plus the traffic checks in tools/sim/assert-app-traffic.py.
+#             Use this once tools/sim/steps/<scenario>.sh exists and actually drives
+#             the app to the printer.
+#
+# Nothing here judges what is on screen. The screenshot is an artefact for a person.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "collect (artefacts only) or assert (traffic checks gate the job)"
+        type: choice
+        options: [collect, assert]
+        default: collect
+      scenarios:
+        description: "comma-separated scenario keys; empty means the default set"
+        type: string
+        default: ""
+  push:
+    branches: [ai-integration-engine]
+    paths:
+      - "tools/sim/**"
+      - ".github/workflows/printer-sim.yml"
+
+concurrency:
+  group: printer-sim-${{ github.ref }}-${{ matrix.scenario }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      scenarios: ${{ steps.pick.outputs.scenarios }}
+    steps:
+      - id: pick
+        run: |
+          if [ -n "${{ inputs.scenarios }}" ]; then
+            echo "scenarios=$(python3 -c "import json,sys; print(json.dumps([s.strip() for s in '${{ inputs.scenarios }}'.split(',') if s.strip()]))")" >> "$GITHUB_OUTPUT"
+          else
+            echo 'scenarios=["healthy","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  run-scenario:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJson(needs.prepare.outputs.scenarios) }}
+    name: sim / ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build the debug APK
+        # The Gradle root builds the app module. If this repo is ever built through the
+        # Flutter tool instead, swap this for: flutter build apk --debug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          find . -name 'app-debug.apk' -not -path '*/intermediates/*' | head -5
+
+      - name: Let the simulator bind the printer ports
+        # 631, 515 and 161 are privileged, and the engine hardcodes 515 and 161, so on
+        # a GitHub runner the simulator has to have them. This sudo is fine here and
+        # only here: runner/sim_runner.py, the standalone version meant for a machine we
+        # do not control, needs no root and no sysctl. It binds 8631/8663/8515/8910 and
+        # puts them on the device's loopback with adb reverse, which is TCP only, so
+        # SNMP is skipped there (native/printer_core/src/snmp.rs:938 pins :161).
+        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=161
+
+      - name: Start the simulated printer
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/sim-logs"
+          cd tools/printer-sim
+          nohup python3 -m tolbaprint_sim.cli serve \
+            --scenario "${{ matrix.scenario }}" \
+            --host 0.0.0.0 \
+            --log-dir "$GITHUB_WORKSPACE/sim-logs" \
+            --quiet > "$GITHUB_WORKSPACE/sim-logs/simulator.out" 2>&1 &
+          echo $! > "$GITHUB_WORKSPACE/sim-logs/simulator.pid"
+          for port in 631 515 9100; do
+            for attempt in $(seq 1 60); do
+              if (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+          done
+          ls -l "$GITHUB_WORKSPACE/sim-logs"
+
+      - name: Run the app against the scenario
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -e
+            mkdir -p "$GITHUB_WORKSPACE/artifacts"
+            # app/build.gradle enables abi splits with universalApk false, so the debug
+            # build produces one APK per ABI and there is no app-debug.apk. The emulator
+            # is x86_64, so install that one. With -PenableLlm=true only arm64-v8a is
+            # built and this job cannot install at all (INSTALL_FAILED_NO_MATCHING_ABIS):
+            # build without that flag for emulator runs.
+            APK=$(ls -1 app/build/outputs/apk/debug/app-x86_64-debug.apk \
+                      app/build/outputs/apk/debug/app-debug.apk \
+                      build/app/outputs/flutter-apk/app-x86_64-debug.apk 2>/dev/null | head -1)
+            if [ -z "$APK" ]; then
+              APK=$(find . -name 'app-*x86_64*debug*.apk' -o -name 'app-debug.apk' \
+                    | grep -v intermediates | head -1)
+            fi
+            if [ -z "$APK" ]; then
+              echo "no x86_64 debug APK found; the ABI splits produced: "
+              find . -name '*.apk' -not -path '*/intermediates/*' | head -10
+              exit 1
+            fi
+            echo "installing $APK"
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n com.mtolba.printerhubpro/.MainActivity
+            sleep 10
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/artifacts/01-launch.png"
+            bash tools/sim/drive-app.sh "${{ matrix.scenario }}" "$GITHUB_WORKSPACE/artifacts" || true
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/artifacts/02-after-drive.png"
+            adb shell pidof com.mtolba.printerhubpro > "$GITHUB_WORKSPACE/artifacts/pid.txt" || true
+            adb logcat -d > "$GITHUB_WORKSPACE/artifacts/logcat.txt" || true
+
+      - name: Traffic checks
+        if: ${{ inputs.mode == 'assert' }}
+        run: |
+          python3 tools/sim/assert-app-traffic.py \
+            --scenario "${{ matrix.scenario }}" \
+            --log-dir "$GITHUB_WORKSPACE/sim-logs" \
+            --logcat "$GITHUB_WORKSPACE/artifacts/logcat.txt"
+
+      - name: Stop the simulated printer
+        if: always()
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/sim-logs/simulator.pid" ]; then
+            kill "$(cat "$GITHUB_WORKSPACE/sim-logs/simulator.pid")" 2>/dev/null || true
+            sleep 1
+          fi
+          tail -40 "$GITHUB_WORKSPACE/sim-logs/simulator.out" || true
+
+      - name: Collect artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-${{ matrix.scenario }}
+          path: |
+            artifacts/
+            sim-logs/
+          if-no-files-found: warn
