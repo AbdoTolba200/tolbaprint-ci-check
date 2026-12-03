@@ -32,7 +32,7 @@ class PresetGateTest {
     @Test fun unsupportedPaperSizeAndDuplexAreCorrected() {
         val req = suggest(printer = facts(sizes = "A4", duplex = "SIMPLEX"))
         val out = identity.validate(req, result(BASE.copy(paperSize = PaperSize.LEGAL, duplexMode = DuplexMode.DUPLEX_SHORT))) as BrainResult.Settings
-        assertEquals(PaperSize.A4, out.suggestion.paperSize)
+        assertEquals(PaperSize.UNKNOWN, out.suggestion.paperSize)
         assertEquals(DuplexMode.SIMPLEX, out.suggestion.duplexMode)
     }
 

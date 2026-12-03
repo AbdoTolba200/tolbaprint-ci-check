@@ -23,12 +23,10 @@ import java.util.Locale
  * evidence:
  *
  *  R-PAPER-SIZE — preset paperSize not among supportedPaperSizes (only when that string
- *      is non-empty): ADJUSTED to A4 when the printer reports A4, otherwise to the first
- *      recognizable size in the reported list. Choice documented: A4 is the app's default
- *      and the most common office size; falling back to the first reported entry keeps the
- *      adjustment inside evidence the printer itself gave us. If the list is non-empty but
- *      contains no recognizable size token at all, we neither claim the preset is supported
- *      nor invent a replacement — no adjustment is made.
+ *      is non-empty): ADJUSTED to UNKNOWN, which means "let the printer decide". A stored
+ *      size the printer no longer lists has no user pick left that is still valid, so the
+ *      app invents no concrete replacement, neither A4 nor the first size the printer
+ *      happens to report. The adjustment is still reported, with its reason.
  *
  *  R-PAPER-SOURCE — preset paperSource not among supportedPaperSources (non-empty string):
  *      ADJUSTED to AUTO. AUTO is always physically safe (the printer picks a tray), so it
@@ -177,11 +175,8 @@ object PresetValidator {
         if (tokens.isEmpty()) return null // R-UNKNOWN: no evidence either way.
         if (tokens.any { matchesPaperSize(it, preset) }) return null
 
-        // Documented choice: prefer A4 (app default), else the first recognizable reported size.
-        val fallback = when {
-            tokens.any { matchesPaperSize(it, PaperSize.A4) } -> PaperSize.A4
-            else -> tokens.firstNotNullOfOrNull { recognizedPaperSize(it) }
-        } ?: return null // List has no recognizable token: cannot claim unsupported, cannot invent.
+        // Never invent a concrete size: an unsupported stored size becomes "let the printer decide".
+        val fallback = PaperSize.UNKNOWN
 
         return PresetAdjustment(
             field = "paperSize",

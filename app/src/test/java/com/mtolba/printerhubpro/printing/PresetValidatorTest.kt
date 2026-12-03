@@ -74,7 +74,7 @@ class PresetValidatorTest {
     // ---- paper size rule ----
 
     @Test
-    fun `unsupported paper size adjusts to a4 when a4 is reported`() {
+    fun `unsupported paper size adjusts to unknown even when a4 is reported`() {
         val validation = validate(
             paperSize = PaperSize.A5.name,
             supportedPaperSizes = "A4,LETTER"
@@ -84,19 +84,19 @@ class PresetValidatorTest {
         val adjustment = validation.adjustments.first()
         assertEquals("paperSize", adjustment.field)
         assertEquals(PaperSize.A5.name, adjustment.from)
-        assertEquals(PaperSize.A4.name, adjustment.to)
-        assertEquals(PaperSize.A4, validation.resolved.paperSize)
+        assertEquals(PaperSize.UNKNOWN.name, adjustment.to)
+        assertEquals(PaperSize.UNKNOWN, validation.resolved.paperSize)
         assertTrue(adjustment.reason.isNotBlank())
     }
 
     @Test
-    fun `unsupported paper size falls back to first reported size when a4 missing`() {
+    fun `unsupported paper size adjusts to unknown when a4 missing`() {
         val validation = validate(
             paperSize = PaperSize.A4.name,
             supportedPaperSizes = "LEGAL,LETTER"
         )
         assertEquals(PresetValidationResult.ADJUSTED, validation.result)
-        assertEquals(PaperSize.LEGAL, validation.resolved.paperSize)
+        assertEquals(PaperSize.UNKNOWN, validation.resolved.paperSize)
     }
 
     @Test
@@ -110,13 +110,14 @@ class PresetValidatorTest {
     }
 
     @Test
-    fun `size list without any recognizable token makes no adjustment`() {
+    fun `size list without any recognizable token adjusts to unknown`() {
         val validation = validate(
             paperSize = PaperSize.A4.name,
             supportedPaperSizes = "BANANA,UNKNOWN_SIZE"
         )
-        assertEquals(PresetValidationResult.VALID, validation.result)
-        assertTrue(validation.adjustments.isEmpty())
+        assertEquals(PresetValidationResult.ADJUSTED, validation.result)
+        assertEquals(PaperSize.UNKNOWN, validation.resolved.paperSize)
+        assertEquals(PaperSize.UNKNOWN.name, validation.adjustments.single().to)
     }
 
     // ---- paper source rule ----
@@ -246,7 +247,7 @@ class PresetValidatorTest {
         assertEquals(PresetValidationResult.ADJUSTED, validation.result)
         assertEquals(4, validation.adjustments.size)
         assertEquals(PaperSource.AUTO, validation.resolved.paperSource)
-        assertEquals(PaperSize.A4, validation.resolved.paperSize)
+        assertEquals(PaperSize.UNKNOWN, validation.resolved.paperSize)
         assertEquals(ColorMode.MONO, validation.resolved.colorMode)
         assertEquals(DuplexMode.SIMPLEX, validation.resolved.duplexMode)
     }

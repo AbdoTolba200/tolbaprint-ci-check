@@ -312,6 +312,22 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     return '';
   }
 
+  /// Paper size and source are never chosen on the user's behalf. The draft
+  /// value when the printer still reports it, else the printer's own
+  /// "let the printer decide" entry, else nothing: the payload then omits the
+  /// attribute and the printer decides. The first reported value is never a
+  /// substitute for a pick the user did not make.
+  String _defaultOrPrinterChoice(
+      String? preferred, List<OptionItemVm> options, String printerChoice) {
+    if (preferred != null && preferred.isNotEmpty && options.any((o) => o.id == preferred)) {
+      return preferred;
+    }
+    for (final o in options) {
+      if (o.id.toUpperCase() == printerChoice) return o.id;
+    }
+    return '';
+  }
+
   /// Re-applies the bridge draft to local fields, clamped to the option
   /// lists of THIS setup payload. Safe to run again when a refreshed setup
   /// arrives (initializePrintDraft no-ops once a draft exists).
@@ -321,8 +337,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
-    _paperSize = _defaultOrFirst(draft['paperSize']?.toString(), setup.paperSizes);
-    _paperSource = _defaultOrFirst(draft['paperSource']?.toString(), setup.inputTrays);
+    _paperSize =
+        _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
+    _paperSource =
+        _defaultOrPrinterChoice(draft['paperSource']?.toString(), setup.inputTrays, 'AUTO');
     _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities);
     _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes);
     _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
