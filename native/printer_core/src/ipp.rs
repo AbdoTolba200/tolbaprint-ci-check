@@ -3289,3 +3289,100 @@ mod tests {
         assert_eq!(unresolved_count(), 1);
     }
 }
+
+/// Proves the refusal message names the certificate the handshake actually saw, rather than an
+/// empty string: a self-signed TLS listener presents a known certificate, the document-carrying
+/// print is refused, and the SHA-256 in the refusal must be that certificate's 64 hex characters.
+#[cfg(test)]
+mod tls_refusal_fingerprint_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    const CERT_DER: &[u8] = include_bytes!("../tests/support/tls/cert.der");
+    const KEY_DER: &[u8] = include_bytes!("../tests/support/tls/key.der");
+    /// sha256 of tests/support/tls/cert.der, from `openssl x509 -noout -fingerprint -sha256`.
+    const EXPECTED_FP: &str = "45590db4c9b9362316562cdd06a4734aac360f0aa55b008164d7a39682beca09";
+
+    fn self_signed_server() -> u16 {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let certs = vec![rustls::pki_types::CertificateDer::from(CERT_DER.to_vec())];
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(
+            rustls::pki_types::PrivatePkcs8KeyDer::from(KEY_DER.to_vec()),
+        );
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .expect("server config");
+        let config = Arc::new(config);
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let Ok(mut conn) = rustls::ServerConnection::new(config.clone()) else { return };
+                for _ in 0..20 {
+                    if !conn.is_handshaking() {
+                        break;
+                    }
+                    if conn.complete_io(&mut stream).is_err() {
+                        break;
+                    }
+                }
+                let mut buf = [0u8; 1024];
+                let _ = conn.reader().read(&mut buf);
+                let _ = stream.flush();
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                return;
+            }
+        });
+        port
+    }
+
+    fn input(port: u16) -> IppEndpointInput {
+        IppEndpointInput {
+            host: "127.0.0.1".to_string(),
+            port: port as i32,
+            path: "/ipp/print".to_string(),
+            service_type: "printer".to_string(),
+            protocol_hint: "ipps".to_string(),
+            timeout_ms: 3000,
+            allow_self_signed_tls: true,
+        }
+    }
+
+    #[test]
+    fn a_refused_print_names_the_fingerprint_the_handshake_saw() {
+        let port = self_signed_server();
+        let result = print_job(
+            input(port),
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-DOCUMENT-BYTES",
+            1,
+            IppJobOptions::default(),
+            "TEST_TLS_REFUSAL_FP",
+        );
+        assert_eq!(result.outcome, "failed", "reason: {}", result.reason);
+        assert!(
+            result.reason.contains("has not been trusted yet"),
+            "reason: {}",
+            result.reason
+        );
+        let seen = last_seen_tls_fingerprint("127.0.0.1", port as i32);
+        assert_eq!(seen.len(), 64, "fingerprint length: {:?}", seen);
+        assert!(
+            seen.chars().all(|c| c.is_ascii_hexdigit()),
+            "fingerprint not hex: {:?}",
+            seen
+        );
+        assert!(
+            result.reason.to_lowercase().contains(&seen),
+            "the refusal must name {} but says: {}",
+            seen,
+            result.reason
+        );
+        assert_eq!(seen, EXPECTED_FP, "fingerprint is not the certificate served");
+    }
+}
