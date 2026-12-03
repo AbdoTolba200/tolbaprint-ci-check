@@ -1,0 +1,62 @@
+package com.mtolba.printerhubpro.printing
+
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
+import com.mtolba.printerhubpro.core.FingerprintVerdict
+import com.mtolba.printerhubpro.model.PrinterDevice
+
+/**
+ * §51.29/§51.21: the verdict this row would have been given by the same rule that assesses a
+ * host now, built only from what the row already stored. Nothing is invented: a field the row
+ * never filled stays empty, so a row with no evidence produces no verdict and its card stays
+ * silent instead of showing a guessed one.
+ *
+ * Two limits are deliberate. The observation time is the row's own [PrinterDevice.lastSeen] - the
+ * moment this evidence was gathered - and every evidence item keeps it, so a stored verdict can
+ * never be mistaken for a fresh one; a row that was never seen (lastSeen == 0) is unobserved, not
+ * observed now. And a protocol flag is not turned into proven protocol evidence: the row records
+ * that a protocol was supported, not how it answered, so the derived verdict does not upgrade it.
+ */
+fun PrinterDevice.storedVerdict(): FingerprintVerdict? {
+    if (lastSeen <= 0L) return null
+    val ports = lastOpenPorts.split(',')
+        .mapNotNull { it.trim().toIntOrNull() }
+        .distinct()
+        .sorted()
+    val serviceType = endpointServiceType.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+    val signals = DiscoveryFingerprint.signalsFromProbe(
+        ip = ip,
+        observedAtMs = lastSeen,
+        openPorts = ports,
+        httpAnswered = webTitle.isNotBlank() || webServer.isNotBlank(),
+        web80 = webSupported && 80 in ports,
+        web443 = webSupported && 443 in ports,
+        snmpAnswered = snmpSupported,
+        protocol = "",
+        protocolConfidence = 0,
+        protocolBanner = "",
+        httpTitle = webTitle,
+        httpServer = webServer,
+        httpBody = "",
+        snmpSysDescr = "",
+        snmpModel = modelHint,
+        snmpPrinterName = "",
+        macAddress = "",
+        macVendor = brandHint,
+        mdnsServiceType = serviceType,
+        mdnsTxtRecords = endpointTxtRecords.lines().filter { it.isNotBlank() },
+        reverseDnsName = hostName
+    )
+    return DiscoveryFingerprint.evaluate(signals).takeIf { it.evidence.isNotEmpty() }
+}
+
+/**
+ * §51.29: the row with a verdict when it has none of its own, and unchanged when it already has
+ * one - a stored verdict is the record of what was actually observed, and re-deriving it from the
+ * row's summary fields would be a weaker second opinion. A row that stored no evidence is returned
+ * exactly as it was.
+ */
+fun PrinterDevice.withStoredVerdictIfMissing(): PrinterDevice {
+    if (DiscoveryFingerprint.bandOf(diagnosticsJson) != null) return this
+    val verdict = storedVerdict() ?: return this
+    return copy(diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict))
+}

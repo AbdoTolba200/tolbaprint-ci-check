@@ -1,0 +1,72 @@
+package com.mtolba.printerhubpro.printing
+
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
+import com.mtolba.printerhubpro.model.PrinterDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * §51.29: a stored row gets the verdict its own evidence supports, and a row with no evidence
+ * gets none. Nothing here invents a band, and the observation time is the row's own.
+ */
+class StoredVerdictTest {
+
+    private val at = 1_764_000_000_000L
+
+    @Test
+    fun aRowThatStoredNoEvidenceGetsNoVerdict() {
+        val row = PrinterDevice(id = "p1", name = "Manual", ip = "192.168.1.90", lastSeen = at)
+        assertNull(row.storedVerdict())
+        assertEquals("{}", row.withStoredVerdictIfMissing().diagnosticsJson)
+    }
+
+    @Test
+    fun aRowThatWasNeverSeenIsNotObserved() {
+        val row = PrinterDevice(id = "p2", name = "Never", ip = "192.168.1.91", lastSeen = 0L, mdnsName = "x.local")
+        assertNull(row.storedVerdict())
+    }
+
+    @Test
+    fun anAnnouncedRowGetsAVerdictFromItsOwnAnnouncement() {
+        val row = PrinterDevice(
+            id = "p3",
+            name = "mDNS printer",
+            ip = "192.168.1.92",
+            lastSeen = at,
+            mdnsName = "OfficeJet",
+            endpointServiceType = "_ipp._tcp.",
+            endpointTxtRecords = "ty=OfficeJet",
+            discoveryChannels = "MDNS"
+        )
+        val verdict = row.storedVerdict()
+        assertNotNull(verdict)
+        assertTrue(verdict!!.evidence.isNotEmpty())
+        // The evidence keeps the row's own observation time, not the time it was derived.
+        assertEquals(at, verdict.evidence.first().observedAtMs)
+    }
+
+    @Test
+    fun aRowThatAlreadyHasABandIsLeftAlone() {
+        val stored = "{\"confidence\":90,\"band\":\"CONFIRMED_PRINTER\",\"label\":\"x\",\"evidence\":[],\"contradictions\":[]}"
+        val row = PrinterDevice(id = "p4", name = "Known", ip = "192.168.1.93", lastSeen = at, diagnosticsJson = stored)
+        assertEquals(stored, row.withStoredVerdictIfMissing().diagnosticsJson)
+    }
+
+    @Test
+    fun aProtocolFlagIsNotTurnedIntoProvenProtocolEvidence() {
+        // The row records that a protocol was supported, not how it answered.
+        val row = PrinterDevice(
+            id = "p5",
+            name = "Flagged",
+            ip = "192.168.1.94",
+            lastSeen = at,
+            ippSupported = true
+        )
+        val verdict = row.storedVerdict()
+        assertNull(verdict)
+        assertEquals(null, DiscoveryFingerprint.bandOf("{}"))
+    }
+}

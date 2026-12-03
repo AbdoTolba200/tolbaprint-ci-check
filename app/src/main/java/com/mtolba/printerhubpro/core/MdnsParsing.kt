@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.core
 
+import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.ReachabilityTruth
@@ -201,6 +202,8 @@ object MdnsParsing {
             flags.lpdSupported -> "LEGACY (mDNS)"
             else -> "Scanner (mDNS)"
         }
+        // §51.29: an advertised service is a sign of life, not proof - the row carries the
+        // verdict its own announcement and stored fields support, and none when they support none.
         return PrinterDevice(
             id = UUID.randomUUID().toString(),
             name = serviceName,
@@ -232,6 +235,6 @@ object MdnsParsing {
                 if (host.isNotBlank()) append(" | Endpoint: $host:${if (port > 0) port.toString() else "-"}$endpointPath")
                 append(" | Reachability pending: mDNS advertisement is not an online confirmation")
             }
-        )
+        ).withStoredVerdictIfMissing()
     }
 }

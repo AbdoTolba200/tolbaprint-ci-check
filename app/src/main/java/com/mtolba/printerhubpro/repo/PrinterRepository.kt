@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
@@ -6507,6 +6508,7 @@ class PrinterRepository(
     }
 
     private fun JSONObject.toPrinter(): PrinterDevice {
+        // §51.29: a restored row carries a verdict when its own stored evidence supports one.
         return PrinterDevice(
             id = optString("id").ifBlank { UUID.randomUUID().toString() },
             name = optString("name", "Network Printer"),
@@ -6609,7 +6611,7 @@ class PrinterRepository(
             responseTimeMs = optLong("responseTimeMs", 0),
             healthSummary = optString("healthSummary", "Unknown"),
             lastStatusDetails = optString("lastStatusDetails", "")
-        )
+        ).withStoredVerdictIfMissing()
     }
 
     private fun JSONObject.toJob(): PrintJob {
