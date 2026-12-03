@@ -228,7 +228,7 @@ object PrinterNetworkTools {
                 reverseHost,
                 macVendor
             ).joinToString(" ")
-            val brand = detectBrand(combined)
+            val brand = detectBrand(listOf(snmp?.sysDescr, snmp?.sysName, snmp?.printerName, snmp?.model).joinToString(" "))
             val modelFromPage = detectModel(combined)
             val model = snmp?.model.orEmpty()
             val responseMs = System.currentTimeMillis() - started
@@ -655,6 +655,7 @@ object PrinterNetworkTools {
             ssdp?.deviceType.orEmpty()
         ).joinToString(" ")
         val brand = detectBrand(combinedIdentity)
+        val brandObserved = detectBrand(listOf(snmp?.sysDescr, snmp?.sysName, snmp?.printerName, ssdpManufacturer, ssdp?.deviceType.orEmpty()).joinToString(" "))
         val model = snmp?.model.orEmpty()
         val modelInferred = detectModel(combinedIdentity)
         val openPorts = buildList {
@@ -798,7 +799,7 @@ object PrinterNetworkTools {
             verdict.evidence.take(6).forEach { item ->
                 appendLine("Evidence [${item.layer.specRow}] ${item.source}: ${item.claim}")
             }
-            if (brand.isNotBlank()) appendLine("Brand: $brand")
+            if (brandObserved.isNotBlank()) appendLine("Brand: $brandObserved")
             if (model.isNotBlank()) appendLine("Model: $model")
             if (snmp?.sysName?.isNotBlank() == true) appendLine("Host: ${snmp.sysName}")
             if (reverseHost.isNotBlank()) appendLine("Reverse DNS: $reverseHost")
@@ -827,8 +828,7 @@ object PrinterNetworkTools {
             id = UUID.randomUUID().toString(),
             name = name,
             ip = ip,
-            category = "Discovered",
-            brandHint = brand,
+            brandHint = brandObserved,
             modelHint = model,
             modelHintInferred = modelInferred,
             rawSupported = raw,
