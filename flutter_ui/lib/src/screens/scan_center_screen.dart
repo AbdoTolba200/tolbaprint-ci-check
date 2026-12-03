@@ -340,11 +340,17 @@ class _OptionsCard extends StatelessWidget {
         ]),
       // Shown even when the scanner reported no size: the request uses A4 either way, so
       // the choice has to be visible instead of leaving the screen without a control.
+      // One line, not a title plus chips: the paper row sits under four other groups and the
+      // primary action has to stay on the first screen at phone height.
       if (c.paperSizeOptions.isNotEmpty)
-        _group(context, t('optPaper'), [
-          for (final p in c.paperSizeOptions)
-            _chip(p, s.paperSize == p, () => onChanged(s.copyWith(paperSize: p)), 'opt-paper-$p'),
-        ]),
+        _dropdownGroup(
+          context,
+          t('optPaper'),
+          c.paperSizeOptions,
+          s.paperSize ?? c.paperSizeOptions.first,
+          (p) => onChanged(s.copyWith(paperSize: p)),
+          note: c.paperSizes.isEmpty ? t('paperNotReported') : null,
+        ),
       if (c.dpis.length > 1)
         _group(context, t('optDpi'), [
           for (final d in c.dpis) _chip('$d', s.dpi == d, () => onChanged(s.copyWith(dpi: d)), 'opt-dpi-$d'),
@@ -362,10 +368,48 @@ class _OptionsCard extends StatelessWidget {
     );
   }
 
-  Widget _group(BuildContext context, String title, List<Widget> chips) => Column(
+  /// A label and its value on one line. Used for the paper size, where a title plus chips
+  /// costs the height the primary action needs.
+  Widget _dropdownGroup(BuildContext context, String title, List<String> options, String value,
+          ValueChanged<String> onChanged, {String? note}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text(title, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+            const SizedBox(width: 8),
+            DropdownButton<String>(
+              key: const ValueKey('opt-paper-dropdown'),
+              value: options.contains(value) ? value : options.first,
+              isDense: true,
+              items: [for (final o in options) DropdownMenuItem<String>(value: o, child: Text(o))],
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
+            ),
+          ]),
+          // Said next to the control, not in a tooltip or a toast: when the scanner reported no
+          // paper size the user is looking at a size the app chose, and has to know that.
+          if (note != null)
+            Text(note,
+                key: const ValueKey('opt-paper-note'),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 6),
+        ],
+      );
+
+  Widget _group(BuildContext context, String title, List<Widget> chips, {String? note}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+          // Said next to the control, not in a tooltip or a toast: when the scanner reported no
+          // paper size the user is looking at a size the app chose, and has to know that.
+          if (note != null) ...[
+            const SizedBox(height: 2),
+            Text(note,
+                key: const ValueKey('opt-paper-note'),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ],
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 8, children: chips),
         ],

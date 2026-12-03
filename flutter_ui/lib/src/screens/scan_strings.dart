@@ -54,6 +54,10 @@ const Map<String, Map<String, String>> _scan = {
   'srcAdf': {'ar': 'وحدة التغذية (ADF)', 'en': 'Feeder (ADF)'},
   'optDuplex': {'ar': 'مسح الوجهين', 'en': 'Scan both sides'},
   'optColor': {'ar': 'اللون', 'en': 'Colour'},
+  'paperNotReported': {
+    'ar': 'لم يبلّغ الماسح عن مقاسات ورق، لذا سيُطلب A4.',
+    'en': 'The scanner reported no paper sizes, so A4 will be requested.',
+  },
   'optPaper': {'ar': 'حجم الورق', 'en': 'Paper size'},
   'optDpi': {'ar': 'الدقة', 'en': 'Resolution'},
   'colorRgb': {'ar': 'ملوّن', 'en': 'Colour'},
