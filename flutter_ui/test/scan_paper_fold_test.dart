@@ -45,6 +45,8 @@ void main() {
     return bridge;
   }
 
+  // TolbaBridge starts a 15s polling timer in bootstrap(); a test that builds one must call
+  // bridge.dispose() inside the test body, because the pending-timer check runs before tearDown.
   Future<TolbaBridge> pumpAt(WidgetTester tester, Size size, Map<String, dynamic> caps) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;

@@ -173,6 +173,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URLDecoder
@@ -315,6 +316,36 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     repo.savePrinter(nfcPrinter)
                     toast("تم التقاط ملف الطابعة عبر NFC.")
+                    // §51.29: the tap is done once the row is saved. The probe runs after it, so a
+                    // tag that hangs cannot hold the screen, and the row carries no capability claim
+                    // while the probe is in flight.
+                    launch {
+                        val saved = runCatching {
+                            repo.printers.first().firstOrNull { it.id == nfcPrinter.id }
+                        }.getOrNull()
+                        if (saved != null) {
+                            val settings = runCatching { repo.settings.first() }.getOrDefault(AppSettings())
+                            val probe = runCatching {
+                                withContext(Dispatchers.IO) { repo.testPrinter(saved, settings) }
+                            }
+                            val failure = probe.exceptionOrNull()
+                            if (failure != null) {
+                                // The row keeps the address it was saved with, and says the probe
+                                // failed instead of looking merely untested.
+                                runCatching {
+                                    repo.savePrinter(
+                                        saved.copy(
+                                            lastStatusDetails = listOf(
+                                                saved.lastStatusDetails,
+                                                "NFC probe failed: " +
+                                                    (failure.message ?: failure.javaClass.simpleName)
+                                            ).filter { it.isNotBlank() }.joinToString("\n")
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
