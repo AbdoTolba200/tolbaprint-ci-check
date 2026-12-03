@@ -16,7 +16,8 @@ import org.junit.Test
  *  2. Availability status is truthful: verified-online => IDLE/BUSY, everything else
  *     (offline, unreachable, never verified, stale lastSeen) => UNAVAILABLE.
  *  3. Capability claims exist only for data actually present in the snapshot strings;
- *     the framework-required minimums are the documented minimal fallbacks.
+ *     nothing is invented to satisfy the framework, so a printer that reported no media
+ *     size is left out of the system dialog rather than given a made-up A4.
  */
 class PrinterSessionSnapshotTest {
 
@@ -222,17 +223,28 @@ class PrinterSessionSnapshotTest {
     }
 
     @Test
-    fun `media sizes come from the snapshot with the documented minimal fallback`() {
+    fun `media sizes come from the snapshot and are never invented`() {
         val parsed = PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedPaperSizes = "A4,LEGAL"), now)
         assertEquals(listOf("A4", "LEGAL"), parsed.mediaSizeTokens)
         assertEquals("A4", parsed.defaultMediaToken)
 
+        // Nothing reported: nothing is invented, so the token list and the default both stay empty.
         val empty = PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedPaperSizes = ""), now)
-        assertEquals("Framework minimum: the minimal A4+Letter fallback only",
-            listOf("A4", "LETTER"), empty.mediaSizeTokens)
+        assertTrue("An unreported media size stays unreported", empty.mediaSizeTokens.isEmpty())
+        assertEquals("", empty.defaultMediaToken)
 
+        // Unparsable tokens are dropped, not replaced by a made-up A4+Letter minimum.
         val junk = PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedPaperSizes = "FOO,BAZ"), now)
-        assertEquals(listOf("A4", "LETTER"), junk.mediaSizeTokens)
+        assertTrue("Junk is not a paper size", junk.mediaSizeTokens.isEmpty())
+    }
+
+    @Test
+    fun `a printer that reported no media size is not offered to the system dialog`() {
+        assertTrue(PrintServiceMapping.includePrinterInSession(onlinePrinter()))
+        assertFalse(
+            "The framework needs one media size and none is invented, so this printer is left out of the dialog",
+            PrintServiceMapping.includePrinterInSession(onlinePrinter(supportedPaperSizes = ""))
+        )
     }
 
     @Test
