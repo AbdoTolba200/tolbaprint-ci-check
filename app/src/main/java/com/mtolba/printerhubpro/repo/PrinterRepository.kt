@@ -1120,6 +1120,12 @@ class PrinterRepository(
             // 51.24: the saved correction survives every merge, and it decides the kind.
             kindOverride = currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
             kindOverrideAt = maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt),
+            // 51.24 / §51.22: a saved correction is shown as the correction and its date,
+            // never as a machine score that contradicts the band the user chose.
+            healthSummary = DiscoveryFingerprint.correctedSummaryLine(
+                currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
+                maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt)
+            ).ifBlank { printer.healthSummary.ifBlank { currentByIp?.healthSummary.orEmpty() } },
             deviceKind = DiscoveryFingerprint.correctionBand(
                 currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride }
             )?.arabicLabel ?: printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
@@ -1177,7 +1183,14 @@ class PrinterRepository(
             paperTruth = printer.paperTruth.ifBlank { currentByIp?.paperTruth ?: "NOT_REPORTED" },
             errorTruth = printer.errorTruth.ifBlank { currentByIp?.errorTruth ?: "NOT_REPORTED" },
             capabilityTruth = incoming.capabilityTruth.ifBlank { currentByIp?.capabilityTruth ?: "UNKNOWN" },
-            diagnosticsJson = printer.diagnosticsJson.ifBlank { currentByIp?.diagnosticsJson ?: "{}" },
+            // §51.3: evidence already recorded in this profile keeps the time it was first
+            // read, so a later save never presents an old observation as a new one and what
+            // is already known is not collected again from scratch. A fresh claim still
+            // replaces the stored one; only the read time is carried forward.
+            diagnosticsJson = DiscoveryFingerprint.carryForwardJson(
+                previousJson = currentByIp?.diagnosticsJson.orEmpty(),
+                freshJson = printer.diagnosticsJson
+            ).ifBlank { "{}" },
             jobTrackingJson = printer.jobTrackingJson.ifBlank { currentByIp?.jobTrackingJson ?: "{}" },
             tag = printer.tag.ifBlank { currentByIp?.tag.orEmpty() },
             authUser = printer.authUser.ifBlank { currentByIp?.authUser.orEmpty() },

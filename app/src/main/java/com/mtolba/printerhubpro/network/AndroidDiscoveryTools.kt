@@ -61,8 +61,18 @@ object AndroidDiscoveryTools {
         if (isCancelled()) return emptyList()
         android.util.Log.d("AndroidDiscoveryTools", "Discovery chain collected ${all.size} candidates before merge")
         val merged = mergeByIdentity(all)
-        android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE END === Final: ${merged.size} devices")
-        return merged
+        // §3.2: Printer Identity Matching. mergeByIdentity above keys on the address, so a
+        // device that moved (new DHCP lease, mDNS address differing from the LAN sweep)
+        // still arrives as two rows. Collapse the ones that reported the same MAC or serial.
+        val identified = DiscoveryIdentityMerge.collapseSameDevice(merged)
+        if (identified.size != merged.size) {
+            android.util.Log.d(
+                "AndroidDiscoveryTools",
+                "identity merge collapsed ${merged.size - identified.size} duplicate row(s)"
+            )
+        }
+        android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE END === Final: ${identified.size} devices")
+        return identified
     }
 
     private suspend fun safeDiscover(channel: String, block: suspend () -> List<PrinterDevice>): List<PrinterDevice> {
