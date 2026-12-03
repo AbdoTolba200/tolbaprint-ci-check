@@ -62,6 +62,14 @@ jobs:
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Generate simulator TLS material
+        # The selftest's self-signed-tls scenario loads this pair, so it must exist first.
+        run: |
+          mkdir -p tools/printer-sim/tolbaprint_sim/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -keyout tools/printer-sim/tolbaprint_sim/certs/printer-key.pem \
+            -out tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
+
       - name: Simulator selftest
         # Proves the device model before the engine talks to it. 268 checks.
         working-directory: tools/printer-sim
