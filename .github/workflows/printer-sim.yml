@@ -44,7 +44,7 @@ jobs:
           if [ -n "${{ github.event.inputs.scenarios }}" ]; then
             echo "scenarios=$(python3 -c "import json; print(json.dumps([s.strip() for s in '${{ github.event.inputs.scenarios }}'.split(',') if s.strip()]))")" >> "$GITHUB_OUTPUT"
           else
-            echo 'scenarios=["healthy","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing"]' >> "$GITHUB_OUTPUT"
+            echo 'scenarios=["healthy","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale"]' >> "$GITHUB_OUTPUT"
           fi
 
   wire:
@@ -99,15 +99,34 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: 3.47.7
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+
+      - name: Install Rust targets and cargo-ndk
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          fi
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          cargo install cargo-ndk --locked
+          if [ -d "$ANDROID_HOME/ndk" ]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)" >> $GITHUB_ENV
+          fi
 
       - name: Build debug APK
         run: |
@@ -122,6 +141,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
+      - name: Prepare evidence dir
+        run: mkdir -p artifacts
+
       - name: Boot, install, launch
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -131,23 +153,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
-            set -e
-            mkdir -p artifacts
-            # app/build.gradle splits by ABI and universalApk is false, so there is no
-            # app-debug.apk. The emulator is x86_64.
-            APK=$(ls -1 app/build/outputs/apk/debug/app-x86_64-debug.apk 2>/dev/null | head -1)
-            if [ -z "$APK" ]; then
-              echo "no x86_64 debug APK; the splits produced:"
-              find . -name '*.apk' -not -path '*/intermediates/*' | head -10
-              exit 1
-            fi
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -W -n com.mtolba.printerhubpro/.MainActivity
-            sleep 25
-            adb exec-out screencap -p > artifacts/01-launch.png
-            adb shell dumpsys activity activities > artifacts/activity.txt
-            adb logcat -d > artifacts/logcat.txt
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            bash tools/sim/emulator-shots.sh artifacts
 
       - name: Upload emulator evidence
         if: always()
@@ -190,8 +197,21 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: 3.47.7
           cache: true
+
+      - name: Install Rust targets and cargo-ndk
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          fi
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          cargo install cargo-ndk --locked
+          if [ -d "$ANDROID_HOME/ndk" ]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)" >> $GITHUB_ENV
+          fi
 
       - name: Build the debug APK
         run: |
@@ -230,24 +250,15 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            set -e
-            mkdir -p "$GITHUB_WORKSPACE/artifacts"
-            APK=$(ls -1 app/build/outputs/apk/debug/app-x86_64-debug.apk app/build/outputs/apk/debug/app-debug.apk 2>/dev/null | head -1)
-            if [ -z "$APK" ]; then
-              echo "no x86_64 debug APK; the ABI splits produced:"
-              find . -name '*.apk' -not -path '*/intermediates/*' | head -10
-              exit 1
-            fi
-            echo "installing $APK"
-            adb install -r "$APK"
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb logcat -c
             adb shell am start -W -n com.mtolba.printerhubpro/.MainActivity
             sleep 10
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/artifacts/01-launch.png"
-            bash tools/sim/drive-app.sh "${{ matrix.scenario }}" "$GITHUB_WORKSPACE/artifacts"
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/artifacts/02-after-drive.png"
-            adb shell pidof com.mtolba.printerhubpro > "$GITHUB_WORKSPACE/artifacts/pid.txt" || true
-            adb logcat -d > "$GITHUB_WORKSPACE/artifacts/logcat.txt" || true
+            adb exec-out screencap -p > artifacts/01-launch.png
+            bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts
+            adb exec-out screencap -p > artifacts/02-after-drive.png
+            adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
+            adb logcat -d > artifacts/logcat.txt || true
 
       - name: Traffic checks
         if: ${{ github.event.inputs.mode == 'assert' }}
