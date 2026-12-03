@@ -251,6 +251,47 @@ pub struct IppCapabilityExtractor {
     timeout_ms: u64,
 }
 
+/// §6.13: reads the feed kind out of the device's own keyword.
+///
+/// The device names its feeds in `media-source-supported` with its own words ("tray-1",
+/// "manual", "bypass-tray", "main-roll", ...). This maps them to the kinds the tray card groups
+/// by, and returns "unknown" for a word it does not recognise rather than guessing a tray
+/// number - the device's word is still kept in `name`, so nothing is lost.
+///
+/// "bypass" maps to the multipurpose tray because that is the same feed under two vendor names;
+/// "manual" stays separate because a manual feed is a different slot on the devices that have
+/// both.
+pub fn tray_kind_from_keyword(keyword: &str) -> String {
+    let normalised = keyword.trim().to_ascii_lowercase().replace('_', "-").replace(' ', "-");
+    if normalised.is_empty() {
+        return "unknown".to_string();
+    }
+    let compact = normalised.replace('-', "");
+    match normalised.as_str() {
+        "main" | "cassette-1" => return "tray-1".to_string(),
+        "cassette-2" => return "tray-2".to_string(),
+        "cassette-3" => return "tray-3".to_string(),
+        "manual" | "manual-feed" | "manualfeed" | "manual-feed-tray" => return "manual".to_string(),
+        "bypass" | "bypass-tray" | "bypasstray" | "multipurpose" | "multipurpose-tray"
+        | "multipurposefeed" | "mp" | "mp-tray" | "mptray" => return "multipurpose".to_string(),
+        "envelope" | "envelope-feeder" | "envelopefeeder" | "envelope-tray" => {
+            return "envelope".to_string()
+        }
+        "roll" | "roll-1" | "roll1" | "roll-2" | "roll2" | "main-roll" | "mainroll"
+        | "roll-feed" | "rollfeed" => return "roll".to_string(),
+        "output" | "output-bin" | "outputbin" | "face-down" | "facedown" | "face-up"
+        | "faceup" => return "output".to_string(),
+        _ => {}
+    }
+    // A numbered tray in any vendor's spelling: "tray-3", "tray3", "tray-10".
+    if let Some(rest) = compact.strip_prefix("tray") {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return format!("tray-{}", rest);
+        }
+    }
+    "unknown".to_string()
+}
+
 impl IppCapabilityExtractor {
     /// Create a new IPP capability extractor
     pub fn new() -> Self {
@@ -967,18 +1008,30 @@ impl IppCapabilityExtractor {
         &self,
         attributes: &ReportedAttributes,
     ) -> Option<Vec<InputTray>> {
-        // The id below is generated from the list position. It is ours, not the printer's:
-        // the first tray can be the printer's "manual" and still get the id "tray-1".
-        // `name` is the printer's own keyword.
+        // §6.13: the id below is generated from the list position. It is ours, not the
+        // printer's: the first tray can be the printer's "manual" and still get the id
+        // "tray-1". `name` is the printer's own keyword, `kind` is this app's reading of it,
+        // and `paper_state` stays "unknown" until the device reports a level - a tray that
+        // said nothing is not an empty tray.
         let sources = attributes.keywords("media-source-supported");
         if sources.is_empty() {
             return None;
         }
-        let trays = sources
-            .into_iter()
-            .enumerate()
-            .map(|(index, source)| InputTray {
-                id: format!("tray-{}", index + 1),
+        let mut trays: Vec<InputTray> = Vec::new();
+        let mut seen_kinds: Vec<String> = Vec::new();
+        for source in sources {
+            let kind = tray_kind_from_keyword(&source);
+            // Two keywords that name the same feed ("tray-1" and "cassette-1") are one tray,
+            // not two. An unrecognised word is kept as its own tray, because two words this
+            // app does not know may well be two different feeds.
+            if kind != "unknown" {
+                if seen_kinds.contains(&kind) {
+                    continue;
+                }
+                seen_kinds.push(kind.clone());
+            }
+            trays.push(InputTray {
+                id: format!("tray-{}", trays.len() + 1),
                 name: source,
                 // The device did not say. A guessed capacity is a number the app would
                 // then show as if the printer had reported it.
@@ -986,8 +1039,11 @@ impl IppCapabilityExtractor {
                 current_level: None,
                 supported_media_types: Vec::new(),
                 supported_media_sizes: Vec::new(),
-            })
-            .collect::<Vec<_>>();
+                kind,
+                source: "media-source-supported".to_string(),
+                paper_state: "unknown".to_string(),
+            });
+        }
         if trays.is_empty() {
             None
         } else {
@@ -1807,6 +1863,116 @@ mod print_setting_limits_tests {
         let trays = r.capabilities.input_trays;
         assert_eq!(trays.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["tray-1", "tray-2"]);
         assert_eq!(trays.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["manual", "tray-2"]);
+    }
+
+    /// §6.13: a device with three trays gets three trays - the third is not dropped, and the
+    /// id stays positional while the kind names the feed.
+    #[test]
+    fn three_trays_are_read_including_the_third() {
+        let trays = extract(vec![
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "tray-2"),
+            ("media-source-supported", 0x44, "tray-3"),
+        ])
+        .capabilities
+        .input_trays;
+        assert_eq!(trays.len(), 3);
+        assert_eq!(
+            trays.iter().map(|t| t.kind.as_str()).collect::<Vec<_>>(),
+            vec!["tray-1", "tray-2", "tray-3"]
+        );
+        assert_eq!(trays[2].id, "tray-3");
+    }
+
+    /// §6.13 names Roll Feed, and the tree had no roll feed at all. A device that offers one
+    /// reports it as its own kind, and the printer's own word is kept.
+    #[test]
+    fn a_roll_feed_is_recognised_as_its_own_kind() {
+        let trays = extract(vec![
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "main-roll"),
+        ])
+        .capabilities
+        .input_trays;
+        assert_eq!(
+            trays.iter().map(|t| t.kind.as_str()).collect::<Vec<_>>(),
+            vec!["tray-1", "roll"]
+        );
+        assert_eq!(trays[1].name, "main-roll", "the device's word is kept");
+    }
+
+    /// §6.13 lists Manual Feed and Multipurpose Tray separately, and they are different slots on
+    /// the devices that have both; a vendor's "bypass tray" is the multipurpose tray.
+    #[test]
+    fn manual_feed_and_the_multipurpose_tray_stay_distinct() {
+        let trays = extract(vec![
+            ("media-source-supported", 0x44, "manual"),
+            ("media-source-supported", 0x44, "bypass-tray"),
+        ])
+        .capabilities
+        .input_trays;
+        assert_eq!(
+            trays.iter().map(|t| t.kind.as_str()).collect::<Vec<_>>(),
+            vec!["manual", "multipurpose"]
+        );
+    }
+
+    /// §6.13: "do not assume a tray is empty just because it did not answer". A tray read from
+    /// the capability list has no level and no state, and both say so.
+    #[test]
+    fn a_tray_that_said_nothing_is_unknown_not_empty() {
+        let trays = extract(vec![("media-source-supported", 0x44, "tray-1")])
+            .capabilities
+            .input_trays;
+        assert_eq!(trays[0].paper_state, "unknown");
+        assert_eq!(trays[0].current_level, None);
+        assert_eq!(trays[0].capacity, None);
+        assert_eq!(trays[0].source, "media-source-supported");
+    }
+
+    /// One feed named two ways is one tray, not two.
+    #[test]
+    fn one_feed_named_two_ways_is_one_tray() {
+        let trays = extract(vec![
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "cassette-1"),
+        ])
+        .capabilities
+        .input_trays;
+        assert_eq!(trays.len(), 1);
+        assert_eq!(trays[0].name, "tray-1");
+    }
+
+    /// A word this app does not know is still a feed: it is listed, its kind is "unknown", and
+    /// the device's own word is what the user sees.
+    #[test]
+    fn an_unrecognised_feed_keeps_the_printers_word() {
+        let trays = extract(vec![("media-source-supported", 0x44, "auxiliary-9")])
+            .capabilities
+            .input_trays;
+        assert_eq!(trays.len(), 1);
+        assert_eq!(trays[0].kind, "unknown");
+        assert_eq!(trays[0].name, "auxiliary-9");
+    }
+
+    /// §6.20: the user's scale is the user's, bounded, and refused rather than clamped when it
+    /// is out of range. It is not one of the device's own scaling keywords.
+    #[test]
+    fn a_user_scale_is_set_cleared_and_refused_outside_its_bounds() {
+        let mut caps = extract(vec![("printer-name", 0x42, "Quiet 200")]).capabilities;
+        assert_eq!(caps.user_scale_percent, None, "no scale until the user sets one");
+        assert!(caps.set_user_scale_percent(100));
+        assert_eq!(caps.user_scale_percent, Some(100));
+        assert!(!caps.set_user_scale_percent(0), "0% is not a printable page");
+        assert_eq!(caps.user_scale_percent, Some(100), "a refused value changes nothing");
+        assert!(!caps.set_user_scale_percent(1001), "above the app's stated bound");
+        assert_eq!(caps.user_scale_percent, Some(100));
+        caps.clear_user_scale();
+        assert_eq!(caps.user_scale_percent, None);
+        assert!(
+            caps.print_scaling_supported.is_empty(),
+            "a user scale is not a device scaling keyword"
+        );
     }
 
     /// A device that reports no paper, colour, duplex, resolution or quality attributes

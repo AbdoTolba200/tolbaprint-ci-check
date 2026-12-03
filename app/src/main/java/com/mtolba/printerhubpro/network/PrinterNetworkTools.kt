@@ -137,7 +137,12 @@ object PrinterNetworkTools {
         return candidatePrinterPorts(hintedPort).filter { port -> isPortOpen(host, port, safeTimeout) }
     }
 
-    private fun inferAdaptiveProtocol(openPorts: List<Int>, hintedProtocol: String = "UNKNOWN"): String {
+    /**
+     * Spec 3.3: which protocol a set of listening ports *suggests*. This is a prior that
+     * decides what the read-only probe asks first. It is never published as support for a
+     * protocol: a port that accepts a connection has proved nothing about what it speaks.
+     */
+    private fun portPriorProtocol(openPorts: List<Int>, hintedProtocol: String = "UNKNOWN"): String {
         if (hintedProtocol != "UNKNOWN") return hintedProtocol
         return when {
             openPorts.any { it in adaptiveIppPorts } -> "IPP"
@@ -287,8 +292,15 @@ object PrinterNetworkTools {
 
     suspend fun scanSubnet(settings: AppSettings): List<PrinterDevice> = coroutineScope {
         android.util.Log.d("PrinterNetworkTools", "Starting LAN scan: ${settings.defaultSubnet}.${settings.scanStart}-${settings.scanEnd}")
-        val probed = (settings.scanStart..settings.scanEnd).map { last ->
+        // Spec 42.5: bounded sweep. Private /24 only, hosts 1..254, at most SweepPlan.MAX_CONCURRENCY probes at once.
+        val sweep = SweepPlan.plan(settings.defaultSubnet, settings.scanStart, settings.scanEnd)
+        if (sweep.refusal.isNotEmpty()) android.util.Log.w("PrinterNetworkTools", "LAN scan skipped: ${sweep.refusal}")
+        val sweepGate = kotlinx.coroutines.sync.Semaphore(SweepPlan.MAX_CONCURRENCY)
+        val probed = sweep.hosts.mapIndexed { index, last ->
             async(Dispatchers.IO) {
+                kotlinx.coroutines.delay(SweepPlan.startOffsetMs(index))
+                sweepGate.acquire()
+                try {
                 runCatching {
                     probe(
                         ip = "${settings.defaultSubnet}.$last",
@@ -301,6 +313,9 @@ object PrinterNetworkTools {
                 }.onFailure { error ->
                     android.util.Log.w("PrinterNetworkTools", "Probe error at ${settings.defaultSubnet}.$last: ${error.message}")
                 }.getOrNull()
+                } finally {
+                    sweepGate.release()
+                }
             }
         }.awaitAll().filterNotNull()
         android.util.Log.d("PrinterNetworkTools", "LAN scan found ${probed.size} candidates")
@@ -526,7 +541,9 @@ object PrinterNetworkTools {
             appendLine("Endpoint host: ${endpointHost.ifBlank { "-" }}")
             appendLine("Endpoint port: ${if (endpointPort > 0) endpointPort else "-"}")
             appendLine("Endpoint path: ${endpointPath.ifBlank { "-" }}")
-            appendLine("Protocol guess: $protocolGuess")
+            // Spec 3.3: the guess here comes from the service the device announced, not from
+            // anything this scan proved about the protocol.
+            appendLine("Protocol guess: $protocolGuess (from the mDNS announcement, unproven)")
             appendLine("Reachability: $endpointReachability")
             appendLine("Classification: $classification")
             appendLine("Reason: $reason")
@@ -603,11 +620,11 @@ object PrinterNetworkTools {
         val web = web80 || web443
         val customPortOpen = hintedPort > 0 && hintedPort in discoveredPorts && hintedPort !in listOf(9100, 631, 515, 80, 443)
         val hasServiceHint = hintedServiceType.isNotBlank() || mdnsHint?.txtRecords?.isNotEmpty() == true
-        val adaptiveProtocol = inferAdaptiveProtocol(discoveredPorts, hintedProtocol)
+        val portPrior = portPriorProtocol(discoveredPorts, hintedProtocol)
 
-        val raw = raw9100 || discoveredPorts.any { it in adaptiveRawPorts } || (customPortOpen && adaptiveProtocol == "RAW")
-        val ipp = ipp631 || discoveredPorts.any { it in adaptiveIppPorts } || adaptiveProtocol == "IPP" || adaptiveProtocol == "IPPS"
-        val lpd = lpd515 || (customPortOpen && adaptiveProtocol == "LPD")
+        val raw = raw9100 || discoveredPorts.any { it in adaptiveRawPorts } || (customPortOpen && portPrior == "RAW")
+        val ipp = ipp631 || discoveredPorts.any { it in adaptiveIppPorts } || portPrior == "IPP" || portPrior == "IPPS"
+        val lpd = lpd515 || (customPortOpen && portPrior == "LPD")
         if (!pingOk && !raw && !ipp && !lpd && !web && !customPortOpen && !hasServiceHint) return null
 
         val webUrl = when {
@@ -665,14 +682,20 @@ object PrinterNetworkTools {
         // §51.1/§51.5: protocol evidence comes from the read-only adaptive probe, so an
         // open port is never mistaken for a working protocol. No document bytes, no PJL.
         val protocolStarted = System.currentTimeMillis()
-        val protocolEvidence = probeProtocolEvidence(ip, openPorts, timeoutMs)
+        // §51.5/§51.12: the whole probe result, not just the strongest report - the host-level
+        // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a
+        // capability of the port that gave it.
+        val protocolReports = probeProtocolReports(ip, openPorts, timeoutMs)
+        val protocolEvidence = protocolReports
+            .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
+            .maxByOrNull { it.confidence }
         val protocolMs = System.currentTimeMillis() - protocolStarted
         // 51.6: read-only PJL identity on the raw channel - one query, no document data, and
         // only when 9100 actually answered, which is what 51.19 permits.
-        val pjlInfoIdModel = if (raw9100) PjlIdentityReader.readInfoId(ip, 9100, timeoutMs.coerceIn(300, 1500)) else ""
+        val pjlInfoIdModel = if (raw9100) PjlIdentityReader.readInfoId(ip, 9100, ProbeBudget.clampTimeout(timeoutMs)) else ""
         // 51.8: the certificate a device presents names the vendor and model in CN/O. Only on
         // the TLS port, only the handshake, nothing sent afterwards (51.18/51.19).
-        val tlsIdentity = if (web443) TlsIdentityReader.read(ip, 443, timeoutMs.coerceIn(400, 1500)) else TlsIdentityReader.TlsIdentity()
+        val tlsIdentity = if (web443) TlsIdentityReader.read(ip, 443, ProbeBudget.clampTimeout(timeoutMs)) else TlsIdentityReader.TlsIdentity()
         val verdict = DiscoveryFingerprint.evaluate(
             DiscoveryFingerprint.signalsFromProbe(
                 ip = ip,
@@ -702,7 +725,9 @@ object PrinterNetworkTools {
                 pjlInfoIdModel = pjlInfoIdModel,
                 ssdpManufacturer = ssdpManufacturer,
                 ssdpModelName = ssdpModelName,
-                ssdpDeviceType = ssdp?.deviceType.orEmpty()
+                ssdpDeviceType = ssdp?.deviceType.orEmpty(),
+                faviconHash = faviconFor(ip, web80, web443)?.digest.orEmpty(),
+                faviconVendor = faviconFor(ip, web80, web443)?.vendor.orEmpty()
             )
         )
         // §51.16/§51.29: a host that answered at all is a device on the network and is
@@ -724,8 +749,16 @@ object PrinterNetworkTools {
             else -> reverseHost.ifBlank { "Printer Candidate" }
         }
         val responseMs = System.currentTimeMillis() - started
-        val capabilities = buildCapabilities(raw, ipp, lpd, web, snmp)
-        val protocolGuess = adaptiveProtocol.takeUnless { it == "UNKNOWN" } ?: when {
+        // Spec 3.3: what the read-only probe actually proved. Anything else is a port prior.
+        val provenProtocols = buildSet {
+            val evidence = protocolEvidence ?: return@buildSet
+            val name = evidence.protocol.uppercase(Locale.US)
+            if (evidence.supportsIpp || name.contains("IPP")) add("IPP")
+            if (evidence.supportsRaw || name.contains("RAW")) add("RAW")
+            if (evidence.supportsLpd || name.contains("LPD")) add("LPD")
+        }
+        val capabilities = buildCapabilities(raw, ipp, lpd, web, snmp, provenProtocols)
+        val protocolGuess = portPrior.takeUnless { it == "UNKNOWN" } ?: when {
             ipp -> "IPP"
             raw -> "RAW"
             lpd -> "LPD"
@@ -784,7 +817,15 @@ object PrinterNetworkTools {
             }
             protocolEvidence?.let { evidence ->
                 if (evidence.serviceBanner.isNotBlank()) put(evidence.port, "banner ${evidence.protocol}")
+                // §51.12: an eSCL document is the device saying it can scan. The answer kept
+                // here is the path that actually answered, so the record shows what it was.
+                evidence.esclPath?.takeIf { it.isNotBlank() }?.let { path ->
+                    put(evidence.port, "eSCL $path")
+                }
             }
+            // §51.5: 427 answers over UDP, so the TCP scan never lists it. The SLP reply is
+            // the answer, and it is recorded only when one actually came back.
+            if (protocolReports.any { it.slpAnswered }) put(427, "SLPv2 UDP service reply")
             if (snmp != null) put(161, "SNMP ${snmp.sysDescr.ifBlank { snmp.model }}")
             if (pjlInfoIdModel.isNotBlank()) put(9100, "PJL $pjlInfoIdModel")
         }
@@ -811,7 +852,10 @@ object PrinterNetworkTools {
             appendLine("Endpoint service: ${hintedServiceType.ifBlank { "-" }}")
             appendLine("Endpoint port: ${if (endpointPort > 0) endpointPort else "-"}")
             appendLine("Endpoint path: ${hintedPath.ifBlank { "-" }}")
-            appendLine("Protocol guess: $protocolGuess")
+            appendLine(
+                "Protocol guess: $protocolGuess" +
+                    if (protocolEvidence == null) " (port prior, unproven)" else " (probe answered)"
+            )
             appendLine("Reachability: $endpointReachability")
             appendLine("Endpoint class: $endpointClassification")
             appendLine("Endpoint reason: $endpointReason")
@@ -971,21 +1015,22 @@ object PrinterNetworkTools {
     /**
      * §51.5/§51.18: read-only protocol evidence for the print-range ports. The adaptive
      * probe sends no document bytes and no PJL, and only printer-related answers with a
-     * real confidence are adopted. Returns the strongest one, or null.
+     * real confidence are adopted. Returns every report the probe produced (empty when the
+     * runtime is unavailable or no candidate port exists), so the caller can also read the
+     * host-level answers - the SLP reply on UDP 427, the eSCL answer on an HTTP port -
+     * that belong to no single strongest classification.
      */
-    private fun probeProtocolEvidence(
+    private fun probeProtocolReports(
         ip: String,
         openPorts: List<Int>,
         timeoutMs: Int
-    ): RustNetBridge.AdaptiveProbeResult? {
-        if (!RustNetBridge.isRuntimeLoaded()) return null
+    ): List<RustNetBridge.AdaptiveProbeResult> {
+        if (!RustNetBridge.isRuntimeLoaded()) return emptyList()
         val candidates = openPorts.filter { it in PROTOCOL_PROBE_PORTS }.take(4)
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) return emptyList()
         return runCatching {
-            RustNetBridge.adaptiveProbeMany(ip, candidates, timeoutMs.coerceIn(600, 2500))
-                .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
-                .maxByOrNull { it.confidence }
-        }.getOrNull()
+            RustNetBridge.adaptiveProbeMany(ip, candidates, ProbeBudget.clampTimeout(timeoutMs))
+        }.getOrDefault(emptyList())
     }
 
     private val PROTOCOL_PROBE_PORTS = DiscoveryFingerprint.PROTOCOL_PROBE_PORTS
@@ -1073,6 +1118,50 @@ object PrinterNetworkTools {
         onProgress?.invoke(framed.size.toLong(), framed.size.toLong())
         if (!result.ok) {
             error("Rust RAW send failed: ${result.reason.ifBlank { result.error }}")
+        }
+    }
+
+    /** Spec 44.2: thermal printers get the bytes exactly as built. No PJL or PCL framing, which would corrupt ZPL/EPL/ESC-POS. */
+    fun sendThermalLan(ip: String, port: Int, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+        if (!RustNetBridge.isRuntimeLoaded()) error("Rust runtime is required for RAW transport.")
+        onProgress?.invoke(0L, bytes.size.toLong())
+        val result = RustNetBridge.tcpSend(host = ip, port = port, timeoutMs = 8000, payload = bytes)
+        onProgress?.invoke(bytes.size.toLong(), bytes.size.toLong())
+        if (!result.ok) error("Thermal LAN send failed: ${result.reason.ifBlank { result.error }}")
+    }
+
+    fun sendThermalBluetooth(address: String, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth not supported")
+        val device = adapter.getRemoteDevice(address)
+        if (adapter.isDiscovering) adapter.cancelDiscovery()
+        val socket = runCatching { device.createRfcommSocketToServiceRecord(bluetoothSppUuid) }
+            .recoverCatching {
+                val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                method.invoke(device, 1) as android.bluetooth.BluetoothSocket
+            }
+            .getOrElse { throw IllegalStateException("Unable to create Bluetooth socket: ${it.message}", it) }
+        socket.use { bt ->
+            bt.connect()
+            bt.outputStream.use { os ->
+                writeChunked(os, bytes, onProgress)
+                os.flush()
+            }
+        }
+    }
+
+    fun sendThermalUsb(context: Context, vendorId: Int, productId: Int, deviceId: Int?, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+        val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: error("USB host not available")
+        val device = resolveUsbDevice(manager, vendorId, productId, deviceId) ?: error("USB printer is not connected")
+        if (!manager.hasPermission(device)) error("USB permission not granted for ${device.deviceName}")
+        val usbInterface = selectUsbInterface(device) ?: error("No USB print interface was found")
+        val endpoint = findUsbOutEndpoint(usbInterface) ?: error("No USB OUT endpoint is available")
+        val connection = manager.openDevice(device) ?: error("Unable to open USB printer connection")
+        try {
+            if (!connection.claimInterface(usbInterface, true)) error("Unable to claim USB printer interface")
+            writeUsbBuffer(connection, endpoint, bytes, onProgress)
+        } finally {
+            runCatching { connection.releaseInterface(usbInterface) }
+            connection.close()
         }
     }
 
@@ -1271,9 +1360,57 @@ object PrinterNetworkTools {
         }
     }
 
+    /** Spec 51.7: the favicon catalog. Empty until the catalog asset carries real digests; an empty catalog fetches nothing. */
+    @Volatile var faviconCatalog: com.mtolba.printerhubpro.core.FaviconCatalog = com.mtolba.printerhubpro.core.FaviconCatalog.EMPTY
+
+    /** The device's own icon bytes (at most 32 KB), or null. One GET, no redirects, private LAN or https only. */
+    internal fun fetchFaviconBytes(ip: String, web80: Boolean, web443: Boolean): ByteArray? {
+        if (faviconCatalog.isEmpty) return null
+        val url = when {
+            web80 -> "http://$ip/favicon.ico"
+            web443 -> "https://$ip/favicon.ico"
+            else -> return null
+        }
+        if (!CleartextPolicy.allows(url)) return null
+        return runCatching {
+            val c = (URL(url).openConnection() as? HttpURLConnection) ?: return@runCatching null
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 1_500
+            c.readTimeout = 1_500
+            c.requestMethod = "GET"
+            try {
+                if (c.responseCode !in 200..299) return@runCatching null
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(4096)
+                c.inputStream.use { input ->
+                    while (out.size() < 32 * 1024) {
+                        val n = input.read(buf, 0, min(buf.size, 32 * 1024 - out.size()))
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            } finally {
+                c.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private var lastFavicon: Pair<String, com.mtolba.printerhubpro.core.FaviconMatch?>? = null
+
+    /** The catalog match for this host's icon, fetched once per host and scan call. Null when nothing matches. */
+    private fun faviconFor(ip: String, web80: Boolean, web443: Boolean): com.mtolba.printerhubpro.core.FaviconMatch? {
+        lastFavicon?.takeIf { it.first == ip }?.let { return it.second }
+        val match = fetchFaviconBytes(ip, web80, web443)?.let { faviconCatalog.lookupBytes(it) }
+        lastFavicon = ip to match
+        return match
+    }
+
     private fun fetchWebIdentity(url: String, aggressive: Boolean): WebIdentity {
         val target = url.trim()
         if (target.isBlank()) return WebIdentity()
+        // Spec 22.1: plain http:// only to a private LAN host.
+        if (!CleartextPolicy.allows(target)) return WebIdentity()
         return runCatching {
             val connection = (URL(target).openConnection() as? HttpURLConnection)
                 ?: return@runCatching WebIdentity()
@@ -1316,11 +1453,19 @@ object PrinterNetworkTools {
         }.getOrDefault(WebIdentity())
     }
 
-    private fun buildCapabilities(raw: Boolean, ipp: Boolean, lpd: Boolean, web: Boolean, snmp: SnmpMetadata?): String {
+    private fun buildCapabilities(
+        raw: Boolean,
+        ipp: Boolean,
+        lpd: Boolean,
+        web: Boolean,
+        snmp: SnmpMetadata?,
+        proven: Set<String> = emptySet()
+    ): String {
         val items = buildList {
-            if (raw) add("RAW")
-            if (ipp) add("IPP")
-            if (lpd) add("LPD")
+            // Spec 3.3: "IPP (port only)" is not the same claim as "IPP".
+            if (raw) add(ProbeBudget.capabilityLabel("RAW", "RAW" in proven))
+            if (ipp) add(ProbeBudget.capabilityLabel("IPP", "IPP" in proven))
+            if (lpd) add(ProbeBudget.capabilityLabel("LPD", "LPD" in proven))
             if (web) add("WEB")
             if (snmp != null) add("SNMP")
             snmp?.capabilities?.takeIf { it.isNotBlank() }?.let { add(it) }

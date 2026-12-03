@@ -77,6 +77,21 @@ pub struct InputTray {
     pub current_level: Option<u32>, // current sheets loaded
     pub supported_media_types: Vec<MediaType>,
     pub supported_media_sizes: Vec<MediaSize>,
+    /// §6.13: what kind of feed this is, decided from the device's own keyword - "tray-1" to
+    /// "tray-N", "manual", "multipurpose", "envelope", "roll", "output", or "unknown" when the
+    /// device's word is one this app does not recognise. The device's word itself stays in
+    /// `name`; this is the app's reading of it, so the card can group trays without inventing
+    /// a second name for one.
+    #[serde(default)]
+    pub kind: String,
+    /// §6.13: the attribute this tray was read from, so the card can name its source.
+    #[serde(default)]
+    pub source: String,
+    /// §6.13: "available" only when the device reported paper, "empty" only when the device
+    /// said the tray is empty, "unknown" when it said nothing. A tray that did not answer is
+    /// never shown as empty.
+    #[serde(default)]
+    pub paper_state: String,
 }
 
 /// Represents an output tray/bin
@@ -309,6 +324,13 @@ pub struct PrinterCapabilities {
     /// edge has no zero margin, `None` when the device did not say enough to tell.
     #[serde(default)]
     pub borderless_supported: Option<bool>,
+    /// §6.20: a scale the user typed in, in percent. Kept apart from
+    /// [PrintScaling] on purpose: that enum is the set of keywords the device accepts, and
+    /// `PrintScaling::Custom` is the device's own unrecognised word, not a user value. The app
+    /// applies a user scale to the document it renders, so it can be set whether or not the
+    /// device offers custom scaling. `None` means the user set none; 100 is actual size.
+    #[serde(default)]
+    pub user_scale_percent: Option<u16>,
 
     // Finishing Options
     pub finishing_options: Vec<FinishingOption>,
@@ -384,14 +406,36 @@ impl Default for PrinterCapabilities {
             print_scaling_supported: vec![],
             margins_min: MediaMargins::default(),
             borderless_supported: None,
+            user_scale_percent: None,
         }
     }
 }
+
+/// §6.20: the bounds of a user-entered scale. The device does not define this attribute, so
+/// the bound is the app's own and is stated rather than implied: below 1% a page is not
+/// printable, and above 1000% the render is a blank page on every engine tested.
+pub const USER_SCALE_MIN_PERCENT: u16 = 1;
+pub const USER_SCALE_MAX_PERCENT: u16 = 1000;
 
 impl PrinterCapabilities {
     /// Create a new capabilities instance
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// §6.20: sets the user's scale. Returns false and changes nothing when the value is out of
+    /// the app's bounds, so a caller can refuse the input instead of silently clamping it.
+    pub fn set_user_scale_percent(&mut self, percent: u16) -> bool {
+        if !(USER_SCALE_MIN_PERCENT..=USER_SCALE_MAX_PERCENT).contains(&percent) {
+            return false;
+        }
+        self.user_scale_percent = Some(percent);
+        true
+    }
+
+    /// §6.20: back to "the user set no scale" - the device's own scaling keywords apply.
+    pub fn clear_user_scale(&mut self) {
+        self.user_scale_percent = None;
     }
 
     /// Merge another capabilities instance into this one.
@@ -435,6 +479,11 @@ impl PrinterCapabilities {
             if !self.print_scaling_supported.contains(&scaling) {
                 self.print_scaling_supported.push(scaling);
             }
+        }
+        // §6.20: a user scale is the user's value, so it is never replaced by another source's
+        // silence; it only fills in when this side has none.
+        if self.user_scale_percent.is_none() {
+            self.user_scale_percent = other.user_scale_percent;
         }
 
         // An edge one source stated stays; silence never fills in a margin.

@@ -21,6 +21,7 @@ android {
         versionCode 6
         versionName "3.0-final"
         buildConfigField "boolean", "RUST_CORE_REQUIRED", "true"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Production signing is provided by the owner via environment variables.
@@ -328,4 +329,12 @@ dependencies {
     // Instrumentation, which Robolectric provides in local JVM unit tests).
     testImplementation 'org.robolectric:robolectric:4.13'
     testImplementation 'org.json:json:20231013'
+
+    // Device acceptance harness (spec 38.16-38.23), app/src/androidTest.
+    androidTestImplementation 'androidx.test:core:1.5.0'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.test:rules:1.5.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.room:room-ktx:2.6.1'
+    androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
 }

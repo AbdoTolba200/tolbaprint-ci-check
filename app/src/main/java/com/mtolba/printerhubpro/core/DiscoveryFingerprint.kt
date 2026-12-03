@@ -45,6 +45,8 @@ enum class FingerprintLayer(val specRow: String) {
     MDNS("51.10"),
     SSDP("51.11"),
     NAMING("51.12"),
+    /** 51.7: a favicon digest that matched a vendor entry in the catalog table. */
+    FAVICON("51.7"),
     /** 51.24: the user's own correction, kept as evidence like any other signal. */
     USER_CORRECTION("51.24")
 }
@@ -86,6 +88,13 @@ data class FingerprintSignals(
     val httpTitle: String = "",
     val httpServer: String = "",
     val httpBodyHasPrinterKeywords: Boolean = false,
+    /**
+     * §51.7: the digest of the icon the device actually served, when one was fetched, and the
+     * vendor the catalog table resolved it to. Both stay empty when nothing was fetched or the
+     * catalog carries no matching entry - an unrecognised hash is no signal, not a weak one.
+     */
+    val faviconHash: String = "",
+    val faviconVendor: String = "",
     /** Subject CN / O of the certificate the device presented (§51.8). */
     val tlsCommonName: String = "",
     val tlsOrganization: String = "",
@@ -96,6 +105,10 @@ data class FingerprintSignals(
     /** Service types that actually answered mDNS (§51.10). */
     val mdnsServiceTypes: List<String> = emptyList(),
     val mdnsTxtModel: String = "",
+    /** 51.10: the page-description languages the TXT record advertises ("pdl"). */
+    val mdnsTxtPdl: List<String> = emptyList(),
+    /** 51.10: the TXT "note"/"notes" text. Identity text only, never evidence on its own. */
+    val mdnsTxtNote: String = "",
     val ssdpManufacturer: String = "",
     val ssdpModelName: String = "",
     val ssdpDeviceType: String = "",
@@ -336,6 +349,18 @@ object DiscoveryFingerprint {
                 observedAtMs = at
             )
         }
+        // --- §51.7 favicon hash: an additional indicator, never the only one.
+        // The vendor comes from the catalog table and the digest from the icon bytes the device
+        // served; with no catalog entry there is no match, so nothing is added and nothing shows.
+        if (signals.faviconHash.isNotBlank() && signals.faviconVendor.isNotBlank()) {
+            evidence += FingerprintEvidence(
+                layer = FingerprintLayer.FAVICON,
+                source = "Favicon hash (catalog match)",
+                claim = "Icon hash ${signals.faviconHash.take(12)} matches the ${signals.faviconVendor} icon in the catalog",
+                weight = 6,
+                observedAtMs = at
+            )
+        }
 
         // --- §51.8 certificate subject.
         val certText = "${signals.tlsCommonName} ${signals.tlsOrganization}".trim()
@@ -392,6 +417,17 @@ object DiscoveryFingerprint {
                 observedAtMs = at
             )
         }
+        if (signals.mdnsTxtPdl.isNotEmpty()) {
+            // 51.10: the device states the languages it speaks. This is its own statement,
+            // weaker than a probe that answered, so it is worth less than protocol evidence.
+            evidence += FingerprintEvidence(
+                layer = FingerprintLayer.MDNS,
+                source = "mDNS TXT record (pdl)",
+                claim = "TXT names the supported languages as ${signals.mdnsTxtPdl.joinToString(", ").take(60)}",
+                weight = 8,
+                observedAtMs = at
+            )
+        }
         if (signals.mdnsTxtModel.isNotBlank()) {
             evidence += FingerprintEvidence(
                 layer = FingerprintLayer.MDNS,
@@ -429,11 +465,14 @@ object DiscoveryFingerprint {
         }
 
         // --- §51.12 naming patterns.
+        // The name source is the hostname the device answers to (reverse DNS, or the mDNS hostname
+        // the device advertises), never a DHCP lease: an app cannot read another host's DHCP
+        // leases without root, so the evidence says what it actually used.
         if (signals.reverseDnsName.isNotBlank() && containsAny(signals.reverseDnsName, PRINTER_MARKERS)) {
             evidence += FingerprintEvidence(
                 layer = FingerprintLayer.NAMING,
-                source = "Reverse DNS / hostname",
-                claim = "Hostname ${signals.reverseDnsName.take(60)} follows a printer naming pattern",
+                source = "Reverse DNS / mDNS hostname",
+                claim = "Hostname ${signals.reverseDnsName.take(60)} follows a printer naming pattern (the name the device answers to, not a DHCP lease)",
                 weight = 8,
                 observedAtMs = at
             )
@@ -459,7 +498,7 @@ object DiscoveryFingerprint {
         ).joinToString(" ").lowercase(Locale.US)
         val nonPrinterSignals = (
             signals.nonPrinterTokens.filter { it.isNotBlank() } +
-                NON_PRINTER_MARKERS.filter { contradictionHaystack.contains(it) }
+                NON_PRINTER_MARKERS.filter { containsNonPrinterMarker(contradictionHaystack, it) }
             ).distinct()
 
         // 51.17: the printer side is named too, so the two signals that disagree are shown
@@ -532,6 +571,15 @@ object DiscoveryFingerprint {
 
     private val MDNS_MODEL_KEYS = listOf("ty", "product", "model", "mdl", "usb_mdl")
 
+    /**
+     * 51.10: the spec lists model, notes and supported protocols as the TXT fields worth
+     * reading. "pdl" is the languages the device says it speaks; "note"/"notes" is free
+     * text a person typed at the printer, so it is identity text (it can name the vendor or
+     * a non-printer) and never evidence by itself.
+     */
+    private val MDNS_PDL_KEYS = listOf("pdl", "pdl-datastream", "document-format")
+    private val MDNS_NOTE_KEYS = listOf("note", "notes", "description")
+
     private val HTTP_PRINTER_KEYWORDS = listOf(
         "printer", "laserjet", "officejet", "deskjet", "pagewide", "imagerunner",
         "imageclass", "bizhub", "workcentre", "ecotank", "workforce", "pixma",
@@ -570,7 +618,14 @@ object DiscoveryFingerprint {
         tlsOrganization: String = "",
         ssdpManufacturer: String = "",
         ssdpModelName: String = "",
-        ssdpDeviceType: String = ""
+        ssdpDeviceType: String = "",
+        /**
+         * §51.7: the digest of the icon the caller fetched from the device, and the vendor the
+         * catalog table resolved it to. Optional, because most scans never fetch an icon; both
+         * stay empty and the favicon signal is simply absent.
+         */
+        faviconHash: String = "",
+        faviconVendor: String = ""
     ): FingerprintSignals {
         val proto = protocol.lowercase(Locale.US)
         val strongProtocol = protocolConfidence >= 60
@@ -582,6 +637,23 @@ object DiscoveryFingerprint {
                 if (value.isBlank() || key !in MDNS_MODEL_KEYS) null else value
             }
             .firstOrNull()
+            .orEmpty()
+        // 51.10: pdl is a comma-separated language list; note is free text.
+        val txtPdl = mdnsTxtRecords
+            .firstOrNull { entry ->
+                entry.substringBefore('=', "").trim().lowercase(Locale.US) in MDNS_PDL_KEYS
+            }
+            ?.substringAfter('=', "")
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val txtNote = mdnsTxtRecords
+            .firstOrNull { entry ->
+                entry.substringBefore('=', "").trim().lowercase(Locale.US) in MDNS_NOTE_KEYS
+            }
+            ?.substringAfter('=', "")
+            ?.trim()
             .orEmpty()
         val responding = buildList {
             if (httpAnswered) {
@@ -595,10 +667,12 @@ object DiscoveryFingerprint {
         // and the card can name the vendor words it matched. Only text that was read counts.
         val identityHaystack = listOf(
             httpTitle, httpServer, snmpSysDescr, snmpModel, snmpPrinterName, snmpHrDeviceDescr,
-            ssdpManufacturer, ssdpModelName, reverseDnsName, txtModel, httpBody
+            ssdpManufacturer, ssdpModelName, reverseDnsName, txtModel, txtNote, httpBody
         ).joinToString(" ").lowercase(Locale.US)
         val vendorTokens = PRINTER_MARKERS.filter { identityHaystack.contains(it) }.distinct()
-        val nonPrinterTokens = NON_PRINTER_MARKERS.filter { identityHaystack.contains(it) }.distinct()
+        val nonPrinterTokens = NON_PRINTER_MARKERS
+            .filter { containsNonPrinterMarker(identityHaystack, it) }
+            .distinct()
         return FingerprintSignals(
             ip = ip,
             observedAtMs = observedAtMs,
@@ -625,10 +699,14 @@ object DiscoveryFingerprint {
             snmpModel = snmpModel,
             mdnsServiceTypes = if (mdnsServiceType.isBlank()) emptyList() else listOf(mdnsServiceType),
             mdnsTxtModel = txtModel,
+            mdnsTxtPdl = txtPdl,
+            mdnsTxtNote = txtNote,
             reverseDnsName = reverseDnsName,
             ssdpManufacturer = ssdpManufacturer.trim(),
             ssdpModelName = ssdpModelName.trim(),
             ssdpDeviceType = ssdpDeviceType.trim(),
+            faviconHash = faviconHash.trim(),
+            faviconVendor = faviconVendor.trim(),
             vendorTokens = vendorTokens,
             nonPrinterTokens = nonPrinterTokens
         )
@@ -686,6 +764,36 @@ object DiscoveryFingerprint {
         val lower = text.lowercase(Locale.US)
         return markers.any { lower.contains(it) }
     }
+
+    /**
+     * §51.17/§51.28: a non-printer marker counts only as a whole word.
+     *
+     * The markers are short words ("nas", "switch", "dvr", "router"), so a plain substring
+     * test reads "Nashville Public Library" as a NAS and "switchboard" as a network switch.
+     * That produced a contradiction out of nothing, and a contradiction is what pushes a
+     * real printer down to "not a printer" (§51.28). A marker matches when neither
+     * neighbour is a letter or a digit, so "NAS", "nas-server" and "Synology NAS DS920+"
+     * still match while "nashville", "switchboard" and "gatewayside" do not.
+     */
+    private fun containsNonPrinterMarker(text: String, marker: String): Boolean {
+        if (text.isBlank() || marker.isBlank()) return false
+        val haystack = text.lowercase(Locale.US)
+        val needle = marker.lowercase(Locale.US)
+        var from = 0
+        while (from <= haystack.length) {
+            val index = haystack.indexOf(needle, from)
+            if (index < 0) return false
+            val before = if (index == 0) null else haystack[index - 1]
+            val afterIndex = index + needle.length
+            val after = if (afterIndex >= haystack.length) null else haystack[afterIndex]
+            if (!isWordChar(before) && !isWordChar(after)) return true
+            from = index + 1
+        }
+        return false
+    }
+
+    private fun isWordChar(character: Char?): Boolean =
+        character != null && (character.isLetterOrDigit())
 
     /**
      * §51.21: the card shows the classification in plain words. Returns the label the

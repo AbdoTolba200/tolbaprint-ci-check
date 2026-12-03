@@ -33,6 +33,7 @@ class DashboardStats {
     required this.totalPrinters,
     required this.onlineCount,
     required this.unavailableCount,
+    this.unknownCount = 0,
     required this.activeJobs,
     required this.completedJobs,
     required this.defaultPrinter,
@@ -40,7 +41,11 @@ class DashboardStats {
 
   final int totalPrinters;
   final int onlineCount;
+  /// Printers the device reported offline or unreachable. A printer never read is NOT counted here.
   final int unavailableCount;
+
+  /// Printers whose state was not read from the device. Shown as unknown, never as unavailable.
+  final int unknownCount;
   final int activeJobs;
   final int completedJobs;
   final PrinterSummaryVm? defaultPrinter;
@@ -58,6 +63,10 @@ class DashboardStats {
 /// as "current printer", never as "default").
 DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm> jobs) {
   final onlineCount = printers.where((p) => p.onlineState.toUpperCase() == 'ONLINE').length;
+  final unavailableCount = printers
+      .where((p) => const ['OFFLINE', 'UNREACHABLE'].contains(p.onlineState.toUpperCase()))
+      .length;
+  final unknownCount = printers.length - onlineCount - unavailableCount;
   final activeJobs = jobs
       .where((j) => !const ['completed', 'failed', 'cancelled'].contains(j.status.toLowerCase()))
       .length;
@@ -75,7 +84,8 @@ DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm
   return DashboardStats(
     totalPrinters: printers.length,
     onlineCount: onlineCount,
-    unavailableCount: printers.length - onlineCount,
+    unavailableCount: unavailableCount,
+    unknownCount: unknownCount,
     activeJobs: activeJobs,
     completedJobs: completedJobs,
     defaultPrinter: defaultPrinter,

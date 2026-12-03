@@ -6,7 +6,10 @@ import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../models/diagnostic_test.dart';
 import '../widgets/diagnostic_row.dart';
+import '../widgets/diagnostic_tests_section.dart';
+import '../widgets/queue_and_security.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/fault_explanation_line.dart';
 import '../widgets/info_tile.dart';
@@ -284,6 +287,17 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     child: _buildStepsCard(context, l10n, diag),
                   ),
                 if (_stepsOf(diag).isNotEmpty) const SizedBox(height: 16),
+                QueuePanel(bridge: widget.bridge, lang: widget.bridge.settings.languageCode),
+                const SizedBox(height: 16),
+                SecurityPrivacyCard(bridge: widget.bridge, lang: widget.bridge.settings.languageCode),
+                const SizedBox(height: 16),
+                if (DiagnosticTestVm.listFrom(diag?['tests']).isNotEmpty) ...[
+                  DiagnosticTestsSection(
+                    tests: DiagnosticTestVm.listFrom(diag?['tests']),
+                    lang: widget.bridge.settings.languageCode,
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (_domainsOf(diag).isNotEmpty)
                   StaggeredEntrance(
                     index: 3,

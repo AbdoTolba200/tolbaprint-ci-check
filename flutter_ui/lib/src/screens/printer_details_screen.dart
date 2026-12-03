@@ -20,6 +20,8 @@ import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/derived_identity_card.dart';
+import '../widgets/print_refusal.dart';
 import '../widgets/supplies_panel.dart';
 import '../widgets/tls_pin_card.dart';
 import 'live_job_screen.dart';
@@ -888,6 +890,13 @@ class _OverviewTab extends StatelessWidget {
       children: [
         PrinterVisualPanel(printer: printer, profile: profile),
         const SizedBox(height: 16),
+        DerivedIdentityCard(
+          key: ValueKey('identity-${printer.id}'),
+          bridge: bridge,
+          printerId: printer.id,
+          lang: Localizations.localeOf(context).languageCode,
+        ),
+        const SizedBox(height: 16),
         // Phase 2c: login for password-protected printers.
         PrinterCredentialsCard(
           key: ValueKey('credentials-${printer.id}-${printer.hasSavedCredentials}'),
@@ -904,6 +913,14 @@ class _OverviewTab extends StatelessWidget {
           // The fingerprint is what the user compared on screen, not an argument.
           trust: (_) => bridge.trustPrinterTlsCertificate(printer.id),
           clear: () => bridge.clearPrinterTlsPin(printer.id),
+        ),
+        const SizedBox(height: 16),
+        // Per-printer choice to send documents unencrypted. Hides itself when the host cannot answer.
+        PlaintextAllowanceTile(
+          key: ValueKey('plaintext-${printer.id}'),
+          bridge: bridge,
+          printerId: printer.id,
+          lang: Localizations.localeOf(context).languageCode,
         ),
       ],
     );

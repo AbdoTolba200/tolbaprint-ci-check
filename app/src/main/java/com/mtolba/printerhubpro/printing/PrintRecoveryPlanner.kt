@@ -465,6 +465,21 @@ object PrintRecoveryPlanner {
         if (needs.wantsDuplex && target.supportsDuplex != true) {
             add(Mismatch("duplex", "وجهين", if (target.supportsDuplex == null) "غير مؤكد" else "وجه واحد", true))
         }
+        needs.flipEdge?.takeIf { needs.wantsDuplex }?.let { edge ->
+            val reported = target.supportedFlipEdges
+            if (reported == null || edge !in reported) {
+                add(Mismatch("flip", if (edge == "short") "حافة قصيرة" else "حافة طويلة", if (reported == null) "غير مؤكد" else "غير مدعوم", true))
+            }
+        }
+        if (needs.collate == true && target.supportsCollate != true) {
+            add(Mismatch("collate", "مرتبة", if (target.supportsCollate == null) "غير مؤكد" else "غير مدعوم", true))
+        }
+        needs.finishing?.takeIf { it.isNotBlank() }?.let { finishing ->
+            val reported = target.supportedFinishings
+            if (reported == null || reported.none { it.equals(finishing, ignoreCase = true) }) {
+                add(Mismatch("finishing", finishing, if (reported == null) "غير مؤكد" else "غير مدعوم", true))
+            }
+        }
     }
 
     /**

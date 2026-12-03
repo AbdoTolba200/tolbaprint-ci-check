@@ -1,0 +1,149 @@
+package com.mtolba.printerhubpro.core
+
+import com.mtolba.printerhubpro.model.PrinterDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * §4.2: the identity fields are derived from evidence the device produced, and a field with no
+ * evidence stays unknown. The expected values below are literals, not values the code under
+ * test produced for itself.
+ */
+class DeviceIdentityDerivedTest {
+
+    private fun device(
+        modelHint: String = "",
+        brandHint: String = "",
+        supportedColorModes: String = "",
+        capabilitiesJson: String = "",
+        lastStatusDetails: String = "",
+        webServer: String = "",
+        ippSupported: Boolean = false,
+        rawSupported: Boolean = false
+    ) = PrinterDevice(
+        name = "Printer",
+        ip = "192.168.1.9",
+        brandHint = brandHint,
+        modelHint = modelHint,
+        supportedColorModes = supportedColorModes,
+        capabilitiesJson = capabilitiesJson,
+        lastStatusDetails = lastStatusDetails,
+        webServer = webServer,
+        ippSupported = ippSupported,
+        rawSupported = rawSupported
+    )
+
+    @Test
+    fun aDeviceWithNothingProvenHasAnEmptyIdentity() {
+        val identity = DeviceIdentity.from(device())
+        assertTrue(identity.isEmpty)
+        assertNull(identity.firmware)
+        assertNull(identity.technology)
+        assertNull(identity.colour)
+        assertNull(identity.multifunction)
+        assertNull(identity.deviceType)
+    }
+
+    @Test
+    fun firmwareComesFromTheDevicesOwnText() {
+        val identity = DeviceIdentity.from(
+            device(lastStatusDetails = "HP LaserJet Pro M404dn; FW VERSION=20230417; SNMP v1")
+        )
+        assertEquals("20230417", identity.firmware?.value)
+        assertTrue(identity.firmware!!.source.contains("FW VERSION=20230417"))
+    }
+
+    @Test
+    fun aModelNumberIsNotAFirmwareVersion() {
+        val identity = DeviceIdentity.from(
+            device(lastStatusDetails = "Model 404dn serial 12345; toner 40%")
+        )
+        assertNull("no firmware word in the text, so no firmware claim", identity.firmware)
+    }
+
+    @Test
+    fun laserAndInkjetComeFromTheVendorsOwnFamilyNames() {
+        assertEquals(
+            DeviceIdentity.LASER,
+            DeviceIdentity.from(device(modelHint = "HP LaserJet Pro M404dn")).technology?.value
+        )
+        assertEquals(
+            DeviceIdentity.INKJET,
+            DeviceIdentity.from(device(modelHint = "Epson EcoTank L3250")).technology?.value
+        )
+        assertEquals(
+            DeviceIdentity.INKJET,
+            DeviceIdentity.from(device(modelHint = "HP OfficeJet Pro 9015")).technology?.value
+        )
+    }
+
+    @Test
+    fun aModelOutsideTheKnownFamiliesStaysUnknown() {
+        val identity = DeviceIdentity.from(device(modelHint = "Mystery Box 9000"))
+        assertNull("the family is not in the table, so the technology is not claimed", identity.technology)
+    }
+
+    @Test
+    fun colourComesFromTheReportedColourModesFirst() {
+        val colour = DeviceIdentity.from(device(supportedColorModes = "color,monochrome"))
+        assertEquals(DeviceIdentity.COLOUR, colour.colour?.value)
+        assertTrue(colour.colour!!.source.contains("color,monochrome"))
+
+        val mono = DeviceIdentity.from(device(supportedColorModes = "monochrome"))
+        assertEquals(DeviceIdentity.MONOCHROME, mono.colour?.value)
+    }
+
+    @Test
+    fun aColourModelNameIsColourEvenWithoutReportedModes() {
+        val identity = DeviceIdentity.from(device(modelHint = "HP Color LaserJet Pro M479fdw"))
+        assertEquals(DeviceIdentity.COLOUR, identity.colour?.value)
+        assertEquals(DeviceIdentity.LASER, identity.technology?.value)
+    }
+
+    @Test
+    fun multifunctionNeedsAScanningService() {
+        val identity = DeviceIdentity.from(
+            device(
+                modelHint = "HP Color LaserJet Pro M479fdw",
+                capabilitiesJson = "RAW | IPP | eSCL /eSCL/ScannerCapabilities"
+            )
+        )
+        assertEquals("true", identity.multifunction?.value)
+        assertEquals(DeviceIdentity.MFP, identity.deviceType?.value)
+    }
+
+    @Test
+    fun aPrinterThatHasNotShownScanningIsNotMultifunction() {
+        val identity = DeviceIdentity.from(device(modelHint = "Brother HL-L2350DW", ippSupported = true))
+        assertNull("no scanning service was seen, so multifunction is not claimed", identity.multifunction)
+        assertEquals(DeviceIdentity.PRINTER, identity.deviceType?.value)
+    }
+
+    @Test
+    fun anUnknownDeviceGetsNoDeviceType() {
+        val identity = DeviceIdentity.from(device(modelHint = "Mystery Box 9000"))
+        assertNull("nothing answered a printing protocol, so no device type", identity.deviceType)
+    }
+
+    @Test
+    fun theBridgeMapCarriesValueAndSourceForEveryProvenField() {
+        val identity = DeviceIdentity.from(
+            device(
+                modelHint = "HP LaserJet Pro M404dn",
+                lastStatusDetails = "firmware 20230417",
+                ippSupported = true
+            )
+        )
+        val map = identity.toBridgeMap()
+        assertFalse(map["isEmpty"] as Boolean)
+        @Suppress("UNCHECKED_CAST")
+        val firmware = map["firmware"] as Map<String, Any>
+        assertEquals("20230417", firmware["value"])
+        assertTrue((firmware["source"] as String).isNotBlank())
+        assertNull("no colour evidence, so the field is null rather than a default", map["colour"])
+        assertNull(map["multifunction"])
+    }
+}

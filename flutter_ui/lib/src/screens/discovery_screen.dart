@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
 import '../widgets/gradient_hero.dart';
 import '../widgets/motion.dart';
+import '../widgets/network_trust_gate.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/printer_card.dart';
 import '../widgets/section_card.dart';
@@ -85,6 +86,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
       _scanRequestedHere = true;
     });
     try {
+      // Rows 42.3/42.4: ask about the network first. No answer from the host never blocks here.
+      final trusted = await ensureNetworkTrusted(context, widget.bridge, AppLocalizations.of(context).localeName);
+      if (!trusted) return;
       await widget.bridge
           .startDiscovery()
           .timeout(_opTimeout, onTimeout: () => throw TimeoutException('startDiscovery timed out'));

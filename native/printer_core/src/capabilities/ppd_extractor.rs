@@ -202,6 +202,9 @@ impl PpdCapabilityExtractor {
                         }
                         "InputSlot" => {
                             if !input_trays.iter().any(|t| t.id == key) {
+                                // §6.13: read the kind before the literal takes ownership of
+                                // `key` as the tray id.
+                                let kind = super::ipp_extractor::tray_kind_from_keyword(&key);
                                 input_trays.push(InputTray {
                                     id: key,
                                     name: label,
@@ -209,6 +212,12 @@ impl PpdCapabilityExtractor {
                                     current_level: None,
                                     supported_media_types: Vec::new(),
                                     supported_media_sizes: Vec::new(),
+                                    // §6.13: the PPD key ("InputSlot Tray2") and its UI label
+                                    // both carry the device's own word for the feed.
+                                    kind,
+                                    source: "PPD InputSlot".to_string(),
+                                    // A PPD never says how much paper is in the tray.
+                                    paper_state: "unknown".to_string(),
                                 });
                             }
                         }

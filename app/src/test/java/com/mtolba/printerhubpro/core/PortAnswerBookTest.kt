@@ -51,6 +51,19 @@ class PortAnswerBookTest {
     }
 
     @Test
+    fun aUdpAnswerIsRecordedEvenWithoutAnOpenTcpPort() {
+        // §51.5: 427 answers over UDP, so the TCP scan never lists it. Its answer still
+        // belongs in the book, and it reads as an answer, not as an open TCP port.
+        val book = PortAnswerBook.book(
+            openPorts = listOf(9100),
+            answers = mapOf(9100 to "PJL HP LaserJet", 427 to "SLPv2 UDP service reply")
+        )
+        val summary = PortAnswerBook.summary(book)
+        assertTrue(summary.contains("427 answered (SLPv2 UDP service reply)"))
+        assertEquals(listOf(9100, 427), book.map { it.port })
+    }
+
+    @Test
     fun anOpenPortWithNoAnswerIsNotShownAsAProtocol() {
         val book = PortAnswerBook.book(listOf(9100, 631), mapOf(631 to "IPP"))
         val summary = PortAnswerBook.summary(book)

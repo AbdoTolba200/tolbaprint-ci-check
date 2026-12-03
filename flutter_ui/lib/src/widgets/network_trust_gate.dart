@@ -1,0 +1,70 @@
+import 'package:flutter/material.dart';
+
+import '../bridge/tolba_bridge.dart';
+import '../models/network_trust.dart';
+
+const Map<String, Map<String, String>> _trustStrings = {
+  'askTitle': {'ar': 'هل تثق في هذه الشبكة؟', 'en': 'Do you trust this network?'},
+  'askBody': {
+    'ar': 'لن يبحث التطبيق عن طابعات أو يرسل مستندات عبر هذه الشبكة قبل أن تؤكد أنك تعرفها.',
+    'en': 'The app will not look for printers or send documents on this network until you confirm you know it.',
+  },
+  'confirm': {'ar': 'أثق في هذه الشبكة', 'en': 'I trust this network'},
+  'cancel': {'ar': 'ليس الآن', 'en': 'Not now'},
+  'blocked': {
+    'ar': 'الشبكة الحالية عامة، والبحث عن الطابعات متوقف عليها.',
+    'en': 'This looks like a public network, so printer search is off on it.',
+  },
+  'confirmFailed': {'ar': 'تعذر حفظ تأكيدك. لم يبدأ البحث.', 'en': 'Your confirmation could not be saved. The search did not start.'},
+};
+
+String trustText(String lang, String key) => _trustStrings[key]![lang == 'en' ? 'en' : 'ar']!;
+
+/// Asks the host whether the network is trusted before a scan (rows 42.3, 42.4).
+///
+/// Returns true when the scan may start. A host that does not answer (older host) does not block:
+/// the host enforces its own rule and returns no results, and that is shown by its own state.
+Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, String lang) async {
+  final trust = await bridge.getNetworkTrust();
+  switch (trust.decision) {
+    case NetworkTrustDecision.allow:
+    case NetworkTrustDecision.unavailable:
+      return true;
+    case NetworkTrustDecision.blockPublic:
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'blocked')),
+        ));
+      }
+      return false;
+    case NetworkTrustDecision.askUser:
+      if (!context.mounted) return false;
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(trustText(lang, 'askTitle')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(trustText(lang, 'askBody')),
+              if (trust.scanNotice.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(trust.scanNotice),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trustText(lang, 'cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(trustText(lang, 'confirm'))),
+          ],
+        ),
+      );
+      if (yes != true) return false;
+      final saved = await bridge.confirmTrustedNetwork(trust.networkId);
+      if (!saved && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(trustText(lang, 'confirmFailed'))));
+      }
+      return saved;
+  }
+}

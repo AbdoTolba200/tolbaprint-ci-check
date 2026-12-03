@@ -57,6 +57,14 @@ class CredentialVault private constructor(private val primary: CredentialCipher)
     val isHardwareSecure: Boolean
         get() = runCatching { primary.isHardwareSecure() }.getOrDefault(false)
 
+    private val plaintextFallbacks = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Spec 22.1 bullet 4: how many times [encrypt] had to keep a credential as plaintext because encryption failed.
+     * Zero means every credential written by this vault is encrypted. The UI can warn when it is not zero.
+     */
+    val plaintextFallbackCount: Int get() = plaintextFallbacks.get()
+
     /** True when the stored value already carries the encrypted-format prefix. */
     fun isEncrypted(stored: String): Boolean = stored.startsWith(FORMAT_PREFIX)
 
@@ -76,6 +84,7 @@ class CredentialVault private constructor(private val primary: CredentialCipher)
                 "Credential encryption unavailable (${error.javaClass.simpleName}); " +
                     "storing credential as plaintext to avoid losing it"
             )
+            plaintextFallbacks.incrementAndGet()
             plain
         }
     }

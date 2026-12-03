@@ -285,6 +285,14 @@ class JobCheckpointJournal(
     private val lock = Any()
     private val items = LinkedHashMap<String, JobCheckpoint>()
 
+    /**
+     * 38.14: keys whose begin() already returned Proceed in THIS process and have not moved on yet.
+     * A PREPARED entry is also what a user's resend leaves behind and what a restart finds, and both
+     * must still proceed once; only a second begin() in the same process, before the first one has
+     * moved the entry on, is a duplicate. In memory on purpose: a new process starts with none.
+     */
+    private val claimed = HashSet<String>()
+
     init {
         store.load().forEach { items[it.idempotencyKey] = it }
     }
@@ -320,6 +328,7 @@ class JobCheckpointJournal(
                 else -> {}
             }
         }
+        if (existing?.stage == CheckpointStage.PREPARED && key in claimed) return BeginDecision.InFlight(existing)
         // A PREPARED entry has already counted this attempt: resolveInterrupted/confirmResend bump
         // the counter when the user re-arms the key, and begin() used to bump it again, so one
         // resend was recorded as attempt 3. Nothing was sent for a PREPARED entry, so the number
@@ -331,6 +340,7 @@ class JobCheckpointJournal(
         }
         val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, attempt, now)
         items[key] = cp
+        claimed += key
         persist()
         BeginDecision.Proceed(cp)
     }
@@ -528,6 +538,7 @@ class JobCheckpointJournal(
         synchronized(lock) {
             val cur = items[key] ?: return false
             if (cur.stage !in from) return false
+            claimed.remove(key)
             items[key] = cur.copy(stage = to, updatedAtMs = clock(), detail = detail.ifBlank { cur.detail })
             persist()
             true

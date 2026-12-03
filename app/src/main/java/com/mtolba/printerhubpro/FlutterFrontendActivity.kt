@@ -128,6 +128,23 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var liveMonitorService: LiveStatusMonitorService? = null
     private var eventSink: EventChannel.EventSink? = null
 
+    // Row 3.1: reader mode needs this Activity and only works in the foreground, so it is stopped in onPause.
+    private val nfcTagListener: com.mtolba.printerhubpro.intake.NfcTagListener by lazy {
+        com.mtolba.printerhubpro.intake.NfcTagListener(this) { tag ->
+            eventSink?.success(
+                mapOf(
+                    "type" to "nfc_tag",
+                    "data" to mapOf(
+                        "uri" to tag.uri,
+                        "text" to tag.text,
+                        "mimeType" to tag.mimeType,
+                        "recordsJson" to tag.recordsJson,
+                    ),
+                ),
+            )
+        }
+    }
+
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPrinterImageResult: MethodChannel.Result? = null
     private var pendingPrinterImageId: String? = null
@@ -649,6 +666,28 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // Row 3.1: Android print services installed on the phone. No API lists their printers.
+            "listPrintServices" -> respondAsync(result) {
+                com.mtolba.printerhubpro.intake.PrintServiceDirectory.list(applicationContext).map { it.toMap() }
+            }
+
+            "openPrintServiceAddPrinters" -> {
+                val pkg = call.argument<String>("packageName").orEmpty()
+                result.success(
+                    com.mtolba.printerhubpro.intake.PrintServiceDirectory.open(this, pkg),
+                )
+            }
+
+            // Row 3.1: NFC tag reading. Answer is a code: LISTENING, NO_NFC_HARDWARE or NFC_DISABLED.
+            "startNfcTagListening" -> result.success(
+                mapOf("status" to nfcTagListener.start()),
+            )
+
+            "stopNfcTagListening" -> {
+                nfcTagListener.stop()
+                result.success(mapOf("status" to "STOPPED"))
+            }
+
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_LINK -> {
                 val link = pendingSharedLink
                 pendingSharedLink = null
@@ -751,7 +790,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val pageRange = call.argument<String>("pageRange") ?: "All"
                 val traceId = "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
                 repo.submitPrint(printerId, filePath, copies, pageRange, traceId).getOrThrow()
-                mapOf("ok" to true, "traceId" to traceId)
+                val transport = repo.transportFor(traceId)
+                mapOf(
+                    "ok" to true,
+                    "traceId" to traceId,
+                    "transportEncrypted" to transport["transportEncrypted"],
+                    "transportNote" to transport["transportNote"]
+                )
             }
 
             FlutterUiBridgeContract.METHOD_SAVE_APP_SETTINGS -> respondAsync(result) {
@@ -1567,6 +1612,155 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
                 repo.clearTlsPinById(printerId)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_NETWORK_TRUST -> respondAsync(result) {
+                repo.getNetworkTrust()
+            }
+
+            FlutterUiBridgeContract.METHOD_CONFIRM_TRUSTED_NETWORK -> respondAsync(result) {
+                val networkId = call.argument<String>("networkId") ?: error("networkId is required")
+                repo.confirmTrustedNetwork(networkId)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_PRINTER_PLAINTEXT_ALLOWANCE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                repo.getPrinterPlaintextAllowance(printerId)
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val allow = call.argument<Boolean>("allowUnencryptedPrinting") ?: error("allowUnencryptedPrinting is required")
+                repo.setPrinterPlaintextAllowance(printerId, allow)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_FROZEN_PRINTERS -> respondAsync(result) { repo.getFrozenPrinters() }
+
+            // B7 batch 5/7 (written, not compiled, not run). No stored verdict exists, so every row is built
+            // without one: it shows the stored band or the user's correction, and offers verify, never print.
+            "getDeviceClassifications" -> respondAsync(result) {
+                val rows = repo.printers.first().map { p ->
+                    com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.classificationRow(
+                        printerId = p.id,
+                        name = p.customName.ifBlank { p.name },
+                        ip = p.ip,
+                        diagnosticsJson = p.diagnosticsJson,
+                        kindOverride = p.kindOverride,
+                        kindOverrideAtMs = p.kindOverrideAt,
+                        verdict = null,
+                        ignored = p.ignored
+                    )
+                }
+                mapOf("devices" to rows, "count" to rows.size)
+            }
+
+            // No verdict is stored, so there is no evidence to explain: the UI shows "no stored evidence".
+            "getClassificationExplanation" -> respondAsync(result) { null }
+
+            // Needs repo.upsertPrinterRaw(PrinterDevice): a plain DAO upsert, which B7 says must not go
+            // through savePrinter. That repo method does not exist yet; B4 owns PrinterRepository.
+            "setDeviceIgnored" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val ignored = call.argument<Boolean>("ignored") ?: error("ignored is required")
+                val row = repo.getPrinter(id) ?: error("Printer not found")
+                repo.upsertPrinterRaw(com.mtolba.printerhubpro.core.PrinterStateEdits.withIgnored(row, ignored))
+                com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.ignoredPayload(id, ignored)
+            }
+
+            "setDeviceCorrection" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val label = call.argument<String>("kindLabel").orEmpty()
+                val now = System.currentTimeMillis()
+                val row = repo.getPrinter(id) ?: error("Printer not found")
+                val edited = com.mtolba.printerhubpro.core.PrinterStateEdits.withCorrection(row, label, now)
+                if (edited != null) repo.upsertPrinterRaw(edited)
+                // A refused label is echoed as accepted=false and nothing is stored.
+                com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.correctionPayload(id, if (edited != null) label else "", if (edited != null) now else 0L)
+            }
+
+            "getDerivedIdentity", "getDerivedIdentityExplanation" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val row = repo.getPrinter(id) ?: error("Printer not found")
+                com.mtolba.printerhubpro.flutter.DeviceIdentityBridgeShapes.payload(call.method, row)
+            }
+
+            // B4 batch 9a. Needs B4 batch 9a applied: exportTlsDecisions() is in that patch.
+            "exportTlsDecisions" -> respondAsync(result) { repo.exportTlsDecisions() }
+
+            // B4's CredentialVault is private inside PrinterRepository. This calls a repo accessor that does not
+            // exist yet (credentialPlaintextFallbackCount); B4 must add it. Until then this will not compile.
+            "getSecuritySummary" -> respondAsync(result) {
+                mapOf("ok" to true, "plaintextFallbackCount" to repo.credentialPlaintextFallbackCount())
+            }
+
+            // B5 batch 6: JobCentre.details prints a missing fact as "not recorded" with recorded=false.
+            "getJobDetails" -> respondAsync(result) {
+                val jobId = call.argument<String>("jobId") ?: error("jobId is required")
+                val job = repo.jobs.first().firstOrNull { it.id == jobId || it.traceId == jobId }
+                    ?: return@respondAsync mapOf("ok" to false, "error" to "JOB_NOT_FOUND")
+                mapOf(
+                    "ok" to true,
+                    "lines" to com.mtolba.printerhubpro.printing.JobCentre.details(job).map {
+                        mapOf("label" to it.label, "value" to it.value, "recorded" to it.recorded)
+                    }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_FREEZE_PRINTER_SENDS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                repo.freezePrinterSends(printerId, call.argument<String>("reason").orEmpty())
+            }
+
+            FlutterUiBridgeContract.METHOD_UNFREEZE_PRINTER_SENDS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                repo.unfreezePrinterSends(printerId)
+            }
+
+            FlutterUiBridgeContract.METHOD_LINK_REPLACEMENT_JOB -> respondAsync(result) {
+                repo.linkReplacementJob(
+                    call.argument<String>("originalJobId") ?: error("originalJobId is required"),
+                    call.argument<String>("replacementJobId") ?: error("replacementJobId is required"),
+                    call.argument<String>("fromPrinterId") ?: error("fromPrinterId is required"),
+                    call.argument<String>("toPrinterId") ?: error("toPrinterId is required")
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_REPLACEMENT_JOBS_FOR -> respondAsync(result) {
+                repo.replacementJobsFor(call.argument<String>("originalJobId") ?: error("originalJobId is required"))
+            }
+
+            FlutterUiBridgeContract.METHOD_PRINT_THERMAL -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                repo.printThermal(
+                    printerId = printerId,
+                    kind = call.argument<String>("kind").orEmpty(),
+                    text = call.argument<String>("text").orEmpty(),
+                    copies = (call.argument<Int>("copies") ?: 1).coerceIn(1, 99),
+                    rollWidthMm = call.argument<Int>("rollWidthMm") ?: 58,
+                    autoCut = call.argument<Boolean>("autoCut") ?: false,
+                    labelWidthMm = call.argument<Int>("labelWidthMm") ?: 0,
+                    labelHeightMm = call.argument<Int>("labelHeightMm") ?: 0
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_PRINT_THERMAL_FILE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                repo.printThermalFile(printerId, call.argument<String>("filePath") ?: error("filePath is required"))
+            }
+
+            FlutterUiBridgeContract.METHOD_DESCRIBE_RELEASE -> respondAsync(result) {
+                val o = com.mtolba.printerhubpro.network.ReleaseModel.describe(
+                    holdForRelease = call.argument<Boolean>("holdForRelease") ?: false,
+                    printerDeclaresRelease = call.argument<Boolean>("printerDeclaresRelease") ?: false,
+                    printerDeclaresAccounting = call.argument<Boolean>("printerDeclaresAccounting") ?: false,
+                    accountingRequired = call.argument<Boolean>("accountingRequired") ?: false,
+                    hasPin = call.argument<Boolean>("hasPin") ?: false,
+                    hasAccountId = call.argument<Boolean>("hasAccountId") ?: false,
+                    hasAccountingUserId = call.argument<Boolean>("hasAccountingUserId") ?: false
+                )
+                mapOf("ok" to true, "waitsForRelease" to o.waitsForRelease, "missing" to o.missing.map { it.name }, "message" to o.message)
             }
 
             // I-5 (§3): newest-first discovery history.
@@ -2633,7 +2827,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                             interrupted.key
                         )
                     } catch (error: Throwable) {
-                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed("DISPATCH_FAILED")
+                        // A typed refusal keeps its code (nothing was sent); anything else stays DISPATCH_FAILED.
+                        val typed = com.mtolba.printerhubpro.flutter.BridgeErrors.codeOf(error)
+                        com.mtolba.printerhubpro.core.UndoDispatchResult.failed(
+                            if (typed == com.mtolba.printerhubpro.flutter.BridgeErrors.GENERIC) "DISPATCH_FAILED" else typed,
+                            error.message.orEmpty().take(300)
+                        )
                     } finally {
                         if (!sendMayHaveHappened) cleanupTemp()
                     }
@@ -2695,9 +2894,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         val latestJobs = repo.jobs.first()
         val submittedJob = latestJobs.firstOrNull { it.traceId == plan.requestId } ?: latestJobs.firstOrNull()
 
+        // B4's per-request transport record: whether the document went out encrypted and, when it was
+        // sent unencrypted by the user's own choice, the note. Null keys stay null; the UI shows nothing for them.
+        val transport = repo.transportFor(plan.requestId)
         return mapOf(
             "submitted" to true,
             "requestId" to plan.requestId,
+            "transportEncrypted" to transport["transportEncrypted"],
+            "transportNote" to transport["transportNote"],
             "normalizedPageRange" to normalizedRange,
             "selectedPages" to selectedPages.toList().sorted(),
             "effectiveProtocol" to plan.selectedProtocol.name,
@@ -2991,9 +3195,25 @@ class FlutterFrontendActivity : FlutterActivity() {
             "technical" to printer.jobTrackingJson
         )
 
+        // Rows 12.2-12.5: separate tests, run on the IO dispatcher, each with its own status and source.
+        val separateTests = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.mtolba.printerhubpro.intake.PrinterTestRunner().run(
+                com.mtolba.printerhubpro.intake.PrinterTestInput(
+                    host = printer.endpointHost.ifBlank { printer.ip },
+                    identityKnown = printer.endpointClassification.isNotBlank() &&
+                        !printer.endpointClassification.contains("unknown", true),
+                    capabilityTruth = printer.capabilityTruth,
+                    suppliesReported = printer.tonerStatus.isNotBlank() && !printer.tonerStatus.equals("unknown", true),
+                    traysReported = printer.paperStatus.isNotBlank() && !printer.paperStatus.equals("unknown", true),
+                    storedAtMs = 0L, // no stored-at time is recorded, so the screen says so instead of showing now
+                ),
+            ).map { it.toMap() }
+        }
+
         return mapOf(
             "printerId" to printer.id,
             "userMessage" to userMessage,
+            "tests" to separateTests,
             "likelyCause" to printer.healthSummary.ifBlank { "Unknown" },
             "suggestedSteps" to suggestedSteps,
             "domains" to domains,
@@ -3088,8 +3308,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 withContext(Dispatchers.IO) { block() }
             }.onSuccess(result::success)
                 .onFailure { error ->
+                    // The code keeps the refusal's identity; the message always travels with it.
                     result.error(
-                        "flutter_bridge_error",
+                        com.mtolba.printerhubpro.flutter.BridgeErrors.codeOf(error),
                         error.message ?: "Unknown Flutter bridge error",
                         null
                     )
@@ -3498,6 +3719,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 discoveryStageRecords.ifEmpty { buildDiscoveryStages(settings, printers) }
             )
         )
+    }
+
+    override fun onPause() {
+        nfcTagListener.stop()
+        super.onPause()
     }
 
     override fun onDestroy() {

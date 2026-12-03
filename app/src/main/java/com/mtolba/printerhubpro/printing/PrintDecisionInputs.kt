@@ -40,6 +40,7 @@ object PrintDecisionInputs {
             supportedMediaTypes = tokens(printer.supportedMediaTypes),
             supportsColor = colorSupport(printer),
             supportsDuplex = duplexSupport(printer),
+            supportedFlipEdges = flipEdges(printer),
             // Queue depth is not stored today. Claiming 0 would be a guess, so it stays unknown.
             queuedJobs = null,
             isDefault = printer.isDefault,
@@ -51,9 +52,24 @@ object PrintDecisionInputs {
             // the engine's capability scoring stops being a library and starts being behaviour.
             // expectedRemainingMs stays unset on purpose: the queue estimate comes from the live
             // queue, and inventing one here would be exactly the guess this mapper exists to avoid.
-            capabilityTrust = CapabilityTrustRules.resolve(printer, nowMs)
+            capabilityTrust = CapabilityTrustRules.resolve(printer, nowMs),
+            // 29.3: identity as far as the app knows it. A catalog match beats a hint, and the source
+            // says which one it was. No firmware or accessory list is stored, so they stay null.
+            manufacturer = printer.brandHint.takeIf { it.isNotBlank() },
+            model = printer.catalogModelName.takeIf { it.isNotBlank() } ?: printer.modelHint.takeIf { it.isNotBlank() },
+            modelSource = when {
+                printer.catalogModelName.isNotBlank() -> "catalog"
+                printer.modelHint.isNotBlank() -> "hint"
+                else -> ""
+            },
+            supportedResolutionsDpi = parseDpi(printer.supportedResolutions)
         )
     }
+
+    /** 30.2: "600x600dpi, 1200" becomes [600, 1200]. null when nothing readable, never a default. */
+    internal fun parseDpi(raw: String): List<Int>? =
+        Regex("\\d{2,5}").findAll(raw).map { it.value.toInt() }.filter { it in 72..9600 }.distinct().toList()
+            .takeIf { it.isNotEmpty() }
 
     // ---- trays ---------------------------------------------------------------------------
 
@@ -83,7 +99,11 @@ object PrintDecisionInputs {
                     "", "UNKNOWN", "NOT_REPORTED" -> null
                     else -> false
                 },
-                source = entry.optString("sourceProtocol")
+                source = entry.optString("sourceProtocol"),
+                kind = PrintTrayKinds.classify(source),
+                // 31.2: only a stored weight is passed on. The key is the one a tray entry would carry
+                // if the protocol layer reported it; absent or non-positive means not reported.
+                mediaWeightGsm = entry.optInt("mediaWeightGsm", -1).takeIf { it > 0 }
             )
         }
     }
@@ -172,6 +192,16 @@ object PrintDecisionInputs {
             mono -> false
             else -> null
         }
+    }
+
+    /** 34.11: "long"/"short" only when the printer's own duplex modes name them; otherwise unknown (null). */
+    internal fun flipEdges(printer: PrinterDevice): Set<String>? {
+        val values = tokens(printer.supportedDuplexModes)?.map { it.uppercase() } ?: return null
+        val edges = buildSet {
+            if (values.any { it.contains("LONG_EDGE") || it.contains("LONG-EDGE") }) add("long")
+            if (values.any { it.contains("SHORT_EDGE") || it.contains("SHORT-EDGE") }) add("short")
+        }
+        return edges.takeIf { it.isNotEmpty() }
     }
 
     private fun duplexSupport(printer: PrinterDevice): Boolean? {

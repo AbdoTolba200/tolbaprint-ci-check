@@ -82,4 +82,44 @@ class NamingPatternTest {
         )
         assertTrue(naming.all { it.observedAtMs == 1_700_000_000_000L })
     }
+
+    @Test
+    fun theNamingEvidenceNamesWhereTheNameCameFromAndNeverClaimsADhcpLease() {
+        // §51.12: the name source is reverse DNS / the mDNS hostname. An app cannot read another
+        // host's DHCP leases without root, so the evidence must not imply it did.
+        val verdict = DiscoveryFingerprint.evaluate(
+            DiscoveryFingerprint.signalsFromProbe(
+                ip = "192.168.1.30",
+                observedAtMs = 1_700_000_000_000L,
+                openPorts = emptyList(),
+                httpAnswered = false,
+                web80 = false,
+                web443 = false,
+                snmpAnswered = false,
+                protocol = "",
+                protocolConfidence = 0,
+                protocolBanner = "",
+                httpTitle = "",
+                httpServer = "",
+                httpBody = "",
+                snmpSysDescr = "",
+                snmpModel = "",
+                snmpPrinterName = "",
+                macAddress = "",
+                macVendor = "",
+                mdnsServiceType = "",
+                mdnsTxtRecords = emptyList(),
+                reverseDnsName = "HP-LaserJet-M404"
+            )
+        )
+        val naming = verdict.evidence.filter { it.layer == FingerprintLayer.NAMING }
+        assertTrue(
+            "the source must name both channels the app can actually read",
+            naming.any { it.source == "Reverse DNS / mDNS hostname" }
+        )
+        assertTrue(
+            "the claim must say it is not a DHCP lease",
+            naming.any { it.claim.contains("not a DHCP lease") }
+        )
+    }
 }

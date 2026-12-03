@@ -49,7 +49,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         QueuedPrintJobEntity::class,
         PrintDecisionRecordEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -200,6 +200,24 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v13 -> v14 (11.2): print_jobs gains the per-job facts the job centre lists. All five are
+         * nullable with no default on purpose: NULL means "not recorded", which is not "A4", "colour",
+         * "simplex", "no job id" or "zero pages confirmed". Existing rows keep NULL and keep meaning
+         * exactly what they meant.
+         */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN paperSize TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN colorMode TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN duplex INTEGER")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN ippJobId INTEGER")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN confirmedPages INTEGER")
+                // 15.2: printer groups. '' means in no group; it cannot be mistaken for a stored list.
+                db.execSQL("ALTER TABLE printers ADD COLUMN groupKeys TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
          * Every migration, in one place. The production builder and the migration test both read
          * this array, so a new version bump cannot leave one of them behind: a test that lists
          * migrations itself drifts silently the next time the database version moves.
@@ -209,7 +227,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_9_10,
             MIGRATION_10_11,
             MIGRATION_11_12,
-            MIGRATION_12_13
+            MIGRATION_12_13,
+            MIGRATION_13_14
         )
 
         @Volatile

@@ -441,4 +441,63 @@ class DiscoveryFingerprintSignalsTest {
         )
         assertEquals(DeviceBand.CONFIRMED_PRINTER, band)
     }
+
+    @Test
+    fun theCertificateSubjectIsItsOwnEvidence() {
+        // 51.8: CN/O from the certificate the device presented is a signal like any other.
+        // TlsIdentityReaderTest covers the subject parser; this pins the evidence line it
+        // produces, which nothing exercised before.
+        val signals = DiscoveryFingerprint.signalsFromProbe(
+            ip = "192.168.1.72",
+            observedAtMs = at,
+            openPorts = listOf(443),
+            httpAnswered = true,
+            web80 = false,
+            web443 = true,
+            snmpAnswered = false,
+            protocol = "",
+            protocolConfidence = 0,
+            protocolBanner = "",
+            httpTitle = "",
+            httpServer = "",
+            httpBody = "",
+            snmpSysDescr = "",
+            snmpModel = "",
+            snmpPrinterName = "",
+            macAddress = "",
+            macVendor = "",
+            mdnsServiceType = "",
+            mdnsTxtRecords = emptyList(),
+            reverseDnsName = "",
+            tlsCommonName = "HP LaserJet M404dn",
+            tlsOrganization = "Hewlett-Packard"
+        )
+        val verdict = DiscoveryFingerprint.evaluate(signals)
+        val tls = verdict.evidence.filter { it.layer == FingerprintLayer.TLS }
+        assertEquals("the certificate subject must be one evidence line", 1, tls.size)
+        assertEquals(15, tls.first().weight)
+        assertTrue(tls.first().source.isNotBlank())
+        assertEquals(at, tls.first().observedAtMs)
+    }
+
+    @Test
+    fun aDeviceThatOnlySpeaksAVendorProtocolStaysUnknown() {
+        // 51.1: the device the user can see on the desk that no standard protocol answers.
+        // A vendor protocol on a non-standard port is a sign of life and nothing else: it is
+        // listed, it carries no type claim, and it is never offered for printing.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.73",
+                observedAtMs = at,
+                openPorts = listOf(3000),
+                respondingPorts = listOf(3000)
+            )
+        )
+        assertEquals(DeviceBand.UNKNOWN_DEVICE, verdict.band)
+        assertEquals(0, verdict.confidence)
+        assertTrue("no layer answered, so there is no evidence to claim", verdict.evidence.isEmpty())
+        assertFalse(verdict.mayBeOfferedForPrinting)
+        assertEquals(DeviceAction.IGNORE, verdict.primaryAction)
+        assertEquals(DeviceListing.LISTED_UNKNOWN, DiscoveryFingerprint.listingFor(verdict, true))
+    }
 }

@@ -370,7 +370,9 @@ data class PrinterDevice(
      * historyDao.insertSupplySnapshot, and on the printer itself inkLevelsJson, tonerStatus and
      * consumablesTruth. This column is unpopulated storage, not a report.
      */
-    val consumablesJson: String? = null
+    val consumablesJson: String? = null,
+    /** 15.2: the user's printer groups this printer belongs to, as PrinterGroups.serializeStored writes them. '' = in none. */
+    @ColumnInfo(defaultValue = "''") val groupKeys: String = ""
 )
 
 @Entity(tableName = "print_jobs")
@@ -401,7 +403,17 @@ data class PrintJob(
     val diagnosticLog: String = "",
     val pageRange: String = "All",
     val scalingMode: String = "Fit to page",
-    val targetGroup: String = "فردي"
+    val targetGroup: String = "فردي",
+    /** 11.2: paper size the job asked for. null = not recorded (printer default), never an invented A4. */
+    val paperSize: String? = null,
+    /** 11.2: colour mode the job asked for ("COLOR"/"MONO"...). null = not recorded. */
+    val colorMode: String? = null,
+    /** 11.2: true/false only when the job set sides; null = not recorded. */
+    val duplex: Boolean? = null,
+    /** 11.2: the printer's own IPP job-id, when it returned one. null = none was returned or kept. */
+    val ippJobId: Int? = null,
+    /** 11.2: pages the printer confirmed. null = unconfirmed, which is not zero. */
+    val confirmedPages: Int? = null
 )
 
 @Entity(

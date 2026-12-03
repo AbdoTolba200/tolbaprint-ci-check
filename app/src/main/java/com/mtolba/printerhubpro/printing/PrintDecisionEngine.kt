@@ -163,6 +163,18 @@ object PrintDecisionEngine {
         if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == false) {
             warnings += Reason("DUPLEX_UNAVAILABLE", "الوجهين غير مدعوم على هذه الطابعة؛ ستُطبع على وجه واحد.", chosenSnapshot.capabilitySource)
         }
+        if (needs.pageSizes.filter { it.isNotBlank() }.distinct().size > 1) {
+            warnings += Reason("MIXED_PAGE_SIZES", "المستند يحتوي أكثر من مقاس صفحة؛ درج واحد لا يخدمها كلها، راجع الخطة.", null)
+        }
+        if (needs.minDpi != null && chosenSnapshot.supportedResolutionsDpi == null) {
+            warnings += Reason("RESOLUTION_UNCONFIRMED", "الطابعة لم تعلن دقاتها المدعومة.", chosenSnapshot.capabilitySource)
+        }
+        if (needs.collate == true && chosenSnapshot.supportsCollate == null) {
+            warnings += Reason("COLLATE_UNCONFIRMED", "الطابعة لم تؤكد دعم ترتيب النسخ.", chosenSnapshot.capabilitySource)
+        }
+        if (!needs.finishing.isNullOrBlank() && chosenSnapshot.supportedFinishings == null) {
+            warnings += Reason("FINISHING_UNCONFIRMED", "الطابعة لم تعلن التشطيبات المدعومة.", chosenSnapshot.capabilitySource)
+        }
         // 29.5 / 30.5: capability values that came from a model file or an old read are shown as what
         // they are. When the document depends on one of them, the user is told the result may differ
         // instead of being told the printer is confirmed.
@@ -272,6 +284,32 @@ object PrintDecisionEngine {
         if (needs.wantsDuplex && snapshot.supportsDuplex == false) {
             blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
         }
+        // 34.11: a flip edge is refused only when the printer listed its edges and the wanted one is not there.
+        val edges = snapshot.supportedFlipEdges
+        if (needs.wantsDuplex && needs.flipEdge != null && edges != null && needs.flipEdge !in edges) {
+            blockers += Reason("FLIP_EDGE_UNSUPPORTED", "اتجاه التقليب المطلوب (${needs.flipEdge}) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource)
+        }
+        // 30.2: collation and finishing are hard constraints only when the printer said no. Not
+        // reporting them is unknown, which becomes a warning later and never a rejection.
+        if (needs.collate == true && snapshot.supportsCollate == false) {
+            blockers += Reason("COLLATE_UNSUPPORTED", "الترتيب (Collate) مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
+        }
+        needs.finishing?.takeIf { it.isNotBlank() }?.let { wanted ->
+            val reported = snapshot.supportedFinishings
+            if (reported != null && reported.none { it.equals(wanted, ignoreCase = true) }) {
+                blockers += Reason("FINISHING_UNSUPPORTED", "التشطيب $wanted مطلوب والطابعة لا تعلنه.", snapshot.capabilitySource)
+            }
+        }
+        // 30.2: weight. Blocked only when every tray reported a weight and none is close to the one
+        // needed; a tray with no reported weight keeps the printer eligible (unknown, not a mismatch).
+        needs.mediaWeightGsm?.let { wanted ->
+            val weights = snapshot.trays.map { it.mediaWeightGsm }
+            if (weights.isNotEmpty() && weights.all { it != null } &&
+                weights.none { kotlin.math.abs(it!! - wanted) <= wanted / 10 }
+            ) {
+                blockers += Reason("WEIGHT_UNSUPPORTED", "لا درج معلن يحمل ورقًا بوزن $wanted جم.", snapshot.stateSource)
+            }
+        }
         // 7a3: block only when the printer's list is readable and really lacks the size. An
         // unreadable entry is unknown, not a mismatch, so it must not reject the printer.
         if (needs.mediaSize != null && snapshot.supportedMediaSizes != null) {
@@ -297,6 +335,27 @@ object PrintDecisionEngine {
             }
         }
 
+        // 29.2 / 30.2: every distinct page size inside the document has to be one the printer lists,
+        // under the same rule as the main size: a rejection needs a fully readable list with no match.
+        // Orientation is deliberately not a constraint: it is not a printer capability, the page is
+        // rotated to fit, so it is recorded in the plan and never used to reject a printer.
+        if (snapshot.supportedMediaSizes != null) {
+            needs.pageSizes.filter { it.isNotBlank() && it != needs.mediaSize }.distinct().forEach { size ->
+                val verdicts = snapshot.supportedMediaSizes.mapNotNull { MediaSizeKey.compatible(size, it) }
+                val allReadable = verdicts.size == snapshot.supportedMediaSizes.size
+                if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
+                    blockers += Reason("PAGE_SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس $size الموجود في المستند.", snapshot.capabilitySource)
+                }
+            }
+        }
+        // 30.2: resolution. Rejected only when the printer reported its resolutions and the best one
+        // is below what the job needs.
+        needs.minDpi?.let { wanted ->
+            val reported = snapshot.supportedResolutionsDpi
+            if (reported != null && reported.isNotEmpty() && reported.max() < wanted) {
+                blockers += Reason("RESOLUTION_UNSUPPORTED", "المهمة تحتاج $wanted نقطة/بوصة وأعلى دقة معلنة ${reported.max()}.", snapshot.capabilitySource)
+            }
+        }
         // 6k0-consumers: the tray JSON has carried one entry per output bin since 6k0, but nothing read
         // them, so a printer with every bin full was still chosen and the job stalled on the far side. A
         // bin is full only when the printer says FULL: an unreported bin is unknown, not full and not empty.
@@ -586,7 +645,11 @@ data class ReportedTray(
     val levelPercent: Int? = null,
     val ready: Boolean? = null,
     val source: String = "",
-    val ageSeconds: Long = 0
+    val ageSeconds: Long = 0,
+    /** 31.1: what kind of feed this is, from its reported label; UNKNOWN when the label says nothing. */
+    val kind: TrayKind = TrayKind.UNKNOWN,
+    /** 31.2: reported paper weight in g/m2; null means the printer did not say. */
+    val mediaWeightGsm: Int? = null
 )
 
 /** One output bin (spec 5.4). */
@@ -637,7 +700,24 @@ data class PrinterSnapshot internal constructor(
      * 29.5 / 30.5: where this printer's capability values came from, how old they are, and whether the
      * printer itself confirmed them. null means no trust was computed, which claims nothing either way.
      */
-    val capabilityTrust: CapabilityTrust? = null
+    val capabilityTrust: CapabilityTrust? = null,
+    /** 34.26: null means the printer never said whether it collates; recovery then asks instead of assuming. */
+    val supportsCollate: Boolean? = null,
+    /** 34.26: finishings the printer reported (e.g. "staple"); null means not reported, never "none". */
+    val supportedFinishings: List<String>? = null,
+    /** 29.3: who made it, as far as the app knows. null means unknown, never a guess. */
+    val manufacturer: String? = null,
+    /** 29.3: the model, and [modelSource] says whether it is a catalog match or only a hint. */
+    val model: String? = null,
+    val modelSource: String = "",
+    /** 29.3: null because the app stores no firmware version today; nothing fills this by inference. */
+    val firmware: String? = null,
+    /** 29.3: installed accessories (duplex unit, finisher...) when the printer reported them; null = not reported. */
+    val accessories: List<String>? = null,
+    /** 30.2: resolutions the printer reported, in dpi; null means not reported. */
+    val supportedResolutionsDpi: List<Int>? = null,
+    /** 34.11: duplex flip edges the printer reported, "long" and/or "short". null means not reported, never "both". */
+    val supportedFlipEdges: Set<String>? = null
 )
 
 /** What the document needs (spec §32 output, filled by the document engine or the UI). */
@@ -649,7 +729,21 @@ data class JobNeeds(
     val mediaSize: String? = null,
     val mediaType: String? = null,
     val quality: String? = null,
-    val selectedPages: Int? = null
+    val selectedPages: Int? = null,
+    /** 34.11: the copies must come out collated. null means the user did not ask. */
+    val collate: Boolean? = null,
+    /** 29.2: "portrait" or "landscape" when the document dictates it; null when it does not. */
+    val orientation: String? = null,
+    /** 29.2: distinct page sizes inside the document, when the reader could tell. */
+    val pageSizes: List<String> = emptyList(),
+    /** 30.2: paper weight the job needs, in g/m2; null means the job does not constrain it. */
+    val mediaWeightGsm: Int? = null,
+    /** 34.11: a finishing the job needs (e.g. "staple"). null means none was asked for. */
+    val finishing: String? = null,
+    /** 30.2: the lowest resolution the job needs in dpi; null means the job does not constrain it. */
+    val minDpi: Int? = null,
+    /** 34.11: duplex flip direction, "long" or "short" edge. null means the user did not choose one. */
+    val flipEdge: String? = null
 ) {
     /** Pages that will actually come out, when the page count is known. */
     val effectivePages: Int?

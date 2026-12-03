@@ -1,4 +1,6 @@
-#[cfg(test)]
+// Spec 47.4 opt-in field log schema + writer. Compiled in all builds; nothing calls it yet
+// (call sites and the Kotlin sink are separate), hence the allow.
+#[allow(dead_code)]
 mod perf_budget;
 mod label;
 mod capabilities;
@@ -1044,7 +1046,29 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                         }
                     }).collect::<Vec<_>>(),
                     "confidence": capabilities.confidence,
-                    "sourceProtocols": capabilities.source_protocols
+                    "sourceProtocols": capabilities.source_protocols,
+                    // §6.13: the trays the device named, with the kind read from its own
+                    // keyword, the attribute they came from, and a paper state that is
+                    // "unknown" unless the device reported a level. The tray card needs all
+                    // three; without them it can only show a list of names.
+                    "inputTrays": capabilities.input_trays.iter().map(|t| {
+                        json!({
+                            "id": t.id,
+                            "name": t.name,
+                            "kind": t.kind,
+                            "source": t.source,
+                            "paperState": t.paper_state,
+                            "capacity": t.capacity,
+                            "currentLevel": t.current_level
+                        })
+                    }).collect::<Vec<_>>(),
+                    "outputTrays": capabilities.output_trays.iter().map(|t| {
+                        json!({
+                            "id": t.id,
+                            "name": t.name,
+                            "capacity": t.capacity
+                        })
+                    }).collect::<Vec<_>>()
                 },
                 "queryTimeMs": result.query_time_ms,
                 "protocolsUsed": result.protocols_used,

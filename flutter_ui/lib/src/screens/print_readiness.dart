@@ -112,9 +112,12 @@ class DocumentSupportInfo {
 }
 
 class DocumentSupportCheck {
-  static const _unsupported = {
-    'xlsx', 'xlsm', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf', 'doc',
-  };
+  /// Formats the native router prints as TEXT ONLY, with the native note (spec 8.46: never claim
+  /// support from readable text). None of these is "supported" and none is "unsupported": the file
+  /// prints, and the layout is lost. The notes mirror DocxTextExtractor.NOTE_* word for word in Arabic.
+  static const _sheets = {'xlsx', 'xlsm', 'xls', 'ods'};
+  static const _slides = {'pptx', 'ppt', 'odp'};
+  static const _textDocs = {'docx', 'odt', 'rtf', 'doc'};
 
   static const _imageExts = {
     'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff',
@@ -162,20 +165,28 @@ class DocumentSupportCheck {
     final name = fileName.trim().toLowerCase();
     final dot = name.lastIndexOf('.');
     final ext = dot < 0 ? '' : name.substring(dot + 1);
-    if (ext == 'docx') {
+    if (_sheets.contains(ext)) {
       return DocumentSupportInfo(
         DocumentSupport.textOnly,
         ar
-            ? 'ملف Word: هيتطبع النص فقط بدون التنسيق والصور. لو محتاج الشكل الأصلي احفظه PDF.'
-            : 'Word file: only the text prints, without formatting or images. Save as PDF to keep the layout.',
+            ? 'يُطبع النص فقط: كل صف في سطر، والخلايا مفصولة بعلامة جدولة؛ التنسيق والألوان والصور لا تُطبع.'
+            : 'Text only: one row per line, cells separated by a tab. Formatting, colours and images are not printed.',
       );
     }
-    if (_unsupported.contains(ext)) {
+    if (_slides.contains(ext)) {
       return DocumentSupportInfo(
-        DocumentSupport.unsupported,
+        DocumentSupport.textOnly,
         ar
-            ? 'الصيغة دي مش مدعومة للطباعة المباشرة. افتح الملف في تطبيقه وصدّره PDF، وبعدين اختاره هنا.'
-            : 'This format cannot be printed directly. Open it in its app, export to PDF, then pick it here.',
+            ? 'تُطبع الشرائح كنص، شريحة بعد شريحة؛ التخطيط والخلفيات والصور لا تُطبع.'
+            : 'Slides print as text, one after another. Layout, backgrounds and images are not printed.',
+      );
+    }
+    if (_textDocs.contains(ext)) {
+      return DocumentSupportInfo(
+        DocumentSupport.textOnly,
+        ar
+            ? 'يُطبع النص فقط: التنسيق والجداول والصور والألوان لا تُطبع.'
+            : 'Text only: formatting, tables, images and colours are not printed.',
       );
     }
     if (documentFormats.isNotEmpty && (ext == 'pdf' || _imageExts.contains(ext))) {

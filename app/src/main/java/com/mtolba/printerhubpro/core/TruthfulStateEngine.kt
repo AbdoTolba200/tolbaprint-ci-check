@@ -95,7 +95,7 @@ object TruthfulStateEngine {
             }
         }.toString()
 
-        val trayStatusJson = buildTrayStatusJson(merged.trays, merged.outputTrays)
+        val trayStatusJson = buildTrayStatusJson(merged.trays, merged.outputTrays, ippResult?.mediaColReady.orEmpty())
 
         // I-3 (spec §5.3): real SNMP consumable readings become honest K/C/M/Y levels.
         // mergeCapabilityStatus only emits a non-negative levelPercent when the raw

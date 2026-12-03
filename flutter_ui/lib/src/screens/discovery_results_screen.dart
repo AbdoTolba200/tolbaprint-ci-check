@@ -8,6 +8,7 @@ import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../widgets/device_classifications_panel.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
@@ -467,6 +468,13 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
         // below the live results. Rebuilt (and re-fetched) when a scan settles.
         return Column(
           children: [
+            const SizedBox(height: 24),
+            // Rows 51.15-51.29: devices the core classified, each with its one action. Hides itself when empty.
+            DeviceClassificationsPanel(
+              key: ValueKey('disc-classes-$_historyEpoch'),
+              bridge: widget.bridge,
+              lang: Localizations.localeOf(context).languageCode,
+            ),
             const SizedBox(height: 24),
             _DiscoveryHistorySection(
               key: ValueKey('disc-history-$_historyEpoch'),

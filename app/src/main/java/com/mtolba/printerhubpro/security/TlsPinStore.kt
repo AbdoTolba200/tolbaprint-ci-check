@@ -143,7 +143,29 @@ object TlsPinStore {
         val seen = allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) }
         if (seen.none { it.isNotBlank() }) return TrustOutcome.NOT_PRESENTED_NOW
         if (!anySeenEquals(fp, seen)) return TrustOutcome.CERT_CHANGED_SINCE_SHOWN
-        return if (trust(host, port, fp, aliases)) TrustOutcome.PINNED else TrustOutcome.STORE_UNAVAILABLE
+        return if (trust(host, port, fp, aliases)) {
+            TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.TRUSTED_BY_USER, fp)
+            TrustOutcome.PINNED
+        } else {
+            TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.TRUST_NOT_STORED, fp)
+            TrustOutcome.STORE_UNAVAILABLE
+        }
+    }
+
+    /**
+     * Spec 42.5: call when a status read shows the printer presents a different certificate than the
+     * pinned one. The engine already refuses that handshake; this writes the refusal into the operations
+     * log. Returns true when a refusal was recorded.
+     */
+    fun auditStatus(host: String, port: Int, status: Status): Boolean {
+        if (status.state != State.PINNED_CHANGED) return false
+        // Status is polled; the same refusal is written once, not once per poll.
+        val k = key(host, port)
+        val fp = normalize(status.presented)
+        val last = TlsDecisionLog.all().lastOrNull { key(it.host, it.port) == k }
+        if (last != null && last.decision == TlsDecisionLog.Decision.REFUSED_FINGERPRINT_CHANGED && last.fingerprint == fp) return false
+        TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.REFUSED_FINGERPRINT_CHANGED, status.presented)
+        return true
     }
 
     fun trust(host: String, port: Int, fingerprint: String, aliases: Collection<String> = emptyList()): Boolean {
@@ -156,6 +178,7 @@ object TlsPinStore {
     }
 
     fun clear(host: String, port: Int, aliases: Collection<String> = emptyList()) {
+        TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.PIN_CLEARED, pinned(host, port))
         prefs?.edit()?.remove(key(host, port))?.apply()
         applyForAliases(host, aliases, port)
     }

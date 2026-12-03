@@ -152,7 +152,7 @@ object PrintOrchestrator {
         }
 
         val record = buildList {
-            add("plan: needs(pages=${needs.pages ?: "?"}, copies=${needs.copies}, color=${needs.colorContent ?: "?"}, duplex=${needs.wantsDuplex}, size=${needs.mediaSize ?: "?"})")
+            add("plan: needs(pages=${needs.pages ?: "?"}, copies=${needs.copies}, color=${needs.colorContent ?: "?"}, duplex=${needs.wantsDuplex}, size=${needs.mediaSize ?: "?"}, orientation=${needs.orientation ?: "?"}, pageSizes=${needs.pageSizes.joinToString("/").ifEmpty { "?" }}, collate=${needs.collate ?: "?"}, finishing=${needs.finishing ?: "-"}, weight=${needs.mediaWeightGsm ?: "-"})")
             addAll(effectiveDecision.snapshotFacts)
             add("selection=$selection chosen=${chosenSnapshot?.printerId ?: "none"} ranked=${ranked.joinToString(",") { "${it.printerId}:${it.score}" }}")
             add("alternatives=${alternatives.joinToString(",") { it.printerId }}")

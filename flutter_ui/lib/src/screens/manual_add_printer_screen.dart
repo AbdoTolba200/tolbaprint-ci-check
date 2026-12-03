@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
+import '../models/print_service_nfc.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -60,7 +61,28 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    // Row 3.1: a tapped NFC tag prefills the address. The user still presses probe and save.
+    widget.bridge.nfcTag.addListener(_onNfcTag);
+    widget.bridge.startNfcTagListening();
+  }
+
+  void _onNfcTag() {
+    final tag = widget.bridge.nfcTag.value;
+    final hp = tag == null ? null : nfcHostPort(tag.discoveryTarget);
+    if (hp == null || !mounted) return;
+    setState(() {
+      _hostController.text = hp.host;
+      if (hp.port != null) _portController.text = '${hp.port}';
+      _probeResult = null;
+    });
+  }
+
+  @override
   void dispose() {
+    widget.bridge.nfcTag.removeListener(_onNfcTag);
+    widget.bridge.stopNfcTagListening();
     _nameController.dispose();
     _hostController.dispose();
     _protocolController.dispose();

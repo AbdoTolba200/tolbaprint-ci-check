@@ -19,7 +19,9 @@ data class DocumentFacts(
     /** Pages that are image-only (scanned) when the reader could tell. */
     val scannedPages: Int? = null,
     /** Pages that carry any non-greyscale content, when the reader could tell. */
-    val colourPages: Int? = null
+    val colourPages: Int? = null,
+    /** Pages with no content when the reader could tell (spec 38.7). Null means it could not tell. */
+    val blankPages: Int? = null
 )
 
 data class DocumentEstimate(
@@ -125,6 +127,15 @@ object DocumentPlanEstimator {
             )
         }
 
+        val blank = facts.blankPages ?: 0
+        if (blank > 0) {
+            warnings += Reason(
+                "BLANK_PAGES",
+                "$blank صفحة تبدو فارغة؛ ستُطبع ما لم تُلغَ من التحديد.",
+                null
+            )
+        }
+
         return DocumentEstimate(
             impressions = impressions,
             sheets = sheets,
@@ -199,11 +210,26 @@ object DocumentJobPlanner {
                 "duplex"
             )
         }
-        if ((facts.colourPages ?: 0) == 0) {
+        // Unknown colour (null) is not "no colour": only a reader that counted zero may say so.
+        if (facts.colourPages == 0) {
             out += Reason(
                 "SUGGEST_DRAFT",
                 "لا تحتوي صفحات المستند على ألوان؛ جودة مسودة أو أبيض وأسود تكفي. اقتراح قابل للتغيير.",
                 "quality"
+            )
+        }
+        if ((facts.blankPages ?: 0) > 0) {
+            out += Reason(
+                "SUGGEST_SKIP_BLANK",
+                "${facts.blankPages} صفحة فارغة؛ يمكن استبعادها وتوفير ورق. اقتراح قابل للتغيير.",
+                "pages"
+            )
+        }
+        if (pages != null && pages >= 8 && (facts.scannedPages ?: 0) == 0) {
+            out += Reason(
+                "SUGGEST_NUP",
+                "المستند $pages صفحة؛ طباعة صفحتين في الورقة (N-up) توفّر ورقًا إن كان الخط يبقى مقروءًا. اقتراح قابل للتغيير.",
+                "nup"
             )
         }
         if ((facts.scannedPages ?: 0) > 0) {

@@ -5,8 +5,9 @@
 //!
 //! SAFETY property under test: the engine must only ever WRITE the documented
 //! read-only probe payloads (HTTP GET, IPP Get-Printer-Attributes POST with
-//! op 0x000B, LPD bad-command byte, TLS ClientHello only after a server-first
-//! 0x16 0x03 record) — no print data, ever.
+//! op 0x000B, LPD bad-command byte, the eSCL capability GET, the SLPv2 service
+//! request datagram, TLS ClientHello only after a server-first 0x16 0x03
+//! record) — no print data, ever.
 
 mod support;
 
@@ -80,6 +81,14 @@ fn http_400() -> Vec<u8> {
         .to_vec()
 }
 
+fn http_404() -> Vec<u8> {
+    b"HTTP/1.0 404 Not Found\r\nServer: CUPS/2.4.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        .to_vec()
+}
+
+/// A real eSCL ScannerCapabilities document (the shape HP/Mopria devices return).
+const ESCL_CAPABILITIES_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\nContent-Length: 236\r\nConnection: close\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?><scan:ScannerCapabilities xmlns:scan=\"http://schemas.hp.com/eSCL\" xmlns:pwg=\"http://www.pwg.org/schemas/2010/12/sm\"><pwg:Version>2.63</pwg:Version><scan:Flatbed><scan:Platen><scan:PlatenInputCaps/></scan:Platen></scan:Flatbed></scan:ScannerCapabilities>";
+
 #[derive(Clone, Copy)]
 enum Mode {
     /// GET → CUPS-style HTML; POST → valid Get-Printer-Attributes IPP body;
@@ -99,6 +108,9 @@ enum Mode {
     GreetText,
     /// Greets with "HP JetDirect\r\n", then reads silently.
     JetDirectBanner,
+    /// A multifunction device: GET / → CUPS HTML, GET /eSCL/ScannerCapabilities →
+    /// a real eSCL document, any other eSCL path → 404, POST → 404. Never greets.
+    EsclMfp,
     /// Sleeps `ms` before even reading — simulates an overloaded/slow host.
     Sleep(u64),
     /// Like Silent but bound to an explicit port (used for 127.0.0.1:9100).
@@ -206,6 +218,24 @@ fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>
                 }
             }
         }
+        Mode::EsclMfp => {
+            let request = read_settled(stream);
+            log.lock().unwrap().push(request.clone());
+            let response: Vec<u8> = if request.starts_with(b"GET /eSCL/ScannerCapabilities") {
+                ESCL_CAPABILITIES_RESPONSE.to_vec()
+            } else if request.starts_with(b"GET /eSCL/") {
+                http_404()
+            } else if request.starts_with(b"GET") {
+                GET_RESPONSE.to_vec()
+            } else if request.starts_with(b"POST") {
+                http_404()
+            } else {
+                http_400()
+            };
+            let _ = stream.write_all(&response);
+            let _ = stream.flush();
+            drain_read(stream);
+        }
         Mode::Cups | Mode::CupsIppError => {
             let request = read_settled(stream);
             log.lock().unwrap().push(request.clone());
@@ -294,7 +324,11 @@ fn assert_probe_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_post: 
         if received.is_empty() {
             continue;
         }
+        // §51.12: the eSCL capability GETs are the only two paths this engine may ask
+        // for on an HTTP port, and both are plain read-only GETs.
         let is_safe = received.starts_with(b"GET / HTTP/1.0")
+            || received.starts_with(b"GET /eSCL/ScannerCapabilities HTTP/1.0")
+            || received.starts_with(b"GET /eSCL/ScannerStatus HTTP/1.0")
             || received.starts_with(b"POST /ipp/print HTTP/1.0")
             || received.starts_with(b"POST / HTTP/1.0")
             || received == b"\x01print\n";
@@ -749,10 +783,139 @@ fn report_serialization_is_camel_case_json() {
         "\"supportsLpd\"",
         "\"supportsPjl\"",
         "\"supportsTls\"",
+        "\"supportsEscl\"",
+        "\"esclPath\"",
+        "\"slpAnswered\"",
         "\"rawSnippets\"",
     ] {
         assert!(json.contains(field), "missing {field} in {json}");
     }
     assert!(json.contains("\"supportsIpp\":true"));
     assert!(json.contains("\"isPrinterRelated\":true"));
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (16): eSCL / AirScan (§51.12) — a scanner is claimed only when the
+// device actually answered with an eSCL document
+// ---------------------------------------------------------------------------
+
+#[test]
+fn escl_capabilities_confirm_a_scanner_and_only_gets_are_written() {
+    let server = spawn_scripted(12, Mode::EsclMfp);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert!(
+        report.supports_escl,
+        "an eSCL document must set the flag: {:?}",
+        report.evidence
+    );
+    assert_eq!(
+        report.escl_path.as_deref(),
+        Some("/eSCL/ScannerCapabilities"),
+        "the path that answered is the path reported"
+    );
+    assert!(evidence_contains(
+        &report,
+        "escl: GET /eSCL/ScannerCapabilities"
+    ));
+    assert!(report.is_printer_related, "an eSCL answer is printer-family evidence");
+    // The GET / before it returned HTTP, so the engine also sent its documented
+    // Get-Printer-Attributes POST; that is allowed and checked inside the helper.
+    assert_probe_uses_only_safe_writes(&server, true);
+}
+
+#[test]
+fn a_host_that_answers_html_instead_of_escl_does_not_claim_a_scanner() {
+    // §51.12/§16: the CUPS server answers 200 HTML to every GET, including both eSCL
+    // paths. A 200 is not a scanner; only an eSCL document is.
+    let server = spawn_scripted(12, Mode::Cups);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert!(!report.supports_escl, "no eSCL document answered, so no scanner");
+    assert!(report.escl_path.is_none());
+    assert!(evidence_contains(&report, "escl: no eSCL endpoint answered"));
+    assert_probe_uses_only_safe_writes(&server, true);
+}
+
+#[test]
+fn a_port_without_http_evidence_is_never_asked_for_a_scanner() {
+    let server = spawn_scripted(8, Mode::Silent);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 800);
+
+    assert!(!report.supports_escl);
+    assert!(evidence_contains(
+        &report,
+        "escl: probe skipped (no HTTP-layer evidence on this port)"
+    ));
+    for received in server.received() {
+        assert!(
+            !received.starts_with(b"GET /eSCL/"),
+            "an eSCL path must never reach a channel that did not prove HTTP"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario (17): SLP on UDP 427 (§51.5) — one datagram, one bounded reply, and
+// only a real SLPv2 reply counts as an answer
+// ---------------------------------------------------------------------------
+
+#[test]
+fn slp_service_request_is_answered_by_a_real_slpv2_reply() {
+    use std::net::UdpSocket;
+    let socket = UdpSocket::bind("127.0.0.1:0").expect("bind udp");
+    let port = socket.local_addr().expect("local_addr").port();
+    let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_for_thread = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1400];
+        if let Ok((n, peer)) = socket.recv_from(&mut buf) {
+            seen_for_thread.lock().unwrap().push(buf[..n].to_vec());
+            // SLPv2 Service Reply: version 2, function 7, empty body.
+            let _ = socket.send_to(&[2u8, 7, 0, 0, 0], peer);
+        }
+    });
+
+    assert!(adaptive_probe::slp_probe_on("127.0.0.1", port as i32, 600));
+
+    let requests = seen.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1, "one datagram, never a retransmission storm");
+    let request = &requests[0];
+    assert_eq!(request[0], 2, "SLPv2");
+    assert_eq!(request[1], 1, "service request");
+    assert!(
+        find_sub(request, b"service:printer").is_some(),
+        "asks for the printer service type"
+    );
+}
+
+#[test]
+fn a_non_slp_datagram_is_not_an_slp_answer() {
+    use std::net::UdpSocket;
+    let socket = UdpSocket::bind("127.0.0.1:0").expect("bind udp");
+    let port = socket.local_addr().expect("local_addr").port();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1400];
+        if let Ok((_n, peer)) = socket.recv_from(&mut buf) {
+            let _ = socket.send_to(b"HTTP/1.1 200 OK\r\n\r\n", peer);
+        }
+    });
+    assert!(
+        !adaptive_probe::slp_probe_on("127.0.0.1", port as i32, 600),
+        "a stray datagram is not an SLPv2 reply"
+    );
+}
+
+#[test]
+fn a_silent_udp_port_is_not_an_slp_answer_and_does_not_hang() {
+    use std::net::UdpSocket;
+    let socket = UdpSocket::bind("127.0.0.1:0").expect("bind udp");
+    let port = socket.local_addr().expect("local_addr").port();
+    let started = Instant::now();
+    assert!(!adaptive_probe::slp_probe_on("127.0.0.1", port as i32, 300));
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the wait is bounded by the timeout, not by the socket"
+    );
+    drop(socket);
 }

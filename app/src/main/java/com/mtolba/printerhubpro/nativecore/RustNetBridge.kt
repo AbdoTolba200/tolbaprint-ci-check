@@ -108,7 +108,9 @@ object RustNetBridge {
         /** Content-derived key of one user submission. Empty = the job is not keyed (today's behaviour). */
         val idempotencyKey: String = "",
         /** True only for a send the user confirmed after an uncertain-outcome refusal. */
-        val resendUncertain: Boolean = false
+        val resendUncertain: Boolean = false,
+        /** Spec 22.1: the user allowed this printer to receive a document over plain ipp://. Default false. */
+        val allowPlaintextDocument: Boolean = false
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -158,8 +160,16 @@ object RustNetBridge {
         val jobState: Int = -1,
         /** "failed" = definitive; "uncertain" = request reached the wire, outcome unknown — never auto-retry. */
         val outcome: String = "failed",
-        val error: String
+        val error: String,
+        /** Spec 22.1: true only when this exchange ran inside TLS. */
+        val transportEncrypted: Boolean = false,
+        /** Non-empty only when the document went out unencrypted by the user's choice. */
+        val transportNote: String = "",
+        /** Spec 31.2 / 34: media-col-ready entries. mediaWeightGsm is null when the printer did not report it (Unknown). */
+        val mediaColReady: List<MediaColReadyEntry> = emptyList()
     )
+
+    data class MediaColReadyEntry(val mediaSource: String, val mediaWeightGsm: Int?)
 
     data class TcpProbeResult(
         val ok: Boolean,
@@ -200,6 +210,12 @@ object RustNetBridge {
         val supportsRaw: Boolean = false,
         val supportsLpd: Boolean = false,
         val supportsTls: Boolean = false,
+        /** §51.12: an eSCL / AirScan endpoint answered with an eSCL document on this port. */
+        val supportsEscl: Boolean = false,
+        /** The eSCL path that answered, when one did. */
+        val esclPath: String? = null,
+        /** §51.5: the host answered an SLPv2 service request on UDP 427 (host-level). */
+        val slpAnswered: Boolean = false,
         val reason: String = ""
     )
 
@@ -814,6 +830,9 @@ object RustNetBridge {
             supportsRaw = obj.optBoolean("supportsRaw", false),
             supportsLpd = obj.optBoolean("supportsLpd", false),
             supportsTls = obj.optBoolean("supportsTls", false),
+            supportsEscl = obj.optBoolean("supportsEscl", false),
+            esclPath = obj.optString("esclPath").ifBlank { null },
+            slpAnswered = obj.optBoolean("slpAnswered", false),
             reason = obj.optString("reason")
         )
     }
@@ -849,6 +868,9 @@ object RustNetBridge {
                         supportsRaw = item.optBoolean("supportsRaw", false),
                         supportsLpd = item.optBoolean("supportsLpd", false),
                         supportsTls = item.optBoolean("supportsTls", false),
+                        supportsEscl = item.optBoolean("supportsEscl", false),
+                        esclPath = item.optString("esclPath").ifBlank { null },
+                        slpAnswered = item.optBoolean("slpAnswered", false),
                         reason = item.optString("reason")
                     )
                 )
@@ -1063,6 +1085,7 @@ object RustNetBridge {
             if (jobOptions.securePrintRequested) put("securePrintRequested", true)
             if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
             if (jobOptions.resendUncertain) put("resendUncertain", true)
+            if (jobOptions.allowPlaintextDocument) put("allowPlaintextDocument", true)
         }.toString()
 
     fun ippPrintJob(
@@ -1246,8 +1269,24 @@ object RustNetBridge {
             jobId = obj.optInt("jobId", -1),
             jobState = obj.optInt("jobState", -1),
             outcome = obj.optString("outcome", "failed"),
-            error = obj.optString("error")
+            error = obj.optString("error"),
+            transportEncrypted = obj.optBoolean("transportEncrypted", false),
+            transportNote = obj.optString("transportNote"),
+            mediaColReady = parseMediaColReady(obj.optJSONArray("mediaColReady"))
         )
+    }
+
+    internal fun parseMediaColReady(arr: JSONArray?): List<MediaColReadyEntry> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val source = item.optString("mediaSource").trim()
+                if (source.isEmpty()) continue
+                val w = if (item.has("mediaWeightGsm")) item.optInt("mediaWeightGsm", -1) else -1
+                add(MediaColReadyEntry(source, w.takeIf { it > 0 }))
+            }
+        }
     }
 
     private fun parseSnmpResult(

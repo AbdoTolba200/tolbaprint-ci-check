@@ -15,7 +15,8 @@ import org.json.JSONObject
  */
 internal fun buildTrayStatusJson(
     trays: List<RustNetBridge.MergedTray>,
-    outputTrays: List<com.mtolba.printerhubpro.nativecore.MergedOutputTray>
+    outputTrays: List<com.mtolba.printerhubpro.nativecore.MergedOutputTray>,
+    mediaColReady: List<RustNetBridge.MediaColReadyEntry> = emptyList()
 ): String = JSONArray().apply {
     trays.forEach { tray ->
         put(
@@ -26,6 +27,9 @@ internal fun buildTrayStatusJson(
                 put("sourceProtocol", tray.sourceProtocol)
                 if (tray.mediaName.isNotBlank()) put("mediaName", tray.mediaName)
                 if (tray.mediaType.isNotBlank()) put("mediaType", tray.mediaType)
+                // Only a weight the printer reported for this exact source. No match = key absent = Unknown.
+                mediaColReady.firstOrNull { it.mediaSource.equals(tray.source.trim(), ignoreCase = true) }
+                    ?.mediaWeightGsm?.let { put("mediaWeightGsm", it) }
             }
         )
     }

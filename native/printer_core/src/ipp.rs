@@ -257,6 +257,13 @@ pub struct IppJobOptions {
     /// outcome is unknown. See the idempotency guard below.
     #[serde(default)]
     pub idempotency_key: String,
+    /// Spec 22.1 / 42: the user chose, for this printer, to let a document leave over plain
+    /// `ipp://` because the printer cannot do TLS. Default false: a job carrying a document is
+    /// refused on an unencrypted connection (loopback excepted, it never touches the network).
+    /// Only the caller may set it, after the user was shown the document will be readable on
+    /// the network. The job result records the choice in `transportEncrypted` / `transportNote`.
+    #[serde(default)]
+    pub allow_plaintext_document: bool,
     /// Spec 34.20/34.22: send even though the last attempt with this key ended with an
     /// unknown outcome. Only the caller may set this, and only after the user has been
     /// shown that the printer cannot suppress a duplicate.
@@ -284,6 +291,7 @@ impl std::fmt::Debug for IppJobOptions {
             .field("job_accounting_user_id", &self.job_accounting_user_id)
             .field("idempotency_key", &self.idempotency_key)
             .field("resend_uncertain", &self.resend_uncertain)
+            .field("allow_plaintext_document", &self.allow_plaintext_document)
             .finish()
     }
 }
@@ -461,6 +469,15 @@ pub struct IppOperationResult {
     /// Spec 34.20: the idempotency key this attempt was made under, echoed back so a
     /// caller can match a refusal to the unit it asked about. Empty when none was given.
     pub idempotency_key: String,
+    /// One entry per `media-col-ready` collection (tray) the printer reported. Empty when none.
+    /// JSON key `mediaColReady`, each entry {mediaSource, mediaWeightGsm?}; mediaWeightGsm absent = Unknown.
+    pub media_col_ready: Vec<MediaColEntry>,
+    /// Spec 22.1: true only when this exchange ran inside TLS. A plain `ipp://` exchange is
+    /// false and says so, so a caller never has to infer protection from silence.
+    pub transport_encrypted: bool,
+    /// Human-readable statement of how the document travelled (empty for operations that carry
+    /// no document). Recorded in the job when it left unencrypted by the user's choice.
+    pub transport_note: String,
 }
 
 #[derive(Debug, Clone)]
@@ -474,8 +491,19 @@ struct NormalizedEndpoint {
     classification: String,
 }
 
+/// One loaded tray as the printer reports it in `media-col-ready`. The weight is omitted from the JSON
+/// when the printer did not report `media-weight-metric` (grams per square metre): Unknown, never a guess.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaColEntry {
+    pub media_source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_weight_gsm: Option<i32>,
+}
+
 #[derive(Debug)]
 struct ParsedIppResponse {
+    media_col_ready: Vec<MediaColEntry>,
     status_code: u16,
     request_id: u32,
     attributes: Vec<IppAttributeEntry>,
@@ -675,6 +703,21 @@ fn execute_ipp_operation(
                 pin_present,
             ) {
                 // Nothing was sent: refuse instead of printing the job openly.
+                result.classification = "Unsupported".to_string();
+                result.reason = message;
+                result.error = code.to_string();
+                result.outcome = "failed".to_string();
+                return result;
+            }
+        }
+    }
+    if operation == "Print-Job" {
+        let allow = job_options.as_ref().map(|o| o.allow_plaintext_document).unwrap_or(false);
+        let carries = document.map(|d| !d.is_empty()).unwrap_or(false);
+        match plaintext_document_policy(&normalized.scheme, &normalized.host, carries, allow) {
+            Ok(note) => result.transport_note = note,
+            Err((code, message)) => {
+                // Nothing was sent: the document stays on the device.
                 result.classification = "Unsupported".to_string();
                 result.reason = message;
                 result.error = code.to_string();
@@ -918,6 +961,7 @@ fn execute_ipp_operation(
 /// Copies a decoded response onto the result. Kept as one function so what the result
 /// reports and what the response said cannot drift apart.
 fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResponse) {
+    result.media_col_ready = parsed.media_col_ready.clone();
     result.request_id = parsed.request_id as i32;
     result.ipp_status_code = parsed.status_code as i32;
     result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
@@ -978,6 +1022,9 @@ fn base_result(
         error: String::new(),
         duplicate_suppression: DuplicateSuppression::default(),
         idempotency_key: String::new(),
+        media_col_ready: Vec::new(),
+        transport_encrypted: false,
+        transport_note: String::new(),
     }
 }
 
@@ -990,6 +1037,43 @@ fn apply_endpoint_to_result(result: &mut IppOperationResult, endpoint: &Normaliz
     result.endpoint_url = endpoint.endpoint_url.clone();
     result.printer_uri = endpoint.printer_uri.clone();
     result.classification = endpoint.classification.clone();
+    result.transport_encrypted = endpoint.scheme == "https";
+}
+
+/// Loopback never leaves the device, so a document sent there is not on any network. Real
+/// printers are never loopback; the exemption exists so local test printers keep working.
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
+    if h == "localhost" {
+        return true;
+    }
+    // Parsed, never prefix-matched: "127.evil.example" is a name that resolves anywhere.
+    h.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+}
+
+/// Spec 22.1: a job that carries a document does not leave unencrypted by default. Returns the
+/// note to record on the job when the document may go (empty when it is encrypted or is no
+/// document), or (error code, reason) when it must not be sent.
+fn plaintext_document_policy(
+    scheme: &str,
+    host: &str,
+    carries_document: bool,
+    allow_plaintext_document: bool,
+) -> Result<String, (&'static str, String)> {
+    if !carries_document || scheme == "https" || is_loopback_host(host) {
+        return Ok(String::new());
+    }
+    if allow_plaintext_document {
+        return Ok(format!(
+            "Sent unencrypted: {host} does not offer a TLS connection here, and the user allowed plain ipp:// for this printer. The document was readable on the network."
+        ));
+    }
+    Err((
+        "PLAINTEXT_DOCUMENT_BLOCKED",
+        format!(
+            "This printer is reached over plain ipp://, so the document would travel unencrypted and the job was not sent. Use the printer's IPPS (TLS) address, or allow unencrypted printing for this printer."
+        ),
+    ))
 }
 
 fn normalize_endpoint(input: &IppEndpointInput) -> Result<NormalizedEndpoint, String> {
@@ -2140,12 +2224,86 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
     }
 
     Ok(ParsedIppResponse {
+        media_col_ready: parse_media_col_ready(body),
         status_code,
         request_id,
         attributes,
         job_id,
         job_state,
     })
+}
+
+/// Walks the attribute stream for `media-col-ready` collections (RFC 8010 begCollection 0x34, memberAttrName
+/// 0x4A, endCollection 0x37) and reads each tray's `media-source` and `media-weight-metric`. The flat attribute
+/// list cannot carry collection members, so this is a second pass over the same bytes. Truncated or odd input
+/// ends the walk and returns what was read so far.
+fn parse_media_col_ready(body: &[u8]) -> Vec<MediaColEntry> {
+    let mut out = Vec::new();
+    if body.len() < 8 {
+        return out;
+    }
+    let mut i = 8usize;
+    let mut cur_attr = String::new();
+    let mut depth = 0usize;
+    let mut target = false;
+    let mut member = String::new();
+    let mut entry = MediaColEntry::default();
+    while i < body.len() {
+        let tag = body[i];
+        i += 1;
+        if tag == TAG_END_OF_ATTRIBUTES {
+            break;
+        }
+        if is_group_tag(tag) {
+            cur_attr.clear();
+            continue;
+        }
+        if i + 2 > body.len() {
+            break;
+        }
+        let name_len = u16::from_be_bytes([body[i], body[i + 1]]) as usize;
+        i += 2;
+        if i + name_len + 2 > body.len() {
+            break;
+        }
+        if name_len > 0 {
+            cur_attr = String::from_utf8_lossy(&body[i..i + name_len]).to_string();
+        }
+        i += name_len;
+        let value_len = u16::from_be_bytes([body[i], body[i + 1]]) as usize;
+        i += 2;
+        if i + value_len > body.len() {
+            break;
+        }
+        let value = &body[i..i + value_len];
+        i += value_len;
+        if tag == 0x34 {
+            if depth == 0 {
+                target = cur_attr == "media-col-ready";
+                if target {
+                    entry = MediaColEntry::default();
+                }
+            }
+            depth += 1;
+        } else if tag == 0x37 {
+            if depth > 0 {
+                depth -= 1;
+                if depth == 0 && target {
+                    out.push(std::mem::take(&mut entry));
+                    target = false;
+                }
+            }
+        } else if tag == 0x4A {
+            member = String::from_utf8_lossy(value).to_string();
+        } else if target && depth == 1 {
+            if member == "media-source" && tag == TAG_KEYWORD {
+                entry.media_source = String::from_utf8_lossy(value).trim().to_string();
+            } else if member == "media-weight-metric" && tag == TAG_INTEGER {
+                entry.media_weight_gsm = parse_int(value).filter(|w| *w > 0);
+            }
+        }
+    }
+    out
 }
 
 fn is_group_tag(tag: u8) -> bool {
@@ -3384,5 +3542,133 @@ mod tls_refusal_fingerprint_tests {
             result.reason
         );
         assert_eq!(seen, EXPECTED_FP, "fingerprint is not the certificate served");
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod row_22_1_transport_tests {
+    use super::*;
+
+    fn endpoint(host: &str, hint: &str) -> IppEndpointInput {
+        IppEndpointInput {
+            host: host.to_string(),
+            port: 0,
+            path: "/ipp/print".to_string(),
+            service_type: String::new(),
+            protocol_hint: hint.to_string(),
+            timeout_ms: 900,
+            allow_self_signed_tls: false,
+        }
+    }
+
+    /// Row 22.1 / 10.x: a document on plain ipp:// to a LAN host is refused by default and nothing is sent.
+    #[test]
+    fn Row22_1PlainIppDocumentIsRefusedByDefault() {
+        let r = print_job(endpoint("192.168.1.50", "ipp"), "a.pdf", "application/pdf", b"%PDF-1.7 x", 1, IppJobOptions::default(), "t");
+        assert!(!r.ok);
+        assert_eq!(r.error, "PLAINTEXT_DOCUMENT_BLOCKED");
+        assert_eq!(r.outcome, "failed");
+        assert_eq!(r.http_post_count, 0, "nothing may be posted");
+        assert!(!r.transport_encrypted);
+    }
+
+    /// Explicit per-printer allowance passes the policy and records the unencrypted transport in the job note.
+    #[test]
+    fn Row22_1PlainIppAllowedOnlyWithRecordedNote() {
+        let note = plaintext_document_policy("http", "192.168.1.50", true, true).unwrap();
+        assert!(note.contains("unencrypted"), "{note}");
+        assert!(plaintext_document_policy("http", "192.168.1.50", true, false).is_err());
+    }
+
+    /// TLS, loopback and non-document operations are not affected.
+    #[test]
+    fn Row22_1EncryptedLoopbackAndProbesAreNotBlocked() {
+        assert_eq!(plaintext_document_policy("https", "192.168.1.50", true, false).unwrap(), "");
+        assert_eq!(plaintext_document_policy("http", "127.0.0.1", true, false).unwrap(), "");
+        assert_eq!(plaintext_document_policy("http", "[::1]", true, false).unwrap(), "");
+        assert_eq!(plaintext_document_policy("http", "192.168.1.50", false, false).unwrap(), "");
+        assert!(!is_loopback_host("10.0.0.127"));
+        assert!(!is_loopback_host("127.evil.example"));
+    }
+
+    /// An ipps hint yields an encrypted transport flag on the result (the engine would use TLS).
+    #[test]
+    fn Row22_1ResultReportsEncryptionFromScheme() {
+        let n = normalize_endpoint(&endpoint("printer.lan", "ipps")).unwrap();
+        let mut r = base_result("Print-Job", &endpoint("printer.lan", "ipps"), "t");
+        apply_endpoint_to_result(&mut r, &n);
+        assert!(r.transport_encrypted);
+        let n2 = normalize_endpoint(&endpoint("printer.lan", "ipp")).unwrap();
+        apply_endpoint_to_result(&mut r, &n2);
+        assert!(!r.transport_encrypted);
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod media_weight_tests {
+    use super::*;
+
+    fn attr(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
+        out.push(tag);
+        out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        out.extend_from_slice(value);
+    }
+
+    fn body(entries: &[(&str, Option<i32>)]) -> Vec<u8> {
+        let mut b = vec![1, 1, 0, 0, 0, 0, 0, 1, 0x04];
+        for (idx, (source, weight)) in entries.iter().enumerate() {
+            attr(&mut b, 0x34, if idx == 0 { "media-col-ready" } else { "" }, &[]);
+            attr(&mut b, 0x4A, "", b"media-source");
+            attr(&mut b, TAG_KEYWORD, "", source.as_bytes());
+            attr(&mut b, 0x4A, "", b"media-size");
+            attr(&mut b, 0x34, "", &[]);
+            attr(&mut b, 0x4A, "", b"x-dimension");
+            attr(&mut b, TAG_INTEGER, "", &21000i32.to_be_bytes());
+            attr(&mut b, 0x37, "", &[]);
+            if let Some(w) = weight {
+                attr(&mut b, 0x4A, "", b"media-weight-metric");
+                attr(&mut b, TAG_INTEGER, "", &w.to_be_bytes());
+            }
+            attr(&mut b, 0x37, "", &[]);
+        }
+        b.push(TAG_END_OF_ATTRIBUTES);
+        b
+    }
+
+    #[test]
+    fn Row34MediaWeightIsReadPerTrayAndAbsentMeansUnknown() {
+        let got = parse_media_col_ready(&body(&[("tray-1", Some(80)), ("tray-2", None)]));
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], MediaColEntry { media_source: "tray-1".into(), media_weight_gsm: Some(80) });
+        assert_eq!(got[1].media_source, "tray-2");
+        assert_eq!(got[1].media_weight_gsm, None, "no media-weight-metric reported = Unknown");
+    }
+
+    #[test]
+    fn Row34NestedMediaSizeMembersAreNotMistakenForTrayMembers() {
+        let got = parse_media_col_ready(&body(&[("tray-1", None)]));
+        assert_eq!(got[0].media_weight_gsm, None);
+        assert_eq!(got[0].media_source, "tray-1");
+    }
+
+    #[test]
+    fn Row34ATruncatedBodyReturnsWhatWasRead() {
+        let mut b = body(&[("tray-1", Some(80))]);
+        let full = parse_media_col_ready(&b);
+        b.truncate(b.len() - 12);
+        assert!(parse_media_col_ready(&b).len() <= full.len());
+        assert!(parse_media_col_ready(&[1, 1]).is_empty());
+    }
+
+    #[test]
+    fn Row34MediaWeightKeyIsCamelCaseAndOmittedWhenUnknown() {
+        let with = serde_json::to_string(&MediaColEntry { media_source: "tray-1".into(), media_weight_gsm: Some(80) }).unwrap();
+        assert_eq!(with, "{\"mediaSource\":\"tray-1\",\"mediaWeightGsm\":80}");
+        let without = serde_json::to_string(&MediaColEntry { media_source: "tray-2".into(), media_weight_gsm: None }).unwrap();
+        assert_eq!(without, "{\"mediaSource\":\"tray-2\"}");
     }
 }

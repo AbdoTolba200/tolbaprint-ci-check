@@ -20,7 +20,9 @@ package com.mtolba.printerhubpro.printing
  *   pass that claim on.
  */
 class PrintQueueHealthController(
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** 33.6: when set, every observation's audit entries are appended here. null keeps the old behaviour. */
+    private val auditStore: QueueAuditStore? = null
 ) {
     /**
      * @param atMs the clock reading the report was taken at, so a caller can say when it was taken
@@ -40,7 +42,9 @@ class PrintQueueHealthController(
         val unmeasured: Set<String>,
         val attemptsUnknown: Set<String>,
         val probeUnreachable: Set<String>,
-        val pollUnreachable: Set<String>
+        val pollUnreachable: Set<String>,
+        /** 33.6: true when the entries were stored, false when the store refused them, null when no store is set. */
+        val auditPersisted: Boolean? = null
     )
 
     /**
@@ -78,6 +82,8 @@ class PrintQueueHealthController(
         // Same rule for retries: an absent count is left out rather than sent as zero.
         val attempts = next.mapNotNull { job -> job.attempts?.let { job.id to it } }.toMap()
         val attemptsUnknown = next.filter { it.attempts == null }.mapTo(mutableSetOf()) { it.id }
+        val auditEntries = PrintQueueHealth.audit(previous, next, now)
+        val persisted = auditStore?.append(auditEntries)
         return Report(
             atMs = now,
             health = PrintQueueHealth.health(
@@ -88,12 +94,13 @@ class PrintQueueHealthController(
                 nowMs = now,
                 noProgressAfterMs = noProgressAfterMs
             ),
-            audit = PrintQueueHealth.audit(previous, next, now),
+            audit = auditEntries,
             measuredFromStart = fromStart,
             unmeasured = unmeasured,
             attemptsUnknown = attemptsUnknown,
             probeUnreachable = probeUnreachable,
-            pollUnreachable = pollUnreachable
+            pollUnreachable = pollUnreachable,
+            auditPersisted = persisted
         )
     }
 }

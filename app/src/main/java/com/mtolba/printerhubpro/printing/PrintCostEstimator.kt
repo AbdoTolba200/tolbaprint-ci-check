@@ -20,6 +20,10 @@ object PrintCostEstimator {
         /** Physical sheets from the engine (duplex and odd pages counted). null = unknown. */
         val sheets: Int? = null,
         val paperCostPerSheet: Double? = null,
+        /** 18.1: the paper type of the job (e.g. "Glossy"); used only to pick a user-entered price below. */
+        val paperType: String? = null,
+        /** 18.1: user-entered price per sheet by paper type. A type with no entry falls back to [paperCostPerSheet]. */
+        val paperCostByType: Map<String, Double> = emptyMap(),
         val pageCost: Double? = null,
         val colorSurchargePerPage: Double? = null,
         val tonerCostPerPercent: Double? = null,
@@ -49,8 +53,13 @@ object PrintCostEstimator {
         if (listOf(
                 input.paperCostPerSheet, input.pageCost, input.colorSurchargePerPage,
                 input.tonerCostPerPercent, input.measuredTonerPercentPerPage
-            ).any(::badPrice)
+            ).plus(input.paperCostByType.values).any(::badPrice)
         ) return null
+        // 18.1: the price for this job's paper type when the user entered one, otherwise the generic
+        // price. Another type's price is never borrowed.
+        val sheetPrice: Double? = input.paperType
+            ?.let { type -> input.paperCostByType.entries.firstOrNull { it.key.equals(type.trim(), ignoreCase = true) }?.value }
+            ?: input.paperCostPerSheet
         val pages = input.pages
         val copies = input.copies
         // Impressions: right for per-page prices, wrong for paper (duplex puts two on a sheet).
@@ -58,9 +67,9 @@ object PrintCostEstimator {
         val incomplete = mutableListOf<String>()
         val sheets = input.sheets?.takeIf { it > 0 }
         val paper = when {
-            input.paperCostPerSheet == null -> 0.0
+            sheetPrice == null -> 0.0
             sheets == null -> { incomplete += "paper"; 0.0 }
-            else -> input.paperCostPerSheet * sheets
+            else -> sheetPrice * sheets
         }
         val base = input.pageCost?.let { it * impressions } ?: 0.0
         val color = when {
@@ -71,7 +80,7 @@ object PrintCostEstimator {
         val toner = if (input.tonerCostPerPercent != null && input.measuredTonerPercentPerPage != null) {
             input.tonerCostPerPercent * input.measuredTonerPercentPerPage * impressions
         } else 0.0
-        if (input.paperCostPerSheet == null && input.pageCost == null &&
+        if (sheetPrice == null && input.pageCost == null &&
             input.colorSurchargePerPage == null && toner == 0.0) return null
         val total = paper + base + color + toner
         // A total with nothing computable in it is not an estimate.
@@ -80,7 +89,7 @@ object PrintCostEstimator {
             // ACTUAL only when nothing in the total is a user-entered price.
             input.actualConsumptionMeasured && toner > 0.0 && paper == 0.0 && base == 0.0 && color == 0.0 -> Basis.ACTUAL
             input.tonerCostPerPercent != null && input.measuredTonerPercentPerPage != null -> Basis.ESTIMATED
-            input.paperCostPerSheet != null || input.pageCost != null || input.colorSurchargePerPage != null -> Basis.USER_DEFINED
+            sheetPrice != null || input.pageCost != null || input.colorSurchargePerPage != null -> Basis.USER_DEFINED
             else -> Basis.ESTIMATED
         }
         val breakdown = linkedMapOf<String, Double>()

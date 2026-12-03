@@ -205,6 +205,8 @@ class PrinterRepository(
 ) : LocalWebBackendApi {
     private val db = AppDatabase.get(context)
     private val tlsPinsAttached = TlsPinStore.attach(context)
+    private val plaintextAllowAttached = com.mtolba.printerhubpro.security.PlaintextAllowStore.attach(context)
+    private val trustedNetworksAttached = com.mtolba.printerhubpro.security.TrustedNetworks.attach(context)
     private val printerDao = db.printerDao()
     private val jobDao = db.printJobDao()
     private val historyDao = db.historyDao()
@@ -346,7 +348,22 @@ class PrinterRepository(
     private val printJobQueue = PrintJobQueueHolder.queue
     // Spec 33.5: the queue's health and audit, taken over the snapshot this process holds. The
     // controller keeps nothing between calls, so the previous snapshot lives with the queue.
-    private val queueHealth = PrintQueueHealthController()
+    // 33.6 / spec 29: the audit trail survives a restart (B5 hook).
+    private val queueAuditStore = com.mtolba.printerhubpro.printing.FileQueueAuditStore(File(context.filesDir, "queue-audit.jsonl"))
+    private val queueHealth = PrintQueueHealthController(auditStore = queueAuditStore)
+    // Spec 42.5 / 22.1: certificate and plaintext decisions survive a restart and can be exported.
+    private val tlsDecisionSink = com.mtolba.printerhubpro.security.TlsDecisionFileSink(File(context.filesDir, "tls-decisions.jsonl"))
+        .also { it.attach() }
+    // 51.7: the icon catalog ships as an asset when it carries real digests; no asset means an empty catalog and no icon fetch.
+    init {
+        PrinterNetworkTools.faviconCatalog = runCatching {
+            com.mtolba.printerhubpro.core.FaviconCatalog.parse(
+                context.assets.open("favicon_catalog.json").bufferedReader().use { it.readText() }
+            )
+        }.getOrDefault(com.mtolba.printerhubpro.core.FaviconCatalog.EMPTY)
+    }
+    // 34.19: replacement-printer jobs linked to the original job, append-only.
+    private val replacementLinks = com.mtolba.printerhubpro.network.ReplacementJobLinks(File(context.filesDir, "replacement-job-links.jsonl"))
     private val queueNoProgressAfterMs = 5 * 60 * 1000L
 
     /** Prints that were still waiting for their turn when the app last died (nothing was sent). */
@@ -372,6 +389,59 @@ class PrinterRepository(
             .filter { printerIds == null || printerIds.contains(it.id) }
         val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
         return PrintDecisionEngine.decide(needs, snapshots, printDecisionPolicy)
+    }
+
+    /** Spec 30/33: the same candidates as [decidePrintTarget], run through B5's plan service. plan.decision equals decidePrintTarget's result. */
+    suspend fun planPrintTarget(
+        needs: JobNeeds,
+        printerIds: List<String>? = null,
+        documentClass: String = "document",
+        userChosenPrinterId: String? = null,
+        checkpoint: com.mtolba.printerhubpro.printing.JobCheckpoint? = null
+    ): com.mtolba.printerhubpro.printing.PrintPlanService.Result {
+        val now = System.currentTimeMillis()
+        val candidates = printerDao.getAllOnce()
+            .filter { !it.ignored }
+            .filter { printerIds == null || printerIds.contains(it.id) }
+        val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
+        return com.mtolba.printerhubpro.printing.PrintPlanService.build(
+            needs = needs,
+            documentClass = documentClass,
+            printers = snapshots,
+            policy = printDecisionPolicy,
+            userChosenPrinterId = userChosenPrinterId,
+            checkpoint = checkpoint
+        )
+    }
+
+    /** 30.11: pools survive a restart. Members are ids only; a missing member is reported, never dropped. */
+    val printerPools = com.mtolba.printerhubpro.printing.PrinterPools(
+        com.mtolba.printerhubpro.printing.FilePoolStore(File(context.filesDir, "pools.json"))
+    )
+
+    fun getPrinterPools(): Map<String, Any?> = mapOf("ok" to true, "pools" to printerPools.all())
+
+    fun definePrinterPool(poolId: String, printerIds: List<String>): Map<String, Any?> =
+        mapOf("ok" to printerPools.define(poolId, printerIds), "pools" to printerPools.all())
+
+    fun removePrinterPool(poolId: String): Map<String, Any?> =
+        mapOf("ok" to printerPools.remove(poolId), "pools" to printerPools.all())
+
+    /**
+     * 34.25: B5's recovery plan gets the cause, the user's approval and the alternate printer in its audit lines, and the
+     * same record goes to the queue audit file. Nothing in the repo calls the planner yet, so the caller that does must call this.
+     */
+    fun auditRecovery(
+        jobId: String,
+        plan: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan,
+        cause: String?,
+        approval: com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval
+    ): com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan {
+        val audited = com.mtolba.printerhubpro.printing.PrintRecoveryAudit.record(plan, cause, approval, plan.targetPrinterId)
+        runCatching {
+            queueAuditStore.append(listOf(com.mtolba.printerhubpro.printing.QueueAudit.recovery(System.currentTimeMillis(), jobId, audited)))
+        }
+        return audited
     }
 
     /**
@@ -411,7 +481,8 @@ class PrinterRepository(
         printerIds: List<String>? = null,
         submissionKey: String? = null
     ): PrintDecisionRecordEntity {
-        val decision = decidePrintTarget(needs, printerIds)
+        val planned = planPrintTarget(needs, printerIds)
+        val decision = planned.plan.decision
         val record = PrintDecisionRecordEntity(
             id = java.util.UUID.randomUUID().toString(),
             printerId = decision.chosenPrinterId.orEmpty(),
@@ -423,6 +494,10 @@ class PrinterRepository(
             confidence = decision.confidence.name
         )
         printDecisionDao.insert(record)
+        // 33.6: the automatic decision is written to the audit trail. Bookkeeping never costs a print.
+        runCatching {
+            queueAuditStore.append(listOf(com.mtolba.printerhubpro.printing.QueueAudit.decision(record.createdAt, record.id, planned.plan)))
+        }
         // 30.10: keep what was on screen so the send path can compare it with a fresh decision.
         // The record is the durable trail; this is the object compare() needs.
         shownDecisions.remember(record.id, needs, decision)
@@ -1244,7 +1319,7 @@ class PrinterRepository(
     suspend fun savePrinterPreset(printerId: String, preset: PrinterPreset): List<PrinterPreset> {
         require(printerId.isNotBlank()) { "printerId is required" }
         // The stamp is the printer's own report at save time. A caller-supplied one is not trusted.
-        val stamp = printerDao.getById(printerId)?.let { printer ->
+        val stamp = printerDao.getAllOnce().firstOrNull { it.id == printerId }?.let { printer ->
             PresetCapabilityStamp.of(
                 PrinterCapabilityStrings(
                     paperSources = printer.supportedPaperSources,
@@ -1272,7 +1347,7 @@ class PrinterRepository(
      * Arabic reasons); INVALID means corrupt preset data the validator refuses to guess at.
      */
     suspend fun applyPrinterPreset(printerId: String, presetName: String): PrinterPresetApplication {
-        val printer = printerDao.getById(printerId)
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return PrinterPresetApplication(
                 ok = false, preset = null, adjusted = false,
                 adjustments = emptyList(), reasons = emptyList(),
@@ -1370,7 +1445,9 @@ class PrinterRepository(
 
     /** Phase 4o: TLS pin state for a printer's IPP endpoint (for the trust dialog). */
     fun tlsPinStatus(printer: PrinterDevice): TlsPinStore.Status? =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.status(it.host, it.port, tlsDialAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let {
+            TlsPinStore.status(it.host, it.port, tlsDialAliases(printer, it)).also { st -> TlsPinStore.auditStatus(it.host, it.port, st) }
+        }
 
     /** Every address an IPP attempt for this printer may dial; the pin applies to all of them, as the same fingerprint. */
     private fun tlsDialAliases(printer: PrinterDevice, config: IppEndpointConfig): List<String> =
@@ -1389,6 +1466,7 @@ class PrinterRepository(
         val endpoint = resolveIppEndpointConfig(printer)
             ?: return mapOf("ok" to true, "available" to false, "state" to "NO_ENDPOINT")
         val st = TlsPinStore.status(endpoint.host, endpoint.port, tlsDialAliases(printer, endpoint))
+        TlsPinStore.auditStatus(endpoint.host, endpoint.port, st)
         return mapOf(
             "ok" to true,
             "available" to true,
@@ -1402,13 +1480,13 @@ class PrinterRepository(
 
     /** Bridge shape for getTlsPinStatus (spec 22/42). */
     suspend fun tlsPinStatusById(printerId: String): Map<String, Any?> {
-        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
         return tlsPinMap(printer)
     }
 
     /** Bridge shape for trustPrinterTlsCertificate: pins the fingerprint the user was shown. */
     suspend fun trustTlsCertificateById(printerId: String, shownFingerprint: String): Map<String, Any?> {
-        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
         if (shownFingerprint.isBlank()) return mapOf("ok" to false, "error" to "FINGERPRINT_REQUIRED")
         val outcome = trustShownTlsCertificate(printer, shownFingerprint)
         if (outcome != TlsPinStore.TrustOutcome.PINNED) return mapOf("ok" to false, "error" to outcome.name)
@@ -1417,9 +1495,267 @@ class PrinterRepository(
 
     /** Bridge shape for clearPrinterTlsPin. */
     suspend fun clearTlsPinById(printerId: String): Map<String, Any?> {
-        val printer = printerDao.getById(printerId) ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
         clearTlsPin(printer)
         return tlsPinMap(printer)
+    }
+
+    /** Spec 22.1 bridge shape: the per-printer choice to allow a document over plain ipp:// (default false). */
+    suspend fun getPrinterPlaintextAllowance(printerId: String): Map<String, Any?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val endpoint = resolveIppEndpointConfig(printer) ?: return mapOf("ok" to false, "error" to "NO_ENDPOINT")
+        return mapOf(
+            "ok" to true,
+            "host" to endpoint.host,
+            "port" to endpoint.port,
+            "allowUnencryptedPrinting" to com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port)
+        )
+    }
+
+    suspend fun setPrinterPlaintextAllowance(printerId: String, allow: Boolean): Map<String, Any?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val endpoint = resolveIppEndpointConfig(printer) ?: return mapOf("ok" to false, "error" to "NO_ENDPOINT")
+        if (!com.mtolba.printerhubpro.security.PlaintextAllowStore.set(endpoint.host, endpoint.port, allow)) {
+            return mapOf("ok" to false, "error" to "STORE_UNAVAILABLE")
+        }
+        com.mtolba.printerhubpro.security.TlsDecisionLog.record(
+            endpoint.host, endpoint.port,
+            if (allow) com.mtolba.printerhubpro.security.TlsDecisionLog.Decision.PLAINTEXT_ALLOWED_BY_USER
+            else com.mtolba.printerhubpro.security.TlsDecisionLog.Decision.PLAINTEXT_ALLOWANCE_REMOVED,
+            ""
+        )
+        return getPrinterPlaintextAllowance(printerId)
+    }
+
+    /** Set when the last scan was skipped because the network was not confirmed (spec 42.3). The UI reads it. */
+    @Volatile var scanBlockedByNetworkTrust: Boolean = false
+
+    /** How each submitted document travelled, by submission/trace id (spec 22.1). Small, cleared when it grows. */
+    private val transportByTrace = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
+
+    /** For the submit-result map: {transportEncrypted, transportNote} of the job sent under [traceId]. Unknown = not encrypted, no note. */
+    fun transportFor(traceId: String): Map<String, Any?> {
+        val t = transportByTrace[traceId]
+        return mapOf("transportEncrypted" to (t?.first ?: false), "transportNote" to (t?.second ?: ""))
+    }
+
+    private fun rememberTransport(traceId: String, result: RustNetBridge.IppOperationResult) {
+        if (traceId.isBlank()) return
+        if (transportByTrace.size > 200) transportByTrace.clear()
+        transportByTrace[traceId] = result.transportEncrypted to result.transportNote
+        if (result.transportNote.isNotBlank()) {
+            com.mtolba.printerhubpro.security.TlsDecisionLog.record(
+                result.host, result.port.toInt(),
+                com.mtolba.printerhubpro.security.TlsDecisionLog.Decision.PLAINTEXT_DOCUMENT_SENT, ""
+            )
+        }
+    }
+
+    /** Spec 42.3 bridge shape. evaluated=false means the phone's network could not be read, so nothing is gated. */
+    fun getNetworkTrust(): Map<String, Any?> {
+        val facts = com.mtolba.printerhubpro.network.ActiveNetworkInfo.read(context)
+        val e = com.mtolba.printerhubpro.network.NetworkTrustGate.evaluate(
+            facts.hasIpv4Lan, facts.localAddress, facts.prefixLength, facts.gateway,
+            com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
+        )
+        return mapOf(
+            "ok" to true,
+            "evaluated" to e.evaluated,
+            "decision" to e.decision.name,
+            "networkId" to e.networkId,
+            "networkReadable" to e.readable,
+            "scanBlocked" to scanBlockedByNetworkTrust
+        )
+    }
+
+    /** Explicit user confirmation of the network the phone is on now. Refused for a public network or a different id. */
+    fun confirmTrustedNetwork(networkId: String): Map<String, Any?> {
+        val now = getNetworkTrust()
+        if (now["evaluated"] != true) return mapOf("ok" to false, "error" to "NETWORK_NOT_READABLE")
+        if (now["decision"] == "BLOCK_PUBLIC") return mapOf("ok" to false, "error" to "PUBLIC_NETWORK")
+        if (networkId.isBlank() || now["networkId"] != networkId) return mapOf("ok" to false, "error" to "NETWORK_CHANGED")
+        if (!com.mtolba.printerhubpro.security.TrustedNetworks.confirm(networkId)) return mapOf("ok" to false, "error" to "STORE_UNAVAILABLE")
+        scanBlockedByNetworkTrust = false
+        return getNetworkTrust()
+    }
+
+    /**
+     * 11.3: may this history row be printed again, and does it need the user's confirmation. The app only keeps the payload
+     * of the last file job, so any other row answers "file no longer saved".
+     */
+    suspend fun reprintDecision(job: PrintJob): com.mtolba.printerhubpro.printing.JobCentre.ReprintDecision {
+        val settings = settingsStore.settings.first()
+        val payloadFile = settings.lastJobFilePath?.let { File(it) }
+        val newest = jobs.first().firstOrNull { it.printerId == settings.lastJobPrinterId && it.documentName == settings.lastJobDocumentName }
+        val cachedId = if (payloadFile?.isFile == true && newest != null) newest.id else null
+        return com.mtolba.printerhubpro.printing.JobCentre.reprint(job, cachedId)
+    }
+
+    /** 11.3: the lines the job-details screen shows. */
+    fun jobDetails(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> =
+        com.mtolba.printerhubpro.printing.JobCentre.details(job)
+
+    /** 10.3: one class per failure; an outcome that may have printed is never an auto-retry. */
+    fun classifySendFailure(error: Throwable?, message: String?, dataMayHaveBeenSent: Boolean): com.mtolba.printerhubpro.printing.PrintErrorClass =
+        com.mtolba.printerhubpro.printing.PrintErrorClassifier.classify(error, message, dataMayHaveBeenSent)
+
+    /**
+     * 51.15/51.20: one bounded active check of one device. One attempt, timeout clamped by ProbeBudget, read-only adaptive probe,
+     * and the stored row is not changed: a verification that answers nothing leaves the evidence as it was.
+     */
+    suspend fun verifyDevice(printerId: String, port: Int, requestedTimeoutMs: Int): Map<String, Any?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
+            ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        if (printer.ip.isBlank()) return mapOf("ok" to false, "error" to "NO_ADDRESS")
+        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+            return mapOf("ok" to false, "error" to "NOT_ON_PRIVATE_LAN")
+        }
+        val trust = getNetworkTrust()
+        if (trust["evaluated"] == true && trust["decision"] != "ALLOW") return mapOf("ok" to false, "error" to "NETWORK_NOT_CONFIRMED")
+        val started = System.currentTimeMillis()
+        val timeout = com.mtolba.printerhubpro.network.ProbeBudget.clampTimeout(requestedTimeoutMs)
+        val probe = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching { RustNetBridge.adaptiveProbe(printer.ip, port.coerceIn(1, 65535), timeout) }.getOrNull()
+        }
+        val finished = System.currentTimeMillis()
+        val proven = probe != null && probe.ok && probe.isPrinterRelated
+        val payload = com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.verifyPayload(
+            printerId = printerId,
+            ip = printer.ip,
+            port = port,
+            requestedTimeoutMs = requestedTimeoutMs,
+            startedAtMs = started,
+            finishedAtMs = finished,
+            answered = probe?.ok == true,
+            protocol = probe?.takeIf { it.ok }?.protocol.orEmpty(),
+            proven = proven,
+            confidence = probe?.confidence ?: 0,
+            evidence = probe?.evidence.orEmpty(),
+            reason = probe?.reason ?: "probe failed"
+        )
+        return payload + ("ok" to true)
+    }
+
+    /** Spec 22.1 bullet 4: how many credentials this run had to keep as plaintext because encryption failed. */
+    fun credentialPlaintextFallbackCount(): Int = credentialVault.plaintextFallbackCount
+
+    /** Saves the printer exactly as given. No discovery merge, so a user edit (ignore, correction) is not rewritten. */
+    suspend fun upsertPrinterRaw(device: PrinterDevice) {
+        printerDao.upsert(device)
+    }
+
+    /** Spec 42.5 export: the saved trust decisions as text, oldest first. */
+    fun exportTlsDecisions(): Map<String, Any?> = mapOf("ok" to true, "text" to tlsDecisionSink.exportText())
+
+    /** Spec 34.13 bridge shapes. */
+    fun getFrozenPrinters(): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "frozen" to com.mtolba.printerhubpro.network.PrinterSendFreeze.all().map {
+            mapOf("printerId" to it.printerId, "reason" to it.reason, "sinceMs" to it.sinceMs, "untilMs" to it.untilMs)
+        },
+        "note" to com.mtolba.printerhubpro.network.PrinterSendFreeze.NOT_ASSUMED
+    )
+
+    fun freezePrinterSends(printerId: String, reason: String): Map<String, Any?> {
+        if (printerId.isBlank()) return mapOf("ok" to false, "error" to "PRINTER_REQUIRED")
+        com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printerId, reason.ifBlank { "stopped answering" })
+        return getFrozenPrinters()
+    }
+
+    fun unfreezePrinterSends(printerId: String): Map<String, Any?> {
+        com.mtolba.printerhubpro.network.PrinterSendFreeze.unfreeze(printerId)
+        return getFrozenPrinters()
+    }
+
+    /** Spec 34.19 bridge shapes: link the replacement printer's job to the original; nothing is erased. */
+    fun linkReplacementJob(originalJobId: String, replacementJobId: String, fromPrinterId: String, toPrinterId: String): Map<String, Any?> {
+        val ok = replacementLinks.add(
+            com.mtolba.printerhubpro.network.ReplacementJobLinks.Link(
+                System.currentTimeMillis(), originalJobId, replacementJobId, fromPrinterId, toPrinterId
+            )
+        )
+        return mapOf("ok" to ok, "links" to replacementJobsFor(originalJobId)["links"])
+    }
+
+    fun replacementJobsFor(originalJobId: String): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "links" to replacementLinks.forOriginal(originalJobId).map {
+            mapOf(
+                "atMs" to it.atMs, "originalJobId" to it.originalJobId, "replacementJobId" to it.replacementJobId,
+                "fromPrinterId" to it.fromPrinterId, "toPrinterId" to it.toPrinterId
+            )
+        }
+    )
+
+    /**
+     * Spec 44: thermal send over the printer's own transport (USB, Bluetooth or LAN 9100), bytes unframed.
+     * This reports only that the transport accepted the bytes. It creates no job record and says nothing about paper.
+     */
+    private suspend fun sendThermalBytes(printer: PrinterDevice, bytes: ByteArray): String =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (isUsbPrinter(printer)) {
+                val target = extractUsbTarget(printer) ?: error("USB printer identity is missing.")
+                if (!hasUsbPermission(printer)) error("USB permission not granted.")
+                PrinterNetworkTools.sendThermalUsb(context, target.vendorId, target.productId, target.deviceId, bytes)
+                "usb"
+            } else if (printer.connectionType.contains("Bluetooth", true)) {
+                if (!hasBluetoothPermissions()) error("Bluetooth permissions not granted.")
+                PrinterNetworkTools.sendThermalBluetooth(extractBluetoothAddress(printer), bytes)
+                "bluetooth"
+            } else {
+                if (printer.ip.isBlank()) error("Printer has no network address.")
+                if (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+                    val trust = getNetworkTrust()
+                    if (trust["evaluated"] == true && trust["decision"] != "ALLOW") error("NETWORK_NOT_CONFIRMED")
+                }
+                PrinterNetworkTools.sendThermalLan(printer.ip, 9100, bytes)
+                "lan-9100"
+            }
+        }
+
+    /** kind: "receipt" (ESC/POS), "zpl" or "epl". Label sizes come from ThermalPrint.COMMON_LABEL_SIZES. */
+    suspend fun printThermal(
+        printerId: String,
+        kind: String,
+        text: String,
+        copies: Int,
+        rollWidthMm: Int,
+        autoCut: Boolean,
+        labelWidthMm: Int,
+        labelHeightMm: Int
+    ): Map<String, Any?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val T = com.mtolba.printerhubpro.network.ThermalPrint
+        val bytes: ByteArray = when (kind.lowercase()) {
+            "receipt" -> {
+                val roll = if (rollWidthMm >= 80) com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM80 else com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM58
+                T.receipt(roll, text, autoCut)
+            }
+            "zpl" -> T.zplLabel(labelWidthMm * 8, labelHeightMm * 8, copies, text)?.toByteArray(Charsets.UTF_8)
+                ?: return mapOf("ok" to false, "error" to "INVALID_LABEL")
+            "epl" -> T.eplLabel(copies, text)?.toByteArray(Charsets.US_ASCII)
+                ?: return mapOf("ok" to false, "error" to "INVALID_LABEL")
+            else -> return mapOf("ok" to false, "error" to "UNKNOWN_KIND")
+        }
+        return runCatching { sendThermalBytes(printer, bytes) }.fold(
+            onSuccess = { mapOf("ok" to true, "transport" to it, "bytes" to bytes.size, "confirmation" to "transport-accepted-only") },
+            onFailure = { mapOf("ok" to false, "error" to (it.message ?: "SEND_FAILED")) }
+        )
+    }
+
+    /** Raw passthrough of a ZPL or EPL file (spec 44.2). Refuses anything that does not look like one, and files over 1 MB. */
+    suspend fun printThermalFile(printerId: String, filePath: String): Map<String, Any?> {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
+        val file = File(filePath)
+        if (!file.isFile) return mapOf("ok" to false, "error" to "FILE_NOT_FOUND")
+        if (file.length() > 1_000_000L) return mapOf("ok" to false, "error" to "FILE_TOO_LARGE")
+        val bytes = file.readBytes()
+        val language = com.mtolba.printerhubpro.network.ThermalPrint.looksLikeRawThermal(bytes)
+            ?: return mapOf("ok" to false, "error" to "NOT_ZPL_OR_EPL")
+        return runCatching { sendThermalBytes(printer, bytes) }.fold(
+            onSuccess = { mapOf("ok" to true, "language" to language.name, "transport" to it, "bytes" to bytes.size, "confirmation" to "transport-accepted-only") },
+            onFailure = { mapOf("ok" to false, "error" to (it.message ?: "SEND_FAILED")) }
+        )
     }
 
     private fun encryptCredentialForStorage(value: String): String {
@@ -1532,6 +1868,14 @@ class PrinterRepository(
                 "usbEnabled" to currentSettings.usbDiscoveryEnabled.toString()
             )
         )
+        // Spec 42.3: no automatic probing of a public or unconfirmed network. The UI asks, then confirmTrustedNetwork + rescan.
+        val networkTrust = getNetworkTrust()
+        if (networkTrust["evaluated"] == true && networkTrust["decision"] != "ALLOW") {
+            scanBlockedByNetworkTrust = true
+            DiagnosticsEngine.log(traceId, "discovery", "scan skipped: network not confirmed (NETWORK_NOT_CONFIRMED)", mapOf("decision" to networkTrust["decision"].toString()))
+            return emptyList()
+        }
+        scanBlockedByNetworkTrust = false
         val discovered = AndroidDiscoveryTools.discoverAll(context, currentSettings, isCancelled = { discoveryScanController.isCancelled })
         if (discoveryScanController.isCancelled) return emptyList()
         val hardened = discoveryCoreEngine.harden(discovered)
@@ -3356,64 +3700,11 @@ class PrinterRepository(
         return root.toString(2)
     }
 
-    suspend fun exportJobsCsv(jobs: List<PrintJob>): String {
-        val header =
-            "document_name,printer_name,printer_ip,protocol,status,lifecycle_state,progress_percent,truthful_estimate,trace_id,status_source,submitted_at,completed_at,message,created_at,file_type,copies,duration_ms,file_size_bytes,page_count,preset_name,retried,page_range,scaling_mode,target_group"
-        val lines = jobs.map {
-            listOf(
-                it.documentName.csv(),
-                it.printerName.csv(),
-                it.printerIp.csv(),
-                it.protocolUsed.csv(),
-                it.status.csv(),
-                it.lifecycleState.csv(),
-                it.progressPercent.toString().csv(),
-                it.truthfulEstimate.toString().csv(),
-                it.traceId.csv(),
-                it.statusSource.csv(),
-                it.submittedAt.toString().csv(),
-                it.completedAt.toString().csv(),
-                it.message.csv(),
-                it.createdAt.toString().csv(),
-                it.fileType.csv(),
-                it.copies.toString().csv(),
-                it.durationMs.toString().csv(),
-                it.fileSizeBytes.toString().csv(),
-                it.pageCount.toString().csv(),
-                it.presetName.csv(),
-                it.retried.toString().csv(),
-                it.pageRange.csv(),
-                it.scalingMode.csv(),
-                it.targetGroup.csv()
-            ).joinToString(",")
-        }
-        return (listOf(header) + lines).joinToString("\n")
-    }
+    suspend fun exportJobsCsv(jobs: List<PrintJob>): String = com.mtolba.printerhubpro.printing.JobCentre.csv(jobs)
 
-    suspend fun exportJobsJson(jobs: List<PrintJob>): String {
-        val root = JSONObject()
-        root.put("app", "TolbaPrint")
-        root.put("type", "jobs")
-        root.put("jobs", JSONArray().apply { jobs.forEach { put(it.toJson()) } })
-        return root.toString(2)
-    }
+    suspend fun exportJobsJson(jobs: List<PrintJob>): String = com.mtolba.printerhubpro.printing.JobCentre.json(jobs)
 
-    suspend fun exportJobsHtmlReport(jobs: List<PrintJob>): String {
-        val rows = jobs.joinToString("\n") {
-            "<tr><td>${it.documentName}</td><td>${it.printerName}</td><td>${it.protocolUsed}</td><td>${it.status}</td><td>${it.lifecycleState}</td><td>${it.progressPercent}</td><td>${it.copies}</td><td>${it.pageCount}</td><td>${it.durationMs} ms</td></tr>"
-        }
-        return """
-            <html><head><meta charset="utf-8"><title>TolbaPrint Jobs</title></head>
-            <body>
-            <h2>TolbaPrint Jobs Report</h2>
-            <p>Developer: Abdul-Rahman Tolba Mohamed</p>
-            <table border="1" cellspacing="0" cellpadding="6">
-            <tr><th>Document</th><th>Printer</th><th>Protocol</th><th>Status</th><th>Lifecycle</th><th>Progress</th><th>Copies</th><th>Pages</th><th>Duration</th></tr>
-            $rows
-            </table>
-            </body></html>
-        """.trimIndent()
-    }
+    suspend fun exportJobsHtmlReport(jobs: List<PrintJob>): String = com.mtolba.printerhubpro.printing.JobCentre.html(jobs)
 
     /**
      * S-2 (spec §22): full backup export. Credentials are redacted by default
@@ -3635,7 +3926,7 @@ class PrinterRepository(
     }
 
     override suspend fun getPrinter(printerId: String): PrinterDevice? {
-        return printerDao.getById(printerId)
+        return printerDao.getAllOnce().firstOrNull { it.id == printerId }
     }
 
     override suspend fun listJobs(): List<PrintJob> {
@@ -3649,7 +3940,7 @@ class PrinterRepository(
         pageRange: String,
         traceId: String
     ): Result<String> {
-        val printer = printerDao.getById(printerId)
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return Result.failure(IllegalStateException("Printer not found: $printerId"))
         val file = File(filePath)
         if (!file.exists() || !file.isFile) {
@@ -3731,6 +4022,15 @@ class PrinterRepository(
 
     override fun uploadTargetDir(): File {
         return File(context.filesDir, "web_uploads").apply { mkdirs() }
+    }
+
+    // Spec 11.2: the setup values a job record carries. Auto or unknown stays null (not reported), never a guess.
+    private fun jobPaperSize(p: PrintPayload): String? = p.paperSize.takeIf { it != PaperSize.UNKNOWN }?.name
+    private fun jobColorMode(p: PrintPayload): String? = p.colorMode.takeIf { it != ColorMode.AUTO }?.name
+    private fun jobDuplex(p: PrintPayload): Boolean? = when (p.duplexMode) {
+        DuplexMode.AUTO -> null
+        DuplexMode.SIMPLEX -> false
+        DuplexMode.DUPLEX_LONG, DuplexMode.DUPLEX_SHORT -> true
     }
 
     private suspend fun registerSuccess(
@@ -3833,7 +4133,11 @@ class PrinterRepository(
                 ).filter { it.isNotBlank() }.joinToString("\n"),
                 pageRange = payload.pageRange,
                 scalingMode = payload.scalingMode,
-                targetGroup = if (printer.isFavorite) "Favorite" else "Single"
+                targetGroup = if (printer.isFavorite) "Favorite" else "Single",
+                paperSize = jobPaperSize(payload),
+                colorMode = jobColorMode(payload),
+                duplex = jobDuplex(payload),
+                ippJobId = ippTracking?.jobId?.takeIf { it > 0 }
             )
         )
     }
@@ -3909,7 +4213,10 @@ class PrinterRepository(
                 ).filter { it.isNotBlank() }.joinToString("\n"),
                 pageRange = payload.pageRange,
                 scalingMode = payload.scalingMode,
-                targetGroup = if (printer.isFavorite) "Favorite" else "Single"
+                targetGroup = if (printer.isFavorite) "Favorite" else "Single",
+                paperSize = jobPaperSize(payload),
+                colorMode = jobColorMode(payload),
+                duplex = jobDuplex(payload)
             )
         )
     }
@@ -3971,7 +4278,10 @@ class PrinterRepository(
                 diagnosticLog = DiagnosticsEngine.asText(traceId),
                 pageRange = payload.pageRange,
                 scalingMode = payload.scalingMode,
-                targetGroup = if (printer.isFavorite) "Favorite" else "Single"
+                targetGroup = if (printer.isFavorite) "Favorite" else "Single",
+                paperSize = jobPaperSize(payload),
+                colorMode = jobColorMode(payload),
+                duplex = jobDuplex(payload)
             )
         )
     }
@@ -4023,7 +4333,10 @@ class PrinterRepository(
                 diagnosticLog = DiagnosticsEngine.asText(traceId),
                 pageRange = payload.pageRange,
                 scalingMode = payload.scalingMode,
-                targetGroup = if (printer.isFavorite) "Favorite" else "Single"
+                targetGroup = if (printer.isFavorite) "Favorite" else "Single",
+                paperSize = jobPaperSize(payload),
+                colorMode = jobColorMode(payload),
+                duplex = jobDuplex(payload)
             )
         )
     }
@@ -4428,7 +4741,7 @@ class PrinterRepository(
         // before the guard, the lane and the journal, so an impossible job never exists anywhere.
         // A printer that reported nothing yields no limits, and no limits refuse nothing.
         if (settings != null) {
-            val limits = printerDao.getById(printerId)?.let {
+            val limits = printerDao.getAllOnce().firstOrNull { it.id == printerId }?.let {
                 JobSettingLimits.fromCapabilities(it.capabilitiesJson)
             } ?: JobSettingLimits(
                 copiesMin = null,
@@ -4784,11 +5097,11 @@ class PrinterRepository(
                         // triggers fallback and never auto-resubmits).
                         throw PrintOutcomeUncertainException(
                             "نتيجة إرسال المهمة غير مؤكدة — وصلت البيانات للطابعة وانقطعت الاستجابة؛ تحقق من الطابعة قبل إعادة المحاولة. " +
-                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}]"
+                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
                         )
                     }
                     throw IllegalStateException(
-                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}]"
+                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
@@ -4993,11 +5306,11 @@ class PrinterRepository(
                         // triggers fallback and never auto-resubmits).
                         throw PrintOutcomeUncertainException(
                             "نتيجة إرسال المهمة غير مؤكدة — وصلت البيانات للطابعة وانقطعت الاستجابة؛ تحقق من الطابعة قبل إعادة المحاولة. " +
-                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}]"
+                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
                         )
                     }
                     throw IllegalStateException(
-                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}]"
+                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
@@ -5164,11 +5477,47 @@ class PrinterRepository(
         val resendConfirmed = idempotencyKey.isNotEmpty() && consumeConfirmedResend(idempotencyKey)
         val ippJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
             idempotencyKey = idempotencyKey,
-            resendUncertain = resendConfirmed
+            resendUncertain = resendConfirmed,
+            allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port)
         )
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
         }.getOrDefault(false)
+        // Spec 42.3: a direct print to a private printer on an unconfirmed (or unreadable) network is refused with
+        // the same decision as the scan gate. Nothing is sent.
+        val printNetworkTrust = getNetworkTrust()
+        if (printNetworkTrust["evaluated"] == true && printNetworkTrust["decision"] != "ALLOW" &&
+            (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.host) ||
+                com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.resolvedIp))
+        ) {
+            logPipeline(submissionId, "print blocked reason=network_not_confirmed decision=${printNetworkTrust["decision"]}")
+            return createIppBridgeFailureResult(
+                operationName = "Print-Job",
+                endpoint = endpoint,
+                attemptedHost = endpoint.host,
+                classification = "Unsupported",
+                reason = "This network is not confirmed as trusted, so the document was not sent. Confirm the network in the app, then print again.",
+                error = "NETWORK_NOT_CONFIRMED",
+                traceRequestId = submissionId
+            )
+        }
+        // Spec 34.13: a printer that stopped answering gets no new units. A confirmed resend of an uncertain job is the
+        // user's own decision and is not blocked by it.
+        if (!resendConfirmed) {
+            com.mtolba.printerhubpro.network.PrinterSendFreeze.active(printer.id)?.let { frozen ->
+                logPipeline(submissionId, "print blocked reason=printer_sends_frozen since=${frozen.sinceMs}")
+                return createIppBridgeFailureResult(
+                    operationName = "Print-Job",
+                    endpoint = endpoint,
+                    attemptedHost = endpoint.host,
+                    classification = "Unsupported",
+                    reason = "Sending to this printer is paused because it stopped answering (${frozen.reason}). " +
+                        com.mtolba.printerhubpro.network.PrinterSendFreeze.NOT_ASSUMED,
+                    error = "PRINTER_SENDS_FROZEN",
+                    traceRequestId = submissionId
+                )
+            }
+        }
         val copiesSupport = if (safeCopies > 1) {
             resolveIppCopiesSupport(
                 printer = printer,
@@ -5310,6 +5659,10 @@ class PrinterRepository(
                 trimRecentNativeIppSubmissions(System.currentTimeMillis())
             }
             printJobInvocationCountByTrace.remove(submissionId)
+        }
+        rememberTransport(submissionId, finalResult)
+        if (finalResult.outcome == "uncertain" && !resendConfirmed) {
+            com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printer.id, "the last job's outcome is unknown")
         }
         if (finalResult.ok && finalResult.jobId > 0) {
             rememberIppJobTracking(
@@ -6386,6 +6739,7 @@ class PrinterRepository(
             put("isFavorite", isFavorite)
             put("isDefault", isDefault)
             put("ignored", ignored)
+            if (groupKeys.isNotEmpty()) put("groupKeys", groupKeys)
             put("authRequired", authRequired)
             put("authUser", authUser)
             // Row 20.3: even the explicit opt-in does not write a credential in the clear.
@@ -6441,6 +6795,12 @@ class PrinterRepository(
             put("pageRange", pageRange)
             put("scalingMode", scalingMode)
             put("targetGroup", targetGroup)
+            // Spec 11.2: written only when known, so an older reader and an older file both stay valid.
+            paperSize?.let { put("paperSize", it) }
+            colorMode?.let { put("colorMode", it) }
+            duplex?.let { put("duplex", it) }
+            ippJobId?.let { put("ippJobId", it) }
+            confirmedPages?.let { put("confirmedPages", it) }
         }
     }
 
@@ -6593,6 +6953,7 @@ class PrinterRepository(
             isFavorite = optBoolean("isFavorite", false),
             isDefault = optBoolean("isDefault", false),
             ignored = optBoolean("ignored", false),
+            groupKeys = optString("groupKeys", ""),
             authRequired = optBoolean("authRequired", false),
             authUser = optString("authUser", ""),
             authPassword = optString("authPassword", ""),
@@ -6645,7 +7006,12 @@ class PrinterRepository(
             diagnosticLog = optString("diagnosticLog", ""),
             pageRange = optString("pageRange", "All"),
             scalingMode = optString("scalingMode", "Fit to page"),
-            targetGroup = optString("targetGroup", "فردي")
+            targetGroup = optString("targetGroup", "فردي"),
+            paperSize = if (has("paperSize")) optString("paperSize").ifBlank { null } else null,
+            colorMode = if (has("colorMode")) optString("colorMode").ifBlank { null } else null,
+            duplex = if (has("duplex") && !isNull("duplex")) optBoolean("duplex") else null,
+            ippJobId = if (has("ippJobId") && !isNull("ippJobId")) optInt("ippJobId") else null,
+            confirmedPages = if (has("confirmedPages") && !isNull("confirmedPages")) optInt("confirmedPages") else null
         )
     }
 

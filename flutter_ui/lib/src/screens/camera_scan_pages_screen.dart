@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+
+import 'camera_strings.dart';
+
+class CameraScanPageView {
+  const CameraScanPageView({required this.id, required this.label});
+
+  final String id;
+  final String label;
+}
+
+/// What the printer reported. Empty lists and false mean "not reported", and the option is then not shown.
+class CameraCopyOptions {
+  const CameraCopyOptions({
+    this.paperSizes = const [],
+    this.colorModes = const [],
+    this.duplexOffered = false,
+    this.maxCopies,
+  });
+
+  final List<String> paperSizes;
+  final List<String> colorModes;
+  final bool duplexOffered;
+  final int? maxCopies;
+}
+
+class CameraCopyChoice {
+  const CameraCopyChoice({required this.copies, this.paperSize, this.colorMode, required this.duplex});
+
+  final int copies;
+  final String? paperSize;
+  final String? colorMode;
+  final bool duplex;
+}
+
+/// Pages from the camera with reorder and delete, then a simple copy form. Print goes to the normal send engine
+/// through [onPrint]; this widget has no print path of its own.
+class CameraScanPagesScreen extends StatefulWidget {
+  const CameraScanPagesScreen({
+    super.key,
+    required this.pages,
+    required this.options,
+    required this.lang,
+    required this.onReorder,
+    required this.onDelete,
+    required this.onPrint,
+  });
+
+  final List<CameraScanPageView> pages;
+  final CameraCopyOptions options;
+  final String lang;
+  final void Function(int oldIndex, int newIndex) onReorder;
+  final void Function(String id) onDelete;
+  final void Function(CameraCopyChoice choice) onPrint;
+
+  @override
+  State<CameraScanPagesScreen> createState() => _CameraScanPagesScreenState();
+}
+
+class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
+  int _copies = 1;
+  String? _paper;
+  String? _color;
+  bool _duplex = false;
+
+  String _t(String k) => cameraText(widget.lang, k);
+
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.options;
+    final max = o.maxCopies;
+    final reported = o.paperSizes.isNotEmpty || o.colorModes.isNotEmpty || o.duplexOffered;
+    return Directionality(
+      textDirection: widget.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_t('pagesTitle'))),
+        body: Column(
+          children: [
+            Expanded(
+              child: widget.pages.isEmpty
+                  ? Center(child: Text(_t('noPages'), key: const Key('cameraPages.empty')))
+                  : ReorderableListView(
+                      onReorder: (oldIndex, newIndex) {
+                        widget.onReorder(oldIndex, newIndex > oldIndex ? newIndex - 1 : newIndex);
+                      },
+                      children: [
+                        for (final p in widget.pages)
+                          ListTile(
+                            key: ValueKey(p.id),
+                            title: Text(p.label),
+                            trailing: IconButton(
+                              key: Key('cameraPages.delete.${p.id}'),
+                              tooltip: _t('delete'),
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => widget.onDelete(p.id),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(_t('copies')),
+                      IconButton(
+                        key: const Key('cameraPages.minus'),
+                        icon: const Icon(Icons.remove),
+                        onPressed: _copies > 1 ? () => setState(() => _copies--) : null,
+                      ),
+                      Text('$_copies', key: const Key('cameraPages.copies')),
+                      IconButton(
+                        key: const Key('cameraPages.plus'),
+                        icon: const Icon(Icons.add),
+                        onPressed: (max == null || _copies < max) ? () => setState(() => _copies++) : null,
+                      ),
+                    ],
+                  ),
+                  if (o.paperSizes.isNotEmpty)
+                    DropdownButton<String>(
+                      key: const Key('cameraPages.paper'),
+                      hint: Text(_t('paper')),
+                      value: o.paperSizes.contains(_paper) ? _paper : null,
+                      items: [for (final s in o.paperSizes) DropdownMenuItem(value: s, child: Text(s))],
+                      onChanged: (v) => setState(() => _paper = v),
+                    ),
+                  if (o.colorModes.isNotEmpty)
+                    DropdownButton<String>(
+                      key: const Key('cameraPages.color'),
+                      hint: Text(_t('color')),
+                      value: o.colorModes.contains(_color) ? _color : null,
+                      items: [for (final s in o.colorModes) DropdownMenuItem(value: s, child: Text(s))],
+                      onChanged: (v) => setState(() => _color = v),
+                    ),
+                  if (o.duplexOffered)
+                    SwitchListTile(
+                      key: const Key('cameraPages.duplex'),
+                      title: Text(_t('duplex')),
+                      value: _duplex,
+                      onChanged: (v) => setState(() => _duplex = v),
+                    ),
+                  if (!reported) Text(_t('optionsUnknown'), key: const Key('cameraPages.unknown')),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    key: const Key('cameraPages.print'),
+                    onPressed: widget.pages.isEmpty
+                        ? null
+                        : () => widget.onPrint(
+                              CameraCopyChoice(
+                                copies: _copies,
+                                paperSize: _paper,
+                                colorMode: _color,
+                                duplex: o.duplexOffered && _duplex,
+                              ),
+                            ),
+                    child: Text(_t('print')),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

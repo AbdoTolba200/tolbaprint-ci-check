@@ -40,9 +40,15 @@ object PortAnswerBook {
         return PortAnswerRecord(port, PortAnswer.MEANINGFUL_DATA, trimmed.take(DETAIL_LIMIT))
     }
 
-    /** The book for a scan, in spec-port order first and then by port number. */
+    /**
+     * The book for a scan, in spec-port order first and then by port number. An answer is
+     * included even when its port is not in the TCP open list: §51.5 names 427, which
+     * answers over UDP and never appears in a TCP scan, and its answer still belongs in the
+     * book. A port with no answer and no open connection is still absent - silence is never
+     * recorded as a port.
+     */
     fun book(openPorts: List<Int>, answers: Map<Int, String>): List<PortAnswerRecord> =
-        openPorts.distinct()
+        (openPorts + answers.keys).distinct()
             .sortedWith(
                 compareBy(
                     { port -> SPEC_PORTS.indexOf(port).let { index -> if (index < 0) Int.MAX_VALUE else index } },

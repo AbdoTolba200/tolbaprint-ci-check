@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.core.CapabilityTray
+import com.mtolba.printerhubpro.core.CapabilityTrayParser
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +116,11 @@ class CapabilityRepository(
             duplexSupported = json.optBoolean("duplexSupported", false),
             supportedProtocols = parseProtocols(json.optJSONArray("supportedProtocols")),
             confidence = json.optDouble("confidence", 0.0).toFloat(),
-            sourceProtocols = parseStringArray(json.optJSONArray("sourceProtocols"))
+            sourceProtocols = parseStringArray(json.optJSONArray("sourceProtocols")),
+            // §6.13: the trays were parsed and dropped before; they are the only source of
+            // tray kinds and paper state the capability query has.
+            inputTrays = CapabilityTrayParser.inputTrays(json),
+            outputTrays = CapabilityTrayParser.outputTrays(json)
         )
     }
 
@@ -196,7 +202,13 @@ data class PrinterCapabilities(
     val duplexSupported: Boolean,
     val supportedProtocols: List<Protocol>,
     val confidence: Float,
-    val sourceProtocols: List<String>
+    val sourceProtocols: List<String>,
+    /**
+     * §6.13: the trays the device named, with the kind read from its own keyword and a paper
+     * state that is unknown unless the device reported one. Empty when the query reported none.
+     */
+    val inputTrays: List<CapabilityTray> = emptyList(),
+    val outputTrays: List<CapabilityTray> = emptyList()
 )
 
 data class MediaSize(

@@ -11,10 +11,20 @@ void main() {
     expect(r.level, DocumentSupport.textOnly);
     expect(r.message, isNotEmpty);
   });
-  test('office formats are unsupported', () {
-    for (final n in ['a.xlsx', 'b.pptx', 'c.doc', 'd.rtf', 'e.ods']) {
-      expect(DocumentSupportCheck.check(n, 'ar').level, DocumentSupport.unsupported, reason: n);
+  test('Row8_46OfficeFormatsPrintAsTextOnlyNeverFullNeverUnsupported', () {
+    for (final n in ['a.xlsx', 'b.pptx', 'c.doc', 'd.rtf', 'e.ods', 'f.odp', 'g.odt', 'h.xls', 'i.ppt']) {
+      for (final loc in ['ar', 'en']) {
+        final r = DocumentSupportCheck.check(n, loc);
+        expect(r.level, DocumentSupport.textOnly, reason: n);
+        expect(r.message, isNotEmpty, reason: n);
+      }
     }
+  });
+  test('Row8_46NotesMatchTheNativeKindOfLoss', () {
+    expect(DocumentSupportCheck.check('a.xlsx', 'ar').message, contains('كل صف في سطر'));
+    expect(DocumentSupportCheck.check('b.pptx', 'ar').message, contains('شريحة بعد شريحة'));
+    expect(DocumentSupportCheck.check('c.docx', 'ar').message, contains('يُطبع النص فقط'));
+    expect(DocumentSupportCheck.check('a.xlsx', 'en').message, contains('one row per line'));
   });
   test('no extension is not blocked', () {
     expect(DocumentSupportCheck.check('README', 'en').level, DocumentSupport.full);

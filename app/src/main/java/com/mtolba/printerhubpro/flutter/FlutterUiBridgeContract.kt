@@ -296,6 +296,22 @@ object FlutterUiBridgeContract {
     const val METHOD_TRUST_PRINTER_TLS_CERT = "trustPrinterTlsCertificate"
     const val METHOD_CLEAR_PRINTER_TLS_PIN = "clearPrinterTlsPin"
 
+    // B4 network trust and per-printer plaintext choice. Results are B4's repo maps, unchanged.
+    const val METHOD_GET_NETWORK_TRUST = "getNetworkTrust"
+    const val METHOD_CONFIRM_TRUSTED_NETWORK = "confirmTrustedNetwork"
+    const val METHOD_GET_PRINTER_PLAINTEXT_ALLOWANCE = "getPrinterPlaintextAllowance"
+    const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
+
+    // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.
+    const val METHOD_GET_FROZEN_PRINTERS = "getFrozenPrinters"
+    const val METHOD_FREEZE_PRINTER_SENDS = "freezePrinterSends"
+    const val METHOD_UNFREEZE_PRINTER_SENDS = "unfreezePrinterSends"
+    const val METHOD_LINK_REPLACEMENT_JOB = "linkReplacementJob"
+    const val METHOD_REPLACEMENT_JOBS_FOR = "replacementJobsFor"
+    const val METHOD_PRINT_THERMAL = "printThermal"
+    const val METHOD_PRINT_THERMAL_FILE = "printThermalFile"
+    const val METHOD_DESCRIBE_RELEASE = "describeRelease"
+
     // V2 arguments.
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"

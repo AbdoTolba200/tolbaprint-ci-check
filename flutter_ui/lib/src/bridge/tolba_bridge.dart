@@ -11,6 +11,11 @@ import '../models/brain_models.dart';
 import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
+import '../models/network_trust.dart';
+import '../models/device_classification.dart';
+import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
+import '../models/print_service_nfc.dart';
+import '../models/queue_rows.dart';
 import '../models/print_decision.dart';
 import '../models/undo_hold.dart';
 
@@ -25,6 +30,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventMonitoringSnapshot = 'monitoring_snapshot';
   static const _eventSharedLink = 'shared_link';
   static const _eventUndoHoldFailed = 'undo_hold_failed';
+  static const _eventNfcTag = 'nfc_tag';
 
   /// Doorbell for a shared link: the event carries no URL, so the UI takes the
   /// pending link itself (`takePendingSharedLink`). Incremented once per event.
@@ -34,6 +40,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// while dispatching announces itself here; the card refreshes on it instead of
   /// waiting for its next poll.
   final ValueNotifier<Map<String, dynamic>?> undoHoldFailure = ValueNotifier(null);
+
+  /// The last NFC tag read while listening (row 3.1). Null until a tag is tapped.
+  final ValueNotifier<NfcTagVm?> nfcTag = ValueNotifier<NfcTagVm?>(null);
 
   /// True while a print submit is in flight. The shared-link intake reads it so
   /// it never opens a sheet on top of a submit; the confirm screen is the only
@@ -312,6 +321,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               'failureCode': '${data['failureCode'] ?? ''}',
             };
           }
+          _setEventsHealth(true);
+          break;
+        case _eventNfcTag:
+          if (data is Map) nfcTag.value = NfcTagVm.fromMap(data);
           _setEventsHealth(true);
           break;
         case _eventSharedLink:
@@ -959,6 +972,237 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       return '';
     }
+  }
+
+  /// Rows 42.3/42.4: the host's decision for the current network. Unavailable (never blocking) when
+  /// the host has no such method.
+  Future<NetworkTrustVm> getNetworkTrust() async {
+    if (kIsWeb) return NetworkTrustVm.unavailable;
+    try {
+      return NetworkTrustVm.fromMap(await _channel.invokeMethod<Map<dynamic, dynamic>>('getNetworkTrust'));
+    } catch (_) {
+      return NetworkTrustVm.unavailable;
+    }
+  }
+
+  /// True only when the host reports ok. The UI never assumes a confirmation was saved.
+  Future<bool> confirmTrustedNetwork(String networkId) async {
+    if (kIsWeb || networkId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'confirmTrustedNetwork',
+        {'networkId': networkId},
+      );
+      return raw?['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Per-printer "send unencrypted anyway" choice (the Rust PLAINTEXT_DOCUMENT_BLOCKED rule).
+  Future<PlaintextAllowanceVm> getPrinterPlaintextAllowance(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return PlaintextAllowanceVm.unavailable;
+    try {
+      return PlaintextAllowanceVm.fromMap(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getPrinterPlaintextAllowance',
+        {'printerId': printerId},
+      ));
+    } catch (_) {
+      return PlaintextAllowanceVm.unavailable;
+    }
+  }
+
+  Future<PlaintextAllowanceVm> setPrinterPlaintextAllowance(String printerId, bool allow) async {
+    if (kIsWeb || printerId.isEmpty) return PlaintextAllowanceVm.unavailable;
+    try {
+      return PlaintextAllowanceVm.fromMap(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'setPrinterPlaintextAllowance',
+        {'printerId': printerId, 'allowUnencryptedPrinting': allow},
+      ));
+    } catch (_) {
+      return PlaintextAllowanceVm.unavailable;
+    }
+  }
+
+  /// Row 51.15: classified devices. Empty when the host cannot answer, which says nothing about the network.
+  Future<List<DeviceClassificationVm>> getDeviceClassifications() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getDeviceClassifications');
+      final list = raw is Map ? raw['devices'] : raw;
+      if (list is! List) return const [];
+      return [for (final e in list) if (e is Map) DeviceClassificationVm.fromMap(e)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Row 51.22: the evidence behind one classification. Null when the host has none.
+  Future<ClassificationExplanationVm?> getClassificationExplanation(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getClassificationExplanation', {'printerId': printerId});
+      return raw == null ? null : ClassificationExplanationVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Row 51.24: the user's correction. True only when the host says accepted.
+  Future<bool> setDeviceCorrection(String printerId, String kindLabel) async {
+    if (kIsWeb || printerId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'setDeviceCorrection', {'printerId': printerId, 'kindLabel': kindLabel});
+      return raw?['accepted'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Rows 51.23/51.29: ignore or un-ignore a device. True only when the host echoes the same value.
+  Future<bool> setDeviceIgnored(String printerId, bool ignored) async {
+    if (kIsWeb || printerId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'setDeviceIgnored', {'printerId': printerId, 'ignored': ignored});
+      return raw?['ignored'] == ignored;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Row 51.15: active verification of one candidate. NOT part of B7's pinned shapes: the method name
+  /// `verifyDevice` is mine. Null means the host cannot do it; the UI says so and changes nothing.
+  Future<bool?> verifyDevice(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('verifyDevice', {'printerId': printerId});
+      return raw == null ? null : raw['ok'] == true;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Spec 42.5: the saved TLS trust decisions as text, oldest first. Null when the host cannot answer.
+  Future<String?> exportTlsDecisions() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('exportTlsDecisions');
+      return raw?['ok'] == true ? '${raw?['text'] ?? ''}' : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Number of credentials the host had to store unencrypted. Null when unknown (no warning, no all-clear).
+  Future<int?> getPlaintextCredentialCount() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getSecuritySummary');
+      final n = raw?['plaintextFallbackCount'];
+      return n is num ? n.toInt() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Row 33.1. Null when the host cannot answer, which is not the same as an empty queue.
+  Future<List<QueueRowVm>?> getQueueRows() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getQueueRows');
+      final list = raw is Map ? raw['rows'] : raw;
+      if (list is! List) return null;
+      return [for (final e in list) if (e is Map) QueueRowVm.fromMap(e)];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Row 11.2: every detail line of one job, with a flag for the lines the host never recorded.
+  Future<List<JobDetailLineVm>> getJobDetails(String jobId) async {
+    if (kIsWeb || jobId.isEmpty) return const [];
+    try {
+      return jobDetailLinesFrom(await _channel.invokeMethod<Object?>('getJobDetails', {'jobId': jobId}));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Row 4.2: the derived identity of one printer. Null when the host cannot answer.
+  Future<DerivedIdentityVm?> getDerivedIdentity(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getDerivedIdentity', {'printerId': printerId});
+      return raw == null ? null : DerivedIdentityVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lifts the "sends paused" state of one printer. True only when the host says ok.
+  Future<bool> unfreezePrinterSends(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'unfreezePrinterSends',
+        {'printerId': printerId},
+      );
+      return raw?['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Row 3.1: print services installed on the phone. Empty when the bridge is missing or the call
+  /// fails; an empty list is "none seen", not a statement about the phone.
+  Future<List<PrintServiceVm>> listPrintServices() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('listPrintServices');
+      return (raw ?? const [])
+          .whereType<Map>()
+          .map(PrintServiceVm.fromMap)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Row 3.1: opens the service's own add-printers screen. Android offers no way to list a
+  /// service's printers, so this is the only route. `opened` is true only when the screen started.
+  Future<PrintServiceOpenResult> openPrintServiceAddPrinters(String packageName) async {
+    if (kIsWeb || packageName.trim().isEmpty) {
+      return const PrintServiceOpenResult(opened: false, reason: 'BRIDGE_UNAVAILABLE');
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'openPrintServiceAddPrinters',
+        {'packageName': packageName},
+      );
+      return PrintServiceOpenResult.fromMap(raw);
+    } catch (_) {
+      return const PrintServiceOpenResult(opened: false, reason: 'BRIDGE_UNAVAILABLE');
+    }
+  }
+
+  /// Row 3.1: start reading NFC tags (foreground only). Tags arrive on [nfcTag].
+  Future<NfcListenStatus> startNfcTagListening() async {
+    if (kIsWeb) return NfcListenStatus.unavailable;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('startNfcTagListening');
+      return nfcListenStatusFromCode(raw?['status']?.toString());
+    } catch (_) {
+      return NfcListenStatus.unavailable;
+    }
+  }
+
+  Future<void> stopNfcTagListening() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('stopNfcTagListening');
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>?> useScannedFile(String outputPath) async {

@@ -31,6 +31,16 @@
 //!      port prior boosts it.
 //!   7. Unknown: probes tried but nothing matched → honest "unknown" with the
 //!      list of what was tried.
+//!   8. eSCL / AirScan (§51.12): on a port whose GET already proved HTTP, one
+//!      read-only GET per eSCL path (/eSCL/ScannerCapabilities,
+//!      /eSCL/ScannerStatus). Only an HTTP 2xx carrying an eSCL document counts;
+//!      a 404, an auth prompt, an HTML page or silence is recorded as "no
+//!      scanner", never as a scanner.
+//!   9. SLP (§51.5): port 427 answers over UDP, so a TCP connect to it proves
+//!      nothing. `adaptive_probe_many` sends one bounded SLPv2 service request
+//!      per host, beside the TCP workers, and records the reply host-wide.
+//!      Stages 8 and 9 add capability evidence only — they never rename the
+//!      classification, so an open port still cannot become a protocol.
 //!
 //! Hard timeouts everywhere: the whole probe runs under an overall deadline
 //! (timeout_ms + grace); every socket read/write is bounded by the remaining
@@ -60,6 +70,16 @@ const BANNER_WINDOW: Duration = Duration::from_millis(350);
 const SETTLE_WINDOW: Duration = Duration::from_millis(150);
 /// Grace added on top of timeout_ms to form the overall probe deadline.
 const BUDGET_GRACE: Duration = Duration::from_millis(600);
+/// The eSCL / AirScan endpoints §51.12 names. A multifunction device answers one of
+/// them with an eSCL document; a plain printer answers 404 or nothing, and both of those
+/// are recorded as "no scanner" — a scanner is never shown as available unless it was
+/// actually detected.
+const ESCL_PATHS: [&str; 2] = ["/eSCL/ScannerCapabilities", "/eSCL/ScannerStatus"];
+
+/// RFC 2608 SLPv2 runs on UDP 427. §51.5 names 427 among the ports whose answer must be
+/// recorded, and 427 answers datagrams, not TCP connections.
+const SLP_PORT: i32 = 427;
+
 /// LPD differential probe: RFC 1179 op 0x01 (start-print) + bogus queue name.
 /// A real LPD answers with a single 1-byte ack; raw channels stay silent.
 const LPD_PROBE: &[u8] = b"\x01print\n";
@@ -100,6 +120,14 @@ pub struct ProbeReport {
     /// (an INFO query on a raw channel risks printing on misbehaving boxes).
     pub supports_pjl: bool,
     pub supports_tls: bool,
+    /// §51.12: an eSCL / AirScan endpoint answered with an eSCL document on this port.
+    pub supports_escl: bool,
+    /// The eSCL path that answered, when one did.
+    pub escl_path: Option<String>,
+    /// §51.5: the host answered an SLPv2 service request on UDP 427. This is a host-level
+    /// fact stamped on every report of that host, never a per-port claim; a single-port
+    /// `adaptive_probe` never sends the datagram, so it always reports false.
+    pub slp_answered: bool,
     /// Truncated sanitized response snippets per probe stage.
     pub raw_snippets: Vec<String>,
 }
@@ -121,6 +149,9 @@ impl ProbeReport {
             supports_lpd: false,
             supports_pjl: false,
             supports_tls: false,
+            supports_escl: false,
+            escl_path: None,
+            slp_answered: false,
             raw_snippets: Vec::new(),
         }
     }
@@ -489,6 +520,30 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
         None => false,
     };
 
+    // ---- stage 5b: eSCL / AirScan (read-only GET) -------------------------
+    // §51.12: only a port that already proved it speaks HTTP is asked for a scanner
+    // endpoint, so a path request never reaches a raw print channel. Two GETs at most,
+    // both bounded by the same deadline as every other probe.
+    let mut escl_confirmed: Option<String> = None;
+    if get_view.is_some() {
+        match probe_escl(&addr, &host_clean, port_u16, budget_end, timeout) {
+            Some((path, note)) => {
+                report.evidence.push(format!(
+                    "escl: GET {path} → {note} — scanner endpoint confirmed"
+                ));
+                escl_confirmed = Some(path);
+            }
+            None => report.evidence.push(
+                "escl: no eSCL endpoint answered (/eSCL/ScannerCapabilities, /eSCL/ScannerStatus) — no scanner claimed"
+                    .to_string(),
+            ),
+        }
+    } else {
+        report
+            .evidence
+            .push("escl: probe skipped (no HTTP-layer evidence on this port)".to_string());
+    }
+
     // ---- stage 6: PJL note (honest scope statement) -----------------------
     report
         .evidence
@@ -524,6 +579,28 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     report.supports_tls = flags.tls;
     report.endpoint_path = endpoint_path;
     report.confidence = clamp_conf(confidence);
+
+    // §51.12: an eSCL document is the device itself saying it can scan. It is a capability,
+    // not a printing protocol, so it never renames the classification — it records the flag
+    // and the path that answered, and lifts an otherwise weak host to printer-family
+    // evidence. Nothing here is set unless a real eSCL document came back.
+    if let Some(path) = escl_confirmed {
+        report.supports_escl = true;
+        report.escl_path = Some(path);
+        if !report.is_printer_related {
+            report.is_printer_related = true;
+            report.evidence.push(
+                "escl: an eSCL answer is a multifunction-device answer, so the host is printer-family"
+                    .to_string(),
+            );
+        }
+        if report.confidence < 70 {
+            report.confidence = 70;
+            report
+                .evidence
+                .push("escl: confidence raised to 70 by the scanner endpoint answer".to_string());
+        }
+    }
 
     // Honest caveat for the weakest classification in the ladder.
     if report.protocol == "raw-jetdirect-candidate" {
@@ -563,6 +640,13 @@ pub fn adaptive_probe_many(host: &str, ports: &[i32], timeout_ms: i32) -> Vec<Pr
     let host = host.to_string();
     let worker_count = MAX_CONCURRENCY.min(unique.len());
 
+    // §51.5: 427 answers over UDP, so the TCP workers never reach it. One datagram, one
+    // bounded reply, run beside the workers so it adds no wall time; the bound is small
+    // because an SLP answer arrives in milliseconds or not at all.
+    let slp_host = host.clone();
+    let slp_timeout = timeout_ms.clamp(200, 700);
+    let slp_worker = std::thread::spawn(move || slp_probe(&slp_host, slp_timeout));
+
     let mut handles = Vec::with_capacity(worker_count);
     for _ in 0..worker_count {
         let host = host.clone();
@@ -585,12 +669,21 @@ pub fn adaptive_probe_many(host: &str, ports: &[i32], timeout_ms: i32) -> Vec<Pr
     for handle in handles {
         let _ = handle.join();
     }
+    let slp_answered = slp_worker.join().unwrap_or(false);
 
     let mut out = Vec::with_capacity(unique.len());
     for slot in results.iter() {
         if let Ok(guard) = slot.lock() {
             if let Some(report) = guard.as_ref() {
-                out.push(report.clone());
+                let mut report = report.clone();
+                report.slp_answered = slp_answered;
+                if slp_answered {
+                    report.evidence.push(
+                        "slp: UDP 427 answered an SLPv2 service request (host-level answer, not a TCP port)"
+                            .to_string(),
+                    );
+                }
+                out.push(report);
             }
         }
     }
@@ -720,6 +813,150 @@ fn read_settled(
 
 fn build_get_request(host: &str) -> String {
     format!("GET / HTTP/1.0\r\nHost: {host}\r\nUser-Agent: TolbaPrintProbe/1.0\r\n\r\n")
+}
+
+// ---------------------------------------------------------------------------
+// eSCL / AirScan (§51.12)
+// ---------------------------------------------------------------------------
+
+/// One read-only GET per eSCL path, on connections to a port that already proved it speaks
+/// HTTP. Returns the path that answered with an eSCL document, and what the answer was.
+fn probe_escl(
+    addr: &SocketAddr,
+    host: &str,
+    port: u16,
+    budget_end: Instant,
+    timeout_ms: u32,
+) -> Option<(String, String)> {
+    for path in ESCL_PATHS {
+        if Instant::now() + Duration::from_millis(80) >= budget_end {
+            return None;
+        }
+        let mut stream = match connect_bounded(addr, budget_end, timeout_ms) {
+            Ok(stream) => stream,
+            Err(_) => return None,
+        };
+        let request = format!(
+            "GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: TolbaPrintProbe/1.0\r\n\r\n"
+        );
+        if write_all_bounded(&mut stream, request.as_bytes(), budget_end).is_err() {
+            continue;
+        }
+        let window = budget_end
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis((timeout_ms as u64).max(400)));
+        let (response, _) = read_settled(&mut stream, window, SETTLE_WINDOW, 8192);
+        if let Some(note) = escl_answer_note(&response) {
+            return Some((path.to_string(), note));
+        }
+    }
+    None
+}
+
+/// An eSCL answer is an HTTP 2xx whose body carries the eSCL/Scan schema. A 404, an auth
+/// prompt, an HTML page or silence all mean "no scanner here", and none of them may read
+/// as one.
+fn escl_answer_note(response: &[u8]) -> Option<String> {
+    let view = parse_http_view(response)?;
+    if !(200..300).contains(&view.status) {
+        return None;
+    }
+    let body = String::from_utf8_lossy(&view.body).to_ascii_lowercase();
+    let marker = if body.contains("scan:scannercapabilities") {
+        "ScannerCapabilities"
+    } else if body.contains("scan:scannerstatus") {
+        "ScannerStatus"
+    } else if body.contains("schemas.hp.com/escl") {
+        "eSCL namespace"
+    } else {
+        return None;
+    };
+    Some(format!("HTTP {} with an eSCL {marker} document", view.status))
+}
+
+// ---------------------------------------------------------------------------
+// SLP on UDP 427 (§51.5)
+// ---------------------------------------------------------------------------
+
+/// One SLPv2 Service Request (RFC 2608 §8.1) for the printer service type in the DEFAULT
+/// scope. Read-only: a service request asks what is registered and changes nothing on the
+/// device, and no SLP function this app sends ever does.
+fn build_slp_service_request() -> Vec<u8> {
+    let mut payload: Vec<u8> = Vec::new();
+    payload.extend_from_slice(&0u16.to_be_bytes()); // no previous responders
+    push_slp_string(&mut payload, "service:printer");
+    let mut scopes: Vec<u8> = Vec::new();
+    push_slp_string(&mut scopes, "DEFAULT");
+    payload.extend_from_slice(&(scopes.len() as u16).to_be_bytes());
+    payload.extend_from_slice(&scopes);
+
+    let mut out: Vec<u8> = Vec::with_capacity(payload.len() + 18);
+    out.push(2); // version
+    out.push(1); // function: service request
+    let body_len = 13 + payload.len(); // flags, next-ext, xid, language tag length + tag
+    out.push(((body_len >> 16) & 0xFF) as u8);
+    out.push(((body_len >> 8) & 0xFF) as u8);
+    out.push((body_len & 0xFF) as u8);
+    out.extend_from_slice(&[0, 0, 0]); // flags: none
+    out.extend_from_slice(&[0, 0, 0]); // next extension offset: none
+    out.extend_from_slice(&[0x54, 0x42, 0x50]); // xid
+    out.extend_from_slice(&2u16.to_be_bytes()); // language tag length
+    out.extend_from_slice(b"en");
+    out.extend_from_slice(&payload);
+    out
+}
+
+fn push_slp_string(out: &mut Vec<u8>, value: &str) {
+    out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+    out.extend_from_slice(value.as_bytes());
+}
+
+/// A Service Reply (function 7) or Directory Agent Advertisement (8) with version 2 is the
+/// host answering the request. An error reply, an HTTP banner or a stray datagram is not,
+/// and none of them counts as a printer statement.
+fn slp_reply_confirms(response: &[u8]) -> bool {
+    response.len() >= 5 && response[0] == 2 && matches!(response[1], 7 | 8)
+}
+
+/// §51.5: one datagram out, one bounded reply in, no retransmission — a silent host costs
+/// one timeout and nothing more.
+pub fn slp_probe(host: &str, timeout_ms: i32) -> bool {
+    slp_probe_on(host, SLP_PORT, timeout_ms)
+}
+
+/// The same probe on an explicit port, so the wire tests can run it against a local UDP
+/// socket instead of privileged 427.
+pub fn slp_probe_on(host: &str, port: i32, timeout_ms: i32) -> bool {
+    let request = build_slp_service_request();
+    match udp_exchange(host, port, &request, timeout_ms) {
+        Some(response) => slp_reply_confirms(&response),
+        None => false,
+    }
+}
+
+/// One UDP datagram out, one bounded reply in.
+fn udp_exchange(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> Option<Vec<u8>> {
+    use std::net::UdpSocket;
+    let host_clean = host.trim().trim_end_matches('.');
+    if host_clean.is_empty() || !(1..=65535).contains(&port) {
+        return None;
+    }
+    let addr: SocketAddr = format!("{host_clean}:{port}").to_socket_addrs().ok()?.next()?;
+    let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+    let socket = UdpSocket::bind(bind).ok()?;
+    let wait = Duration::from_millis((timeout_ms.max(100) as u64).min(2000));
+    let _ = socket.set_read_timeout(Some(wait));
+    let _ = socket.set_write_timeout(Some(wait));
+    socket.connect(addr).ok()?;
+    socket.send(payload).ok()?;
+    let mut buffer = vec![0u8; 1400];
+    match socket.recv(&mut buffer) {
+        Ok(read) => {
+            buffer.truncate(read);
+            Some(buffer)
+        }
+        Err(_) => None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1598,6 +1835,51 @@ mod tests {
         assert!(parse_ipp_response(&[0x01]).is_none());
         assert!(parse_ipp_response(&[0x01, 0x01, 0x00, 0x00, 0, 0, 0, 7]).is_some(),
             "header-only response still proves IPP speaks");
+    }
+
+    #[test]
+    fn slp_service_request_is_a_well_formed_read_only_service_request() {
+        let request = build_slp_service_request();
+        assert_eq!(request[0], 2, "SLPv2 version");
+        assert_eq!(request[1], 1, "function must be a service request");
+        let declared = ((request[2] as usize) << 16) | ((request[3] as usize) << 8) | request[4] as usize;
+        assert_eq!(declared, request.len() - 5, "length field covers the rest of the message");
+        let text = String::from_utf8_lossy(&request);
+        assert!(text.contains("service:printer"), "asks for the printer service type");
+        assert!(text.contains("DEFAULT"), "uses the default scope");
+        // Nothing in an SLP service request registers, deregisters or changes a service.
+        assert!(!text.contains("service:register") && !text.contains("service:deregister"));
+    }
+
+    #[test]
+    fn only_a_version_2_service_reply_or_advert_counts_as_an_answer() {
+        assert!(slp_reply_confirms(&[2, 7, 0, 0, 0]));
+        assert!(slp_reply_confirms(&[2, 8, 0, 0, 0, 1, 2]));
+        assert!(!slp_reply_confirms(&[]), "silence is not an answer");
+        assert!(!slp_reply_confirms(&[2, 9, 0, 0, 0]), "an error reply is not an answer");
+        assert!(
+            !slp_reply_confirms(b"HTTP/1.1 200 OK\r\n\r\n"),
+            "an HTTP banner on the datagram port is not an SLP answer"
+        );
+        assert!(!slp_reply_confirms(&[1, 7, 0, 0, 0]), "SLPv1 is not SLPv2");
+    }
+
+    #[test]
+    fn an_escl_answer_needs_a_200_and_an_escl_document() {
+        let escl_doc = b"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n<scan:ScannerCapabilities xmlns:scan=\"http://schemas.hp.com/eSCL\"/>";
+        let note = escl_answer_note(escl_doc).expect("a real eSCL document must confirm");
+        assert!(note.contains("ScannerCapabilities"), "note names what answered: {note}");
+
+        let not_found = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n<html>no eSCL here</html>";
+        assert!(escl_answer_note(not_found).is_none(), "a 404 page is not a scanner");
+
+        let html_ok = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><title>Printer</title></html>";
+        assert!(escl_answer_note(html_ok).is_none(), "a 200 HTML page is not a scanner");
+
+        let unauthorized = b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\n\r\n<scan:ScannerCapabilities/>";
+        assert!(escl_answer_note(unauthorized).is_none(), "an auth prompt is not a scanner");
+
+        assert!(escl_answer_note(b"").is_none(), "silence is not a scanner");
     }
 
     #[test]

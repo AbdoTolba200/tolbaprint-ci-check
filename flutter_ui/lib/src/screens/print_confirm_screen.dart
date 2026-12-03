@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
@@ -26,6 +27,7 @@ import '../widgets/tls_pin_card.dart';
 import '../widgets/tls_pin_strings.dart';
 import '../widgets/undo_hold_card.dart';
 import '../widgets/undo_hold_strings.dart';
+import '../widgets/print_refusal.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
 
@@ -395,6 +397,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   /// (INTERRUPTED_SEND_DECISION_REQUIRED + submissionKey), so no lookup is needed.
   /// Without it (older engine, or a timeout where the reply was lost) the
   /// engine's pending list is checked as a fallback.
+  /// The host refused before opening a connection. Says so, offers the fix, and never retries by
+  /// itself: the user presses Print again once they changed something.
+  Future<void> _showPrintRefusal(String code, String printerId) async {
+    final lang = AppLocalizations.of(context).localeName;
+    setState(() {
+      _submitError = refusalText(lang, code == networkNotConfirmedCode ? 'netBody' : (code == printerSendsFrozenCode ? 'frozenBody' : 'plainBody'));
+      _submitting = false;
+    });
+    await showPrintRefusal(context, widget.bridge, code: code, printerId: printerId, lang: lang);
+  }
+
   Future<void> _offerInterruptedChoice(PrintSetupVm setup, String printerId, {String? knownKey}) async {
     if (!mounted) return;
     final InterruptedSendVm? pending;
@@ -717,6 +730,20 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           });
           return;
         }
+        final unsent = notSentCodeOf(response);
+        if (unsent != null) {
+          setState(() {
+            _submitError = notSentText(l10n.localeName, unsent, hostMessage: '${response['message'] ?? ''}');
+            _submitting = false;
+          });
+          return;
+        }
+        // B4 refusals (plaintext document, network not confirmed): provably nothing was sent.
+        final refusal = printRefusalCodeOf(response);
+        if (refusal != null) {
+          await _showPrintRefusal(refusal, printerId);
+          return;
+        }
         if (kSecurePrintRefusalCodes.contains('${response['error'] ?? ''}')) {
           // The engine refused the secure print before dispatch: provably not
           // sent, so a plain message and no printer acknowledgement.
@@ -770,6 +797,14 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           ? jobMap['id'].toString()
           : (response['requestId']?.toString() ?? response['jobId']?.toString() ?? '');
       setState(() => _submitting = false);
+      // The user is told when the engine used another protocol than the one chosen.
+      final chosenProtocol = _draftValue(draft, 'protocol', 'AUTO');
+      final usedProtocol = '${response['effectiveProtocol'] ?? ''}';
+      if (usedProtocol.isNotEmpty && chosenProtocol != 'AUTO' && usedProtocol != chosenProtocol && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(protocolFallbackText(l10n.localeName, chosenProtocol, usedProtocol)),
+        ));
+      }
       if (afterSuccess != null) await afterSuccess();
       if (jobId.isNotEmpty) {
         widget.bridge.selectJob(jobId);
@@ -781,6 +816,20 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // same acknowledgement; the exception itself goes to the log only.
       debugPrint('[print_confirm] submit threw: $e');
       if (!mounted) return;
+      final thrownUnsent = notSentCodeOf(e);
+      if (thrownUnsent != null) {
+        setState(() {
+          _submitError = notSentText(l10n.localeName, thrownUnsent,
+              hostMessage: e is PlatformException ? (e.message ?? '') : '');
+          _submitting = false;
+        });
+        return;
+      }
+      final thrownRefusal = printRefusalCodeOf(e);
+      if (thrownRefusal != null) {
+        await _showPrintRefusal(thrownRefusal, printerId);
+        return;
+      }
       setState(() {
         _submitError = undoHoldText(l10n.localeName, 'submitUnconfirmed');
         _submitting = false;
