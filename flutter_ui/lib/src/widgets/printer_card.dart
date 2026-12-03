@@ -69,6 +69,7 @@ PrinterSummaryVm applyPrinterFlags(
     onlineState: p.onlineState,
     readinessState: p.readinessState,
     confidenceLabel: p.confidenceLabel,
+    confidenceBand: p.confidenceBand,
     confidenceScore: p.confidenceScore,
     connectionKind: p.connectionKind,
     primaryProtocol: p.primaryProtocol,
@@ -448,7 +449,14 @@ class PrinterCard extends StatelessWidget {
                                 variant: _onlineVariant,
                               ),
                               if (!simple) ...[
-                                StatusChip(label: _confidenceText(l10n, printer.confidenceLabel), kind: printer.confidenceLabel),
+                                // §51.21: the wording is the core band's label, verbatim, and the
+                                // colour keys off the band. No label means no chip: the card says
+                                // nothing rather than guessing a confidence.
+                                if (printer.confidenceLabel.trim().isNotEmpty)
+                                  StatusChip(
+                                    label: printer.confidenceLabel,
+                                    kind: printer.confidenceBand,
+                                  ),
                                 StatusChip(label: printer.primaryProtocol, kind: 'inferred'),
                               ],
                             ],
@@ -558,12 +566,6 @@ class PrinterCard extends StatelessWidget {
     return l10n.pcStatusNeedsAttention;
   }
 
-  String _confidenceText(AppLocalizations l10n, String value) => switch (value.toLowerCase()) {
-        'confirmed' => l10n.pcConfidenceConfirmed,
-        'likely' => l10n.pcConfidenceLikely,
-        'inferred' => l10n.pcConfidenceInferred,
-        _ => l10n.pcConfidenceUnavailable,
-      };
 }
 
 /// Small filled pin chip for the default printer — distinct from StatusBadge

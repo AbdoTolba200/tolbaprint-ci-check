@@ -461,11 +461,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               .isNotEmpty)
           ? (map['statusSummary'] ?? map['readinessState']).toString()
           : (map['status']?.toString() ?? 'UNKNOWN'),
-      confidenceLabel: onlineTruth.toUpperCase() == 'ONLINE'
-          ? 'confirmed'
-          : (((map['capabilityTruth'] ?? '').toString().isNotEmpty)
-              ? 'likely'
-              : 'inferred'),
+      // §51.21: the label is the core band's, read from the bridge. The Dart side used to
+      // recompute it from reachability alone, so a device that was merely online read
+      // "Confirmed" whatever its evidence said.
+      confidenceLabel: (map['confidenceLabel'] ?? '').toString(),
+      confidenceBand: (map['confidenceBand'] ?? '').toString(),
       // Missing compatibility evidence is unknown, not an inferred 92/65%.
       confidenceScore:
           ((map['compatibilityScore'] as num?)?.toDouble() ?? 0) / 100.0,

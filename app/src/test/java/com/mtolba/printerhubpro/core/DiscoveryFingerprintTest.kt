@@ -402,4 +402,43 @@ class DiscoveryFingerprintSignalsTest {
         assertFalse(verdict.isConfirmedPrinter)
         assertTrue(DiscoveryFingerprint.listingFor(verdict, hasSignOfLife = true) != DeviceListing.HIDDEN)
     }
+
+    @Test
+    fun aRowWithoutABandHasNoLabel() {
+        // §51.21: no stored verdict and no correction means no band, so the card has nothing
+        // to show. The label is never guessed from a score.
+        assertEquals(null, DiscoveryFingerprint.bandForRow("", 0L, "{}"))
+    }
+
+    @Test
+    fun aStoredVerdictGivesTheCoreLabel() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.70",
+                observedAtMs = 1_764_000_000_000L,
+                mdnsServiceTypes = listOf("_ipp._tcp.")
+            )
+        )
+        val band = DiscoveryFingerprint.bandForRow("", 0L, DiscoveryFingerprint.evidenceJson(verdict))
+        assertEquals(verdict.band, band)
+        assertEquals(verdict.band.arabicLabel, band?.arabicLabel)
+    }
+
+    @Test
+    fun aUserCorrectionOutranksTheMachineBand() {
+        // §51.24: the band the user chose is the one the row is shown with.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.71",
+                observedAtMs = 1_764_000_000_000L,
+                mdnsServiceTypes = listOf("_ipp._tcp.")
+            )
+        )
+        val band = DiscoveryFingerprint.bandForRow(
+            DeviceBand.CONFIRMED_PRINTER.arabicLabel,
+            1_764_000_000_000L,
+            DiscoveryFingerprint.evidenceJson(verdict)
+        )
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, band)
+    }
 }

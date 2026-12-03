@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.flutter
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.printing.CapabilityConfidence
 import com.mtolba.printerhubpro.printing.CapabilityInputs
@@ -47,12 +48,22 @@ object FlutterUiBridgeMapper {
             "recommendedAction" to buildRecommendedAction(printer),
             "statusHint" to buildStatusHint(printer),
             "lastSeenMs" to printer.lastSeen,
-            "confidenceLabel" to when {
-                printer.compatibilityScore >= 90 -> "confirmed"
-                printer.compatibilityScore >= 70 -> "likely"
-                printer.compatibilityScore >= 45 -> "inferred"
-                else -> "unavailable"
-            },
+            // §51.21: the card's confidence wording is the core band's label and nothing else.
+            // This used to turn compatibilityScore into four words with its own thresholds
+            // (90/70/45 against the core's 85/50), which made a second definition of "confirmed"
+            // that drifted from the tested one. Empty when the row has no band, so the card says
+            // nothing instead of guessing.
+            "confidenceLabel" to DiscoveryFingerprint.bandForRow(
+                kindOverride = printer.kindOverride,
+                correctedAtMs = printer.kindOverrideAt,
+                diagnosticsJson = printer.diagnosticsJson
+            ).let { it?.arabicLabel ?: "" },
+            // The band itself, so the card can pick a chip colour without re-deriving anything.
+            "confidenceBand" to DiscoveryFingerprint.bandForRow(
+                kindOverride = printer.kindOverride,
+                correctedAtMs = printer.kindOverrideAt,
+                diagnosticsJson = printer.diagnosticsJson
+            ).let { it?.name ?: "" },
             "confidenceScore" to printer.compatibilityScore / 100.0,
             "connectionKind" to printer.connectionType,
             "primaryProtocol" to printer.defaultProtocol,

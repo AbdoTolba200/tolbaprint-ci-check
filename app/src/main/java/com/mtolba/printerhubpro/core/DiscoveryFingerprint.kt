@@ -756,6 +756,14 @@ object DiscoveryFingerprint {
     fun correctedSummaryLine(kindOverride: String, correctedAtMs: Long): String =
         storedCorrection(kindOverride, correctedAtMs)?.let { correctionSummaryLine(it) }.orEmpty()
 
+    /**
+     * §51.21: the band a row is shown with, and the one place its label comes from. A
+     * correction the user made by hand outranks the machine verdict (§51.24); with neither
+     * there is no band, and the card shows nothing rather than guessing a confidence.
+     */
+    fun bandForRow(kindOverride: String, correctedAtMs: Long, diagnosticsJson: String): DeviceBand? =
+        storedCorrection(kindOverride, correctedAtMs)?.band ?: bandOf(diagnosticsJson)
+
 /**
      * §51.29: the listing decision, taken from observed signs of life only. A non-printer is
      * still listed as a device on the network (§51.28 only forbids showing it as a printer),

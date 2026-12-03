@@ -48,6 +48,7 @@ class PrinterSummaryVm {
     required this.readinessState,
     required this.confidenceLabel,
     required this.confidenceScore,
+    this.confidenceBand = '',
     required this.connectionKind,
     required this.primaryProtocol,
     required this.ipAddress,
@@ -94,6 +95,10 @@ class PrinterSummaryVm {
   final String readinessState;
   final String confidenceLabel;
   final double confidenceScore;
+
+  /// The core band this row was decided with (CONFIRMED_PRINTER / PRINTER_CANDIDATE /
+  /// UNKNOWN_DEVICE), used for chip colour only. Empty when the row has no band.
+  final String confidenceBand;
   final String connectionKind;
   final String primaryProtocol;
   final String ipAddress;
@@ -147,7 +152,8 @@ class PrinterSummaryVm {
         imageAssetKey: map['imageAssetKey']?.toString() ?? '',
         onlineState: map['onlineState']?.toString() ?? 'unknown',
         readinessState: map['readinessState']?.toString() ?? 'unknown',
-        confidenceLabel: map['confidenceLabel']?.toString() ?? 'unavailable',
+        confidenceLabel: map['confidenceLabel']?.toString() ?? '',
+        confidenceBand: map['confidenceBand']?.toString() ?? '',
         confidenceScore: (map['confidenceScore'] as num?)?.toDouble() ?? 0,
         connectionKind: map['connectionKind']?.toString() ?? 'network',
         primaryProtocol: map['primaryProtocol']?.toString() ?? 'auto',
