@@ -2391,10 +2391,22 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  /// The host's "let the printer decide" sentinel, which is not a capability.
+  static bool _isUnknownSentinel(String value) =>
+      value.trim().toUpperCase() == 'UNKNOWN';
+
+  /// A capability list with the sentinel removed. An empty result means the
+  /// printer listed nothing it can actually do, which the row must say instead
+  /// of reporting UNKNOWN as a supported value.
+  static List<String> _reportedCapabilityValues(List<String> raw) => raw
+      .where((v) => v.trim().isNotEmpty && !_isUnknownSentinel(v))
+      .toList(growable: false);
+
   List<DiagnosticVm> _buildCapabilitiesFromMap(Map<String, dynamic> map) {
     final list = <DiagnosticVm>[];
 
-    final colorModes = _parseStringList(map['supportedColorModes']);
+    final colorRaw = _parseStringList(map['supportedColorModes']);
+    final colorModes = _reportedCapabilityValues(colorRaw);
     if (colorModes.isNotEmpty) {
       list.add(
         DiagnosticVm(
@@ -2404,9 +2416,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           status: 'confirmed',
         ),
       );
+    } else if (colorRaw.isNotEmpty) {
+      list.add(
+        const DiagnosticVm(
+          title: 'Color modes',
+          summary: 'No color options reported by this printer.',
+          technicalValue: 'NOT_REPORTED',
+          status: 'unavailable',
+        ),
+      );
     }
 
-    final duplexModes = _parseStringList(map['supportedDuplexModes']);
+    final duplexRaw = _parseStringList(map['supportedDuplexModes']);
+    final duplexModes = _reportedCapabilityValues(duplexRaw);
     if (duplexModes.isNotEmpty) {
       list.add(
         DiagnosticVm(
@@ -2416,9 +2438,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           status: 'confirmed',
         ),
       );
+    } else if (duplexRaw.isNotEmpty) {
+      list.add(
+        const DiagnosticVm(
+          title: 'Duplex',
+          summary: 'No two-sided modes reported by this printer.',
+          technicalValue: 'NOT_REPORTED',
+          status: 'unavailable',
+        ),
+      );
     }
 
-    final paperSizes = _parseStringList(map['supportedPaperSizes']);
+    final paperRaw = _parseStringList(map['supportedPaperSizes']);
+    final paperSizes = _reportedCapabilityValues(paperRaw);
     if (paperSizes.isNotEmpty) {
       list.add(
         DiagnosticVm(
@@ -2428,19 +2460,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           status: 'confirmed',
         ),
       );
-    }
-
-    if (list.isEmpty) {
+    } else if (paperRaw.isNotEmpty) {
       list.add(
         const DiagnosticVm(
-          title: 'Capabilities',
-          summary: 'No capability payload returned by runtime yet.',
+          title: 'Paper sizes',
+          summary: 'No media sizes reported by this printer.',
           technicalValue: 'NOT_REPORTED',
-          status: 'unknown',
+          status: 'unavailable',
         ),
       );
     }
 
+    // Nothing reported means nothing to show: an unconfirmed property is
+    // dropped from the summary rather than described in the negative.
     return list;
   }
 
