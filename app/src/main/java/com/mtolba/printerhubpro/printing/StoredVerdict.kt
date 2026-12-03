@@ -10,10 +10,12 @@ import com.mtolba.printerhubpro.model.PrinterDevice
  * never filled stays empty, so a row with no evidence produces no verdict and its card stays
  * silent instead of showing a guessed one.
  *
- * Two limits are deliberate. The observation time is the row's own [PrinterDevice.lastSeen] - the
- * moment this evidence was gathered - and every evidence item keeps it, so a stored verdict can
- * never be mistaken for a fresh one; a row that was never seen (lastSeen == 0) is unobserved, not
- * observed now. And a protocol flag is not turned into proven protocol evidence: the row records
+ * Two limits are deliberate. The observation time is the row's own [PrinterDevice.lastSeen], and
+ * every evidence item keeps it, so a stored verdict can never be mistaken for a fresh one. Note what
+ * that timestamp is: [PrinterDevice] defaults lastSeen to construction time, so it is an observation
+ * time only for rows that actually observed the host. What keeps an unobserved row silent is that it
+ * stored no evidence, not that its clock reads zero; a row explicitly marked lastSeen == 0 is treated
+ * as never seen and yields nothing at all. And a protocol flag is not turned into proven protocol evidence: the row records
  * that a protocol was supported, not how it answered, so the derived verdict does not upgrade it.
  */
 fun PrinterDevice.storedVerdict(): FingerprintVerdict? {

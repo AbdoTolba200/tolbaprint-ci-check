@@ -69,4 +69,15 @@ class StoredVerdictTest {
         assertNull(verdict)
         assertEquals(null, DiscoveryFingerprint.bandOf("{}"))
     }
+
+    @Test
+    fun aRowBuiltWithoutAnObservationIsSilentEvenThoughLastSeenDefaultsToNow() {
+        // PrinterDevice defaults lastSeen to construction time, so "no observation" is not
+        // representable as a zero timestamp. What keeps this row silent is that it stored no
+        // evidence, not that its clock reads zero.
+        val row = PrinterDevice(id = "p6", name = "Manual add", ip = "192.168.1.95")
+        assertTrue(row.lastSeen > 0L)
+        assertNull(row.storedVerdict())
+        assertEquals("{}", row.withStoredVerdictIfMissing().diagnosticsJson)
+    }
 }
