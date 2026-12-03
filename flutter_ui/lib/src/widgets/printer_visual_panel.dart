@@ -567,32 +567,36 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
               ),
             ),
             // Interactive hotspots — only when positions are catalog-verified.
+            // A hotspot whose position is missing or outside the image box gets
+            // no dot: a guessed, off-canvas marker would claim a place the
+            // catalog never gave. It stays reachable in the list below.
             for (var i = 0; i < hotspots.length; i++)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: 0,
-                child: LayoutBuilder(builder: (context, box) {
-                  final h = hotspots[i];
-                  return Align(
-                    alignment: Alignment(h.x * 2 - 1, h.y * 2 - 1),
-                    child: _HotspotDot(
-                      index: i + 1,
-                      label: h.label,
-                      active: _activeHotspot?.id == h.id,
-                      onTap: () {
-                        setState(() => _activeHotspot = h);
-                        if (widget.onComponentTap != null) {
-                          widget.onComponentTap!(h);
-                        } else {
-                          showComponentSheet(context, widget.printer, h);
-                        }
-                      },
-                    ),
-                  );
-                }),
-              ),
+              if (hotspots[i].hasVerifiedPosition)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: LayoutBuilder(builder: (context, box) {
+                    final h = hotspots[i];
+                    return Align(
+                      alignment: Alignment(h.x * 2 - 1, h.y * 2 - 1),
+                      child: _HotspotDot(
+                        index: i + 1,
+                        label: h.label,
+                        active: _activeHotspot?.id == h.id,
+                        onTap: () {
+                          setState(() => _activeHotspot = h);
+                          if (widget.onComponentTap != null) {
+                            widget.onComponentTap!(h);
+                          } else {
+                            showComponentSheet(context, widget.printer, h);
+                          }
+                        },
+                      ),
+                    );
+                  }),
+                ),
           ],
         ),
         const SizedBox(height: 10),

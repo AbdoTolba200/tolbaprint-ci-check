@@ -122,9 +122,17 @@ void main() {
     final bridge = TolbaBridge();
     bridge.updateLanguageCode('en');
     expect(bridge.settings.languageCode, 'en');
+    // An unrecognised code is not kept as if it were a language: the bridge
+    // stores 'system', which follows the device locale (tolba_bridge.dart
+    // updateLanguageCode, and app.dart resolves it the same way). This used to
+    // expect 'ar'; Arabic is no longer the silent fallback for a code the build
+    // cannot render.
     bridge.updateLanguageCode('fr');
-    expect(bridge.settings.languageCode, 'ar');
+    expect(bridge.settings.languageCode, 'system');
     bridge.updateLanguageCode('ar');
     expect(bridge.settings.languageCode, 'ar');
+    // A blank value means "no choice yet", the same as 'system'.
+    bridge.updateLanguageCode('');
+    expect(bridge.settings.languageCode, 'system');
   });
 }

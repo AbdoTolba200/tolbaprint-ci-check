@@ -65,7 +65,7 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
 
   @override
   Widget build(BuildContext context) {
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     // Nothing on failure. A fault key this build cannot explain gets the
     // generic line (faultText falls back to fault.UNKNOWN).
     if (!_result.ok || _result.faultKey.isEmpty) {

@@ -556,7 +556,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 ),
                               ),
                               DocKindLabel(
-                                languageCode: widget.bridge.settings.languageCode,
+                                languageCode: Localizations.localeOf(context).languageCode,
                                 docKind: _docKind,
                               ),
                             ],

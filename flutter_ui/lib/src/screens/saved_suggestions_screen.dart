@@ -22,7 +22,7 @@ class _SavedSuggestionsScreenState extends State<SavedSuggestionsScreen> with Di
   bool _busy = false;
   String? _error;
 
-  String get _lang => widget.bridge.settings.languageCode;
+  String get _lang => Localizations.localeOf(context).languageCode;
 
   @override
   void initState() {

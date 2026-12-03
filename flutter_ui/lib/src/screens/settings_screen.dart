@@ -275,7 +275,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       _savingKey = true;
       _keyFeedback = null;
     });
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     // A provider must be chosen explicitly (no hidden default).
     if (!_providers.contains(widget.bridge.settings.aiProvider)) {
       setState(() {
@@ -344,7 +344,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     final confirmed = await showConfirmSheet(
       context,
       title: l10n.clearKey,
-      message: sc(widget.bridge.settings.languageCode, 'clearKeyConfirmBody'),
+      message: sc(Localizations.localeOf(context).languageCode, 'clearKeyConfirmBody'),
       confirmLabel: l10n.genericConfirm,
       cancelLabel: l10n.genericCancel,
       icon: Icons.key_off_rounded,
@@ -416,7 +416,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     final confirmed = await showConfirmSheet(
       context,
       title: l10n.importTitle,
-      message: sc(widget.bridge.settings.languageCode, 'importConfirmBody'),
+      message: sc(Localizations.localeOf(context).languageCode, 'importConfirmBody'),
       confirmLabel: l10n.genericConfirm,
       cancelLabel: l10n.genericCancel,
       icon: Icons.download_rounded,
@@ -491,7 +491,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final settings = widget.bridge.settings;
-    final lang = settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
 
     return Stack(
       children: [
@@ -609,6 +609,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       index: 1,
       child: SectionCard(
         title: sc(lang, 'settingsGroupLanguage'),
+        // The badge and the selected pill name the STORED choice ('system'
+        // included), while the words themselves follow the language the app
+        // resolved - reading the resolved code here would show "Arabic"
+        // selected on a phone whose setting is "System".
         trailing: StatusBadge(
           label: settings.languageCode == 'en'
               ? sc(lang, 'langEnglish')
@@ -639,7 +643,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   icon: Icons.translate_rounded,
                 ),
               ],
-              value: (settings.languageCode == 'en' || settings.languageCode == 'ar')
+              value: (settings.languageCode == 'en' ||
+                      settings.languageCode == 'ar')
                   ? settings.languageCode
                   : 'system',
               onSelected: (code) => widget.bridge.updateLanguageCode(code),
@@ -712,7 +717,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         onChanged: busy ? null : onChanged,
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
         subtitle: busy
-            ? Text(sc(widget.bridge.settings.languageCode, 'savingLabel'),
+            ? Text(sc(Localizations.localeOf(context).languageCode, 'savingLabel'),
                 style: const TextStyle(fontSize: 12))
             : Text(subtitle, style: const TextStyle(fontSize: 12)),
       ),
@@ -726,6 +731,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     AppLocalizations l10n,
     AppSettingsVm settings,
   ) {
+    final lang = Localizations.localeOf(context).languageCode;
     return StaggeredEntrance(
       index: 3,
       child: SectionCard(
@@ -765,8 +771,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 }),
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: sc(settings.languageCode, 'snmpCommunityLabel'),
-                  helperText: sc(settings.languageCode, 'snmpCommunityHint'),
+                  labelText: sc(lang, 'snmpCommunityLabel'),
+                  helperText: sc(lang, 'snmpCommunityHint'),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.check_rounded, size: 20),
                     onPressed: () => _saveSetting('snmpCommunity', {
@@ -781,32 +787,32 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             _divider(),
             _toggleRow(
               busyKey: 'wifiDirectEnabled',
-              title: sc(settings.languageCode, 'wifiDirectTitle'),
-              subtitle: sc(settings.languageCode, 'wifiDirectSub'),
+              title: sc(lang, 'wifiDirectTitle'),
+              subtitle: sc(lang, 'wifiDirectSub'),
               value: settings.wifiDirectEnabled,
               onChanged: (v) => _saveSetting('wifiDirectEnabled', {'wifiDirectEnabled': v}),
             ),
             _divider(),
             _toggleRow(
               busyKey: 'bluetoothDiscoveryEnabled',
-              title: sc(settings.languageCode, 'btDiscoveryTitle'),
-              subtitle: sc(settings.languageCode, 'btDiscoverySub'),
+              title: sc(lang, 'btDiscoveryTitle'),
+              subtitle: sc(lang, 'btDiscoverySub'),
               value: settings.bluetoothDiscoveryEnabled,
               onChanged: (v) => _saveSetting('bluetoothDiscoveryEnabled', {'bluetoothDiscoveryEnabled': v}),
             ),
             _divider(),
             _toggleRow(
               busyKey: 'usbDiscoveryEnabled',
-              title: sc(settings.languageCode, 'usbDiscoveryTitle'),
-              subtitle: sc(settings.languageCode, 'usbDiscoverySub'),
+              title: sc(lang, 'usbDiscoveryTitle'),
+              subtitle: sc(lang, 'usbDiscoverySub'),
               value: settings.usbDiscoveryEnabled,
               onChanged: (v) => _saveSetting('usbDiscoveryEnabled', {'usbDiscoveryEnabled': v}),
             ),
             _divider(),
             _toggleRow(
               busyKey: 'nfcDiscoveryEnabled',
-              title: sc(settings.languageCode, 'nfcDiscoveryTitle'),
-              subtitle: sc(settings.languageCode, 'nfcDiscoverySub'),
+              title: sc(lang, 'nfcDiscoveryTitle'),
+              subtitle: sc(lang, 'nfcDiscoverySub'),
               value: settings.nfcDiscoveryEnabled,
               onChanged: (v) => _saveSetting('nfcDiscoveryEnabled', {'nfcDiscoveryEnabled': v}),
             ),
@@ -1139,7 +1145,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         if (keyStatus.hasKey && keyStatus.maskedPreview.isNotEmpty) ...[
           const SizedBox(height: 10),
           InfoTile(
-            label: sc(widget.bridge.settings.languageCode, 'aiCurrentKey'),
+            label: sc(Localizations.localeOf(context).languageCode, 'aiCurrentKey'),
             value: keyStatus.maskedPreview,
             mono: true,
           ),
@@ -1166,7 +1172,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
 
   Widget _buildAiHealthCard(BuildContext context, AppLocalizations l10n) {
     final health = _health;
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     Widget statusLine;
     if (_checkingHealth && health == null) {
       statusLine = Text(l10n.aiHealthChecking, style: const TextStyle(fontSize: 12));
@@ -1230,7 +1236,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   }
 
   Widget _healthRow(String label, bool value) {
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -1443,21 +1449,21 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             // saved.
             if (_keyStatus?.hasKey == true) ...[
               _navTile(context, Icons.chat_bubble_outline_rounded,
-                  bs(widget.bridge.settings.languageCode, 'ask.tile'),
+                  bs(Localizations.localeOf(context).languageCode, 'ask.tile'),
                   () => widget.setSection(AppSection.aiAssistant)),
               _divider(),
             ],
             _navTile(context, Icons.lightbulb_outline_rounded,
-                bs(widget.bridge.settings.languageCode, 'saved.title'),
+                bs(Localizations.localeOf(context).languageCode, 'saved.title'),
                 () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => SavedSuggestionsScreen(bridge: widget.bridge)))),
             _divider(),
             _navTile(context, Icons.psychology_alt_outlined,
-                bs(widget.bridge.settings.languageCode, 'memory.title'),
+                bs(Localizations.localeOf(context).languageCode, 'memory.title'),
                 () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => MemoryScreen(bridge: widget.bridge)))),
             _divider(),
-            if (widget.bridge.settings.languageCode == 'ar') ...[
+            if (Localizations.localeOf(context).languageCode == 'ar') ...[
               _navTile(context, Icons.translate_rounded,
                   bs('ar', 'dialect.title'), () => _pickDialect(context)),
               _divider(),

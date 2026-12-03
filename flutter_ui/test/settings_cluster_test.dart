@@ -9,6 +9,7 @@ import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/info_tile.dart';
 
 /// Settings-cluster acceptance tests (S5: settings / diagnostics / AI).
 ///
@@ -523,7 +524,14 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('TRACE v2'), findsWidgets);
-      final copyIcon = find.byIcon(Icons.copy_rounded).first;
+      // Scoped to the payload tile on purpose: SecurityPrivacyCard, which sits
+      // above it, also renders Icons.copy_rounded (its "export TLS decisions"
+      // button), so a bare .first tapped that button and showed its snackbar.
+      final copyIcon = find.descendant(
+        of: find.byType(InfoTile),
+        matching: find.byIcon(Icons.copy_rounded),
+      );
+      expect(copyIcon, findsOneWidget);
       await tester.tap(copyIcon);
       // The rescan snackbar is still on screen — the copy snackbar must first
       // dismiss it (queued behind it), then animate in. Two pumps let the

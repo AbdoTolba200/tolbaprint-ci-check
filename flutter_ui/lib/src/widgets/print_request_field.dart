@@ -293,7 +293,7 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
 
   @override
   Widget build(BuildContext context) {
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),

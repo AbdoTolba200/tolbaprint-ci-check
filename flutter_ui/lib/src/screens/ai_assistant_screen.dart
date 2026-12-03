@@ -204,7 +204,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       _chat.addAssistant(
         reply.answer.isNotEmpty
             ? reply.answer
-            : ac(widget.bridge.settings.languageCode, 'chatNoAnswer'),
+            : ac(Localizations.localeOf(context).languageCode, 'chatNoAnswer'),
       );
       if (!mounted) return;
       setState(() => _sending = false);
@@ -308,13 +308,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
     return SectionCard(
       title: l10n.aiTitle,
-      subtitle: widget.bridge.settings.languageCode == 'en'
+      subtitle: Localizations.localeOf(context).languageCode == 'en'
           ? 'Live connection state from the real core'
           : 'حالة الاتصال الحية من النواة الحقيقية',
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          StatusBadge(label: badge == StatusBadgeVariant.ok ? ac(widget.bridge.settings.languageCode, 'healthReadyChip') : ac(widget.bridge.settings.languageCode, 'healthCheckChip'), variant: badge, dense: true),
+          StatusBadge(label: badge == StatusBadgeVariant.ok ? ac(Localizations.localeOf(context).languageCode, 'healthReadyChip') : ac(Localizations.localeOf(context).languageCode, 'healthCheckChip'), variant: badge, dense: true),
           const SizedBox(width: 6),
           SizedBox(
             width: 34,
@@ -448,7 +448,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           InlineBanner(
             variant: InlineBannerVariant.critical,
             message:
-                '${ac(widget.bridge.settings.languageCode, 'explainErrorPrefix')}: $_explanationError',
+                '${ac(Localizations.localeOf(context).languageCode, 'explainErrorPrefix')}: $_explanationError',
           )
         else if (explanation != null)
           _ExplanationCard(explanation: explanation),
@@ -461,7 +461,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   // -------------------------------------------------------------------
 
   Widget _buildChatSection(BuildContext context, AppLocalizations l10n) {
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     return SectionCard(
       title: l10n.aiChatTitle,
       trailing: _chat.isEmpty

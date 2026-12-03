@@ -113,7 +113,7 @@ class _SuggestionLineState extends State<SuggestionLine> with DialectRebuild<Sug
   @override
   Widget build(BuildContext context) {
     if (!_shown) return const SizedBox.shrink();
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     final scheme = Theme.of(context).colorScheme;
     final text = bs(lang, _reason == 'printer' ? 'suggest.printer' : 'suggest.history');
     return Padding(

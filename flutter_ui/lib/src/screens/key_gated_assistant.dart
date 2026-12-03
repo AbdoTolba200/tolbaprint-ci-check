@@ -43,7 +43,7 @@ class _KeyGatedAssistantState extends State<KeyGatedAssistant> with DialectRebui
         if (snap.data == true) {
           return AiAssistantScreen(bridge: widget.bridge, setSection: widget.setSection);
         }
-        final lang = widget.bridge.settings.languageCode;
+        final lang = Localizations.localeOf(context).languageCode;
         return Center(
           child: Padding(
             padding: const EdgeInsets.all(24),

@@ -230,6 +230,12 @@ class ComponentHotspotVm {
   final double x;
   final double y;
 
+  /// True only when the catalog put this component inside the image box.
+  /// Anything else (-1 sentinel, a coordinate past 1.0, NaN) is no position at
+  /// all: the panel must not draw a marker there.
+  bool get hasVerifiedPosition =>
+      x >= 0 && x <= 1 && y >= 0 && y <= 1;
+
   static List<ComponentHotspotVm> listFrom(Object? raw) {
     if (raw is! List) return const [];
     return raw
@@ -242,7 +248,7 @@ class ComponentHotspotVm {
               x: (item['x'] as num?)?.toDouble() ?? -1,
               y: (item['y'] as num?)?.toDouble() ?? -1,
             ))
-        .where((h) => h.x >= 0 && h.x <= 1 && h.y >= 0 && h.y <= 1)
+        .where((h) => h.hasVerifiedPosition)
         .toList(growable: false);
   }
 }

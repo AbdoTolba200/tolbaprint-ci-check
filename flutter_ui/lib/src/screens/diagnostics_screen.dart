@@ -212,7 +212,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                       ? selected!.ipAddress
                       : null,
                   trailing: _lastRun != null
-                      ? _LastRunChip(label: dc(widget.bridge.settings.languageCode, 'diagLastRun'), at: _lastRun!)
+                      ? _LastRunChip(label: dc(Localizations.localeOf(context).languageCode, 'diagLastRun'), at: _lastRun!)
                       : null,
                   child: printers.length > 1
                       ? DropdownButtonFormField<String>(
@@ -246,7 +246,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                           },
                         )
                       : Text(
-                          dc(widget.bridge.settings.languageCode, 'diagSinglePrinter'),
+                          dc(Localizations.localeOf(context).languageCode, 'diagSinglePrinter'),
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.outline,
                             fontSize: TolbaType.secondary,
@@ -287,14 +287,14 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     child: _buildStepsCard(context, l10n, diag),
                   ),
                 if (_stepsOf(diag).isNotEmpty) const SizedBox(height: 16),
-                QueuePanel(bridge: widget.bridge, lang: widget.bridge.settings.languageCode),
+                QueuePanel(bridge: widget.bridge, lang: Localizations.localeOf(context).languageCode),
                 const SizedBox(height: 16),
-                SecurityPrivacyCard(bridge: widget.bridge, lang: widget.bridge.settings.languageCode),
+                SecurityPrivacyCard(bridge: widget.bridge, lang: Localizations.localeOf(context).languageCode),
                 const SizedBox(height: 16),
                 if (DiagnosticTestVm.listFrom(diag?['tests']).isNotEmpty) ...[
                   DiagnosticTestsSection(
                     tests: DiagnosticTestVm.listFrom(diag?['tests']),
-                    lang: widget.bridge.settings.languageCode,
+                    lang: Localizations.localeOf(context).languageCode,
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -471,7 +471,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         Padding(
           padding: const EdgeInsets.only(right: 12, bottom: 10),
           child: Text(
-            dc(widget.bridge.settings.languageCode, 'diagDomainsTitle'),
+            dc(Localizations.localeOf(context).languageCode, 'diagDomainsTitle'),
             style: const TextStyle(
               color: TolbaColors.primary,
               fontWeight: FontWeight.w900,
@@ -511,7 +511,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   }
 
   Widget _buildRunActions(BuildContext context, AppLocalizations l10n) {
-    final lang = widget.bridge.settings.languageCode;
+    final lang = Localizations.localeOf(context).languageCode;
     return SectionCard(
       title: dc(lang, 'diagRunActions'),
       subtitle: dc(lang, 'diagRunActionsSub'),
@@ -573,11 +573,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 if (!v) _techCopied = false;
               }),
               title: Text(
-                dc(widget.bridge.settings.languageCode, 'diagTechPayload'),
+                dc(Localizations.localeOf(context).languageCode, 'diagTechPayload'),
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
               subtitle: Text(
-                dc(widget.bridge.settings.languageCode, 'diagTechPayloadSub'),
+                dc(Localizations.localeOf(context).languageCode, 'diagTechPayloadSub'),
                 style: const TextStyle(fontSize: 12),
               ),
             ),
@@ -588,7 +588,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     final l10nTile = AppLocalizations.of(tileContext);
                     final messenger = ScaffoldMessenger.of(tileContext);
                     return InfoTile(
-                      label: dc(widget.bridge.settings.languageCode, 'diagTechPayload'),
+                      label: dc(Localizations.localeOf(context).languageCode, 'diagTechPayload'),
                       value: technical,
                       mono: true,
                       onCopy: () async {
@@ -599,7 +599,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                           ..hideCurrentSnackBar()
                           ..showSnackBar(SnackBar(
                             content: Text(dc(
-                                widget.bridge.settings.languageCode, 'diagTechCopied')),
+                                Localizations.localeOf(context).languageCode, 'diagTechCopied')),
                           ));
                       },
                       copied: _techCopied,
@@ -607,7 +607,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     );
                   })
                 : Text(
-                    dc(widget.bridge.settings.languageCode, 'diagTechEmpty'),
+                    dc(Localizations.localeOf(context).languageCode, 'diagTechEmpty'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.outline,
                       fontSize: TolbaType.secondary,
