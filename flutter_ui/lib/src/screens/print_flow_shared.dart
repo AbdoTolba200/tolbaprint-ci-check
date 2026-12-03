@@ -89,6 +89,13 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'غير معروف — لا يمكن حساب الصفحات الحقيقية',
     'en': 'Unknown — real page count not available',
   },
+  // What the Print button says while the submit is in flight. "Sending..." was
+  // a claim the screen could not keep: the engine probes the printer first, and
+  // a refused job never sends anything. This is true either way.
+  'confirmTalkingToPrinter': {
+    'ar': 'جارٍ التواصل مع الطابعة…',
+    'en': 'Talking to the printer…',
+  },
   'confirmSelectPrinterCta': {
     'ar': 'اختيار طابعة',
     'en': 'Choose a printer',

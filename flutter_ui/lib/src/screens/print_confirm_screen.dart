@@ -1188,7 +1188,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                               : const Icon(Icons.print_rounded),
                           label: Text(
-                            _submitting ? l10n.confirmSending : l10n.confirmStartPrint,
+                            // True whether the job goes out or is refused: the
+                            // engine talks to the printer before it can answer
+                            // either way.
+                            _submitting
+                                ? pfs(l10n.localeName, 'confirmTalkingToPrinter')
+                                : l10n.confirmStartPrint,
                             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                           ),
                         ),
