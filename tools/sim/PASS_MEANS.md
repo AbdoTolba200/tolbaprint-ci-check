@@ -79,3 +79,51 @@ Common to all seven
   runner booted, in the language it booted in (Arabic by default). It never proves the
   printer received the document, that the document was valid, or that any of it would
   work on real hardware.
+
+Batch 2
+=======
+Same rule: the left side is what the step asserts, the right side is the largest thing
+it does not cover. None of these six has been executed yet, against the app or the mock.
+
+file-preview
+  A pass proves: a shared PDF reaches the preview screen and the screen reports either a
+  page position or an explicit "preview unavailable", never a blank frame; a shared PNG
+  is either previewed or explicitly refused, and never silently dropped on the
+  print-source screen; the app does not say "no file chosen" after being given one.
+  It does not prove: that the rendered page is correct. It checks that the screen says
+  something true about the document, not that the pixels match the PDF.
+
+print-options
+  A pass proves: the copies, duplex, colour, quality and orientation controls are all
+  present on the setup screen, the copies field accepts a typed value, and the
+  confirmation screen carries that value into the summary.
+  It does not prove: that the value reaches the printer. That is the runner's traffic
+  assertion, not this step.
+
+queue-duplicate
+  A pass proves: one submission produces exactly one history row naming the document,
+  and the history is not empty after a job.
+  It does not prove: duplicate suppression itself. That guard is silent by design; this
+  only catches a duplicate row appearing in the UI.
+
+settings-export
+  A pass proves: Settings opens, Export data offers Jobs (CSV), choosing it names a file
+  on screen, that file exists and is non-empty on the device, it has a comma-separated
+  header, and it carries no password/community/credential/secret field after a printer
+  with credentials was added in the same run.
+  It does not prove: that every sensitive field is redacted. It looks for four tokens.
+  A field named something else that still leaks a secret would pass.
+
+language-locale
+  A pass proves: with the device locale set to en-US, the app renders English chrome.
+  At 7489efe it cannot pass: the bridge hardcodes 'ar' and no language control exists,
+  so the step is written to fail with that finding rather than to skip. The device
+  locale is restored before the verdict either way.
+  It does not prove: anything about translation quality.
+
+recovery-after-kill
+  A pass proves: a job submitted before an abrupt force-stop is still in the history
+  after relaunch, the history is not empty, and the app does not claim the interrupted
+  job completed.
+  It does not prove: that the job resumes. It proves the record survives, not that the
+  send continues.

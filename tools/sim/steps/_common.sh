@@ -252,39 +252,42 @@ list with $SIM_HOST: the printer was not added, so the rest of this scenario can
   pass "$step" "the app saved the printer"
 }
 
-share_pdf() {
-  # share_pdf <step>: hand the app a PDF through the intake the manifest declares.
-  # The document picker belongs to the host (DocumentsUI) and has no app strings, so
-  # the steps never drive it. The manifest declares ACTION_SEND and ACTION_VIEW with
-  # mimeType */* on .FlutterFrontendActivity, exported.
-  local step="$1"
-  if [ ! -f "$FIXTURE_PDF" ]; then
-    fail "$step" "fixture PDF missing at $FIXTURE_PDF"
+share_asset() {
+  # share_asset <step> <local file> <remote path> <mime>: hand the app a document
+  # through the intake the manifest declares (ACTION_SEND, */*, on
+  # .FlutterFrontendActivity). The host's document picker is never driven.
+  local step="$1" local_file="$2" remote="$3" mime="$4"
+  if [ ! -f "$local_file" ]; then
+    fail "$step" "fixture missing at $local_file"
   fi
-  adb push "$FIXTURE_PDF" "$PDF_REMOTE" > "$ARTIFACTS/push-pdf.log" 2>&1 \
-    || fail "$step" "could not push the fixture PDF to $PDF_REMOTE"
-  # MediaStore gives a content:// URI; file:// is the fallback and is recorded as such.
+  adb push "$local_file" "$remote" > "$ARTIFACTS/push-$(basename "$remote").log" 2>&1 \
+    || fail "$step" "could not push $local_file to $remote"
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-      -d "file://$PDF_REMOTE" > "$ARTIFACTS/media-scan.log" 2>&1 || true
+      -d "file://$remote" > "$ARTIFACTS/media-scan.log" 2>&1 || true
   sleep 2
   local uri id
   id=$(adb shell content query --uri content://media/external/file \
-        --projection _id --where "_data='$PDF_REMOTE'" 2>/dev/null \
+        --projection _id --where "_data='$remote'" 2>/dev/null \
         | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r')
   if [ -n "$id" ]; then
     uri="content://media/external/file/$id"
-    pass "$step" "PDF shared as $uri"
+    pass "$step" "shared $remote as $uri"
   else
-    uri="file://$PDF_REMOTE"
-    pass "$step" "PDF shared as $uri (MediaStore had no row, so this is the file:// fallback)"
+    uri="file://$remote"
+    pass "$step" "shared $remote as $uri (MediaStore had no row, so this is the file:// fallback)"
   fi
   adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
   sleep 1
-  adb shell am start -a android.intent.action.SEND -t application/pdf \
+  adb shell am start -a android.intent.action.SEND -t "$mime" \
       --eu android.intent.extra.STREAM "$uri" -n "$FRONTEND" \
       > "$ARTIFACTS/share-intent.log" 2>&1 \
-    || fail "$step" "the SEND intent was refused; see $ARTIFACTS/share-intent.log"
+    || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
   sleep 2
+}
+
+share_pdf() {
+  # share_pdf <step>: the PDF fixture through the same intake.
+  share_asset "$1" "$FIXTURE_PDF" "$PDF_REMOTE" "application/pdf"
 }
 
 enter_print_flow() {
@@ -465,6 +468,29 @@ reported"
   pass "$step" "$key is enabled and offers exactly one entry, which reads: \"$new\""
   adb shell input keyevent 4 > /dev/null 2>&1 || true
   sleep 1
+}
+
+count_text() {
+  # count_text <text>: how many nodes on the current screen contain this text.
+  local text="$1" f
+  f=$(dump_screen "count")
+  grep -F -- "$text" "$f" 2>/dev/null | wc -l | tr -d ' '
+}
+
+open_jobs() {
+  tap_label open-jobs "الوظائف" "Jobs" "the Jobs section"
+  sleep 1
+}
+
+open_settings() {
+  # Settings sits on the bottom bar or behind the Advanced sections sheet.
+  if tap_any "الإعدادات" || tap_any "Settings"; then sleep 1; return 0; fi
+  if tap_any "أقسام متقدمة" || tap_any "Advanced sections"; then
+    sleep 1
+    if tap_any "الإعدادات" || tap_any "Settings"; then sleep 1; return 0; fi
+  fi
+  fail open-settings "neither the Settings entry nor the Advanced sections sheet could \
+be opened"
 }
 
 open_capabilities() {
