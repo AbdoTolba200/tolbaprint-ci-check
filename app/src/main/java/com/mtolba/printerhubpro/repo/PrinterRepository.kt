@@ -93,8 +93,11 @@ import com.mtolba.printerhubpro.printing.UsabilityEvidence
 import com.mtolba.printerhubpro.printing.TransportDecision
 import com.mtolba.printerhubpro.printing.TransportDecisionPolicy
 import com.mtolba.printerhubpro.printing.PdfPageRotator
+import com.mtolba.printerhubpro.printing.PresetCapabilityCheck
+import com.mtolba.printerhubpro.printing.PresetCapabilityStamp
 import com.mtolba.printerhubpro.printing.PresetValidationResult
 import com.mtolba.printerhubpro.printing.PresetValidator
+import com.mtolba.printerhubpro.printing.PrinterCapabilityStrings
 import com.mtolba.printerhubpro.printing.ResolvedPreset
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
@@ -1219,7 +1222,18 @@ class PrinterRepository(
     /** Saves (upserts by name) a preset; returns the resulting list. */
     suspend fun savePrinterPreset(printerId: String, preset: PrinterPreset): List<PrinterPreset> {
         require(printerId.isNotBlank()) { "printerId is required" }
-        return printerPresetStore.savePreset(printerId, preset)
+        // The stamp is the printer's own report at save time. A caller-supplied one is not trusted.
+        val stamp = printerDao.getById(printerId)?.let { printer ->
+            PresetCapabilityStamp.of(
+                PrinterCapabilityStrings(
+                    paperSources = printer.supportedPaperSources,
+                    paperSizes = printer.supportedPaperSizes,
+                    colorModes = printer.supportedColorModes,
+                    duplexModes = printer.supportedDuplexModes
+                )
+            )
+        } ?: preset.capabilityStamp
+        return printerPresetStore.savePreset(printerId, preset.copy(capabilityStamp = stamp))
     }
 
     /** Deletes a preset by name; returns the remaining list. */
@@ -1266,12 +1280,26 @@ class PrinterRepository(
             supportedDuplexModes = printer.supportedDuplexModes
         )
         val adjusted = validation.result == PresetValidationResult.ADJUSTED
+        val currentStamp = PresetCapabilityStamp.of(
+            PrinterCapabilityStrings(
+                paperSources = printer.supportedPaperSources,
+                paperSizes = printer.supportedPaperSizes,
+                colorModes = printer.supportedColorModes,
+                duplexModes = printer.supportedDuplexModes
+            )
+        )
+        val staleReasons =
+            if (PresetCapabilityStamp.check(preset.capabilityStamp, currentStamp) == PresetCapabilityCheck.CHANGED) {
+                listOf(PresetCapabilityStamp.CHANGED_REASON)
+            } else {
+                emptyList()
+            }
         return PrinterPresetApplication(
             ok = validation.result != PresetValidationResult.INVALID,
             preset = preset,
             adjusted = adjusted,
             adjustments = validation.adjustments.map { "${it.field}: ${it.from} → ${it.to}" },
-            reasons = validation.reasons,
+            reasons = validation.reasons + staleReasons,
             resolved = validation.resolved,
             error = if (validation.result == PresetValidationResult.INVALID) validation.reasons.joinToString(" | ") else ""
         )

@@ -1992,3 +1992,30 @@ mod print_setting_limits_tests {
         assert!((derived - 0.6).abs() < 1e-6, "derived list is 0.6, got {derived}");
     }
 }
+
+#[cfg(test)]
+mod tls_pin_gate_tests {
+    use super::*;
+    use crate::ipp::{lookup_tls_pin, set_tls_pin};
+
+    // 64 hex characters, a hand-written fingerprint (the stored form is lowercase hex).
+    const FP: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    #[test]
+    fn no_stored_pin_means_plain_ipp_and_no_self_signed() {
+        assert_eq!(lookup_tls_pin("extractor-nopin.test", 443), None);
+        assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-nopin.test", 443), (false, "ipp"));
+    }
+
+    #[test]
+    fn a_stored_pin_turns_on_the_pinned_https_path_for_that_host_and_port_only() {
+        assert!(set_tls_pin("extractor-pinned.test", 443, FP));
+        assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-pinned.test", 443), (true, "ipps"));
+        // Another port and another host are not the pinned endpoint.
+        assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-pinned.test", 8443), (false, "ipp"));
+        assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-other.test", 443), (false, "ipp"));
+        // Clearing the pin turns it back off: the flag is a consequence of having a pin.
+        assert!(set_tls_pin("extractor-pinned.test", 443, ""));
+        assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-pinned.test", 443), (false, "ipp"));
+    }
+}

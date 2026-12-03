@@ -345,3 +345,49 @@ object JobSettingsValidator {
         }
     }
 }
+
+// ---- Preset-to-printer link (spec 7.4) ----
+
+/** The four supported* strings a printer reports, as one typed value instead of four positional strings. */
+data class PrinterCapabilityStrings(
+    val paperSources: String,
+    val paperSizes: String,
+    val colorModes: String,
+    val duplexModes: String
+)
+
+enum class PresetCapabilityCheck {
+    /** The preset was saved with no stamp (older preset, or the printer reported nothing): no claim. */
+    NOT_RECORDED,
+
+    /** The printer reports what it reported when the preset was saved. */
+    MATCHES,
+
+    /** The printer reports something different now, or was replaced behind the same id. */
+    CHANGED
+}
+
+/**
+ * A readable, order-independent record of what a printer reported when a preset was saved.
+ * Not a hash: a person reading the stored preset can see what it was made for.
+ * An empty stamp means the printer reported nothing, so nothing is claimed.
+ */
+object PresetCapabilityStamp {
+
+    const val CHANGED_REASON = "قدرات هذه الطابعة تغيّرت منذ حفظ هذا الإعداد؛ راجع الإعدادات قبل الطباعة."
+
+    fun of(caps: PrinterCapabilityStrings): String {
+        val parts = listOf(caps.paperSources, caps.paperSizes, caps.colorModes, caps.duplexModes).map(::normalise)
+        if (parts.all { it.isEmpty() }) return ""
+        return "sources=${parts[0]};sizes=${parts[1]};color=${parts[2]};duplex=${parts[3]}"
+    }
+
+    fun check(stored: String, current: String): PresetCapabilityCheck = when {
+        stored.isBlank() -> PresetCapabilityCheck.NOT_RECORDED
+        stored == current -> PresetCapabilityCheck.MATCHES
+        else -> PresetCapabilityCheck.CHANGED
+    }
+
+    private fun normalise(raw: String): String =
+        raw.split(',').map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.distinct().sorted().joinToString(",")
+}

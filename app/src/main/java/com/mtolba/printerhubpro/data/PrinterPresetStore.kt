@@ -35,7 +35,9 @@ data class PrinterPreset(
     val quality: String = "",
     val colorMode: String = "",
     val duplexMode: String = "",
-    val mediaType: String = ""
+    val mediaType: String = "",
+    /** What the printer reported when this preset was saved (see PresetCapabilityStamp); set by the repository, empty when unknown. */
+    val capabilityStamp: String = ""
 )
 
 class PrinterPresetStore(private val context: Context) {
@@ -105,7 +107,8 @@ class PrinterPresetStore(private val context: Context) {
                             quality = obj.optString("quality"),
                             colorMode = obj.optString("colorMode"),
                             duplexMode = obj.optString("duplexMode"),
-                            mediaType = obj.optString("mediaType")
+                            mediaType = obj.optString("mediaType"),
+                            capabilityStamp = obj.optString("capabilityStamp")
                         )
                     )
                     if (size >= MAX_PRESETS_PER_PRINTER) break
@@ -129,6 +132,7 @@ class PrinterPresetStore(private val context: Context) {
                             put("colorMode", preset.colorMode)
                             put("duplexMode", preset.duplexMode)
                             put("mediaType", preset.mediaType)
+                            put("capabilityStamp", preset.capabilityStamp)
                         }
                     )
                 }
