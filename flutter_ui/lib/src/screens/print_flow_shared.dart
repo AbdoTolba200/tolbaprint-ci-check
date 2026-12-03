@@ -74,6 +74,12 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'حسب الطابعة',
     'en': 'Printer default',
   },
+  // The paper-source sentinel is the automatic tray choice, not "printer
+  // default": same idea, different words, so it gets its own pair.
+  'setupPaperSourceAuto': {
+    'ar': 'تلقائي',
+    'en': 'Automatic',
+  },
   'setupSectionBasics': {
     'ar': 'الإعدادات الأساسية',
     'en': 'Basic settings',

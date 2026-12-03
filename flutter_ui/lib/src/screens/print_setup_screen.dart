@@ -362,8 +362,18 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     required String value,
     required String? supportState,
     required void Function(String) onChange,
+    String? sentinelId,
+    String? sentinelLabelKey,
   }) {
     final l10n = AppLocalizations.of(context);
+    // The host's own "let the printer decide" entry arrives with one label
+    // for every locale. Translate that one entry here so an English UI does
+    // not show an Arabic sentence; every other label is the host's own text.
+    final sentinel = sentinelId?.toUpperCase();
+    String labelFor(OptionItemVm e) =>
+        sentinel != null && e.id.toUpperCase() == sentinel && sentinelLabelKey != null
+            ? pfs(l10n.localeName, sentinelLabelKey)
+            : e.label;
     final unsupported = supportState == 'unsupported';
     final unavailable = options.isEmpty;
     final unknown = !unsupported && !unavailable && !_isAvailable(supportState);
@@ -406,7 +416,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               labelStyle: const TextStyle(fontWeight: FontWeight.bold),
             ),
             items: options
-                .map((e) => DropdownMenuItem<String>(value: e.id, child: Text(e.label)))
+                .map((e) => DropdownMenuItem<String>(value: e.id, child: Text(labelFor(e))))
                 .toList(growable: false),
             // Unsupported options stay visible but disabled, with the reason
             // from the support map rendered next to them.
@@ -674,6 +684,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           options: setup.paperSizes,
                           value: _paperSize,
                           supportState: support['paperSize'],
+                          sentinelId: 'UNKNOWN',
+                          sentinelLabelKey: 'setupPrinterDefault',
                           onChange: (v) {
                             _paperSize = v;
                             widget.bridge.updatePrintDraftValue('paperSize', v);
@@ -685,6 +697,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           options: setup.inputTrays,
                           value: _paperSource,
                           supportState: support['tray'],
+                          sentinelId: 'AUTO',
+                          sentinelLabelKey: 'setupPaperSourceAuto',
                           onChange: (v) {
                             _paperSource = v;
                             widget.bridge.updatePrintDraftValue('paperSource', v);
