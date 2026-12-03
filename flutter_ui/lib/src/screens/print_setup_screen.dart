@@ -61,15 +61,18 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   int _presetEpoch = 0;
 
   int _copies = 1;
-  String _orientation = 'PORTRAIT';
-  String _paperSize = 'A4';
-  String _paperSource = 'AUTO';
-  String _quality = 'NORMAL';
-  String _colorMode = 'AUTO';
-  String _duplexMode = 'SIMPLEX';
-  String _protocol = 'AUTO';
-  String _scalingMode = 'Fit';
-  String _mediaType = 'Auto';
+  // Empty means "this printer did not report it". These fields must never
+  // hold a default: absence is shown as not reported and is omitted from the
+  // payload, never replaced with A4 / NORMAL / AUTO.
+  String _orientation = '';
+  String _paperSize = '';
+  String _paperSource = '';
+  String _quality = '';
+  String _colorMode = '';
+  String _duplexMode = '';
+  String _protocol = '';
+  String _scalingMode = '';
+  String _mediaType = '';
   final TextEditingController _pageRangeController = TextEditingController();
 
   @override
@@ -299,12 +302,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
 
   bool _isAvailable(String? state) => state == 'available' || state == 'limited';
 
-  String _defaultOrFirst(String? preferred, List<OptionItemVm> options, String fallback) {
+  /// The reported value for one option, or '' when the printer reported none.
+  /// An empty option list means "not reported", never "use a default".
+  String _defaultOrFirst(String? preferred, List<OptionItemVm> options) {
     if (preferred != null && preferred.isNotEmpty && options.any((o) => o.id == preferred)) {
       return preferred;
     }
     if (options.isNotEmpty) return options.first.id;
-    return fallback;
+    return '';
   }
 
   /// Re-applies the bridge draft to local fields, clamped to the option
@@ -315,15 +320,15 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final draft = widget.bridge.printDraft;
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
-    _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations, 'PORTRAIT');
-    _paperSize = _defaultOrFirst(draft['paperSize']?.toString(), setup.paperSizes, 'A4');
-    _paperSource = _defaultOrFirst(draft['paperSource']?.toString(), setup.inputTrays, 'AUTO');
-    _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities, 'NORMAL');
-    _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes, 'AUTO');
-    _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes, 'SIMPLEX');
-    _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions, 'AUTO');
-    _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes, 'Auto');
-    _scalingMode = draft['scalingMode']?.toString() ?? 'Fit';
+    _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
+    _paperSize = _defaultOrFirst(draft['paperSize']?.toString(), setup.paperSizes);
+    _paperSource = _defaultOrFirst(draft['paperSource']?.toString(), setup.inputTrays);
+    _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities);
+    _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes);
+    _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
+    _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions);
+    _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes);
+    _scalingMode = draft['scalingMode']?.toString() ?? '';
     // Only overwrite the field when the core's range actually changed — a
     // rebuild (bridge tick) mid-edit must never clobber what the user typed.
     if (setup.pageRange != _appliedRange) {
@@ -344,17 +349,28 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final unsupported = supportState == 'unsupported';
     final unavailable = options.isEmpty;
     final unknown = !unsupported && !unavailable && !_isAvailable(supportState);
+    // An empty list means "nothing was reported" unless the host says the
+    // option is unsupported. Those two read differently to the user and must
+    // not share one badge.
+    final notReported = unavailable && !unsupported && !_isAvailable(supportState);
     final enabled = !unsupported && !unavailable;
     final current =
         options.any((e) => e.id == value) ? value : (options.isNotEmpty ? options.first.id : '');
+    // The host's own "let the printer decide" entry says everything a badge
+    // would; adding one on top would repeat it.
+    final printerDefault = current.toUpperCase() == 'UNKNOWN';
 
     Widget? badge;
     if (unsupported) {
       badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnsupported'), warn: true);
+    } else if (notReported) {
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupValueNotReported'), warn: false);
     } else if (unavailable) {
       badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnavailable'), warn: false);
-    } else if (unknown) {
-      badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionUnknown'), warn: false);
+    } else if (unknown && !printerDefault) {
+      // A state the app cannot confirm is a request the user is making, not a
+      // value the printer reported: the badge says so instead of "unknown".
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionRequestHint'), warn: false);
     }
 
     return Padding(

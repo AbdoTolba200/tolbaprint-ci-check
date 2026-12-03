@@ -1106,9 +1106,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required int copies,
     required String protocol,
     required String orientation,
-    required String paperSize,
+    String? paperSize,
     required String paperSource,
-    required String quality,
+    String? quality,
     required String colorMode,
     required String duplexMode,
     required String scalingMode,
@@ -1132,9 +1132,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'copies': copies,
         'protocol': protocol,
         'orientation': orientation,
-        'paperSize': paperSize,
+        // Absent, not blank, when the printer reported no media size: the
+        // engine then writes no media attribute and the printer uses its own.
+        if (paperSize != null && paperSize.trim().isNotEmpty)
+          'paperSize': paperSize.trim(),
         'paperSource': paperSource,
-        'quality': quality,
+        if (quality != null && quality.trim().isNotEmpty)
+          'quality': quality.trim(),
         'colorMode': colorMode,
         'duplexMode': duplexMode,
         'scalingMode': scalingMode,
@@ -2894,20 +2898,27 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   void initializePrintDraft(PrintSetupVm setup) {
     if (_printDraft.isNotEmpty) return;
-    _printDraft
-      ..['protocol'] = setup.defaults['protocol']?.toString() ?? 'AUTO'
-      ..['copies'] =
-          ((setup.defaults['copies'] as num?)?.toInt() ?? 1).clamp(1, 999)
-      ..['orientation'] =
-          setup.defaults['orientation']?.toString() ?? 'PORTRAIT'
-      ..['paperSize'] = setup.defaults['paperSize']?.toString() ?? 'A4'
-      ..['paperSource'] = setup.defaults['paperSource']?.toString() ?? 'AUTO'
-      ..['quality'] = setup.defaults['quality']?.toString() ?? 'NORMAL'
-      ..['colorMode'] = setup.defaults['colorMode']?.toString() ?? 'AUTO'
-      ..['duplexMode'] = setup.defaults['duplexMode']?.toString() ?? 'SIMPLEX'
-      ..['scalingMode'] = setup.defaults['scalingMode']?.toString() ?? 'Fit'
-      ..['mediaType'] = setup.defaults['mediaType']?.toString() ?? 'Auto'
-      ..['pageRange'] = setup.pageRange;
+    // Only what the printer actually reported is seeded. A key that is absent
+    // or blank stays absent: the setup screen shows "not reported" and the
+    // submit omits it, so the printer falls back to its own default. The host's
+    // own "let the printer decide" id is kept as reported, never rewritten.
+    void seed(String key, dynamic reported) {
+      final text = reported?.toString().trim() ?? '';
+      if (text.isNotEmpty) _printDraft[key] = text;
+    }
+
+    _printDraft['copies'] =
+        ((setup.defaults['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
+    seed('protocol', setup.defaults['protocol']);
+    seed('orientation', setup.defaults['orientation']);
+    seed('paperSize', setup.defaults['paperSize']);
+    seed('paperSource', setup.defaults['paperSource']);
+    seed('quality', setup.defaults['quality']);
+    seed('colorMode', setup.defaults['colorMode']);
+    seed('duplexMode', setup.defaults['duplexMode']);
+    seed('scalingMode', setup.defaults['scalingMode']);
+    seed('mediaType', setup.defaults['mediaType']);
+    _printDraft['pageRange'] = setup.pageRange;
   }
 
   void updatePrintDraftValue(String key, dynamic value) {

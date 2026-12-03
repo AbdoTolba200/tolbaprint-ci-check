@@ -60,6 +60,20 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'غير متاح لهذه الطابعة',
     'en': 'Unavailable for this printer',
   },
+  'setupOptionRequestHint': {
+    'ar': 'أنت تختار، والافتراضي من الطابعة إن لم تختر',
+    'en': 'Your choice, printer default otherwise',
+  },
+  'setupValueNotReported': {
+    'ar': 'لم تُبلّغ الطابعة',
+    'en': 'Not reported by this printer',
+  },
+  // The host's own option id for "let the printer decide" carries its label;
+  // this wording covers the case where that entry is not in the list.
+  'setupPrinterDefault': {
+    'ar': 'حسب الطابعة',
+    'en': 'Printer default',
+  },
   'setupSectionBasics': {
     'ar': 'الإعدادات الأساسية',
     'en': 'Basic settings',

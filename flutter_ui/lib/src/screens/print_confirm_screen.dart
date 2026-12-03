@@ -167,9 +167,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       copies: _draftInt(draft, 'copies', 1).clamp(1, 999),
       // Colour content of the document is not known here, so it is not claimed.
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
-      mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+      mediaSize: _payloadValue(draft, 'paperSize'),
       mediaType: _draftValue(draft, 'mediaType', 'Auto'),
-      quality: _draftValue(draft, 'quality', 'NORMAL'),
+      quality: _payloadValue(draft, 'quality'),
       // The engine reads printerIds, not a single id: the record is about the
       // printer this job actually goes to.
       printerIds: [printerId],
@@ -254,6 +254,55 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return value;
   }
 
+  /// The value this job will actually use for [key], or null when nothing was
+  /// reported. Absence is never replaced with a default: the tile renders
+  /// "not reported" and the submit omits the field.
+  String? _reportedValue(Map<String, dynamic> draft, String key) {
+    final value = draft[key]?.toString().trim();
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
+
+  /// What goes on the wire for [key], or null when the field must be omitted.
+  /// The host's "let the printer decide" id means exactly that: we send
+  /// nothing, because the host would otherwise map it back to a real size.
+  String? _payloadValue(Map<String, dynamic> draft, String key) {
+    final value = _reportedValue(draft, key);
+    if (value == null || value.toUpperCase() == 'UNKNOWN') return null;
+    return value;
+  }
+
+  /// [key]'s value in the printer's own label, or the honest wording for a
+  /// value the printer never reported.
+  String _reportedLabel(
+    List<OptionItemVm> options,
+    Map<String, dynamic> draft,
+    String key,
+  ) {
+    final value = _reportedValue(draft, key);
+    if (value == null) {
+      return pfs(AppLocalizations.of(context).localeName, 'setupValueNotReported');
+    }
+    final label = PrintReadiness.optionLabel(options, value);
+    if (label == value && value.toUpperCase() == 'UNKNOWN') {
+      // The host's printer-default id, with no entry to carry its label.
+      return pfs(AppLocalizations.of(context).localeName, 'setupPrinterDefault');
+    }
+    return label;
+  }
+
+  /// [key]'s value, or the honest wording when nothing was reported.
+  String _reportedText(Map<String, dynamic> draft, String key) {
+    final value = _reportedValue(draft, key);
+    if (value == null) {
+      return pfs(AppLocalizations.of(context).localeName, 'setupValueNotReported');
+    }
+    if (value.toUpperCase() == 'UNKNOWN') {
+      return pfs(AppLocalizations.of(context).localeName, 'setupPrinterDefault');
+    }
+    return value;
+  }
+
   int _draftInt(Map<String, dynamic> draft, String key, int fallback) {
     final value = draft[key];
     if (value is int) return value;
@@ -269,9 +318,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       pages: _draftValue(draft, 'pageRange', setup.pageRange),
       copies: _draftInt(draft, 'copies', 1),
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
-      mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+      mediaSize: _payloadValue(draft, 'paperSize'),
       mediaType: _draftValue(draft, 'mediaType', 'Auto'),
-      quality: _draftValue(draft, 'quality', 'NORMAL'),
+      quality: _payloadValue(draft, 'quality'),
     );
   }
 
@@ -305,9 +354,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         color: shown.colorRaw,
         pages: _draftValue(draft, 'pageRange', setup.pageRange),
         copies: _draftInt(draft, 'copies', 1),
-        mediaSize: _draftValue(draft, 'paperSize', 'A4'),
+        mediaSize: _payloadValue(draft, 'paperSize'),
         mediaType: _draftValue(draft, 'mediaType', 'Auto'),
-        quality: _draftValue(draft, 'quality', 'NORMAL'),
+        quality: _payloadValue(draft, 'quality'),
         // What this user has already been shown for this plan, so an
         // acknowledged low tray does not re-ask on every Print, and whether it
         // needed confirmation then. Both are absent when the plan was shown for a
@@ -578,9 +627,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         copies: _draftInt(draft, 'copies', 1),
         protocol: _draftValue(draft, 'protocol', 'AUTO'),
         orientation: _draftValue(draft, 'orientation', 'PORTRAIT'),
-        paperSize: _draftValue(draft, 'paperSize', 'A4'),
+        paperSize: _payloadValue(draft, 'paperSize'),
         paperSource: _draftValue(draft, 'paperSource', 'AUTO'),
-        quality: _draftValue(draft, 'quality', 'NORMAL'),
+        quality: _payloadValue(draft, 'quality'),
         colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
         duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
         scalingMode: _draftValue(draft, 'scalingMode', 'Fit'),
@@ -900,10 +949,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         InfoTile(label: l10n.confirmLabelPrinter, value: printer?.displayName ?? l10n.setupPrinterUnspecified),
                         InfoTile(label: l10n.confirmLabelCopies, value: '$copies'),
                         InfoTile(label: l10n.confirmLabelPages, value: _draftValue(draft, 'pageRange', setup.pageRange)),
-                        InfoTile(label: l10n.setupColorMode, value: PrintReadiness.optionLabel(setup.colorModes, _draftValue(draft, 'colorMode', 'AUTO'))),
-                        InfoTile(label: l10n.setupOrientation, value: PrintReadiness.optionLabel(setup.orientations, _draftValue(draft, 'orientation', 'PORTRAIT'))),
-                        InfoTile(label: l10n.setupPaperSize, value: PrintReadiness.optionLabel(setup.paperSizes, _draftValue(draft, 'paperSize', 'A4'))),
-                        InfoTile(label: l10n.setupDuplex, value: PrintReadiness.optionLabel(setup.duplexModes, _draftValue(draft, 'duplexMode', 'SIMPLEX'))),
+                        InfoTile(label: l10n.setupColorMode, value: _reportedLabel(setup.colorModes, draft, 'colorMode')),
+                        InfoTile(label: l10n.setupOrientation, value: _reportedLabel(setup.orientations, draft, 'orientation')),
+                        InfoTile(label: l10n.setupPaperSize, value: _reportedLabel(setup.paperSizes, draft, 'paperSize')),
+                        InfoTile(label: l10n.setupDuplex, value: _reportedLabel(setup.duplexModes, draft, 'duplexMode')),
                         const SizedBox(height: 8),
                         // Estimated sheets — honest arithmetic, labeled as an
                         // estimate, unknown when the core reported nothing.
@@ -987,11 +1036,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          InfoTile(label: pfs(l10n.localeName, 'setupProtocolLegacy'), value: _draftValue(draft, 'protocol', 'AUTO')),
-                          InfoTile(label: l10n.setupPaperSource, value: _draftValue(draft, 'paperSource', 'AUTO')),
-                          InfoTile(label: l10n.setupQuality, value: PrintReadiness.optionLabel(setup.qualities, _draftValue(draft, 'quality', 'NORMAL'))),
-                          InfoTile(label: pfs(l10n.localeName, 'setupMediaTypeLegacy'), value: _draftValue(draft, 'mediaType', 'Auto')),
-                          InfoTile(label: pfs(l10n.localeName, 'setupScalingLegacy'), value: _draftValue(draft, 'scalingMode', 'Fit')),
+                          InfoTile(label: pfs(l10n.localeName, 'setupProtocolLegacy'), value: _reportedText(draft, 'protocol')),
+                          InfoTile(label: l10n.setupPaperSource, value: _reportedText(draft, 'paperSource')),
+                          InfoTile(label: l10n.setupQuality, value: _reportedLabel(setup.qualities, draft, 'quality')),
+                          InfoTile(label: pfs(l10n.localeName, 'setupMediaTypeLegacy'), value: _reportedText(draft, 'mediaType')),
+                          InfoTile(label: pfs(l10n.localeName, 'setupScalingLegacy'), value: _reportedText(draft, 'scalingMode')),
                         ],
                       ),
                     ),
