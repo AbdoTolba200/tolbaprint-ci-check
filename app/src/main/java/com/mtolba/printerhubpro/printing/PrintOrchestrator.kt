@@ -35,7 +35,11 @@ object PrintOrchestrator {
         val printerId: String,
         val displayName: String,
         val score: Double,
-        val whyNotChosen: String
+        val whyNotChosen: String,
+        /** 30.8: the printer's own wait estimate, when it reported one. null is unknown, never "no wait". */
+        val estimatedWaitMs: Long? = null,
+        /** 30.8: the printer is processing or has jobs waiting. */
+        val busy: Boolean = false
     )
 
     /** 30.11: a group of printers used as shared capacity, each keeping its own identity and state. */
@@ -88,7 +92,11 @@ object PrintOrchestrator {
                 printerId = evaluation.printerId,
                 displayName = evaluation.displayName,
                 score = evaluation.score,
-                whyNotChosen = evaluation.reasons.firstOrNull()?.textAr ?: "درجة أقل من الطابعة المختارة."
+                whyNotChosen = evaluation.reasons.firstOrNull()?.textAr ?: "درجة أقل من الطابعة المختارة.",
+                estimatedWaitMs = printers.firstOrNull { it.printerId == evaluation.printerId }?.expectedRemainingMs,
+                busy = printers.firstOrNull { it.printerId == evaluation.printerId }?.let { p ->
+                    p.operationalState.trim().uppercase() in setOf("PROCESSING", "BUSY") || (p.queuedJobs ?: 0) > 0
+                } ?: false
             )
         }
 
@@ -197,6 +205,28 @@ object PrintOrchestrator {
     }
 
     data class OverrideResult(val allowed: Boolean, val reason: Reason)
+
+    /**
+     * 30.9: a plan may move a job to another printer on its own only when the user chose that policy
+     * AND the journal shows the job was prepared and never sent. No journal entry is not "never
+     * sent": it is unknown, so it stays with the user. Returns null when moving is allowed, or the
+     * reason it is not.
+     */
+    fun mayMoveAutomatically(plan: Plan, journal: JobCheckpointJournal, key: String): Reason? {
+        if (!plan.canSwitchAutomatically) {
+            return Reason("AUTO_SWITCH_NOT_ALLOWED", "لم تختر سياسة التحويل التلقائي أو الخطة تحتاج قرارك.", null)
+        }
+        val checkpoint = journal.get(key)
+            ?: return Reason("JOB_NOT_RECORDED", "لا سجل لهذه المهمة، فلا أستطيع التأكد أنها لم تُرسل.", null)
+        if (checkpoint.stage != CheckpointStage.PREPARED) {
+            return Reason(
+                "JOB_ALREADY_SENT",
+                "المهمة وصلت مرحلة ${checkpoint.stage.name}؛ قد تكون طُبعت أو تُطبع الآن، فلا تحويل تلقائي.",
+                null
+            )
+        }
+        return null
+    }
 
     /** 30.11: the pool as shared capacity, with each member still its own printer. */
     fun pool(id: String, printers: List<PrinterSnapshot>): Pool = Pool(id, printers)
