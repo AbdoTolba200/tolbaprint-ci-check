@@ -375,7 +375,10 @@ data class PrinterDevice(
     @ColumnInfo(defaultValue = "''") val groupKeys: String = ""
 )
 
-@Entity(tableName = "print_jobs")
+@Entity(
+    tableName = "print_jobs",
+    indices = [Index(value = ["printerId", "fileType", "completedAt"])]
+)
 data class PrintJob(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val printerId: String? = null,
@@ -413,7 +416,18 @@ data class PrintJob(
     /** 11.2: the printer's own IPP job-id, when it returned one. null = none was returned or kept. */
     val ippJobId: Int? = null,
     /** 11.2: pages the printer confirmed. null = unconfirmed, which is not zero. */
-    val confirmedPages: Int? = null
+    val confirmedPages: Int? = null,
+    /**
+     * 50.4: the four fields below are what was SUBMITTED for this job, after the app's own preset adjustment.
+     * They are not read back from the printer, so they are "settings sent", never "what the printer used".
+     * null = not recorded (the option was automatic or unset), which is not a default value.
+     */
+    val orientation: String? = null,
+    val quality: String? = null,
+    val margins: String? = null,
+    val paperSource: String? = null,
+    /** 50.4: the media type submitted ("Auto" is stored as null). Same rule as the four above: settings sent. */
+    val mediaType: String? = null
 )
 
 @Entity(

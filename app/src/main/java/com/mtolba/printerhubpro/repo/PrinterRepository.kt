@@ -2687,7 +2687,7 @@ class PrinterRepository(
             job.traceId,
             "ipp poll jobId=${tracking.jobId} state=${IppJobStateMapper.jobStateName(result.jobState)} progress=${mapped.progressPercent} terminal=${mapped.terminal} http=${result.httpStatus} ipp=${result.ippStatusCode}:${result.ippStatusText}"
         )
-        return JobTrackingEngine.apply(
+        val applied = JobTrackingEngine.apply(
             job,
             JobTrackingEngine.JobEvent(
                 traceId = job.traceId,
@@ -2699,6 +2699,18 @@ class PrinterRepository(
                 message = mapped.message
             )
         )
+        // 11.2: Completed Pages only when the printer confirmed it. The source is job-media-sheets-completed, the
+        // printer's own count of sheets. job-impressions-completed counts sides, so a duplex job would show half the
+        // pages, and it is never used here. Stored only for a job the printer reported complete, never for an
+        // inference, and left null when the printer does not report the attribute.
+        val sheets = result.attributes
+            .firstOrNull { it.name.equals("job-media-sheets-completed", true) }
+            ?.value?.trim()?.toIntOrNull()
+        val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
+            (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
+        return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
+            applied.copy(confirmedPages = sheets)
+        } else applied
     }
 
     private suspend fun syncedPrinterJobState(job: PrintJob, printer: PrinterDevice?, now: Long) {
@@ -4037,6 +4049,12 @@ class PrinterRepository(
     // Spec 11.2: the setup values a job record carries. Auto or unknown stays null (not reported), never a guess.
     private fun jobPaperSize(p: PrintPayload): String? = p.paperSize.takeIf { it != PaperSize.UNKNOWN }?.name
     private fun jobColorMode(p: PrintPayload): String? = p.colorMode.takeIf { it != ColorMode.AUTO }?.name
+    // 50.4: what was submitted after the app's own adjustment. Unset or automatic is null, never a default.
+    private fun jobOrientation(p: PrintPayload): String? = p.orientation.name
+    private fun jobQuality(p: PrintPayload): String? = p.quality.takeIf { it != PrintQuality.UNKNOWN }?.name
+    private fun jobMargins(p: PrintPayload): String? = p.margins.takeIf { it.isNotBlank() }
+    private fun jobMediaType(p: PrintPayload): String? = p.mediaType.takeIf { it.isNotBlank() && !it.equals("Auto", true) }
+    private fun jobPaperSource(p: PrintPayload): String? = p.paperSource.takeIf { it != PaperSource.AUTO }?.name
     private fun jobDuplex(p: PrintPayload): Boolean? = when (p.duplexMode) {
         DuplexMode.AUTO -> null
         DuplexMode.SIMPLEX -> false
@@ -4147,6 +4165,11 @@ class PrinterRepository(
                 paperSize = jobPaperSize(payload),
                 colorMode = jobColorMode(payload),
                 duplex = jobDuplex(payload),
+                orientation = jobOrientation(payload),
+                quality = jobQuality(payload),
+                margins = jobMargins(payload),
+                paperSource = jobPaperSource(payload),
+                mediaType = jobMediaType(payload),
                 ippJobId = ippTracking?.jobId?.takeIf { it > 0 }
             )
         )
@@ -4226,7 +4249,12 @@ class PrinterRepository(
                 targetGroup = if (printer.isFavorite) "Favorite" else "Single",
                 paperSize = jobPaperSize(payload),
                 colorMode = jobColorMode(payload),
-                duplex = jobDuplex(payload)
+                duplex = jobDuplex(payload),
+                orientation = jobOrientation(payload),
+                quality = jobQuality(payload),
+                margins = jobMargins(payload),
+                paperSource = jobPaperSource(payload),
+                mediaType = jobMediaType(payload)
             )
         )
     }
@@ -4291,7 +4319,12 @@ class PrinterRepository(
                 targetGroup = if (printer.isFavorite) "Favorite" else "Single",
                 paperSize = jobPaperSize(payload),
                 colorMode = jobColorMode(payload),
-                duplex = jobDuplex(payload)
+                duplex = jobDuplex(payload),
+                orientation = jobOrientation(payload),
+                quality = jobQuality(payload),
+                margins = jobMargins(payload),
+                paperSource = jobPaperSource(payload),
+                mediaType = jobMediaType(payload)
             )
         )
     }
@@ -4346,7 +4379,12 @@ class PrinterRepository(
                 targetGroup = if (printer.isFavorite) "Favorite" else "Single",
                 paperSize = jobPaperSize(payload),
                 colorMode = jobColorMode(payload),
-                duplex = jobDuplex(payload)
+                duplex = jobDuplex(payload),
+                orientation = jobOrientation(payload),
+                quality = jobQuality(payload),
+                margins = jobMargins(payload),
+                paperSource = jobPaperSource(payload),
+                mediaType = jobMediaType(payload)
             )
         )
     }
@@ -6811,6 +6849,11 @@ class PrinterRepository(
             duplex?.let { put("duplex", it) }
             ippJobId?.let { put("ippJobId", it) }
             confirmedPages?.let { put("confirmedPages", it) }
+            orientation?.let { put("orientation", it) }
+            quality?.let { put("quality", it) }
+            margins?.let { put("margins", it) }
+            paperSource?.let { put("paperSource", it) }
+            mediaType?.let { put("mediaType", it) }
         }
     }
 
@@ -7021,7 +7064,12 @@ class PrinterRepository(
             colorMode = if (has("colorMode")) optString("colorMode").ifBlank { null } else null,
             duplex = if (has("duplex") && !isNull("duplex")) optBoolean("duplex") else null,
             ippJobId = if (has("ippJobId") && !isNull("ippJobId")) optInt("ippJobId") else null,
-            confirmedPages = if (has("confirmedPages") && !isNull("confirmedPages")) optInt("confirmedPages") else null
+            confirmedPages = if (has("confirmedPages") && !isNull("confirmedPages")) optInt("confirmedPages") else null,
+            orientation = if (has("orientation")) optString("orientation").ifBlank { null } else null,
+            quality = if (has("quality")) optString("quality").ifBlank { null } else null,
+            margins = if (has("margins")) optString("margins").ifBlank { null } else null,
+            paperSource = if (has("paperSource")) optString("paperSource").ifBlank { null } else null,
+            mediaType = if (has("mediaType")) optString("mediaType").ifBlank { null } else null
         )
     }
 

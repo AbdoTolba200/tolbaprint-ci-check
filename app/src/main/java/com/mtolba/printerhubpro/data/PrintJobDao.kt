@@ -26,6 +26,21 @@ interface PrintJobDao {
     @Query("SELECT * FROM print_jobs WHERE traceId = :traceId AND traceId != '' ORDER BY createdAt DESC LIMIT 1")
     suspend fun findByTraceId(traceId: String): PrintJob?
 
+    /**
+     * 50.4: the newest job of this document kind on this printer that the printer CONFIRMED complete. Only
+     * COMPLETED and SUCCESS count. SUBMITTED and UNKNOWN mean the bytes were sent without proof of output, so
+     * they never qualify. A completion the app inferred (truthfulEstimate, e.g. a purged job) does not qualify either,
+     * the same rule syncedPrinterJobState uses for lastSuccessAt. In full: status COMPLETED or SUCCESS,
+     * truthfulEstimate 0 and statusSource PRINTER. JobTrackingEngine.apply maps a COMPLETED event to status SUCCESS and
+     * sets completedAt in the same step, so a confirmed row carries both, and ordering by completedAt is sound.
+     * The fields it carries are the settings sent, not what the printer used.
+     */
+    @Query(
+        "SELECT * FROM print_jobs WHERE printerId = :printerId AND fileType = :fileType " +
+            "AND status IN ('COMPLETED', 'SUCCESS') AND truthfulEstimate = 0 AND statusSource = 'PRINTER' ORDER BY completedAt DESC, createdAt DESC LIMIT 1"
+    )
+    suspend fun lastConfirmedJobFor(printerId: String, fileType: String): PrintJob?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: PrintJob)
 

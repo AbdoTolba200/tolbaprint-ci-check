@@ -51,7 +51,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         PrintDecisionRecordEntity::class,
         PrinterTlsPinEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -232,6 +232,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15 -> v16 (50.4): print_jobs gains the five settings (orientation, quality, margins, paperSource, mediaType) a job was submitted with, and an index for "last
+         * confirmed job of this kind on this printer". The columns are nullable with no default on purpose: NULL
+         * means not recorded, and existing rows keep meaning exactly that. Nothing is back-filled.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN orientation TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN quality TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN margins TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN paperSource TEXT")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN mediaType TEXT")
+                db.execSQL(SQL_15_16_INDEX)
+            }
+        }
+
+        const val SQL_15_16_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_print_jobs_printerId_fileType_completedAt` " +
+                "ON `print_jobs` (`printerId`, `fileType`, `completedAt`)"
+
         const val SQL_14_15_CREATE_PRINTER_TLS_PINS =
             "CREATE TABLE IF NOT EXISTS `printer_tls_pins` (`printerId` TEXT NOT NULL, `hostPort` TEXT NOT NULL, " +
                 "`fingerprint` TEXT NOT NULL, PRIMARY KEY(`printerId`, `hostPort`))"
@@ -248,7 +268,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
-            MIGRATION_14_15
+            MIGRATION_14_15,
+            MIGRATION_15_16
         )
 
         @Volatile
