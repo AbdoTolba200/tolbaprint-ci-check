@@ -88,3 +88,9 @@ Honest state per row after batch 6. "written, not compiled, not run" means no co
 | 48.2 | written (document) | docs/DONE_DEFINITION.md |
 | 48.3 | written (document) | docs/DONE_DEFINITION.md |
 | 48.4 | this file | table is generated from the rows I worked; it is not enforced by a test |
+
+## Batch 7 additions
+- 38.7: Row38_7DocumentAnalysisTest. Written, not compiled, not run. Partial: no real multi-page file is opened.
+- 38.11: Row38_11UncertainOriginalJobTest. Written, not compiled, not run. Partial: no live status query before classification (34.24).
+- 38.12: Row38_12AlternativePrinterTest. Written, not compiled, not run. Partial: no real second make.
+- 16.1-16.3, 12.1-12.5, 13.x: not started.
