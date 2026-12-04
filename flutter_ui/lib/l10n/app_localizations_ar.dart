@@ -1975,4 +1975,7 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get webHttpWarning =>
       'تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.';
+
+  @override
+  String get discoveryNoneYetTitle => 'لم يتم العثور على طابعات بعد';
 }

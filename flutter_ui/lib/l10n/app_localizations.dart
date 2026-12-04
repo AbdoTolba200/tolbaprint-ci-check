@@ -3715,6 +3715,12 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.'**
   String get webHttpWarning;
+
+  /// No description provided for @discoveryNoneYetTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يتم العثور على طابعات بعد'**
+  String get discoveryNoneYetTitle;
 }
 
 class _AppLocalizationsDelegate

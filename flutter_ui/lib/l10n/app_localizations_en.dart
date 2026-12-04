@@ -1996,4 +1996,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get webHttpWarning =>
       'This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.';
+
+  @override
+  String get discoveryNoneYetTitle => 'No printers found yet';
 }
