@@ -29,21 +29,16 @@ export SIM_SCENARIO="$SCENARIO"
 
 mkdir -p "$ARTIFACTS"
 
-# Memory log: sample every 5s so a runner kill can be told apart from an OOM.
-# Temp-repo CI diagnostic; remove or keep behind a flag when porting upstream.
-MEMLOG="$ARTIFACTS/memlog.txt"
-(
-  while true; do
-    {
-      echo "== $(date -u +%H:%M:%S) =="
-      free -m
-      ps -eo pid,rss,comm --sort=-rss | head -10
-    } >> "$MEMLOG" 2>&1
-    sleep 5
-  done
-) &
-MEMLOG_PID=$!
-trap 'kill "$MEMLOG_PID" 2>/dev/null || true' EXIT
+# Memory stream (temp-repo CI diagnostic): the workflow starts tools/sim/memlog.sh
+# before the emulator boots, writing MEMLOG_STREAM. Tail it into this step's stdout
+# so samples up to a runner kill survive in the job log (a file artifact would not).
+MEMLOG_STREAM="${MEMLOG_STREAM:-$ARTIFACTS/memlog-stream.txt}"
+TAIL_PID=""
+if [ -f "$MEMLOG_STREAM" ]; then
+  tail -n +1 -f "$MEMLOG_STREAM" &
+  TAIL_PID=$!
+fi
+trap 'if [ -n "$TAIL_PID" ]; then kill "$TAIL_PID" 2>/dev/null || true; fi' EXIT
 
 say() { echo "[drive-app] $*"; }
 

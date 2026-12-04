@@ -210,6 +210,14 @@ jobs:
           flutter-version: 3.47.7
           cache: true
 
+      - name: Start memory sampler (temp CI diagnostic)
+        run: |
+          mkdir -p artifacts
+          nohup bash tools/sim/memlog.sh "$GITHUB_WORKSPACE/artifacts/memlog-stream.txt" > /dev/null 2>&1 &
+          echo $! > "$GITHUB_WORKSPACE/artifacts/memlog.pid"
+          sleep 2
+          head -20 "$GITHUB_WORKSPACE/artifacts/memlog-stream.txt"
+
       - name: Download the debug APK built by emulator-smoke
         # Rebuilding here cost ~7 min of Gradle on the same runner that then hosts the
         # emulator, and the runner died twice with a shutdown signal at drive start.
