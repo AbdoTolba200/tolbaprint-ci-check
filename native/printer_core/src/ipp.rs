@@ -594,6 +594,9 @@ pub struct IppOperationResult {
     /// Human-readable statement of how the document travelled (empty for operations that carry
     /// no document). Recorded in the job when it left unencrypted by the user's choice.
     pub transport_note: String,
+    /// Set when a reply held more entries than MAX_PARSED_ATTRIBUTE_ENTRIES and the stored
+    /// attribute list was cut there: truncation is visible, never a silent drop.
+    pub attributes_truncated: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -623,6 +626,7 @@ struct ParsedIppResponse {
     status_code: u16,
     request_id: u32,
     attributes: Vec<IppAttributeEntry>,
+    attributes_truncated: bool,
     job_id: i32,
     job_state: i32,
 }
@@ -1084,6 +1088,7 @@ fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResp
     result.ipp_status_code = parsed.status_code as i32;
     result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
     result.attributes = parsed.attributes.clone();
+    result.attributes_truncated = parsed.attributes_truncated;
     result.job_id = parsed.job_id;
     result.job_state = parsed.job_state;
     // The same two reads the capability extractor uses, so the submit-time caller and
@@ -1162,6 +1167,7 @@ fn base_result(
         media_col_ready: Vec::new(),
         transport_encrypted: false,
         transport_note: String::new(),
+        attributes_truncated: false,
     }
 }
 
@@ -1363,6 +1369,12 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "job-creation-attributes-supported",
         "job-account-id-supported",
         "job-accounting-user-id-supported",
+        // The remaining extractor reads (copies default and the capability lists behind
+        // rows 6.x): same filter rule, a name not listed here never reaches the reply.
+        "copies-default",
+        "multiple-document-handling-supported",
+        "number-up-supported",
+        "print-color-mode-supported",
         // Device-supplied imagery (RFC 8011): lets the app show the printer's
         // OWN icon before any catalog/online lookup. Values arrive as ordinary
         // URI attributes; the app validates scheme/host before fetching them.
@@ -2340,6 +2352,7 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
     let mut current_group = "operation-attributes".to_string();
     let mut job_id = -1;
     let mut job_state = -1;
+    let mut attributes_truncated = false;
 
     while index < body.len() {
         let tag = body[index];
@@ -2402,6 +2415,7 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
         });
 
         if attributes.len() > MAX_PARSED_ATTRIBUTE_ENTRIES {
+            attributes_truncated = true;
             break;
         }
     }
@@ -2411,6 +2425,7 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
         status_code,
         request_id,
         attributes,
+        attributes_truncated,
         job_id,
         job_state,
     })
@@ -3200,6 +3215,82 @@ mod tests {
         let parsed = parse_ipp_response(&body).expect("parses");
         assert_eq!(extract_attribute_values(&parsed.attributes, "media-supported").len(), 300);
         assert_eq!(extract_attribute_values(&parsed.attributes, "print-scaling-supported"), vec!["fit"]);
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_copies_default() {
+        assert_requested_and_on_wire("copies-default");
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_multiple_document_handling_supported() {
+        assert_requested_and_on_wire("multiple-document-handling-supported");
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_number_up_supported() {
+        assert_requested_and_on_wire("number-up-supported");
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_print_color_mode_supported() {
+        assert_requested_and_on_wire("print-color-mode-supported");
+    }
+
+    /// One name: in requested-attributes and present in the encoded request bytes.
+    fn assert_requested_and_on_wire(name: &str) {
+        let request = build_get_printer_attributes_request("ipp://192.168.1.50:631/ipp/print", 9);
+        assert!(contains(&request, name.as_bytes()), "{name} is not on the wire");
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        let requested = extract_attribute_values(&parsed.attributes, "requested-attributes");
+        assert_eq!(
+            requested
+                .iter()
+                .filter(|value| value.as_str() == name)
+                .count(),
+            1,
+            "{name} should be requested exactly once"
+        );
+    }
+
+    #[test]
+    fn entry_cap_is_a_named_constant_pinned_to_1024() {
+        assert_eq!(MAX_PARSED_ATTRIBUTE_ENTRIES, 1024);
+    }
+
+    #[test]
+    fn a_reply_over_the_entry_cap_is_marked_truncated_not_silent() {
+        let mut body = vec![0x02, 0x00, 0x00, 0x00];
+        body.extend_from_slice(&3u32.to_be_bytes());
+        body.push(TAG_PRINTER_ATTRIBUTES);
+        append_attr_string(&mut body, TAG_KEYWORD, "media-supported", "m0");
+        for i in 1..(MAX_PARSED_ATTRIBUTE_ENTRIES + 10) {
+            append_additional_attr_value(&mut body, TAG_KEYWORD, &format!("m{i}"));
+        }
+        body.push(TAG_END_OF_ATTRIBUTES);
+        let parsed = parse_ipp_response(&body).expect("parses");
+        assert!(parsed.attributes_truncated, "a reply over the cap must say so");
+        // The cut trips after the push that crosses the cap, so the stored list can hold
+        // one entry past it; what matters is that the drop is flagged, not silent.
+        assert!(parsed.attributes.len() <= MAX_PARSED_ATTRIBUTE_ENTRIES + 1);
+        let input = accounting_test_input();
+        let mut result = base_result("Get-Printer-Attributes", &input, "trace-cap");
+        apply_parsed_response(&mut result, &parsed);
+        assert!(result.attributes_truncated);
+        let json = serde_json::to_string(&result).expect("serializes");
+        assert!(json.contains("\"attributesTruncated\":true"));
+    }
+
+    #[test]
+    fn a_reply_under_the_entry_cap_is_not_marked_truncated() {
+        let parsed = unsupported_group_response(&["job-account-id"]);
+        assert!(!parsed.attributes_truncated);
+        let input = accounting_test_input();
+        let mut result = base_result("Print-Job", &input, "trace-under-cap");
+        apply_parsed_response(&mut result, &parsed);
+        assert!(!result.attributes_truncated);
+        let json = serde_json::to_string(&result).expect("serializes");
+        assert!(json.contains("\"attributesTruncated\":false"));
     }
 
     #[test]
