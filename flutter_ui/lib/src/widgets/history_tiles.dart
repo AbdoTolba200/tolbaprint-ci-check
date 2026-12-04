@@ -100,10 +100,20 @@ class _HistoryGroupTileState extends State<HistoryGroupTile> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(e.documentName,
-                style: Theme.of(context).textTheme.titleMedium),
-            Text([e.printerName, ...extra].join(' • ')),
-            Text(resultLabel(l, e.result), key: const Key('history-result')),
+            // One reading per print: name, printer, result.
+            MergeSemantics(
+              key: const Key('history-group-semantics'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.documentName,
+                      style: Theme.of(context).textTheme.titleMedium),
+                  Text([e.printerName, ...extra].join(' • ')),
+                  Text(resultLabel(l, e.result),
+                      key: const Key('history-result')),
+                ],
+              ),
+            ),
             if (_block.isNotEmpty)
               Text(_block, key: const Key('history-reprint-block')),
             Align(
