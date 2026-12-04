@@ -816,7 +816,7 @@ class _PviCanvas extends StatelessWidget {
               if (wasSyncLoaded) return child;
               return AnimatedOpacity(
                 opacity: frame == null ? 0 : 1,
-                duration: TolbaMotion.medium,
+                duration: TolbaMotion.of(context, TolbaMotion.medium),
                 curve: TolbaMotion.decelerate,
                 child: child,
               );
