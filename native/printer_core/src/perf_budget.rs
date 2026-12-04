@@ -54,6 +54,107 @@ fn merge_handles_garbage_inputs_without_panicking_quickly() {
 }
 
 // =====================================================================
+// Spec 47.2: the five field numbers, in one place.
+//
+// The spec states five budgets (discovery on a /24, cold start, first preview
+// page for a 50-page document, memory, package size per ABI). They are quoted
+// here so a measurement harness compares against the spec number instead of a
+// number typed at the call site, and so drift shows up as a failing test
+// rather than a quietly relaxed budget. Nothing here measures anything: the
+// measurement commands are in docs/PERFORMANCE_BUDGET.md, and a number only
+// becomes real on a device.
+// =====================================================================
+
+/// Discovery budget: 5 s for a full /24 scan (spec 47.2). "Within" includes the bound.
+pub const DISCOVERY_BUDGET_MS: u64 = 5_000;
+/// Cold start budget: 2 s from launch to first frame (spec 47.2). Inclusive.
+pub const APP_OPEN_BUDGET_MS: u64 = 2_000;
+/// First preview page budget: 1 s for a 50-page document (spec 47.2). Inclusive.
+pub const FIRST_PREVIEW_PAGE_BUDGET_MS: u64 = 1_000;
+/// The document size the preview budget is stated for (spec 47.2).
+pub const FIRST_PREVIEW_DOCUMENT_PAGES: u32 = 50;
+/// Memory budget: less than 300 MB total PSS (spec 47.2). Strict.
+pub const MEMORY_BUDGET_MB: u64 = 300;
+/// Package size budget: less than 40 MB per ABI (spec 47.2). Strict.
+pub const PACKAGE_BUDGET_MB_PER_ABI: u64 = 40;
+
+/// One measurement of each 47.2 target, filled from the device commands in
+/// docs/PERFORMANCE_BUDGET.md. A target nobody measured stays `None` and reads
+/// as not measured, never as passing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Spec47Measurement {
+    pub discovery_ms: Option<u64>,
+    pub app_open_ms: Option<u64>,
+    pub first_preview_page_ms: Option<u64>,
+    pub memory_mb: Option<u64>,
+    pub package_mb_per_abi: Option<u64>,
+}
+
+/// What one measured target says against its budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetVerdict {
+    Met,
+    Missed,
+    NotMeasured,
+}
+
+impl BudgetVerdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BudgetVerdict::Met => "met",
+            BudgetVerdict::Missed => "missed",
+            BudgetVerdict::NotMeasured => "not_measured",
+        }
+    }
+}
+
+impl Spec47Measurement {
+    /// One verdict per spec 47.2 line, in spec order. A `None` target is
+    /// NotMeasured: an unmeasured budget is never reported as met.
+    pub fn verdicts(&self) -> [(&'static str, BudgetVerdict); 5] {
+        [
+            ("discovery", within(self.discovery_ms, DISCOVERY_BUDGET_MS)),
+            ("app_open", within(self.app_open_ms, APP_OPEN_BUDGET_MS)),
+            (
+                "first_preview_page",
+                within(self.first_preview_page_ms, FIRST_PREVIEW_PAGE_BUDGET_MS),
+            ),
+            ("memory", under(self.memory_mb, MEMORY_BUDGET_MB)),
+            (
+                "package_per_abi",
+                under(self.package_mb_per_abi, PACKAGE_BUDGET_MB_PER_ABI),
+            ),
+        ]
+    }
+
+    /// True only when all five targets were measured and met: what "47.2
+    /// passes on this device" means. Anything unmeasured is not a pass.
+    pub fn all_met(&self) -> bool {
+        self.verdicts()
+            .iter()
+            .all(|(_, verdict)| *verdict == BudgetVerdict::Met)
+    }
+}
+
+/// "Within N" budgets are inclusive: exactly at the bound passes.
+fn within(measured: Option<u64>, budget: u64) -> BudgetVerdict {
+    match measured {
+        None => BudgetVerdict::NotMeasured,
+        Some(value) if value <= budget => BudgetVerdict::Met,
+        Some(_) => BudgetVerdict::Missed,
+    }
+}
+
+/// "Less than N" budgets are strict: exactly at the bound misses.
+fn under(measured: Option<u64>, budget: u64) -> BudgetVerdict {
+    match measured {
+        None => BudgetVerdict::NotMeasured,
+        Some(value) if value < budget => BudgetVerdict::Met,
+        Some(_) => BudgetVerdict::Missed,
+    }
+}
+
+// =====================================================================
 // Spec 47.4: opt-in field logging — schema and writer.
 //
 // The spec allows exactly two things to leave the device in a field log:
@@ -338,5 +439,111 @@ mod row47_4_field_logging_tests {
         let second: serde_json::Value = serde_json::from_str(lines[1]).expect("line 2 parses");
         assert_eq!(second["stage"], "status_poll");
         assert_eq!(second["result"], "timeout");
+    }
+}
+
+#[cfg(test)]
+mod row47_2_budget_tests {
+    use super::*;
+
+    /// The five numbers are the spec's, not a choice: discovery 5 s on a /24,
+    /// app open 2 s, first preview page 1 s for a 50-page document, memory
+    /// under 300 MB, package under 40 MB per ABI. Changing any of these means
+    /// changing the spec, so the test fails first.
+    #[test]
+    fn row47_2_the_five_numbers_are_the_spec_numbers() {
+        assert_eq!(DISCOVERY_BUDGET_MS, 5_000);
+        assert_eq!(APP_OPEN_BUDGET_MS, 2_000);
+        assert_eq!(FIRST_PREVIEW_PAGE_BUDGET_MS, 1_000);
+        assert_eq!(FIRST_PREVIEW_DOCUMENT_PAGES, 50);
+        assert_eq!(MEMORY_BUDGET_MB, 300);
+        assert_eq!(PACKAGE_BUDGET_MB_PER_ABI, 40);
+    }
+
+    /// One verdict per spec line, in spec order, so a target cannot be dropped
+    /// from the report without this failing.
+    #[test]
+    fn row47_2_verdicts_cover_every_spec_line_in_order() {
+        let labels: Vec<&str> = Spec47Measurement::default()
+            .verdicts()
+            .iter()
+            .map(|(label, _)| *label)
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                "discovery",
+                "app_open",
+                "first_preview_page",
+                "memory",
+                "package_per_abi"
+            ]
+        );
+    }
+
+    /// An unmeasured target is NotMeasured, never Met: no row passes on silence.
+    #[test]
+    fn row47_2_unmeasured_targets_are_not_met() {
+        let measurement = Spec47Measurement::default();
+        for (label, verdict) in measurement.verdicts() {
+            assert_eq!(verdict, BudgetVerdict::NotMeasured, "{label} claimed a verdict");
+            assert_eq!(verdict.as_str(), "not_measured");
+        }
+        assert!(!measurement.all_met());
+    }
+
+    /// Exactly at a "within" bound passes; one millisecond over misses.
+    #[test]
+    fn row47_2_within_budgets_are_inclusive() {
+        for (budget, label) in [
+            (DISCOVERY_BUDGET_MS, "discovery"),
+            (APP_OPEN_BUDGET_MS, "app_open"),
+            (FIRST_PREVIEW_PAGE_BUDGET_MS, "first_preview_page"),
+        ] {
+            assert_eq!(within(Some(budget), budget), BudgetVerdict::Met, "{label} at the bound");
+            assert_eq!(within(Some(budget + 1), budget), BudgetVerdict::Missed, "{label} over");
+        }
+    }
+
+    /// "Less than" budgets are strict: exactly at the bound misses.
+    #[test]
+    fn row47_2_less_than_budgets_are_strict() {
+        for (budget, label) in [
+            (MEMORY_BUDGET_MB, "memory"),
+            (PACKAGE_BUDGET_MB_PER_ABI, "package_per_abi"),
+        ] {
+            assert_eq!(under(Some(budget - 1), budget), BudgetVerdict::Met, "{label} under");
+            assert_eq!(under(Some(budget), budget), BudgetVerdict::Missed, "{label} at the bound");
+        }
+    }
+
+    /// A device that meets every target, at the limits, passes all five.
+    #[test]
+    fn row47_2_all_five_met_at_the_limits() {
+        let measurement = Spec47Measurement {
+            discovery_ms: Some(DISCOVERY_BUDGET_MS),
+            app_open_ms: Some(APP_OPEN_BUDGET_MS),
+            first_preview_page_ms: Some(FIRST_PREVIEW_PAGE_BUDGET_MS),
+            memory_mb: Some(MEMORY_BUDGET_MB - 1),
+            package_mb_per_abi: Some(PACKAGE_BUDGET_MB_PER_ABI - 1),
+        };
+        assert!(measurement.all_met());
+        for (label, verdict) in measurement.verdicts() {
+            assert_eq!(verdict, BudgetVerdict::Met, "{label} should be met");
+        }
+    }
+
+    /// One missed target fails the row even when the other four pass.
+    #[test]
+    fn row47_2_one_miss_fails_the_row() {
+        let measurement = Spec47Measurement {
+            discovery_ms: Some(DISCOVERY_BUDGET_MS),
+            app_open_ms: Some(APP_OPEN_BUDGET_MS),
+            first_preview_page_ms: Some(FIRST_PREVIEW_PAGE_BUDGET_MS),
+            memory_mb: Some(MEMORY_BUDGET_MB),
+            package_mb_per_abi: Some(PACKAGE_BUDGET_MB_PER_ABI - 1),
+        };
+        assert!(!measurement.all_met());
+        assert_eq!(measurement.verdicts()[3].1, BudgetVerdict::Missed);
     }
 }
