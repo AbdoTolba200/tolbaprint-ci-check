@@ -12,6 +12,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/last_document.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
@@ -1930,6 +1931,31 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _printDraft.clear();
     _scheduleNotify();
     return (ok: true, message: '');
+  }
+
+  /// `useLastDocument` (spec 50.2): the host reopens the last document. Success
+  /// is an ok:true reply that describes a real source; every other reply, error
+  /// or missing answer is a failure the screen words, and the current document
+  /// is left as it was.
+  Future<({bool ok, LastDocumentFailure? failure})> useLastDocument() async {
+    if (kIsWeb) return (ok: false, failure: LastDocumentFailure.unknown);
+    final outcome = await _invokeOp('useLastDocument');
+    final payload = outcome.payload;
+    if (!outcome.available || outcome.error.isNotEmpty || payload == null) {
+      return (ok: false, failure: LastDocumentFailure.unknown);
+    }
+    if (payload['ok'] != true) {
+      return (ok: false, failure: lastDocumentFailure(payload['code']));
+    }
+    final vm = PreviewStateVm.fromMap(payload);
+    if (!vm.hasSource) {
+      return (ok: false, failure: LastDocumentFailure.unknown);
+    }
+    _preview = vm;
+    _selectedPrintSource = vm.fileName.isNotEmpty ? vm.fileName : null;
+    _printDraft.clear();
+    _scheduleNotify();
+    return (ok: true, failure: null);
   }
 
   /// `dismissSharedFile` — drops the waiting shared file. Never throws.

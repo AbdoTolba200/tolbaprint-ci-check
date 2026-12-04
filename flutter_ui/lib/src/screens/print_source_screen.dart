@@ -1,3 +1,4 @@
+import '../models/last_document.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -31,6 +32,33 @@ class PrintSourceScreen extends StatefulWidget {
 
 class _PrintSourceScreenState extends State<PrintSourceScreen> {
   bool _picking = false;
+
+  /// 50.2: reuse the last document in one tap instead of the four-step path.
+  Future<void> _useLast() async {
+    if (_picking) return;
+    final locale = AppLocalizations.of(context).localeName;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _picking = true);
+    ({bool ok, LastDocumentFailure? failure}) r =
+        (ok: false, failure: LastDocumentFailure.unknown);
+    try {
+      r = await widget.bridge
+          .useLastDocument()
+          .timeout(const Duration(seconds: 20),
+              onTimeout: () => (ok: false, failure: LastDocumentFailure.unknown));
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+    if (!mounted) return;
+    if (r.ok) {
+      widget.setSection(AppSection.preview);
+    } else {
+      messenger?.showSnackBar(SnackBar(
+        content: Text(lastDocumentFailureText(
+            locale, r.failure ?? LastDocumentFailure.unknown)),
+      ));
+    }
+  }
 
   @override
   void initState() {
@@ -315,6 +343,13 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         ? l10n.sourceOpening
                         : (hasSource ? l10n.sourceChangeFile : pfs(l10n.localeName, 'sourcePickCta')),
                     icon: Icons.upload_file_rounded,
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('source-use-last-document'),
+                    onPressed: _picking ? null : _useLast,
+                    icon: const Icon(Icons.history_rounded),
+                    label: Text(lastDocumentText(l10n.localeName, 'button')),
                   ),
                 ],
               ),
