@@ -51,3 +51,59 @@ class JobCheckpointGroupTest {
         assertNull(cp.partIndex)
     }
 }
+
+/** Linking of the parts of a split job (36.4). Written, not compiled, not run by the author. */
+@RunWith(RobolectricTestRunner::class)
+class JobCheckpointGroupLinkTest {
+    private var now = 1_000L
+    private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { now })
+
+    @Test
+    fun `parts are returned in part order and other jobs are left out`() {
+        val j = journal()
+        j.begin("k-b", "printer-b", "g1", 1)
+        j.begin("k-a", "printer-a", "g1", 0)
+        j.begin("other", "printer-c", "g2", 0)
+        j.begin("solo", "printer-d")
+        assertEquals(listOf("k-a", "k-b"), j.partsOf("g1").map { it.idempotencyKey })
+        assertTrue(j.partsOf("nope").isEmpty())
+        assertTrue(j.partsOf("").isEmpty())
+        assertNull(j.groupStatus("nope"))
+    }
+
+    @Test
+    fun `one part uncertain keeps the whole job uncertain and unfinished`() {
+        val j = journal()
+        j.begin("k-a", "printer-a", "g1", 0); j.markSending("k-a"); j.markAccepted("k-a")
+        j.markCompletedConfirmed("k-a", "printer reported completed")
+        j.begin("k-b", "printer-b", "g1", 1); j.markSending("k-b")
+        j.recoverAfterRestart()
+        val s = j.groupStatus("g1")!!
+        assertEquals(listOf("printer-a", "printer-b"), s.printerIds)
+        assertFalse(s.finished)
+        assertEquals(listOf("k-b"), s.unfinished.map { it.idempotencyKey })
+        assertEquals(listOf("k-b"), s.uncertain.map { it.idempotencyKey })
+        assertEquals(CheckpointStage.COMPLETED, j.get("k-a")!!.stage)
+    }
+
+    @Test
+    fun `the group is finished only when every part is finished`() {
+        val j = journal()
+        j.begin("k-a", "printer-a", "g1", 0); j.markSending("k-a"); j.markAccepted("k-a")
+        j.markCompletedConfirmed("k-a", "printer reported completed")
+        assertTrue(j.groupStatus("g1")!!.finished)
+        j.begin("k-b", "printer-b", "g1", 1)
+        assertFalse(j.groupStatus("g1")!!.finished)
+    }
+
+    @Test
+    fun `resume candidates carry the group of each part`() {
+        val j = journal()
+        j.begin("k-a", "printer-a", "g1", 0)
+        j.begin("solo", "printer-d")
+        val c = j.resumeCandidates().associateBy { it.idempotencyKey }
+        assertEquals("g1", c.getValue("k-a").groupKey)
+        assertEquals(0, c.getValue("k-a").partIndex)
+        assertNull(c.getValue("solo").groupKey)
+    }
+}

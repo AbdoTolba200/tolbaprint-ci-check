@@ -112,11 +112,42 @@ data class ResumeCandidate(
     val stage: CheckpointStage,
     val attempt: Int,
     val progress: JobProgress,
-    val detail: String
+    val detail: String,
+    /** 36.4: set when this candidate is one part of a job split across printers. */
+    val groupKey: String? = null,
+    val partIndex: Int? = null
 ) {
     val confirmedUnits: Int get() = progress.lastConfirmedUnit
     val uncertainUnits: Int get() = progress.uncertainUnits
     val remainingUnits: Int get() = progress.remainingUnits
+}
+
+/** 36.4: the state of a job split across printers, derived only from its recorded parts. */
+data class GroupStatus(
+    val groupKey: String,
+    val parts: List<JobCheckpoint>,
+    /** Parts that are not finished, in part order. Each must be resumed on its own printer. */
+    val unfinished: List<JobCheckpoint>,
+    /** Parts the user has to decide on before anything is resent (the send may have printed). */
+    val uncertain: List<JobCheckpoint>,
+    /** True when no part is still open. A failed part counts as closed here, so check [failed] before saying "done". */
+    val finished: Boolean,
+    /** Parts that ended in FAILED: their share did not print and nothing else will print it. */
+    val failed: List<JobCheckpoint>
+) {
+    /** The printers involved, in part order, without repeats. */
+    val printerIds: List<String> get() = parts.map { it.printerId }.distinct()
+
+    companion object {
+        fun of(groupKey: String, parts: List<JobCheckpoint>): GroupStatus = GroupStatus(
+            groupKey = groupKey,
+            parts = parts,
+            unfinished = parts.filter { !it.stage.terminal },
+            uncertain = parts.filter { it.stage.uncertain },
+            finished = parts.all { it.stage.terminal },
+            failed = parts.filter { it.stage == CheckpointStage.FAILED }
+        )
+    }
 }
 
 /** The user's choice after an interrupted or uncertain send. */
@@ -506,7 +537,7 @@ class JobCheckpointJournal(
      */
     fun resumeCandidates(): List<ResumeCandidate> = synchronized(lock) {
         items.values.filter { !it.stage.terminal }.map {
-            ResumeCandidate(it.idempotencyKey, it.printerId, it.stage, it.attempt, it.progress, it.detail)
+            ResumeCandidate(it.idempotencyKey, it.printerId, it.stage, it.attempt, it.progress, it.detail, it.groupKey, it.partIndex)
         }
     }
 
@@ -528,6 +559,25 @@ class JobCheckpointJournal(
     }
 
     fun get(key: String): JobCheckpoint? = synchronized(lock) { items[key] }
+
+    /**
+     * 36.4: every part recorded under [groupKey], finished ones included, ordered by part index
+     * (parts without an index last, in the order they were written). Empty for an unknown or blank key.
+     * Finished parts are kept on purpose: a resume must know which printer already has its share.
+     */
+    fun partsOf(groupKey: String): List<JobCheckpoint> = synchronized(lock) {
+        if (groupKey.isBlank()) emptyList()
+        else items.values.filter { it.groupKey == groupKey }.sortedBy { it.partIndex ?: Int.MAX_VALUE }
+    }
+
+    /**
+     * 36.4: one answer for a split job, built from its parts. Nothing is inferred: a part in an
+     * uncertain stage keeps the whole job uncertain, and a job with no recorded part is null.
+     */
+    fun groupStatus(groupKey: String): GroupStatus? = synchronized(lock) {
+        val parts = partsOf(groupKey)
+        if (parts.isEmpty()) null else GroupStatus.of(groupKey, parts)
+    }
     fun pendingUserDecisions(): List<JobCheckpoint> = synchronized(lock) {
         items.values.filter { it.stage.uncertain }
     }
