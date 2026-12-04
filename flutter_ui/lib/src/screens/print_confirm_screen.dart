@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/engine_flags.dart';
@@ -987,8 +988,29 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       );
                     },
                   ),
-                  const SizedBox(height: 24),
-                  // Settings summary.
+                const SizedBox(height: 24),
+                Builder(builder: (context) {
+                  final wcPreview = widget.bridge.preview;
+                  final wcDraft = widget.bridge.printDraft;
+                  final wcDuplex = _draftValue(wcDraft, 'duplexMode', 'SIMPLEX').toUpperCase();
+                  return WasteCheckSection(
+                    sourceKey: '${wcPreview.fileName}|${wcPreview.mimeType}|${wcPreview.totalPages}',
+                    totalPages: wcPreview.totalPages,
+                    selectedPages: wcPreview.selectedPages,
+                    pageRange: wcPreview.pageRange,
+                    pageSelectionSupported: wcPreview.pageSelectionSupported,
+                    copies: _draftInt(wcDraft, 'copies', 1),
+                    duplex: wcDuplex.contains('DUPLEX') || wcDuplex.contains('TWO'),
+                    detect: widget.bridge.detectBlankPages,
+                    applyRange: (r) async {
+                      await widget.bridge.setPreviewPageRange(r);
+                      if (mounted) setState(() {});
+                    },
+                    localeName: l10n.localeName,
+                  );
+                }),
+                const SizedBox(height: 16),
+                // Settings summary.
                   SectionCard(
                     title: l10n.confirmSummaryTitle,
                     accentHairline: true,

@@ -12,6 +12,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/waste_check.dart';
 import '../models/device_classification.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
@@ -830,6 +831,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (raw != null) {
       _preview = PreviewStateVm.fromMap(raw);
       _scheduleNotify();
+    }
+  }
+
+  /// Asks the engine which pages of the current document look blank
+  /// (spec 50.20). Any failure means "nothing to offer", never an error shown.
+  Future<WasteCheckVm> detectBlankPages() async {
+    if (kIsWeb) return WasteCheckVm.none;
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('detectBlankPages');
+      return WasteCheckVm.fromMap(raw);
+    } catch (_) {
+      return WasteCheckVm.none;
     }
   }
 
