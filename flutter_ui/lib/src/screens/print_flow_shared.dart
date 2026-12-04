@@ -151,8 +151,8 @@ const Map<String, Map<String, String>> _pfs = {
   'historySortRecent': {'ar': 'الأحدث', 'en': 'Newest'},
   'historySortStatus': {'ar': 'حسب الحالة', 'en': 'By status'},
   'historySearchHint': {
-    'ar': 'ابحث باسم المستند أو الطابعة',
-    'en': 'Search by document or printer',
+    'ar': 'ابحث باسم المستند أو الطابعة أو النوع أو التاريخ',
+    'en': 'Search by document, printer, type or date',
   },
   'historyEmptyForFilter': {
     'ar': 'لا توجد مهام ضمن هذا التصنيف بعد.',

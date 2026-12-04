@@ -86,7 +86,9 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
   bool _matchesSearch(JobVm job) {
     if (_searchQuery.isEmpty) return true;
     return job.documentName.toLowerCase().contains(_searchQuery) ||
-        job.printerName.toLowerCase().contains(_searchQuery);
+        job.printerName.toLowerCase().contains(_searchQuery) ||
+        job.fileType.toLowerCase().contains(_searchQuery) ||
+        job.createdAtText.toLowerCase().contains(_searchQuery);
   }
 
   /// Recent sort: parse createdAtText when it carries a real timestamp;
