@@ -65,9 +65,8 @@ class PrintPresetsPayloadTest {
         )
 
     @Test fun `stored preset keeps blanks null and reports the real stamp check`() {
-        val C = com.mtolba.printerhubpro.printing.PresetCapabilityCheck
         val m = PrintPresetsPayload.presets(support(), null, stored = listOf(
-            stored(C.NOT_RECORDED), stored(C.CHANGED, copies = 2, paper = "A4"), stored(C.MATCHES)
+            stored(com.mtolba.printerhubpro.printing.PresetCapabilityCheck.NOT_RECORDED), stored(com.mtolba.printerhubpro.printing.PresetCapabilityCheck.CHANGED, copies = 2, paper = "A4"), stored(com.mtolba.printerhubpro.printing.PresetCapabilityCheck.MATCHES)
         ))
         assertEquals(true, m["customPresetAvailable"])
         @Suppress("UNCHECKED_CAST") val list = m["storedPresets"] as List<Map<String, Any?>>
