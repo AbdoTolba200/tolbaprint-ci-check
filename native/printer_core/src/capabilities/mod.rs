@@ -609,12 +609,12 @@ mod tests {
             "confidence": 0.5,
             "protocols_used": ["PJL"],
             "errors": [],
-            "firmwareVersion": "20240115"
+            "firmware_version": "20240115"
         }))
         .expect("deserializes");
         assert_eq!(stated.firmware_version.as_deref(), Some("20240115"));
         let wire = serde_json::to_value(&stated).expect("serializes");
-        assert_eq!(wire["firmwareVersion"], serde_json::json!("20240115"));
+        assert_eq!(wire["firmware_version"], serde_json::json!("20240115"));
 
         let silent: CapabilityQueryResult = serde_json::from_value(serde_json::json!({
             "printer": {
@@ -637,6 +637,6 @@ mod tests {
         .expect("an older payload without the key still deserializes");
         assert_eq!(silent.firmware_version, None);
         let silent_wire = serde_json::to_value(&silent).expect("serializes");
-        assert_eq!(silent_wire["firmwareVersion"], serde_json::Value::Null);
+        assert_eq!(silent_wire["firmware_version"], serde_json::Value::Null);
     }
 }

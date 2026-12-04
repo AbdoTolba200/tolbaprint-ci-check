@@ -346,13 +346,21 @@ impl CapabilityEvidence {
                         "value": c.value,
                         "state": c.state().as_str(),
                         "source": c.source.as_str(),
-                        "confidence": c.confidence,
+                        "confidence": wire_confidence(c.confidence),
                         "observedAt": c.observed_at.to_rfc3339(),
                     })
                 })
                 .collect(),
         )
     }
+}
+
+/// An f32 confidence as the decimal the caller set. `0.9f32` is 0.8999999761581421 as
+/// an f64, so serializing it raw would put that noise on the wire and in front of the
+/// user; six decimals is finer than any score the app assigns and makes 0.9 read 0.9.
+fn wire_confidence(confidence: f32) -> f64 {
+    let value = f64::from(confidence.clamp(0.0, 1.0));
+    (value * 1_000_000.0).round() / 1_000_000.0
 }
 
 #[cfg(test)]
