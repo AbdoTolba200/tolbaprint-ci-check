@@ -160,7 +160,7 @@ class _FillBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: level.clamp(0.0, 1.0)),
-      duration: TolbaMotion.slow,
+      duration: TolbaMotion.of(context, TolbaMotion.slow),
       curve: TolbaMotion.decelerate,
       builder: (context, value, _) => Container(
         clipBehavior: Clip.antiAlias,
