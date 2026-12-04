@@ -386,7 +386,9 @@ data class JobSettingsRequest(
     val colorMode: ColorMode? = null,
     val duplexMode: DuplexMode? = null,
     val quality: PrintQuality? = null,
-    val mediaType: String? = null
+    val mediaType: String? = null,
+    /** Spec 7.3: null, blank and "All" mean every page; anything else must be a well-formed range like "1-3,5". */
+    val pageRange: String? = null
 )
 
 data class JobSettingViolation(
@@ -422,6 +424,12 @@ object JobSettingsValidator {
         }
 
         addAll(listChecks(request, limits))
+
+        // Spec 7.3: page range. Needs no printer evidence: a malformed range is wrong on any printer.
+        val range = request.pageRange?.trim().orEmpty()
+        if (range.isNotEmpty() && !range.equals("all", ignoreCase = true)) {
+            PrintSettingsValidator.pageRangeProblem(range, null)?.let { add(JobSettingViolation("pageRange", it)) }
+        }
     }
 
     /**

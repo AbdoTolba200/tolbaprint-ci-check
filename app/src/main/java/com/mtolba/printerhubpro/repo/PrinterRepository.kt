@@ -5367,7 +5367,8 @@ class PrinterRepository(
         colorMode = colorMode,
         duplexMode = duplexMode,
         quality = quality,
-        mediaType = mediaType
+        mediaType = mediaType,
+        pageRange = pageRange
     )
 
     private suspend fun <T> runWithSubmissionGuard(
