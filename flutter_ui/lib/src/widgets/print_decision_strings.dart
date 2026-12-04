@@ -30,6 +30,7 @@ const Map<String, Map<String, String>> _pd = {
   },
   'warnings': {'ar': 'تحذيرات', 'en': 'Warnings'},
   'source': {'ar': 'المصدر', 'en': 'Source'},
+  'score': {'ar': 'النتيجة', 'en': 'Score'},
   'alternatives': {'ar': 'طابعات أخرى مناسبة', 'en': 'Other suitable printers'},
   'rejected': {'ar': 'طابعات مستبعدة', 'en': 'Printers ruled out'},
   'facts': {'ar': 'كيف تم القرار (الحقائق المستخدمة)', 'en': 'How this was decided (facts used)'},

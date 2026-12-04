@@ -14,7 +14,11 @@ class PrintDecisionPanel extends StatefulWidget {
     required this.selectedPrinterId,
     required this.onUsePrinter,
     required this.onLoaded,
+    this.showScores = false,
   });
+
+  /// Advanced mode: show the engine's score for each candidate, when it reported one.
+  final bool showScores;
 
   final Future<PrintDecisionVm?> Function() load;
   final String selectedPrinterId;
@@ -154,7 +158,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   title: Text(t('alternatives'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                   children: [
                     for (final c in d.eligible.where((c) => c.printerId != d.chosenPrinterId))
-                      _candidate(context, c, action: c.printerId == widget.selectedPrinterId
+                      _candidate(context, c, lang, action: c.printerId == widget.selectedPrinterId
                           ? null
                           : OutlinedButton(
                               onPressed: () => widget.onUsePrinter(c.printerId),
@@ -167,7 +171,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   key: const ValueKey('decision-rejected'),
                   tilePadding: EdgeInsets.zero,
                   title: Text(t('rejected'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  children: [for (final c in d.rejected) _candidate(context, c)],
+                  children: [for (final c in d.rejected) _candidate(context, c, lang)],
                 ),
               if (d.snapshotFacts.isNotEmpty)
                 ExpansionTile(
@@ -194,12 +198,14 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
         ]),
       );
 
-  Widget _candidate(BuildContext context, DecisionCandidate c, {Widget? action}) => Padding(
+  Widget _candidate(BuildContext context, DecisionCandidate c, String lang, {Widget? action}) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(c.name.isEmpty ? c.printerId : c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (widget.showScores && c.score != null)
+              Text('${decisionText(lang, 'score')}: ${c.score}', key: ValueKey('decision-score-${c.printerId}'), style: const TextStyle(fontSize: 12)),
             for (final r in c.reasons) Text(r, style: const TextStyle(fontSize: 12)),
             if (action != null) Padding(padding: const EdgeInsets.only(top: 4), child: action),
           ],

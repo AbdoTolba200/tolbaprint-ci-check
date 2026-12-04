@@ -35,6 +35,7 @@ Future<void> _pump(WidgetTester t, PrintDecisionVm? Function() plan, {String sel
 }
 
 void main() {
+  _scoreMain();
   testWidgets('Row36_1PlanSummaryShowsPrinterReasonTrayDuplexColour', (t) async {
     await _pump(t, () => _plan());
     expect(find.text('HP LaserJet'), findsWidgets);
@@ -65,5 +66,35 @@ void main() {
     expect(find.textContaining('snapshot'), findsOneWidget);
     expect(find.byKey(const ValueKey('decision-alternatives')), findsOneWidget);
     expect(find.byKey(const ValueKey('decision-rejected')), findsOneWidget);
+  });
+}
+
+void _scoreMain() {
+  Future<void> pumpWith(WidgetTester t, {required bool scores}) async {
+    await t.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: PrintDecisionPanel(
+            load: () async => _plan(),
+            selectedPrinterId: 'p1',
+            onUsePrinter: (_) {},
+            onLoaded: (_) {},
+            showScores: scores,
+          ),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('decision-alternatives')));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Row36_6AdvancedShowsTheEngineScoreSimpleDoesNot', (t) async {
+    await pumpWith(t, scores: false);
+    expect(find.byKey(const ValueKey('decision-score-p2')), findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+    await pumpWith(t, scores: true);
+    expect(find.text('Score: 7'), findsOneWidget);
   });
 }

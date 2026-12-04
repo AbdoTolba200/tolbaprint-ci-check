@@ -1066,12 +1066,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                                         const Icon(Icons.layers_rounded,
                                             size: 18, color: TolbaColors.primary),
                                         const SizedBox(width: 10),
-                                        Text(
-                                          '${pfs(l10n.localeName, 'confirmEstimatedSheets')}:',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700, fontSize: 13),
+                                        Expanded(
+                                          child: Text(
+                                            '${pfs(l10n.localeName, 'confirmEstimatedSheets')}:',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w700, fontSize: 13),
+                                          ),
                                         ),
-                                        const Spacer(),
                                         Text(
                                           '$sheets',
                                           style: const TextStyle(
@@ -1110,6 +1111,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       setState(() {});
                     },
                     onLoaded: (d) => _shownDecision = d,
+                    showScores: widget.bridge.settings.simpleMode == false,
                   ),
                   if (widget.bridge.settings.simpleMode == false) ...[
                     const SizedBox(height: 16),

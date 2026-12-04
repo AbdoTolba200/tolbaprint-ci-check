@@ -235,6 +235,14 @@ class PrintFlowStepper extends StatelessWidget {
             style: Theme.of(context).textTheme.labelSmall,
           ),
           const SizedBox(height: 8),
+          // At large text sizes five labelled nodes cannot fit one line (45.2, 200% text):
+          // show the current step by name instead of letting the row overflow.
+          if (MediaQuery.textScalerOf(context).scale(14) / 14 > 1.4)
+            Text(
+              pfs(locale, _stepKey(current)),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            )
+          else
           Row(
             children: [
               for (var i = 0; i < _order.length; i++) ...[

@@ -23,11 +23,18 @@ void main() {
     submitAnswer = <String, dynamic>{'ok': false, 'errorCode': 'DISPATCH_FAILED'};
   });
 
+  TolbaBridge? _lastBridge;
+  void tester_view(WidgetTester t) {
+    t.view.physicalSize = const Size(400, 2800);
+    t.view.devicePixelRatio = 1.0;
+  }
+
   Future<TolbaBridge> pump(WidgetTester tester, {bool simple = true}) async {
     tester.view.physicalSize = const Size(800, 2800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final bridge = TolbaBridge();
+    _lastBridge = bridge;
     addTearDown(bridge.dispose);
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
@@ -150,5 +157,39 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     await pump(t, simple: false);
     expect(find.text(pfs('en', 'setupSectionAdvanced')), findsOneWidget);
+  });
+
+  testWidgets('Row45_2ConfirmScreenDoesNotOverflowAt200PercentTextInArabicRtl', (t) async {
+    await pump(t);
+    final bridge = TolbaBridge();
+    addTearDown(bridge.dispose);
+    // Rebuild the same screen under 2x text and RTL; the harness bridge above is still mocked.
+    tester_view(t);
+    final prev = FlutterError.onError;
+    final seen = <String>[];
+    FlutterError.onError = (d) => seen.add(d.toString());
+    await t.pumpWidget(MediaQuery(
+      data: const MediaQueryData(size: Size(400, 2800), textScaler: TextScaler.linear(2.0)),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: MaterialApp(
+          locale: const Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: PrintConfirmScreen(bridge: _lastBridge!, setSection: (_) {})),
+        ),
+      ),
+    ));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    FlutterError.onError = prev;
+    expect(seen, isEmpty, reason: seen.join('\n---\n'));
+  });
+
+  testWidgets('Row36_1ConfirmScreenShowsCopiesPaperQualityOrSaysNotReported', (t) async {
+    await pump(t, simple: false);
+    final l10n = AppLocalizations.of(t.element(find.byType(PrintConfirmScreen)));
+    expect(find.text(l10n.setupQuality), findsWidgets);
+    expect(find.text(l10n.setupPaperSource), findsWidgets);
   });
 }
