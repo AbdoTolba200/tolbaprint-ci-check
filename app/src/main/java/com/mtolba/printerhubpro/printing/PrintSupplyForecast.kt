@@ -24,8 +24,21 @@ object PrintSupplyForecast {
         val ratedYieldPages: Int? = null,
         val ratedYieldModel: String? = null,
         val trayCapacitySheets: Int? = null,
-        val allowMonochromeFallback: Boolean = false
+        val allowMonochromeFallback: Boolean = false,
+        /**
+         * 31.12: the installed options the yield figure was published for (a duplex unit, a finisher...).
+         * null means the figure names none, which is not the same as "matches": nothing is checked then.
+         */
+        val ratedAccessories: Set<String>? = null
     )
+
+    /**
+     * 31.12: whether the installed options were checked, and what the check said.
+     *
+     * [NOT_CHECKED] is a first-class answer on purpose. It means one side never named its options, so
+     * there was nothing to compare, and it must never be read as a match.
+     */
+    enum class AccessoriesCheck { MATCH, MISMATCH, NOT_CHECKED }
 
     data class SupplyForecast(
         val channel: String,
@@ -56,7 +69,9 @@ object PrintSupplyForecast {
         val verdict: Verdict,
         val warnings: List<Reason>,
         val monochromeSuggestion: Reason?,
-        val assumptions: List<String>
+        val assumptions: List<String>,
+        /** 31.12: what the installed-options check said. NOT_CHECKED is not a match. */
+        val accessoriesCheck: AccessoriesCheck = AccessoriesCheck.NOT_CHECKED
     )
 
     /**
@@ -72,19 +87,30 @@ object PrintSupplyForecast {
     ): Forecast {
         val pages = needs.effectivePages
         val modelMatches = ratedYieldApplies(printerModel, assumptions.ratedYieldModel)
+        // 31.12: installed options are checked only when both sides name them. A missing list on either
+        // side is "not checked", which is reported as such and never counted as agreement.
+        val accessoriesCheck = accessoriesVerdict(assumptions.ratedAccessories, snapshot.accessories)
+        val yieldApplies = modelMatches && accessoriesCheck != AccessoriesCheck.MISMATCH
         val warnings = mutableListOf<Reason>()
         val notes = mutableListOf<String>()
 
         notes += "الصفحات المطلوبة: ${pages?.toString() ?: "غير معروفة"}."
-        notes += if (modelMatches) {
+        notes += if (yieldApplies) {
             "عائد الخرطوشة المعلن: ${assumptions.ratedYieldPages} صفحة عند تغطية 5%."
+        } else if (modelMatches) {
+            "لم أستخدم رقم العائد: الخيارات المركبة لا تطابق التي أُعلن عنها الرقم."
         } else {
             "لا يوجد رقم عائد موثوق لهذا الموديل؛ لم أفترض رقمًا من موديل مشابه."
+        }
+        notes += when (accessoriesCheck) {
+            AccessoriesCheck.MATCH -> "الخيارات المركبة: مطابقة للتي أُعلن عنها رقم العائد."
+            AccessoriesCheck.MISMATCH -> "الخيارات المركبة مختلفة عن التي أُعلن عنها رقم العائد؛ لم أستخدم الرقم."
+            AccessoriesCheck.NOT_CHECKED -> "الخيارات المركبة: لم تُفحص؛ لا قائمة معلنة من الطابعة أو لا قائمة مع رقم العائد."
         }
 
         val colourJob = needs.colorContent == true
         val supplies = snapshot.supplies.map { supply ->
-            forecastSupply(supply, pages, colourJob, modelMatches, assumptions)
+            forecastSupply(supply, pages, colourJob, yieldApplies, assumptions)
         }
 
         supplies.forEach { supply ->
@@ -149,7 +175,8 @@ object PrintSupplyForecast {
             verdict = verdict,
             warnings = warnings,
             monochromeSuggestion = monochromeSuggestion,
-            assumptions = notes
+            assumptions = notes,
+            accessoriesCheck = accessoriesCheck
         )
     }
 
@@ -157,13 +184,13 @@ object PrintSupplyForecast {
         supply: ReportedSupply,
         pages: Int?,
         colourJob: Boolean,
-        modelMatches: Boolean,
+        yieldApplies: Boolean,
         assumptions: Assumptions
     ): SupplyForecast {
         val level = supply.levelPercent
         val needed = pages != null && (colourJob || isBlackChannel(supply.channel) || !isInk(supply))
         val yieldPages = assumptions.ratedYieldPages
-        val remaining = if (level != null && yieldPages != null && modelMatches && yieldPages > 0) {
+        val remaining = if (level != null && yieldPages != null && yieldApplies && yieldPages > 0) {
             (level.toLong() * yieldPages / 100L).toInt()
         } else {
             null
@@ -227,6 +254,19 @@ object PrintSupplyForecast {
         if (ratedModel == null) return false
         if (printerModel == null) return false
         return printerModel.trim().equals(ratedModel.trim(), ignoreCase = true)
+    }
+
+    /**
+     * 31.12: installed options. Only a list on both sides can be compared, and the comparison is exact:
+     * a rated figure for a printer without a finisher does not carry over to one that has it, and the
+     * other way round. Order, case and stray spaces are not meaningful, so the sets are normalised first.
+     */
+    private fun accessoriesVerdict(rated: Set<String>?, reported: List<String>?): AccessoriesCheck {
+        if (rated == null || reported == null) return AccessoriesCheck.NOT_CHECKED
+        val ratedSet = rated.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val reportedSet = reported.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        if (ratedSet.isEmpty() || reportedSet.isEmpty()) return AccessoriesCheck.NOT_CHECKED
+        return if (ratedSet == reportedSet) AccessoriesCheck.MATCH else AccessoriesCheck.MISMATCH
     }
 
     private fun isInk(supply: ReportedSupply): Boolean =
