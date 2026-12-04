@@ -1315,6 +1315,8 @@ class PrinterRepository(
         // 42.2: the pin belongs to the printer's profile and goes with it.
         tlsPinDao.deleteForPrinter(id)
         TlsPinStore.forgetPrinter(id)
+        // 2.6: the independent profile goes with its printer.
+        db.printerProfileDao().deleteForPrinter(id)
     }
 
     // ---- U-1 (spec §7): per-printer presets (bridge savePrinterPreset/deletePrinterPreset/applyPrinterPreset) ----

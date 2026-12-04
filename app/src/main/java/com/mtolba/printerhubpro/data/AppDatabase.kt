@@ -11,6 +11,7 @@ import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterProfileEntity
 import com.mtolba.printerhubpro.model.PrinterTlsPinEntity
 import com.mtolba.printerhubpro.model.PrintDecisionRecordEntity
 import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
@@ -49,9 +50,10 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         DiscoveryRecordEntity::class,
         QueuedPrintJobEntity::class,
         PrintDecisionRecordEntity::class,
-        PrinterTlsPinEntity::class
+        PrinterTlsPinEntity::class,
+        PrinterProfileEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +63,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun queuedJobDao(): QueuedJobDao
     abstract fun printDecisionDao(): PrintDecisionDao
     abstract fun tlsPinDao(): TlsPinDao
+    abstract fun printerProfileDao(): PrinterProfileDao
 
     companion object {
         /**
@@ -248,6 +251,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v16 -> v17 (2.6, 50.27): adds the printer_profiles table. Only ADDS a table. Every column except the key
+         * and updatedAt is nullable with no default: NULL means not provided, and nothing is copied in from the
+         * printers row. The SQL mirrors Room's generated schema for PrinterProfileEntity.
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SQL_16_17_CREATE_PRINTER_PROFILES)
+            }
+        }
+
+        const val SQL_16_17_CREATE_PRINTER_PROFILES =
+            "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
+                "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`printerId`))"
+
         const val SQL_15_16_INDEX =
             "CREATE INDEX IF NOT EXISTS `index_print_jobs_printerId_fileType_completedAt` " +
                 "ON `print_jobs` (`printerId`, `fileType`, `completedAt`)"
@@ -269,7 +288,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,
-            MIGRATION_15_16
+            MIGRATION_15_16,
+            MIGRATION_16_17
         )
 
         @Volatile
