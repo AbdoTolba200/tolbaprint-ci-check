@@ -28,6 +28,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_SCANNER_CAPABILITIES = "getScannerCapabilities"
     const val METHOD_SCAN_ONE_PAGE = "scanOnePage"
     const val METHOD_USE_SCANNED_FILE = "useScannedFile"
+    /** Row 50.2: rebuild the print source from the last printed file, if it still exists. */
+    const val METHOD_USE_LAST_DOCUMENT = "useLastDocument"
     // Spec 52 (52a): download one http(s) document for printing; then call useScannedFile with outputPath.
     // Phase 52f: optional "token" arg on fetchUrlForPrint enables progress events and cancelUrlFetch(token).
     const val METHOD_CANCEL_URL_FETCH = "cancelUrlFetch"

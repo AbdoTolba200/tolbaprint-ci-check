@@ -37,7 +37,13 @@ data class DocumentReadResult(
      * True when the file could not be read as its own format and only its text will print. The note
      * that says so is not enough: the claim is what the next layer reads.
      */
-    val degraded: Boolean = false
+    val degraded: Boolean = false,
+    /**
+     * Row 7.2: whether colour was SEEN. true as soon as any sampled page carried colour, even when
+     * only some pages were sampled; false only when every page was sampled and rendered and none had
+     * colour; null when it cannot be told. Never false on a partly sampled document.
+     */
+    val colourSeen: Boolean? = null
 ) {
     /**
      * Spec §8.46: the claim this read supports. A degraded read never claims the format the file was
@@ -54,7 +60,7 @@ data class DocumentReadResult(
         get() = facts.pageSizes.filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }.distinct()
 
     /** Spec §29.2: colour need; null when the reader could not tell, never a guess. */
-    val colourNeed: Boolean? get() = facts.colourPages?.let { it > 0 }
+    val colourNeed: Boolean? get() = colourSeen ?: facts.colourPages?.let { it > 0 }
 }
 
 object DocumentFactsReader {
@@ -254,7 +260,8 @@ object DocumentFactsReader {
                     scannedPages = scannedPages,
                     colourPages = colourPages
                 ),
-                notes = notes
+                notes = notes,
+                colourSeen = ColourSeenVerdict.of(colourPerPage, sampled, pageCount)
             )
         } catch (error: Throwable) {
             return unknown("تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}", notes)

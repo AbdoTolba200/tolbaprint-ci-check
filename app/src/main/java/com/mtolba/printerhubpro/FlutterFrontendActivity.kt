@@ -536,6 +536,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_RETRY_JOB -> respondAsync(result) {
                 val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
                     ?: error("jobId is required")
+                // A USB printer needs its permission before the retry sends, same as a first print.
+                repo.jobs.first().firstOrNull { it.id == jobId }?.printerId?.let { ensureUsbReadyById(it) }
                 repo.retryJob(jobId).getOrThrow()
                 val settings = repo.settings.first()
                 val latestMapped = mapJobsWithRetryEligibility(repo.jobs.first(), settings, limit = 1).firstOrNull()
@@ -777,6 +779,28 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val session = preparePrintSourceSession(uri)
                 printSourceSession = session
                 previewStateMap(session)
+            }
+
+            // Row 50.2: reuse the last printed document. Only the last file job is kept (the repo says so),
+            // and only if the file is still there. A missing file is an answer, not a session.
+            FlutterUiBridgeContract.METHOD_USE_LAST_DOCUMENT -> respondAsync(result) {
+                val path = repo.settings.first().lastJobFilePath?.trim().orEmpty()
+                if (path.isEmpty()) {
+                    return@respondAsync mapOf("ok" to false, "code" to "LAST_DOCUMENT_NONE",
+                        "message" to "No previous document is recorded.")
+                }
+                val file = File(path)
+                if (!file.isFile || file.length() <= 0L) {
+                    return@respondAsync mapOf("ok" to false, "code" to "LAST_DOCUMENT_MISSING",
+                        "message" to "The last printed file is no longer on this device.")
+                }
+                val uri = runCatching {
+                    FileProvider.getUriForFile(applicationContext, "${applicationContext.packageName}.fileprovider", file)
+                }.getOrNull() ?: return@respondAsync mapOf("ok" to false, "code" to "LAST_DOCUMENT_NOT_SERVABLE",
+                    "message" to "The last printed file cannot be opened from its saved location.")
+                val session = preparePrintSourceSession(uri)
+                printSourceSession = session
+                previewStateMap(session) + mapOf("ok" to true)
             }
 
             FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
@@ -1961,6 +1985,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // normal documents (guarded, job-tracked, truthful states). No
                 // parallel submission mechanism is created here.
                 val traceId = "FLUTTER_TESTPAGE_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                ensureUsbReady(printer)
                 repo.submitPrint(printer.id, generated.pdfFile.absolutePath, copies, "All", traceId).getOrThrow()
                 val job = repo.jobs.first().firstOrNull { it.traceId == traceId }
                     ?: repo.jobs.first()
@@ -2351,7 +2376,15 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Row 7.2: read the document's own facts once per source. Every caller of this function runs
         // inside respondAsync (IO), so the PdfRenderer colour sampling never blocks the main thread.
         // A failed read leaves the facts as "not readable" and does not fail the pick.
-        val factsKind = com.mtolba.printerhubpro.printing.DocumentTypeRouter.plan(meta.displayName, meta.mimeType).kind.name
+        // The kind comes from the file's own first bytes first (a misnamed file shows what it is), then name and mime.
+        val factsHead = runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(512)
+                val read = input.read(buffer)
+                if (read > 0) buffer.copyOf(read) else ByteArray(0)
+            }
+        }.getOrNull() ?: ByteArray(0)
+        val factsKind = com.mtolba.printerhubpro.printing.DocumentTypeRouter.plan(meta.displayName, meta.mimeType, factsHead).kind.name
         val documentFacts = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(
             runCatching {
                 com.mtolba.printerhubpro.printing.DocumentFactsReader.read(applicationContext, uri, meta.displayName, meta.mimeType)
