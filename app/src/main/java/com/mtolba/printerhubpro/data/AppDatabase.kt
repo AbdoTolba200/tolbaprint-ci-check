@@ -53,7 +53,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         PrinterTlsPinEntity::class,
         PrinterProfileEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -272,6 +272,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v18 -> v19 (11.2): print_jobs gains errorCode, the structured code of a failed job (an IPP status
+         * keyword, for example). Nullable with no default on purpose: NULL means no code was reported, and
+         * existing rows keep meaning exactly that. Nothing is back-filled from the message text.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN errorCode TEXT")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -300,7 +311,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
         )
 
         @Volatile

@@ -96,6 +96,6 @@ class Row7_3PresetAdjustmentsPerJobTests {
         }
         db.query("SELECT presetAdjustmentsJson FROM print_jobs WHERE id = 'old'").use { it.moveToFirst(); assertTrue(it.isNull(0)) }
         db.close()
-        assertEquals(17 to 18, AppDatabase.MIGRATIONS.last().let { it.startVersion to it.endVersion })
+        assertEquals(17 to 18, AppDatabase.MIGRATIONS.single { it.startVersion == 17 }.let { it.startVersion to it.endVersion })
     }
 }
