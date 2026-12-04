@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -271,7 +272,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     children: [
                       Row(
                         children: [
-                          IconButton.filledTonal(
+                          IconButton.filledTonal(tooltip: a11yLabel(context, 'previous'), 
                             onPressed: _currentPage > 1
                                 ? () async {
                                     setState(() => _currentPage--);
@@ -286,7 +287,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                           ),
                           const Spacer(),
-                          IconButton.filledTonal(
+                          IconButton.filledTonal(tooltip: a11yLabel(context, 'next'), 
                             onPressed: _currentPage < preview.totalPages
                                 ? () async {
                                     setState(() => _currentPage++);
@@ -299,7 +300,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                       ),
                       const SizedBox(height: 16),
                       AnimatedContainer(
-                        duration: TolbaMotion.medium,
+                        duration: TolbaMotion.of(context, TolbaMotion.medium),
                         constraints: const BoxConstraints(minHeight: 380, maxHeight: 500),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(24),
@@ -307,7 +308,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         ),
                         child: Center(
                           child: AnimatedSwitcher(
-                            duration: TolbaMotion.medium,
+                            duration: TolbaMotion.of(context, TolbaMotion.medium),
                             child: _loadingPageImage
                                 ? const SkeletonBox(
                                     key: ValueKey('preview-page-loading'),
@@ -401,7 +402,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           decoration: InputDecoration(
                             labelText: l10n.previewRangeLabel,
                             hintText: l10n.previewRangeHint,
-                            suffixIcon: IconButton(
+                            suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
                               icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
                               onPressed: _applyPageRange,
                             ),
@@ -559,7 +560,7 @@ class _PageThumbnail extends StatelessWidget {
       onTap: onOpen,
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
-        duration: TolbaMotion.medium,
+        duration: TolbaMotion.of(context, TolbaMotion.medium),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: current ? primary.withValues(alpha: 0.08) : Colors.transparent,
