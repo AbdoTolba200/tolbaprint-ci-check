@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../widgets/print_plan_section.dart';
+import '../models/print_plan_record.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
@@ -377,6 +379,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   ],
                 ),
               ),
+              _PrintPlansLoader(bridge: widget.bridge, localeName: l10n.localeName),
               const SizedBox(height: 16),
               TextField(
                 controller: _searchController,
@@ -671,6 +674,39 @@ class _HistoryJobCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// 50.25: loads the saved print plans once and shows the ones that recorded
+/// a page exclusion. An empty or failed load renders nothing.
+class _PrintPlansLoader extends StatefulWidget {
+  const _PrintPlansLoader({required this.bridge, required this.localeName});
+
+  final TolbaBridge bridge;
+  final String localeName;
+
+  @override
+  State<_PrintPlansLoader> createState() => _PrintPlansLoaderState();
+}
+
+class _PrintPlansLoaderState extends State<_PrintPlansLoader> {
+  late final Future<List<PrintPlanRecordVm>> _future =
+      widget.bridge.printDecisionHistory();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<PrintPlanRecordVm>>(
+      future: _future,
+      builder: (context, snap) {
+        final plans = snap.data;
+        if (plans == null || plans.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: PrintPlanSection(plans: plans, localeName: widget.localeName),
+        );
+      },
     );
   }
 }
