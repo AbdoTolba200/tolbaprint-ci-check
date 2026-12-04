@@ -1931,4 +1931,48 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get genericShare => 'مشاركة';
+
+  @override
+  String get presetsTitle => 'قوالب الطابعة';
+
+  @override
+  String get presetsUnavailable => 'تعذّرت قراءة قوالب الطابعة دي.';
+
+  @override
+  String get presetsUnknown => 'مش معروف للطابعة دي: إمكانياتها غير معروفة.';
+
+  @override
+  String get presetsFits => 'مناسب للطابعة دي';
+
+  @override
+  String get presetsRefused => 'مش مناسب للطابعة دي:';
+
+  @override
+  String get presetsApplies => 'بيتطبّق زي ما هو';
+
+  @override
+  String get presetsAdjusted => 'بيتطبّق مع تعديلات:';
+
+  @override
+  String get presetsAdjustmentsNotReported => 'الطابعة مقلتش غيّرت إيه.';
+
+  @override
+  String get presetsStoredTitle => 'القوالب المحفوظة عندي';
+
+  @override
+  String get presetsNoneStored => 'لسه مفيش قوالب محفوظة للطابعة دي.';
+
+  @override
+  String get presetsApply => 'تطبيق';
+
+  @override
+  String get setupValidationBlocked => 'الطابعة مش هتقدر تطبع بالإعدادات دي:';
+
+  @override
+  String get setupValidationNotChecked =>
+      'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.';
+
+  @override
+  String get webHttpWarning =>
+      'تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.';
 }

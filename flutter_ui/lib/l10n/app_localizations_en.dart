@@ -1949,4 +1949,51 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get genericShare => 'Share';
+
+  @override
+  String get presetsTitle => 'Printer presets';
+
+  @override
+  String get presetsUnavailable => 'Could not read this printer\'s presets.';
+
+  @override
+  String get presetsUnknown =>
+      'Can\'t tell for this printer: its capabilities are unknown.';
+
+  @override
+  String get presetsFits => 'Fits this printer';
+
+  @override
+  String get presetsRefused => 'Not for this printer:';
+
+  @override
+  String get presetsApplies => 'Applies as saved';
+
+  @override
+  String get presetsAdjusted => 'Applied with changes:';
+
+  @override
+  String get presetsAdjustmentsNotReported =>
+      'The printer did not say what it changed.';
+
+  @override
+  String get presetsStoredTitle => 'My saved presets';
+
+  @override
+  String get presetsNoneStored => 'No saved presets for this printer yet.';
+
+  @override
+  String get presetsApply => 'Apply';
+
+  @override
+  String get setupValidationBlocked =>
+      'The printer cannot print these settings:';
+
+  @override
+  String get setupValidationNotChecked =>
+      'These settings could not be checked with the printer, so printing is held.';
+
+  @override
+  String get webHttpWarning =>
+      'This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.';
 }

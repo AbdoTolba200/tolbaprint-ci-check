@@ -3631,6 +3631,90 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'مشاركة'**
   String get genericShare;
+
+  /// No description provided for @presetsTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'قوالب الطابعة'**
+  String get presetsTitle;
+
+  /// No description provided for @presetsUnavailable.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّرت قراءة قوالب الطابعة دي.'**
+  String get presetsUnavailable;
+
+  /// No description provided for @presetsUnknown.
+  ///
+  /// In ar, this message translates to:
+  /// **'مش معروف للطابعة دي: إمكانياتها غير معروفة.'**
+  String get presetsUnknown;
+
+  /// No description provided for @presetsFits.
+  ///
+  /// In ar, this message translates to:
+  /// **'مناسب للطابعة دي'**
+  String get presetsFits;
+
+  /// No description provided for @presetsRefused.
+  ///
+  /// In ar, this message translates to:
+  /// **'مش مناسب للطابعة دي:'**
+  String get presetsRefused;
+
+  /// No description provided for @presetsApplies.
+  ///
+  /// In ar, this message translates to:
+  /// **'بيتطبّق زي ما هو'**
+  String get presetsApplies;
+
+  /// No description provided for @presetsAdjusted.
+  ///
+  /// In ar, this message translates to:
+  /// **'بيتطبّق مع تعديلات:'**
+  String get presetsAdjusted;
+
+  /// No description provided for @presetsAdjustmentsNotReported.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة مقلتش غيّرت إيه.'**
+  String get presetsAdjustmentsNotReported;
+
+  /// No description provided for @presetsStoredTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'القوالب المحفوظة عندي'**
+  String get presetsStoredTitle;
+
+  /// No description provided for @presetsNoneStored.
+  ///
+  /// In ar, this message translates to:
+  /// **'لسه مفيش قوالب محفوظة للطابعة دي.'**
+  String get presetsNoneStored;
+
+  /// No description provided for @presetsApply.
+  ///
+  /// In ar, this message translates to:
+  /// **'تطبيق'**
+  String get presetsApply;
+
+  /// No description provided for @setupValidationBlocked.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة مش هتقدر تطبع بالإعدادات دي:'**
+  String get setupValidationBlocked;
+
+  /// No description provided for @setupValidationNotChecked.
+  ///
+  /// In ar, this message translates to:
+  /// **'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.'**
+  String get setupValidationNotChecked;
+
+  /// No description provided for @webHttpWarning.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.'**
+  String get webHttpWarning;
 }
 
 class _AppLocalizationsDelegate
