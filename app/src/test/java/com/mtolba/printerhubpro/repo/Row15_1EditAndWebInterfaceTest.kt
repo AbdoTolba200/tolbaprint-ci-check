@@ -16,7 +16,7 @@ import org.junit.Test
 class Row15_1EditAndWebInterfaceTest {
     @Test fun addressesMustBeRealIpsOrHostnames() {
         for (ok in listOf("192.168.1.20", "10.0.0.1", "printer.local", "hp-office", " 192.168.0.5 ")) assertTrue(ok, PrinterEditRules.isValidAddress(ok))
-        for (bad in listOf("", "  ", "300.1.1.1", "1.2.3", "a b", "http://1.2.3.4", "1.2.3.4:631", "-x", "host_name")) assertFalse(bad, PrinterEditRules.isValidAddress(bad))
+        for (bad in listOf("", "  ", "300.1.1.1", "1.2.3", "1.2.3.4.5", "999", "a b", "http://1.2.3.4", "1.2.3.4:631", "-x", "host_name")) assertFalse(bad, PrinterEditRules.isValidAddress(bad))
     }
 
     @Test fun checkReportsTheFirstProblemAndNullFieldsAreSkipped() {

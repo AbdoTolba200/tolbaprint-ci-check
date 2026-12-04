@@ -65,9 +65,10 @@ class PrintJobSettingsSentTests {
     }
 
     @Test fun migrationsFrom14AreRegisteredInOrder() {
-        // 14->15 TLS pins, 15->16 settings-sent columns, 16->17 printer profiles, 17->18 per-job preset adjustments.
+        // 14->15 TLS pins, 15->16 settings-sent columns, 16->17 printer profiles, 17->18 per-job preset adjustments,
+        // 18->19 print_jobs.errorCode, 19->20 printers.firmwareVersion.
         assertEquals(
-            listOf(14 to 15, 15 to 16, 16 to 17, 17 to 18),
+            listOf(14 to 15, 15 to 16, 16 to 17, 17 to 18, 18 to 19, 19 to 20),
             AppDatabase.MIGRATIONS.filter { it.startVersion >= 14 }.map { it.startVersion to it.endVersion }
         )
     }

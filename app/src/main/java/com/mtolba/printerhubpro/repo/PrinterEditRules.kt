@@ -15,6 +15,8 @@ object PrinterEditRules {
         if (ipv4Shape.matches(t)) {
             return t.split('.').all { it.length <= 3 && (it.toIntOrNull() ?: 256) in 0..255 }
         }
+        // A name whose last label is all digits is not a host name (RFC 3696); "1.2.3" is a malformed IPv4, not a host.
+        if (t.substringAfterLast('.').all { it.isDigit() }) return false
         return hostName.matches(t)
     }
 
