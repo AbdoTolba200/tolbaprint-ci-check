@@ -253,6 +253,9 @@ jobs:
           done
           ls -l "$GITHUB_WORKSPACE/sim-logs"
 
+      - name: Prepare evidence dir
+        run: mkdir -p artifacts
+
       - name: Run the app against the scenario
         # No `|| true`. A placeholder steps file fails this job on purpose: an unwritten
         # flow must never be reported as a green one.
