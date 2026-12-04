@@ -373,13 +373,22 @@ object PrintDecisionEngine {
             return PrinterEvaluation(snapshot.printerId, snapshot.displayName, false, 0.0, blockers, reasons)
         }
 
+        // 36.6: every score change goes through one recorder, so the decision payload can say which
+        // weights the score was actually built from, and how much each contributed. The arithmetic is
+        // unchanged: `score` is the same sum it was before, and `used` is an audit trail of it.
         var score = 50.0
+        val used = mutableListOf(ScoreWeight("base", 1.0, 50.0))
+        fun record(dimension: String, weight: Double, points: Double) {
+            score += points
+            used += ScoreWeight(dimension, weight, points)
+        }
+
         val queued = snapshot.queuedJobs
         if (queued != null) {
-            score -= queued.coerceIn(0, 10) * policy.weights.queue
+            record("queue", policy.weights.queue, -(queued.coerceIn(0, 10) * policy.weights.queue))
             reasons += Reason("QUEUE", "الطابور معلن: $queued مهمة.", snapshot.stateSource)
         } else {
-            score -= 2.0 * policy.weights.queue
+            record("queue", policy.weights.queue, -2.0 * policy.weights.queue)
             reasons += Reason("QUEUE_UNKNOWN", "عدد مهام الطابور غير معلن؛ لم أفترض أنه فارغ.", null)
         }
 
@@ -388,7 +397,7 @@ object PrintDecisionEngine {
         val expectedRemainingMs = snapshot.expectedRemainingMs
         if (expectedRemainingMs != null) {
             val waitMinutes = (expectedRemainingMs / 60_000L).coerceAtLeast(0L)
-            score -= waitMinutes.coerceAtMost(30L) / 5.0 * policy.weights.queue
+            record("queue", policy.weights.queue, -(waitMinutes.coerceAtMost(30L) / 5.0 * policy.weights.queue))
             reasons += Reason(
                 "QUEUE_ESTIMATE",
                 "تقدير الطابعة: نحو $waitMinutes دقيقة حتى ينتهي ما قبل هذه المهمة (تقدير لا قراءة).",
@@ -401,25 +410,29 @@ object PrintDecisionEngine {
         val bestTray = matchingTrays.filter { (it.levelPercent ?: 1) > 0 }.maxByOrNull { it.levelPercent ?: -1 }
         val fill = bestTray?.levelPercent
         if (fill != null) {
-            score += (fill.coerceIn(0, 100) / 100.0) * 6.0 * policy.weights.resources
+            record("resources", policy.weights.resources, (fill.coerceIn(0, 100) / 100.0) * 6.0 * policy.weights.resources)
             reasons += Reason("RESOURCES", "الدرج ${bestTray.name}: ${fill}% معلن.", bestTray.source)
         } else {
-            score -= 1.0 * policy.weights.resources
+            record("resources", policy.weights.resources, -1.0 * policy.weights.resources)
             reasons += Reason("RESOURCES_UNKNOWN", "مستوى الورق غير معلن على الأدراج المطابقة.", null)
         }
 
         if (snapshot.snapshotAgeSeconds > policy.staleAfterSeconds) {
-            score -= 5.0 * policy.weights.freshness
+            record("freshness", policy.weights.freshness, -5.0 * policy.weights.freshness)
             reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource)
         } else {
-            score += 2.0 * policy.weights.freshness
+            record("freshness", policy.weights.freshness, 2.0 * policy.weights.freshness)
         }
 
         // 30.5: capability evidence enters the choice by its provenance. A fresh confirmation from the
         // printer is worth something; a model-file guess is worth less than saying nothing was verified.
         val trust = snapshot.capabilityTrust
         if (trust != null) {
-            score += CapabilityTrustRules.scoreAdjustment(trust) * policy.weights.capability
+            record(
+                "capability",
+                policy.weights.capability,
+                CapabilityTrustRules.scoreAdjustment(trust) * policy.weights.capability
+            )
             reasons += Reason(
                 "CAPABILITY_${trust.source.name}",
                 trust.note,
@@ -431,7 +444,7 @@ object PrintDecisionEngine {
         // may be routed into the bin that is already full. It is not a stop: another bin may take it.
         val fullBins = snapshot.outputBins.filter { it.state.trim().uppercase() == BIN_FULL }
         if (fullBins.isNotEmpty()) {
-            score -= 2.0 * policy.weights.resources
+            record("resources", policy.weights.resources, -2.0 * policy.weights.resources)
             reasons += Reason(
                 "OUTPUT_BIN_FULL",
                 "درج إخراج ممتلئ: ${fullBins.joinToString("، ") { binName(it) }}.",
@@ -440,23 +453,27 @@ object PrintDecisionEngine {
         }
 
         val (protocolScore, protocolLabel) = protocolWeight(snapshot.protocol)
-        score += protocolScore * policy.weights.reliability
+        record("reliability", policy.weights.reliability, protocolScore * policy.weights.reliability)
         reasons += Reason("PROTOCOL", "الاتصال: $protocolLabel.", null)
 
-        if (snapshot.supportsColor != null) score += 1.0
-        if (snapshot.supportsDuplex != null) score += 1.0
+        // These two are flat nudges, not weighted ones: the weight recorded for them is the 1.0 that
+        // was actually applied, so the sum of the recorded points still equals the score.
+        if (snapshot.supportsColor != null) record("capability_reported_color", 1.0, 1.0)
+        if (snapshot.supportsDuplex != null) record("capability_reported_duplex", 1.0, 1.0)
         if (snapshot.isDefault) {
-            score += 3.0 * policy.weights.preference
+            record("preference", policy.weights.preference, 3.0 * policy.weights.preference)
             reasons += Reason("DEFAULT", "هي الطابعة الافتراضية للمستخدم.", null)
         }
         // 29.6: the printer the user named by hand outranks the system default. It is still only a
         // score: a hard constraint above has already rejected it if it cannot take the job.
         if (policy.preferredPrinterId != null && snapshot.printerId == policy.preferredPrinterId) {
-            score += 6.0 * policy.weights.preference
+            record("preference", policy.weights.preference, 6.0 * policy.weights.preference)
             reasons += Reason("PREFERRED", "هذه هي الطابعة التي تفضّلها.", null)
         }
 
-        return PrinterEvaluation(snapshot.printerId, snapshot.displayName, true, score, emptyList(), reasons)
+        return PrinterEvaluation(
+            snapshot.printerId, snapshot.displayName, true, score, emptyList(), reasons, weights = used
+        )
     }
 
     private fun trayMatches(needs: JobNeeds, tray: ReportedTray): Boolean {
@@ -817,13 +834,25 @@ data class DecisionPolicy(
 
 data class Reason(val code: String, val textAr: String, val source: String? = null)
 
+/**
+ * 36.6: one term of a score, named.
+ *
+ * [weight] is the policy weight that was applied to this term, and [points] is what the term actually
+ * moved the score by, weight included. The points of every term, added to the "base" entry, equal the
+ * candidate's [PrinterEvaluation.score] exactly, so the payload can show where a score came from
+ * instead of asking the user to trust a bare number.
+ */
+data class ScoreWeight(val dimension: String, val weight: Double, val points: Double)
+
 data class PrinterEvaluation(
     val printerId: String,
     val displayName: String,
     val eligible: Boolean,
     val score: Double,
     val blockers: List<Reason>,
-    val reasons: List<Reason>
+    val reasons: List<Reason>,
+    /** 36.6: the weights this score was actually built from. Empty when the printer was not scored. */
+    val weights: List<ScoreWeight> = emptyList()
 )
 
 data class TrayDecision(
