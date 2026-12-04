@@ -196,7 +196,13 @@ void main() {
     await pumpPanel(tester, VisualProfileVm.fromMap(profile()));
 
     final image = tester.widget<Image>(find.byType(Image));
-    expect((image.image as NetworkImage).url, 'https://images.example/m404dn.png');
+    // The canvas wraps the provider for DPR-aware decoding (ResizeImage), so
+    // unwrap it to the provider that names the model picture. The generic
+    // printer glyph path renders no Image at all, so this is the proof that the
+    // canvas is showing the model's picture and not the glyph.
+    final provider = image.image;
+    final named = provider is ResizeImage ? provider.imageProvider : provider;
+    expect((named as NetworkImage).url, 'https://images.example/m404dn.png');
     // It is presented as the model's picture, not as a representative drawing.
     expect(find.text('صورة تمثيلية'), findsNothing);
   });
