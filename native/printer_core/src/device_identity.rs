@@ -4,9 +4,14 @@
 //!
 //! Written, not compiled, not run (area E, batch E1).
 
-use crate::capabilities::models::{ColorMode, PrinterCapabilities, PrinterDevice};
+use crate::capabilities::models::{
+    ColorMode, FinishingOption, PrinterCapabilities, PrinterDevice,
+};
 use crate::discovery::discovery_result::DiscoveredDevice;
 use crate::identity::detect_vendor;
+use crate::merge::{
+    CapabilityModel, MergedCapabilityStatusResult, MergedConsumable, MergedOutputTray, MergedTray,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -373,6 +378,182 @@ impl NetworkInfo {
     }
 }
 
+/// Spec 4.4, the device block: what the printer said about itself right now, and what it
+/// said it can do. Every item is a value a source reported; an item no source reported is
+/// absent, and [DeviceInfo::unknown_fields] names it. Nothing here is defaulted.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    /// Spec 4.4 printer state: the merged online truth (ONLINE, BUSY, DEGRADED, OFFLINE),
+    /// or absent when no probe read a state.
+    pub printer_state: Option<String>,
+    /// Spec 4.4 current operation, from the printer's own IPP `printer-state`.
+    pub current_operation: Option<String>,
+    /// Spec 4.4 error state: the merged error truth, with the reasons in [DeviceInfo::errors].
+    pub error_state: Option<String>,
+    pub errors: Vec<String>,
+    pub supplies: Vec<MergedConsumable>,
+    pub paper_trays: Vec<MergedTray>,
+    pub output_trays: Vec<MergedOutputTray>,
+    /// Finishing units the device reported (stapler, punch, folder, booklet maker...).
+    pub accessories: Vec<String>,
+    /// The capability words the device reported, each labelled with the list it came from
+    /// (`color:`, `duplex:`, `quality:`, `media:`, `mediaType:`).
+    pub available_capabilities: Vec<String>,
+}
+
+pub const DEVICE_INFO_FIELD_NAMES: [&str; 8] = [
+    "printer_state",
+    "current_operation",
+    "error_state",
+    "supplies",
+    "paper_trays",
+    "output_trays",
+    "accessories",
+    "available_capabilities",
+];
+
+fn reported(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NOT_REPORTED") {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn finishing_label(option: &FinishingOption) -> String {
+    match option {
+        FinishingOption::Staple => "Staple",
+        FinishingOption::Punch => "Punch",
+        FinishingOption::Fold => "Fold",
+        FinishingOption::Trim => "Trim",
+        FinishingOption::Booklet => "Booklet",
+        FinishingOption::SaddleStitch => "SaddleStitch",
+        FinishingOption::Bind => "Bind",
+        FinishingOption::EdgeStitch => "EdgeStitch",
+    }
+    .to_string()
+}
+
+fn capability_tokens(model: &CapabilityModel) -> Vec<String> {
+    let mut out = Vec::new();
+    for value in &model.color_modes {
+        out.push(format!("color:{}", value));
+    }
+    for value in &model.duplex_modes {
+        out.push(format!("duplex:{}", value));
+    }
+    for value in &model.quality_modes {
+        out.push(format!("quality:{}", value));
+    }
+    for value in &model.paper_sizes {
+        out.push(format!("media:{}", value));
+    }
+    for value in &model.media_types {
+        out.push(format!("mediaType:{}", value));
+    }
+    out
+}
+
+impl DeviceInfo {
+    /// Spec 4.4: the device block from the merged status the protocol probes produced,
+    /// plus the finishing units the capability set reported. Supplies, trays and the
+    /// states come from the merge, which already drops what no protocol answered.
+    pub fn from_sources(
+        status: &MergedCapabilityStatusResult,
+        capabilities: Option<&PrinterCapabilities>,
+    ) -> DeviceInfo {
+        let mut accessories: Vec<String> = capabilities
+            .map(|caps| caps.finishing_options.iter().map(finishing_label).collect())
+            .unwrap_or_default();
+        if accessories.is_empty() {
+            if let Some(caps) = capabilities {
+                if caps.stapling_supported {
+                    accessories.push("Staple".to_string());
+                }
+                if caps.punching_supported {
+                    accessories.push("Punch".to_string());
+                }
+            }
+        }
+        accessories.sort();
+        accessories.dedup();
+
+        DeviceInfo {
+            printer_state: reported(&status.online_truth),
+            current_operation: reported(&status.current_operation),
+            error_state: reported(&status.error_truth),
+            errors: status.errors.clone(),
+            supplies: status.consumables.clone(),
+            paper_trays: status.trays.clone(),
+            output_trays: status.output_trays.clone(),
+            accessories,
+            available_capabilities: capability_tokens(&status.capabilities),
+        }
+    }
+
+    /// The spec-4.4 items still unknown, in spec order.
+    pub fn unknown_fields(&self) -> Vec<&'static str> {
+        let present = [
+            self.printer_state.is_some(),
+            self.current_operation.is_some(),
+            self.error_state.is_some(),
+            !self.supplies.is_empty(),
+            !self.paper_trays.is_empty(),
+            !self.output_trays.is_empty(),
+            !self.accessories.is_empty(),
+            !self.available_capabilities.is_empty(),
+        ];
+        DEVICE_INFO_FIELD_NAMES
+            .iter()
+            .zip(present)
+            .filter(|(_, here)| !here)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    pub fn to_wire_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "printerState": self.printer_state,
+            "currentOperation": self.current_operation,
+            "errorState": self.error_state,
+            "errors": self.errors,
+            "supplies": self.supplies,
+            "paperTrays": self.paper_trays,
+            "outputTrays": self.output_trays,
+            "accessories": self.accessories,
+            "availableCapabilities": self.available_capabilities,
+        })
+    }
+}
+
+/// Spec 4.4: the key one device's own profile is stored under. The serial the device
+/// states is the strongest identity it can give, the MAC is next, and the address is last
+/// only because a profile has to be storable at all. Two devices that state different
+/// serials never share a key; a device that states none of the three gets no key, and the
+/// caller must not store a profile it cannot name.
+pub fn profile_key(identity: &DeviceIdentity) -> String {
+    fn token(value: &str) -> Option<String> {
+        let trimmed = value.trim().to_ascii_lowercase();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    }
+    if let Some(serial) = identity.serial_number.as_deref().and_then(token) {
+        return format!("serial:{}", serial);
+    }
+    if let Some(mac) = identity.mac_address.as_deref().and_then(token) {
+        return format!("mac:{}", mac);
+    }
+    if let Some(ip) = identity.ip_address.as_deref().and_then(token) {
+        return format!("ip:{}", ip);
+    }
+    String::new()
+}
+
 /// The thirteen spec-4.2 fields as the wire object the JNI layer returns. Keys are
 /// camelCase like the rest of the identity JSON; a field no source reported is null,
 /// and the same names appear in `unknownIdentityFields`.
@@ -696,6 +877,165 @@ mod tests {
         assert!(empty.supported_protocols.is_empty());
         assert!(empty.open_ports.is_empty());
         assert_eq!(empty.last_seen, None, "no time was reported");
+    }
+
+    /// Row 4.4: every device item the probes reported is in the block, and every item they
+    /// did not report is named as unknown instead of being filled.
+    #[test]
+    fn row_4_4_device_info_carries_the_reported_items_and_names_the_rest() {
+        let status = MergedCapabilityStatusResult {
+            ok: true,
+            classification: "Reachable".to_string(),
+            reason: "test".to_string(),
+            trace_request_id: "row-4-4".to_string(),
+            online_truth: "ONLINE".to_string(),
+            current_operation: "printing".to_string(),
+            reachability_truth: "REACHABLE".to_string(),
+            consumables_truth: "OK".to_string(),
+            tray_truth: "READY".to_string(),
+            paper_truth: "READY".to_string(),
+            error_truth: "NONE".to_string(),
+            capability_truth: "AVAILABLE".to_string(),
+            capabilities: CapabilityModel {
+                copies_supported: "1-99".to_string(),
+                paper_sizes: vec!["iso_a4_210x297mm".to_string()],
+                trays: vec!["tray-1".to_string()],
+                duplex_modes: vec!["two-sided-long-edge".to_string()],
+                color_modes: vec!["monochrome".to_string()],
+                quality_modes: vec!["normal".to_string()],
+                media_types: vec!["stationery".to_string()],
+                capability_truth: "AVAILABLE".to_string(),
+            },
+            trays: vec![MergedTray {
+                source: "Tray 1".to_string(),
+                state: "READY".to_string(),
+                level_percent: 80,
+                source_protocol: "SNMP".to_string(),
+                media_name: "iso_a4".to_string(),
+                media_type: "stationery".to_string(),
+            }],
+            output_trays: vec![MergedOutputTray {
+                name: "Top bin".to_string(),
+                state: "READY".to_string(),
+                free_percent: 90,
+                source_protocol: "SNMP".to_string(),
+            }],
+            consumables: vec![MergedConsumable {
+                name: "Black Toner".to_string(),
+                state: "OK".to_string(),
+                level_percent: 42,
+                source_protocol: "SNMP".to_string(),
+            }],
+            errors: vec![],
+            recommendations: vec![],
+            diagnostics: vec![],
+        };
+        let mut caps = PrinterCapabilities::default();
+        caps.finishing_options = vec![FinishingOption::Staple];
+
+        let info = DeviceInfo::from_sources(&status, Some(&caps));
+        assert_eq!(info.printer_state.as_deref(), Some("ONLINE"));
+        assert_eq!(info.current_operation.as_deref(), Some("printing"));
+        assert_eq!(info.error_state.as_deref(), Some("NONE"));
+        assert_eq!(info.supplies.len(), 1);
+        assert_eq!(info.supplies[0].name, "Black Toner");
+        assert_eq!(info.supplies[0].level_percent, 42);
+        assert_eq!(info.paper_trays.len(), 1);
+        assert_eq!(info.paper_trays[0].source, "Tray 1");
+        assert_eq!(info.output_trays.len(), 1);
+        assert_eq!(info.output_trays[0].name, "Top bin");
+        assert_eq!(info.accessories, vec!["Staple".to_string()]);
+        assert!(info.available_capabilities.contains(&"color:monochrome".to_string()));
+        assert!(info
+            .available_capabilities
+            .contains(&"media:iso_a4_210x297mm".to_string()));
+        assert!(info.unknown_fields().is_empty());
+
+        // Every spec-4.4 item is a key of the wire object, present or null.
+        let wire = info.to_wire_json();
+        for key in [
+            "printerState",
+            "currentOperation",
+            "errorState",
+            "supplies",
+            "paperTrays",
+            "outputTrays",
+            "accessories",
+            "availableCapabilities",
+        ] {
+            assert!(wire.get(key).is_some(), "{key} missing from the device block");
+        }
+
+        // A device that reported nothing gets no values and says which items are unknown.
+        let silent = MergedCapabilityStatusResult {
+            ok: false,
+            classification: "Unknown".to_string(),
+            reason: String::new(),
+            trace_request_id: "row-4-4-silent".to_string(),
+            online_truth: "NOT_REPORTED".to_string(),
+            current_operation: "NOT_REPORTED".to_string(),
+            reachability_truth: "NOT_REPORTED".to_string(),
+            consumables_truth: "NOT_REPORTED".to_string(),
+            tray_truth: "NOT_REPORTED".to_string(),
+            paper_truth: "NOT_REPORTED".to_string(),
+            error_truth: "NOT_REPORTED".to_string(),
+            capability_truth: "NOT_REPORTED".to_string(),
+            capabilities: CapabilityModel {
+                copies_supported: "NOT_REPORTED".to_string(),
+                paper_sizes: vec![],
+                trays: vec![],
+                duplex_modes: vec![],
+                color_modes: vec![],
+                quality_modes: vec![],
+                media_types: vec![],
+                capability_truth: "NOT_REPORTED".to_string(),
+            },
+            trays: vec![],
+            output_trays: vec![],
+            consumables: vec![],
+            errors: vec![],
+            recommendations: vec![],
+            diagnostics: vec![],
+        };
+        let empty = DeviceInfo::from_sources(&silent, None);
+        assert_eq!(empty.printer_state, None);
+        assert_eq!(empty.current_operation, None);
+        assert_eq!(empty.error_state, None);
+        assert!(empty.supplies.is_empty());
+        assert!(empty.paper_trays.is_empty());
+        assert!(empty.output_trays.is_empty());
+        assert!(empty.accessories.is_empty());
+        assert!(empty.available_capabilities.is_empty());
+        assert_eq!(empty.unknown_fields(), DEVICE_INFO_FIELD_NAMES.to_vec());
+    }
+
+    /// Row 4.4: each device gets its own profile key, from the strongest identity it states.
+    #[test]
+    fn row_4_4_each_device_gets_its_own_profile_key() {
+        let mut first = DeviceIdentity::default();
+        first.serial_number = Some("CN12AB3CDE".to_string());
+        first.ip_address = Some("192.168.1.31".to_string());
+        let mut second = DeviceIdentity::default();
+        second.serial_number = Some("CN99ZZ0001".to_string());
+        second.ip_address = Some("192.168.1.32".to_string());
+        assert_eq!(profile_key(&first), "serial:cn12ab3cde");
+        assert_ne!(profile_key(&first), profile_key(&second));
+
+        // The same device at a new address keeps its profile.
+        let mut moved = first.clone();
+        moved.ip_address = Some("192.168.1.77".to_string());
+        assert_eq!(profile_key(&first), profile_key(&moved));
+
+        // Without a serial, the MAC identifies it; without either, the address does.
+        let mut by_mac = DeviceIdentity::default();
+        by_mac.mac_address = Some("3C:D9:2B:00:00:01".to_string());
+        assert_eq!(profile_key(&by_mac), "mac:3c:d9:2b:00:00:01");
+        let mut by_ip = DeviceIdentity::default();
+        by_ip.ip_address = Some("192.168.1.31".to_string());
+        assert_eq!(profile_key(&by_ip), "ip:192.168.1.31");
+
+        // A device that states nothing gets no key, so no profile is stored under a guess.
+        assert_eq!(profile_key(&DeviceIdentity::default()), "");
     }
 
     /// Row 4.5: the device id beats the name, whatever the name says.

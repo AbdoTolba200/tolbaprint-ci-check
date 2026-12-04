@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedTray {
     pub source: String,
@@ -14,7 +14,7 @@ pub struct MergedTray {
     pub media_type: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedOutputTray {
     pub name: String,
@@ -25,7 +25,7 @@ pub struct MergedOutputTray {
     pub source_protocol: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedConsumable {
     pub name: String,
@@ -34,7 +34,7 @@ pub struct MergedConsumable {
     pub source_protocol: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityModel {
     pub copies_supported: String,
@@ -47,7 +47,7 @@ pub struct CapabilityModel {
     pub capability_truth: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedCapabilityStatusResult {
     pub ok: bool,
@@ -55,6 +55,12 @@ pub struct MergedCapabilityStatusResult {
     pub reason: String,
     pub trace_request_id: String,
     pub online_truth: String,
+    /// Spec 4.4 current operation: what the printer's own IPP `printer-state` said it is
+    /// doing - "idle", "printing", "stopped" - or NOT_REPORTED when IPP did not say.
+    /// SNMP's collapsed state is deliberately not used here: hrPrinterStatus 5 is warm-up,
+    /// and calling that printing would be an invented value.
+    #[serde(default)]
+    pub current_operation: String,
     pub reachability_truth: String,
     pub consumables_truth: String,
     pub tray_truth: String,
@@ -149,6 +155,7 @@ pub fn merge_capability_status(
         &snmp_online,
         &ipp_accepting,
     );
+    let current_operation = derive_current_operation(&ipp_printer_state);
     let tray_truth = derive_tray_truth(&trays);
     let consumables_truth = derive_consumable_truth(&consumables);
     let error_truth = derive_error_truth(&ipp_state_reasons, &snmp_error);
@@ -243,6 +250,7 @@ pub fn merge_capability_status(
         reason,
         trace_request_id: trace_request_id.to_string(),
         online_truth,
+        current_operation,
         reachability_truth,
         consumables_truth,
         tray_truth: tray_truth.clone(),
@@ -441,6 +449,24 @@ fn parse_snmp_consumables(snmp: &Value) -> Vec<MergedConsumable> {
         }
     }
     out
+}
+
+/// Spec 4.4 current operation, from the printer's own IPP `printer-state` enum
+/// (RFC 8011 4.4.11): 3 idle, 4 processing, 5 stopped. The device's keywords are accepted
+/// too, because a simulator or a device may answer with the name. Anything else is
+/// NOT_REPORTED: an unread state is never called idle.
+fn derive_current_operation(ipp_state: &str) -> String {
+    let token = ipp_state.trim().to_ascii_lowercase();
+    if token == "3" || token == "idle" {
+        return "idle".to_string();
+    }
+    if token == "4" || token == "processing" {
+        return "printing".to_string();
+    }
+    if token == "5" || token == "stopped" {
+        return "stopped".to_string();
+    }
+    "NOT_REPORTED".to_string()
 }
 
 fn derive_online_truth(
@@ -853,5 +879,30 @@ mod tests {
         // Nothing reported at all stays NOT_REPORTED.
         let empty = merge_capability_status("", "", "", "trace-empty");
         assert_eq!(empty.capability_truth, "NOT_REPORTED");
+    }
+
+    /// Spec 4.4 current operation: the printer's own IPP printer-state, and only that.
+    /// An unread state is NOT_REPORTED, never "idle"; SNMP's collapsed BUSY (which also
+    /// covers warm-up) is not used to claim "printing".
+    #[test]
+    fn current_operation_follows_the_ipp_printer_state_only() {
+        for (state, expected) in [("3", "idle"), ("4", "printing"), ("5", "stopped")] {
+            let ipp = serde_json::json!({"attributes": [
+                {"name": "printer-state", "value": state}
+            ]})
+            .to_string();
+            let merged = merge_capability_status(&ipp, "", "", "trace-state");
+            assert_eq!(merged.current_operation, expected, "printer-state {state}");
+        }
+
+        let silent = merge_capability_status("", "", "", "trace-silent");
+        assert_eq!(silent.current_operation, "NOT_REPORTED");
+
+        // SNMP alone answers BUSY for printing and warm-up alike, so it cannot name the
+        // operation; the printer state it supports still stands.
+        let snmp_only = serde_json::json!({"onlineState": "BUSY"}).to_string();
+        let merged = merge_capability_status("", &snmp_only, "", "trace-snmp");
+        assert_eq!(merged.current_operation, "NOT_REPORTED");
+        assert_eq!(merged.online_truth, "BUSY");
     }
 }
