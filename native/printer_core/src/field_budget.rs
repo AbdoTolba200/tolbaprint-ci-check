@@ -102,9 +102,16 @@ pub fn all_within(lines: &[BudgetLine]) -> bool {
     !lines.is_empty() && lines.iter().all(|l| l.verdict == Verdict::Within)
 }
 
-/// Spec 47.5: target against actual, one row per target, as plain text.
-pub fn report(lines: &[BudgetLine]) -> String {
-    let mut out = String::from("target | actual | result\n");
+/// Spec 47.5: target against actual, one row per target, as plain text, headed by the
+/// devices the numbers were taken on. With no device named the report says so; a number
+/// without a named device is not a documented measurement.
+pub fn report(devices: &[&str], lines: &[BudgetLine]) -> String {
+    let mut out = if devices.is_empty() {
+        String::from("devices: none named (numbers are not documented measurements)\n")
+    } else {
+        format!("devices: {}\n", devices.join(", "))
+    };
+    out.push_str("target | actual | result\n");
     for l in lines {
         let actual = match l.actual {
             Some(v) => format!("{v} {}", l.unit),
@@ -118,6 +125,83 @@ pub fn report(lines: &[BudgetLine]) -> String {
         out.push_str(&format!("{}: {} | {} | {}\n", l.name, l.target, actual, result));
     }
     out
+}
+
+pub const DISCOVERY_SUCCESS_MIN_PERCENT: u64 = 95;
+pub const MODEL_ID_ACCURACY_MIN_PERCENT: u64 = 90;
+
+/// Spec 47.3: counts over a declared device set. Success is judged only when the set is
+/// named (at least one device) and at least one attempt was made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReliabilityRun {
+    pub device_set: Vec<String>,
+    pub discovery_attempts: u64,
+    pub discovery_successes: u64,
+    pub model_checks: u64,
+    pub model_correct: u64,
+}
+
+fn ratio_line(name: &'static str, min: u64, ok: u64, total: u64, named: bool) -> BudgetLine {
+    let verdict = if !named || total == 0 || ok > total {
+        Verdict::NotMeasured
+    } else if ok * 100 >= min * total {
+        Verdict::Within
+    } else {
+        Verdict::Over
+    };
+    let actual = if verdict == Verdict::NotMeasured { None } else { Some(ok * 100 / total) };
+    BudgetLine { name, target: format!("{min}% or more"), actual, unit: "%", verdict }
+}
+
+pub fn evaluate_reliability(run: &ReliabilityRun) -> Vec<BudgetLine> {
+    let named = !run.device_set.is_empty();
+    vec![
+        ratio_line(
+            "discovery success",
+            DISCOVERY_SUCCESS_MIN_PERCENT,
+            run.discovery_successes,
+            run.discovery_attempts,
+            named,
+        ),
+        ratio_line(
+            "model identification accuracy",
+            MODEL_ID_ACCURACY_MIN_PERCENT,
+            run.model_correct,
+            run.model_checks,
+            named,
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod reliability_tests {
+    use super::*;
+
+    /// Row 47.3: 95% and 90% thresholds, on a named set only.
+    #[test]
+    fn row_47_3_thresholds_are_inclusive_and_need_a_named_device_set() {
+        let run = ReliabilityRun {
+            device_set: vec!["lab-1".into()],
+            discovery_attempts: 20,
+            discovery_successes: 19,
+            model_checks: 10,
+            model_correct: 9,
+        };
+        let lines = evaluate_reliability(&run);
+        assert_eq!(lines[0].verdict, Verdict::Within);
+        assert_eq!(lines[0].actual, Some(95));
+        assert_eq!(lines[1].verdict, Verdict::Within);
+        let worse = ReliabilityRun { discovery_successes: 18, model_correct: 8, ..run.clone() };
+        let lines = evaluate_reliability(&worse);
+        assert_eq!(lines[0].verdict, Verdict::Over);
+        assert_eq!(lines[1].verdict, Verdict::Over);
+        let unnamed = ReliabilityRun { device_set: vec![], ..run.clone() };
+        assert!(evaluate_reliability(&unnamed).iter().all(|l| l.verdict == Verdict::NotMeasured));
+        let empty = evaluate_reliability(&ReliabilityRun::default());
+        assert!(empty.iter().all(|l| l.verdict == Verdict::NotMeasured && l.actual.is_none()));
+        let impossible = ReliabilityRun { discovery_successes: 21, ..run };
+        assert_eq!(evaluate_reliability(&impossible)[0].verdict, Verdict::NotMeasured);
+    }
 }
 
 #[cfg(test)]
@@ -183,7 +267,9 @@ mod tests {
             app_open_ms: Some(1_500),
             ..Default::default()
         };
-        let text = report(&evaluate(&m));
+        let text = report(&["Pixel 7 / Android 14"], &evaluate(&m));
+        assert!(text.starts_with("devices: Pixel 7 / Android 14\n"));
+        assert!(report(&[], &evaluate(&m)).starts_with("devices: none named"));
         assert!(text.contains("discovery: within 5 s on a /24 | 6200 ms | OVER"));
         assert!(text.contains("app open: within 2 s | 1500 ms | within"));
         assert!(text.contains("first preview page: within 1 s for a 50-page file | not measured | not measured"));

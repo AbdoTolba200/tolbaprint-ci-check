@@ -10,6 +10,8 @@ mod duplicate_suppression;
 mod device_identity;
 #[allow(dead_code)]
 mod field_budget;
+#[allow(dead_code)]
+mod field_log;
 mod identity;
 mod ipp;
 mod merge;
