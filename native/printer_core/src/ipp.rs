@@ -394,8 +394,12 @@ impl std::fmt::Debug for IppJobOptions {
             .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
             .field("job_hold_until", &self.job_hold_until)
             .field("secure_print_requested", &self.secure_print_requested)
-            .field("job_account_id", &self.job_account_id)
-            .field("job_accounting_user_id", &self.job_accounting_user_id)
+            // Accounting ids name a person and a billing account. Like the PIN, they never reach a log.
+            .field("job_account_id", &if self.job_account_id.is_empty() { "" } else { "<redacted>" })
+            .field(
+                "job_accounting_user_id",
+                &if self.job_accounting_user_id.is_empty() { "" } else { "<redacted>" },
+            )
             .field("idempotency_key", &self.idempotency_key)
             .field("resend_uncertain", &self.resend_uncertain)
             .field("allow_plaintext_document", &self.allow_plaintext_document)
@@ -562,6 +566,11 @@ pub struct IppOperationResult {
     /// deferred job, in the order it sent them. Empty = it reported none.
     #[serde(default)]
     pub job_hold_until_supported: Vec<String>,
+    /// 43.2 / 43.5: accounting attributes the printer listed in the unsupported-attributes group,
+    /// by name. Non-empty means the printer ignored them and the job was NOT accounted.
+    /// Never carries the values.
+    #[serde(default)]
+    pub ignored_attributes: Vec<String>,
     pub job_id: i32,
     pub job_state: i32,
     /// "failed" = definitive failure. "uncertain" = the request body reached the
@@ -808,7 +817,9 @@ fn execute_ipp_operation(
                 &normalized.scheme,
                 input.allow_self_signed_tls,
                 pin_present,
-            ) {
+            )
+            .and_then(|_| validate_accounting_options(options))
+            {
                 // Nothing was sent: refuse instead of printing the job openly.
                 result.classification = "Unsupported".to_string();
                 result.reason = message;
@@ -1080,6 +1091,24 @@ fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResp
     let reported = ReportedAttributes::from_entries(&result.attributes);
     result.job_password_support = job_password_support(&reported);
     result.job_hold_until_supported = job_hold_until_supported(&reported);
+    result.ignored_attributes = ignored_accounting_attributes(&result.attributes);
+}
+
+/// The accounting attributes a printer put in its unsupported-attributes group. Names only: the
+/// echoed value is the account, so it is not copied anywhere.
+fn ignored_accounting_attributes(attributes: &[IppAttributeEntry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in attributes {
+        if entry.group != "unsupported-attributes" {
+            continue;
+        }
+        for name in ["job-account-id", "job-accounting-user-id"] {
+            if entry.name.eq_ignore_ascii_case(name) && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn base_result(
@@ -1123,6 +1152,7 @@ fn base_result(
         attributes: Vec::new(),
         job_password_support: JobPasswordSupport::NotReported,
         job_hold_until_supported: Vec::new(),
+        ignored_attributes: Vec::new(),
         job_id: -1,
         job_state: -1,
         outcome: "failed".to_string(),
@@ -1614,6 +1644,22 @@ fn validate_secure_print_options(
     Ok(())
 }
 
+/// 43.2 / 43.5: an accounting id that cannot be sent exactly is refused, never cut short or
+/// cleaned up, because a changed id books the job to a different account. Blank (after trim) means
+/// "not sent" and is fine. The limit is 255 octets of UTF-8 and no control character, DEL included.
+fn validate_accounting_options(options: &IppJobOptions) -> Result<(), (&'static str, String)> {
+    for value in [&options.job_account_id, &options.job_accounting_user_id] {
+        let trimmed = value.trim();
+        if trimmed.len() > 255 || trimmed.chars().any(|c| c.is_control()) {
+            return Err((
+                "ACCOUNTING_FIELD_INVALID",
+                "An accounting field is longer than 255 bytes or contains a control character, so the job was not sent.".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Keyword syntax guard for values we pass through (lowercase letters, digits, '-').
 fn valid_keyword_token(token: &str) -> bool {
     !token.is_empty()
@@ -1691,10 +1737,11 @@ fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
 }
 
 /// Sends an accounting id as a nameWithoutLanguage operation attribute. Whitespace-only
-/// and empty values are not sent at all; anything else is sent unchanged, because the id
-/// is a key rather than display text.
+/// and empty values are not sent at all; anything else is sent without its edge whitespace and
+/// otherwise unchanged, because the id is a key rather than display text.
 fn append_accounting_name(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
-    if value.trim().is_empty() {
+    let value = value.trim();
+    if value.is_empty() {
         return false;
     }
     append_attr_string(out, TAG_NAME_WITHOUT_LANGUAGE, name, value);
@@ -3141,6 +3188,169 @@ mod tests {
             assert_eq!(parsed.job_id, 12);
             assert!(extract_attribute_values(&parsed.attributes, "message").is_empty());
         }
+    }
+
+    // ---- 43.2 / 43.5: accounting id limits, redaction and ignored attributes. Written, not compiled, not run.
+
+    fn accounting_request(options: &IppJobOptions) -> Vec<u8> {
+        build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            options,
+        )
+        .0
+    }
+
+    #[test]
+    fn accounting_ids_are_trimmed_before_they_are_sent() {
+        let options = IppJobOptions {
+            job_account_id: "  ACCT-42 \t".to_string(),
+            job_accounting_user_id: " jdoe ".to_string(),
+            ..IppJobOptions::default()
+        };
+        let parsed = parse_ipp_response(&accounting_request(&options)).expect("parses");
+        assert_eq!(extract_attribute_values(&parsed.attributes, "job-account-id"), vec!["ACCT-42"]);
+        assert_eq!(extract_attribute_values(&parsed.attributes, "job-accounting-user-id"), vec!["jdoe"]);
+    }
+
+    #[test]
+    fn one_accounting_field_set_sends_only_that_one() {
+        let options = IppJobOptions { job_accounting_user_id: "jdoe".to_string(), ..IppJobOptions::default() };
+        let request = accounting_request(&options);
+        assert!(contains(&request, b"job-accounting-user-id"));
+        assert!(!contains(&request, b"job-account-id"));
+    }
+
+    #[test]
+    fn accounting_limit_is_255_octets_inclusive() {
+        let ok = IppJobOptions { job_account_id: "A".repeat(255), ..IppJobOptions::default() };
+        assert!(validate_accounting_options(&ok).is_ok());
+        let too_long = IppJobOptions { job_account_id: "A".repeat(256), ..IppJobOptions::default() };
+        assert_eq!(validate_accounting_options(&too_long).unwrap_err().0, "ACCOUNTING_FIELD_INVALID");
+        // 128 two-octet characters are 256 octets: 128 characters is under 255 but the limit is octets.
+        let wide = IppJobOptions { job_accounting_user_id: "\u{e9}".repeat(128), ..IppJobOptions::default() };
+        assert_eq!(validate_accounting_options(&wide).unwrap_err().0, "ACCOUNTING_FIELD_INVALID");
+        let wide_ok = IppJobOptions { job_accounting_user_id: "\u{e9}".repeat(127), ..IppJobOptions::default() };
+        assert!(validate_accounting_options(&wide_ok).is_ok());
+    }
+
+    #[test]
+    fn accounting_control_characters_are_refused() {
+        for bad in ["a\nb", "a\tb", "a\u{7f}b", "a\u{0}b", "a\rb"] {
+            let a = IppJobOptions { job_account_id: bad.to_string(), ..IppJobOptions::default() };
+            assert_eq!(validate_accounting_options(&a).unwrap_err().0, "ACCOUNTING_FIELD_INVALID", "{bad:?}");
+            let u = IppJobOptions { job_accounting_user_id: bad.to_string(), ..IppJobOptions::default() };
+            assert_eq!(validate_accounting_options(&u).unwrap_err().0, "ACCOUNTING_FIELD_INVALID", "{bad:?}");
+        }
+        // Edge whitespace is trimmed first, so it is not a control character in the value.
+        let edge = IppJobOptions { job_account_id: "\tACCT\n".to_string(), ..IppJobOptions::default() };
+        assert!(validate_accounting_options(&edge).is_ok());
+        assert!(validate_accounting_options(&IppJobOptions::default()).is_ok());
+    }
+
+    #[test]
+    fn pin_only_and_hold_only_requests_carry_no_accounting_bytes() {
+        let pin = IppJobOptions { job_password: "1234".to_string(), ..IppJobOptions::default() };
+        let hold = IppJobOptions { job_hold_until: "indefinite".to_string(), ..IppJobOptions::default() };
+        for options in [&pin, &hold] {
+            let request = accounting_request(options);
+            assert!(!contains(&request, b"job-account-id"));
+            assert!(!contains(&request, b"job-accounting-user-id"));
+            // Blank accounting fields change nothing: same bytes as the default for those fields.
+            let blank = IppJobOptions {
+                job_account_id: "  ".to_string(),
+                job_accounting_user_id: String::new(),
+                ..options.clone()
+            };
+            assert_eq!(request, accounting_request(&blank));
+        }
+    }
+
+    #[test]
+    fn accounting_values_never_appear_in_debug_output() {
+        let options = IppJobOptions {
+            job_account_id: "SECRET-ACCT-77".to_string(),
+            job_accounting_user_id: "secret.user".to_string(),
+            ..IppJobOptions::default()
+        };
+        let text = format!("{options:?}");
+        assert!(!text.contains("SECRET-ACCT-77"));
+        assert!(!text.contains("secret.user"));
+        assert!(text.contains("<redacted>"));
+    }
+
+    #[test]
+    fn a_refused_accounting_field_is_not_sent_and_says_why() {
+        let options = IppJobOptions { job_account_id: "A".repeat(256), ..IppJobOptions::default() };
+        let err = validate_secure_print_options(&options, "http", false, false)
+            .and_then(|_| validate_accounting_options(&options))
+            .unwrap_err();
+        assert_eq!(err.0, "ACCOUNTING_FIELD_INVALID");
+        assert!(!err.1.contains(&"A".repeat(10)), "the refusal text must not echo the value");
+    }
+
+    fn accounting_test_input() -> IppEndpointInput {
+        IppEndpointInput {
+            host: "127.0.0.1".to_string(),
+            port: 631,
+            path: "/ipp/print".to_string(),
+            service_type: "_ipp._tcp.local".to_string(),
+            protocol_hint: "IPP".to_string(),
+            timeout_ms: 1000,
+            allow_self_signed_tls: false,
+        }
+    }
+
+    fn unsupported_group_response(names: &[&str]) -> ParsedIppResponse {
+        let mut body = vec![0x02, 0x00, 0x00, 0x01];
+        body.extend_from_slice(&7u32.to_be_bytes());
+        body.push(0x05);
+        for name in names {
+            append_attr_string(&mut body, TAG_NAME_WITHOUT_LANGUAGE, name, "echoed-private-value");
+        }
+        body.push(TAG_END_OF_ATTRIBUTES);
+        parse_ipp_response(&body).expect("parses")
+    }
+
+    #[test]
+    fn accounting_attributes_listed_as_unsupported_are_reported_by_name_only() {
+        let input = accounting_test_input();
+        let mut result = base_result("Print-Job", &input, "trace-acct");
+        let parsed = unsupported_group_response(&["job-accounting-user-id", "job-account-id"]);
+        assert_eq!(parsed.status_code, 0x0001);
+        apply_parsed_response(&mut result, &parsed);
+        assert_eq!(
+            result.ignored_attributes,
+            vec!["job-accounting-user-id".to_string(), "job-account-id".to_string()]
+        );
+        let json = serde_json::to_string(&result).expect("serializes");
+        assert!(json.contains("\"ignoredAttributes\""));
+        assert!(!json.contains("ignored_attributes"));
+    }
+
+    #[test]
+    fn other_unsupported_attributes_are_not_reported_as_accounting_ignored() {
+        let input = accounting_test_input();
+        let mut result = base_result("Print-Job", &input, "trace-acct");
+        apply_parsed_response(&mut result, &unsupported_group_response(&["media-type", "sides"]));
+        assert!(result.ignored_attributes.is_empty());
+    }
+
+    #[test]
+    fn an_accounting_attribute_outside_the_unsupported_group_is_not_ignored() {
+        let input = accounting_test_input();
+        let mut result = base_result("Print-Job", &input, "trace-acct");
+        let mut body = vec![0x02, 0x00, 0x00, 0x00];
+        body.extend_from_slice(&7u32.to_be_bytes());
+        body.push(TAG_JOB_ATTRIBUTES);
+        append_attr_string(&mut body, TAG_NAME_WITHOUT_LANGUAGE, "job-account-id", "x");
+        body.push(TAG_END_OF_ATTRIBUTES);
+        apply_parsed_response(&mut result, &parse_ipp_response(&body).expect("parses"));
+        assert!(result.ignored_attributes.is_empty());
     }
 
     #[test]
