@@ -6191,6 +6191,8 @@ class PrinterRepository(
                 requestTraceId = submissionId
             )
         }
+        // 32.3: while the printer's answer is in hand, keep what it said about scaling and margins.
+        runCatching { persistIppLayoutCapabilities(printer, diagnostic.attributes.map { it.name to it.value }, submissionId) }
         val copiesValues = diagnostic.attributes
             .filter { it.name.equals("copies-supported", true) }
             .map { it.value.trim() }
@@ -6446,6 +6448,28 @@ class PrinterRepository(
         obj.put("ippCopiesSupportedRaw", copiesValues.joinToString(","))
         if (maxCopies != null) obj.put("ippCopiesSupportedMax", maxCopies)
         return obj.toString()
+    }
+
+    /**
+     * 32.3: stores print-scaling and the four margin attributes exactly as the printer reported them, as
+     * ippScalingsSupported and ippMinMarginMm in capabilitiesJson. Nothing is written when the printer did not
+     * report them, and an earlier stored value is only replaced by a newer report.
+     */
+    private fun persistIppLayoutCapabilities(printer: PrinterDevice, attributes: List<Pair<String, String>>, submissionId: String) {
+        val layout = IppLayoutCapabilities.from(attributes)
+        if (layout.scalings == null && layout.minMarginMm == null) return
+        runBlocking {
+            val latest = printerDao.getById(printer.id) ?: printer
+            val obj = runCatching {
+                if (latest.capabilitiesJson.isBlank()) JSONObject() else JSONObject(latest.capabilitiesJson)
+            }.getOrElse { JSONObject() }
+            layout.scalings?.let { obj.put("ippScalingsSupported", JSONArray(it)) }
+            layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
+            obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
+            obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())
+            printerDao.upsert(latest.copy(capabilitiesJson = obj.toString()))
+        }
+        logPipeline(submissionId, "layout capability stored scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"}")
     }
 
     private fun persistIppCopiesCapability(

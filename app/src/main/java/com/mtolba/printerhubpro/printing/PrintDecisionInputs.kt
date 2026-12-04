@@ -62,7 +62,11 @@ object PrintDecisionInputs {
                 printer.modelHint.isNotBlank() -> "hint"
                 else -> ""
             },
-            supportedResolutionsDpi = parseDpi(printer.supportedResolutions)
+            supportedResolutionsDpi = parseDpi(printer.supportedResolutions),
+            // 32.3: only what the printer itself reported (stored by the Get-Printer-Attributes read at submit).
+            // Absent means not reported, which stays null, never "all" and never 0 mm.
+            supportedScalings = IppLayoutCapabilities.storedScalings(printer.capabilitiesJson),
+            minMarginMm = IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson)
         )
     }
 
