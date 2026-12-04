@@ -1998,4 +1998,20 @@ class AppLocalizationsAr extends AppLocalizations {
   String sharedIntakeFirstOnly(int count) {
     return 'تمت مشاركة $count ملفات. يُفتح الأول فقط.';
   }
+
+  @override
+  String get navPresets => 'الإعدادات الجاهزة';
+
+  @override
+  String get presetsScreenTitle => 'الإعدادات الجاهزة';
+
+  @override
+  String get presetsScreenSubtitle => 'إعدادات جاهزة ومحفوظة للطابعة المحددة.';
+
+  @override
+  String get presetsNoPrinterTitle => 'لم تُحدَّد طابعة';
+
+  @override
+  String get presetsNoPrinterBody =>
+      'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.';
 }

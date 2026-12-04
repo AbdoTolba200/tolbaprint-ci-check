@@ -3757,6 +3757,36 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'تمت مشاركة {count} ملفات. يُفتح الأول فقط.'**
   String sharedIntakeFirstOnly(int count);
+
+  /// No description provided for @navPresets.
+  ///
+  /// In ar, this message translates to:
+  /// **'الإعدادات الجاهزة'**
+  String get navPresets;
+
+  /// No description provided for @presetsScreenTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'الإعدادات الجاهزة'**
+  String get presetsScreenTitle;
+
+  /// No description provided for @presetsScreenSubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'إعدادات جاهزة ومحفوظة للطابعة المحددة.'**
+  String get presetsScreenSubtitle;
+
+  /// No description provided for @presetsNoPrinterTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُحدَّد طابعة'**
+  String get presetsNoPrinterTitle;
+
+  /// No description provided for @presetsNoPrinterBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.'**
+  String get presetsNoPrinterBody;
 }
 
 class _AppLocalizationsDelegate

@@ -2020,4 +2020,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String sharedIntakeFirstOnly(int count) {
     return '$count files were shared. Only the first one opens.';
   }
+
+  @override
+  String get navPresets => 'Presets';
+
+  @override
+  String get presetsScreenTitle => 'Presets';
+
+  @override
+  String get presetsScreenSubtitle =>
+      'Ready-made and saved settings for the selected printer.';
+
+  @override
+  String get presetsNoPrinterTitle => 'No printer selected';
+
+  @override
+  String get presetsNoPrinterBody =>
+      'Pick a printer first. Presets are listed per printer.';
 }
