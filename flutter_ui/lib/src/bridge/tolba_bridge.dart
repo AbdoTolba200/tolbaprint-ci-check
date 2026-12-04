@@ -15,6 +15,7 @@ import '../models/network_trust.dart';
 import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
 import '../models/device_classification.dart';
+import '../models/print_presets.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
 import '../models/queue_rows.dart';
@@ -1112,6 +1113,44 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return raw?['accepted'] == true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Rows 7.3/7.4: the fixed presets and the printer's stored presets. Null when the host cannot answer.
+  Future<PrintPresetsVm?> getPrintPresets(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPrintPresets', {'printerId': printerId});
+      return raw == null ? null : PrintPresetsVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Row 7.3: the host's check of the settings before a send. Null when the host cannot answer, which allows nothing.
+  Future<SettingsValidationVm?> validatePrintSettings(String printerId, {int? copies, int? pagesPerSheet, bool? collate}) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('validatePrintSettings', {
+        'printerId': printerId,
+        if (copies != null) 'copies': copies,
+        if (pagesPerSheet != null) 'pagesPerSheet': pagesPerSheet,
+        if (collate != null) 'collate': collate,
+      });
+      return raw == null ? null : SettingsValidationVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Row 7.4: what the host adjusted for one job. Null when the host cannot answer; recorded=false means not recorded.
+  Future<JobAdjustmentsVm?> getPresetAdjustmentsForJob(String jobId) async {
+    if (kIsWeb || jobId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPresetAdjustmentsForJob', {'jobId': jobId});
+      return raw == null ? null : JobAdjustmentsVm.fromMap(raw);
+    } catch (_) {
+      return null;
     }
   }
 
