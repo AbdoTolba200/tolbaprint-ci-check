@@ -95,21 +95,26 @@ class _HistoryGroupTileState extends State<HistoryGroupTile> {
     ];
     return Card(
       key: Key('history-group-${e.id}'),
-      child: ListTile(
-        title: Text(e.documentName),
-        subtitle: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(e.documentName,
+                style: Theme.of(context).textTheme.titleMedium),
             Text([e.printerName, ...extra].join(' • ')),
             Text(resultLabel(l, e.result), key: const Key('history-result')),
             if (_block.isNotEmpty)
               Text(_block, key: const Key('history-reprint-block')),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                key: const Key('history-reprint'),
+                onPressed: _reprint,
+                child: Text(historyText(l, 'reprint')),
+              ),
+            ),
           ],
-        ),
-        trailing: TextButton(
-          key: const Key('history-reprint'),
-          onPressed: _reprint,
-          child: Text(historyText(l, 'reprint')),
         ),
       ),
     );
@@ -157,11 +162,11 @@ class HistoryFilterBar extends StatelessWidget {
     final l = localeName;
     DropdownMenuItem<T?> any<T>() =>
         DropdownMenuItem<T?>(value: null, child: Text(historyText(l, 'any')));
-    return Wrap(
-      spacing: 12,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButton<String?>(
+          isExpanded: true,
           key: const Key('history-filter-printer'),
           hint: Text(historyText(l, 'printer')),
           value: filter.printer,
@@ -173,6 +178,7 @@ class HistoryFilterBar extends StatelessWidget {
           onChanged: (v) => onChanged(_with(printer: v)),
         ),
         DropdownButton<String?>(
+          isExpanded: true,
           key: const Key('history-filter-type'),
           hint: Text(historyText(l, 'type')),
           value: filter.docType,
@@ -184,6 +190,7 @@ class HistoryFilterBar extends StatelessWidget {
           onChanged: (v) => onChanged(_with(docType: v)),
         ),
         DropdownButton<HistoryResult?>(
+          isExpanded: true,
           key: const Key('history-filter-result'),
           hint: Text(historyText(l, 'result')),
           value: filter.result,
