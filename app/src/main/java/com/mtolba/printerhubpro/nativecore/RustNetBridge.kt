@@ -174,6 +174,8 @@ object RustNetBridge {
         val transportEncrypted: Boolean = false,
         /** Non-empty only when the document went out unencrypted by the user's choice. */
         val transportNote: String = "",
+        /** Rust cut the attribute list short (E19). True means `attributes` is not the full answer; absent = false. */
+        val attributesTruncated: Boolean = false,
         /** Spec 31.2 / 34: media-col-ready entries. mediaWeightGsm is null when the printer did not report it (Unknown). */
         val mediaColReady: List<MediaColReadyEntry> = emptyList(),
         /**
@@ -1292,6 +1294,7 @@ object RustNetBridge {
             error = obj.optString("error"),
             transportEncrypted = obj.optBoolean("transportEncrypted", false),
             transportNote = obj.optString("transportNote"),
+            attributesTruncated = obj.optBoolean("attributesTruncated", false),
             mediaColReady = parseMediaColReady(obj.optJSONArray("mediaColReady")),
             ignoredAttributes = parseIgnoredAttributes(obj.optJSONArray("ignoredAttributes"))
         )
