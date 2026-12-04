@@ -43,7 +43,7 @@ void main() {
     return b;
   }
 
-  Future<void> run(WidgetTester t, bool ok) async {
+  Future<TolbaBridge> run(WidgetTester t, bool ok) async {
     t.view.physicalSize = const Size(800, 2800);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
@@ -60,18 +60,33 @@ void main() {
     // The confirm sheet repeats the action label on its confirm button.
     await t.tap(find.text(AppLocalizationsAr().liveCancelAction).last);
     await t.pumpAndSettle();
-    addTearDown(b.dispose);
+    return b;
+  }
+
+  /// The bridge owns a 15s polling Timer: dispose it inside the test body, after the screen that
+  /// listens to it is gone, or the framework reports a pending Timer.
+  Future<void> finish(WidgetTester t, TolbaBridge b) async {
+    await t.pumpWidget(const SizedBox());
+    b.dispose();
   }
 
   testWidgets('accepted cancel says the request was sent, not that it stopped', (t) async {
-    await run(t, true);
-    expect(find.byKey(const Key('live-cancel-note')), findsOneWidget);
-    expect(find.textContaining('أُرسل طلب الإلغاء'), findsOneWidget);
+    final b = await run(t, true);
+    try {
+      expect(find.byKey(const Key('live-cancel-note')), findsOneWidget);
+      expect(find.textContaining('أُرسل طلب الإلغاء'), findsOneWidget);
+    } finally {
+      await finish(t, b);
+    }
   });
 
   testWidgets('a refused cancel shows the failure and no success note', (t) async {
-    await run(t, false);
-    expect(find.byKey(const Key('live-cancel-note')), findsNothing);
-    expect(find.text('تعذر إلغاء المهمة.'), findsOneWidget);
+    final b = await run(t, false);
+    try {
+      expect(find.byKey(const Key('live-cancel-note')), findsNothing);
+      expect(find.text('تعذر إلغاء المهمة.'), findsOneWidget);
+    } finally {
+      await finish(t, b);
+    }
   });
 }
