@@ -13,6 +13,7 @@ import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/numeral_style.dart';
+import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
 import '../models/device_classification.dart';
@@ -1549,6 +1550,44 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         raw['ok'] != true ||
         _numeralFromHost(raw['numeralStyle']) != style) {
       throw StateError('numeral style not saved');
+    }
+  }
+
+  /// `getReprintDecision` (spec 50.67): may this job be reprinted, and must the
+  /// user confirm a possible duplicate. Null when the host gives no usable ok
+  /// answer: that is never "allowed".
+  Future<ReprintDecision?> getReprintDecision(String jobId) async {
+    if (jobId.trim().isEmpty || kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getReprintDecision',
+        {'jobId': jobId},
+      );
+      if (raw == null) return null;
+      return ReprintDecision.fromMap(
+          {for (final e in raw.entries) e.key.toString(): e.value});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `reprintJob`: the host re-checks the printer live and sends only to a
+  /// printer it confirmed available. [confirmed] is the user's explicit yes to a
+  /// possible duplicate. Any failure to get an answer is a not-sent outcome.
+  Future<ReprintOutcome> reprintJob(String jobId, {bool confirmed = false}) async {
+    if (jobId.trim().isEmpty || kIsWeb) return ReprintOutcome.noAnswer;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'reprintJob',
+        {'jobId': jobId, 'confirmed': confirmed},
+      );
+      if (raw == null) return ReprintOutcome.noAnswer;
+      final out = ReprintOutcome.fromMap(
+          {for (final e in raw.entries) e.key.toString(): e.value});
+      if (out.sent) await refreshData();
+      return out;
+    } catch (_) {
+      return ReprintOutcome.noAnswer;
     }
   }
 

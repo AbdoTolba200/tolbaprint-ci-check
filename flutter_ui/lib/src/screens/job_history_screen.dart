@@ -1,5 +1,6 @@
 import '../widgets/history_tiles.dart';
 import '../models/numeral_style.dart';
+import '../models/reprint.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
@@ -164,6 +165,54 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
       _busyAction = false;
       _error = ok ? null : l10n.jobRetryFailed;
     });
+  }
+
+  /// 50.67, 50.69: one tap reprints a finished job through the host's own
+  /// check. The host decides whether the job may be reprinted, asks for the
+  /// user's yes when it could print a duplicate, and re-checks the printer live
+  /// before it sends. Nothing is sent when any step is unknown.
+  Future<void> _reprint(JobVm job) async {
+    if (_busyAction) return;
+    final locale = AppLocalizations.of(context).localeName;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _busyAction = true);
+    String say;
+    try {
+      final decision = await widget.bridge
+          .getReprintDecision(job.id)
+          .timeout(const Duration(seconds: 20), onTimeout: () => null);
+      if (!mounted) return;
+      if (decision == null) {
+        say = reprintText(locale, 'noDecision');
+      } else if (!decision.allowed) {
+        say = decision.reasonAr.isNotEmpty
+            ? decision.reasonAr
+            : reprintText(locale, 'noDecision');
+      } else {
+        var confirmed = false;
+        if (decision.needsConfirmation) {
+          confirmed = await showConfirmSheet(
+            context,
+            title: reprintText(locale, 'confirmTitle'),
+            message: decision.reasonAr,
+            confirmLabel: reprintText(locale, 'confirmAction'),
+            cancelLabel: AppLocalizations.of(context).genericCancel,
+            icon: Icons.print_rounded,
+          );
+          if (!confirmed || !mounted) return;
+        }
+        final outcome = await widget.bridge
+            .reprintJob(job.id, confirmed: confirmed)
+            .timeout(const Duration(seconds: 60),
+                onTimeout: () => ReprintOutcome.noAnswer);
+        say = reprintOutcomeText(locale, outcome);
+      }
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+    if (mounted) {
+      messenger?.showSnackBar(SnackBar(content: Text(say)));
+    }
   }
 
   Future<void> _cancelJob(JobVm job) async {
@@ -360,6 +409,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
           retryDisabledReason: l10n.jobsRetryDisabledReason,
           busy: _busyAction,
           onRetry: () => _retry(job.id),
+          onReprint: () => _reprint(job),
           onCancel: () => _cancelJob(job),
           onDelete: () => _deleteJob(job),
           // Job cards open the live monitor for the job.
@@ -553,6 +603,7 @@ class _HistoryJobCard extends StatelessWidget {
     required this.badgeVariant,
     required this.retryDisabledReason,
     required this.onRetry,
+    required this.onReprint,
     required this.onCancel,
     required this.onDelete,
     required this.onOpenLive,
@@ -567,6 +618,7 @@ class _HistoryJobCard extends StatelessWidget {
   final StatusBadgeVariant badgeVariant;
   final String retryDisabledReason;
   final VoidCallback onRetry;
+  final VoidCallback onReprint;
   final VoidCallback onCancel;
   final VoidCallback onDelete;
   final VoidCallback onOpenLive;
@@ -735,6 +787,15 @@ class _HistoryJobCard extends StatelessWidget {
                     onPressed: null,
                     tooltip: retryDisabledReason,
                     icon: const Icon(Icons.replay_rounded, size: TolbaSizes.iconMd),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                // Reprint a finished job (50.67): the host re-checks first.
+                if (!_isActive)
+                  IconButton.filledTonal(
+                    key: Key('history-reprint-${job.id}'),
+                    tooltip: reprintText(l10n.localeName, 'button'),
+                    onPressed: busy ? null : onReprint,
+                    icon: const Icon(Icons.print_rounded, size: TolbaSizes.iconMd),
                     visualDensity: VisualDensity.compact,
                   ),
                 // Cancel active jobs behind a confirm sheet.
