@@ -342,6 +342,13 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_QUEUE_ROWS = "getQueueRows"
     /** Spec 34: getRecoveryPlan(originalKey) -> {ok, plan:{...}, evidenceGaps:[String]}; ok=false + error when no plan can be built. */
     const val METHOD_GET_RECOVERY_PLAN = "getRecoveryPlan"
+    /**
+     * Spec 36.4: startRecoveryPart(originalKey, approval) -> {ok:true} or {ok:false, code, message}.
+     * The host builds the plan itself (recoveryPlanFor, then partPlanFor); Dart never sends a plan.
+     * Only approval == "GRANTED" sends. The part is printed with the TARGET printer's saved defaults,
+     * not the original job's settings; the approval screen must say so.
+     */
+    const val METHOD_START_RECOVERY_PART = "startRecoveryPart"
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.
