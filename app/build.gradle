@@ -191,56 +191,6 @@ tasks.register("verifyRustCoreLibs") {
 preBuild.dependsOn("verifyRustCoreLibs")
 
 
-def flutterUiDir = file("$rootDir/flutter_ui")
-def flutterWebAssetDir = file("$projectDir/src/main/assets/flutter_ui_web")
-def localProps = new Properties()
-def localPropsFile = file("$rootDir/local.properties")
-if (localPropsFile.exists()) {
-    localPropsFile.withInputStream { localProps.load(it) }
-}
-def flutterSdkDir = localProps.getProperty('flutter.sdk')
-def flutterExecutable = flutterSdkDir ? new File(flutterSdkDir, org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'bin/flutter.bat' : 'bin/flutter') : null
-
-tasks.register("prepareFlutterWebAssets") {
-    doLast {
-        def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase() }
-        if (requestedTaskNames.any { it.contains("test") }) {
-            println('Skipping Flutter web asset build for test tasks.')
-            return
-        }
-        if (flutterExecutable == null || !flutterExecutable.exists()) {
-            println('Flutter SDK not configured in local.properties; skipping Flutter web asset build.')
-            return
-        }
-        if (!flutterUiDir.exists()) {
-            println('flutter_ui directory not found; skipping Flutter web asset build.')
-            return
-        }
-        if (flutterWebAssetDir.exists()) {
-            delete flutterWebAssetDir
-        }
-        flutterWebAssetDir.mkdirs()
-        exec {
-            workingDir flutterUiDir
-            commandLine flutterExecutable.absolutePath, 'pub', 'get'
-        }
-        exec {
-            workingDir flutterUiDir
-            commandLine flutterExecutable.absolutePath, 'build', 'web', '--release', '--no-wasm-dry-run', '--output', flutterWebAssetDir.absolutePath
-        }
-        def debugArtifacts = fileTree(flutterWebAssetDir) {
-            include '**/*.symbols'
-            include '**/*.map'
-        }
-        if (!debugArtifacts.isEmpty()) {
-            delete debugArtifacts
-            println("Removed ${debugArtifacts.files.size()} Flutter web debug artifact files (.symbols/.map).")
-        }
-    }
-}
-
-preBuild.dependsOn("prepareFlutterWebAssets")
-
 // ---- On-device model staging (only with -PenableLlm=true) -------------------------------------
 // -PllmModelFile=/abs/path/Jais-3-0.9B-Q4_K_M.gguf   (omit to build without a model: rules-only)
 // -PllmModelSha256=<hex>                                (optional; known IFM builds are built in)

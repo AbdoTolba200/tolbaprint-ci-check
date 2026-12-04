@@ -190,11 +190,7 @@ class LocalWebServiceBackend(
 
         return when {
             request.method == "GET" && (path == "/" || path == "/index.html") -> {
-                fileOrAssetChainResponse(
-                    flutterWebBuildFile("index.html"),
-                    listOf("flutter_ui_web/index.html", "webconsole/index.html"),
-                    "text/html; charset=utf-8"
-                )
+                assetResponse("webconsole/index.html", "text/html; charset=utf-8")
             }
             request.method == "GET" && path.startsWith("/web/") -> {
                 val relative = path.removePrefix("/web/").trimStart('/')
@@ -208,11 +204,7 @@ class LocalWebServiceBackend(
                     relative.endsWith(".html") -> "text/html; charset=utf-8"
                     else -> "text/plain; charset=utf-8"
                 }
-                fileOrAssetChainResponse(
-                    flutterWebBuildFile(relative),
-                    listOf("flutter_ui_web/$relative", "webconsole/$relative"),
-                    contentType
-                )
+                assetResponse("webconsole/$relative", contentType)
             }
             request.method == "GET" && path == "/api/health" -> {
                 HttpResponse(
@@ -524,11 +516,6 @@ class LocalWebServiceBackend(
         }
     }
 
-    private fun flutterWebBuildFile(relativePath: String): File? {
-        val candidate = File(context.filesDir.parentFile, "tools/flutter_web_build/$relativePath")
-        return candidate.takeIf { it.exists() && it.isFile }
-    }
-
     private fun fileOrAssetResponse(file: File?, assetPath: String, contentType: String): HttpResponse {
         if (file != null) {
             return HttpResponse(
@@ -539,22 +526,6 @@ class LocalWebServiceBackend(
             )
         }
         return assetResponse(assetPath, contentType)
-    }
-
-    private fun fileOrAssetChainResponse(file: File?, assetPaths: List<String>, contentType: String): HttpResponse {
-        if (file != null) {
-            return HttpResponse(
-                status = 200,
-                rawBody = file.readBytes(),
-                contentType = contentType,
-                headers = mapOf("Cache-Control" to "no-store")
-            )
-        }
-        for (assetPath in assetPaths) {
-            val response = assetResponse(assetPath, contentType)
-            if (response.status == 200) return response
-        }
-        return HttpResponse(404, jsonError("not_found", "Asset not found"))
     }
 
     private fun validatePairingCode(code: String): Boolean {
