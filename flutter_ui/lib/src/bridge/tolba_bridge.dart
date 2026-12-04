@@ -1101,6 +1101,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 51.24: a model the user typed by hand for one device. Saved on this phone only, nothing is shared.
+  /// True only when the host says accepted. A blank model is never sent.
+  Future<bool> setDeviceManualModel(String printerId, String model) async {
+    final m = model.trim();
+    if (kIsWeb || printerId.isEmpty || m.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'setDeviceManualModel', {'printerId': printerId, 'model': m});
+      return raw?['accepted'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Rows 51.23/51.29: ignore or un-ignore a device. True only when the host echoes the same value.
   Future<bool> setDeviceIgnored(String printerId, bool ignored) async {
     if (kIsWeb || printerId.isEmpty) return false;
@@ -3394,3 +3408,4 @@ class _OpOutcome {
   final String message;
   final Map<dynamic, dynamic>? payload;
 }
+

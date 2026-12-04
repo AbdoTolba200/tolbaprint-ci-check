@@ -25,12 +25,21 @@ const Map<String, Map<String, String>> _dc = {
   'against': {'ar': 'ما يعارض', 'en': 'Against'},
   'confidence': {'ar': 'الثقة', 'en': 'Confidence'},
   'close': {'ar': 'إغلاق', 'en': 'Close'},
+  'notPrinters': {'ar': 'أجهزة حددتَ أنها ليست طابعات', 'en': 'Devices you marked as not printers'},
+  'enterModel': {'ar': 'إدخال الموديل يدويًا', 'en': 'Enter the model by hand'},
+  'modelHint': {'ar': 'موديل الجهاز', 'en': 'Device model'},
+  'save': {'ar': 'حفظ', 'en': 'Save'},
+  'cancel': {'ar': 'إلغاء', 'en': 'Cancel'},
+  'savedLocally': {'ar': 'تم الحفظ على هذا الجهاز فقط.', 'en': 'Saved on this device only.'},
 };
 
 String dcText(String lang, String key) => _dc[key]![lang == 'en' ? 'en' : 'ar']!;
 
 /// The classification labels the user may pick (51.24). The host validates them; a label it does not know is refused.
-const List<String> correctionLabelChoices = ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف'];
+const List<String> correctionLabelChoices = ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', notAPrinterLabel];
+
+/// Marks a device as not a printer (network camera, file server). The host keeps it out of the printer list.
+const String notAPrinterLabel = 'ليست طابعة';
 
 class DeviceClassificationsPanel extends StatefulWidget {
   const DeviceClassificationsPanel({super.key, required this.bridge, required this.lang, this.onPrint});
@@ -110,17 +119,36 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
   }
 
   Future<void> _correct(DeviceClassificationVm d) async {
+    const manual = '\u0000manual-model';
     final label = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: Text(dcText(widget.lang, 'correct')),
-        children: [for (final l in correctionLabelChoices) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, l), child: Text(l))],
+        children: [
+          for (final l in correctionLabelChoices) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, l), child: Text(l)),
+          SimpleDialogOption(
+            key: const ValueKey('dc-enter-model'),
+            onPressed: () => Navigator.pop(ctx, manual),
+            child: Text(dcText(widget.lang, 'enterModel')),
+          ),
+        ],
       ),
     );
     if (label == null) return;
+    if (label == manual) return _enterModel(d);
     final ok = await widget.bridge.setDeviceCorrection(d.printerId, label);
     if (!mounted) return;
-    if (!ok) _snack('saveFailed');
+    _snack(ok ? 'savedLocally' : 'saveFailed');
+    await _load();
+  }
+
+  Future<void> _enterModel(DeviceClassificationVm d) async {
+    final model = await showDialog<String>(context: context, builder: (ctx) => _ModelDialog(lang: widget.lang));
+    // A blank model is not an answer: nothing is sent and nothing changes.
+    if (model == null || model.trim().isEmpty || !mounted) return;
+    final ok = await widget.bridge.setDeviceManualModel(d.printerId, model);
+    if (!mounted) return;
+    _snack(ok ? 'savedLocally' : 'saveFailed');
     await _load();
   }
 
@@ -128,7 +156,9 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     final lang = widget.lang;
     // Exactly one action, as the host decided. An ignored device offers only to stop ignoring it.
     Widget? primary;
-    if (d.ignored) {
+    if (d.isNotPrinter) {
+      primary = null; // the user said it is not a printer: no print, verify or ignore action in any state
+    } else if (d.ignored) {
       primary = TextButton(onPressed: () => _ignore(d), child: Text(dcText(lang, 'unignore')));
     } else {
       switch (d.action) {
@@ -172,9 +202,10 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     final rows = _rows;
     if (rows == null || rows.isEmpty) return const SizedBox.shrink();
     final lang = widget.lang;
-    final candidates = rows.where((d) => d.isCandidate && !d.ignored).toList();
-    final unknown = rows.where((d) => !d.isCandidate && !d.isConfirmed || d.ignored).toList();
-    final confirmed = rows.where((d) => d.isConfirmed && !d.ignored).toList();
+    final candidates = rows.where((d) => d.isCandidate && !d.ignored && !d.isNotPrinter).toList();
+    final notPrinters = rows.where((d) => d.isNotPrinter).toList();
+    final unknown = rows.where((d) => !d.isNotPrinter && (!d.isCandidate && !d.isConfirmed || d.ignored)).toList();
+    final confirmed = rows.where((d) => d.isConfirmed && !d.ignored && !d.isNotPrinter).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -190,6 +221,51 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
           Text(dcText(lang, 'unknown'), style: Theme.of(context).textTheme.labelLarge),
           ...unknown.map(_card),
         ],
+        if (notPrinters.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(dcText(lang, 'notPrinters'), style: Theme.of(context).textTheme.labelLarge),
+          ...notPrinters.map(_card),
+        ],
+      ],
+    );
+  }
+}
+
+/// Owns its text controller so the controller outlives the dialog's closing animation.
+class _ModelDialog extends StatefulWidget {
+  const _ModelDialog({required this.lang});
+  final String lang;
+
+  @override
+  State<_ModelDialog> createState() => _ModelDialogState();
+}
+
+class _ModelDialogState extends State<_ModelDialog> {
+  final _ctl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(dcText(widget.lang, 'enterModel')),
+      content: TextField(
+        key: const ValueKey('dc-model-field'),
+        controller: _ctl,
+        autofocus: true,
+        decoration: InputDecoration(hintText: dcText(widget.lang, 'modelHint')),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(dcText(widget.lang, 'cancel'))),
+        FilledButton(
+          key: const ValueKey('dc-model-save'),
+          onPressed: () => Navigator.pop(context, _ctl.text),
+          child: Text(dcText(widget.lang, 'save')),
+        ),
       ],
     );
   }

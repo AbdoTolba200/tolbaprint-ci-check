@@ -51,6 +51,9 @@ class DeviceClassificationVm {
   bool get isCandidate => band == 'PRINTER_CANDIDATE';
   bool get isConfirmed => band == 'CONFIRMED_PRINTER';
 
+  /// The user said this is not a printer (51.24). It is never offered as one, in any state.
+  bool get isNotPrinter => band == 'NOT_A_PRINTER';
+
   factory DeviceClassificationVm.fromMap(Map<dynamic, dynamic> m) => DeviceClassificationVm(
         printerId: '${m['printerId'] ?? ''}',
         name: '${m['name'] ?? ''}',
@@ -99,3 +102,4 @@ class ClassificationExplanationVm {
         contradictions: [for (final c in (m['contradictions'] as List? ?? const [])) '$c'],
       );
 }
+

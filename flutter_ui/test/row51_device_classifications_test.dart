@@ -29,7 +29,9 @@ void _host(List<Map<String, dynamic>> rows, {Map<String, Object?> extra = const 
       case 'setDeviceIgnored':
         return {'printerId': c.arguments['printerId'], 'ignored': c.arguments['ignored']};
       case 'setDeviceCorrection':
-        return {'accepted': true};
+        return {'accepted': extra['correctionAccepted'] != false};
+      case 'setDeviceManualModel':
+        return {'accepted': extra['correctionAccepted'] != false};
       case 'getClassificationExplanation':
         return {
           'headline': 'because ports',
@@ -126,5 +128,102 @@ void main() {
     _host([]);
     await _pump(t);
     expect(find.text('Devices on the network'), findsNothing);
+  });
+
+  // ---- Row 51.24, whole row: the user corrects the classification or types the model by hand; the result is
+  // saved locally (host write only, nothing shared) and the device is treated accordingly next time.
+  Future<void> openCorrect(WidgetTester t) async {
+    await t.tap(find.text('Correct the classification'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Row51_24TheCorrectionDialogOffersTheThreeTreeLabelsAndNotAPrinter', (t) async {
+    _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
+    await _pump(t);
+    await openCorrect(t);
+    for (final l in ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', 'ليست طابعة']) {
+      expect(find.text(l), findsOneWidget, reason: l);
+    }
+    expect(find.byKey(const ValueKey('dc-enter-model')), findsOneWidget);
+    expect(correctionLabelChoices, ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', 'ليست طابعة']);
+  });
+
+  testWidgets('Row51_24EveryLabelIsSentToTheHostExactlyAsPicked', (t) async {
+    for (final label in correctionLabelChoices) {
+      _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
+      await _pump(t);
+      await openCorrect(t);
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+      final w = _calls.where((c) => c.method == 'setDeviceCorrection').toList();
+      expect(w.length, 1, reason: label);
+      expect(w.single.arguments, {'printerId': 'k', 'kindLabel': label});
+    }
+  });
+
+  testWidgets('Row51_24NotAPrinterMovesTheDeviceOutOfEveryPrinterSectionAndNeverOffersPrint', (t) async {
+    _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
+    await _pump(t, onPrint: (_) {});
+    await openCorrect(t);
+    await t.tap(find.text('ليست طابعة'));
+    await t.pumpAndSettle();
+    // The host now answers with the device as NOT_A_PRINTER (kindOverride written); even if it still says PRINT:
+    _host([_row('k', 'NOT_A_PRINTER', 'PRINT')]);
+    await _pump(t, onPrint: (_) {});
+    expect(find.text('Devices you marked as not printers'), findsOneWidget);
+    expect(find.text('Devices that may be printers'), findsNothing);
+    final card = find.byKey(const ValueKey('dc-k'));
+    expect(find.descendant(of: card, matching: find.text('Print')), findsNothing);
+    expect(find.descendant(of: card, matching: find.text('Verify')), findsNothing);
+    expect(find.descendant(of: card, matching: find.text('Ignore')), findsNothing);
+    // and it can still be corrected back
+    expect(find.descendant(of: card, matching: find.text('Correct the classification')), findsOneWidget);
+  });
+
+  testWidgets('Row51_24ManualModelIsSentTrimmedAndSavedLocally', (t) async {
+    _host([_row('k', 'UNKNOWN', 'IGNORE')]);
+    await _pump(t);
+    await openCorrect(t);
+    await t.tap(find.byKey(const ValueKey('dc-enter-model')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('dc-model-field')), '  HP LaserJet Pro M404  ');
+    await t.tap(find.byKey(const ValueKey('dc-model-save')));
+    await t.pumpAndSettle();
+    final w = _calls.where((c) => c.method == 'setDeviceManualModel').toList();
+    expect(w.single.arguments, {'printerId': 'k', 'model': 'HP LaserJet Pro M404'});
+    expect(find.text('Saved on this device only.'), findsOneWidget);
+    // local only: nothing but the read and this one write reached the host
+    expect(_calls.map((c) => c.method).toSet().difference({'getDeviceClassifications', 'setDeviceManualModel'}), isEmpty);
+  });
+
+  testWidgets('Row51_24ABlankModelIsNotSent', (t) async {
+    _host([_row('k', 'UNKNOWN', 'IGNORE')]);
+    await _pump(t);
+    await openCorrect(t);
+    await t.tap(find.byKey(const ValueKey('dc-enter-model')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('dc-model-field')), '   ');
+    await t.tap(find.byKey(const ValueKey('dc-model-save')));
+    await t.pumpAndSettle();
+    expect(_calls.where((c) => c.method == 'setDeviceManualModel'), isEmpty);
+  });
+
+  testWidgets('Row51_24AHostRefusalSaysSoAndNeverShowsAnySuccess', (t) async {
+    _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')], extra: {'correctionAccepted': false});
+    await _pump(t);
+    await openCorrect(t);
+    await t.tap(find.text('ليست طابعة'));
+    await t.pumpAndSettle();
+    expect(find.text('The change could not be saved.'), findsOneWidget);
+    expect(find.text('Saved on this device only.'), findsNothing);
+    await t.pump(const Duration(seconds: 5));
+    await t.tap(find.text('Correct the classification'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('dc-enter-model')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('dc-model-field')), 'X1');
+    await t.tap(find.byKey(const ValueKey('dc-model-save')));
+    await t.pumpAndSettle();
+    expect(find.text('The change could not be saved.'), findsOneWidget);
   });
 }
