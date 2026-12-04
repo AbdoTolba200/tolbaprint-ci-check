@@ -2489,7 +2489,7 @@ class PrinterRepository(
             )
             return false
         }
-        val existing = printerDao.getByIp(printer.ip)
+        val existing = printerDao.getByIp(printer.ip) ?: savedRowForSameDevice(printer)
         recordDiscoveryHistory(printer, existing)
         savePrinter(
             if (existing == null) printer else printer.copy(
@@ -2509,6 +2509,20 @@ class PrinterRepository(
             )
         )
         return true
+    }
+
+    /**
+     * Spec 3.2, Printer Identity Matching and Duplicate Printer Detection against what is already
+     * saved: a printer that came back on a new address (new DHCP lease) is the same printer when
+     * it reports the same MAC or serial. Without this the save keyed on the address alone and
+     * left two rows, one of them stale, and the user's favorite and default stayed on the old one.
+     * A candidate that reported neither MAC nor serial matches nothing, and neither does a notice.
+     */
+    internal suspend fun savedRowForSameDevice(candidate: PrinterDevice): PrinterDevice? {
+        val key = com.mtolba.printerhubpro.network.DiscoveryIdentityMerge.identityKey(candidate) ?: return null
+        return printerDao.getAllOnce().firstOrNull {
+            com.mtolba.printerhubpro.network.DiscoveryIdentityMerge.identityKey(it) == key
+        }
     }
 
     /** Records a discovery_history row for genuinely-new discoveries, deduped to one row per printerId per minute. */
