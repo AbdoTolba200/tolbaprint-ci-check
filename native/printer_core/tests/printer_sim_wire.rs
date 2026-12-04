@@ -113,8 +113,17 @@ impl Sim {
         let snmp_port = find_closed_loopback_port();
         let lpd_port = find_closed_loopback_port();
         let raw_port = find_closed_loopback_port();
-        let log_dir =
-            std::env::temp_dir().join(format!("tolba-sim-{}-{}", scenario, std::process::id()));
+        // One directory per Sim, not per scenario: two tests in this process start "healthy"
+        // in parallel, and `wire_log` reads the newest .jsonl in the directory. Sharing a
+        // directory let one test read the other simulator's (empty) log.
+        static SIM_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let sequence = SIM_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let log_dir = std::env::temp_dir().join(format!(
+            "tolba-sim-{}-{}-{}",
+            scenario,
+            std::process::id(),
+            sequence
+        ));
         fs::create_dir_all(&log_dir).expect("create simulator log directory");
         let stderr_path = log_dir.join("simulator-stderr.txt");
         let stderr = fs::File::create(&stderr_path).expect("create simulator stderr file");
@@ -236,6 +245,20 @@ impl Sim {
 
     fn wire_log_dump(&self) -> String {
         self.wire_log().join("\n")
+    }
+
+    /// The wire log once it contains `needle`, polled for up to `timeout`. The device writes its
+    /// log on its own thread, so the reply can reach the client before the line is on disk.
+    /// Returns the last dump either way; the caller's assertion decides pass or fail.
+    fn wire_log_dump_waiting_for(&self, needle: &str, timeout: Duration) -> String {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let dump = self.wire_log_dump();
+            if dump.contains(needle) || Instant::now() >= deadline {
+                return dump;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -543,7 +566,7 @@ fn a_real_print_job_is_accepted_and_the_device_logs_it() {
     );
 
     // The wire log is the proof, not the parsed result: it is written by the device.
-    let wire = sim.wire_log_dump();
+    let wire = sim.wire_log_dump_waiting_for("-> successful-ok", Duration::from_secs(5));
     assert!(
         wire.contains("Print-Job request-id="),
         "the device never saw a Print-Job. Its log:\n{wire}"
