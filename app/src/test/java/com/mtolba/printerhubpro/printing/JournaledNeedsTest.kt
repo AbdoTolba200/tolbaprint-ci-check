@@ -43,3 +43,17 @@ class JournaledNeedsTest {
         assertNull(j.recordedNeeds("k"))
     }
 }
+
+class JournaledGroupTest {
+    @Test
+    fun `group key and part index reach the checkpoint and absent ones stay null`() = runBlocking {
+        val j = JobCheckpointJournal(InMemoryCheckpointStore(), { 1_000L })
+        j.runJournaled("a", "pa", groupKey = "g", partIndex = 0) { Result.success(Unit) }
+        j.runJournaled("b", "pb", groupKey = "g", partIndex = 1) { Result.success(Unit) }
+        j.runJournaled("solo", "pc") { Result.success(Unit) }
+        assertEquals(listOf("a", "b"), j.partsOf("g").map { it.idempotencyKey })
+        assertEquals(listOf(0, 1), j.partsOf("g").map { it.partIndex })
+        assertNull(j.get("solo")!!.groupKey)
+        assertNull(j.get("solo")!!.partIndex)
+    }
+}

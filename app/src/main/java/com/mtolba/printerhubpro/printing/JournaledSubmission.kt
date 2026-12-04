@@ -33,9 +33,13 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
      * recovered later. null records nothing: no page count or size is ever defaulted here.
      */
     needs: RecordedJobNeeds? = null,
+    /** 36.4: when this submission is one part of a job split across printers, the group it belongs to. */
+    groupKey: String? = null,
+    /** 36.4: this part's position inside [groupKey]. */
+    partIndex: Int? = null,
     block: suspend () -> Result<T>
 ): Result<T> {
-    when (begin(key, printerId)) {
+    when (begin(key, printerId, groupKey, partIndex)) {
         is BeginDecision.Proceed -> Unit
         is BeginDecision.AlreadySent -> return Result.failure(
             IllegalStateException("Duplicate print submission blocked: the printer already accepted this same request a moment ago.")
