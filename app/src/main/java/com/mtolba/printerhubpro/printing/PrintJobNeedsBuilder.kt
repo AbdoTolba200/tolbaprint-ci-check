@@ -52,7 +52,7 @@ object PrintJobNeedsBuilder {
         selectedPages = selectedPagesOf(setup.pageSelection),
         orientation = setup.orientation.name.lowercase(),
         pageSizes = knownPageSizes(documentFacts?.pageSizes),
-        pageSizesIncludeUnknown = documentFacts?.let { f -> f.pageSizes.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) } }
+        pageSizesIncludeUnknown = documentFacts?.let { f -> f.pageSizes.any { isUnnamedSize(it) } }
     )
 
     /**
@@ -77,8 +77,16 @@ object PrintJobNeedsBuilder {
         selectedPages = selectedPages?.takeIf { it > 0 && (totalPages ?: 0) > 0 },
         orientation = payload.orientation.name.lowercase(),
         pageSizes = knownPageSizes(pageSizes),
-        pageSizesIncludeUnknown = pageSizes?.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+        pageSizesIncludeUnknown = pageSizes?.any { isUnnamedSize(it) }
     )
+
+    /**
+     * A page size nobody can name: the reader's UNKNOWN marker, or text [MediaSizeKey] cannot parse
+     * (canonical returns null). It is not stored as a size, and it counts as "unknown present" so the
+     * stored list is never read as complete.
+     */
+    private fun isUnnamedSize(size: String): Boolean =
+        size.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) || MediaSizeKey.canonical(size) == null
 
     /**
      * The distinct page sizes the document reader found, canonical, without the UNKNOWN marker.
@@ -87,8 +95,8 @@ object PrintJobNeedsBuilder {
      */
     private fun knownPageSizes(sizes: List<String>?): List<String>? =
         sizes
-            ?.filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
-            ?.map { MediaSizeKey.canonical(it) }
+            ?.filterNot { isUnnamedSize(it) }
+            ?.mapNotNull { MediaSizeKey.canonical(it) }
             ?.distinct()
             ?.takeIf { it.isNotEmpty() }
 
