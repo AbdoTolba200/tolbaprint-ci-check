@@ -126,11 +126,14 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                       TextButton(
                         key: const Key('onb-skip'),
                         onPressed: widget.onDone,
+                        // Readable and easy to hit: 16 px, full-contrast ink, at least 48 px tall.
+                        style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                         child: Text(
                           l10n.onbSkip,
                           style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
                           ),
                         ),
                       ),

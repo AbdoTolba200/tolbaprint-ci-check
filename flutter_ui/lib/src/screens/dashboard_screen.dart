@@ -776,8 +776,9 @@ class _StatTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: TolbaSpacing.sm + 2, horizontal: TolbaSpacing.sm),
       decoration: BoxDecoration(
-        color: TolbaColors.primary.withValues(alpha: 0.06),
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(TolbaRadius.md),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -785,15 +786,22 @@ class _StatTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: TolbaSizes.iconSm, color: TolbaColors.primary),
+              Icon(icon, size: TolbaSizes.iconSm, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 6),
               Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
                   child: CountUpText(
                     value: value,
                     suffix: suffix,
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                    // The number is the point of the tile: large, heavy, full-contrast ink on a solid surface.
+                    key: const Key('dash-stat-value'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 24,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ),
@@ -802,11 +810,12 @@ class _StatTile extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
+            key: const Key('dash-stat-label'),
             style: TextStyle(
-              color: Theme.of(context).colorScheme.outline,
-              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
             ),
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ],

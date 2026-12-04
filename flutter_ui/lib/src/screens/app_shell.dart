@@ -149,7 +149,9 @@ class TolbaAppShell extends StatelessWidget {
                           : Icon(d.icon, size: 26),
                       selectedIcon: badgeForHome
                           ? _BadgeIcon(icon: d.icon, count: criticalAlerts, size: 26, tint: TolbaColors.primary)
-                          : _SelectedIconWrapper(icon: d.icon),
+                          // One indicator only: the bar's own pill. A second filled circle behind the
+                          // icon made an offset blob that stuck out past the icon.
+                          : Icon(d.icon, size: 26, color: TolbaColors.primary),
                       label: destinationLabel(AppLocalizations.of(context), d),
                     );
                   }).toList(growable: false),
@@ -427,23 +429,6 @@ class _SecondaryDestinationsPanel extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SelectedIconWrapper extends StatelessWidget {
-  const _SelectedIconWrapper({required this.icon});
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: TolbaColors.primary.withValues(alpha: 0.1),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, color: TolbaColors.primary, size: 26),
     );
   }
 }

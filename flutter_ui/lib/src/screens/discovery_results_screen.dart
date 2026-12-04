@@ -281,22 +281,36 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
         case 1:
           return const SizedBox(height: 24);
         case 2:
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _GlassActionButton(
-                  label: l10n.refreshSearch,
-                  icon: Icons.refresh_rounded,
-                  onTap: _scanStarting ? null : _startScan,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _GlassActionButton(
+                      label: l10n.refreshSearch,
+                      icon: Icons.refresh_rounded,
+                      onTap: _scanStarting ? null : _startScan,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: _HeroContinueButton(
+                      onTap: canContinue ? () => widget.setSection(AppSection.printSetup) : null,
+                      label: l10n.continueLabel,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _HeroContinueButton(
-                  onTap: canContinue ? () => widget.setSection(AppSection.printSetup) : null,
-                  label: l10n.continueLabel,
+              // A disabled Continue says why, in words: no file yet, or no printer chosen yet.
+              if (!canContinue) ...[
+                const SizedBox(height: 8),
+                Text(
+                  hasSource ? l10n.continueNeedsPrinter : l10n.chooseFileFirst,
+                  key: const Key('discovery-continue-reason'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
-              ),
+              ],
             ],
           );
         case 3:
@@ -307,6 +321,8 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
             onChanged: _onSearchChanged,
             decoration: InputDecoration(
               hintText: l10n.searchHint,
+              // The hint wraps to a second line on a narrow screen instead of ending in "...".
+              hintMaxLines: 3,
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isEmpty
                   ? null
@@ -635,12 +651,18 @@ class _HeroContinueButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isEnabled = onTap != null;
-    return Opacity(
-      opacity: isEnabled ? 1.0 : 0.5,
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      enabled: isEnabled,
       child: Container(
+        key: const Key('discovery-continue'),
         decoration: BoxDecoration(
           gradient: isEnabled ? const LinearGradient(colors: TolbaColors.geminiGradient) : null,
-          color: isEnabled ? null : Colors.grey.withValues(alpha: 0.2),
+          // Disabled: a flat surface with a border and normal-contrast text, clearly a button that is off,
+          // not a faded one that looks broken.
+          color: isEnabled ? null : scheme.surfaceContainerHighest,
+          border: isEnabled ? null : Border.all(color: scheme.outline),
           borderRadius: BorderRadius.circular(24),
           boxShadow: isEnabled ? [
             BoxShadow(
@@ -660,7 +682,11 @@ class _HeroContinueButton extends StatelessWidget {
               child: Center(
                 child: Text(
                   label,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
+                  style: TextStyle(
+                    color: isEnabled ? Colors.white : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                  ),
                 ),
               ),
             ),

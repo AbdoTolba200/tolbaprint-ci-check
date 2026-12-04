@@ -690,5 +690,6 @@
   "setupValidationBlocked": "The printer cannot print these settings:",
   "setupValidationNotChecked": "These settings could not be checked with the printer, so printing is held.",
   "webHttpWarning": "This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.",
-  "discoveryNoneYetTitle": "No printers found yet"
+  "discoveryNoneYetTitle": "No printers found yet",
+  "continueNeedsPrinter": "Choose a printer from the list to continue."
 }
