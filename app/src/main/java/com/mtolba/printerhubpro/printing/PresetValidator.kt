@@ -235,10 +235,10 @@ object PresetValidator {
 
     // ---- Token helpers ----
 
-    private fun supportedTokens(raw: String): List<String> =
+    internal fun supportedTokens(raw: String): List<String> =
         raw.split(',').map { it.trim() }.filter { it.isNotBlank() }
 
-    private fun matchesPaperSize(token: String, size: PaperSize): Boolean {
+    internal fun matchesPaperSize(token: String, size: PaperSize): Boolean {
         if (size == PaperSize.UNKNOWN) return false
         val t = token.trim().lowercase(Locale.US)
         if (t == size.name.lowercase(Locale.US)) return true
@@ -254,7 +254,7 @@ object PresetValidator {
     private fun recognizedPaperSize(token: String): PaperSize? =
         PaperSize.entries.firstOrNull { matchesPaperSize(token, it) }
 
-    private fun matchesPaperSource(token: String, source: PaperSource): Boolean {
+    internal fun matchesPaperSource(token: String, source: PaperSource): Boolean {
         val t = token.trim().lowercase(Locale.US)
         if (t == source.name.lowercase(Locale.US)) return true
         return when (source) {
@@ -265,7 +265,7 @@ object PresetValidator {
         }
     }
 
-    private fun matchesColorMode(token: String, mode: ColorMode): Boolean {
+    internal fun matchesColorMode(token: String, mode: ColorMode): Boolean {
         val t = token.trim().lowercase(Locale.US)
         if (t == mode.name.lowercase(Locale.US)) return true
         return when (mode) {
@@ -275,7 +275,7 @@ object PresetValidator {
         }
     }
 
-    private fun matchesDuplexMode(token: String, mode: DuplexMode): Boolean {
+    internal fun matchesDuplexMode(token: String, mode: DuplexMode): Boolean {
         val t = token.trim().lowercase(Locale.US)
         if (t == mode.name.lowercase(Locale.US)) return true
         return when (mode) {
@@ -298,9 +298,49 @@ data class JobSettingLimits(
     val copiesMin: Int?,
     val copiesMax: Int?,
     val pagesPerSheetSupported: List<Int>?,
-    val collationSupported: Boolean?
+    val collationSupported: Boolean?,
+    /**
+     * Spec 7.3: the supported lists the printer reported, as raw comma-separated strings exactly as
+     * stored on the printer. Null or blank means the printer listed nothing for that setting, and
+     * then the setting is not checked at all.
+     */
+    val paperSizesRaw: String? = null,
+    val paperSourcesRaw: String? = null,
+    val colorModesRaw: String? = null,
+    val duplexModesRaw: String? = null,
+    val qualitiesRaw: String? = null,
+    val mediaTypesRaw: String? = null
 ) {
+    /** True when the printer reported at least one limit this validator can check. */
+    val hasAnyLimit: Boolean
+        get() = copiesMin != null || copiesMax != null || pagesPerSheetSupported != null ||
+            collationSupported != null ||
+            listOf(paperSizesRaw, paperSourcesRaw, colorModesRaw, duplexModesRaw, qualitiesRaw, mediaTypesRaw)
+                .any { !it.isNullOrBlank() }
+
     companion object {
+        /**
+         * Spec 7.3: [fromCapabilities] plus the supported lists the printer row carries. Blank
+         * strings stay "not reported". No output-bin list is stored anywhere, so output bin is not
+         * checked.
+         */
+        fun fromPrinterReport(
+            capabilitiesJson: String,
+            paperSizes: String,
+            paperSources: String,
+            colorModes: String,
+            duplexModes: String,
+            qualities: String,
+            mediaTypes: String
+        ): JobSettingLimits = fromCapabilities(capabilitiesJson).copy(
+            paperSizesRaw = paperSizes.takeIf { it.isNotBlank() },
+            paperSourcesRaw = paperSources.takeIf { it.isNotBlank() },
+            colorModesRaw = colorModes.takeIf { it.isNotBlank() },
+            duplexModesRaw = duplexModes.takeIf { it.isNotBlank() },
+            qualitiesRaw = qualities.takeIf { it.isNotBlank() },
+            mediaTypesRaw = mediaTypes.takeIf { it.isNotBlank() }
+        )
+
         /**
          * Spec 7.1/7.2: the limits this printer's own capability record supports. Only what the
          * printer reported is used. A blank or NOT_REPORTED copies range leaves both bounds null,
@@ -339,7 +379,14 @@ class JobSettingsRefused(val field: String, val reason: String) : IllegalStateEx
 data class JobSettingsRequest(
     val copies: Int,
     val pagesPerSheet: Int,
-    val collate: Boolean
+    val collate: Boolean,
+    /** Spec 7.3: null, UNKNOWN, AUTO and "Auto" all mean "nothing chosen", and nothing chosen is never refused. */
+    val paperSize: PaperSize? = null,
+    val paperSource: PaperSource? = null,
+    val colorMode: ColorMode? = null,
+    val duplexMode: DuplexMode? = null,
+    val quality: PrintQuality? = null,
+    val mediaType: String? = null
 )
 
 data class JobSettingViolation(
@@ -372,6 +419,79 @@ object JobSettingsValidator {
 
         if (request.collate && limits.collationSupported == false) {
             add(JobSettingViolation("collate", "هذه الطابعة لا تُبلّغ عن دعم ترتيب النسخ."))
+        }
+
+        addAll(listChecks(request, limits))
+    }
+
+    /**
+     * Spec 7.3: settings checked against a list the printer itself reported. A setting with no
+     * reported list is skipped, never refused. A setting the user did not choose is skipped too.
+     * Only a choice that the reported list positively lacks is a violation; mono is never refused
+     * (a colour printer can print in black and white) and neither is one-sided.
+     */
+    private fun listChecks(request: JobSettingsRequest, limits: JobSettingLimits): List<JobSettingViolation> = buildList {
+        val sizes = PresetValidator.supportedTokens(limits.paperSizesRaw.orEmpty())
+        val size = request.paperSize
+        if (size != null && size != PaperSize.UNKNOWN && sizes.isNotEmpty() &&
+            sizes.none { PresetValidator.matchesPaperSize(it, size) }
+        ) {
+            add(JobSettingViolation("paperSize", "هذه الطابعة لا تُبلّغ عن دعم حجم الورق ${size.label}."))
+        }
+
+        val sources = PresetValidator.supportedTokens(limits.paperSourcesRaw.orEmpty())
+        val source = request.paperSource
+        if (source != null && source != PaperSource.AUTO && sources.isNotEmpty() &&
+            sources.none { PresetValidator.matchesPaperSource(it, source) }
+        ) {
+            add(JobSettingViolation("paperSource", "هذه الطابعة لا تُبلّغ عن دعم هذا الدرج."))
+        }
+
+        val colors = PresetValidator.supportedTokens(limits.colorModesRaw.orEmpty())
+        if (request.colorMode == ColorMode.COLOR && colors.isNotEmpty() &&
+            colors.none { PresetValidator.matchesColorMode(it, ColorMode.COLOR) }
+        ) {
+            add(JobSettingViolation("colorMode", "هذه الطابعة لا تُبلّغ عن دعم الطباعة الملوّنة."))
+        }
+
+        val duplexes = PresetValidator.supportedTokens(limits.duplexModesRaw.orEmpty())
+        val duplex = request.duplexMode
+        if ((duplex == DuplexMode.DUPLEX_LONG || duplex == DuplexMode.DUPLEX_SHORT) && duplexes.isNotEmpty() &&
+            duplexes.none { it.trim().lowercase(Locale.US) in GENERIC_DUPLEX || PresetValidator.matchesDuplexMode(it, duplex) }
+        ) {
+            add(JobSettingViolation("duplexMode", "هذه الطابعة لا تُبلّغ عن دعم هذا النوع من الطباعة على الوجهين."))
+        }
+
+        val qualities = PresetValidator.supportedTokens(limits.qualitiesRaw.orEmpty())
+        val quality = request.quality
+        if (quality != null && quality != PrintQuality.UNKNOWN && qualities.isNotEmpty() &&
+            qualities.none { matchesQuality(it, quality) }
+        ) {
+            add(JobSettingViolation("quality", "هذه الطابعة لا تُبلّغ عن دعم جودة الطباعة ${quality.label}."))
+        }
+
+        val types = PresetValidator.supportedTokens(limits.mediaTypesRaw.orEmpty())
+        val type = request.mediaType?.trim().orEmpty()
+        if (type.isNotEmpty() && !type.equals("auto", ignoreCase = true) && types.isNotEmpty() &&
+            types.none { normaliseToken(it) == normaliseToken(type) }
+        ) {
+            add(JobSettingViolation("mediaType", "هذه الطابعة لا تُبلّغ عن دعم نوع الورق $type."))
+        }
+    }
+
+    private val GENERIC_DUPLEX = setOf("duplex", "two-sided", "two_sided", "twosided")
+
+    private fun normaliseToken(raw: String): String =
+        raw.trim().lowercase(Locale.US).filter { it.isLetterOrDigit() }
+
+    /** IPP print-quality enums are 3 draft, 4 normal, 5 high; names match too. */
+    private fun matchesQuality(token: String, quality: PrintQuality): Boolean {
+        val t = token.trim().lowercase(Locale.US)
+        return when (quality) {
+            PrintQuality.DRAFT -> t == "draft" || t == "3"
+            PrintQuality.NORMAL -> t == "normal" || t == "4"
+            PrintQuality.HIGH -> t == "high" || t == "5"
+            PrintQuality.UNKNOWN -> false
         }
     }
 }

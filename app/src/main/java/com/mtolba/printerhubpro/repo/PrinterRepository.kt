@@ -735,12 +735,16 @@ class PrinterRepository(
     suspend fun checkJobSettings(printerId: String, settings: JobSettingsRequest): JobSettingsCheck {
         val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return JobSettingsCheck.PrinterUnknown
-        val limits = JobSettingLimits.fromCapabilities(printer.capabilitiesJson)
-        if (limits.copiesMin == null && limits.copiesMax == null &&
-            limits.pagesPerSheetSupported == null && limits.collationSupported == null
-        ) {
-            return JobSettingsCheck.NoLimitsReported
-        }
+        val limits = JobSettingLimits.fromPrinterReport(
+            capabilitiesJson = printer.capabilitiesJson,
+            paperSizes = printer.supportedPaperSizes,
+            paperSources = printer.supportedPaperSources,
+            colorModes = printer.supportedColorModes,
+            duplexModes = printer.supportedDuplexModes,
+            qualities = printer.supportedQualities,
+            mediaTypes = printer.supportedMediaTypes
+        )
+        if (!limits.hasAnyLimit) return JobSettingsCheck.NoLimitsReported
         return JobSettingsCheck.Checked(JobSettingsValidator.validate(settings, limits))
     }
 
