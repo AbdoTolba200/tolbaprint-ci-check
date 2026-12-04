@@ -99,6 +99,7 @@ import com.mtolba.printerhubpro.printing.UsabilityEvidence
 import com.mtolba.printerhubpro.printing.TransportDecision
 import com.mtolba.printerhubpro.printing.TransportDecisionPolicy
 import com.mtolba.printerhubpro.printing.PdfPageRotator
+import com.mtolba.printerhubpro.printing.PresetAdjustment
 import com.mtolba.printerhubpro.printing.PresetCapabilityCheck
 import com.mtolba.printerhubpro.printing.PresetCapabilityStamp
 import com.mtolba.printerhubpro.printing.PresetValidationResult
@@ -726,6 +727,15 @@ class PrinterRepository(
     @Volatile private var interruptedSendDialogAvailable = false
     fun setInterruptedSendDialogAvailable(available: Boolean) { interruptedSendDialogAvailable = available }
     fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
+
+    // Spec 7.3: what the last payload build changed because the printer does not list the stored
+    // default. Keyed by printer, newest build wins, empty when the last build changed nothing. It
+    // is not per submission: a payload does not carry its own adjustments.
+    private val presetAdjustmentsByPrinter = ConcurrentHashMap<String, List<PresetAdjustment>>()
+
+    /** The adaptations the latest payload build made for [printerId], so the screen can say so. */
+    fun lastPresetAdjustments(printerId: String): List<PresetAdjustment> =
+        presetAdjustmentsByPrinter[printerId].orEmpty()
 
     /**
      * Spec 7.3: the violations [JobSettingsValidator] would raise at send time for [printerId] and
@@ -3140,7 +3150,7 @@ class PrinterRepository(
         logPipeline(submissionId, "submission request created key=$submissionKey")
         return runWithSubmissionGuard(
             submissionKey,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            settings = safePayload.toJobSettingsRequest(),
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
@@ -3384,7 +3394,7 @@ class PrinterRepository(
         return runWithSubmissionGuard(
             submissionKey,
             decisionId = decisionId,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            settings = safePayload.toJobSettingsRequest(),
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
@@ -3556,7 +3566,7 @@ class PrinterRepository(
         logPipeline(submissionId, "submission request created key=$submissionKey")
         return runWithSubmissionGuard(
             submissionKey,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            settings = safePayload.toJobSettingsRequest(),
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
@@ -4819,6 +4829,24 @@ class PrinterRepository(
         ).joinToString("|")
     }
 
+    /**
+     * Spec 7.3: every setting the payload carries, for the guard. By the time a payload reaches
+     * the guard, [buildPayload] has already adapted a stored default the printer cannot take (and
+     * recorded that in [lastPresetAdjustments]), so the guard refuses only what is still unsupported.
+     * Output bin is not checked: the printer reports no list for it and none is stored.
+     */
+    private fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
+        copies = copies,
+        pagesPerSheet = 1,
+        collate = false,
+        paperSize = paperSize,
+        paperSource = paperSource,
+        colorMode = colorMode,
+        duplexMode = duplexMode,
+        quality = quality,
+        mediaType = mediaType
+    )
+
     private suspend fun <T> runWithSubmissionGuard(
         key: String,
         /**
@@ -4853,7 +4881,15 @@ class PrinterRepository(
         // A printer that reported nothing yields no limits, and no limits refuse nothing.
         if (settings != null) {
             val limits = printerDao.getAllOnce().firstOrNull { it.id == printerId }?.let {
-                JobSettingLimits.fromCapabilities(it.capabilitiesJson)
+                JobSettingLimits.fromPrinterReport(
+                    capabilitiesJson = it.capabilitiesJson,
+                    paperSizes = it.supportedPaperSizes,
+                    paperSources = it.supportedPaperSources,
+                    colorModes = it.supportedColorModes,
+                    duplexModes = it.supportedDuplexModes,
+                    qualities = it.supportedQualities,
+                    mediaTypes = it.supportedMediaTypes
+                )
             } ?: JobSettingLimits(
                 copiesMin = null,
                 copiesMax = null,
@@ -6733,8 +6769,12 @@ class PrinterRepository(
         )
         val logId = submissionId.ifBlank { nextSubmissionId("PRESET") }
         return when (validation.result) {
-            PresetValidationResult.VALID -> base
+            PresetValidationResult.VALID -> {
+                presetAdjustmentsByPrinter.remove(id)
+                base
+            }
             PresetValidationResult.ADJUSTED -> {
+                presetAdjustmentsByPrinter[id] = validation.adjustments
                 validation.adjustments.forEach { adjustment ->
                     logPipeline(
                         logId,
