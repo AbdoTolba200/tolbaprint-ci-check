@@ -2860,11 +2860,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         val P = com.mtolba.printerhubpro.flutter.PrintPresetsPayload
         return when (check) {
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.PrinterUnknown ->
-                P.validation(P.CheckState.PRINTER_UNKNOWN, emptyList())
+                P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.PRINTER_UNKNOWN, emptyList())
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.NoLimitsReported ->
-                P.validation(P.CheckState.NO_LIMITS_REPORTED, emptyList())
+                P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.NO_LIMITS_REPORTED, emptyList())
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.Checked ->
-                P.validation(P.CheckState.CHECKED, check.violations.map { it.field to it.reason })
+                P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.CHECKED, check.violations.map { it.field to it.reason })
         }
     }
 
