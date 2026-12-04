@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
 import com.mtolba.printerhubpro.printing.JobSettingsValidator
+import com.mtolba.printerhubpro.printing.JobSettingViolation
 import android.Manifest
 import android.content.Context
 import android.content.ContentResolver
@@ -193,6 +194,19 @@ class UncertainResendRefused(val submissionKey: String, reason: String) : Illega
 class UnidentifiedPrinterRefused(val submissionKey: String) : IllegalStateException(
     "This job is not linked to a printer, so it cannot be sent. Choose the printer you want and print again."
 )
+
+/**
+ * Spec 7.3: the answer to "would this job's settings be refused?", asked without sending.
+ * Three states, so "the printer reported no limits" is never read as "no violations".
+ */
+sealed class JobSettingsCheck {
+    /** No printer with this id is stored, so there is nothing to check against. */
+    object PrinterUnknown : JobSettingsCheck()
+    /** The printer reported none of the limits the validator knows. Nothing was checked, nothing is refused. */
+    object NoLimitsReported : JobSettingsCheck()
+    /** At least one limit was reported and the settings were checked; [violations] empty means none broke it. */
+    data class Checked(val violations: List<JobSettingViolation>) : JobSettingsCheck()
+}
 
 private const val NO_PROTOCOL_KNOWN_MESSAGE =
     "No print protocol is known for this printer (it reported none of IPP, RAW or LPD). Refresh the printer or choose a protocol manually."
@@ -712,6 +726,23 @@ class PrinterRepository(
     @Volatile private var interruptedSendDialogAvailable = false
     fun setInterruptedSendDialogAvailable(available: Boolean) { interruptedSendDialogAvailable = available }
     fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
+
+    /**
+     * Spec 7.3: the violations [JobSettingsValidator] would raise at send time for [printerId] and
+     * [settings], without sending. Same limits path as the send guard ([JobSettingLimits.fromCapabilities]
+     * over the stored capabilities), so the answer here is the answer the send would give.
+     */
+    suspend fun checkJobSettings(printerId: String, settings: JobSettingsRequest): JobSettingsCheck {
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
+            ?: return JobSettingsCheck.PrinterUnknown
+        val limits = JobSettingLimits.fromCapabilities(printer.capabilitiesJson)
+        if (limits.copiesMin == null && limits.copiesMax == null &&
+            limits.pagesPerSheetSupported == null && limits.collationSupported == null
+        ) {
+            return JobSettingsCheck.NoLimitsReported
+        }
+        return JobSettingsCheck.Checked(JobSettingsValidator.validate(settings, limits))
+    }
 
     /**
      * Spec 34: what the app can say at start about the jobs that were in flight, in the four terms a
