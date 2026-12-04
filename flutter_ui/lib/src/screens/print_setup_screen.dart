@@ -1,3 +1,4 @@
+import 'seed_draft.dart';
 import '../models/quick_print.dart';
 import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
@@ -370,20 +371,6 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     return '';
   }
 
-  Map<String, Iterable<String>> _seedAllowed(PrintSetupVm setup) {
-    Iterable<String> ids(List<OptionItemVm> l) => l.map((o) => o.id);
-    return {
-      'orientation': ids(setup.orientations),
-      'paperSize': ids(setup.paperSizes),
-      'paperSource': ids(setup.inputTrays),
-      'quality': ids(setup.qualities),
-      'colorMode': ids(setup.colorModes),
-      'duplexMode': ids(setup.duplexModes),
-      'protocol': ids(setup.protocolOptions),
-      'mediaType': ids(setup.mediaTypes),
-    };
-  }
-
   /// 50.4: only options this printer lists right now are taken over.
   /// A provider (when given) answers at once; otherwise the host is asked for
   /// the last confirmed print of this file type on this printer, and the answer
@@ -398,25 +385,12 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final provider = widget.finishedPrints;
     if (provider != null) {
       final last = pickRepeatSettings(provider(), printerId: printerId, docKind: kind);
-      seedFromLastSuccess(last, _seedAllowed(setup))
+      seedFromLastSuccess(last, seedAllowedOptions(setup))
           .forEach(widget.bridge.updatePrintDraftValue);
       return;
     }
-    final untouched = widget.bridge.printDraft;
-    widget.bridge.getLastSuccessfulSettings(printerId, kind).then((last) {
-      if (!mounted || last == null) return;
-      if (widget.bridge.selectedPrinterId != printerId) return;
-      final seed = seedFromLastSuccess(last, _seedAllowed(setup));
-      final current = widget.bridge.printDraft;
-      var changed = false;
-      seed.forEach((key, value) {
-        if (current[key]?.toString() == untouched[key]?.toString() &&
-            current[key]?.toString() != value) {
-          widget.bridge.updatePrintDraftValue(key, value);
-          changed = true;
-        }
-      });
-      if (changed) setState(() => _syncDraft(setup));
+    seedDraftFromHost(widget.bridge, setup, stillValid: () => mounted).then((changed) {
+      if (changed && mounted) setState(() => _syncDraft(setup));
     });
   }
 

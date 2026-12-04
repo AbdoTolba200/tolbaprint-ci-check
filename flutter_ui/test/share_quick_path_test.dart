@@ -433,4 +433,28 @@ void main() {
       b.dispose();
     }
   });
+
+  testWidgets('row 50.4: the share card starts from the last confirmed print, unsupported dropped', (t) async {
+    tall(t);
+    lastSuccess = {'ok': true, 'found': true, 'print': hostPrint({'colorMode': 'COLOR', 'duplex': 'LONG_EDGE'}, printer: 'p2')};
+    final b = await boot([printer('p2', 'Default Two', def: true)]);
+    await pumpShare(t, b, []);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(lastArgs, {'printerId': 'p2', 'fileType': 'pdf'});
+    expect(b.printDraft['colorMode'], 'COLOR');
+    expect(b.printDraft['duplexMode'], 'SIMPLEX');
+    expect(submits, 0, reason: 'seeding sends nothing');
+    b.dispose();
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('row 50.4: the share card keeps the host defaults when nothing is recorded', (t) async {
+    tall(t);
+    final b = await boot([printer('p2', 'Default Two', def: true)]);
+    await pumpShare(t, b, []);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(b.printDraft['colorMode'], 'AUTO');
+    b.dispose();
+    await t.pump(const Duration(seconds: 3));
+  });
 }

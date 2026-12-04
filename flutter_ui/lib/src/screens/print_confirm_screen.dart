@@ -1,3 +1,4 @@
+import 'seed_draft.dart';
 import '../widgets/printer_location_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -936,7 +937,16 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
             return Center(child: Text(l10n.confirmLoadFailed));
           }
 
+          final freshDraft = widget.bridge.printDraft.isEmpty;
           widget.bridge.initializePrintDraft(setup);
+          // 50.4, share one-tap: the card starts from the last confirmed print of
+          // this kind on this printer. Only here (embedded), once per fresh draft.
+          if (freshDraft && widget.embedded) {
+            seedDraftFromHost(widget.bridge, setup, stillValid: () => mounted)
+                .then((changed) {
+              if (changed && mounted) setState(() {});
+            });
+          }
           final draft = widget.bridge.printDraft;
           final copies = _draftInt(draft, 'copies', 1);
           final sheets = estimateSheets(setup, copies);
