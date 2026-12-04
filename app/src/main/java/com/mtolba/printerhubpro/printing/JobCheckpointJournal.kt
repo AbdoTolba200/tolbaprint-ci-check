@@ -528,6 +528,25 @@ class JobCheckpointJournal(
         true
     }
 
+    /**
+     * 36.4: attaches a group to a checkpoint that was begun without one, so the original job is
+     * counted with the recovery parts that follow it. Returns true when the checkpoint now carries
+     * exactly ([groupKey], [partIndex]), including when it already did. Returns false, and changes
+     * nothing, for an unknown key, a blank [groupKey], or a checkpoint that already belongs to a
+     * different group or holds a different part index in the same group: a part is never re-homed.
+     * Works on a finished checkpoint too, since this adds a link and does not rewrite what happened.
+     * The checkpoint's timestamp is left alone, for the same reason as [recordNeeds].
+     */
+    fun assignGroup(key: String, groupKey: String, partIndex: Int = 0): Boolean = synchronized(lock) {
+        if (groupKey.isBlank() || partIndex < 0) return false
+        val cur = items[key] ?: return false
+        if (cur.groupKey != null) return cur.groupKey == groupKey && cur.partIndex == partIndex
+        if (items.values.any { it.groupKey == groupKey && it.partIndex == partIndex }) return false
+        items[key] = cur.copy(groupKey = groupKey, partIndex = partIndex)
+        persist()
+        true
+    }
+
     /** The needs recorded for [key], or null when none were: never an empty set of needs. */
     fun recordedNeeds(key: String): RecordedJobNeeds? = synchronized(lock) { items[key]?.needs }
 
