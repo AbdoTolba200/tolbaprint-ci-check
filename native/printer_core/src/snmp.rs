@@ -853,7 +853,9 @@ fn map_tray_state(level: i32, capacity: i32, status_code: i32) -> String {
     }
     if capacity > 0 {
         let ratio = (level as f64 / capacity as f64) * 100.0;
-        return if ratio <= 10.0 { "LOW" } else { "READY" }.to_string();
+        // LOW at <= 15%, inclusive, the same line as supplies. The spec states no number:
+        // 15 is our choice, matching the Kotlin side, so the app has one LOW number.
+        return if ratio <= 15.0 { "LOW" } else { "READY" }.to_string();
     }
     // Paper is present (level > 0) but capacity is unreported, so the fill
     // ratio cannot be quantified; presence itself is verified evidence.
@@ -872,7 +874,8 @@ fn map_consumable_state(level: i32, max_capacity: i32) -> String {
     }
     if max_capacity > 0 {
         let ratio = (level as f64 / max_capacity as f64) * 100.0;
-        // 15%: the same line the Kotlin side uses, so the app has one LOW number.
+        // LOW at <= 15%, inclusive. The spec states no number: 15 is our choice, the same
+        // line the Kotlin side uses, so the app has one LOW number.
         if ratio <= 15.0 {
             return "LOW".to_string();
         }
@@ -1390,6 +1393,15 @@ mod tests {
         assert_eq!(map_tray_state(8, 10, -1), "READY");
     }
 
+    /// Area E (spec 31.11), written, not compiled, not run. Spec states no number; LOW is
+    /// <= 15% inclusive for trays and supplies alike (our choice).
+    #[test]
+    fn tray_low_line_is_fifteen_percent_inclusive() {
+        assert_eq!(map_tray_state(14, 100, -1), "LOW");
+        assert_eq!(map_tray_state(15, 100, -1), "LOW");
+        assert_eq!(map_tray_state(16, 100, -1), "READY");
+    }
+
     #[test]
     fn paper_present_without_capacity_is_ready() {
         assert_eq!(map_tray_state(120, -1, -1), "READY");
@@ -1435,6 +1447,7 @@ mod tests {
         assert_eq!(map_consumable_state(12, 100), "LOW");
         assert_eq!(map_consumable_state(16, 100), "OK");
         assert_eq!(map_consumable_state(30, 200), "LOW");
+        assert_eq!(map_consumable_state(14, 100), "LOW");
     }
 }
 

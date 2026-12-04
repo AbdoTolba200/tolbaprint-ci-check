@@ -507,11 +507,13 @@ fn derive_tray_truth(trays: &[MergedTray]) -> String {
     if trays.iter().all(|tray| tray.state == "UNSUPPORTED") {
         return "UNSUPPORTED".to_string();
     }
+    // Paper counts as present above 15%: LOW is <= 15 inclusive everywhere. The spec states
+    // no number; 15 is our choice, matching the Kotlin side.
     // A printer-level "out of paper" claim requires that no tray holds paper;
     // one empty bypass tray next to a full tray must not report EMPTY.
     let has_reported_paper = trays
         .iter()
-        .any(|tray| tray.state == "READY" || tray.level_percent > 10);
+        .any(|tray| tray.state == "READY" || tray.level_percent > 15);
     if has_reported_paper {
         return "READY".to_string();
     }
@@ -709,6 +711,15 @@ mod tests {
     fn unknown_tray_states_do_not_become_empty() {
         let trays = vec![tray("UNKNOWN", -1), tray("NOT_REPORTED", -1)];
         assert_eq!(derive_tray_truth(&trays), "UNKNOWN");
+    }
+
+    /// Area E (spec 31.11), written, not compiled, not run: a tray not marked READY is
+    /// low at 14 and 15 and holds paper at 16.
+    #[test]
+    fn tray_paper_present_only_above_fifteen_percent() {
+        assert_eq!(derive_tray_truth(&[tray("UNKNOWN", 14)]), "LOW");
+        assert_eq!(derive_tray_truth(&[tray("UNKNOWN", 15)]), "LOW");
+        assert_eq!(derive_tray_truth(&[tray("UNKNOWN", 16)]), "READY");
     }
 
     #[test]
