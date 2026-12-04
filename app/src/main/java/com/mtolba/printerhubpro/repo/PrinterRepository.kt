@@ -580,6 +580,61 @@ class PrinterRepository(
     }
 
     /**
+     * 34.4 / 34.7 / 34.19 / 36.4: the recovery plan for a job that stopped, from the journal and the saved printers.
+     * Returns null (nothing invented) when the journal does not hold the job, did not record what it needed, or
+     * does not know its unit plan (copies x pages). Units come from the journal's three watermarks through
+     * PrintRecoveryPlanner.collectEvidence; no printer report is read here, so the evidence note says
+     * "journal only" and a submitted-but-unconfirmed unit stays UNKNOWN, never resent. Candidates are the saved,
+     * visible printers the app currently believes reachable, plus the original (always present so the planner can
+     * check it). The default policy asks the user; automatic continuation and splitting across printers stay off.
+     * Written, not compiled, not run.
+     */
+    fun recoveryPlanFor(
+        originalKey: String,
+        policy: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Policy =
+            com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Policy(),
+        nowMs: Long = System.currentTimeMillis()
+    ): com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan? {
+        val cp = jobJournal.get(originalKey) ?: return null
+        val needs = cp.needs?.toJobNeeds() ?: return null
+        val progress = cp.progress
+        if (progress.totalUnits <= 0) return null
+        val intake = com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.collectEvidence(
+            copies = progress.copies,
+            pagesPerCopy = progress.pagesPerCopy,
+            lastSubmittedUnit = progress.lastSubmittedUnit,
+            lastAcceptedUnit = progress.lastAcceptedUnit,
+            lastConfirmedUnit = progress.lastConfirmedUnit,
+            printer = null,
+            originJobId = originalKey
+        )
+        val saved = runBlocking { printerDao.getAllOnce() }
+        val candidates = saved
+            .filter { it.id == cp.printerId || !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
+            .map { PrintDecisionInputs.snapshot(it, nowMs) }
+            .filter { it.printerId == cp.printerId || it.reachable == true }
+        return com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
+            jobId = originalKey,
+            needs = needs,
+            progress = intake.units,
+            originalPrinterId = cp.printerId,
+            originalMayStillBeRunning = intake.originalMayStillBeRunning,
+            candidates = candidates,
+            policy = policy,
+            nowMs = nowMs
+        )
+    }
+
+    /** What recoveryPlanFor could not read, in the user's terms (for the approval screen). Empty list = nothing missing. */
+    fun recoveryEvidenceGaps(originalKey: String): List<String> {
+        val progress = jobJournal.get(originalKey)?.progress ?: return listOf("The job is not in the journal.")
+        return com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.collectEvidence(
+            progress.copies, progress.pagesPerCopy, progress.lastSubmittedUnit, progress.lastAcceptedUnit,
+            progress.lastConfirmedUnit, null, originalKey
+        ).gaps
+    }
+
+    /**
      * Spec §31: re-check a tray the user picked by hand against the job before sending, and offer a
      * monochrome fallback when a colour supply is low and black is fine. Read-only.
      */
