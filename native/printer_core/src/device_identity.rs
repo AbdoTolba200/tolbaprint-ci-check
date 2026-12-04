@@ -5,6 +5,7 @@
 //! Written, not compiled, not run (area E, batch E1).
 
 use crate::capabilities::models::{ColorMode, PrinterCapabilities, PrinterDevice};
+use crate::discovery::discovery_result::DiscoveredDevice;
 use crate::identity::detect_vendor;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -87,20 +88,52 @@ pub const IDENTITY_FIELD_NAMES: [&str; 13] = [
     "connection_type",
 ];
 
+/// The facts one printer has been observed with, in the shape the identity assembly
+/// reads them. Every field is what a source actually said; an empty string or `None`
+/// means that source did not report it, and the assembly then leaves the field unknown.
+pub struct IdentityInputs<'a> {
+    /// The printer's name, used for the model only when no device id names one.
+    pub name: &'a str,
+    pub vendor: &'a str,
+    pub ip: &'a str,
+    pub hostname: &'a str,
+    /// The MAC the discovery record carries (ARP or mDNS), when one was read.
+    pub mac_address: Option<&'a str>,
+    /// A serial the discovery record carries, when one was read outside the device id.
+    pub serial_number: Option<&'a str>,
+    pub connection_type: &'a str,
+    pub device_id: Option<&'a str>,
+    pub capabilities: Option<&'a PrinterCapabilities>,
+    pub pjl_config: Option<&'a str>,
+}
+
+fn non_empty_opt(value: Option<&str>) -> Option<String> {
+    value.and_then(non_empty)
+}
+
+/// How the printer was reached. A discovery record exists because the device answered at
+/// an address on the network, so that is what the record proves; a device with no address
+/// on it says nothing and stays unknown. USB, Bluetooth and Wi-Fi Direct are not part of a
+/// network discovery record and are never claimed here.
+fn discovery_connection_type(device: &DiscoveredDevice) -> &'static str {
+    let ip = device.ip_address.trim();
+    if ip.is_empty() || ip == "0.0.0.0" {
+        ""
+    } else {
+        "Network"
+    }
+}
+
 impl DeviceIdentity {
-    /// Build from what discovery recorded. `pjl_config` is the printer's own
-    /// `@PJL INFO CONFIG` text when the PJL probe got one: the only source of a
-    /// firmware version here, and only when the device printed one. Technology, MAC
-    /// and the multifunction flag still have no source, so they stay `None`.
-    pub fn from_sources(
-        device: &PrinterDevice,
-        device_id: Option<&str>,
-        capabilities: Option<&PrinterCapabilities>,
-        pjl_config: Option<&str>,
-    ) -> DeviceIdentity {
-        let parsed = device_id.map(DeviceId::parse).unwrap_or_default();
-        let resolved = resolve_model(&device.model, &parsed);
-        let color = capabilities.and_then(|caps| {
+    /// The identity of one printer from everything observed about it. `pjl_config` is
+    /// the printer's own `@PJL INFO CONFIG` text when the PJL probe got one: the only
+    /// source of a firmware version here, and only when the device printed one. The MAC
+    /// and the serial come from the discovery record when it read one; technology and
+    /// the multifunction flag still have no source, so they stay `None`.
+    pub fn from_inputs(inputs: &IdentityInputs) -> DeviceIdentity {
+        let parsed = inputs.device_id.map(DeviceId::parse).unwrap_or_default();
+        let resolved = resolve_model(inputs.name, &parsed);
+        let color = inputs.capabilities.and_then(|caps| {
             let has_color = caps.color_modes.contains(&ColorMode::Color);
             let has_mono = caps.color_modes.contains(&ColorMode::Monochrome);
             match (has_color, has_mono) {
@@ -110,21 +143,71 @@ impl DeviceIdentity {
             }
         });
         DeviceIdentity {
-            manufacturer: resolved.vendor.or_else(|| non_empty(&device.vendor)),
+            manufacturer: resolved.vendor.or_else(|| non_empty(inputs.vendor)),
             model: resolved.model,
-            serial_number: parsed.serial_number,
-            firmware_version: pjl_config
+            serial_number: parsed
+                .serial_number
+                .or_else(|| non_empty_opt(inputs.serial_number)),
+            firmware_version: inputs
+                .pjl_config
                 .and_then(crate::capabilities::pjl_extractor::parse_config_firmware),
             device_description: parsed.description,
             device_type: parsed.class,
             printer_technology: None,
             color,
             multifunction: None,
-            mac_address: None,
-            ip_address: non_empty(&device.ip),
-            hostname: non_empty(&device.hostname),
-            connection_type: non_empty(&device.discovery_method),
+            mac_address: non_empty_opt(inputs.mac_address),
+            ip_address: non_empty(inputs.ip),
+            hostname: non_empty(inputs.hostname),
+            connection_type: non_empty(inputs.connection_type),
         }
+    }
+
+    /// Build from a device the engine already holds. The device carries no MAC and no
+    /// serial, so those stay unknown here; [DeviceIdentity::from_discovery] reads the
+    /// discovery record, which has them when discovery read one.
+    pub fn from_sources(
+        device: &PrinterDevice,
+        device_id: Option<&str>,
+        capabilities: Option<&PrinterCapabilities>,
+        pjl_config: Option<&str>,
+    ) -> DeviceIdentity {
+        DeviceIdentity::from_inputs(&IdentityInputs {
+            name: &device.model,
+            vendor: &device.vendor,
+            ip: &device.ip,
+            hostname: &device.hostname,
+            mac_address: None,
+            serial_number: None,
+            connection_type: &device.discovery_method,
+            device_id,
+            capabilities,
+            pjl_config,
+        })
+    }
+
+    /// Spec 4.1/4.2: the same assembly fed by a discovery record, so the MAC and the
+    /// serial discovery read reach the identity instead of being dropped. A record with
+    /// no MAC (the usual case on a routed network) leaves the field unknown, never
+    /// blank-filled.
+    pub fn from_discovery(
+        device: &DiscoveredDevice,
+        device_id: Option<&str>,
+        capabilities: Option<&PrinterCapabilities>,
+        pjl_config: Option<&str>,
+    ) -> DeviceIdentity {
+        DeviceIdentity::from_inputs(&IdentityInputs {
+            name: &device.model,
+            vendor: &device.vendor,
+            ip: &device.ip_address,
+            hostname: device.hostname.as_deref().unwrap_or(""),
+            mac_address: device.mac_address.as_deref(),
+            serial_number: device.serial_number.as_deref(),
+            connection_type: discovery_connection_type(device),
+            device_id,
+            capabilities,
+            pjl_config,
+        })
     }
 
     /// The spec-4.2 fields that are still unknown, in spec order. The UI shows these
@@ -440,6 +523,53 @@ mod tests {
         assert_eq!(ident.connection_type, None);
         assert_eq!(ident.model, None);
         assert_eq!(ident.color, None);
+    }
+
+    /// Row 4.2: the MAC and the serial discovery read are part of the identity; a record
+    /// that carries neither leaves both fields unknown rather than blank.
+    #[test]
+    fn row_4_2_mac_and_serial_come_from_the_discovery_record() {
+        let mut discovered = DiscoveredDevice::new("192.168.1.31".to_string());
+        discovered.hostname = Some("hp4000.local".to_string());
+        discovered.mac_address = Some("3c:d9:2b:00:00:01".to_string());
+        discovered.serial_number = Some("CN12AB3CDE".to_string());
+        discovered.vendor = "HP".to_string();
+        discovered.model = "HP LaserJet 4000".to_string();
+
+        let ident = DeviceIdentity::from_discovery(&discovered, None, None, None);
+        assert_eq!(ident.mac_address.as_deref(), Some("3c:d9:2b:00:00:01"));
+        assert_eq!(ident.serial_number.as_deref(), Some("CN12AB3CDE"));
+        assert_eq!(ident.ip_address.as_deref(), Some("192.168.1.31"));
+        assert_eq!(ident.hostname.as_deref(), Some("hp4000.local"));
+        assert_eq!(ident.connection_type.as_deref(), Some("Network"));
+        assert_eq!(ident.model.as_deref(), Some("HP LaserJet 4000"));
+        assert!(!ident.unknown_fields().contains(&"mac_address"));
+        assert!(!ident.unknown_fields().contains(&"serial_number"));
+
+        // The device id is the device's own statement, so its serial wins over the one
+        // discovery read elsewhere.
+        let with_id = DeviceIdentity::from_discovery(
+            &discovered,
+            Some("MFG:HP;MDL:LaserJet 4000;SN:ABC123;"),
+            None,
+            None,
+        );
+        assert_eq!(with_id.serial_number.as_deref(), Some("ABC123"));
+
+        // No MAC on the record (the usual case behind a router): unknown, never blank.
+        let bare = DiscoveredDevice::new("192.168.1.40".to_string());
+        let none = DeviceIdentity::from_discovery(&bare, None, None, None);
+        assert_eq!(none.mac_address, None);
+        assert!(none.unknown_fields().contains(&"mac_address"));
+        assert_eq!(none.ip_address.as_deref(), Some("192.168.1.40"));
+
+        // A record with no address proves no connection type.
+        let mut no_ip = DiscoveredDevice::new(String::new());
+        no_ip.ip_address = String::new();
+        assert_eq!(
+            DeviceIdentity::from_discovery(&no_ip, None, None, None).connection_type,
+            None
+        );
     }
 
     #[test]
