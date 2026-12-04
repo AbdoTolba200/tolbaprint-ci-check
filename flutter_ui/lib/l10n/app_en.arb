@@ -691,5 +691,11 @@
   "setupValidationNotChecked": "These settings could not be checked with the printer, so printing is held.",
   "webHttpWarning": "This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.",
   "discoveryNoneYetTitle": "No printers found yet",
-  "continueNeedsPrinter": "Choose a printer from the list to continue."
+  "continueNeedsPrinter": "Choose a printer from the list to continue.",
+  "sharedIntakeTitle": "A file was shared to TolbaPrint",
+  "sharedIntakeOpen": "Open to print",
+  "sharedIntakeDismiss": "Dismiss",
+  "sharedIntakeFailed": "The shared file could not be opened.",
+  "sharedIntakeFirstOnly": "{count} files were shared. Only the first one opens.",
+  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}}
 }

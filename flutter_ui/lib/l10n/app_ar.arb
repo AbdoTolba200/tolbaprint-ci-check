@@ -939,5 +939,11 @@
   "setupValidationNotChecked": "مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.",
   "webHttpWarning": "تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.",
   "discoveryNoneYetTitle": "لم يتم العثور على طابعات بعد",
-  "continueNeedsPrinter": "اختر طابعة من القائمة للمتابعة."
+  "continueNeedsPrinter": "اختر طابعة من القائمة للمتابعة.",
+  "sharedIntakeTitle": "تمت مشاركة ملف مع TolbaPrint",
+  "sharedIntakeOpen": "فتح للطباعة",
+  "sharedIntakeDismiss": "تجاهل",
+  "sharedIntakeFailed": "تعذّر فتح الملف المشارك.",
+  "sharedIntakeFirstOnly": "تمت مشاركة {count} ملفات. يُفتح الأول فقط.",
+  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}}
 }
