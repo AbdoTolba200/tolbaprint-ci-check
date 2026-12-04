@@ -992,10 +992,59 @@ def _modern_checks(checker, run):
                   "%r ppm against a %r s job" % (ppm, pacing))
 
 
+def _plain(value):
+    """A comparable form of a scenario spec.
+
+    Tray and Supply are plain classes with no __eq__, so two device specs built from the
+    same code compare unequal by identity. This turns them into (class, fields) so the
+    comparison is about the device, not about which object was built first.
+    """
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if hasattr(value, "__dict__"):
+        return (type(value).__name__, _plain(vars(value)))
+    return value
+
+
+def _modern_alias_checks(checker):
+    """The two IPPS scenario keys have to describe the same device.
+
+    The runner maps one scenario key to one simulator scenario and one
+    tools/sim/steps/<key>.sh, so a second flow against the same printer needs a second
+    key. If the two device specs drift, a screenshot from one run stops being comparable
+    with the other and nothing on screen would show it. This compares the specs.
+    """
+    key = "scenario aliases"
+    first = scenarios.SCENARIOS.get("modern-ipps")
+    second = scenarios.SCENARIOS.get("modern-ipps-print")
+    missing = [name for name, spec in (("modern-ipps", first),
+                                       ("modern-ipps-print", second)) if spec is None]
+    if not checker.check(key, "both IPPS scenario keys exist", not missing,
+                         "missing: %s" % missing):
+        return
+    checker.check(key, "the two keys serve the same device",
+                  _plain(first["device"]) == _plain(second["device"]),
+                  "the device specs differ")
+    shared = ("policy", "ipp", "snmp", "lpd", "raw", "mdns", "credentials")
+    differing = [name for name in shared if _plain(first[name]) != _plain(second[name])]
+    checker.check(key, "the two keys serve the same transport, pacing and credentials",
+                  not differing, "differing: %s" % differing)
+    checker.check(key, "each key owns its own device spec, so one run cannot edit the other",
+                  first["device"] is not second["device"])
+    checker.check(key, "the two keys carry different contracts",
+                  first["expected"] != second["expected"])
+    checker.check(key, "the print key's contract names a job, not just a reading",
+                  any("job" in line.lower() for line in second["expected"]),
+                  "no expectation mentions a job")
+
+
 def run(verbose=True, only=None):
     checker = Checker(verbose=verbose)
     print("TolbaPrint simulator self-test")
     print("=" * 78)
+    _modern_alias_checks(checker)
     _codec_checks(checker)
     _allow_list_checks(checker)
     _pjl_checks(checker)

@@ -1006,15 +1006,14 @@ scenario(
 # ---------------------------------------------------------------------------
 # 26. A modern device over IPPS
 # ---------------------------------------------------------------------------
-scenario(
-    "modern-ipps",
-    title="Modern IPPS printer: the full IPP Everywhere attribute set",
-    intent="A current network printer reached over IPPS, reporting what a modern client "
-           "asks for: identity and type, rated speed, the media combinations each tray "
-           "can feed, supplies as printer-supply, PWG Raster capabilities and the job "
-           "template defaults. It is the control case for 'does the app read a modern "
-           "device', next to the thinner devices the other scenarios describe.",
-    device=_base_device(
+def _modern_device():
+    """The one modern device both IPPS scenarios serve.
+
+    A factory, not one shared dict: each scenario gets its own spec, so nothing a run
+    does to a device spec can reach the other scenario. It is also the only place this
+    device is written down, so the two scenarios cannot drift apart.
+    """
+    return _base_device(
         profile="everywhere",
         info="TolbaPrint Lab LP-200, IPPS",
         media_supported=[A4, LETTER, LEGAL],
@@ -1034,7 +1033,18 @@ scenario(
         dns_sd_name="TolbaPrint Lab LP-200",
         state_message="",
         job_hold_until_supported=["indefinite"],
-    ),
+    )
+
+
+scenario(
+    "modern-ipps",
+    title="Modern IPPS printer: the full IPP Everywhere attribute set",
+    intent="A current network printer reached over IPPS, reporting what a modern client "
+           "asks for: identity and type, rated speed, the media combinations each tray "
+           "can feed, supplies as printer-supply, PWG Raster capabilities and the job "
+           "template defaults. It is the control case for 'does the app read a modern "
+           "device', next to the thinner devices the other scenarios describe.",
+    device=_modern_device(),
     policy={"complete_after": 2.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
     ipp={"mode": "answer", "tls": True},
     snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
@@ -1070,6 +1080,54 @@ scenario(
     ],
     proves=["IPPS transport", "the IPP Everywhere attribute set", "two trays and their "
             "media combinations", "supplies as printer-supply", "PWG Raster capabilities"],
+)
+
+
+# ---------------------------------------------------------------------------
+# 27. The same modern device, driven by the print path
+# ---------------------------------------------------------------------------
+scenario(
+    "modern-ipps-print",
+    title="Modern IPPS printer: the print path",
+    intent="The same device as modern-ipps, with its own scenario key because the runner "
+           "maps one key to one simulator scenario and one tools/sim/steps/<key>.sh. The "
+           "device, its answers and its pacing are identical on purpose: where "
+           "modern-ipps reads the printer's screens, this one sends a job and watches it "
+           "finish, so a difference between the two runs is the app, never the printer.",
+    device=_modern_device(),
+    policy={"complete_after": 2.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
+    ipp={"mode": "answer", "tls": True},
+    snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
+          "users": ({"name": DEFAULT_V3_USER, "auth": DEFAULT_V3_AUTH,
+                     "priv": DEFAULT_V3_PRIV},)},
+    lpd={"mode": "answer"},
+    raw={"mode": "answer", "pjl": "answer"},
+    mdns={"hostname": "tolbaprint-lab"},
+    credentials={
+        "ipp": (DEFAULT_IPP_USER, DEFAULT_IPP_PASSWORD, "not required"),
+        "snmp_community": DEFAULT_COMMUNITY,
+        "snmp_v3": (DEFAULT_V3_USER, DEFAULT_V3_AUTH, DEFAULT_V3_PRIV),
+        "lpd_queue": "lp",
+    },
+    expected=[
+        "The app adds the printer and reaches the print settings screen: the device "
+        "answers Get-Printer-Attributes on its IPP port and its IPPS port.",
+        "The paper size control offers the A4 this device reports as media-default and "
+        "ready in Tray 1.",
+        "The paper source control offers the trays this device reports: Tray 1 (A4) and "
+        "Tray 2 (Letter).",
+        "Print-Job is accepted and the job follows the device's own states to completed "
+        "in about 2.5 s, at the 24 impressions per minute the device reports.",
+        "The completed state is labelled as coming from the printer, not estimated.",
+    ],
+    must_not=[
+        "must not report the job as completed before the device says so",
+        "must not offer a paper size, a tray or a colour mode the device does not report",
+        "must not treat a self-signed certificate as a valid one without saying so",
+        "must not report the plain-IPP answer as the secure one",
+    ],
+    proves=["the print path against a modern device", "job pacing at the reported speed",
+            "one device serving two scenario keys with the same answers"],
 )
 
 
