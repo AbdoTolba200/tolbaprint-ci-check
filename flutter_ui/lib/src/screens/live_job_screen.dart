@@ -600,7 +600,7 @@ class _StatusCenter extends StatelessWidget {
             ),
             child: Center(
               child: AnimatedSwitcher(
-                duration: TolbaMotion.medium,
+                duration: TolbaMotion.of(context, TolbaMotion.medium),
                 child: !isTerminal
                     ? Column(
                         key: ValueKey('live-ring-${active.status}'),
@@ -659,7 +659,7 @@ class _StatusCenter extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         AnimatedContainer(
-          duration: TolbaMotion.medium,
+          duration: TolbaMotion.of(context, TolbaMotion.medium),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           decoration: BoxDecoration(
             color: statusColor.withValues(alpha: 0.1),
