@@ -62,7 +62,8 @@ def find(nodes, rx):
     for n in nodes:
         if n.label and re.fullmatch(rx, n.label, re.I): return n
 def tap(n):
-    adb("shell", "input", "tap", str(n.cx), str(n.cy))
+    # a 120 ms press (swipe on one point) is more reliable on Flutter than an instant `input tap`
+    adb("shell", "input", "swipe", str(n.cx), str(n.cy), str(n.cx), str(n.cy), "120")
 def back(): adb("shell", "input", "keyevent", "4")
 def swipe_up(): adb("shell", "input", "swipe", str(W // 2), str(int(H * .75)), str(W // 2), str(int(H * .25)), "300")
 def in_app():
@@ -104,7 +105,13 @@ for _ in range(8):
     nodes = capture(f"onb-{i:02d}")
     nxt = find(nodes, r"next.*")
     fin = find(nodes, r"(let.?s start|let.?s go|get started|start|done|finish|start printing).*")
-    if nxt: tap(nxt)
+    if nxt:
+        before = sig(nodes); tap(nxt); time.sleep(2)
+        if sig(dump()) == before:
+            log(f"onboarding page {i}: press on '{nxt.label}' did not change the page, trying horizontal swipe")
+            adb("shell", "input", "swipe", str(int(W * .85)), str(int(H * .4)), str(int(W * .15)), str(int(H * .4)), "250"); time.sleep(2)
+            if sig(dump()) == before:
+                log(f"onboarding page {i}: swipe did not change the page either")
     elif fin: log(f"onboarding finish via '{fin.label}'"); tap(fin); time.sleep(4); break
     else:
         unreachable.append(f"onboarding page {i}: no Next/Start control found"); break
