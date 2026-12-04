@@ -88,12 +88,15 @@ pub const IDENTITY_FIELD_NAMES: [&str; 13] = [
 ];
 
 impl DeviceIdentity {
-    /// Build from what discovery recorded. Firmware, technology, MAC and the
-    /// multifunction flag have no source here, so they stay `None` until one reports them.
+    /// Build from what discovery recorded. `pjl_config` is the printer's own
+    /// `@PJL INFO CONFIG` text when the PJL probe got one: the only source of a
+    /// firmware version here, and only when the device printed one. Technology, MAC
+    /// and the multifunction flag still have no source, so they stay `None`.
     pub fn from_sources(
         device: &PrinterDevice,
         device_id: Option<&str>,
         capabilities: Option<&PrinterCapabilities>,
+        pjl_config: Option<&str>,
     ) -> DeviceIdentity {
         let parsed = device_id.map(DeviceId::parse).unwrap_or_default();
         let resolved = resolve_model(&device.model, &parsed);
@@ -110,7 +113,8 @@ impl DeviceIdentity {
             manufacturer: resolved.vendor.or_else(|| non_empty(&device.vendor)),
             model: resolved.model,
             serial_number: parsed.serial_number,
-            firmware_version: None,
+            firmware_version: pjl_config
+                .and_then(crate::capabilities::pjl_extractor::parse_config_firmware),
             device_description: parsed.description,
             device_type: parsed.class,
             printer_technology: None,
@@ -159,6 +163,17 @@ pub enum ModelBasis {
     NameOnly,
     /// Nothing usable.
     Unknown,
+}
+
+impl ModelBasis {
+    /// The wire name used in the identity JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModelBasis::DeviceId => "deviceId",
+            ModelBasis::NameOnly => "nameOnly",
+            ModelBasis::Unknown => "unknown",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -237,6 +252,123 @@ impl NetworkInfo {
     }
 }
 
+/// The thirteen spec-4.2 fields as the wire object the JNI layer returns. Keys are
+/// camelCase like the rest of the identity JSON; a field no source reported is null,
+/// and the same names appear in `unknownIdentityFields`.
+fn device_identity_json(identity: &DeviceIdentity) -> serde_json::Value {
+    serde_json::json!({
+        "manufacturer": identity.manufacturer,
+        "model": identity.model,
+        "serialNumber": identity.serial_number,
+        "firmwareVersion": identity.firmware_version,
+        "deviceDescription": identity.device_description,
+        "deviceType": identity.device_type,
+        "printerTechnology": identity.printer_technology,
+        "color": identity.color,
+        "multifunction": identity.multifunction,
+        "macAddress": identity.mac_address,
+        "ipAddress": identity.ip_address,
+        "hostname": identity.hostname,
+        "connectionType": identity.connection_type,
+    })
+}
+
+/// The identity fields a bare identity string can support: the device id when the text
+/// carries one (`MFG:`/`MDL:`/`SN:`), otherwise the name alone, plus a firmware version
+/// only when the printer stated one over PJL. Colour, technology, multifunction, MAC and
+/// the network facts need sources this call does not have, so they stay unknown.
+pub fn from_identity_text(raw: &str, pjl_config: Option<&str>) -> DeviceIdentity {
+    let parsed = DeviceId::parse(raw);
+    let resolved = resolve_model(raw, &parsed);
+    DeviceIdentity {
+        manufacturer: resolved.vendor,
+        model: resolved.model,
+        serial_number: parsed.serial_number,
+        firmware_version: pjl_config
+            .and_then(crate::capabilities::pjl_extractor::parse_config_firmware),
+        device_description: parsed.description,
+        device_type: parsed.class,
+        printer_technology: None,
+        color: None,
+        multifunction: None,
+        mac_address: None,
+        ip_address: None,
+        hostname: None,
+        connection_type: None,
+    }
+}
+
+/// The identity JSON the JNI layer returns: the string classifier's fields unchanged,
+/// plus `deviceIdentity` (thirteen spec-4.2 fields), `unknownIdentityFields` (the ones
+/// still unknown, in spec order) and `modelBasis` (spec 4.5: deviceId / nameOnly /
+/// unknown). Additive keys only.
+pub fn identity_wire_json(raw: &str, pjl_config: Option<&str>) -> serde_json::Value {
+    let analysis = crate::identity::analyze_identity(raw);
+    let identity = from_identity_text(raw, pjl_config);
+    let basis = resolve_model(raw, &DeviceId::parse(raw)).basis;
+    let mut out = serde_json::to_value(&analysis).unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(object) = out.as_object_mut() {
+        object.insert("deviceIdentity".to_string(), device_identity_json(&identity));
+        object.insert(
+            "unknownIdentityFields".to_string(),
+            serde_json::json!(identity.unknown_fields()),
+        );
+        object.insert("modelBasis".to_string(), serde_json::json!(basis.as_str()));
+    }
+    out
+}
+
+/// Epoch milliseconds to a UTC instant; absent, zero or negative means not recorded.
+fn epoch_ms(value: Option<&serde_json::Value>) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    let ms = value?.as_i64()?;
+    if ms <= 0 {
+        return None;
+    }
+    Utc.timestamp_millis_opt(ms).single()
+}
+
+/// Spec 4.3 network block for the wire, filled from the facts discovery actually
+/// observed: `supportedProtocols`, `openPorts`, `responseTimeMs`, `lastSeenMs`,
+/// `lastSuccessfulCommunicationMs`, `signalDbm`. Anything absent stays empty or null;
+/// a successful-communication time without a measured response time keeps the time and
+/// leaves the response time null rather than inventing a zero.
+pub fn network_wire_json(facts: &serde_json::Value) -> serde_json::Value {
+    let mut info = NetworkInfo::default();
+    if let Some(list) = facts.get("supportedProtocols").and_then(|v| v.as_array()) {
+        for protocol in list.iter().filter_map(|v| v.as_str()) {
+            info.record_protocol(protocol);
+        }
+    }
+    if let Some(list) = facts.get("openPorts").and_then(|v| v.as_array()) {
+        for port in list.iter().filter_map(|v| v.as_u64()) {
+            if let Ok(port) = u16::try_from(port) {
+                info.record_open_port(port);
+            }
+        }
+    }
+    info.response_time_ms = facts.get("responseTimeMs").and_then(|v| v.as_u64());
+    info.last_seen = epoch_ms(facts.get("lastSeenMs"));
+    info.last_successful_communication = epoch_ms(facts.get("lastSuccessfulCommunicationMs"));
+    if info.last_seen.is_none() {
+        info.last_seen = info.last_successful_communication;
+    }
+    info.signal_dbm = facts
+        .get("signalDbm")
+        .and_then(|v| v.as_i64())
+        .and_then(|dbm| i32::try_from(dbm).ok());
+    serde_json::json!({
+        "supportedProtocols": info.supported_protocols,
+        "openPorts": info.open_ports,
+        "responseTimeMs": info.response_time_ms,
+        "lastSeen": info.last_seen.map(|at| at.to_rfc3339()),
+        "lastSuccessfulCommunication": info
+            .last_successful_communication
+            .map(|at| at.to_rfc3339()),
+        "signalDbm": info.signal_dbm,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +402,7 @@ mod tests {
             &device("hp-office", "", "192.168.1.20", "hp4000.local", "mdns"),
             Some(id),
             Some(&caps),
+            None,
         );
         assert_eq!(ident.manufacturer.as_deref(), Some("HP"));
         assert_eq!(ident.model.as_deref(), Some("LaserJet 4000"));
@@ -293,7 +426,7 @@ mod tests {
 
     #[test]
     fn row_4_2_empty_discovery_strings_are_not_values() {
-        let ident = DeviceIdentity::from_sources(&device("", "", " ", "", ""), None, None);
+        let ident = DeviceIdentity::from_sources(&device("", "", " ", "", ""), None, None, None);
         assert_eq!(ident.ip_address, None);
         assert_eq!(ident.hostname, None);
         assert_eq!(ident.connection_type, None);
@@ -305,12 +438,12 @@ mod tests {
     fn row_4_2_colour_is_monochrome_only_when_the_device_said_so() {
         let mut caps = PrinterCapabilities::default();
         assert_eq!(
-            DeviceIdentity::from_sources(&device("x", "", "", "", ""), None, Some(&caps)).color,
+            DeviceIdentity::from_sources(&device("x", "", "", "", ""), None, Some(&caps), None).color,
             None
         );
         caps.color_modes = vec![ColorMode::Monochrome];
         assert_eq!(
-            DeviceIdentity::from_sources(&device("x", "", "", "", ""), None, Some(&caps)).color,
+            DeviceIdentity::from_sources(&device("x", "", "", "", ""), None, Some(&caps), None).color,
             Some(false)
         );
     }
@@ -386,5 +519,126 @@ mod tests {
         assert_eq!(id.model.as_deref(), Some("L3250"));
         assert_eq!(id.command_set.as_deref(), Some("ESCPL2"));
         assert_eq!(id.serial_number, None);
+    }
+
+    /// Spec 4.2 firmware: the PJL config is the one source, and only when the printer
+    /// printed a version there. Without it the field stays unknown, never guessed.
+    #[test]
+    fn row_4_2_firmware_comes_from_the_pjl_config_the_device_printed() {
+        let with = DeviceIdentity::from_sources(
+            &device("hp-office", "", "192.168.1.20", "hp4000.local", "mdns"),
+            None,
+            None,
+            Some("@PJL INFO CONFIG\r\nFWVER=20240115\r\nCOLOR=ON\r\n"),
+        );
+        assert_eq!(with.firmware_version.as_deref(), Some("20240115"));
+        assert!(!with.unknown_fields().contains(&"firmware_version"));
+
+        let without = DeviceIdentity::from_sources(
+            &device("hp-office", "", "192.168.1.20", "hp4000.local", "mdns"),
+            None,
+            None,
+            Some("COLOR=ON\r\n"),
+        );
+        assert_eq!(without.firmware_version, None);
+        assert!(without.unknown_fields().contains(&"firmware_version"));
+    }
+
+    /// The identity JSON keeps every field the app already reads and adds the thirteen
+    /// spec-4.2 fields, the unknown list and the model basis. Nothing existing is renamed.
+    #[test]
+    fn row_4_2_identity_wire_json_is_additive_and_names_its_unknowns() {
+        let id = "MFG:HP;MDL:LaserJet 4000;SN:ABC123;DES:HP LaserJet 4000;CLS:PRINTER;";
+        let json = identity_wire_json(id, Some("FWVER=20240115"));
+        for existing in [
+            "normalizedIdentity",
+            "vendor",
+            "modelFamily",
+            "deviceClass",
+            "confidenceScore",
+            "isLegacy",
+            "isVirtual",
+            "aliasHits",
+            "reasons",
+        ] {
+            assert!(json.get(existing).is_some(), "{existing} disappeared from the identity JSON");
+        }
+        let identity = json.get("deviceIdentity").expect("deviceIdentity block");
+        assert_eq!(identity["manufacturer"], serde_json::json!("HP"));
+        assert_eq!(identity["model"], serde_json::json!("LaserJet 4000"));
+        assert_eq!(identity["serialNumber"], serde_json::json!("ABC123"));
+        assert_eq!(identity["firmwareVersion"], serde_json::json!("20240115"));
+        assert_eq!(identity["deviceDescription"], serde_json::json!("HP LaserJet 4000"));
+        assert_eq!(identity["deviceType"], serde_json::json!("PRINTER"));
+        assert_eq!(identity["printerTechnology"], serde_json::Value::Null);
+        assert_eq!(identity["macAddress"], serde_json::Value::Null);
+        assert_eq!(identity["multifunction"], serde_json::Value::Null);
+        assert_eq!(json["modelBasis"], serde_json::json!("deviceId"));
+        let unknown: Vec<String> = json["unknownIdentityFields"]
+            .as_array()
+            .expect("unknown list")
+            .iter()
+            .map(|v| v.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(
+            unknown,
+            vec![
+                "printer_technology".to_string(),
+                "color".to_string(),
+                "multifunction".to_string(),
+                "mac_address".to_string(),
+                "ip_address".to_string(),
+                "hostname".to_string(),
+                "connection_type".to_string(),
+            ]
+        );
+    }
+
+    /// A bare printer name is used for the model only because nothing finer exists, and
+    /// the JSON says so through modelBasis (spec 4.5).
+    #[test]
+    fn row_4_5_identity_json_says_when_the_name_was_all_there_was() {
+        let json = identity_wire_json("Brother HL-L2350DW", None);
+        assert_eq!(json["modelBasis"], serde_json::json!("nameOnly"));
+        assert_eq!(json["deviceIdentity"]["model"], serde_json::json!("Brother HL-L2350DW"));
+        assert_eq!(json["deviceIdentity"]["serialNumber"], serde_json::Value::Null);
+        assert_eq!(json["deviceIdentity"]["firmwareVersion"], serde_json::Value::Null);
+    }
+
+    /// Spec 4.3 on the wire: all six fields are always present, filled only from what
+    /// discovery observed. An absent fact is empty or null, never a zero.
+    #[test]
+    fn row_4_3_network_wire_json_carries_six_fields_and_invents_none() {
+        let empty = network_wire_json(&serde_json::json!({}));
+        assert_eq!(empty["supportedProtocols"], serde_json::json!([]));
+        assert_eq!(empty["openPorts"], serde_json::json!([]));
+        assert_eq!(empty["responseTimeMs"], serde_json::Value::Null);
+        assert_eq!(empty["lastSeen"], serde_json::Value::Null);
+        assert_eq!(empty["lastSuccessfulCommunication"], serde_json::Value::Null);
+        assert_eq!(empty["signalDbm"], serde_json::Value::Null);
+
+        let seen_ms = 1_764_000_000_000i64;
+        let filled = network_wire_json(&serde_json::json!({
+            "supportedProtocols": ["IPP", "SNMP", "IPP"],
+            "openPorts": [631, 9100, 631],
+            "responseTimeMs": 42,
+            "lastSeenMs": seen_ms,
+            "lastSuccessfulCommunicationMs": seen_ms,
+            "signalDbm": -58,
+        }));
+        assert_eq!(filled["supportedProtocols"], serde_json::json!(["IPP", "SNMP"]));
+        assert_eq!(filled["openPorts"], serde_json::json!([631, 9100]));
+        assert_eq!(filled["responseTimeMs"], serde_json::json!(42));
+        assert!(filled["lastSeen"].as_str().expect("rfc3339").contains('T'));
+        assert_eq!(filled["lastSeen"], filled["lastSuccessfulCommunication"]);
+        assert_eq!(filled["signalDbm"], serde_json::json!(-58));
+
+        // A successful communication with no measured response time keeps the time and
+        // leaves the response time null rather than inventing a zero.
+        let no_timing = network_wire_json(&serde_json::json!({
+            "lastSuccessfulCommunicationMs": seen_ms,
+        }));
+        assert!(no_timing["lastSuccessfulCommunication"].is_string());
+        assert_eq!(no_timing["responseTimeMs"], serde_json::Value::Null);
     }
 }

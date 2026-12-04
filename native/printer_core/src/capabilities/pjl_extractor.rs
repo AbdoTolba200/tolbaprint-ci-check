@@ -15,6 +15,9 @@ pub struct PjlCapabilityResult {
     pub capabilities: PrinterCapabilities,
     pub confidence: f32,
     pub raw_responses: HashMap<String, String>,
+    /// Firmware version only when the printer stated one in `@PJL INFO CONFIG`
+    /// (`FWVER=` / `VERSION=`). `None` means the device did not say, never a guess.
+    pub firmware_version: Option<String>,
 }
 
 /// PJL capability extractor
@@ -69,6 +72,7 @@ impl PjlCapabilityExtractor {
         let mut capabilities = PrinterCapabilities::new();
         let mut raw_responses = HashMap::new();
         let mut confidence = 0.0;
+        let mut firmware_version: Option<String> = None;
 
         // Query printer info
         if let Some(info) = self.query_pjl_info(&mut stream, "@PJL INFO STATUS") {
@@ -84,6 +88,7 @@ impl PjlCapabilityExtractor {
             // Only a value the printer states counts. The word alone asserts nothing, and a
             // printer that says OFF or NOT INSTALLED adds nothing to the lists.
             let features = parse_config_features(&config);
+            firmware_version = parse_config_firmware(&config);
             if features.color == Some(true) {
                 capabilities.color_modes.push(ColorMode::Color);
             }
@@ -115,6 +120,7 @@ impl PjlCapabilityExtractor {
                 capabilities,
                 confidence,
                 raw_responses,
+                firmware_version,
             })
         } else {
             None
@@ -197,6 +203,27 @@ fn parse_config_features(config: &str) -> PjlConfigFeatures {
     out
 }
 
+/// The firmware version a printer states in `@PJL INFO CONFIG`, if it states one.
+/// Reads `FWVER=` or `VERSION=` with a non-empty value; the first such line wins.
+/// Nothing is inferred: a device that does not print one leaves this `None`, and the
+/// identity layer then reports firmware as unknown rather than inventing a number.
+pub fn parse_config_firmware(config: &str) -> Option<String> {
+    for line in config.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_uppercase();
+        if key != "FWVER" && key != "VERSION" {
+            continue;
+        }
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +273,39 @@ mod tests {
     fn config_cmyk_key_is_read_like_color() {
         assert_eq!(parse_config_features("CMYK=ON").color, Some(true));
         assert_eq!(parse_config_features("CMYK=OFF").color, Some(false));
+    }
+
+    /// Spec 4.2 firmware: only a version the printer prints counts.
+    #[test]
+    fn row_4_2_firmware_is_read_from_what_the_printer_states() {
+        assert_eq!(
+            parse_config_firmware("@PJL INFO CONFIG\r\nFWVER=20240115\r\n").as_deref(),
+            Some("20240115")
+        );
+        assert_eq!(
+            parse_config_firmware("VERSION=4.12.3\r\nCOLOR=ON\r\n").as_deref(),
+            Some("4.12.3")
+        );
+        // Case-insensitive key, trimmed value.
+        assert_eq!(
+            parse_config_firmware("fwver =  1.0a ").as_deref(),
+            Some("1.0a")
+        );
+        // First stated version wins when the printer prints two.
+        assert_eq!(
+            parse_config_firmware("FWVER=1.0\r\nVERSION=2.0\r\n").as_deref(),
+            Some("1.0")
+        );
+    }
+
+    /// Silence, an empty value, and the word inside another key are not a version.
+    #[test]
+    fn row_4_2_firmware_is_unknown_when_the_printer_does_not_state_it() {
+        assert_eq!(parse_config_firmware(""), None);
+        assert_eq!(parse_config_firmware("COLOR=ON\r\nDUPLEX=INSTALLED\r\n"), None);
+        assert_eq!(parse_config_firmware("FWVER=\r\n"), None);
+        assert_eq!(parse_config_firmware("FWVER=   \r\n"), None);
+        assert_eq!(parse_config_firmware("NOTES=FWVER=9.9\r\n"), None);
+        assert_eq!(parse_config_firmware("FWVER\r\n"), None);
     }
 }

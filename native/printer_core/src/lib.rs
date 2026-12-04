@@ -27,8 +27,9 @@ use discovery::{
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
+use device_identity::{identity_wire_json, network_wire_json};
 use identity::{
-    analyze_identity, confidence_score, detect_model_family, detect_vendor, normalize_identity,
+    confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
     cancel_job, get_job_attributes, get_printer_attributes, last_seen_tls_fingerprint, print_job,
@@ -284,20 +285,28 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
         let raw = to_rust_string(env, input);
-        let analysis = analyze_identity(&raw);
-        let json = serde_json::to_string(&analysis).unwrap_or_else(|_| {
-            safe_json_string(json!({
-                "normalizedIdentity": normalize_identity(&raw),
-                "vendor": "",
-                "modelFamily": "generic_network",
-                "deviceClass": "Unknown",
-                "confidenceScore": 0,
-                "isLegacy": false,
-                "isVirtual": false,
-                "aliasHits": [],
-                "reasons": ["Rust identity serialization failed."]
-            }))
-        });
+        // Spec 4.2/4.5: the classifier's fields plus the thirteen identity fields, the
+        // unknown list and how the model was resolved. Additive keys only.
+        let json = safe_json_string(identity_wire_json(&raw, None));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Spec 4.3: the network block for one printer, from the facts discovery observed.
+/// `facts_json` is an object with any of supportedProtocols, openPorts, responseTimeMs,
+/// lastSeenMs, lastSuccessfulCommunicationMs, signalDbm; anything absent stays empty or
+/// null. Malformed input yields the all-unknown block, never an invented value.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeNetworkInfo(
+    mut env: JNIEnv,
+    _class: JClass,
+    facts_json: JString,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let raw = to_rust_string(env, facts_json);
+        let facts = serde_json::from_str::<serde_json::Value>(&raw)
+            .unwrap_or_else(|_| json!({}));
+        let json = safe_json_string(network_wire_json(&facts));
         env.new_string(json).unwrap().into_raw()
     })
 }
