@@ -44,11 +44,11 @@ _json_escape() {
 
 shot() {
   # shot <label>: a full screenshot in the artifact directory.
-  "$ADB" -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true
+  command "$ADB" -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true
 }
 
 adb() {
-  "$ADB" -s "$SERIAL" "$@"
+  command "$ADB" -s "$SERIAL" "$@"
 }
 
 ui() {

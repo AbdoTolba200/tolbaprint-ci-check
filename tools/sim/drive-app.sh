@@ -68,7 +68,6 @@ if [ -f "$STEPS" ]; then
   exec 9>&1
   BASH_XTRACEFD=9
   PS4='+${BASH_SOURCE##*/}:${LINENO}: '
-  set -x
   # shellcheck disable=SC1090
   . "$STEPS"
   say "steps finished"

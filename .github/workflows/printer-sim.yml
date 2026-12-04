@@ -247,11 +247,18 @@ jobs:
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
             --quiet > "$GITHUB_WORKSPACE/sim-logs/simulator.out" 2>&1 &
           echo $! > "$GITHUB_WORKSPACE/sim-logs/simulator.pid"
-          for port in 631 515 9100; do
+          for port in 631 6631 9100; do
+            bound=no
             for attempt in $(seq 1 60); do
-              if (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; then break; fi
+              if (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; then bound=yes; break; fi
               sleep 0.5
             done
+            if [ "$bound" != yes ]; then
+              echo "::error::simulator did not bind port $port within 30s"
+              echo "--- simulator.out ---"; cat "$GITHUB_WORKSPACE/sim-logs/simulator.out" || true
+              ss -tln || true
+              exit 1
+            fi
           done
           ls -l "$GITHUB_WORKSPACE/sim-logs"
 
@@ -274,7 +281,7 @@ jobs:
             adb shell am start -W -n com.mtolba.printerhubpro/.MainActivity
             sleep 10
             adb exec-out screencap -p > artifacts/01-launch.png
-            bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts
+            bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
             adb exec-out screencap -p > artifacts/02-after-drive.png
             adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
             adb logcat -d > artifacts/logcat.txt || true
