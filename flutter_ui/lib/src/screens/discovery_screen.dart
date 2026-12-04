@@ -289,32 +289,11 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           const SizedBox(height: 20),
 
           // Truthful counters — animated count-up, no fabricated progress.
-          Row(
-            children: [
-              Expanded(
-                child: _CountTile(
-                  label: l10n.discScanned,
-                  value: progress.scannedCount,
-                  icon: Icons.lan_outlined,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _CountTile(
-                  label: l10n.discCandidates,
-                  value: progress.candidateCount,
-                  icon: Icons.device_hub_outlined,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _CountTile(
-                  label: l10n.discConfirmed,
-                  value: progress.confirmedCount,
-                  icon: Icons.print,
-                  emphasized: true,
-                ),
-              ),
+          _CountTiles(
+            tiles: [
+              (label: l10n.discScanned, value: progress.scannedCount, icon: Icons.lan_outlined, emphasized: false),
+              (label: l10n.discCandidates, value: progress.candidateCount, icon: Icons.device_hub_outlined, emphasized: false),
+              (label: l10n.discConfirmed, value: progress.confirmedCount, icon: Icons.print, emphasized: true),
             ],
           ),
           const SizedBox(height: 20),
@@ -559,6 +538,64 @@ class _StageRow extends StatelessWidget {
 
 /// Truthful count tile — the number comes straight from the bridge VM and
 /// counts up to it; nothing is synthesized while the value is 0.
+/// The three counters. Side by side when every label's longest word fits its tile at the current width and
+/// text size; otherwise stacked full width, so a word is never broken in the middle ("Confirme" / "d").
+class _CountTiles extends StatelessWidget {
+  const _CountTiles({required this.tiles});
+
+  final List<({String label, int value, IconData icon, bool emphasized})> tiles;
+
+  static const double _gap = 12;
+  // _CountTile padding (14 each side) plus its 1 dp border each side.
+  static const double _tileChrome = 14 * 2 + 2;
+
+  bool _fitsSideBySide(BuildContext context, double width) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    final inner = (width - _gap * (tiles.length - 1)) / tiles.length - _tileChrome;
+    for (final t in tiles) {
+      for (final word in t.label.split(RegExp(r'\s+'))) {
+        if (word.isEmpty) continue;
+        final painter = TextPainter(
+          text: TextSpan(text: word, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        if (painter.width > inner) return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tile(({String label, int value, IconData icon, bool emphasized}) t) =>
+        _CountTile(label: t.label, value: t.value, icon: t.icon, emphasized: t.emphasized);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_fitsSideBySide(context, constraints.maxWidth)) {
+          return Row(
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: _gap),
+                Expanded(child: tile(tiles[i])),
+              ],
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const SizedBox(height: _gap),
+              tile(tiles[i]),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _CountTile extends StatelessWidget {
   const _CountTile({
     required this.label,

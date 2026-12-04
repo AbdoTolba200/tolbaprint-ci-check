@@ -300,6 +300,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
             StaggeredEntrance(
               index: 0,
               child: EmptyState(
+                compact: true,
                 icon: Icons.upload_file_rounded,
                 title: l10n.previewNoFileTitle,
                 message: pfs(l10n.localeName, 'sourceRecentEmpty'),
