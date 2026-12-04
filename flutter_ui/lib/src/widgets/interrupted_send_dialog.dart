@@ -87,6 +87,7 @@ Future<InterruptedChoice?> showInterruptedSendDialog(
   required bool canContinue,
   int? totalPages,
   InterruptedSendVm? send,
+  String printerName = '',
 }) {
   return showDialog<InterruptedChoice>(
     context: context,
@@ -95,6 +96,7 @@ Future<InterruptedChoice?> showInterruptedSendDialog(
       canContinue: canContinue,
       totalPages: totalPages,
       send: send,
+      printerName: printerName,
     ),
   );
 }
@@ -145,7 +147,8 @@ Future<bool?> showOutsideOriginalSelectionDialog(
 enum _PageMode { continueFrom, selectPages }
 
 class _InterruptedSendDialog extends StatefulWidget {
-  const _InterruptedSendDialog({required this.canContinue, this.totalPages, this.send});
+  const _InterruptedSendDialog({required this.canContinue, this.totalPages, this.send, this.printerName = ''});
+  final String printerName;
   final bool canContinue;
   final int? totalPages;
   final InterruptedSendVm? send;
@@ -197,6 +200,16 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
             Text(widget.send == null
                 ? t('body')
                 : interruptedBody(widget.send!, lang)),
+            // 36.4: which printer this part of the job went to. Shown only when the
+            // printer is known by name; no name is made up.
+            if (widget.printerName.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${lang == 'ar' ? 'الطابعة' : 'Printer'}: ${widget.printerName.trim()}',
+                key: const ValueKey('interrupted-printer-name'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
             // The record is evidence, not proof: the choice stays the user's, and the
             // line only appears when there is something to be evidence about.
             if (widget.send?.hasUnits == true) ...[

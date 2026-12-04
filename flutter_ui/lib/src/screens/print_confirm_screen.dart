@@ -447,7 +447,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     // them, without them it says it cannot tell. It changes the wording only; the choices
     // and their availability are unchanged.
     final choice = await showInterruptedSendDialog(context,
-        canContinue: isPdf, totalPages: total, send: pending);
+        canContinue: isPdf,
+        totalPages: total,
+        send: pending,
+        printerName: widget.bridge.printerById(printerId)?.displayName ?? '');
     if (choice == null || !mounted) return;
     // The PIN was cleared after the failed attempt: never re-send a secure job without it.
     if (_lastAttemptHadPin && _pinController.text.isEmpty) {
