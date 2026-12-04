@@ -1,8 +1,9 @@
-//! Spec 4.2, 4.3, 4.5: the identity and network facts of one printer, one field each,
-//! and `None` for every field the device did not give. Nothing here is guessed:
-//! an empty string from discovery is "not recorded", not a value.
+//! Spec 4.1, 4.2, 4.3, 4.4, 4.5: the identity, network and device facts of one printer,
+//! one field each, and `None` for every field the device did not give. Nothing here is
+//! guessed: an empty string from discovery is "not recorded", not a value.
 //!
-//! Written, not compiled, not run (area E, batch E1).
+//! Compiled and run: declared in src/lib.rs, and the row 4 tests below run in the Rust
+//! suite (`cargo test --lib`).
 
 use crate::capabilities::models::{
     ColorMode, FinishingOption, PrinterCapabilities, PrinterDevice,
