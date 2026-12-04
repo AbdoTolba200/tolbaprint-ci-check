@@ -187,6 +187,7 @@ jobs:
     name: sim / ${{ matrix.scenario }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         scenario: ${{ fromJson(needs.prepare.outputs.scenarios) }}
     steps:
