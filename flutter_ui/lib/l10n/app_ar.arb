@@ -923,5 +923,16 @@
   "genericUnknown": "غير معروف",
   "genericUnavailable": "غير متاح",
   "genericNotReported": "لم تُبلَّغ",
-  "genericShare": "مشاركة"
+  "genericShare": "مشاركة",
+  "presetsTitle": "قوالب الطابعة",
+  "presetsUnavailable": "تعذّرت قراءة قوالب الطابعة دي.",
+  "presetsUnknown": "مش معروف للطابعة دي: إمكانياتها غير معروفة.",
+  "presetsFits": "مناسب للطابعة دي",
+  "presetsRefused": "مش مناسب للطابعة دي:",
+  "presetsApplies": "بيتطبّق زي ما هو",
+  "presetsAdjusted": "بيتطبّق مع تعديلات:",
+  "presetsAdjustmentsNotReported": "الطابعة مقلتش غيّرت إيه.",
+  "presetsStoredTitle": "القوالب المحفوظة عندي",
+  "presetsNoneStored": "لسه مفيش قوالب محفوظة للطابعة دي.",
+  "presetsApply": "تطبيق"
 }

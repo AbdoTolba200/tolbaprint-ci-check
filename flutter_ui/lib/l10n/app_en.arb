@@ -675,5 +675,16 @@
   "genericUnknown": "Unknown",
   "genericUnavailable": "Unavailable",
   "genericNotReported": "Not reported",
-  "genericShare": "Share"
+  "genericShare": "Share",
+  "presetsTitle": "Printer presets",
+  "presetsUnavailable": "Could not read this printer's presets.",
+  "presetsUnknown": "Can't tell for this printer: its capabilities are unknown.",
+  "presetsFits": "Fits this printer",
+  "presetsRefused": "Not for this printer:",
+  "presetsApplies": "Applies as saved",
+  "presetsAdjusted": "Applied with changes:",
+  "presetsAdjustmentsNotReported": "The printer did not say what it changed.",
+  "presetsStoredTitle": "My saved presets",
+  "presetsNoneStored": "No saved presets for this printer yet.",
+  "presetsApply": "Apply"
 }
