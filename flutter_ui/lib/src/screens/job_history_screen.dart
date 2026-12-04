@@ -1,4 +1,5 @@
 import '../widgets/history_tiles.dart';
+import '../models/numeral_style.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
@@ -48,6 +49,16 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
   String _searchQuery = '';
   String? _error;
 
+  void _onNumeralsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.bridge.numerals.addListener(_onNumeralsChanged);
+  }
+
   /// One shared action gate: while a delete/clear/retry/cancel/export round
   /// trip is in flight, every mutating action is disabled (no double fires,
   /// no interleaved confirm sheets).
@@ -55,6 +66,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
 
   @override
   void dispose() {
+    widget.bridge.numerals.removeListener(_onNumeralsChanged);
     _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -341,6 +353,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
 
     Widget buildCard(JobVm job) => _HistoryJobCard(
           job: job,
+          numerals: widget.bridge.numerals.value,
           statusColor: _statusColor(job.status),
           statusLabel: _statusLabel(l10n, job.status),
           badgeVariant: _badgeVariant(job.status),
@@ -483,8 +496,11 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                             ExpansionTile(
                               key: Key('history-group-more-${group.first.id}'),
                               title: Text(
-                                historyText(l10n.localeName, 'similarMore',
-                                    '${group.length - 1}'),
+                                historyText(
+                                    l10n.localeName,
+                                    'similarMore',
+                                    applyNumerals('${group.length - 1}',
+                                        widget.bridge.numerals.value)),
                               ),
                               subtitle: group.any((j) =>
                                       _statusLabel(l10n, j.status) !=
@@ -531,6 +547,7 @@ List<List<JobVm>> _groupSimilarJobs(List<JobVm> jobs) {
 class _HistoryJobCard extends StatelessWidget {
   const _HistoryJobCard({
     required this.job,
+    required this.numerals,
     required this.statusColor,
     required this.statusLabel,
     required this.badgeVariant,
@@ -544,6 +561,7 @@ class _HistoryJobCard extends StatelessWidget {
   });
 
   final JobVm job;
+  final NumeralStyle numerals;
   final Color statusColor;
   final String statusLabel;
   final StatusBadgeVariant badgeVariant;
@@ -617,7 +635,7 @@ class _HistoryJobCard extends StatelessWidget {
                       if (job.createdAtText.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          job.createdAtText,
+                          applyNumerals(job.createdAtText, numerals),
                           style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),

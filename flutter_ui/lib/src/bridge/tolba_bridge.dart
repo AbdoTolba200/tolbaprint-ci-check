@@ -12,6 +12,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/numeral_style.dart';
 import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
 import '../models/device_classification.dart';
@@ -241,6 +242,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         if (result != null) {
           _hydrateBootstrap(result);
           hydrated = true;
+          unawaited(loadNumeralStyle());
         }
       } catch (e) {
         bootstrapError = e;
@@ -1494,6 +1496,47 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     await _tick();
     return (result?.cast<String, dynamic>() ??
         {'submitted': false, 'error': 'No response'});
+  }
+
+  // ---- Numeral style (spec 50.72). Host: getNumeralStyle / setNumeralStyle.
+  // The host says "western" or "arabicIndic" (or null when never chosen); the
+  // model says western or hindi. Null keeps the western default and is not
+  // written back.
+
+  /// The saved choice. Every screen that shows a date or a count reads it.
+  late final NumeralPreference numerals =
+      NumeralPreference(save: _saveNumeralStyle);
+
+  static NumeralStyle? _numeralFromHost(Object? v) => switch (v) {
+        'western' => NumeralStyle.western,
+        'arabicIndic' => NumeralStyle.hindi,
+        _ => null,
+      };
+
+  /// Reads the saved choice. A host that cannot answer leaves the default.
+  Future<void> loadNumeralStyle() async {
+    if (kIsWeb || _disposed) return;
+    try {
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('getNumeralStyle');
+      if (raw == null || raw['ok'] != true || _disposed) return;
+      final style = _numeralFromHost(raw['numeralStyle']);
+      if (style != null) numerals.value = style;
+    } catch (_) {}
+  }
+
+  Future<void> _saveNumeralStyle(NumeralStyle style) async {
+    if (kIsWeb) throw StateError('numeral style needs the host');
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'setNumeralStyle',
+      {'numeralStyle': style == NumeralStyle.hindi ? 'arabicIndic' : 'western'},
+    );
+    // Only an ok reply that echoes the choice counts as saved.
+    if (raw == null ||
+        raw['ok'] != true ||
+        _numeralFromHost(raw['numeralStyle']) != style) {
+      throw StateError('numeral style not saved');
+    }
   }
 
   /// `getUndoHoldState` — the state of one undo hold. Keys: state, remainingMs,

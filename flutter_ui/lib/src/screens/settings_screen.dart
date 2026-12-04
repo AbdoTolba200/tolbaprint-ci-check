@@ -20,6 +20,7 @@ import '../widgets/skeleton.dart';
 import 'brain_strings.dart';
 import 'cloud_consent_sheet.dart';
 import '../dialect/arabic_dialect.dart';
+import '../models/numeral_style.dart';
 import 'memory_screen.dart';
 import 'saved_suggestions_screen.dart';
 import '../widgets/status_badge.dart';
@@ -102,6 +103,50 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     _refreshKeyStatus();
     _refreshWebState();
     _loadNotifPrefs();
+  }
+
+  /// 50.72: Western or Arabic-Indic digits. Saved by the host; if the host does
+  /// not keep it the choice goes back and the user is told.
+  Future<void> _pickNumerals(BuildContext context) async {
+    final bridge = widget.bridge;
+    final picked = await showDialog<NumeralStyle>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('الأرقام'),
+        children: [
+          for (final o in const <(NumeralStyle, String)>[
+            (NumeralStyle.western, '0123456789  أرقام عربية'),
+            (NumeralStyle.hindi, '٠١٢٣٤٥٦٧٨٩  أرقام هندية'),
+          ])
+            SimpleDialogOption(
+              key: Key('numeral-option-${o.$1.name}'),
+              onPressed: () => Navigator.of(ctx).pop(o.$1),
+              child: Semantics(
+                inMutuallyExclusiveGroup: true,
+                checked: bridge.numerals.value == o.$1,
+                child: Row(
+                  children: [
+                    Icon(
+                      bridge.numerals.value == o.$1
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(o.$2)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final saved = await bridge.numerals.choose(picked);
+    if (!mounted || saved) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('لم يُحفظ اختيار الأرقام، حاول مرة أخرى')),
+    );
   }
 
   Future<void> _pickDialect(BuildContext context) async {
@@ -1483,6 +1528,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   bs('ar', 'dialect.title'), () => _pickDialect(context)),
               _divider(),
             ],
+            _navTile(context, Icons.pin_outlined, 'الأرقام',
+                () => _pickNumerals(context),
+                key: const Key('settings-numerals-tile')),
+            _divider(),
             _navTile(context, Icons.help_outline_rounded, l10n.settingsHelpTile,
                 () => widget.setSection(AppSection.help)),
             _divider(),
@@ -1514,9 +1563,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     );
   }
 
-  Widget _navTile(BuildContext context, IconData icon, String title, VoidCallback onTap) {
+  Widget _navTile(BuildContext context, IconData icon, String title, VoidCallback onTap,
+      {Key? key}) {
     return _mt(
       ListTile(
+        key: key,
         contentPadding: EdgeInsets.zero,
         leading: Container(
           padding: const EdgeInsets.all(8),
