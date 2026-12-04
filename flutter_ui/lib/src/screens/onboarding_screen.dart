@@ -33,13 +33,13 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
 
   void _next() {
     if (_index < widget.pages.length - 1) {
-      _controller.nextPage(duration: TolbaMotion.slow, curve: TolbaMotion.emphasized);
+      _controller.nextPage(duration: TolbaMotion.of(context, TolbaMotion.slow), curve: TolbaMotion.emphasized);
     }
   }
 
   void _previous() {
     if (_index > 0) {
-      _controller.previousPage(duration: TolbaMotion.slow, curve: TolbaMotion.emphasized);
+      _controller.previousPage(duration: TolbaMotion.of(context, TolbaMotion.slow), curve: TolbaMotion.emphasized);
     }
   }
 
@@ -144,7 +144,7 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                           final active = i == _index;
                           return AnimatedContainer(
                             key: Key('onb-dot-$i'),
-                            duration: const Duration(milliseconds: 400),
+                            duration: TolbaMotion.of(context, TolbaMotion.slow),
                             margin: const EdgeInsets.symmetric(horizontal: 4),
                             width: active ? 32 : 8,
                             height: 8,
