@@ -59,3 +59,87 @@ class PrintGroupRecoveryTest {
         assertNull(PrintGroupRecovery.plan(j, "missing"))
     }
 }
+
+/** 36.4: group-aware retention and the recovery-on-start report. Written, not compiled, not run. */
+class PrintGroupRetentionAndStartTest {
+    private var now = 1_000L
+    private val day = 24L * 60 * 60 * 1000
+    private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { now }, retentionMs = day)
+
+    private fun done(j: JobCheckpointJournal, key: String, g: String, idx: Int) {
+        j.begin(key, "p$idx", g, idx); j.markSending(key); j.markAccepted(key)
+        j.markCompletedConfirmed(key, "printer reported completed")
+    }
+
+    @Test
+    fun `a finished part is kept while a sibling is still open, however old`() {
+        val j = journal()
+        done(j, "a", "g", 0)
+        j.begin("b", "p1", "g", 1)
+        now += 3 * day
+        j.begin("trigger", "px")
+        assertEquals(listOf("a", "b"), j.partsOf("g").map { it.idempotencyKey })
+    }
+
+    @Test
+    fun `a group is dropped whole only when all parts are terminal and old`() {
+        val j = journal()
+        done(j, "a", "g", 0)
+        now += day / 2
+        done(j, "b", "g", 1)
+        now += day - 1 // a is over 24h old, b is not
+        j.begin("t1", "px")
+        assertEquals(2, j.partsOf("g").size)
+        now += 2
+        j.begin("t2", "px")
+        assertTrue(j.partsOf("g").isEmpty())
+    }
+
+    @Test
+    fun `a group of failed and finished parts is kept together then dropped together`() {
+        val j = journal()
+        done(j, "a", "g", 0)
+        j.begin("b", "p1", "g", 1); j.markSending("b"); j.markFailed("b", "refused")
+        now += day - 1
+        j.begin("t1", "px")
+        assertEquals(2, j.partsOf("g").size)
+        now += 2
+        j.begin("t2", "px")
+        assertTrue(j.partsOf("g").isEmpty())
+    }
+
+    @Test
+    fun `an ungrouped finished job is still pruned on its own`() {
+        val j = journal()
+        j.begin("solo", "p"); j.markSending("solo"); j.markAccepted("solo")
+        j.markCompletedConfirmed("solo", "printer reported completed")
+        now += day + 1
+        j.begin("t", "px")
+        assertNull(j.get("solo"))
+    }
+
+    @Test
+    fun `the start report plans a split job with the finished sibling from the journal`() {
+        val j = journal()
+        done(j, "a", "g", 0)
+        j.begin("b", "p1", "g", 1); j.markSending("b")
+        val recovered = j.recoverAfterRestart()
+        assertEquals(listOf("b"), recovered.map { it.idempotencyKey })
+        val report = PrintRecoveryOnStart.report(recovered, now, j::partsOf)
+        val g = report.groups.single()
+        assertEquals("g", g.groupKey)
+        assertEquals(2, g.parts.size)
+        assertFalse(g.done)
+        assertEquals(listOf("b"), g.uncertainKeys)
+        assertEquals("g", report.items.single().groupKey)
+        val noJournal = PrintRecoveryOnStart.report(recovered, now)
+        assertEquals(1, noJournal.groups.single().parts.size)
+    }
+
+    @Test
+    fun `a report with no split job has no groups`() {
+        val j = journal()
+        j.begin("solo", "p"); j.markSending("solo")
+        assertTrue(PrintRecoveryOnStart.report(j.recoverAfterRestart(), now, j::partsOf).groups.isEmpty())
+    }
+}

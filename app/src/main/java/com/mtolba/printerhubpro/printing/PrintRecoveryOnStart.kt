@@ -65,7 +65,10 @@ object PrintRecoveryOnStart {
         val totalUnits: Int?,
         val state: RecoveryState,
         /** The journal's own note for this checkpoint, passed through unchanged. */
-        val recordedDetail: String
+        val recordedDetail: String,
+        /** 36.4: set when this job is one part of a job split across printers. */
+        val groupKey: String? = null,
+        val partIndex: Int? = null
     ) {
         /** True when the record cannot say how much of the job printed. */
         val unmeasured: Boolean get() = state == RecoveryState.NO_PROGRESS_RECORDED
@@ -83,20 +86,37 @@ object PrintRecoveryOnStart {
         val terminalCount: Int,
         val needsAttentionCount: Int,
         /** Jobs whose fate the record cannot describe at all. */
-        val unmeasuredCount: Int
+        val unmeasuredCount: Int,
+        /** 36.4: one plan per split job found among the checkpoints. Empty when nothing was split. */
+        val groups: List<PrintGroupRecovery.GroupPlan> = emptyList()
     ) {
         val needsAttention: List<RecoveryItem> get() = items.filter { it.state != RecoveryState.TERMINAL }
         val isEmpty: Boolean get() = items.isEmpty()
     }
 
     /** Builds the report for every checkpoint the journal holds, newest first is not assumed: order is the caller's. */
-    fun report(checkpoints: List<JobCheckpoint>, nowMs: Long): Report {
+    /**
+     * [partsOf] gives every recorded part of a group (pass `journal::partsOf`). Without it a group is
+     * planned from [checkpoints] alone, which can miss a finished sibling, so a caller that has the
+     * journal should pass it.
+     */
+    fun report(
+        checkpoints: List<JobCheckpoint>,
+        nowMs: Long,
+        partsOf: ((String) -> List<JobCheckpoint>)? = null
+    ): Report {
         val items = checkpoints.map { describe(it, nowMs) }
+        val groups = checkpoints.mapNotNull { it.groupKey }.distinct().mapNotNull { key ->
+            val parts = (partsOf?.invoke(key)?.takeIf { it.isNotEmpty() }
+                ?: checkpoints.filter { it.groupKey == key }).sortedBy { it.partIndex ?: Int.MAX_VALUE }
+            if (parts.isEmpty()) null else PrintGroupRecovery.plan(GroupStatus.of(key, parts))
+        }
         return Report(
             items = items,
             terminalCount = items.count { it.state == RecoveryState.TERMINAL },
             needsAttentionCount = items.count { it.state != RecoveryState.TERMINAL },
-            unmeasuredCount = items.count { it.state == RecoveryState.NO_PROGRESS_RECORDED }
+            unmeasuredCount = items.count { it.state == RecoveryState.NO_PROGRESS_RECORDED },
+            groups = groups
         )
     }
 
@@ -123,7 +143,9 @@ object PrintRecoveryOnStart {
             remainingUnits = if (hasPlan) progress.remainingUnits else null,
             totalUnits = if (hasPlan) total else null,
             state = state,
-            recordedDetail = checkpoint.detail
+            recordedDetail = checkpoint.detail,
+            groupKey = checkpoint.groupKey,
+            partIndex = checkpoint.partIndex
         )
     }
 }

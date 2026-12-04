@@ -606,12 +606,32 @@ class JobCheckpointJournal(
             true
         }
 
+    /**
+     * 36.4: a split job is pruned as a unit. Its parts are kept until EVERY part is terminal and the
+     * newest of them is [retentionMs] old; then the whole group goes at once. A finished sibling is
+     * never dropped while a failed or open part survives, because the group would then misreport.
+     */
+    private fun removableUnits(): List<Pair<Long, List<String>>> {
+        val units = mutableListOf<Pair<Long, List<String>>>()
+        items.values.filter { it.groupKey == null && it.stage.terminal }
+            .forEach { units += it.updatedAtMs to listOf(it.idempotencyKey) }
+        items.values.filter { it.groupKey != null }.groupBy { it.groupKey }.values
+            .filter { parts -> parts.all { it.stage.terminal } }
+            .forEach { parts -> units += parts.maxOf { it.updatedAtMs } to parts.map { it.idempotencyKey } }
+        return units
+    }
+
     private fun persist() {
         val now = clock()
-        items.values.removeAll { it.stage.terminal && now - it.updatedAtMs >= retentionMs }
+        removableUnits().filter { now - it.first >= retentionMs }
+            .forEach { unit -> unit.second.forEach { items.remove(it) } }
         while (items.size > maxEntries) {
-            val oldest = items.values.filter { it.stage.terminal }.minByOrNull { it.updatedAtMs }
-                ?: items.values.minByOrNull { it.updatedAtMs } ?: break
+            val oldestUnit = removableUnits().minByOrNull { it.first }
+            if (oldestUnit != null) {
+                oldestUnit.second.forEach { items.remove(it) }
+                continue
+            }
+            val oldest = items.values.minByOrNull { it.updatedAtMs } ?: break
             items.remove(oldest.idempotencyKey)
         }
         store.save(items.values.toList())
