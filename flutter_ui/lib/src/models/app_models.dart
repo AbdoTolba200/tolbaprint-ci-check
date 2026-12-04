@@ -509,6 +509,8 @@ class DiscoveryProgressVm {
     required this.message,
     this.timeline = const [],
     this.stages,
+    this.messageKey,
+    this.messageDetail,
   });
 
   final String phase;
@@ -517,10 +519,21 @@ class DiscoveryProgressVm {
   final int confirmedCount;
   final String currentTarget;
   final String message;
+  /// Stable code for the line the screen shows (idle_no_printers, idle_has_printers, connected, scan_done,
+  /// scan_failed; the app itself also sets disconnected). Null when the host sent none: the screen then
+  /// shows no localized line. The screen never invents a line for an unknown key.
+  final String? messageKey;
+  /// The failure's own text (scan_failed, disconnected). Shown as given, never as the main line.
+  final String? messageDetail;
   final List<String> timeline;
   /// Per-stage pipeline state (W4 backend). Null when the host payload does
   /// not carry `stages` — the UI then renders no stage tracker at all.
   final List<DiscoveryStageVm>? stages;
+
+  static String? _nonEmpty(Object? v) {
+    final t = v?.toString().trim() ?? '';
+    return t.isEmpty ? null : t;
+  }
 
   factory DiscoveryProgressVm.fromMap(Map<dynamic, dynamic> map) => DiscoveryProgressVm(
         phase: map['phase']?.toString() ?? 'idle',
@@ -529,6 +542,8 @@ class DiscoveryProgressVm {
         confirmedCount: (map['confirmedCount'] as num?)?.toInt() ?? 0,
         currentTarget: map['currentTarget']?.toString() ?? '',
         message: map['message']?.toString() ?? '',
+        messageKey: _nonEmpty(map['messageKey']),
+        messageDetail: _nonEmpty(map['messageDetail']),
         timeline: ((map['timeline'] as List?) ?? const []).map((e) => e.toString()).toList(),
         stages: DiscoveryStageVm.listFrom(map['stages']),
       );

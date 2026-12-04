@@ -97,14 +97,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   final bool _useMockData = false;
   bool _appInForeground = true;
   String _appVersion = '';
-  String bootstrapMessage = 'جاري تهيئة الاتصال بالنواة الحقيقية';
+  String bootstrapMessage = 'Connecting to the core.';
   DiscoveryProgressVm _progress = const DiscoveryProgressVm(
     phase: 'bootstrap',
     scannedCount: 0,
     candidateCount: 0,
     confirmedCount: 0,
     currentTarget: '',
-    message: 'جاري تجهيز الواجهة',
+    message: '',
   );
   List<PrinterSummaryVm> _printers = const [];
   List<JobVm> _jobs = const [];
@@ -220,7 +220,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> bootstrap() async {
-    bootstrapMessage = 'جاري تحميل الحالة الفعلية للطابعات والمهام';
+    bootstrapMessage = 'Loading the real printer and job state.';
     _scheduleNotify();
 
     bool hydrated = false;
@@ -253,10 +253,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     if (hydrated) {
-      bootstrapMessage = 'تم تحميل بيانات حقيقية من النواة.';
+      bootstrapMessage = 'Loaded real data from the core.';
     } else {
-      bootstrapMessage =
-          'تعذر الاتصال بالنواة: ${bootstrapError?.toString() ?? 'سبب غير معروف'}';
+      bootstrapMessage = bootstrapError?.toString() ?? '';
       _progress = DiscoveryProgressVm(
         phase: 'disconnected',
         scannedCount: _printers.length,
@@ -265,7 +264,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
             .where((p) => p.onlineState.toUpperCase() == 'ONLINE')
             .length,
         currentTarget: '',
-        message: bootstrapMessage,
+        message: '',
+        messageKey: 'disconnected',
+        messageDetail: bootstrapMessage,
         timeline: const [
           'No mock fallback was used.',
           'Connect app core to load truthful runtime state.'
@@ -397,7 +398,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               ? _printers.first.ipAddress
               : _printers.first.displayName)
           : '',
-      message: 'الواجهة متصلة بحالة TolbaPrint الحقيقية.',
+      message: '',
+      messageKey: 'connected',
       timeline: const [
         'Loaded live printers list.',
         'Loaded live jobs history.',
@@ -739,7 +741,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       _alerts = _deriveAlertsFromLiveState();
     } catch (e) {
-      bootstrapMessage = 'تعذر تحديث الحالة الحية: $e';
+      bootstrapMessage = 'Could not refresh live state: $e';
     }
     _scheduleNotify();
   }
@@ -751,7 +753,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       candidateCount: _progress.candidateCount,
       confirmedCount: _progress.confirmedCount,
       currentTarget: _progress.currentTarget,
-      message: 'جاري تشغيل دورة اكتشاف حقيقية...',
+      message: '',
       timeline: const ['Scan requested from core'],
     );
     _scheduleNotify();
@@ -760,7 +762,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _channel.invokeMethod('startDiscovery');
       } catch (e) {
-        bootstrapMessage = 'فشل بدء الاكتشاف: $e';
+        bootstrapMessage = 'Could not start discovery: $e';
       }
     }
 
@@ -817,7 +819,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       _scheduleNotify();
       return _preview.hasSource;
     } catch (e) {
-      bootstrapMessage = 'تعذر اختيار الملف: $e';
+      bootstrapMessage = 'Could not select the file: $e';
       _scheduleNotify();
       return false;
     }
@@ -836,7 +838,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (e) {
       if (!silent) {
-        bootstrapMessage = 'تعذر تحميل حالة المعاينة: $e';
+        bootstrapMessage = 'Could not load the preview state: $e';
       }
     }
     _scheduleNotify();
@@ -3460,7 +3462,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         _scheduleNotify();
       }
     } catch (e) {
-      bootstrapMessage = 'تعذر حفظ الإعدادات: $e';
+      bootstrapMessage = 'Could not save settings: $e';
       _scheduleNotify();
     }
   }

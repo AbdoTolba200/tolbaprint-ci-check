@@ -568,6 +568,12 @@
       }
     }
   },
+  "discMsgIdleNoPrinters": "لا توجد طابعات محفوظة بعد، ابدأ بالاكتشاف",
+  "discMsgIdleHasPrinters": "لديك طابعات محفوظة. ابدأ الاكتشاف للبحث عن المزيد أو للتحقق منها.",
+  "discMsgConnected": "متصل بنواة TolbaPrint.",
+  "discMsgScanDone": "انتهت دورة الاكتشاف.",
+  "discMsgScanFailed": "فشلت دورة الاكتشاف.",
+  "discMsgDisconnected": "تعذر الاتصال بنواة TolbaPrint.",
   "discCurrentTarget": "الهدف الحالي: {target}",
   "@discCurrentTarget": {
     "placeholders": {

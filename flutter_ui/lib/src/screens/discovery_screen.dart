@@ -159,6 +159,33 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     return l10n.localeName == 'ar' || !_arabicLetters.hasMatch(message);
   }
 
+  /// The localized line for the host's messageKey. An unknown or absent key gives null: nothing is guessed.
+  String? _keyedMessage(AppLocalizations l10n, DiscoveryProgressVm p) {
+    switch (p.messageKey) {
+      case 'idle_no_printers':
+        return l10n.discMsgIdleNoPrinters;
+      case 'idle_has_printers':
+        return l10n.discMsgIdleHasPrinters;
+      case 'connected':
+        return l10n.discMsgConnected;
+      case 'scan_done':
+        return l10n.discMsgScanDone;
+      case 'scan_failed':
+        return l10n.discMsgScanFailed;
+      case 'disconnected':
+        return l10n.discMsgDisconnected;
+    }
+    return null;
+  }
+
+  /// Banner text: the keyed line plus the failure's own text when the host gave one.
+  String _bannerText(AppLocalizations l10n, DiscoveryProgressVm p) {
+    final keyed = _keyedMessage(l10n, p);
+    final detail = p.messageDetail;
+    if (keyed != null) return detail == null ? keyed : '$keyed $detail';
+    return _showsHostMessage(l10n, p.message) ? p.message : (detail ?? '');
+  }
+
   String _stageStateLabel(AppLocalizations l10n, String state) => switch (state) {
         'running' => l10n.stageStateRunning,
         'completed' => l10n.stageStateCompleted,
@@ -218,9 +245,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                 const SizedBox(height: 10),
                 // The host's own message. A message in a script the app is not showing (an Arabic
                 // line under the English locale) is left out, not translated or guessed at.
-                if (_showsHostMessage(l10n, progress.message))
+                if ((_keyedMessage(l10n, progress) ?? (_showsHostMessage(l10n, progress.message) ? progress.message : '')).isNotEmpty)
                   Text(
-                    progress.message,
+                    _keyedMessage(l10n, progress) ?? progress.message,
                     key: const ValueKey('disc-host-message'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.95),
@@ -337,7 +364,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: InlineBanner(
                 variant: InlineBannerVariant.critical,
-                message: progress.message,
+                message: _bannerText(l10n, progress),
               ),
             )
           else if (_phaseDisconnected)
@@ -345,7 +372,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: InlineBanner(
                 variant: InlineBannerVariant.critical,
-                message: progress.message,
+                message: _bannerText(l10n, progress),
               ),
             ),
           if (failedStage != null)
