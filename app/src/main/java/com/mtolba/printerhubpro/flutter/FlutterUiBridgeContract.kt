@@ -24,6 +24,11 @@ object FlutterUiBridgeContract {
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
     const val METHOD_CANCEL_JOB = "cancelJob"
     const val METHOD_RETRY_JOB = "retryJob"
+    // One-tap reprint from history. getReprintDecision(jobId) -> {ok, allowed, needsConfirmation, reasonAr} (no probe, nothing sent).
+    // reprintJob(jobId, confirmed=false) -> {ok:true, job} or {ok:false, code, message, printerId?, printerState?}; see ReprintGate for the codes.
+    const val METHOD_GET_REPRINT_DECISION = "getReprintDecision"
+    const val METHOD_REPRINT_JOB = "reprintJob"
+    const val ARG_CONFIRMED = "confirmed"
     const val METHOD_GET_PRINTER_DIAGNOSTICS = "getPrinterDiagnostics"
     const val METHOD_GET_SCANNER_CAPABILITIES = "getScannerCapabilities"
     const val METHOD_SCAN_ONE_PAGE = "scanOnePage"

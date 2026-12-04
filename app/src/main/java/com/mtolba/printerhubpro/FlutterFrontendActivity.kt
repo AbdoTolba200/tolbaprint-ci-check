@@ -562,6 +562,58 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            FlutterUiBridgeContract.METHOD_GET_REPRINT_DECISION -> respondAsync(result) {
+                val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
+                    ?: error("jobId is required")
+                val job = repo.jobs.first().firstOrNull { it.id == jobId }
+                    ?: return@respondAsync mapOf("ok" to false, "code" to com.mtolba.printerhubpro.flutter.ReprintGate.JOB_NOT_FOUND,
+                        "message" to "No such job.")
+                val decision = repo.reprintDecision(job)
+                mapOf(
+                    "ok" to true,
+                    "allowed" to decision.allowed,
+                    "needsConfirmation" to decision.needsConfirmation,
+                    "reasonAr" to decision.reasonAr
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_REPRINT_JOB -> respondAsync(result) {
+                val gate = com.mtolba.printerhubpro.flutter.ReprintGate
+                val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
+                    ?: error("jobId is required")
+                val confirmed = call.argument<Boolean>(FlutterUiBridgeContract.ARG_CONFIRMED) == true
+                val job = repo.jobs.first().firstOrNull { it.id == jobId }
+                    ?: return@respondAsync mapOf("ok" to false, "code" to gate.JOB_NOT_FOUND, "message" to "No such job.")
+                // 1. Cheap refusals first: nothing is probed or sent for them.
+                gate.beforeProbe(repo.reprintDecision(job), confirmed)?.let {
+                    return@respondAsync mapOf("ok" to false, "code" to it.code, "message" to it.message)
+                }
+                val printerId = job.printerId
+                val printer = printerId?.let { id -> repo.printers.first().firstOrNull { it.id == id } }
+                    ?: return@respondAsync mapOf("ok" to false, "code" to gate.PRINTER_NOT_FOUND,
+                        "message" to "The printer of this job is no longer saved.", "printerId" to printerId)
+                // A USB printer needs its permission before anything is sent, same as a first print.
+                ensureUsbReadyById(printer.id)
+                // 2. The printer's state NOW: a live lookup, then the stored result it just wrote. A failed lookup is "not read".
+                val settings = repo.settings.first()
+                val lookupOk = runCatching {
+                    repo.testPrinter(printer, settings, saveResult = true, allowOnlineEnrichment = false)
+                }.isSuccess
+                val stateNow = if (lookupOk) repo.printers.first().firstOrNull { it.id == printer.id }?.onlineTruth else null
+                gate.afterProbe(stateNow)?.let {
+                    return@respondAsync mapOf("ok" to false, "code" to it.code, "message" to it.message,
+                        "printerId" to printer.id, "printerState" to stateNow)
+                }
+                // 3. Send. The repository reprints the cached file of the last job (see the report: printer defaults apply).
+                val sent = repo.reprintLastJob(repo.printers.first(), repo.settings.first())
+                if (sent.isFailure) {
+                    return@respondAsync mapOf("ok" to false, "code" to "REPRINT_FAILED",
+                        "message" to (sent.exceptionOrNull()?.message ?: "Reprint failed."), "printerId" to printer.id)
+                }
+                val latestMapped = mapJobsWithRetryEligibility(repo.jobs.first(), repo.settings.first(), limit = 1).firstOrNull()
+                mapOf("ok" to true, "job" to latestMapped)
+            }
+
             FlutterUiBridgeContract.METHOD_GET_PRINTER_DIAGNOSTICS -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
