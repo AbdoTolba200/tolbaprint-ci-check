@@ -372,6 +372,9 @@ object FlutterUiBridgeContract {
     const val ARG_PAPER_OUT = "paperOut"
     const val ARG_TONER_LOW = "tonerLow"
     const val ARG_JOB_COMPLETED = "jobCompleted"
+    const val ARG_JOB_ACCEPTED = "jobAccepted"
+    const val ARG_JOB_STARTED = "jobStarted"
+    const val ARG_JOB_FAILED = "jobFailed"
     // savePrinterPreset: preset map {name, protocol?, paperSource?, copies?,
     // orientation?, paperSize?, quality?, colorMode?, duplexMode?, mediaType?};
     // delete/apply identify the preset by its name.

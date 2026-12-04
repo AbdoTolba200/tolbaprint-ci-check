@@ -2017,36 +2017,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val current = repo.notificationPrefsOnce()
                 mapOf(
                     "ok" to true,
-                    "prefs" to mapOf(
-                        "printerOffline" to current.printerOffline,
-                        "paperOut" to current.paperOut,
-                        "tonerLow" to current.tonerLow,
-                        "jobCompleted" to current.jobCompleted
-                    )
+                    "prefs" to com.mtolba.printerhubpro.flutter.NotificationPrefsPayload.toMap(current)
                 )
             }
 
             FlutterUiBridgeContract.METHOD_SET_NOTIFICATION_PREFS -> respondAsync(result) {
                 val current = repo.notificationPrefsOnce()
-                val updated = current.copy(
-                    printerOffline = call.argument<Boolean>(FlutterUiBridgeContract.ARG_PRINTER_OFFLINE)
-                        ?: current.printerOffline,
-                    paperOut = call.argument<Boolean>(FlutterUiBridgeContract.ARG_PAPER_OUT)
-                        ?: current.paperOut,
-                    tonerLow = call.argument<Boolean>(FlutterUiBridgeContract.ARG_TONER_LOW)
-                        ?: current.tonerLow,
-                    jobCompleted = call.argument<Boolean>(FlutterUiBridgeContract.ARG_JOB_COMPLETED)
-                        ?: current.jobCompleted
-                )
+                val updated = com.mtolba.printerhubpro.flutter.NotificationPrefsPayload.merge(current) { key ->
+                    call.argument<Boolean>(key)
+                }
                 repo.saveNotificationPrefs(updated)
                 mapOf(
                     "ok" to true,
-                    "prefs" to mapOf(
-                        "printerOffline" to updated.printerOffline,
-                        "paperOut" to updated.paperOut,
-                        "tonerLow" to updated.tonerLow,
-                        "jobCompleted" to updated.jobCompleted
-                    )
+                    "prefs" to com.mtolba.printerhubpro.flutter.NotificationPrefsPayload.toMap(updated)
                 )
             }
 
