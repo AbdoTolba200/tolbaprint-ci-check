@@ -26,7 +26,7 @@ record() {
       >> "$STEP_RESULTS"
   # Temp CI diagnostic: mirror every record to the step log so a runner kill
   # still shows how far the scenario got. Not for upstream.
-  echo "[record] $1 $2" >&2
+  echo "[record] $1 $2"
 }
 
 _json_escape() {

@@ -20,6 +20,7 @@ while true; do
       grep -E 'rchar|wchar|read_bytes|write_bytes' "/proc/$TOPPID/io" 2>/dev/null
       ls -l "/proc/$TOPPID/fd" 2>/dev/null | head -12
       ps --ppid "$TOPPID" -o pid,rss,args 2>/dev/null | head -6 | cut -c1-160
+      ps -eo pid,ppid,rss,args 2>/dev/null | grep -E 'python3 |platform-tools/adb|/seq |timeout ' | grep -v grep | head -8 | cut -c1-160
     fi
   } >> "$OUT" 2>&1
   sleep 2

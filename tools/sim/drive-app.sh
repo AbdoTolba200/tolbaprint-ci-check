@@ -62,6 +62,13 @@ fi
 STEPS="$HERE/steps/$SCENARIO.sh"
 if [ -f "$STEPS" ]; then
   say "running $STEPS against $SIM_HOST:$SIM_PORT"
+  # Temp CI diagnostic: the hog is this shell, spinning with no I/O and no
+  # children; xtrace to fd1 (fd2 is /dev/null under the emulator runner) so the
+  # job log names the exact line. Not for upstream.
+  exec 9>&1
+  BASH_XTRACEFD=9
+  PS4='+${BASH_SOURCE##*/}:${LINENO}: '
+  set -x
   # shellcheck disable=SC1090
   . "$STEPS"
   say "steps finished"
