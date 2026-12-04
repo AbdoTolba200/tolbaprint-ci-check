@@ -1,3 +1,4 @@
+import '../widgets/history_tiles.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
@@ -510,6 +511,11 @@ class _HistoryJobCard extends StatelessWidget {
   String? _truthfulChipLabel(AppLocalizations l10n, JobVm job) {
     if (job.statusSource.toUpperCase() == 'PRINTER') return l10n.jobConfirmedFromPrinter;
     if (job.truthfulEstimate) return l10n.jobEstimated;
+    // 50.68: a finished job the printer never confirmed is marked as such,
+    // not shown as plain success.
+    if (job.status.toLowerCase() == 'completed') {
+      return historyText(l10n.localeName, 'unconfirmed');
+    }
     return null;
   }
 
@@ -581,6 +587,8 @@ class _HistoryJobCard extends StatelessWidget {
                               ? TolbaColors.primary
                               : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
                           return Container(
+                            key: const Key('job-chip'),
+                            constraints: const BoxConstraints(maxWidth: 170),
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
                               color: chipColor.withValues(alpha: 0.12),
