@@ -686,5 +686,7 @@
   "presetsAdjustmentsNotReported": "The printer did not say what it changed.",
   "presetsStoredTitle": "My saved presets",
   "presetsNoneStored": "No saved presets for this printer yet.",
-  "presetsApply": "Apply"
+  "presetsApply": "Apply",
+  "setupValidationBlocked": "The printer cannot print these settings:",
+  "setupValidationNotChecked": "These settings could not be checked with the printer, so printing is held."
 }

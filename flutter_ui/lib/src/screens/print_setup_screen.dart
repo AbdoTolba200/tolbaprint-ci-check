@@ -19,6 +19,7 @@ import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import 'saved_presets_bar.dart';
+import '../widgets/print_presets_panel.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -186,6 +187,32 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(text)));
     }
+  }
+
+  /// Row 7.3: true while the host checks the settings before the confirm step.
+  bool _validating = false;
+
+  /// The send is held unless the host checked the settings and said ok. A host that cannot
+  /// answer, or a printer it does not know, never counts as valid.
+  Future<void> _confirmIfValid(AppLocalizations l10n) async {
+    final printerId = widget.bridge.selectedPrinterId ?? '';
+    setState(() => _validating = true);
+    final v = await widget.bridge.validatePrintSettings(printerId, copies: _copies);
+    if (!mounted) return;
+    setState(() => _validating = false);
+    if (v != null && v.allowsSend) {
+      widget.setSection(AppSection.printConfirm);
+      return;
+    }
+    final reasons = (v?.violations ?? const [])
+        .map((x) => x.reason.isEmpty ? x.field : '${x.field}: ${x.reason}')
+        .join('; ');
+    final text = v == null || v.violations.isEmpty
+        ? l10n.setupValidationNotChecked
+        : '${l10n.setupValidationBlocked} $reasons';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(key: const ValueKey('setup-validation-blocked'), content: Text(text)));
   }
 
   String _docKind = '';
@@ -718,6 +745,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             },
                             onApply: (preset) => _applySavedPreset(setup, preset),
                           ),
+                          // Rows 7.3/7.4: the host's verdict per preset for this printer.
+                          const SizedBox(height: 16),
+                          PrintPresetsPanel(
+                            bridge: widget.bridge,
+                            printerId: widget.bridge.selectedPrinterId!,
+                            onApply: (settings) => _applySavedPreset(setup, settings),
+                          ),
                         ],
                       ],
                     ),
@@ -928,9 +962,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                         flex: 2,
                         child: PremiumButton(
                           // canSubmit comes from the core's capability truth.
-                          onPressed: setup.canSubmit
-                              ? () => widget.setSection(AppSection.printConfirm)
-                              : null,
+                          onPressed: setup.canSubmit && !_validating ? () => _confirmIfValid(l10n) : null,
                           label: l10n.setupConfirmPrint,
                           icon: Icons.check_circle_rounded,
                         ),

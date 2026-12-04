@@ -934,5 +934,7 @@
   "presetsAdjustmentsNotReported": "الطابعة مقلتش غيّرت إيه.",
   "presetsStoredTitle": "القوالب المحفوظة عندي",
   "presetsNoneStored": "لسه مفيش قوالب محفوظة للطابعة دي.",
-  "presetsApply": "تطبيق"
+  "presetsApply": "تطبيق",
+  "setupValidationBlocked": "الطابعة مش هتقدر تطبع بالإعدادات دي:",
+  "setupValidationNotChecked": "مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة."
 }
