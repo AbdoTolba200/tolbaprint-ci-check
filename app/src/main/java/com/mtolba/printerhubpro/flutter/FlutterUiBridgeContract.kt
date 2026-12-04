@@ -336,6 +336,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_NETWORK_TRUST = "getNetworkTrust"
     const val METHOD_CONFIRM_TRUSTED_NETWORK = "confirmTrustedNetwork"
     const val METHOD_GET_PRINTER_PLAINTEXT_ALLOWANCE = "getPrinterPlaintextAllowance"
+    /** Spec 19.14: getProfessionalPrintOptions(printerId) -> {ok, options:[{key,label,values,reported}]}. */
+    const val METHOD_GET_PROFESSIONAL_PRINT_OPTIONS = "getProfessionalPrintOptions"
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.
