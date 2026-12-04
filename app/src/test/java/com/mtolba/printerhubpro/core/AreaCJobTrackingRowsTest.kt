@@ -86,3 +86,37 @@ class AreaCJobTrackingRowsTest {
         assertNotNull(done)
     }
 }
+
+/** Row 11.2 whole-row check on JobTrackingEngine.apply. Written, not compiled, not run by the author. */
+class AreaCJobRecordFieldsTest {
+    @Test
+    fun `row 11-2 apply keeps the fields set at submission and never invents confirmed pages or ids`() {
+        val t = "area-c-fields-" + UUID.randomUUID()
+        val start = PrintJob(
+            id = "job-1", printerId = "p1", printerName = "HP", printerIp = "192.168.1.10",
+            documentName = "doc.pdf", protocolUsed = "IPP", copies = 3, pageCount = 7,
+            paperSize = "iso_a4_210x297mm", colorMode = "MONO", duplex = true, traceId = t
+        )
+        var j = start
+        for (event in listOf(
+            JobTrackingEngine.markQueued(t),
+            JobTrackingEngine.markSubmitted(t),
+            JobTrackingEngine.markTransportAccepted(t, 40, "accepted"),
+            JobTrackingEngine.markCompleted(t, "printer says completed")
+        )) j = JobTrackingEngine.apply(j, event)
+        // submission-time fields survive every transition
+        assertEquals("job-1", j.id)
+        assertEquals("p1", j.printerId); assertEquals("HP", j.printerName); assertEquals("192.168.1.10", j.printerIp)
+        assertEquals("doc.pdf", j.documentName); assertEquals("IPP", j.protocolUsed)
+        assertEquals(3, j.copies); assertEquals(7, j.pageCount)
+        assertEquals("iso_a4_210x297mm", j.paperSize); assertEquals("MONO", j.colorMode); assertEquals(true, j.duplex)
+        // fields the engine owns
+        assertEquals("COMPLETED", j.lifecycleState); assertEquals(JobStatus.SUCCESS.name, j.status)
+        assertTrue(j.submittedAt > 0L); assertTrue(j.completedAt > 0L)
+        assertEquals("printer says completed", j.message)
+        // the engine does not know these, so it must leave them unrecorded rather than guess
+        assertNull(j.ippJobId)
+        assertNull(j.confirmedPages)
+        JobTrackingEngine.clearSnapshot(t)
+    }
+}
