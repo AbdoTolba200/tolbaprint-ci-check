@@ -807,7 +807,7 @@ class PrinterRepository(
         // says what the score rested on. Built element by element for the same reason as
         // "explanation": JSONArray(Collection) would write a toString for anything that is not a JSON type.
         put("eligible", org.json.JSONArray().apply {
-            PrintDecisionRecordRows.eligibleRows(decision.eligible).forEach { row ->
+            com.mtolba.printerhubpro.printing.PrintDecisionRecordRows.eligibleRows(decision.eligible).forEach { row ->
                 put(org.json.JSONObject().apply {
                     put("printerId", row.printerId)
                     put("score", row.score)
