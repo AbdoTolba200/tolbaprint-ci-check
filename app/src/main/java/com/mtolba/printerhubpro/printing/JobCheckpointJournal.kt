@@ -282,7 +282,10 @@ private fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
         mediaSize = o.stringOrNull("mediaSize"),
         mediaType = o.stringOrNull("mediaType"),
         quality = o.stringOrNull("quality"),
-        selectedPages = o.intOrNull("selectedPages")
+        selectedPages = o.intOrNull("selectedPages"),
+        orientation = o.stringOrNull("orientation"),
+        pageSizes = o.optJSONArray("pageSizes")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { v -> v.isNotBlank() } }.takeIf { it.isNotEmpty() } },
+        pageSizesIncludeUnknown = o.booleanOrNull("pageSizesIncludeUnknown")
     )
 }
 
@@ -303,6 +306,9 @@ internal fun writeNeeds(needs: RecordedJobNeeds): JSONObject {
     needs.mediaType?.let { o.put("mediaType", it) }
     needs.quality?.let { o.put("quality", it) }
     needs.selectedPages?.let { o.put("selectedPages", it) }
+    needs.orientation?.let { o.put("orientation", it) }
+    needs.pageSizes?.takeIf { it.isNotEmpty() }?.let { o.put("pageSizes", org.json.JSONArray(it)) }
+    needs.pageSizesIncludeUnknown?.let { o.put("pageSizesIncludeUnknown", it) }
     return o
 }
 

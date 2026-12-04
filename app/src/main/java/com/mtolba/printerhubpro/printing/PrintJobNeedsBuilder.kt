@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.printing
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 
 /**
@@ -40,7 +41,7 @@ object PrintJobNeedsBuilder {
      * for an explicit duplex choice: AUTO sends no sides attribute and SIMPLEX asks for one side, so
      * neither of them is a duplex requirement and neither may be reported as one.
      */
-    fun record(setup: PrintSetupState): RecordedJobNeeds = RecordedJobNeeds(
+    fun record(setup: PrintSetupState, documentFacts: DocumentFacts? = null): RecordedJobNeeds = RecordedJobNeeds(
         pages = documentPages(setup),
         copies = setup.copies,
         colorContent = colorContentOf(setup.colorMode),
@@ -48,8 +49,48 @@ object PrintJobNeedsBuilder {
         mediaSize = mediaSizeOf(setup.paperSize),
         mediaType = mediaTypeOf(setup.mediaType),
         quality = qualityOf(setup.quality),
-        selectedPages = selectedPagesOf(setup.pageSelection)
+        selectedPages = selectedPagesOf(setup.pageSelection),
+        orientation = setup.orientation.name.lowercase(),
+        pageSizes = knownPageSizes(documentFacts?.pageSizes),
+        pageSizesIncludeUnknown = documentFacts?.let { f -> f.pageSizes.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) } }
     )
+
+    /**
+     * The needs to store for a send that has a [PrintPayload] and no PrintSetupState (the bridge's
+     * submitPrintPlan). [totalPages] and [selectedPages] are the session's counts: null or zero is
+     * "not counted" and records as null. [pageSizes] is the document reader's list (may contain the
+     * UNKNOWN marker); null means no facts were read. Same null rules as [record] for the setup.
+     */
+    fun record(
+        payload: PrintPayload,
+        totalPages: Int?,
+        selectedPages: Int?,
+        pageSizes: List<String>? = null
+    ): RecordedJobNeeds = RecordedJobNeeds(
+        pages = totalPages?.takeIf { it > 0 },
+        copies = payload.copies.coerceIn(1, 999),
+        colorContent = colorContentOf(payload.colorMode),
+        wantsDuplex = wantsDuplex(payload.duplexMode),
+        mediaSize = mediaSizeOf(payload.paperSize),
+        mediaType = mediaTypeOf(payload.mediaType),
+        quality = qualityOf(payload.quality),
+        selectedPages = selectedPages?.takeIf { it > 0 && (totalPages ?: 0) > 0 },
+        orientation = payload.orientation.name.lowercase(),
+        pageSizes = knownPageSizes(pageSizes),
+        pageSizesIncludeUnknown = pageSizes?.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+    )
+
+    /**
+     * The distinct page sizes the document reader found, canonical, without the UNKNOWN marker.
+     * Null when no facts were read or no page size was known; an empty list is never stored.
+     * A partial sample is flagged by pageSizesIncludeUnknown, so the list is never read as complete.
+     */
+    private fun knownPageSizes(sizes: List<String>?): List<String>? =
+        sizes
+            ?.filterNot { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
+            ?.map { MediaSizeKey.canonical(it) }
+            ?.distinct()
+            ?.takeIf { it.isNotEmpty() }
 
     /**
      * How many pages the document has, or null when nothing counted it.
@@ -113,7 +154,16 @@ data class RecordedJobNeeds(
     val mediaSize: String? = null,
     val mediaType: String? = null,
     val quality: String? = null,
-    val selectedPages: Int? = null
+    val selectedPages: Int? = null,
+    /**
+     * Orientation SENT with the job (lowercase enum name), not a user choice: the setup default is PORTRAIT,
+     * so a user who never touched it is recorded as portrait. Null when not recorded.
+     */
+    val orientation: String? = null,
+    /** Known page sizes of the document, canonical; null when unknown. Not complete if [pageSizesIncludeUnknown]. */
+    val pageSizes: List<String>? = null,
+    /** True when at least one page's size could not be read; null when no facts were read. */
+    val pageSizesIncludeUnknown: Boolean? = null
 ) {
     companion object {
         /**
@@ -133,7 +183,10 @@ data class RecordedJobNeeds(
             mediaSize = needs.mediaSize,
             mediaType = needs.mediaType,
             quality = needs.quality,
-            selectedPages = needs.selectedPages
+            selectedPages = needs.selectedPages,
+            orientation = null,
+            pageSizes = null,
+            pageSizesIncludeUnknown = null
         )
     }
 
