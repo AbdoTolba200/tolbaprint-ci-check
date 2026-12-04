@@ -1879,6 +1879,17 @@ object RustNetBridge {
         printerJson: String
     ): String
 
+    /**
+     * E25: the printer's own firmware version from a nativeQueryCapabilities reply (top-level "firmwareVersion").
+     * Null when the key is absent, JSON null, blank, or the reply is not a JSON object: unknown, never "" or a guess.
+     * Pass the result to analyzeIdentity(..., firmwareVersion).
+     */
+    internal fun firmwareVersionOf(queryCapabilitiesJson: String): String? {
+        val o = runCatching { JSONObject(queryCapabilitiesJson) }.getOrNull() ?: return null
+        if (!o.has("firmwareVersion") || o.isNull("firmwareVersion")) return null
+        return (o.opt("firmwareVersion") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     private external fun nativeStartDiscovery(
         subnet: String,
         startHost: Int,
