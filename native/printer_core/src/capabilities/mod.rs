@@ -76,6 +76,11 @@ pub struct CapabilityQueryResult {
     /// never ran is reported as such, so its silence is never shown as a "no".
     #[serde(default)]
     pub sources: Vec<CapabilitySourceStatus>,
+    /// The firmware version the printer stated over PJL (`@PJL INFO CONFIG`), when the
+    /// PJL probe got one. `None` means no source stated it, never a guess. Carried here
+    /// so the caller can hand it to the identity call without re-running PJL.
+    #[serde(default)]
+    pub firmware_version: Option<String>,
 }
 
 /// One row of the spec 6.3 source list: what this query got from one source.
@@ -165,6 +170,7 @@ impl CapabilityEngine {
         let mut capabilities = None;
         let mut total_confidence = 0.0;
         let mut protocol_count = 0;
+        let mut firmware_version: Option<String> = None;
 
         // Try IPP first (most reliable)
         if let Some(ipp_caps) = self.try_ipp_extraction(printer) {
@@ -211,6 +217,7 @@ impl CapabilityEngine {
         // Try PJL for additional capabilities
         if let Some(pjl_caps) = self.try_pjl_extraction(printer) {
             protocols_used.push("PJL".to_string());
+            firmware_version = pjl_caps.firmware_version.clone();
             if let Some(pjl_cap) = pjl_caps.capabilities {
                 if let Some(ref mut caps) = capabilities {
                     caps.merge(pjl_cap);
@@ -259,6 +266,7 @@ impl CapabilityEngine {
             protocols_used,
             errors,
             sources,
+            firmware_version,
         }
     }
 
@@ -328,6 +336,7 @@ impl CapabilityEngine {
                 protocols_used: vec!["IPP".to_string()],
                 errors: vec![],
                 sources: vec![],
+                firmware_version: None,
             })
         } else {
             None
@@ -349,6 +358,7 @@ impl CapabilityEngine {
                 protocols_used: vec!["PPD".to_string()],
                 errors: vec![],
                 sources: vec![],
+                firmware_version: None,
             })
         } else {
             None
@@ -370,6 +380,7 @@ impl CapabilityEngine {
                 protocols_used: vec!["SNMP".to_string()],
                 errors: vec![],
                 sources: vec![],
+                firmware_version: None,
             })
         } else {
             None
@@ -389,6 +400,7 @@ impl CapabilityEngine {
                 protocols_used: vec!["PJL".to_string()],
                 errors: vec![],
                 sources: vec![],
+                firmware_version: result.firmware_version.clone(),
             })
         } else {
             None
@@ -410,6 +422,7 @@ impl CapabilityEngine {
                 protocols_used: vec!["HTTP".to_string()],
                 errors: vec![],
                 sources: vec![],
+                firmware_version: None,
             })
         } else {
             None
@@ -572,5 +585,58 @@ mod tests {
         ] {
             assert_eq!(claims_of(name), 0, "{name} must not be credited");
         }
+    }
+
+    /// Spec 4.2 firmware on the capability result: the PJL probe's version is carried
+    /// through, absent means null on the wire, and an older payload without the key
+    /// still deserializes to None.
+    #[test]
+    fn row_4_2_capability_result_carries_the_pjl_firmware_version() {
+        let stated: CapabilityQueryResult = serde_json::from_value(serde_json::json!({
+            "printer": {
+                "id": "p1",
+                "ip": "192.168.1.20",
+                "hostname": "hp4000.local",
+                "model": "LaserJet 4000",
+                "vendor": "HP",
+                "capabilities": null,
+                "last_seen": "2026-12-04T10:00:00Z",
+                "discovery_method": "mdns",
+                "confidence_score": 0.5
+            },
+            "capabilities": null,
+            "query_time_ms": 10,
+            "confidence": 0.5,
+            "protocols_used": ["PJL"],
+            "errors": [],
+            "firmwareVersion": "20240115"
+        }))
+        .expect("deserializes");
+        assert_eq!(stated.firmware_version.as_deref(), Some("20240115"));
+        let wire = serde_json::to_value(&stated).expect("serializes");
+        assert_eq!(wire["firmwareVersion"], serde_json::json!("20240115"));
+
+        let silent: CapabilityQueryResult = serde_json::from_value(serde_json::json!({
+            "printer": {
+                "id": "p1",
+                "ip": "192.168.1.20",
+                "hostname": "",
+                "model": "",
+                "vendor": "",
+                "capabilities": null,
+                "last_seen": "2026-12-04T10:00:00Z",
+                "discovery_method": "mdns",
+                "confidence_score": 0.0
+            },
+            "capabilities": null,
+            "query_time_ms": 10,
+            "confidence": 0.0,
+            "protocols_used": [],
+            "errors": []
+        }))
+        .expect("an older payload without the key still deserializes");
+        assert_eq!(silent.firmware_version, None);
+        let silent_wire = serde_json::to_value(&silent).expect("serializes");
+        assert_eq!(silent_wire["firmwareVersion"], serde_json::Value::Null);
     }
 }

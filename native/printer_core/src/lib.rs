@@ -1045,9 +1045,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let result = engine.query_printer_capabilities(&printer);
 
         // Convert result to JSON
+        let firmware_version = result.firmware_version.clone();
         let response = if let Some(capabilities) = result.capabilities {
             json!({
                 "ok": true,
+                "firmwareVersion": firmware_version,
                 "printer": {
                     "ip": result.printer.ip,
                     "hostname": result.printer.hostname,
