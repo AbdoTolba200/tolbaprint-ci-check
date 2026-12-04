@@ -28,6 +28,11 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
      * AlreadySent, InFlight, NeedsUserConfirmation - never looks like a job that started.
      */
     onProceed: (() -> Unit)? = null,
+    /**
+     * What the job needs, recorded between begin and markSending so a job that goes out can be
+     * recovered later. null records nothing: no page count or size is ever defaulted here.
+     */
+    needs: RecordedJobNeeds? = null,
     block: suspend () -> Result<T>
 ): Result<T> {
     when (begin(key, printerId)) {
@@ -49,6 +54,7 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
             )
         }
     }
+    if (needs != null) recordNeeds(key, needs)
     markSending(key)
     onProceed?.invoke()
     val result = try {
