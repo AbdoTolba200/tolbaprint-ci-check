@@ -3064,7 +3064,13 @@ class PrinterRepository(
         text: String,
         protocol: PrinterProtocol,
         payload: PrintPayload,
-        currentSettings: AppSettings? = null
+        currentSettings: AppSettings? = null,
+        /**
+         * Spec 32/34: what this job needs (pages, size, colour, duplex...), written to the journal
+         * between begin and markSending so a recovery can plan from it. Null means the caller did
+         * not know; nothing is then recorded and nothing is defaulted.
+         */
+        needs: RecordedJobNeeds? = null
     ): Result<Unit> {
         // Check if printer has ANY real protocol endpoint before attempting
         val hasRealEndpoint = printer.rawSupported || printer.ippSupported || printer.lpdSupported ||
@@ -3099,7 +3105,8 @@ class PrinterRepository(
         logPipeline(submissionId, "submission request created key=$submissionKey")
         return runWithSubmissionGuard(
             submissionKey,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
@@ -3211,7 +3218,9 @@ class PrinterRepository(
         plan: CanonicalPrintPlan,
         currentSettings: AppSettings? = null,
         /** 7f9: the decision the user approved, so the submission links to that row and not a guess. */
-        decisionId: String? = null
+        decisionId: String? = null,
+        /** Spec 32/34: the job's needs, stored on the journal checkpoint before sending. Null records nothing. */
+        needs: RecordedJobNeeds? = null
     ): Result<Unit> {
         if (plan.printerId != printer.id) {
             return Result.failure(
@@ -3257,7 +3266,8 @@ class PrinterRepository(
             // 7f: this plan was approved, so the submission it turns into is linked to that decision.
             recordDecisionSubmission = true,
             // 7f9: null when the caller could not name it; the repository then falls back to the guess.
-            decisionId = decisionId
+            decisionId = decisionId,
+            needs = needs
         )
     }
 
@@ -3305,7 +3315,13 @@ class PrinterRepository(
         /** 7f: link the approved decision to this submission once it is really going out. */
         recordDecisionSubmission: Boolean = false,
         /** 7f9: the exact decision the caller approved, when it knows it. Null falls back to the guess. */
-        decisionId: String? = null
+        decisionId: String? = null,
+        /**
+         * Spec 32/34: what this job needs (pages, size, colour, duplex...), written to the journal
+         * between begin and markSending so a recovery can plan from it. Null means the caller did
+         * not know; nothing is then recorded and nothing is defaulted.
+         */
+        needs: RecordedJobNeeds? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -3333,7 +3349,8 @@ class PrinterRepository(
         return runWithSubmissionGuard(
             submissionKey,
             decisionId = decisionId,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
@@ -3478,7 +3495,13 @@ class PrinterRepository(
         uris: List<Uri>,
         protocol: PrinterProtocol,
         payload: PrintPayload,
-        currentSettings: AppSettings? = null
+        currentSettings: AppSettings? = null,
+        /**
+         * Spec 32/34: what this job needs (pages, size, colour, duplex...), written to the journal
+         * between begin and markSending so a recovery can plan from it. Null means the caller did
+         * not know; nothing is then recorded and nothing is defaulted.
+         */
+        needs: RecordedJobNeeds? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = uris.joinToString("|") { it.toString() }
@@ -3498,7 +3521,8 @@ class PrinterRepository(
         logPipeline(submissionId, "submission request created key=$submissionKey")
         return runWithSubmissionGuard(
             submissionKey,
-            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false)
+            settings = JobSettingsRequest(copies = safePayload.copies, pagesPerSheet = 1, collate = false),
+            needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
@@ -4773,6 +4797,8 @@ class PrinterRepository(
          * has none to check; every print path passes the payload's copies.
          */
         settings: JobSettingsRequest? = null,
+        /** Spec 32/34: stored on the journal checkpoint between begin and markSending. Null records nothing. */
+        needs: RecordedJobNeeds? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -4858,6 +4884,7 @@ class PrinterRepository(
                             key = key,
                             printerId = printerId,
                             secondPressConfirms = !interruptedSendDialogAvailable,
+                            needs = needs,
                             onProceed = {
                                 // RUNNING on evidence, not on intent: this runs after markSending, so the
                                 // job really is on its way out. takeNext starts the printer's next queued
