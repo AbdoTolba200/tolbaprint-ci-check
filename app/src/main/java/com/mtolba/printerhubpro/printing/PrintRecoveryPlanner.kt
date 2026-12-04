@@ -645,3 +645,63 @@ object PrintRecoveryPlanner {
         return EvidenceIntake(units, level, sources, gaps, mayStillBeRunning)
     }
 }
+
+/**
+ * 36.4: recovery for a job that was split across printers, planned as one group.
+ *
+ * Each part keeps its own printer and its own key, and a part is never moved to another printer
+ * here: a share that failed is offered back to the printer that was given it, and the user decides.
+ * A part that failed is never read as done, a part whose send was interrupted is never resent
+ * without the user, and a part that completed is left alone.
+ */
+object PrintGroupRecovery {
+
+    enum class PartAction {
+        /** Confirmed complete. Never resent. */
+        LEAVE_ALONE,
+        /** Interrupted or unconfirmed: the share may be on paper. Ask before anything is resent. */
+        ASK_USER_UNCERTAIN,
+        /** The printer refused it or it failed: nothing printed for this share. Offer a resend to the same printer. */
+        OFFER_RESEND_FAILED,
+        /** Prepared, sending, accepted or printing and not finished yet: wait for it, do not duplicate. */
+        WAIT
+    }
+
+    data class PartPlan(val key: String, val printerId: String, val partIndex: Int?, val action: PartAction)
+
+    data class GroupPlan(
+        val groupKey: String,
+        val parts: List<PartPlan>,
+        /** True only when every part is COMPLETED. A failed part makes this false. */
+        val done: Boolean,
+        /** True whenever any part needs the user: uncertain or failed. Nothing is resent automatically. */
+        val needsUserApproval: Boolean,
+        val failedKeys: List<String>,
+        val uncertainKeys: List<String>
+    )
+
+    fun plan(status: GroupStatus): GroupPlan {
+        val parts = status.parts.map {
+            PartPlan(
+                key = it.idempotencyKey, printerId = it.printerId, partIndex = it.partIndex,
+                action = when (it.stage) {
+                    CheckpointStage.COMPLETED -> PartAction.LEAVE_ALONE
+                    CheckpointStage.FAILED -> PartAction.OFFER_RESEND_FAILED
+                    CheckpointStage.UNKNOWN -> PartAction.ASK_USER_UNCERTAIN
+                    else -> PartAction.WAIT
+                }
+            )
+        }
+        return GroupPlan(
+            groupKey = status.groupKey,
+            parts = parts,
+            done = parts.isNotEmpty() && parts.all { it.action == PartAction.LEAVE_ALONE },
+            needsUserApproval = parts.any { it.action == PartAction.ASK_USER_UNCERTAIN || it.action == PartAction.OFFER_RESEND_FAILED },
+            failedKeys = parts.filter { it.action == PartAction.OFFER_RESEND_FAILED }.map { it.key },
+            uncertainKeys = parts.filter { it.action == PartAction.ASK_USER_UNCERTAIN }.map { it.key }
+        )
+    }
+
+    /** Convenience for the journal: null when the group has no recorded part. */
+    fun plan(journal: JobCheckpointJournal, groupKey: String): GroupPlan? = journal.groupStatus(groupKey)?.let(::plan)
+}
