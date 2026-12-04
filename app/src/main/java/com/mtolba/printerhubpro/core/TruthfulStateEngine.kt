@@ -217,7 +217,10 @@ object TruthfulStateEngine {
             if (percent < -3 || percent > 100) return@forEach
             // Names such as "waste toner" must remain a maintenance supply;
             // the generic toner keyword must not misclassify them as black.
-            val nonChannel = listOf("waste", "drum", "fuser", "maintenance", "adf", "roller")
+            // A tri-colour cartridge carries three colours in one unit; it is not the
+            // black level, so it keeps its own entry (spec 31.7).
+            val triColour = Regex("(^|[^a-z])tri[- ]?colou?r").containsMatchIn(name)
+            val nonChannel = triColour || listOf("waste", "drum", "fuser", "maintenance", "adf", "roller")
                 .any { name.contains(it) }
             // Order matters: "photo black" before "black", "light cyan" before "cyan".
             val colorChannel = when {
