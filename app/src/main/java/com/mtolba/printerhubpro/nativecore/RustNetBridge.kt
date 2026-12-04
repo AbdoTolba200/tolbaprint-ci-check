@@ -24,7 +24,53 @@ object RustNetBridge {
         val aliasHits: List<String> = emptyList(),
         val reasons: List<String> = emptyList(),
         val backend: Backend,
-        val error: String? = null
+        val error: String? = null,
+        /** E23: what Rust established about the device. Null when Rust sent no object: unknown, never an empty identity. */
+        val deviceIdentity: DeviceIdentity? = null,
+        /** E23: names of identity fields Rust could not establish. Null when the key was absent. */
+        val unknownIdentityFields: List<String>? = null,
+        /** E23: "deviceId" | "nameOnly" | "unknown". Absent or any other value is "unknown". */
+        val modelBasis: String = "unknown"
+    )
+
+    /** E23 deviceIdentity: every field null when Rust did not establish it. [color] and [multifunction] are Boolean?. */
+    data class DeviceIdentity(
+        val manufacturer: String? = null,
+        val model: String? = null,
+        val serialNumber: String? = null,
+        val firmwareVersion: String? = null,
+        val deviceDescription: String? = null,
+        val deviceType: String? = null,
+        val printerTechnology: String? = null,
+        val color: Boolean? = null,
+        val multifunction: Boolean? = null,
+        val macAddress: String? = null,
+        val ipAddress: String? = null,
+        val hostname: String? = null,
+        val connectionType: String? = null
+    )
+
+    /**
+     * E23: network facts for one device. Every field is null when Rust did not report it, never 0 or empty.
+     * [lastSeen] and [lastSuccessfulCommunication] are RFC 3339 strings.
+     */
+    data class NetworkInfo(
+        val supportedProtocols: List<String>?,
+        val openPorts: List<Int>?,
+        val responseTimeMs: Long?,
+        val lastSeen: String?,
+        val lastSuccessfulCommunication: String?,
+        val signalDbm: Int?
+    )
+
+    /** E23 input facts for [networkInfo]; null fields are left out of the JSON, never sent as 0. Times are epoch millis. */
+    data class NetworkFacts(
+        val supportedProtocols: List<String>? = null,
+        val openPorts: List<Int>? = null,
+        val responseTimeMs: Long? = null,
+        val lastSeenMs: Long? = null,
+        val lastSuccessfulCommunicationMs: Long? = null,
+        val signalDbm: Int? = null
     )
 
     data class IppEndpoint(
@@ -403,6 +449,9 @@ object RustNetBridge {
     private external fun nativeDetectVendor(normalizedInput: String): String
     private external fun nativeDetectModelFamily(normalizedInput: String): String
     private external fun nativeAnalyzeIdentity(input: String): String
+    /** E23: same JSON as [nativeAnalyzeIdentity]; a "FWVER=<version>" line in [pjlConfig] fills firmwareVersion. Blank = the one-argument call. */
+    private external fun nativeAnalyzeIdentityWithPjl(input: String, pjlConfig: String): String
+    private external fun nativeNetworkInfo(factsJson: String): String
     private external fun nativeClassifyEndpoint(
         host: String,
         port: Int,
@@ -550,7 +599,68 @@ object RustNetBridge {
         }
     }
 
-    fun analyzeIdentity(rawInput: String, allowJavaFallback: Boolean = false): IdentityAnalysis {
+    internal fun parseDeviceIdentity(obj: JSONObject?): DeviceIdentity? {
+        if (obj == null) return null
+        fun str(k: String): String? =
+            if (!obj.has(k) || obj.isNull(k)) null else obj.optString(k).trim().ifEmpty { null }
+        fun bool(k: String): Boolean? = if (!obj.has(k) || obj.isNull(k)) null else obj.opt(k) as? Boolean
+        return DeviceIdentity(
+            manufacturer = str("manufacturer"), model = str("model"), serialNumber = str("serialNumber"),
+            firmwareVersion = str("firmwareVersion"), deviceDescription = str("deviceDescription"),
+            deviceType = str("deviceType"), printerTechnology = str("printerTechnology"),
+            color = bool("color"), multifunction = bool("multifunction"), macAddress = str("macAddress"),
+            ipAddress = str("ipAddress"), hostname = str("hostname"), connectionType = str("connectionType")
+        )
+    }
+
+    internal fun parseModelBasis(raw: String?): String =
+        raw?.takeIf { it == "deviceId" || it == "nameOnly" } ?: "unknown"
+
+    /** "FWVER=<version>" for the PJL-config argument, or "" (the one-argument call) when no version is known. */
+    internal fun pjlConfigFor(firmwareVersion: String?): String =
+        firmwareVersion?.trim()?.takeIf { it.isNotEmpty() && '\n' !in it && '\r' !in it }?.let { "FWVER=$it" } ?: ""
+
+    internal fun networkFactsJson(f: NetworkFacts): String = JSONObject().apply {
+        f.supportedProtocols?.let { put("supportedProtocols", JSONArray(it)) }
+        f.openPorts?.let { put("openPorts", JSONArray(it)) }
+        f.responseTimeMs?.let { put("responseTimeMs", it) }
+        f.lastSeenMs?.let { put("lastSeenMs", it) }
+        f.lastSuccessfulCommunicationMs?.let { put("lastSuccessfulCommunicationMs", it) }
+        f.signalDbm?.let { put("signalDbm", it) }
+    }.toString()
+
+    /** E23: parses the nativeNetworkInfo reply. Null when the text is not a JSON object. */
+    internal fun parseNetworkInfo(json: String): NetworkInfo? {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        fun present(k: String) = o.has(k) && !o.isNull(k)
+        fun text(k: String): String? = if (present(k)) o.optString(k).ifEmpty { null } else null
+        fun num(k: String): Number? = if (present(k)) o.opt(k) as? Number else null
+        return NetworkInfo(
+            supportedProtocols = if (present("supportedProtocols")) o.optJSONArray("supportedProtocols").jsonStringList() else null,
+            openPorts = if (present("openPorts")) o.optJSONArray("openPorts")?.let { a ->
+                (0 until a.length()).mapNotNull { (a.opt(it) as? Number)?.toInt() }
+            } else null,
+            responseTimeMs = num("responseTimeMs")?.toLong(),
+            lastSeen = text("lastSeen"),
+            lastSuccessfulCommunication = text("lastSuccessfulCommunication"),
+            signalDbm = num("signalDbm")?.toInt()
+        )
+    }
+
+    /** E23: null when Rust is not loaded or its reply cannot be read; nothing is filled in. */
+    fun networkInfo(facts: NetworkFacts): NetworkInfo? {
+        if (!loadState.loaded) return null
+        return runCatching { parseNetworkInfo(nativeNetworkInfo(networkFactsJson(facts))) }.getOrNull()
+    }
+
+    /** [firmwareVersion] (from the printer's capability query) goes to Rust as a "FWVER=" line; null or blank = one-argument call. */
+    fun analyzeIdentity(rawInput: String, allowJavaFallback: Boolean = false, firmwareVersion: String?): IdentityAnalysis =
+        analyzeIdentityInternal(rawInput, allowJavaFallback, pjlConfigFor(firmwareVersion))
+
+    fun analyzeIdentity(rawInput: String, allowJavaFallback: Boolean = false): IdentityAnalysis =
+        analyzeIdentityInternal(rawInput, allowJavaFallback, "")
+
+    private fun analyzeIdentityInternal(rawInput: String, allowJavaFallback: Boolean, pjlConfig: String): IdentityAnalysis {
         val input = rawInput.trim()
 
         fun javaFallback(error: Throwable?): IdentityAnalysis {
@@ -578,7 +688,7 @@ object RustNetBridge {
         }
 
         return runCatching {
-            val rich = runCatching { JSONObject(nativeAnalyzeIdentity(input)) }.getOrNull()
+            val rich = runCatching { JSONObject(if (pjlConfig.isEmpty()) nativeAnalyzeIdentity(input) else nativeAnalyzeIdentityWithPjl(input, pjlConfig)) }.getOrNull()
             val normalized = rich?.optString("normalizedIdentity").orEmpty().ifBlank { nativeNormalizeIdentity(input) }
             val vendor = rich?.optString("vendor").orEmpty().ifBlank { nativeDetectVendor(normalized) }
             val modelFamily = rich?.optString("modelFamily").orEmpty().ifBlank { nativeDetectModelFamily(normalized) }
@@ -595,7 +705,10 @@ object RustNetBridge {
                 aliasHits = rich?.optJSONArray("aliasHits").jsonStringList(),
                 reasons = rich?.optJSONArray("reasons").jsonStringList(),
                 backend = Backend.RUST,
-                error = null
+                error = null,
+                deviceIdentity = parseDeviceIdentity(rich?.optJSONObject("deviceIdentity")),
+                unknownIdentityFields = rich?.optJSONArray("unknownIdentityFields")?.jsonStringList(),
+                modelBasis = parseModelBasis(rich?.optString("modelBasis"))
             )
         }.getOrElse { error ->
             if (allowJavaFallback) {
