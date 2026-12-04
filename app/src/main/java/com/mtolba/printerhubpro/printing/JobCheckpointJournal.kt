@@ -91,7 +91,15 @@ data class JobCheckpoint(
      * a job ([RecordedJobNeeds.toJobNeeds] returns null) is read the same way, because a recovery that
      * invents a copy count is a job resent with settings nobody chose.
      */
-    val needs: RecordedJobNeeds? = null
+    val needs: RecordedJobNeeds? = null,
+    /**
+     * 36.4: one job split across printers writes one checkpoint per part (one key each, one printer
+     * each). [groupKey] is what ties the parts together. null means the job is not split, and an old
+     * file without the field reads exactly like that.
+     */
+    val groupKey: String? = null,
+    /** Position of this part inside [groupKey]. null whenever [groupKey] is null. */
+    val partIndex: Int? = null
 )
 
 /**
@@ -168,7 +176,9 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                             key, o.optString("printerId"), stage,
                             o.optInt("attempt", 1), o.optLong("updatedAtMs"), o.optString("detail"),
                             readProgress(o.optJSONObject("progress")),
-                            readNeeds(o.optJSONObject("needs"))
+                            readNeeds(o.optJSONObject("needs")),
+                            o.optString("groupKey").ifBlank { null },
+                            if (o.has("partIndex")) o.optInt("partIndex") else null
                         )
                     )
                 }
@@ -194,6 +204,8 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             // a different answer from a record whose every field is unknown, and only one of the two
             // may ever become an empty plan.
             it.needs?.let { needs -> entry.put("needs", writeNeeds(needs)) }
+            it.groupKey?.let { g -> entry.put("groupKey", g) }
+            it.partIndex?.let { n -> entry.put("partIndex", n) }
             arr.put(entry)
         }
         file.parentFile?.mkdirs()
@@ -315,7 +327,7 @@ class JobCheckpointJournal(
         changed
     }
 
-    fun begin(key: String, printerId: String): BeginDecision = synchronized(lock) {
+    fun begin(key: String, printerId: String, groupKey: String? = null, partIndex: Int? = null): BeginDecision = synchronized(lock) {
         val existing = items[key]
         val now = clock()
         if (existing != null) {
@@ -338,7 +350,7 @@ class JobCheckpointJournal(
         } else {
             (existing?.attempt ?: 0) + 1
         }
-        val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, attempt, now)
+        val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, attempt, now, groupKey = groupKey, partIndex = partIndex)
         items[key] = cp
         claimed += key
         persist()
