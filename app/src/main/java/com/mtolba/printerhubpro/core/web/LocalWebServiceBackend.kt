@@ -33,7 +33,8 @@ interface LocalWebBackendApi {
 
 class LocalWebServiceBackend(
     private val context: Context,
-    private val api: LocalWebBackendApi
+    private val api: LocalWebBackendApi,
+    private val guard: WebPairingGuard = WebPairingGuard()
 ) {
 
     data class Config(
@@ -70,7 +71,9 @@ class LocalWebServiceBackend(
     private var lastError: String = ""
 
     fun start(config: Config): RuntimeState {
-        this.config = config
+        // The service never runs without pairing, whatever the stored setting says: a LAN-reachable
+        // print and file endpoint with no auth is not an option this service offers.
+        this.config = config.copy(requirePairing = true)
         if (!config.enabled) {
             return RuntimeState(
                 enabled = false,
@@ -128,6 +131,7 @@ class LocalWebServiceBackend(
         serverThread = null
         sessionTokens.clear()
         pairingRotationTimestampsBySource.clear()
+        guard.clear()
         return state()
     }
 
@@ -263,6 +267,17 @@ class LocalWebServiceBackend(
                 // stop denial-of-rotation abuse that would lock out the real user.
                 if (!registerPairingRotation(remoteAddress)) {
                     HttpResponse(429, jsonError("rate_limited", "Too many pairing rotations; try again later"))
+                } else if (!isAuthorized(request) && hasValidPendingCode()) {
+                    // A code the user may be about to type is pending: an unpaired caller cannot replace it.
+                    // The call still counts against the rate limit above.
+                    HttpResponse(
+                        200,
+                        JSONObject().apply {
+                            put("rotated", false)
+                            put("expiresAt", pairingExpiry)
+                            put("ttlMs", config.pairingTtlMs)
+                        }
+                    )
                 } else {
                     rotatePairingCode()
                     HttpResponse(
@@ -278,9 +293,14 @@ class LocalWebServiceBackend(
             request.method == "POST" && path == "/api/session" -> {
                 val body = request.jsonBody
                 val provided = body?.optString("pairingCode")?.trim().orEmpty()
-                if (!validatePairingCode(provided)) {
+                if (guard.isLockedOut(remoteAddress)) {
+                    HttpResponse(429, jsonError("locked_out", "Too many wrong pairing codes; try again later"))
+                } else if (!validatePairingCode(provided)) {
+                    val outcome = guard.recordFailure(remoteAddress)
+                    if (outcome.rotateCode) rotatePairingCode()
                     HttpResponse(401, jsonError("invalid_pairing", "Invalid or expired pairing code"))
                 } else {
+                    guard.recordSuccess(remoteAddress)
                     val token = issueSessionToken()
                     HttpResponse(
                         200,
@@ -423,7 +443,7 @@ class LocalWebServiceBackend(
                         )
                     }
                     request.method == "GET" && path == "/api/files" -> {
-                        val files = api.listFilesForWeb()
+                        val files = UploadPathPolicy.listInside(api.uploadTargetDir())
                         HttpResponse(
                             200,
                             JSONObject().put("files", JSONArray().apply {
@@ -463,13 +483,16 @@ class LocalWebServiceBackend(
                         val filePath = body?.optString("filePath").orEmpty()
                         val copies = body?.optInt("copies", 1) ?: 1
                         val pageRange = body?.optString("pageRange", "All") ?: "All"
+                        val confined = UploadPathPolicy.resolveInside(api.uploadTargetDir(), filePath)
                         if (printerId.isBlank() || filePath.isBlank()) {
                             HttpResponse(400, jsonError("invalid_payload", "printerId and filePath are required"))
+                        } else if (confined == null) {
+                            HttpResponse(403, jsonError("path_not_allowed", "filePath must be a file in the upload directory"))
                         } else {
                             val submit = runBlocking {
                                 api.submitPrint(
                                     printerId = printerId,
-                                    filePath = filePath,
+                                    filePath = confined.path,
                                     copies = copies.coerceIn(1, 999),
                                     pageRange = pageRange,
                                     traceId = traceId
@@ -531,8 +554,10 @@ class LocalWebServiceBackend(
     private fun validatePairingCode(code: String): Boolean {
         val now = System.currentTimeMillis()
         if (pairingCode.isBlank() || now > pairingExpiry) return false
-        return code == pairingCode
+        return WebPairingGuard.codesMatch(pairingCode, code)
     }
+
+    private fun hasValidPendingCode(): Boolean = pairingCode.isNotBlank() && System.currentTimeMillis() <= pairingExpiry
 
     private fun issueSessionToken(): String {
         cleanupSessions()
@@ -561,6 +586,7 @@ class LocalWebServiceBackend(
         val value = random.nextInt(900_000) + 100_000
         pairingCode = String.format(Locale.US, "%06d", value)
         pairingExpiry = System.currentTimeMillis() + config.pairingTtlMs
+        guard.codeRotated()
     }
 
     /**
