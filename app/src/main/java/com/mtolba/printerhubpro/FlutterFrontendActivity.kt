@@ -1831,6 +1831,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.confirmTrustedNetwork(networkId)
             }
 
+            FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
+                com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(repo.queueRows())
+            }
+
             FlutterUiBridgeContract.METHOD_GET_PROFESSIONAL_PRINT_OPTIONS -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
