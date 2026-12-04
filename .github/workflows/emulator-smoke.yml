@@ -60,31 +60,70 @@ jobs:
           script: |
             adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
-            # .FlutterFrontendActivity is the launcher in AndroidManifest.xml; .MainActivity is
-            # the legacy Compose shell and shows a different (3-page) onboarding.
+            # .FlutterFrontendActivity is the launcher in AndroidManifest.xml.
             adb shell am start -n com.mtolba.printerhubpro/.FlutterFrontendActivity
             sleep 20
-            adb exec-out screencap -p > s01-flutter-launch.png
-            # Skip the Flutter onboarding (its "skip" control sits top-right on a 320x640 screen).
-            adb shell input tap 250 90
+            adb exec-out screencap -p > s00-launch.png
+            # Notification permission dialog: allow it, then continue.
+            adb shell input tap 160 350
+            sleep 4
+            # Onboarding: five pages, Next four times then Let's start.
+            adb shell input tap 200 570
+            sleep 5
+            adb exec-out screencap -p > s01-onb-2.png
+            adb shell input tap 200 570
+            sleep 5
+            adb exec-out screencap -p > s02-onb-3.png
+            adb shell input tap 200 570
+            sleep 5
+            adb exec-out screencap -p > s03-onb-4.png
+            adb shell input tap 200 570
+            sleep 5
+            adb exec-out screencap -p > s04-onb-5.png
+            adb shell input tap 200 570
             sleep 8
-            adb exec-out screencap -p > s02-after-skip.png
-            # Walk the app shell's bottom navigation, one shot per tab.
-            adb shell input tap 40 600
+            adb exec-out screencap -p > s05-home.png
+            # Five primary tabs: Home, Printers, Jobs, Files, Settings.
+            adb shell input tap 96 600
             sleep 6
-            adb exec-out screencap -p > s03-tab-1.png
-            adb shell input tap 110 600
+            adb exec-out screencap -p > s06-printers.png
+            adb shell input tap 160 600
             sleep 6
-            adb exec-out screencap -p > s04-tab-2.png
-            adb shell input tap 180 600
+            adb exec-out screencap -p > s07-jobs.png
+            adb shell input tap 224 600
             sleep 6
-            adb exec-out screencap -p > s05-tab-3.png
-            adb shell input tap 260 600
+            adb exec-out screencap -p > s08-files.png
+            adb shell input tap 288 600
             sleep 6
-            adb exec-out screencap -p > s06-tab-4.png
-            md5sum s0*.png
+            adb exec-out screencap -p > s09-settings.png
+            adb shell input tap 96 600
+            sleep 4
+            adb shell input tap 160 200
+            sleep 6
+            adb exec-out screencap -p > s10-printer-details.png
+            adb shell input keyevent 4
+            sleep 3
+            adb shell input tap 288 600
+            sleep 4
+            adb shell input tap 160 220
+            sleep 6
+            adb exec-out screencap -p > s11-settings-row1.png
+            adb shell input keyevent 4
+            sleep 3
+            adb shell input tap 160 320
+            sleep 6
+            adb exec-out screencap -p > s12-settings-row2.png
+            md5sum s*.png
             adb shell dumpsys activity activities > activity.txt
             adb logcat -d > logcat.txt
+            # Gate: a RenderFlex overflow stripe in the UI also logs a line.
+            if grep -q "overflowed by" logcat.txt; then
+              echo "OVERFLOW BANNERS FOUND:"
+              grep "overflowed by" logcat.txt | sort -u | tee overflow.txt
+              echo "::error::RenderFlex overflow detected on device; see overflow.txt"
+              exit 1
+            fi
+            echo "no RenderFlex overflow logged"
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
