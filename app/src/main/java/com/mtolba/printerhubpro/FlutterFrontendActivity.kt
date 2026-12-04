@@ -109,7 +109,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         val formatNote: String = "",
         val userMessage: String,
         val technicalMessage: String,
-        val selectedAt: Long = System.currentTimeMillis()
+        val selectedAt: Long = System.currentTimeMillis(),
+        /** Row 7.2: the document's own facts as DocumentFactsPayload builds them; null values mean "could not tell". */
+        var documentFacts: Map<String, Any?> = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null)
     )
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -2317,6 +2319,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             isImage -> "Bitmap decode path active for image mime=${meta.mimeType.ifBlank { "image/*" }}"
             else -> "Non-PDF source: ${meta.mimeType.ifBlank { "application/octet-stream" }}"
         }
+        // Row 7.2: read the document's own facts once per source. Every caller of this function runs
+        // inside respondAsync (IO), so the PdfRenderer colour sampling never blocks the main thread.
+        // A failed read leaves the facts as "not readable" and does not fail the pick.
+        val factsKind = com.mtolba.printerhubpro.printing.DocumentTypeRouter.plan(meta.displayName, meta.mimeType).kind.name
+        val documentFacts = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(
+            runCatching {
+                com.mtolba.printerhubpro.printing.DocumentFactsReader.read(applicationContext, uri, meta.displayName, meta.mimeType)
+            }.getOrNull(),
+            factsKind
+        )
         return PrintSourceSession(
             sourceUri = uri,
             displayName = meta.displayName,
@@ -2331,7 +2343,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             pageRange = "All",
             formatNote = verdict.note,
             userMessage = userMessage,
-            technicalMessage = technicalMessage
+            technicalMessage = technicalMessage,
+            documentFacts = documentFacts
         )
     }
 
@@ -2446,7 +2459,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "canSubmit" to false,
                 "previewAvailable" to false,
                 "userMessage" to "No source selected yet.",
-                "technicalMessage" to "Pick a file using pickPrintSource."
+                "technicalMessage" to "Pick a file using pickPrintSource.",
+                "documentFacts" to com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null)
             )
         }
         val selectedPages = session.selectedPages.toList().sorted()
@@ -2469,7 +2483,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             "sourceId" to sourceIdOf(session),
             "userMessage" to session.userMessage,
             "technicalMessage" to session.technicalMessage,
-            "selectedAt" to session.selectedAt
+            "selectedAt" to session.selectedAt,
+            "documentFacts" to session.documentFacts
         )
     }
 
