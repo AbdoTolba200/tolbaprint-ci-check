@@ -6,12 +6,29 @@ class DecisionNote {
   final String source;
 }
 
+/// One line of how a candidate's score was made (36.6). Advanced Mode renders it; Simple Mode ignores it.
+class DecisionWeight {
+  const DecisionWeight({required this.dimension, required this.weight, required this.points});
+  final String dimension;
+  final num weight;
+  final num points;
+}
+
 class DecisionCandidate {
-  const DecisionCandidate({required this.printerId, required this.name, this.score, required this.reasons});
+  const DecisionCandidate({
+    required this.printerId,
+    required this.name,
+    this.score,
+    required this.reasons,
+    this.weights = const [],
+  });
   final String printerId;
   final String name;
   final num? score;
   final List<String> reasons;
+
+  /// Empty when the host sent none. Empty is "not reported", never "all zero".
+  final List<DecisionWeight> weights;
 }
 
 /// Result of explainPrintDecision / revalidatePrintDecision. Read-only data:
@@ -78,6 +95,21 @@ class PrintDecisionVm {
                 ),
           ]
         : const [];
+    // A weight with no name, or a weight or points value that is not a number, is dropped, not zeroed.
+    List<DecisionWeight> weightsOf(Object? v) => v is List
+        ? [
+            for (final i in v)
+              if (i is Map &&
+                  '${i['dimension'] ?? ''}'.trim().isNotEmpty &&
+                  i['weight'] is num &&
+                  i['points'] is num)
+                DecisionWeight(
+                  dimension: '${i['dimension']}'.trim(),
+                  weight: i['weight'] as num,
+                  points: i['points'] as num,
+                ),
+          ]
+        : const [];
     List<DecisionCandidate> cands(Object? v) => v is List
         ? [
             for (final i in v)
@@ -87,6 +119,7 @@ class PrintDecisionVm {
                   name: '${i['name'] ?? ''}'.trim(),
                   score: i['score'] is num ? i['score'] as num : null,
                   reasons: strings(i['reasons']),
+                  weights: weightsOf(i['weights']),
                 ),
           ]
         : const [];

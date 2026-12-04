@@ -3518,7 +3518,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "printerId" to it.printerId,
                 "name" to it.displayName,
                 "score" to it.score,
-                "reasons" to it.reasons.map { reason -> reason.textAr }
+                "reasons" to it.reasons.map { reason -> reason.textAr },
+                // 36.6: how the score was made; empty list when the engine reports no weights. Needs E14's PrinterEvaluation.weights.
+                "weights" to it.weights.map { w ->
+                    mapOf("dimension" to w.dimension, "weight" to w.weight, "points" to w.points)
+                }
             )
         },
         "rejected" to decision.rejected.map {
