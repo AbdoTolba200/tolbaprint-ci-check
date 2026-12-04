@@ -1991,6 +1991,59 @@ class PrinterRepository(
         return Result.success(group)
     }
 
+    /**
+     * 15.1 Edit Printer: name, address, notes and group in one validated save. Nothing is written unless every
+     * given field passes. Changing the address clears what was known about reachability and status (it was
+     * about the old address), so the screen cannot keep showing "online" for a printer nobody has asked yet.
+     * A null field keeps the stored value. Written, not compiled, not run.
+     */
+    suspend fun editPrinter(
+        id: String,
+        name: String? = null,
+        address: String? = null,
+        notes: String? = null,
+        group: String? = null
+    ): Result<PrinterDevice> {
+        val printer = printerDao.getById(id)
+            ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
+        val nameVerdict = name?.let { PrinterSaveValidation.validateNewName(it) }
+        if (nameVerdict != null && !nameVerdict.allowed) {
+            return Result.failure(IllegalArgumentException(nameVerdict.reason))
+        }
+        val problem = PrinterEditRules.check(address, notes)
+        if (problem != null) return Result.failure(IllegalArgumentException(problem))
+        val userGroup = group?.let {
+            PrinterGroups.normalizeUserGroup(it)
+                ?: return Result.failure(IllegalArgumentException("RESERVED_OR_TOO_LONG"))
+        }
+        val newAddress = address?.trim()
+        val addressChanged = newAddress != null && !newAddress.equals(printer.ip, ignoreCase = true)
+        var updated = printer.copy(
+            name = name?.trim() ?: printer.name,
+            customName = name?.trim() ?: printer.customName,
+            notes = notes?.trim() ?: printer.notes,
+            category = userGroup ?: printer.category
+        )
+        if (addressChanged) {
+            updated = updated.copy(
+                ip = newAddress!!,
+                endpointHost = newAddress,
+                hostName = "",
+                webUrl = "",
+                ippUrl = "",
+                status = "UNKNOWN",
+                reachabilityTruth = "UNKNOWN",
+                onlineTruth = "UNKNOWN"
+            )
+        }
+        printerDao.upsert(updated)
+        return Result.success(updated)
+    }
+
+    /** 15.1 Open Printer Web Interface: the address to open, or null when the printer has no web interface to open. */
+    suspend fun webInterfaceUrl(id: String): String? =
+        printerDao.getById(id)?.let { PrinterWebInterface.urlFor(it) }
+
     suspend fun groupsOf(id: String): List<String> =
         printerDao.getById(id)?.let { PrinterGroups.groupsOf(it) }.orEmpty()
 
