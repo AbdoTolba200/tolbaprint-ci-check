@@ -412,9 +412,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // MainActivity did). Ask now — this scan proceeds with whatever
                 // is already granted; the next scan benefits from the grant.
                 ensureDiscoveryRuntimePermissions()
+                var scanErrorText: String? = null
                 val (discovered, scanFailed) = runCatching { repo.scanNow(settings) to false }
                     .getOrElse { error ->
                         android.util.Log.e("FlutterFrontendActivity", "scanNow failed", error)
+                        scanErrorText = error.message
                         emptyList<PrinterDevice>() to true
                     }
                 // I-1 (spec §3): discovery notices / pseudo-IP rows are never saved.
@@ -437,7 +439,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "discovery" to discoverySnapshot(
                         repo.printers.first(),
                         repo.jobs.first(),
-                        settings
+                        settings,
+                        scanFailed = scanFailed,
+                        scanError = scanErrorText
                     )
                 )
             }
@@ -4046,7 +4050,10 @@ class FlutterFrontendActivity : FlutterActivity() {
     private fun discoverySnapshot(
         printers: List<com.mtolba.printerhubpro.model.PrinterDevice>,
         jobs: List<PrintJob>,
-        settings: AppSettings
+        settings: AppSettings,
+        // Set only by startDiscovery, right after its scan finished; null for every other caller.
+        scanFailed: Boolean? = null,
+        scanError: String? = null
     ): Map<String, Any?> {
         val onlineCount = printers.count { it.onlineTruth.equals("ONLINE", ignoreCase = true) }
         val activeJobs = jobs.count {
@@ -4082,6 +4089,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             "confirmedCount" to onlineCount,
             "currentTarget" to printers.firstOrNull()?.ip.orEmpty(),
             "message" to message,
+            // Stable code for the UI to translate; `message` stays for now (Arabic prose). Detail is a failure diagnostic only.
+            "messageKey" to com.mtolba.printerhubpro.flutter.DiscoveryMessage.key(printers.size, onlineCount, scanFailed),
+            "messageDetail" to com.mtolba.printerhubpro.flutter.DiscoveryMessage.detail(scanFailed, scanError),
             "timeline" to timeline,
             // M3: real scanNow pipeline stages (pending before the first scan of the session).
             "stages" to stagesPayload(
