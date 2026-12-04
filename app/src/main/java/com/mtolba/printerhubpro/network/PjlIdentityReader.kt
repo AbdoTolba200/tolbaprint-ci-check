@@ -53,14 +53,31 @@ object PjlIdentityReader {
      * closed, the device stays silent, or the reply carries no model - never throws, so a
      * probe of a device that does not speak PJL costs one timeout and nothing else.
      */
+    /** The exact bytes [readInfoId] writes. Exposed so the probe guard checks what is really sent. */
+    fun requestBytes(): ByteArray = (UEL + QUERY + "\r\n" + UEL).toByteArray(Charsets.US_ASCII)
+
+    /**
+     * 51.18-51.20: the same read, run through [DiscoveryProbeGuard] and recorded (result and duration)
+     * in [runner]. A refused request is never sent. Returns "" when refused, silent or without a model.
+     */
+    fun readInfoIdRecorded(runner: ProbeRunner, host: String, port: Int = 9100, timeoutMs: Int = 800): String {
+        val outcome = runner.run(host, ProbeRequest(ProbeKind.PJL_READ, requestBytes()), timeoutMs) { t ->
+            val model = readInfoId(host, port, t)
+            if (model.isNotBlank()) ProbeOutcome.Ok(model) else ProbeOutcome.Failed("NO_MODEL", retryable = false)
+        }
+        return (outcome as? ProbeOutcome.Ok)?.value.orEmpty()
+    }
+
     fun readInfoId(host: String, port: Int = 9100, timeoutMs: Int = 800): String {
         if (host.isBlank()) return ""
+        // Even a direct caller cannot send anything the guard would refuse.
+        if (DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.PJL_READ, requestBytes())) is ProbeVerdict.Refused) return ""
         return runCatching {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
                 socket.soTimeout = timeoutMs
                 socket.getOutputStream().apply {
-                    write((UEL + QUERY + "\r\n" + UEL).toByteArray(Charsets.US_ASCII))
+                    write(requestBytes())
                     flush()
                 }
                 parseInfoId(readBounded(socket.getInputStream()))

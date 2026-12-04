@@ -921,6 +921,19 @@ object DiscoveryFingerprint {
     }
 
     /**
+     * §51.20: the result and duration of every verification attempt (and every refusal) is stored with the
+     * evidence, as a "probes" array, so it survives a restart. Nothing is added when no probe ran.
+     */
+    fun withProbeRecords(json: String, records: List<com.mtolba.printerhubpro.network.ProbeRecord>): String {
+        if (records.isEmpty() || !json.endsWith("}") || json.contains("\"probes\":")) return json
+        val items = records.joinToString(",") {
+            "{\"kind\":\"${escape(it.kind.name)}\",\"attempt\":${it.attempt}," +
+                "\"result\":\"${escape(it.result)}\",\"durationMs\":${it.durationMs}}"
+        }
+        return json.dropLast(1) + ",\"probes\":[$items]}"
+    }
+
+    /**
      * §51.3: a fact already recorded in the profile keeps the time it was first read, so the
      * next scan does not present an old observation as a new one, and what is already known is
      * not silently re-dated. Only the read time is carried; every other field comes from the

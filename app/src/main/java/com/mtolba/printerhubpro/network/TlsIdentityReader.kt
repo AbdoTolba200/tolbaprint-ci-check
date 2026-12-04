@@ -62,6 +62,18 @@ object TlsIdentityReader {
      * Reads the certificate the device on [port] presents. Returns an empty identity when the
      * port is closed, the handshake fails, or there is no certificate - never throws.
      */
+    /**
+     * 51.18-51.20: the same handshake read, run through [DiscoveryProbeGuard] (TLS_CERT_READ allows no payload)
+     * and recorded in [runner]. A blank result is recorded as NO_IDENTITY.
+     */
+    fun readRecorded(runner: ProbeRunner, host: String, port: Int = 443, timeoutMs: Int = 1200): TlsIdentity {
+        val outcome = runner.run(host, ProbeRequest(ProbeKind.TLS_CERT_READ), timeoutMs) { t ->
+            val identity = read(host, port, t)
+            if (identity.isUsable) ProbeOutcome.Ok(identity) else ProbeOutcome.Failed("NO_IDENTITY", retryable = false)
+        }
+        return (outcome as? ProbeOutcome.Ok)?.value ?: TlsIdentity()
+    }
+
     fun read(host: String, port: Int = 443, timeoutMs: Int = 1200): TlsIdentity {
         if (host.isBlank()) return TlsIdentity()
         return runCatching {

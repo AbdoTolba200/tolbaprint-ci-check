@@ -600,6 +600,8 @@ object PrinterNetworkTools {
         snmpV3: SnmpV3Credentials = SnmpV3Credentials()
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
+        // §51.18-51.20: every read-only check below goes through the guard and is recorded here.
+        val probeRunner = ProbeRunner({ System.currentTimeMillis() })
         // §51.20: every attempt keeps its own outcome and duration, so a slow or failing
         // stage is visible instead of being averaged into one number.
         val pingStarted = System.currentTimeMillis()
@@ -634,7 +636,14 @@ object PrinterNetworkTools {
         }
 
         val webStarted = System.currentTimeMillis()
-        val page = if (web) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
+        val page = if (web) {
+            val webOutcome = probeRunner.run(ip, ProbeRequest(ProbeKind.HTTP_READ, method = "GET"), timeoutMs) { _ ->
+                val identity = runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity())
+                if (identity.title.isNotBlank() || identity.server.isNotBlank() || identity.body.isNotBlank()) ProbeOutcome.Ok(identity)
+                else ProbeOutcome.Failed("NO_ANSWER", retryable = false)
+            }
+            (webOutcome as? ProbeOutcome.Ok)?.value ?: WebIdentity()
+        } else WebIdentity()
         val webMs = System.currentTimeMillis() - webStarted
         val webAnswered = page.title.isNotBlank() || page.server.isNotBlank() || page.body.isNotBlank()
         val snmpStarted = System.currentTimeMillis()
@@ -694,10 +703,10 @@ object PrinterNetworkTools {
         val protocolMs = System.currentTimeMillis() - protocolStarted
         // 51.6: read-only PJL identity on the raw channel - one query, no document data, and
         // only when 9100 actually answered, which is what 51.19 permits.
-        val pjlInfoIdModel = if (raw9100) PjlIdentityReader.readInfoId(ip, 9100, ProbeBudget.clampTimeout(timeoutMs)) else ""
+        val pjlInfoIdModel = if (raw9100) PjlIdentityReader.readInfoIdRecorded(probeRunner, ip, 9100, timeoutMs) else ""
         // 51.8: the certificate a device presents names the vendor and model in CN/O. Only on
         // the TLS port, only the handshake, nothing sent afterwards (51.18/51.19).
-        val tlsIdentity = if (web443) TlsIdentityReader.read(ip, 443, ProbeBudget.clampTimeout(timeoutMs)) else TlsIdentityReader.TlsIdentity()
+        val tlsIdentity = if (web443) TlsIdentityReader.readRecorded(probeRunner, ip, 443, timeoutMs) else TlsIdentityReader.TlsIdentity()
         val verdict = DiscoveryFingerprint.evaluate(
             DiscoveryFingerprint.signalsFromProbe(
                 ip = ip,
@@ -868,6 +877,7 @@ object PrinterNetworkTools {
             appendLine("Attempt web: ${webMs}ms -> ${if (webAnswered) "ok" else "no answer"}")
             appendLine("Attempt snmp: ${snmpMs}ms -> ${if (snmp != null) "ok" else "no answer"}")
             appendLine("Attempt protocol: ${protocolMs}ms -> ${protocolEvidence?.protocol?.ifBlank { "none" } ?: "no answer"}")
+            probeRunner.records.forEach { appendLine("Probe ${it.kind} #${it.attempt}: ${it.durationMs}ms -> ${it.result}") }
         }.trim()
 
         val candidate = PrinterDevice(
@@ -911,7 +921,7 @@ object PrinterNetworkTools {
             lastOpenPorts = openPorts.joinToString(","),
             responseTimeMs = responseMs,
             healthSummary = DiscoveryFingerprint.summaryLine(verdict),
-            diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict),
+            diagnosticsJson = DiscoveryFingerprint.withProbeRecords(DiscoveryFingerprint.evidenceJson(verdict), probeRunner.records),
             lastStatusDetails = statusDetails,
             connectionType = if (reverseHost.contains("wifi", true)) "Wi-Fi" else "Ethernet"
         )
