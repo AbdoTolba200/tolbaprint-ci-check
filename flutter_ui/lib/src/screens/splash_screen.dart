@@ -56,7 +56,7 @@ class _TolbaSplashScreenState extends State<TolbaSplashScreen> with SingleTicker
             // One-shot handoff entrance — settles, test-safe.
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),
-              duration: TolbaMotion.slow,
+              duration: TolbaMotion.of(context, TolbaMotion.slow),
               curve: TolbaMotion.emphasized,
               builder: (context, t, child) {
                 if (MediaQuery.disableAnimationsOf(context)) return child!;
