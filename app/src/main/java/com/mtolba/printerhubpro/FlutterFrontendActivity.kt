@@ -116,6 +116,8 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repo: PrinterRepository by lazy { PrinterRepository(applicationContext) }
+    // Same DataStore file as the repository's store (one process-wide instance per file), so a separate handle is safe.
+    private val numeralStore: com.mtolba.printerhubpro.data.SettingsStore by lazy { com.mtolba.printerhubpro.data.SettingsStore(applicationContext) }
     private val uiPrefs by lazy {
         applicationContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
     }
@@ -1907,6 +1909,29 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "ok" to true,
                     "records" to repo.discoveryHistory(limit)
                 )
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_NUMERAL_STYLE -> respondAsync(result) {
+                mapOf("ok" to true, "numeralStyle" to numeralStore.numeralStyleOnce())
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_NUMERAL_STYLE -> respondAsync(result) {
+                val clear = call.argument<Boolean>(FlutterUiBridgeContract.ARG_CLEAR) == true
+                val raw = call.argument<String>(FlutterUiBridgeContract.ARG_NUMERAL_STYLE)
+                if (clear) {
+                    numeralStore.saveNumeralStyle(null)
+                } else {
+                    val style = com.mtolba.printerhubpro.flutter.NumeralStyle.parse(raw)
+                        ?: return@respondAsync mapOf(
+                            "ok" to false,
+                            "code" to "INVALID_NUMERAL_STYLE",
+                            "message" to "numeralStyle must be one of ${com.mtolba.printerhubpro.flutter.NumeralStyle.ALL.joinToString()}, or clear=true.",
+                            "allowed" to com.mtolba.printerhubpro.flutter.NumeralStyle.ALL
+                        )
+                    numeralStore.saveNumeralStyle(style)
+                }
+                // Read back from storage, so the answer is what is persisted, not what was asked.
+                mapOf("ok" to true, "numeralStyle" to numeralStore.numeralStyleOnce())
             }
 
             // I-6 (§21): per-event notification toggles (master switch is

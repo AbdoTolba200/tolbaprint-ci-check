@@ -233,6 +233,10 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_DISCOVERY_HISTORY = "getDiscoveryHistory"
     // I-6 (§21): per-event notification toggles (master = eventNotificationsEnabled).
     const val METHOD_SET_NOTIFICATION_PREFS = "setNotificationPrefs"
+    // Numeral style (chapter 12): getNumeralStyle -> {ok, numeralStyle: "western"|"arabicIndic"|null}; setNumeralStyle(numeralStyle | clear=true).
+    const val METHOD_GET_NUMERAL_STYLE = "getNumeralStyle"
+    const val METHOD_SET_NUMERAL_STYLE = "setNumeralStyle"
+    const val ARG_NUMERAL_STYLE = "numeralStyle"
     const val METHOD_GET_NOTIFICATION_PREFS = "getNotificationPrefs"
     // U-1 (§7): per-printer preset CRUD; apply revalidates via PresetValidator.
     const val METHOD_SAVE_PRINTER_PRESET = "savePrinterPreset"

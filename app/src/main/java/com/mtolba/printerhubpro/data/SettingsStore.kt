@@ -125,6 +125,8 @@ class SettingsStore(private val context: Context) {
         val vendorFallbackEnabled = booleanPreferencesKey("vendorFallbackEnabled")
         val advancedWebFingerprint = booleanPreferencesKey("advancedWebFingerprint")
         val askBeforePrinting = booleanPreferencesKey("askBeforePrinting")
+        /** Spec chapter 12: the saved numeral choice. Absent = never chosen. Read it through [numeralStyleOnce]. */
+        val numeralStyle = stringPreferencesKey("numeralStyle")
         val useLastSettings = booleanPreferencesKey("useLastSettings")
         val saveRecentFiles = booleanPreferencesKey("saveRecentFiles")
         val preferredVendorFilter = stringPreferencesKey("preferredVendorFilter")
@@ -209,6 +211,23 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun notificationPrefsOnce(): NotificationPrefs = notificationPrefs.first()
+
+    /**
+     * The saved numeral style, or null when the user never chose one (the UI then uses its own default;
+     * null is "not chosen", not a style). A stored value that is not a known style also reads as null.
+     */
+    suspend fun numeralStyleOnce(): String? =
+        com.mtolba.printerhubpro.flutter.NumeralStyle.parse(context.dataStore.data.first()[Keys.numeralStyle])
+
+    /** Saves a known style, or clears the choice when [style] is null. Anything else is refused before it is stored. */
+    suspend fun saveNumeralStyle(style: String?) {
+        val checked = if (style == null) null else
+            com.mtolba.printerhubpro.flutter.NumeralStyle.parse(style)
+                ?: throw IllegalArgumentException("Unknown numeral style")
+        context.dataStore.edit { store ->
+            if (checked == null) store.remove(Keys.numeralStyle) else store[Keys.numeralStyle] = checked
+        }
+    }
 
     suspend fun saveNotificationPrefs(prefs: NotificationPrefs) {
         context.dataStore.edit { store ->
