@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -213,7 +214,7 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isEmpty
                   ? null
-                  : IconButton(
+                  : IconButton(tooltip: a11yLabel(context, 'clear'), 
                       icon: const Icon(Icons.close_rounded),
                       onPressed: () {
                         _searchDebounce?.cancel();
