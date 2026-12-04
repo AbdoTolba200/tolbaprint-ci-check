@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.model.PrintJob
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,6 +38,26 @@ object JobCentre {
             line("الصفحات المؤكدة", job.confirmedPages?.toString()),
             line("تفاصيل الخطأ", job.diagnosticLog.ifBlank { if (reading.phase == JobPhase.FAILED) job.message else "" })
         )
+    }
+
+    /**
+     * 11.1 / 11.2: one line per copy. Only what the send loop recorded is shown; a job with no record
+     * says "not recorded" once. A copy handed to the transport is never called printed.
+     */
+    fun copyDetails(job: PrintJob, progress: JobTrackingEngine.CopyProgress?): List<DetailLine> {
+        if (progress == null) return listOf(DetailLine("تتبّع النسخ", NOT_RECORDED, false))
+        val phase = JobStateModel.read(job).phase
+        val stopped = phase == JobPhase.FAILED || phase == JobPhase.CANCELLED
+        return progress.states.mapIndexed { i, st ->
+            val text = when (st) {
+                JobTrackingEngine.CopyState.PENDING -> if (stopped) "لم تُرسل" else "بانتظار الإرسال"
+                JobTrackingEngine.CopyState.SENDING -> "قيد الإرسال"
+                JobTrackingEngine.CopyState.HANDED_OFF -> "سُلّمت إلى النقل؛ الطباعة غير مؤكدة"
+                JobTrackingEngine.CopyState.FAILED -> "فشل إرسال هذه النسخة"
+                JobTrackingEngine.CopyState.UNCERTAIN -> "النتيجة غير مؤكدة؛ لا تُعد الإرسال دون سؤالك"
+            }
+            DetailLine("النسخة ${i + 1} من ${progress.total}", text, true)
+        }
     }
 
     // ---- 11.3 search and sort ----

@@ -1924,6 +1924,10 @@ class PrinterRepository(
     fun jobDetails(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> =
         com.mtolba.printerhubpro.printing.JobCentre.details(job)
 
+    /** 11.1 / 11.2: per-copy lines for the job-details screen. */
+    fun jobCopyDetails(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> =
+        com.mtolba.printerhubpro.printing.JobCentre.copyDetails(job, JobTrackingEngine.copyProgress(job.traceId))
+
     /** 10.3: one class per failure; an outcome that may have printed is never an auto-retry. */
     fun classifySendFailure(error: Throwable?, message: String?, dataMayHaveBeenSent: Boolean): com.mtolba.printerhubpro.printing.PrintErrorClass =
         com.mtolba.printerhubpro.printing.PrintErrorClassifier.classify(error, message, dataMayHaveBeenSent)
@@ -5658,14 +5662,16 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 updateServiceProgress("$docName (copy ${i + 1} of $copies)", i + 1, totalSteps)
-                PrinterNetworkTools.sendUsbBytes(
-                    context,
-                    target.vendorId,
-                    target.productId,
-                    target.deviceId,
-                    textBytesForValidation,
-                    payload.copy(copies = 1)
-                )
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                    PrinterNetworkTools.sendUsbBytes(
+                        context,
+                        target.vendorId,
+                        target.productId,
+                        target.deviceId,
+                        textBytesForValidation,
+                        payload.copy(copies = 1)
+                    )
+                }
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "USB transport accepted text job")
             stopServiceProgress()
@@ -5690,7 +5696,9 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 updateServiceProgress("$docName (copy ${i + 1} of $copies)", i + 1, totalSteps)
-                PrinterNetworkTools.sendBluetoothBytes(address, textBytesForValidation, payload.copy(copies = 1))
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                    PrinterNetworkTools.sendBluetoothBytes(address, textBytesForValidation, payload.copy(copies = 1))
+                }
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "Bluetooth transport accepted text job")
             stopServiceProgress()
@@ -5725,7 +5733,9 @@ class PrinterRepository(
                     )
                     updateServiceProgress("$docName (copy ${i + 1} of $copies)", i + 1, copies)
                     try {
-                        PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, "TolbaPrint-Text")
+                        JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it.message?.contains("غير مؤكدة") == true }) {
+                            PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, "TolbaPrint-Text")
+                        }
                     } catch (t: IllegalStateException) {
                         // LPD body reached the printer but the final ack was lost — the
                         // job may have printed. Re-signal as uncertain: never retried,
@@ -5923,8 +5933,10 @@ class PrinterRepository(
                     submissionId,
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
-                PrinterNetworkTools.sendUsbBytes(context, target.vendorId, target.productId, target.deviceId, bytes, payload.copy(copies = 1)) { curr, total ->
-                    progressCallback(i, curr, total)
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                    PrinterNetworkTools.sendUsbBytes(context, target.vendorId, target.productId, target.deviceId, bytes, payload.copy(copies = 1)) { curr, total ->
+                        progressCallback(i, curr, total)
+                    }
                 }
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "USB transport delivered file payload")
@@ -5941,8 +5953,10 @@ class PrinterRepository(
                     submissionId,
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
-                PrinterNetworkTools.sendBluetoothBytes(address, bytes, payload.copy(copies = 1)) { curr, total ->
-                    progressCallback(i, curr, total)
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                    PrinterNetworkTools.sendBluetoothBytes(address, bytes, payload.copy(copies = 1)) { curr, total ->
+                        progressCallback(i, curr, total)
+                    }
                 }
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "Bluetooth transport delivered file payload")
@@ -6033,8 +6047,10 @@ class PrinterRepository(
                     submissionId,
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
-                PrinterNetworkTools.sendRawBytes(printer.ip, printer.rawPort, bytes, payload.copy(copies = 1)) { curr, total ->
-                    progressCallback(i, curr, total)
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                    PrinterNetworkTools.sendRawBytes(printer.ip, printer.rawPort, bytes, payload.copy(copies = 1)) { curr, total ->
+                        progressCallback(i, curr, total)
+                    }
                 }
             }
             PrinterProtocol.LPD -> repeat(copies) { i ->
@@ -6043,8 +6059,10 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل إرسال مهمة LPD إضافية (${i + 1}/$copies)."
                 )
                 try {
-                    PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, name) { curr, total ->
-                        progressCallback(i, curr, total)
+                    JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it.message?.contains("غير مؤكدة") == true }) {
+                        PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, name) { curr, total ->
+                            progressCallback(i, curr, total)
+                        }
                     }
                 } catch (t: IllegalStateException) {
                     // LPD body reached the printer but the final ack was lost — never

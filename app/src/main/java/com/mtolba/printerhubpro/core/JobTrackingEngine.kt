@@ -66,6 +66,54 @@ object JobTrackingEngine {
 
     private val latestByTrace = ConcurrentHashMap<String, JobEvent>()
 
+    // ---- 11.1 / 11.2: per-copy tracking (a transport fact, never proof of paper) ----
+
+    /**
+     * What is known about ONE copy of a job. HANDED_OFF means the transport finished pushing that
+     * copy without an error. It is not a printed copy: nothing here is printer evidence.
+     */
+    enum class CopyState { PENDING, SENDING, HANDED_OFF, FAILED, UNCERTAIN }
+
+    data class CopyProgress(val total: Int, val states: List<CopyState>) {
+        val handedOff: Int get() = states.count { it == CopyState.HANDED_OFF }
+    }
+
+    private val copiesByTrace = ConcurrentHashMap<String, CopyProgress>()
+
+    /** Sets copy [copyIndex] (1-based) of [total]. Returns null, recording nothing, for an impossible index. */
+    fun markCopy(traceId: String, copyIndex: Int, total: Int, state: CopyState): CopyProgress? {
+        if (traceId.isBlank() || total < 1 || copyIndex !in 1..total) return null
+        return copiesByTrace.compute(traceId) { _, old ->
+            val base = if (old != null && old.total == total) old.states else List(total) { CopyState.PENDING }
+            CopyProgress(total, base.toMutableList().also { it[copyIndex - 1] = state })
+        }
+    }
+
+    fun copyProgress(traceId: String): CopyProgress? = copiesByTrace[traceId]
+
+    /**
+     * Wraps the push of one copy: SENDING before, HANDED_OFF after a clean return, FAILED (or
+     * UNCERTAIN when [isUncertain] says the data may have reached the printer) when it throws.
+     * The exception is always rethrown unchanged.
+     */
+    inline fun <T> copyPush(
+        traceId: String,
+        copyIndex: Int,
+        total: Int,
+        isUncertain: (Throwable) -> Boolean = { false },
+        block: () -> T
+    ): T {
+        markCopy(traceId, copyIndex, total, CopyState.SENDING)
+        try {
+            val result = block()
+            markCopy(traceId, copyIndex, total, CopyState.HANDED_OFF)
+            return result
+        } catch (t: Throwable) {
+            markCopy(traceId, copyIndex, total, if (isUncertain(t)) CopyState.UNCERTAIN else CopyState.FAILED)
+            throw t
+        }
+    }
+
     // ---- Cancel registry (C: no further data after cancel accepted locally) ----
 
     private val cancelRequestedByTrace: MutableSet<String> =
@@ -207,6 +255,7 @@ object JobTrackingEngine {
 
     fun clearSnapshot(traceId: String) {
         latestByTrace.remove(traceId)
+        copiesByTrace.remove(traceId)
     }
 
     fun apply(job: PrintJob, event: JobEvent): PrintJob {

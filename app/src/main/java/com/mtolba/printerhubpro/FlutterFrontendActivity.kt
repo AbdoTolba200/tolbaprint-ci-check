@@ -1955,6 +1955,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "ok" to true,
                     "lines" to com.mtolba.printerhubpro.printing.JobCentre.details(job).map {
                         mapOf("label" to it.label, "value" to it.value, "recorded" to it.recorded)
+                    },
+                    "copyLines" to repo.jobCopyDetails(job).map {
+                        mapOf("label" to it.label, "value" to it.value, "recorded" to it.recorded)
                     }
                 )
             }
