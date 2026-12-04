@@ -334,6 +334,20 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     );
     final hasAnyJobs = widget.bridge.jobs.isNotEmpty;
 
+    Widget buildCard(JobVm job) => _HistoryJobCard(
+          job: job,
+          statusColor: _statusColor(job.status),
+          statusLabel: _statusLabel(l10n, job.status),
+          badgeVariant: _badgeVariant(job.status),
+          retryDisabledReason: l10n.jobsRetryDisabledReason,
+          busy: _busyAction,
+          onRetry: () => _retry(job.id),
+          onCancel: () => _cancelJob(job),
+          onDelete: () => _deleteJob(job),
+          // Job cards open the live monitor for the job.
+          onOpenLive: () => _openLiveJob(job),
+        );
+
     return Stack(
       children: [
         const BackgroundGlows(),
@@ -447,23 +461,39 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   ),
                 )
               else
-                ...jobs.map(
-                  (job) => Padding(
+                ..._groupSimilarJobs(jobs).map(
+                  (group) => Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: StaggeredEntrance(
-                      index: jobs.indexOf(job).clamp(0, 12),
-                      child: _HistoryJobCard(
-                        job: job,
-                        statusColor: _statusColor(job.status),
-                        statusLabel: _statusLabel(l10n, job.status),
-                        badgeVariant: _badgeVariant(job.status),
-                        retryDisabledReason: l10n.jobsRetryDisabledReason,
-                        busy: _busyAction,
-                        onRetry: () => _retry(job.id),
-                        onCancel: () => _cancelJob(job),
-                        onDelete: () => _deleteJob(job),
-                        // Job cards open the live monitor for the job.
-                        onOpenLive: () => _openLiveJob(job),
+                      index: jobs.indexOf(group.first).clamp(0, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          buildCard(group.first),
+                          // 50.65: the same document on the same printer on the
+                          // same day folds under its newest job. Every job keeps
+                          // its own card and its own result inside the fold.
+                          if (group.length > 1)
+                            ExpansionTile(
+                              key: Key('history-group-more-${group.first.id}'),
+                              title: Text(
+                                historyText(l10n.localeName, 'similarMore',
+                                    '${group.length - 1}'),
+                              ),
+                              subtitle: group.any((j) =>
+                                      _statusLabel(l10n, j.status) !=
+                                      _statusLabel(l10n, group.first.status))
+                                  ? Text(historyText(l10n.localeName, 'mixed'))
+                                  : null,
+                              children: [
+                                for (final other in group.skip(1))
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: buildCard(other),
+                                  ),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -475,6 +505,21 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
       ],
     );
   }
+}
+
+/// 50.65: same document, same printer, same day. A job whose time cannot be
+/// read is never folded into another, so nothing is grouped on a guess. Order
+/// is kept: a group sits where its newest member sits.
+List<List<JobVm>> _groupSimilarJobs(List<JobVm> jobs) {
+  final groups = <String, List<JobVm>>{};
+  for (final job in jobs) {
+    final t = DateTime.tryParse(job.createdAtText);
+    final key = t == null
+        ? 'solo|${job.id}'
+        : '${job.documentName}|${job.printerName}|${t.year}-${t.month}-${t.day}';
+    groups.putIfAbsent(key, () => <JobVm>[]).add(job);
+  }
+  return groups.values.toList(growable: false);
 }
 
 class _HistoryJobCard extends StatelessWidget {

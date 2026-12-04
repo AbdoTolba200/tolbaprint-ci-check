@@ -12,6 +12,10 @@ const Map<String, Map<String, String>> _hs = {
   'canceled': {'ar': 'أُلغيت', 'en': 'Canceled'},
   'active': {'ar': 'قيد التنفيذ', 'en': 'In progress'},
   'times': {'ar': '{n} مرات', 'en': '{n} times'},
+  'similarMore': {
+    'ar': 'عرض {n} مهام مشابهة',
+    'en': 'Show {n} similar jobs',
+  },
   'mixed': {'ar': 'نتائجها مختلفة', 'en': 'Results differ'},
   'reprint': {'ar': 'أعد الطباعة', 'en': 'Print again'},
   'gone': {'ar': 'الطابعة لم تعد موجودة', 'en': 'That printer is gone'},
