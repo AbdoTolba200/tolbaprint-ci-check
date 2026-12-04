@@ -110,12 +110,13 @@ class PairingSecurityTest {
     // ---- S-4: the code is never returned over HTTP ----
 
     @Test
-    fun unauthenticatedPairStartRotatesWithoutRevealingTheCode() {
+    fun unauthenticatedPairStartDoesNotRotateAPendingCodeOrRevealIt() {
         val reply = http("POST", "/api/pair/start")
 
         assertEquals(200, reply.status)
         val json = reply.json ?: error("pair/start must return a JSON object")
-        assertTrue("response must confirm rotation", json.getBoolean("rotated"))
+        // Hardening: a code is pending (start() issued it), so an unpaired caller cannot replace it.
+        assertFalse("an unpaired caller must not replace the pending code", json.getBoolean("rotated"))
         assertTrue("response must carry expiry", json.getLong("expiresAt") > 0L)
         assertTrue("response must carry ttl", json.getLong("ttlMs") > 0L)
         assertFalse("response must NOT contain the pairing code key", json.has("pairingCode"))
