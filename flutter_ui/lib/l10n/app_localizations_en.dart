@@ -1168,6 +1168,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setupQuality => 'Quality';
 
   @override
+  String get proOptionsTitle => 'Professional options';
+
+  @override
+  String get proOptionsNoneReported =>
+      'This printer did not report any professional options.';
+
+  @override
+  String get proOptionsValuesNotReported => 'Values not reported';
+
+  @override
+  String get proOptionsReadOnly =>
+      'Shown as the printer reported them. Choosing them is not available yet.';
+
+  @override
+  String get proOptionResolution => 'Resolution';
+
+  @override
   String get setupCustomRange => 'Custom page range';
 
   @override
@@ -2037,4 +2054,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get presetsNoPrinterBody =>
       'Pick a printer first. Presets are listed per printer.';
+
+  @override
+  String get jobDetailsTitle => 'Job details';
+
+  @override
+  String get jobDetailsOpenTooltip => 'Job details';
+
+  @override
+  String get jobDetailsNotRecorded => 'Not recorded';
+
+  @override
+  String get jobDetailsNone => 'No details were reported for this job.';
+
+  @override
+  String get jobDetailsNoJobTitle => 'No job selected';
+
+  @override
+  String get jobDetailsNoJobBody =>
+      'Open a job from the jobs list to see its details.';
+
+  @override
+  String get jobDetailsOpenLive => 'Open live monitor';
+
+  @override
+  String get settingsModeSimpleNote =>
+      'Simple mode shows the main options and fills in the printer\'s defaults for you.';
+
+  @override
+  String get settingsModeAdvancedNote =>
+      'Advanced mode adds protocol, media type, scaling and technical details. It uses the same data as Simple mode.';
 }

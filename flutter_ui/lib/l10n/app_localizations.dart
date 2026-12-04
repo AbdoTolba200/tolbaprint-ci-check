@@ -2234,6 +2234,36 @@ abstract class AppLocalizations {
   /// **'الجودة'**
   String get setupQuality;
 
+  /// No description provided for @proOptionsTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'خيارات الطباعة الاحترافية'**
+  String get proOptionsTitle;
+
+  /// No description provided for @proOptionsNoneReported.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُبلِّغ هذه الطابعة عن أي خيارات احترافية.'**
+  String get proOptionsNoneReported;
+
+  /// No description provided for @proOptionsValuesNotReported.
+  ///
+  /// In ar, this message translates to:
+  /// **'القيم غير مُبلَّغ عنها'**
+  String get proOptionsValuesNotReported;
+
+  /// No description provided for @proOptionsReadOnly.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُعرض كما أبلغت بها الطابعة. اختيارها غير متاح حتى الآن.'**
+  String get proOptionsReadOnly;
+
+  /// No description provided for @proOptionResolution.
+  ///
+  /// In ar, this message translates to:
+  /// **'الدقة'**
+  String get proOptionResolution;
+
   /// No description provided for @setupCustomRange.
   ///
   /// In ar, this message translates to:
@@ -3787,6 +3817,60 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.'**
   String get presetsNoPrinterBody;
+
+  /// No description provided for @jobDetailsTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'تفاصيل المهمة'**
+  String get jobDetailsTitle;
+
+  /// No description provided for @jobDetailsOpenTooltip.
+  ///
+  /// In ar, this message translates to:
+  /// **'تفاصيل المهمة'**
+  String get jobDetailsOpenTooltip;
+
+  /// No description provided for @jobDetailsNotRecorded.
+  ///
+  /// In ar, this message translates to:
+  /// **'غير مسجَّل'**
+  String get jobDetailsNotRecorded;
+
+  /// No description provided for @jobDetailsNone.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُبلَّغ بأي تفاصيل لهذه المهمة.'**
+  String get jobDetailsNone;
+
+  /// No description provided for @jobDetailsNoJobTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُحدَّد مهمة'**
+  String get jobDetailsNoJobTitle;
+
+  /// No description provided for @jobDetailsNoJobBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'افتح مهمة من قائمة المهام لعرض تفاصيلها.'**
+  String get jobDetailsNoJobBody;
+
+  /// No description provided for @jobDetailsOpenLive.
+  ///
+  /// In ar, this message translates to:
+  /// **'فتح المراقبة المباشرة'**
+  String get jobDetailsOpenLive;
+
+  /// No description provided for @settingsModeSimpleNote.
+  ///
+  /// In ar, this message translates to:
+  /// **'الوضع المبسط يعرض الخيارات الأساسية ويملأ إعدادات الطابعة الافتراضية تلقائيًا.'**
+  String get settingsModeSimpleNote;
+
+  /// No description provided for @settingsModeAdvancedNote.
+  ///
+  /// In ar, this message translates to:
+  /// **'الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط.'**
+  String get settingsModeAdvancedNote;
 }
 
 class _AppLocalizationsDelegate

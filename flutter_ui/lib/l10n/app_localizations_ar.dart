@@ -1159,6 +1159,23 @@ class AppLocalizationsAr extends AppLocalizations {
   String get setupQuality => 'الجودة';
 
   @override
+  String get proOptionsTitle => 'خيارات الطباعة الاحترافية';
+
+  @override
+  String get proOptionsNoneReported =>
+      'لم تُبلِّغ هذه الطابعة عن أي خيارات احترافية.';
+
+  @override
+  String get proOptionsValuesNotReported => 'القيم غير مُبلَّغ عنها';
+
+  @override
+  String get proOptionsReadOnly =>
+      'تُعرض كما أبلغت بها الطابعة. اختيارها غير متاح حتى الآن.';
+
+  @override
+  String get proOptionResolution => 'الدقة';
+
+  @override
   String get setupCustomRange => 'نطاق الصفحات المخصصة';
 
   @override
@@ -2014,4 +2031,33 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get presetsNoPrinterBody =>
       'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.';
+
+  @override
+  String get jobDetailsTitle => 'تفاصيل المهمة';
+
+  @override
+  String get jobDetailsOpenTooltip => 'تفاصيل المهمة';
+
+  @override
+  String get jobDetailsNotRecorded => 'غير مسجَّل';
+
+  @override
+  String get jobDetailsNone => 'لم يُبلَّغ بأي تفاصيل لهذه المهمة.';
+
+  @override
+  String get jobDetailsNoJobTitle => 'لم تُحدَّد مهمة';
+
+  @override
+  String get jobDetailsNoJobBody => 'افتح مهمة من قائمة المهام لعرض تفاصيلها.';
+
+  @override
+  String get jobDetailsOpenLive => 'فتح المراقبة المباشرة';
+
+  @override
+  String get settingsModeSimpleNote =>
+      'الوضع المبسط يعرض الخيارات الأساسية ويملأ إعدادات الطابعة الافتراضية تلقائيًا.';
+
+  @override
+  String get settingsModeAdvancedNote =>
+      'الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط.';
 }
