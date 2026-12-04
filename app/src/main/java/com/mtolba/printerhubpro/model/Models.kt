@@ -432,7 +432,9 @@ data class PrintJob(
      * 7.3: what the app changed in the stored defaults before this job (a JSON array of adjustments, "[]" when it
      * changed nothing). null = not recorded (jobs from before v18). Read it with PresetAdjustmentsCodec.
      */
-    val presetAdjustmentsJson: String? = null
+    val presetAdjustmentsJson: String? = null,
+    /** 11.2: a structured error code for a failed job (e.g. an IPP status keyword). null = none was reported; the readable text stays in [message] and [diagnosticLog]. */
+    val errorCode: String? = null
 )
 
 @Entity(

@@ -59,7 +59,9 @@ object JobTrackingEngine {
         val truthfulEstimate: Boolean,
         val statusSource: String,
         val updatedAt: Long,
-        val message: String
+        val message: String,
+        /** 11.2: structured error code, only ever set by a failure event. null for every other event. */
+        val errorCode: String? = null
     )
 
     private val latestByTrace = ConcurrentHashMap<String, JobEvent>()
@@ -181,8 +183,8 @@ object JobTrackingEngine {
         return update(traceId, JobStatus.COMPLETED, progressPercent, truthfulEstimate = true, source = SOURCE_PRINTER_INFERENCE, message = message)
     }
 
-    fun markFailed(traceId: String, message: String): JobEvent {
-        return update(traceId, JobStatus.FAILED, -1, truthfulEstimate = false, source = SOURCE_PRINTER, message = message)
+    fun markFailed(traceId: String, message: String, errorCode: String? = null): JobEvent {
+        return update(traceId, JobStatus.FAILED, -1, truthfulEstimate = false, source = SOURCE_PRINTER, message = message, errorCode = errorCode?.trim()?.takeIf { it.isNotEmpty() })
     }
 
     /** Result genuinely unknown (uncertain send outcome): stays non-terminal. */
@@ -232,7 +234,9 @@ object JobTrackingEngine {
                 JobStatus.CANCELED -> event.updatedAt
                 else -> job.completedAt
             },
-            message = event.message
+            message = event.message,
+            // Kept across later events. A new failure replaces it, so a retry that fails without a code never shows the old one.
+            errorCode = if (event.state == JobStatus.FAILED) event.errorCode else (event.errorCode ?: job.errorCode)
         )
     }
 
@@ -242,7 +246,8 @@ object JobTrackingEngine {
         progressPercent: Int,
         truthfulEstimate: Boolean,
         source: String,
-        message: String
+        message: String,
+        errorCode: String? = null
     ): JobEvent {
         val event = JobEvent(
             traceId = traceId,
@@ -251,7 +256,8 @@ object JobTrackingEngine {
             truthfulEstimate = truthfulEstimate,
             statusSource = source,
             updatedAt = System.currentTimeMillis(),
-            message = message
+            message = message,
+            errorCode = errorCode
         )
         latestByTrace[traceId] = event
         return event
