@@ -20,6 +20,8 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
+      - name: Install pillow for the overflow check
+        run: python3 -m pip install --user pillow
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -58,80 +60,21 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
-            # .FlutterFrontendActivity is the launcher in AndroidManifest.xml.
-            adb shell am start -n com.mtolba.printerhubpro/.FlutterFrontendActivity
-            sleep 20
-            adb exec-out screencap -p > s00-launch.png
-            # Notification permission dialog: allow it, then continue.
-            adb shell input tap 160 350
-            sleep 4
-            # Onboarding: five pages, Next four times then Let's start.
-            adb shell input tap 200 570
-            sleep 5
-            adb exec-out screencap -p > s01-onb-2.png
-            adb shell input tap 200 570
-            sleep 5
-            adb exec-out screencap -p > s02-onb-3.png
-            adb shell input tap 200 570
-            sleep 5
-            adb exec-out screencap -p > s03-onb-4.png
-            adb shell input tap 200 570
-            sleep 5
-            adb exec-out screencap -p > s04-onb-5.png
-            adb shell input tap 200 570
-            sleep 8
-            adb exec-out screencap -p > s05-home.png
-            # Five primary tabs: Home, Printers, Jobs, Files, Settings.
-            adb shell input tap 96 600
-            sleep 6
-            adb exec-out screencap -p > s06-printers.png
-            adb shell input tap 160 600
-            sleep 6
-            adb exec-out screencap -p > s07-jobs.png
-            adb shell input tap 224 600
-            sleep 6
-            adb exec-out screencap -p > s08-files.png
-            adb shell input tap 288 600
-            sleep 6
-            adb exec-out screencap -p > s09-settings.png
-            adb shell input tap 96 600
-            sleep 4
-            adb shell input tap 160 200
-            sleep 6
-            adb exec-out screencap -p > s10-printer-details.png
-            adb shell input keyevent 4
-            sleep 3
-            adb shell input tap 288 600
-            sleep 4
-            adb shell input tap 160 220
-            sleep 6
-            adb exec-out screencap -p > s11-settings-row1.png
-            adb shell input keyevent 4
-            sleep 3
-            adb shell input tap 160 320
-            sleep 6
-            adb exec-out screencap -p > s12-settings-row2.png
-            md5sum s*.png
-            adb shell dumpsys activity activities > activity.txt
-            adb logcat -d > logcat.txt
-            # Gate: a RenderFlex overflow stripe in the UI also logs a line.
-            if grep -q "overflowed by" logcat.txt; then
-              echo "OVERFLOW BANNERS FOUND:"
-              grep "overflowed by" logcat.txt | sort -u | tee overflow.txt
-              echo "::error::RenderFlex overflow detected on device; see overflow.txt"
-              exit 1
-            fi
-            echo "no RenderFlex overflow logged"
+            mkdir -p evidence
+            env WALK_OUT=evidence python3 .github/scripts/walk.py
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: emulator-evidence
-          path: |
-            logcat.txt
-            overflow.txt
-            s*.png
-            activity.txt
+          path: evidence/
           if-no-files-found: warn
+      - name: Overflow gate
+        run: |
+          if [ -s evidence/overflow.txt ]; then
+            echo 'OVERFLOW FOUND:'
+            cat evidence/overflow.txt
+            exit 1
+          fi
+          echo 'no overflow found in any screenshot'
