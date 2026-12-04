@@ -48,6 +48,16 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_UNDO_HOLD_STATE = "getUndoHoldState"
     const val METHOD_TAKE_DROPPED_UNDO_HOLDS = "takeDroppedUndoHolds"
     const val EVENT_TYPE_SHARED_LINK = "shared_link"
+    /**
+     * Doorbell only, like shared_link: no file data in the event. Sent only when the Dart side told the
+     * host the share card is mounted (setQuickPrintCardAvailable true). Flutter then calls
+     * takePendingSharedFile, then confirmSharedFile or dismissSharedFile.
+     */
+    const val EVENT_TYPE_SHARED_FILE = "shared_file"
+    const val METHOD_SET_QUICK_PRINT_CARD_AVAILABLE = "setQuickPrintCardAvailable"
+    const val METHOD_TAKE_PENDING_SHARED_FILE = "takePendingSharedFile"
+    const val METHOD_CONFIRM_SHARED_FILE = "confirmSharedFile"
+    const val METHOD_DISMISS_SHARED_FILE = "dismissSharedFile"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
     const val ARG_COPIES = "copies"

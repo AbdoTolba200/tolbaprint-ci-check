@@ -187,6 +187,12 @@ class FlutterFrontendActivity : FlutterActivity() {
     // first bootstrap on an IO dispatcher so the external share path enters
     // the same canonical Flutter print flow as an in-app pick.
     @Volatile private var pendingExternalUris: List<Uri> = emptyList()
+    /**
+     * Set by Flutter at startup (setQuickPrintCardAvailable) when the share card is mounted. Off = the
+     * old behaviour exactly: a shared file becomes the print source at bootstrap. On = the file waits
+     * for confirmSharedFile or dismissSharedFile. Must be set before getBootstrap, or the old path wins.
+     */
+    @Volatile private var quickPrintCardAvailable: Boolean = false
     // Spec 52b: a shared/opened http(s) link waiting for Flutter to take it (one-shot).
     @Volatile private var pendingSharedLink: String? = null
 
@@ -252,7 +258,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         // If the app was already open, restart the Flutter shell so bootstrap
         // consumes the new URI and lands in Preview instead of leaving the
         // shared document stranded in a background activity instance.
-        if (pendingExternalUris.isNotEmpty()) recreate()
+        // With the share card mounted the card opens instead, so there is no restart to lose it in.
+        if (pendingExternalUris.isNotEmpty()) {
+            if (quickPrintCardAvailable) {
+                eventSink?.success(mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_FILE))
+            } else {
+                recreate()
+            }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -715,6 +728,50 @@ class FlutterFrontendActivity : FlutterActivity() {
             "stopNfcTagListening" -> {
                 nfcTagListener.stop()
                 result.success(mapOf("status" to "STOPPED"))
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_QUICK_PRINT_CARD_AVAILABLE -> {
+                quickPrintCardAvailable = call.argument<Boolean>(FlutterUiBridgeContract.ARG_ENABLED) ?: false
+                // A file that arrived before the card was ready rings the doorbell now.
+                if (quickPrintCardAvailable && pendingExternalUris.isNotEmpty()) {
+                    eventSink?.success(mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_FILE))
+                }
+                result.success(mapOf("ok" to true, "enabled" to quickPrintCardAvailable))
+            }
+
+            FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_FILE -> respondAsync(result) {
+                val uris = pendingExternalUris
+                val first = uris.firstOrNull()
+                if (!quickPrintCardAvailable || first == null) {
+                    com.mtolba.printerhubpro.flutter.SharedFilePayload.of(0, null, null, null, null, null, null)
+                } else {
+                    val meta = PrintDocumentHelper.readFileMeta(applicationContext, first)
+                    val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(meta.displayName, meta.mimeType)
+                    com.mtolba.printerhubpro.flutter.SharedFilePayload.of(
+                        uris.size, meta.displayName, meta.mimeType, meta.sizeBytes,
+                        verdict.status.name, verdict.label, verdict.note
+                    )
+                }
+            }
+
+            FlutterUiBridgeContract.METHOD_CONFIRM_SHARED_FILE -> respondAsync(result) {
+                val uri = pendingExternalUris.firstOrNull() ?: error("No shared file is waiting")
+                pendingExternalUris = emptyList()
+                val session = try {
+                    preparePrintSourceSession(uri)
+                } catch (error: Throwable) {
+                    printSourceSession = null
+                    lastPreviewFailure = error.message ?: "Failed to prepare shared source"
+                    throw error
+                }
+                printSourceSession = session
+                lastPreviewFailure = null
+                previewStateMap(session)
+            }
+
+            FlutterUiBridgeContract.METHOD_DISMISS_SHARED_FILE -> {
+                pendingExternalUris = emptyList()
+                result.success(mapOf("ok" to true))
             }
 
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_LINK -> {
@@ -2458,6 +2515,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     }
 
     private fun consumeExternalSourceIfNeeded() {
+        // The share card is mounted: the file waits for the user's confirm instead of becoming the source.
+        if (quickPrintCardAvailable) return
         val uri = pendingExternalUris.firstOrNull() ?: return
         pendingExternalUris = emptyList()
         val session = runCatching { preparePrintSourceSession(uri) }.getOrElse { error ->
