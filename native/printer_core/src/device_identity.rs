@@ -333,6 +333,44 @@ impl NetworkInfo {
             self.supported_protocols.push(protocol.to_string());
         }
     }
+
+    /// Spec 4.1/4.3: the network block from a discovery record, which proves what was
+    /// probed and when the device last answered. A discovery scan measures no per-request
+    /// response time and reads no radio signal, and an open port is not a completed
+    /// exchange, so those three stay unknown here instead of being derived.
+    pub fn from_discovery(device: &DiscoveredDevice) -> NetworkInfo {
+        let mut info = NetworkInfo::default();
+        for protocol in &device.detected_protocols {
+            info.record_protocol(protocol.trim());
+        }
+        for port in &device.open_ports {
+            if let Ok(port) = u16::try_from(*port) {
+                if port > 0 {
+                    info.record_open_port(port);
+                }
+            }
+        }
+        if device.last_seen > 0 {
+            use chrono::TimeZone;
+            info.last_seen = Utc.timestamp_opt(device.last_seen, 0).single();
+        }
+        info
+    }
+
+    /// The six spec-4.3 fields as the wire object the JNI layer returns. An absent fact is
+    /// an empty list or null, never a zero and never a made-up timestamp.
+    pub fn to_wire_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "supportedProtocols": self.supported_protocols,
+            "openPorts": self.open_ports,
+            "responseTimeMs": self.response_time_ms,
+            "lastSeen": self.last_seen.map(|at| at.to_rfc3339()),
+            "lastSuccessfulCommunication": self
+                .last_successful_communication
+                .map(|at| at.to_rfc3339()),
+            "signalDbm": self.signal_dbm,
+        })
+    }
 }
 
 /// The thirteen spec-4.2 fields as the wire object the JNI layer returns. Keys are
@@ -448,16 +486,7 @@ pub fn network_wire_json(facts: &serde_json::Value) -> serde_json::Value {
         .get("signalDbm")
         .and_then(|v| v.as_i64())
         .and_then(|dbm| i32::try_from(dbm).ok());
-    serde_json::json!({
-        "supportedProtocols": info.supported_protocols,
-        "openPorts": info.open_ports,
-        "responseTimeMs": info.response_time_ms,
-        "lastSeen": info.last_seen.map(|at| at.to_rfc3339()),
-        "lastSuccessfulCommunication": info
-            .last_successful_communication
-            .map(|at| at.to_rfc3339()),
-        "signalDbm": info.signal_dbm,
-    })
+    info.to_wire_json()
 }
 
 #[cfg(test)]
@@ -616,6 +645,57 @@ mod tests {
         assert_eq!(net.last_successful_communication, Some(t2));
         assert_eq!(net.response_time_ms, Some(42));
         assert_eq!(net.signal_dbm, None, "signal stays unknown unless reported");
+    }
+
+    /// Row 4.3: a discovery record fills the protocols, the ports and the last-seen time it
+    /// proved, and nothing else. All six spec fields are present in the wire object; the
+    /// ones no source proved stay empty or null.
+    #[test]
+    fn row_4_3_discovery_record_fills_only_the_network_facts_it_proved() {
+        let mut discovered = DiscoveredDevice::new("192.168.1.31".to_string());
+        discovered.detected_protocols =
+            vec!["IPP".to_string(), "SNMP".to_string(), "IPP".to_string()];
+        discovered.open_ports = vec![631, 9100, 631, 70000, -1];
+        discovered.last_seen = 1_764_000_000;
+
+        let info = NetworkInfo::from_discovery(&discovered);
+        assert_eq!(
+            info.supported_protocols,
+            vec!["IPP".to_string(), "SNMP".to_string()]
+        );
+        assert_eq!(info.open_ports, vec![631, 9100]);
+        assert_eq!(
+            info.last_seen,
+            Some(Utc.timestamp_opt(1_764_000_000, 0).single().unwrap())
+        );
+        assert_eq!(info.response_time_ms, None, "a scan measures no response time");
+        assert_eq!(
+            info.last_successful_communication, None,
+            "an open port is not a completed exchange"
+        );
+        assert_eq!(info.signal_dbm, None, "no radio signal was read");
+
+        let wire = info.to_wire_json();
+        for field in [
+            "supportedProtocols",
+            "openPorts",
+            "responseTimeMs",
+            "lastSeen",
+            "lastSuccessfulCommunication",
+            "signalDbm",
+        ] {
+            assert!(wire.get(field).is_some(), "{field} missing from the network block");
+        }
+        assert_eq!(wire["openPorts"], serde_json::json!([631, 9100]));
+        assert_eq!(wire["responseTimeMs"], serde_json::Value::Null);
+
+        // A record that proved nothing keeps every field empty.
+        let mut silent = DiscoveredDevice::new("192.168.1.40".to_string());
+        silent.last_seen = 0;
+        let empty = NetworkInfo::from_discovery(&silent);
+        assert!(empty.supported_protocols.is_empty());
+        assert!(empty.open_ports.is_empty());
+        assert_eq!(empty.last_seen, None, "no time was reported");
     }
 
     /// Row 4.5: the device id beats the name, whatever the name says.
