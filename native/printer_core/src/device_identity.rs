@@ -318,6 +318,14 @@ pub fn identity_wire_json(raw: &str, pjl_config: Option<&str>) -> serde_json::Va
     out
 }
 
+/// The same wire JSON for the JNI entry points, where the PJL config is an optional
+/// second argument: absent, empty or whitespace-only means "no PJL text", so the
+/// one-argument call and an empty second argument produce the same identity.
+pub fn identity_wire_json_optional(raw: &str, pjl_config: Option<&str>) -> serde_json::Value {
+    let pjl = pjl_config.map(str::trim).filter(|text| !text.is_empty());
+    identity_wire_json(raw, pjl)
+}
+
 /// Epoch milliseconds to a UTC instant; absent, zero or negative means not recorded.
 fn epoch_ms(value: Option<&serde_json::Value>) -> Option<DateTime<Utc>> {
     use chrono::TimeZone;
@@ -640,5 +648,24 @@ mod tests {
         }));
         assert!(no_timing["lastSuccessfulCommunication"].is_string());
         assert_eq!(no_timing["responseTimeMs"], serde_json::Value::Null);
+    }
+
+    /// The optional PJL argument the JNI entry point takes: absent, empty and
+    /// whitespace-only all mean the same thing, and a stated version is the only
+    /// difference. An existing one-argument caller keeps today's behaviour exactly.
+    #[test]
+    fn row_4_2_an_absent_or_blank_pjl_argument_changes_nothing() {
+        let id = "MFG:HP;MDL:LaserJet 4000;SN:ABC123;";
+        let absent = identity_wire_json_optional(id, None);
+        let empty = identity_wire_json_optional(id, Some(""));
+        let blank = identity_wire_json_optional(id, Some("   \r\n"));
+        assert_eq!(absent, empty);
+        assert_eq!(absent, blank);
+        assert_eq!(absent["deviceIdentity"]["firmwareVersion"], serde_json::Value::Null);
+
+        let stated =
+            identity_wire_json_optional(id, Some("@PJL INFO CONFIG\r\nFWVER=20240115\r\n"));
+        assert_eq!(stated["deviceIdentity"]["firmwareVersion"], serde_json::json!("20240115"));
+        assert_ne!(absent, stated);
     }
 }

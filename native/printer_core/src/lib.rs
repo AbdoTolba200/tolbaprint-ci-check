@@ -27,7 +27,7 @@ use discovery::{
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
-use device_identity::{identity_wire_json, network_wire_json};
+use device_identity::{identity_wire_json_optional, network_wire_json};
 use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
@@ -287,7 +287,28 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let raw = to_rust_string(env, input);
         // Spec 4.2/4.5: the classifier's fields plus the thirteen identity fields, the
         // unknown list and how the model was resolved. Additive keys only.
-        let json = safe_json_string(identity_wire_json(&raw, None));
+        let json = safe_json_string(identity_wire_json_optional(&raw, None));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Spec 4.2 with the printer's own PJL text: same JSON as nativeAnalyzeIdentity, plus a
+/// firmware version when `@PJL INFO CONFIG` stated one. A second JNI export rather than a
+/// second parameter, because the JVM resolves a native method by name and signature: a
+/// two-parameter export under the old name would leave every existing one-argument caller
+/// with an unsatisfied link. An empty or blank `pjl_config` returns exactly what the
+/// one-argument call returns.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentityWithPjl(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JString,
+    pjl_config: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, input);
+        let pjl = to_rust_string(env, pjl_config);
+        let json = safe_json_string(identity_wire_json_optional(&raw, Some(&pjl)));
         env.new_string(json).unwrap().into_raw()
     })
 }
