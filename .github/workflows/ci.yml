@@ -16,6 +16,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Allow unprivileged low ports (LPD tests bind 515)
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
+      - name: Compile Rust engine tests (no run)
+        working-directory: native/printer_core
+        run: cargo test --locked --no-run
       - name: Run Rust engine tests
         working-directory: native/printer_core
         run: cargo test --locked -- -q

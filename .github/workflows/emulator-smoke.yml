@@ -15,13 +15,31 @@ jobs:
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: 3.47.7
           channel: stable
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Install Rust targets and cargo-ndk
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          fi
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          cargo install cargo-ndk --locked
+          if [ -d "$ANDROID_HOME/ndk" ]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)" >> $GITHUB_ENV
+          fi
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
       - name: Upload APK
@@ -41,8 +59,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb logcat -c
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -n com.mtolba.printerhubpro/.MainActivity
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb shell am start -n com.mtolba.printerhubpro/.FlutterFrontendActivity
             sleep 25
             adb exec-out screencap -p > screen-01-launch.png
             adb shell dumpsys activity activities > activity.txt

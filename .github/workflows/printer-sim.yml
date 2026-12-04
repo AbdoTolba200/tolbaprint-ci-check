@@ -67,6 +67,7 @@ jobs:
         run: |
           mkdir -p tools/printer-sim/tolbaprint_sim/certs
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
             -keyout tools/printer-sim/tolbaprint_sim/certs/printer-key.pem \
             -out tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
 
