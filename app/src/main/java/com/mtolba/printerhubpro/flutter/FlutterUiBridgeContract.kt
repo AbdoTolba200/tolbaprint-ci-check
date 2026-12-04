@@ -340,6 +340,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PROFESSIONAL_PRINT_OPTIONS = "getProfessionalPrintOptions"
     /** Spec 33.1: getQueueRows() -> {ok, rows:[{id, printerId, state, priority, percent?, progressSource, printerFrozen, frozenReason?}]}. */
     const val METHOD_GET_QUEUE_ROWS = "getQueueRows"
+    /** Spec 34: getRecoveryPlan(originalKey) -> {ok, plan:{...}, evidenceGaps:[String]}; ok=false + error when no plan can be built. */
+    const val METHOD_GET_RECOVERY_PLAN = "getRecoveryPlan"
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.

@@ -1831,6 +1831,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.confirmTrustedNetwork(networkId)
             }
 
+            FlutterUiBridgeContract.METHOD_GET_RECOVERY_PLAN -> respondAsync(result) {
+                val originalKey = call.argument<String>("originalKey") ?: error("originalKey is required")
+                com.mtolba.printerhubpro.flutter.RecoveryPlanPayload.of(
+                    repo.recoveryPlanFor(originalKey),
+                    repo.recoveryEvidenceGaps(originalKey)
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
                 com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(repo.queueRows())
             }
