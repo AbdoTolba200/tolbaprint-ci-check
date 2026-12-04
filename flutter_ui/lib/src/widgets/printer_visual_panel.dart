@@ -142,6 +142,20 @@ class PviStrings {
       'groupConsumables' => ar ? 'مستهلكات' : 'Consumables',
       'groupTrays' => ar ? 'أدراج وتغذية' : 'Trays & feeds',
       'groupHardware' => ar ? 'وحدات الجهاز' : 'Hardware units',
+      // §5.1-§5.3 image identity + §5.2 unit + §5.4/§5.5 tray facts.
+      'pviFamilyMatchImage' => ar
+          ? 'صورة من عائلة الجهاز — ليست صورة الموديل الدقيق'
+          : 'Family image — not the exact model',
+      'pviUnit' => ar ? 'الوحدة' : 'Unit',
+      'pviUnitPercent' => ar ? 'نسبة مئوية (%)' : 'Percent (%)',
+      'trayPaperSize' => ar ? 'حجم الورق' : 'Paper size',
+      'trayPaperType' => ar ? 'نوع الورق' : 'Paper type',
+      'trayQuantityReported' => ar ? 'الكمية المُبلَّغة: {n} ورقة' : 'Reported quantity: {n} sheets',
+      'trayQuantityLevel' => ar ? 'المستوى المُبلَّغ: {n}%' : 'Reported level: {n}%',
+      'trayPaperAvailable' => ar
+          ? 'ورق متاح — الكمية غير مُبلَّغة'
+          : 'Paper available — quantity not reported',
+      'trayQuantityUnknown' => ar ? 'الكمية: غير معروف' : 'Quantity: unknown',
       'dataSourceLive' => ar ? 'قراءة مباشرة' : 'Live probe',
       'dataSourceProfile' => ar ? 'وصف الكتالوج فقط' : 'Catalog description only',
       'specData' => ar ? 'بيانات مواصفات — ليست قراءة حية' : 'Spec data — not a live reading',
@@ -400,6 +414,8 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
             PviComponentSheet.show(context, component, modelProfile: modelProfile);
           },
         ),
+        const SizedBox(height: 6),
+        _vendorModelCaption(context),
         const SizedBox(height: 10),
         // Quick access chips for positioned components (labels + status).
         if (positioned.isNotEmpty) _positionedChips(positioned),
@@ -434,7 +450,13 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
         const SizedBox(height: 14),
         _PviInkSection(channels: consumables, legacyInks: parseInkLevels(widget.printer.inkLevelsJson)),
         const SizedBox(height: 14),
-        _PviTraysSection(trays: trays, legacyTrays: parseTrays(widget.printer.trayStatusJson)),
+        _PviTraysSection(
+          trays: trays,
+          legacyTrays: parseTrays(widget.printer.trayStatusJson),
+          // §5.4/§5.5: the output tray is a bin the printer reports, so it is
+          // shown with the trays instead of being left off the section.
+          outputBins: parseOutputBins(widget.printer.trayStatusJson),
+        ),
         if (listOnly.isNotEmpty) ...[
           const SizedBox(height: 14),
           _PviComponentListSection(
@@ -464,6 +486,35 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
               PviComponentSheet.show(context, positioned[i], modelProfile: widget.profile?.modelProfile);
             },
           ),
+      ],
+    );
+  }
+
+  /// §5.1/§5.2 — the vendor and model sit under the picture, so the image the
+  /// user is looking at is tied to a named device. Empty parts are dropped;
+  /// when the printer reported neither, the display name is used instead.
+  Widget _vendorModelCaption(BuildContext context) {
+    final parts = <String>[
+      widget.printer.vendor.trim(),
+      widget.printer.model.trim(),
+    ].where((part) => part.isNotEmpty).toList(growable: false);
+    final text = parts.isNotEmpty
+        ? parts.join(' • ')
+        : widget.printer.displayName.trim();
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Row(
+      key: const ValueKey('pvi-vendor-model-caption'),
+      children: [
+        const Icon(Icons.business_outlined, size: 14, color: TolbaColors.neutral),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        ),
       ],
     );
   }
@@ -599,6 +650,8 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
                 ),
           ],
         ),
+        const SizedBox(height: 6),
+        _vendorModelCaption(context),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -760,6 +813,16 @@ class _PviCanvas extends StatelessWidget {
                         label: PviStrings.of(context, 'pviApproximatePosition'),
                         color: TolbaColors.warning,
                         icon: Icons.adjust_rounded,
+                      ),
+                    // §5.3: a family-level match is a close model's picture, so
+                    // it is never passed off as the exact model.
+                    if (profile.modelProfile != null &&
+                        (!profile.modelProfile!.matched ||
+                            profile.modelProfile!.matchMethod.toLowerCase() == 'family'))
+                      PviBadge(
+                        label: PviStrings.of(context, 'pviFamilyMatchImage'),
+                        color: TolbaColors.warning,
+                        icon: Icons.image_search_rounded,
                       ),
                   ],
                 ),
@@ -1320,6 +1383,13 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
 
         // Level: ONLY what the probe reported — otherwise first-class states.
         _sheetLevel(context),
+        // §5.2/§5.3: the reading's unit is named, so a number never stands bare.
+        if (live?.level != null)
+          _sheetMeta(
+            context,
+            label: PviStrings.of(context, 'pviUnit'),
+            value: PviStrings.of(context, 'pviUnitPercent'),
+          ),
         const SizedBox(height: 14),
 
         if (live?.capacitySheets != null)
@@ -1597,34 +1667,63 @@ class PviChannelCard extends StatelessWidget {
 }
 
 class _PviTraysSection extends StatelessWidget {
-  const _PviTraysSection({required this.trays, required this.legacyTrays});
+  const _PviTraysSection({
+    required this.trays,
+    required this.legacyTrays,
+    this.outputBins = const [],
+  });
 
   final List<PviComponentVm> trays;
   final List<TrayVm> legacyTrays;
+  final List<OutputBinVm> outputBins;
+
+  /// The printer's own per-tray facts for a profile tray (paper name / paper
+  /// type). The fused profile carries the media name on its live block; the
+  /// paper type exists only on the printer's tray status, so it is read from
+  /// there and matched by the tray name the printer itself reported — never by
+  /// position, never guessed.
+  Map<String, String>? _reportedFacts(PviComponentVm tray) {
+    final name = tray.name.trim().toLowerCase();
+    if (name.isEmpty) return null;
+    for (final legacy in legacyTrays) {
+      final source = (legacy.fields['source'] ?? '').trim().toLowerCase();
+      if (source.isNotEmpty && source == name) return legacy.fields;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final nothingReported = trays.isEmpty && legacyTrays.isEmpty && outputBins.isEmpty;
     return SectionCard(
       title: PviStrings.of(context, 'traysTitle'),
       subtitle: PviStrings.of(context, 'traysSub'),
-      child: trays.isNotEmpty
-          ? Column(
+      child: nothingReported
+          ? _UnknownBox(text: PviStrings.of(context, 'traysEmpty'))
+          : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                PviTrayDiagram(trays: trays),
-                const SizedBox(height: 10),
-                for (final tray in trays) ...[
-                  PviTrayCard(tray: tray),
+                ...(trays.isNotEmpty
+                    ? <Widget>[
+                        PviTrayDiagram(trays: trays),
+                        const SizedBox(height: 10),
+                        for (final tray in trays) ...[
+                          PviTrayCard(tray: tray, reportedFacts: _reportedFacts(tray)),
+                          const SizedBox(height: 8),
+                        ],
+                      ]
+                    : <Widget>[
+                        for (final tray in legacyTrays) ...[
+                          TrayVisualCard(tray: tray),
+                          const SizedBox(height: 8),
+                        ],
+                      ]),
+                for (final bin in outputBins) ...[
+                  OutputBinCard(bin: bin),
                   const SizedBox(height: 8),
                 ],
               ],
-            )
-          : legacyTrays.isNotEmpty
-              ? Column(children: [for (final tray in legacyTrays) ...[
-                  TrayVisualCard(tray: tray),
-                  const SizedBox(height: 8),
-                ]])
-              : _UnknownBox(text: PviStrings.of(context, 'traysEmpty')),
+            ),
     );
   }
 }
@@ -1672,9 +1771,42 @@ class PviTrayDiagram extends StatelessWidget {
 
 /// Per-tray card: name, state, source, last update, spec capacity, notes.
 class PviTrayCard extends StatelessWidget {
-  const PviTrayCard({super.key, required this.tray});
+  const PviTrayCard({super.key, required this.tray, this.reportedFacts});
 
   final PviComponentVm tray;
+
+  /// The printer's own per-tray facts (mediaName / mediaType) for this tray,
+  /// matched by name; null when the printer reported none.
+  final Map<String, String>? reportedFacts;
+
+  /// Paper name: the fused live block first, then the printer's tray status.
+  String get _paperSize {
+    final fromLive = tray.live?.mediaName.trim() ?? '';
+    if (fromLive.isNotEmpty) return fromLive;
+    return (reportedFacts?['mediaName'] ?? '').trim();
+  }
+
+  String get _paperType => (reportedFacts?['mediaType'] ?? '').trim();
+
+  /// Quantity only from what the printer sent: reported sheets, else the
+  /// reported fill level, else "paper available" (status OK/LOW) or Unknown.
+  /// A tray that said nothing is never called empty and never given a number
+  /// it did not send.
+  String _quantityText(BuildContext context) {
+    final sheets = tray.live?.capacitySheets;
+    if (sheets != null) {
+      return PviStrings.of(context, 'trayQuantityReported').replaceFirst('{n}', '$sheets');
+    }
+    final level = tray.live?.level;
+    if (level != null) {
+      return PviStrings.of(context, 'trayQuantityLevel').replaceFirst('{n}', '$level');
+    }
+    final status = (tray.live?.status ?? 'NOT_REPORTED').toUpperCase();
+    if (status == 'OK' || status == 'LOW') {
+      return PviStrings.of(context, 'trayPaperAvailable');
+    }
+    return PviStrings.of(context, 'trayQuantityUnknown');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1750,6 +1882,28 @@ class PviTrayCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],
+                if (_paperSize.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '${PviStrings.of(context, 'trayPaperSize')}: $_paperSize',
+                    key: const ValueKey('tray-paper-size'),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+                if (_paperType.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '${PviStrings.of(context, 'trayPaperType')}: $_paperType',
+                    key: const ValueKey('tray-paper-type'),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+                const SizedBox(height: 2),
+                Text(
+                  _quantityText(context),
+                  key: const ValueKey('tray-paper-quantity'),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
                 if (tray.profileCapacitySheets != null) ...[
                   const SizedBox(height: 4),
                   Text(

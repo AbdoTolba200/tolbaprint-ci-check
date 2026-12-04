@@ -186,7 +186,7 @@ class SuppliesPanel extends StatelessWidget {
           Semantics(header: true, child: Text(t('outputTitle'), style: Theme.of(context).textTheme.titleMedium)),
           const SizedBox(height: 10),
           for (final bin in bins) ...[
-            _OutputBinCard(bin: bin),
+            OutputBinCard(bin: bin),
             const SizedBox(height: 8),
           ],
         ],
@@ -261,8 +261,8 @@ class _InkBar extends StatelessWidget {
 String _trayFieldLabel(String lang, String key) =>
     (key == 'mediaName' || key == 'mediaType') ? suppliesText(lang, key) : key;
 
-class _OutputBinCard extends StatelessWidget {
-  const _OutputBinCard({required this.bin});
+class OutputBinCard extends StatelessWidget {
+  const OutputBinCard({required this.bin});
   final OutputBinVm bin;
 
   @override
