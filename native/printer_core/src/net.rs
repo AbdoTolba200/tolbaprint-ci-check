@@ -33,6 +33,12 @@ pub struct TcpSendResult {
     /// 9100 is, and RAW has no duplicate suppression at all: a resent payload prints
     /// again. Always present, never absent, so a caller cannot read silence as safe.
     pub duplicate_suppression: DuplicateSuppression,
+    /// Spec 10.4: how far the printer side confirmed this send, stated outright.
+    /// "none" = nothing was delivered, "transport-sent" = bytes were written to the
+    /// socket (no reply exists in RAW), "transport-accepted" = the LPD daemon acked
+    /// every phase, "unknown" = the data was sent but the final ack was lost.
+    /// Never "completed": neither protocol can report that a page was printed.
+    pub confirmation_level: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +52,12 @@ pub struct LpdSendResult {
     /// Spec 34.21: LPD has no duplicate suppression at all, so a resent job prints
     /// again. Always present, never absent.
     pub duplicate_suppression: DuplicateSuppression,
+    /// Spec 10.4: how far the printer side confirmed this send, stated outright.
+    /// "none" = nothing was delivered, "transport-sent" = bytes were written to the
+    /// socket (no reply exists in RAW), "transport-accepted" = the LPD daemon acked
+    /// every phase, "unknown" = the data was sent but the final ack was lost.
+    /// Never "completed": neither protocol can report that a page was printed.
+    pub confirmation_level: String,
     /// "failed" | "uncertain" — uncertain means the data body reached the wire
     /// but the final LPD ack was lost; callers must not auto-retry.
     pub outcome: String,
@@ -127,6 +139,7 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
         reason: String::new(),
         error: String::new(),
         duplicate_suppression: duplicate_suppression_for("raw"),
+        confirmation_level: "none".to_string(),
     };
 
     if safe_host.is_empty() {
@@ -175,6 +188,7 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
     }
 
     result.ok = true;
+    result.confirmation_level = "transport-sent".to_string();
     result.bytes_sent = payload.len().min(i32::MAX as usize) as i32;
     result.reason = format!(
         "Sent {} bytes to {}:{}",
@@ -213,6 +227,7 @@ pub fn lpd_send(
         reason: String::new(),
         error: String::new(),
         duplicate_suppression: duplicate_suppression_for("lpd"),
+        confirmation_level: "none".to_string(),
     };
 
     if safe_host.is_empty() {
@@ -285,11 +300,13 @@ pub fn lpd_send(
         result.error = error;
         if data_written {
             result.outcome = "uncertain".to_string();
+            result.confirmation_level = "unknown".to_string();
         }
         return result;
     }
 
     result.ok = true;
+    result.confirmation_level = "transport-accepted".to_string();
     result.bytes_sent = payload.len().min(i32::MAX as usize) as i32;
     result.reason = format!(
         "LPD job accepted by {} queue={} bytes={}",

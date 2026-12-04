@@ -15,6 +15,10 @@ pub mod duplicate_suppression;
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+// Row 10.2: the PJL probe uses only std and serde, so it is compiled verbatim too.
+#[path = "../src/pjl.rs"]
+pub mod pjl;
+
 use support::{lpd_send, LpdScript};
 
 static LPD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -145,4 +149,100 @@ fn lpd_rejected_control_file_is_a_definitive_failure() {
     assert!(!result.ok);
     assert_eq!(result.outcome, "failed");
     assert_eq!(result.bytes_sent, 0);
+}
+
+/// Row 10.2: the engine names every protocol it speaks, never claims a protocol it
+/// does not, and does not assume a device that took one protocol speaks another.
+#[test]
+fn row10_2_protocols_are_reported_per_device_and_none_is_assumed() {
+    let _guard = lpd_guard();
+
+    for token in ["ipp", "ipps", "raw", "lpd", "pjl"] {
+        let answer = duplicate_suppression::duplicate_suppression_for(token);
+        assert_eq!(answer.protocol, token, "{token} must be a named protocol");
+        assert!(!answer.device_confirmed, "{token} must not claim device confirmation");
+    }
+    assert_eq!(
+        duplicate_suppression::duplicate_suppression_for("usb").protocol,
+        "unknown",
+        "a transport this engine does not speak must not be answered as if it did"
+    );
+
+    // A device that only takes RAW bytes.
+    let mut raw = support::spawn_fake_byte_server(support::ByteServerBehavior::ReadExactThenClose {
+        expected: PAYLOAD.len(),
+    });
+    let sent = support::tcp_send("127.0.0.1", raw.port as i32, PAYLOAD, 2000);
+    raw.join();
+    assert!(sent.ok, "reason={} error={}", sent.reason, sent.error);
+    assert_eq!(raw.received(), PAYLOAD.to_vec());
+
+    // The same device is not assumed to speak LPD, IPP or PJL.
+    let lpd = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 500);
+    assert!(!lpd.ok);
+    assert_eq!(lpd.outcome, "failed");
+    assert_eq!(lpd.bytes_sent, 0);
+
+    let closed = support::find_closed_loopback_port();
+    let ipp = support::get_printer_attributes(support::ipp_endpoint(closed, 500), "row10-2");
+    assert!(!ipp.ok, "IPP must not be reported as supported on a closed port");
+
+    let pjl_closed = pjl::probe("127.0.0.1", closed as i32, 900, "row10-2");
+    assert!(!pjl_closed.ok);
+    assert_ne!(pjl_closed.classification, "Reachable");
+
+    let mut silent = support::spawn_fake_byte_server(support::ByteServerBehavior::ReadExactThenClose {
+        expected: 0,
+    });
+    let pjl_silent = pjl::probe("127.0.0.1", silent.port as i32, 900, "row10-2");
+    silent.join();
+    assert!(!pjl_silent.ok, "a port that answers no PJL text is not PJL support");
+    assert_ne!(pjl_silent.classification, "Reachable");
+}
+
+/// Row 10.4: an LPD acknowledgement is labelled transport-only, a lost final ack is
+/// unknown, a refusal is none, and no result ever says the page was printed.
+#[test]
+fn row10_4_lpd_confirmation_level_is_transport_only_and_never_completion() {
+    let _guard = lpd_guard();
+
+    let mut server = support::spawn_fake_lpd_server(1, LpdScript::HappyPath);
+    let accepted = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
+    server.join();
+    assert!(accepted.ok);
+    assert_eq!(accepted.confirmation_level, "transport-accepted");
+    let reason = accepted.reason.to_lowercase();
+    assert!(!reason.contains("complet") && !reason.contains("printed"), "reason={reason}");
+    let json = serde_json::to_value(&accepted).expect("serialize");
+    assert_eq!(json["confirmationLevel"], "transport-accepted");
+
+    let mut server = support::spawn_fake_lpd_server(1, LpdScript::DropAfterData);
+    let lost = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
+    server.join();
+    assert_eq!(lost.outcome, "uncertain");
+    assert_eq!(lost.confirmation_level, "unknown");
+
+    let mut server = support::spawn_fake_lpd_server(1, LpdScript::RejectReceiveJob);
+    let refused = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
+    server.join();
+    assert!(!refused.ok);
+    assert_eq!(refused.confirmation_level, "none");
+}
+
+/// Row 10.4: a RAW write is labelled as sent only; a failed connect is none.
+#[test]
+fn row10_4_raw_write_is_labelled_transport_sent_and_failure_is_none() {
+    let _guard = lpd_guard();
+    let mut raw = support::spawn_fake_byte_server(support::ByteServerBehavior::ReadExactThenClose {
+        expected: PAYLOAD.len(),
+    });
+    let sent = support::tcp_send("127.0.0.1", raw.port as i32, PAYLOAD, 2000);
+    raw.join();
+    assert!(sent.ok);
+    assert_eq!(sent.confirmation_level, "transport-sent");
+
+    let closed = support::find_closed_loopback_port();
+    let failed = support::tcp_send("127.0.0.1", closed as i32, PAYLOAD, 500);
+    assert!(!failed.ok);
+    assert_eq!(failed.confirmation_level, "none");
 }
