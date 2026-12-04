@@ -149,7 +149,7 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(32),
+                  padding: const EdgeInsets.fromLTRB(32, 12, 32, 24),
                   child: Column(
                     children: [
                       Row(
@@ -172,7 +172,7 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                           );
                         }),
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 20),
                       Row(
                         children: [
                           if (_index > 0) ...[
@@ -218,9 +218,14 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                                     child: Row(
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Text(
-                                          lastPage ? l10n.onbFinish : l10n.onbNext,
-                                          style: const TextStyle(fontSize: 18, color: Colors.white),
+                                        // Flexible: a long label wraps inside the button instead of
+                                        // overflowing it. It is never shrunk.
+                                        Flexible(
+                                          child: Text(
+                                            lastPage ? l10n.onbFinish : l10n.onbNext,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(fontSize: 18, color: Colors.white),
+                                          ),
                                         ),
                                         const SizedBox(width: 8),
                                         Icon(
@@ -268,18 +273,55 @@ class _OnboardingPageContent extends StatelessWidget {
     final cardColor = isDark ? TolbaColors.darkSurface : TolbaColors.lightSurface;
     final inkColor = isDark ? TolbaColors.darkTextPrimary : TolbaColors.textPrimary;
 
+    final titleStyle = Theme.of(context).textTheme.headlineMedium?.copyWith(
+          fontWeight: FontWeight.w900,
+          letterSpacing: -1,
+        );
+    final bodyStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
+          height: 1.6,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+        );
+
     // The page padding and the centering/scrolling live in _CenteredPage: it
     // scrolls when the screen is short or the text scale is large, instead of
-    // overflowing. Nothing here shrinks the text.
+    // overflowing. The text is never shrunk. On a short screen the illustration
+    // gives up height first (it is drawn scaled, not cropped), so the title and
+    // the whole description are in view without scrolling when they can be.
     return _CenteredPage(
       // Keyed by page id so the entrance replays on every page change.
       key: ValueKey<String>(page.id),
-      children: [
+      builder: (context, maxWidth, maxHeight) {
+        double textHeight(String text, TextStyle? style) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            textAlign: TextAlign.center,
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout(maxWidth: maxWidth);
+          return painter.height;
+        }
+
+        final texts = textHeight(title, titleStyle) + textHeight(body, bodyStyle);
+        const fullArt = 220.0;
+        const minArt = 48.0;
+        // Natural layout first: art 220 and the roomy gaps.
+        var art = fullArt;
+        var gapAfterArt = 40.0;
+        var gapAfterTitle = 20.0;
+        if (art + gapAfterArt + gapAfterTitle + texts > maxHeight) {
+          // Short screen: tighter gaps, and the art takes what is left.
+          gapAfterArt = 12.0;
+          gapAfterTitle = 8.0;
+          art = (maxHeight - gapAfterArt - gapAfterTitle - texts).clamp(minArt, fullArt).toDouble();
+        }
+        return [
           // Composed-shape illustration — brand palette, no image assets,
           // wrapped in a thin brand-gradient border.
           Container(
-            width: 260,
-            height: 220,
+            key: const Key('onb-art'),
+            width: art * 260 / 220,
+            height: art,
             decoration: BoxDecoration(
               gradient: TolbaGradients.brand,
               borderRadius: BorderRadius.circular(TolbaRadius.xl + 10),
@@ -293,44 +335,47 @@ class _OnboardingPageContent extends StatelessWidget {
                 color: cardColor,
                 borderRadius: BorderRadius.circular(TolbaRadius.xl + 8),
               ),
-              child: CustomPaint(
-                size: const Size(260, 220),
-                painter: switch (page.id) {
-                  'discover' => _DiscoverPainter(inkColor: inkColor),
-                  'understand' => _UnderstandPainter(inkColor: inkColor),
-                  'supplies' => _SuppliesPainter(inkColor: inkColor),
-                  'settings' => _SettingsPainter(inkColor: inkColor),
-                  _ => _JobsPainter(inkColor: inkColor),
-                },
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  width: 260,
+                  height: 220,
+                  child: CustomPaint(
+                    size: const Size(260, 220),
+                    painter: switch (page.id) {
+                      'discover' => _DiscoverPainter(inkColor: inkColor),
+                      'understand' => _UnderstandPainter(inkColor: inkColor),
+                      'supplies' => _SuppliesPainter(inkColor: inkColor),
+                      'settings' => _SettingsPainter(inkColor: inkColor),
+                      _ => _JobsPainter(inkColor: inkColor),
+                    },
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 40),
+          SizedBox(height: gapAfterArt),
           StaggeredEntrance(
             index: 0,
             child: Text(
               title,
+              key: const Key('onb-title'),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1,
-                  ),
+              style: titleStyle,
             ),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: gapAfterTitle),
           StaggeredEntrance(
             index: 1,
             child: Text(
               body,
+              key: const Key('onb-body'),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    height: 1.6,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
+              style: bodyStyle,
             ),
           ),
-      ],
+        ];
+      },
     );
   }
 }
@@ -339,9 +384,10 @@ class _OnboardingPageContent extends StatelessWidget {
 /// 320x640 screen or a large text scale never overflows the page. The content is
 /// laid out at its natural size: no text is shrunk to make it fit.
 class _CenteredPage extends StatelessWidget {
-  const _CenteredPage({super.key, required this.children});
+  const _CenteredPage({super.key, required this.builder});
 
-  final List<Widget> children;
+  /// Given the usable width and height, returns the page content.
+  final List<Widget> Function(BuildContext context, double maxWidth, double maxHeight) builder;
 
   static const EdgeInsets _pad = EdgeInsets.symmetric(horizontal: 40, vertical: 8);
 
@@ -351,11 +397,16 @@ class _CenteredPage extends StatelessWidget {
       builder: (context, constraints) {
         final minHeight =
             constraints.maxHeight.isFinite ? math.max(0.0, constraints.maxHeight - _pad.vertical) : 0.0;
+        final usableWidth = math.max(0.0, constraints.maxWidth - _pad.horizontal);
+        final usableHeight = constraints.maxHeight.isFinite ? minHeight : double.infinity;
         return SingleChildScrollView(
           padding: _pad,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minHeight),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: children),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: builder(context, usableWidth, usableHeight),
+            ),
           ),
         );
       },

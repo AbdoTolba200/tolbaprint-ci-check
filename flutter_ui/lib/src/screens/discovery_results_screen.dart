@@ -392,6 +392,7 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
               child: DropdownButton<String>(
                 value: _sort,
                 isDense: true,
+                isExpanded: true,
                 underline: const SizedBox(),
                 items: const ['recent', 'name', 'status']
                     .map((key) => DropdownMenuItem(value: key, child: Text(_sortLabel(l10n, key), style: const TextStyle(fontSize: 13))))
@@ -415,12 +416,32 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
       if (index == tailSpacerIdx) return const SizedBox(height: 16);
       if (index >= tailStart && index < tailStart + tailCount) {
         if (printersEmpty) {
-          return EmptyState(
-            icon: Icons.print_disabled_rounded,
-            title: l10n.emptyDiscoveryTitle,
-            message: l10n.emptyDiscoveryHint,
-            actionLabel: l10n.retryAction,
-            onAction: _scanStarting ? null : _startScan,
+          // Nothing found (yet): said plainly, with the two ways forward, search again or add it by hand.
+          return Column(
+            key: const Key('discovery-empty'),
+            children: [
+              EmptyState(
+                icon: Icons.print_disabled_rounded,
+                title: l10n.discoveryNoneYetTitle,
+                message: l10n.emptyDiscoveryHint,
+                actionLabel: l10n.refreshSearch,
+                onAction: _scanStarting ? null : _startScan,
+              ),
+              const SizedBox(height: 8),
+              // A Row with a Flexible label (not TextButton.icon): a long label wraps instead of overflowing.
+              TextButton(
+                key: const Key('discovery-add-manually'),
+                onPressed: () => widget.setSection(AppSection.manualAdd),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add_rounded),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(l10n.manualAddTitle, textAlign: TextAlign.center)),
+                  ],
+                ),
+              ),
+            ],
           );
         }
         if (filtered.isEmpty) {
@@ -706,12 +727,15 @@ class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
                 children: [
                   const Icon(Icons.history_rounded, size: 20, color: TolbaColors.primary),
                   const SizedBox(width: 8),
-                  Text(
-                    s1(lang, 'discHistoryTitle'),
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                  // Expanded: the title wraps on a narrow screen instead of overflowing the row.
+                  Expanded(
+                    child: Text(
+                      s1(lang, 'discHistoryTitle'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ],
               ),
