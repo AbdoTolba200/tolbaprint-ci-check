@@ -36,7 +36,13 @@ data class NotificationPrefs(
      * user's instruction of 2026-12-01 to turn alerts on; the switch exists so it can be
      * turned off, not so it ships off.
      */
-    val criticalError: Boolean = true
+    val criticalError: Boolean = true,
+    /** 21.2 "Print Job Accepted": the printer took the job. Says accepted, never printed. */
+    val jobAccepted: Boolean = true,
+    /** 21.2 "Printing Started", only when the printer reported it. */
+    val jobStarted: Boolean = true,
+    /** 21.2 "Print Failed". */
+    val jobFailed: Boolean = true
 )
 
 /**
@@ -140,6 +146,9 @@ class SettingsStore(private val context: Context) {
         val notifTonerLow = booleanPreferencesKey("notifTonerLow")
         val notifJobCompleted = booleanPreferencesKey("notifJobCompleted")
         val notifCriticalError = booleanPreferencesKey("a60_alert_critical_enabled")
+        val notifJobAccepted = booleanPreferencesKey("notifJobAccepted")
+        val notifJobStarted = booleanPreferencesKey("notifJobStarted")
+        val notifJobFailed = booleanPreferencesKey("notifJobFailed")
         val policyAllowAutoSwitch = booleanPreferencesKey("decisionAllowAutoSwitchWhenBusy")
         val policyLowSupply = intPreferencesKey("decisionLowSupplyThresholdPercent")
         val policyLowPaper = intPreferencesKey("decisionLowPaperThresholdPercent")
@@ -192,7 +201,10 @@ class SettingsStore(private val context: Context) {
             paperOut = prefs[Keys.notifPaperOut] ?: true,
             tonerLow = prefs[Keys.notifTonerLow] ?: true,
             jobCompleted = prefs[Keys.notifJobCompleted] ?: true,
-            criticalError = prefs[Keys.notifCriticalError] ?: true
+            criticalError = prefs[Keys.notifCriticalError] ?: true,
+            jobAccepted = prefs[Keys.notifJobAccepted] ?: true,
+            jobStarted = prefs[Keys.notifJobStarted] ?: true,
+            jobFailed = prefs[Keys.notifJobFailed] ?: true
         )
     }
 
@@ -205,6 +217,9 @@ class SettingsStore(private val context: Context) {
             store[Keys.notifTonerLow] = prefs.tonerLow
             store[Keys.notifJobCompleted] = prefs.jobCompleted
             store[Keys.notifCriticalError] = prefs.criticalError
+            store[Keys.notifJobAccepted] = prefs.jobAccepted
+            store[Keys.notifJobStarted] = prefs.jobStarted
+            store[Keys.notifJobFailed] = prefs.jobFailed
         }
     }
 

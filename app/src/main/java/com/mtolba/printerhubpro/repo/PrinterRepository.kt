@@ -2738,14 +2738,11 @@ class PrinterRepository(
 
     private suspend fun notifyJobTransitionIfEnabled(job: PrintJob) {
         if (!runCatching { settings.first().eventNotificationsEnabled }.getOrDefault(true)) return
-        // I-6 (spec §21): completion notifications honor the per-event jobCompleted
-        // gate (master switch already checked above). Other transitions keep their
-        // existing behavior.
-        val isCompletion = job.lifecycleState.equals("COMPLETED", true) ||
-            job.lifecycleState.equals("SUCCESS", true)
-        if (isCompletion && !runCatching { notificationPrefsOnce().jobCompleted }.getOrDefault(true)) {
-            return
-        }
+        // 21.2: which notification this transition is, and whether the user's per-type switch allows it, is
+        // decided by JobNotificationRules (pure, tested). A completion that is not a printer-confirmed
+        // completion is an "accepted" notification there, never "completed".
+        val prefs = runCatching { notificationPrefsOnce() }.getOrDefault(com.mtolba.printerhubpro.data.NotificationPrefs())
+        if (JobNotificationRules.decide(job.lifecycleState, job.statusSource, job.truthfulEstimate, prefs) == null) return
         runCatching {
             PrinterEventNotifications.ensureChannels(context)
             PrinterEventNotifications.notifyJobTransition(context, job)

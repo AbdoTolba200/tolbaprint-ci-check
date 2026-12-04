@@ -52,6 +52,12 @@ object PrinterEventNotifications {
         val doc = context.bidi(current.documentName)
         val printer = context.bidi(current.printerName)
         val (title, body, alertChannel) = when (current.lifecycleState) {
+            // 21.2 "Print Job Accepted": the job was handed over and taken. The text says accepted, not printed.
+            "SUBMITTED" -> Triple(
+                context.getString(R.string.a60_notif_job_accepted_title),
+                context.getString(R.string.a60_notif_job_accepted_body, doc),
+                false
+            )
             "PRINTING" -> Triple(
                 context.getString(R.string.a60_notif_job_started_title),
                 context.getString(R.string.a60_notif_job_started_body, doc, printer),
