@@ -459,7 +459,7 @@ class _StageRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: AnimatedSwitcher(
-              duration: TolbaMotion.fast,
+              duration: TolbaMotion.of(context, TolbaMotion.fast),
               child: KeyedSubtree(key: ValueKey(stage.state), child: icon),
             ),
           ),
