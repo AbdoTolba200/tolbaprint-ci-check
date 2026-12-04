@@ -142,8 +142,19 @@ def rows(nodes):
         out.append(n)
     return out
 
-def goto_tab(idx, label):
+def restore():
+    """Get back to a screen that shows every bottom tab: relaunch if the app is gone, press Back only while a pushed screen is on top."""
+    want = {t.label for t in tabs}
+    for _ in range(4):
+        if not in_app(): relaunch()
+        have = {n.label for n in nav_items(dump())}
+        if want <= have: return True
+        back(); time.sleep(2)
     if not in_app(): relaunch()
+    return False
+
+def goto_tab(idx, label):
+    restore()
     nodes = dump()
     cur = nav_items(nodes)
     t = find(cur, re.escape(label)) if cur else None
