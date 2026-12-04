@@ -2148,6 +2148,17 @@ class PrinterRepository(
         return merged
     }
 
+    /**
+     * Saves the firmware version found in a capability query reply (RustNetBridge.queryCapabilities) for this printer:
+     * recordFirmwareVersion(printerId, firmwareVersionOf(replyJson)). A reply with no usable version stores nothing and
+     * erases nothing. Returns the value now stored. Written, not compiled, not run.
+     */
+    suspend fun applyCapabilityQueryReply(printerId: String, replyJson: String): String? =
+        recordFirmwareVersion(printerId, com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(replyJson))
+
+    /** The firmware version to give analyzeIdentity(raw, allowJavaFallback, firmwareVersion): the stored one, or null when none was ever reported. */
+    suspend fun savedFirmwareVersion(printerId: String): String? = printerDao.getById(printerId)?.firmwareVersion
+
     /** Replaces the printer's user groups (the printers.groupKeys column). Any invalid name refuses the whole call. */
     suspend fun setPrinterGroups(id: String, groupsRaw: List<String>): Result<List<String>> {
         val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
