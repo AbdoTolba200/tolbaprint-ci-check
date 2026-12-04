@@ -120,3 +120,21 @@ class AreaCJobRecordFieldsTest {
         JobTrackingEngine.clearSnapshot(t)
     }
 }
+
+/** 50.4 ordering: a SUCCESS event is final and carries a finish time. Written, not compiled, not run by the author. */
+class AreaCSuccessFinishTimeTest {
+    @Test
+    fun `a SUCCESS event sets completedAt and submittedAt like COMPLETED`() {
+        val t = "area-c-success-" + UUID.randomUUID()
+        val base = PrintJob(id = "s1", printerName = "HP", printerIp = "1.1.1.1", documentName = "d.pdf", protocolUsed = "IPP", traceId = t)
+        val event = JobTrackingEngine.JobEvent(t, JobStatus.SUCCESS, 100, false, JobTrackingEngine.SOURCE_PRINTER, 5_000L, "done")
+        val j = JobTrackingEngine.apply(base, event)
+        assertEquals(JobStatus.SUCCESS.name, j.status)
+        assertEquals(5_000L, j.completedAt)
+        assertEquals(5_000L, j.submittedAt)
+        val other = JobTrackingEngine.apply(base.copy(completedAt = 0L), event.copy(state = JobStatus.COMPLETED))
+        assertEquals(other.completedAt, j.completedAt)
+        val running = JobTrackingEngine.apply(base, event.copy(state = JobStatus.PRINTING))
+        assertEquals(0L, running.completedAt)
+    }
+}

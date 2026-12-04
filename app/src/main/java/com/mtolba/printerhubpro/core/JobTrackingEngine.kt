@@ -221,11 +221,13 @@ object JobTrackingEngine {
             submittedAt = when {
                 job.submittedAt > 0L -> job.submittedAt
                 event.state == JobStatus.SUBMITTED || event.state == JobStatus.SPOOLING || event.state == JobStatus.PRINTING ||
-                    event.state == JobStatus.UNKNOWN || event.state == JobStatus.COMPLETED -> event.updatedAt
+                    event.state == JobStatus.UNKNOWN || event.state == JobStatus.COMPLETED || event.state == JobStatus.SUCCESS -> event.updatedAt
                 else -> 0L
             },
             completedAt = when (event.state) {
                 JobStatus.COMPLETED,
+                // 50.4: SUCCESS is a confirmed final state too; without a finish time it sorts by createdAt.
+                JobStatus.SUCCESS,
                 JobStatus.FAILED,
                 JobStatus.CANCELED -> event.updatedAt
                 else -> job.completedAt
