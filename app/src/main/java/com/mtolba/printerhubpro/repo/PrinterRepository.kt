@@ -6703,7 +6703,7 @@ class PrinterRepository(
      * report them, and an earlier stored value is only replaced by a newer report.
      */
     private fun persistIppLayoutCapabilities(printer: PrinterDevice, attributes: List<Pair<String, String>>, submissionId: String) {
-        val layout = IppLayoutCapabilities.from(attributes)
+        val layout = com.mtolba.printerhubpro.printing.IppLayoutCapabilities.from(attributes)
         if (layout.scalings == null && layout.minMarginMm == null) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
