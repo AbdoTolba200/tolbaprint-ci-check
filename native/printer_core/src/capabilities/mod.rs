@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 
 pub use models::*;
 
+use provenance::CapabilitySource;
+
 /// Configuration for capability discovery
 #[derive(Debug, Clone)]
 pub struct CapabilityConfig {
@@ -69,6 +71,72 @@ pub struct CapabilityQueryResult {
     pub protocols_used: Vec<String>,
     /// Any errors encountered during querying
     pub errors: Vec<String>,
+    /// Where each capability source stands for this query (spec 6.3): queried or
+    /// not, how many attributes it owns, and why it was not queried. A source that
+    /// never ran is reported as such, so its silence is never shown as a "no".
+    #[serde(default)]
+    pub sources: Vec<CapabilitySourceStatus>,
+}
+
+/// One row of the spec 6.3 source list: what this query got from one source.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapabilitySourceStatus {
+    /// The wire name of the source (`CapabilitySource::as_str`).
+    pub source: String,
+    /// True when the source was queried in this pass.
+    pub queried: bool,
+    /// How many attributes the current evidence credits to this source.
+    pub claims: usize,
+    /// Why the source was not queried; empty when it was.
+    pub note: String,
+}
+
+/// Build the spec 6.3 source report: every source in authority order, whether this
+/// pass queried it, and how many attributes it currently owns.
+pub fn capability_source_statuses(
+    protocols_used: &[String],
+    capabilities: Option<&PrinterCapabilities>,
+) -> Vec<CapabilitySourceStatus> {
+    CapabilitySource::ALL
+        .iter()
+        .map(|source| {
+            let queried = protocols_used
+                .iter()
+                .any(|protocol| protocol == source.as_str());
+            let claims = capabilities
+                .map(|caps| {
+                    caps.attribute_evidence
+                        .attributes()
+                        .into_iter()
+                        .filter(|claim| claim.source == *source)
+                        .count()
+                })
+                .unwrap_or(0);
+            let note = if queried {
+                String::new()
+            } else {
+                match source {
+                    CapabilitySource::AndroidPrintService => {
+                        "not queried: no Android PrintService capability reader is wired to the engine"
+                    }
+                    CapabilitySource::PrinterProfileDatabase => {
+                        "not queried: no printer profile database is bundled or wired"
+                    }
+                    CapabilitySource::DeviceId => {
+                        "not queried: device identity is read by the identity module, not for capabilities"
+                    }
+                    _ => "not queried: no answer from this source in this pass",
+                }
+                .to_string()
+            };
+            CapabilitySourceStatus {
+                source: source.as_str().to_string(),
+                queried,
+                claims,
+                note,
+            }
+        })
+        .collect()
 }
 
 /// Main capability discovery engine
@@ -181,6 +249,8 @@ impl CapabilityEngine {
             caps.source_protocols = protocols_used.clone();
         }
 
+        let sources = capability_source_statuses(&protocols_used, capabilities.as_ref());
+
         CapabilityQueryResult {
             printer: printer.clone(),
             capabilities,
@@ -188,6 +258,7 @@ impl CapabilityEngine {
             confidence: avg_confidence,
             protocols_used,
             errors,
+            sources,
         }
     }
 
@@ -256,6 +327,7 @@ impl CapabilityEngine {
                 confidence: result.confidence,
                 protocols_used: vec!["IPP".to_string()],
                 errors: vec![],
+                sources: vec![],
             })
         } else {
             None
@@ -276,6 +348,7 @@ impl CapabilityEngine {
                 confidence: result.confidence,
                 protocols_used: vec!["PPD".to_string()],
                 errors: vec![],
+                sources: vec![],
             })
         } else {
             None
@@ -296,6 +369,7 @@ impl CapabilityEngine {
                 confidence: result.confidence,
                 protocols_used: vec!["SNMP".to_string()],
                 errors: vec![],
+                sources: vec![],
             })
         } else {
             None
@@ -314,6 +388,7 @@ impl CapabilityEngine {
                 confidence: result.confidence,
                 protocols_used: vec!["PJL".to_string()],
                 errors: vec![],
+                sources: vec![],
             })
         } else {
             None
@@ -334,6 +409,7 @@ impl CapabilityEngine {
                 confidence: result.confidence,
                 protocols_used: vec!["HTTP".to_string()],
                 errors: vec![],
+                sources: vec![],
             })
         } else {
             None
@@ -407,4 +483,94 @@ mod tests {
         );
     }
 
+    /// Spec 6.3: the source list is reported in full — every source the spec names,
+    /// whether this pass queried it, and what it contributed. A source that did not
+    /// run is reported with a reason, never silently missing and never credited.
+    #[test]
+    fn row6_3_source_report_covers_every_spec_source() {
+        let report = capability_source_statuses(&["IPP".to_string()], None);
+        let names: Vec<&str> = report.iter().map(|row| row.source.as_str()).collect();
+        let expected: Vec<&str> = CapabilitySource::ALL.iter().map(|s| s.as_str()).collect();
+        assert_eq!(names, expected, "every spec source appears, in authority order");
+        assert_eq!(report.len(), 8);
+
+        let ipp = report.iter().find(|r| r.source == "IPP").expect("IPP row");
+        assert!(ipp.queried);
+        assert!(ipp.note.is_empty());
+        assert_eq!(ipp.claims, 0, "nothing was extracted, so IPP owns nothing");
+
+        for name in [
+            "PPD",
+            "SNMP",
+            "PJL",
+            "HTTP",
+            "AndroidPrintService",
+            "DeviceID",
+            "PrinterProfileDatabase",
+        ] {
+            let row = report.iter().find(|r| r.source == name).expect("row");
+            assert!(!row.queried, "{name} did not run and must say so");
+            assert!(!row.note.is_empty(), "{name} needs a reason");
+            assert_eq!(row.claims, 0, "{name} owns nothing");
+        }
+    }
+
+    /// The two sources the spec names that the engine cannot consult today say so in
+    /// words, so the row reads "not checked" rather than "unsupported".
+    #[test]
+    fn row6_3_unavailable_sources_carry_their_reason() {
+        let report = capability_source_statuses(&[], None);
+        let note_of = |name: &str| {
+            report
+                .iter()
+                .find(|r| r.source == name)
+                .map(|r| r.note.clone())
+                .unwrap_or_default()
+        };
+        assert!(note_of("AndroidPrintService")
+            .contains("no Android PrintService capability reader"));
+        assert!(note_of("PrinterProfileDatabase").contains("no printer profile database"));
+        assert!(note_of("DeviceID").contains("identity module"));
+    }
+
+    /// A source's claims are counted only for the source that reported them: a query
+    /// answered by IPP credits IPP and leaves the other sources at zero.
+    #[test]
+    fn row6_3_claims_are_credited_to_the_source_that_reported_them() {
+        use crate::capabilities::provenance::attribute;
+
+        let mut caps = PrinterCapabilities::new();
+        caps.record_attribute(
+            attribute::MEDIA_SIZES,
+            serde_json::json!(["A4"]),
+            CapabilitySource::Ipp,
+            0.9,
+        );
+        caps.record_attribute(
+            attribute::COLOR_MODES,
+            serde_json::json!(["Color"]),
+            CapabilitySource::Ipp,
+            0.8,
+        );
+        let report = capability_source_statuses(&["IPP".to_string()], Some(&caps));
+        let claims_of = |name: &str| {
+            report
+                .iter()
+                .find(|r| r.source == name)
+                .map(|r| r.claims)
+                .unwrap_or(0)
+        };
+        assert_eq!(claims_of("IPP"), 2);
+        for name in [
+            "PPD",
+            "SNMP",
+            "PJL",
+            "HTTP",
+            "AndroidPrintService",
+            "DeviceID",
+            "PrinterProfileDatabase",
+        ] {
+            assert_eq!(claims_of(name), 0, "{name} must not be credited");
+        }
+    }
 }
