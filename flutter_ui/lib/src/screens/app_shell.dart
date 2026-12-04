@@ -57,7 +57,7 @@ class TolbaAppShell extends StatelessWidget {
       // Perf: 450ms per section switch stacked with full screen construction
       // made every tab change feel heavy. 180ms keeps the same fade+slide
       // grammar but returns control fast.
-      duration: TolbaMotion.fast,
+      duration: TolbaMotion.of(context, TolbaMotion.fast),
       switchInCurve: TolbaMotion.emphasized,
       switchOutCurve: TolbaMotion.decelerate.flipped,
       transitionBuilder: (Widget child, Animation<double> animation) {
