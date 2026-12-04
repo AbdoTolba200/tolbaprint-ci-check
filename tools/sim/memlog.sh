@@ -9,7 +9,7 @@ while true; do
   {
     echo "== $(date -u +%H:%M:%S) =="
     free -m
-    ps -eo pid,rss,comm --sort=-rss | head -8
+    ps -eo pid,ppid,rss,args --sort=-rss | head -6 | cut -c1-220
     ss -tln 2>/dev/null | grep -E ':(161|515|631|6631|9100) ' || echo "(no sim ports listening)"
   } >> "$OUT" 2>&1
   sleep 2

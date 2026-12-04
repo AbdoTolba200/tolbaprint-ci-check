@@ -24,6 +24,9 @@ record() {
   printf '{"name": "%s", "status": "%s", "detail": "%s"}\n' \
       "$(_json_escape "$1")" "$(_json_escape "$2")" "$(_json_escape "$3")" \
       >> "$STEP_RESULTS"
+  # Temp CI diagnostic: mirror every record to the step log so a runner kill
+  # still shows how far the scenario got. Not for upstream.
+  echo "[record] $1 $2" >&2
 }
 
 _json_escape() {
