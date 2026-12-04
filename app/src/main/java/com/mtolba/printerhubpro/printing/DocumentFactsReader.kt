@@ -158,6 +158,7 @@ object DocumentFactsReader {
         val extracted = DocumentTextExtractor.extract(plan.kind, bytes)
         if (!extracted.ok) return unknown(extracted.reason, notes)
         if (extracted.note.isNotBlank()) notes += extracted.note
+        notes += com.mtolba.printerhubpro.document.OfficeReadNotes.forKind(plan.kind, bytes)
         notes += "يُطبع النص على ورق A4 بهوامش افتراضية؛ التنسيق الأصلي غير محفوظ."
         return DocumentReadResult(
             facts = TextDocumentFacts.factsFor(extracted.text),
