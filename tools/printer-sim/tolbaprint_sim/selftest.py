@@ -121,6 +121,99 @@ def _pjl_checks(checker):
                   not lpd_raw._looks_like_pjl(b"%PDF-1.7\n..."))
 
 
+def _wirelog_checks(checker):
+    """The wire log under concurrent writers.
+
+    Every other check here reads this log, and the Rust wire test greps it for the
+    request it sent. A log that can splice or lose a line is not evidence, so this
+    hammers the writer from threads and from a second process and requires every
+    line that reached the file to come back as one intact JSON object.
+
+    Two writers can reach one file: threads in this process, and a second process
+    handed the same path. The lock only covers the first, which is why the file name
+    now carries the pid (cli.py) and the write is one unbuffered append per line.
+    """
+    import os
+    import subprocess
+    import tempfile
+    import threading
+
+    from .harness import WireLog
+
+    directory = tempfile.mkdtemp(prefix="tolba-wirelog-")
+    threads_wanted = 8
+    per_thread = 200
+
+    def inspect(path, expected):
+        """(line count, problems) for one log file."""
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.read()
+        except FileNotFoundError:
+            return 0, ["no log file at %s" % path]
+        lines = [line for line in raw.decode("utf-8", "replace").split("\n") if line.strip()]
+        problems = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError as exc:
+                problems.append("not JSON (%s): %r" % (exc, line[:120]))
+                continue
+            if "protocol" not in entry or "message" not in entry:
+                problems.append("JSON without protocol/message: %r" % line[:120])
+        if expected is not None and len(lines) != expected:
+            problems.append("%d lines, expected %d" % (len(lines), expected))
+        return len(lines), problems
+
+    # 1. Threads in one process: every line present, every line intact.
+    path = os.path.join(directory, "threads.jsonl")
+    log = WireLog(path, echo=False)
+
+    def spam(index):
+        for number in range(per_thread):
+            log("ipp", "thread %d line %d request-id=%d" % (index, number, number))
+
+    workers = [threading.Thread(target=spam, args=(index,)) for index in range(threads_wanted)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    log.close()
+    count, problems = inspect(path, threads_wanted * per_thread)
+    checker.check("wirelog", "%d threads x %d entries write %d intact JSON lines"
+                  % (threads_wanted, per_thread, threads_wanted * per_thread),
+                  not problems, "; ".join(problems[:3]))
+
+    # 2. Two processes on one path: a lock cannot serialise these, so the writer
+    #    itself has to. Completeness is not claimed here - a second opener truncates
+    #    by design, and the fix for that is one file name per process (cli.py) - but
+    #    no surviving line may be spliced into another.
+    shared = os.path.join(directory, "shared.jsonl")
+    child = (
+        "import sys, time\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "from tolbaprint_sim.harness import WireLog\n"
+        "log = WireLog(sys.argv[2], echo=False)\n"
+        "pad = ' ' * (int(sys.argv[3]) + 1)\n"
+        "for number in range(%d):\n"
+        "    log('ipp', 'child ' + sys.argv[3] + ' line %%d request-id=%%d' %% (number, number) + pad)\n"
+        # A pause per line so both processes are writing at the same time, the way
+        # two simulators are. Without it one child finishes before the other starts
+        # and the overlap that breaks the log never happens.
+        "    time.sleep(0.001)\n"
+        "log.close()\n"
+    ) % per_thread
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    children = [subprocess.Popen([sys.executable, "-c", child, root, shared, str(index)])
+                for index in range(2)]
+    for process in children:
+        process.wait()
+    count, problems = inspect(shared, None)
+    checker.check("wirelog", "two processes on one path leave every surviving line intact",
+                  not problems and count > 0,
+                  "; ".join(problems[:3]) or "%d lines survived" % count)
+
+
 def _scenario_checks(checker, run):
     key = run.scenario["key"]
     host = "127.0.0.1"
@@ -760,6 +853,7 @@ def run(verbose=True, only=None):
     _codec_checks(checker)
     _allow_list_checks(checker)
     _pjl_checks(checker)
+    _wirelog_checks(checker)
     keys = [k for k in sorted(scenarios.SCENARIOS) if not only or k in only]
     for index, key in enumerate(keys):
         scenario = scenarios.SCENARIOS[key]

@@ -584,6 +584,89 @@ fn a_real_print_job_is_accepted_and_the_device_logs_it() {
 }
 
 // ---------------------------------------------------------------------------
+// The log itself, under load.
+//
+// Every assertion above leans on this log being the device's own words, and the
+// engine's own client is the thing generating the load. A line another line can
+// split is not evidence, and neither is a line that was written but never reached
+// the file. This test fires concurrent requests at one device, then refuses to
+// accept anything less than one intact JSON object per logged event, with every
+// request the engine made present exactly once.
+// ---------------------------------------------------------------------------
+
+/// Concurrent requests leave every log line intact and none of them missing.
+#[test]
+fn concurrent_requests_leave_every_log_line_intact() {
+    const THREADS: usize = 8;
+    const PER_THREAD: usize = 5;
+    let sim = Sim::start("healthy");
+
+    let mut refused = 0;
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for thread_index in 0..THREADS {
+            let port = sim.ipp_port;
+            handles.push(scope.spawn(move || {
+                let mut refused = 0;
+                for call in 0..PER_THREAD {
+                    // A trace id per call: the engine's idempotency guard is keyed
+                    // by it, and a shared key would turn this into a duplicate test.
+                    let trace = format!("sim-wire-concurrent-{thread_index}-{call}");
+                    let result = get_printer_attributes(ipp_endpoint(port, 5000), &trace);
+                    if !result.ok {
+                        refused += 1;
+                    }
+                }
+                refused
+            }));
+        }
+        for handle in handles {
+            refused += handle.join().unwrap_or(THREADS * PER_THREAD);
+        }
+    });
+    assert_eq!(
+        refused, 0,
+        "the device refused {refused} of {} requests sent from {THREADS} threads. Its log:\n{}",
+        THREADS * PER_THREAD,
+        sim.wire_log_dump()
+    );
+
+    let lines = sim.wire_log();
+    let mut broken = Vec::new();
+    for line in &lines {
+        match serde_json::from_str::<serde_json::Value>(line) {
+            Ok(value) => {
+                if value.get("protocol").is_none() || value.get("message").is_none() {
+                    broken.push(format!("JSON without protocol/message: {line}"));
+                }
+            }
+            Err(error) => broken.push(format!("not JSON ({error}): {line}")),
+        }
+    }
+    assert!(
+        broken.is_empty(),
+        "{} of {} wire-log lines are not intact JSON. The device's log:\n{}\nBroken:\n{}",
+        broken.len(),
+        lines.len(),
+        sim.wire_log_dump(),
+        broken.join("\n")
+    );
+
+    let logged = lines
+        .iter()
+        .filter(|line| line.contains("Get-Printer-Attributes request-id="))
+        .count();
+    assert_eq!(
+        logged,
+        THREADS * PER_THREAD,
+        "the engine made {} requests and the device logged {logged} of them: a line that \
+         never reached the file is missing evidence. The device's log:\n{}",
+        THREADS * PER_THREAD,
+        sim.wire_log_dump()
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Row 41.5 (area E batch E5): the whole journey, discovery to send to status, with no
 // printer connected. Written, not compiled, not run.
 // ---------------------------------------------------------------------------

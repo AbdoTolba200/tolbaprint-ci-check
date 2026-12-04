@@ -73,8 +73,13 @@ def cmd_serve(args):
             ports[name] = value
     log_dir = args.log_dir or os.path.join(os.getcwd(), "tolba-sim-logs")
     os.makedirs(log_dir, exist_ok=True)
-    log_path = os.path.join(log_dir, "%s-%s.jsonl"
-                            % (args.scenario, time.strftime("%Y%m%d-%H%M%S")))
+    # The pid belongs in the name. A second of resolution is not enough when two
+    # simulators of the same scenario start together - `cargo test` runs the wire
+    # tests in parallel and two of them use "healthy" - and two processes writing
+    # one path is how log lines got spliced and lost.
+    log_path = os.path.join(log_dir, "%s-%s-%d.jsonl"
+                            % (args.scenario, time.strftime("%Y%m%d-%H%M%S"),
+                               os.getpid()))
 
     try:
         run = harness_mod.Harness(args.scenario, host=args.host, ports=ports,
@@ -110,8 +115,9 @@ def cmd_serve(args):
     finally:
         snapshot = run.snapshot()
         run.stop()
-        snapshot_path = os.path.join(log_dir, "%s-snapshot-%s.json"
-                                     % (args.scenario, time.strftime("%Y%m%d-%H%M%S")))
+        snapshot_path = os.path.join(log_dir, "%s-snapshot-%s-%d.json"
+                                     % (args.scenario, time.strftime("%Y%m%d-%H%M%S"),
+                                        os.getpid()))
         with open(snapshot_path, "w", encoding="utf-8") as handle:
             json.dump(snapshot, handle, indent=2, ensure_ascii=False)
         print("\nStopped. Snapshot: %s" % snapshot_path)

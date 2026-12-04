@@ -47,29 +47,55 @@ def local_addresses():
 
 
 class WireLog:
+    """The device's own record of what arrived: one JSON object per line.
+
+    More than one writer can reach one log file - the threads in this process, and
+    a second process handed the same path. The lock covers the first. The single
+    unbuffered write() per line on an O_APPEND descriptor covers the second: the
+    kernel appends the whole buffer as one operation, so a reader never sees half
+    a line and never sees two lines woven into each other.
+
+    The buffered writer this replaces kept a buffer and a file offset per process,
+    so two simulators of one scenario started in the same second spliced their
+    lines together and lost the rest. That is how a Print-Job line came back in CI
+    with a Get-Printer-Attributes line inside it: the wire test runs one scenario
+    twice in parallel, and the log name only had one-second resolution.
+    """
+
     def __init__(self, path=None, echo=True):
         self.path = path
         self.echo = echo
         self._lock = threading.Lock()
-        self._file = open(path, "w", encoding="utf-8") if path else None
+        self._fd = None
+        if path:
+            self._fd = os.open(path,
+                               os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND,
+                               0o644)
         self.entries = []
 
     def __call__(self, protocol, message):
         entry = {"ts": round(time.time(), 3), "t": time.strftime("%H:%M:%S"),
                  "protocol": protocol, "message": message}
+        # Encoded and written as bytes so the line is one write() call, whatever
+        # else is running in this process or in another one.
+        line = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
         with self._lock:
             self.entries.append(entry)
-            if self._file:
-                self._file.write(json.dumps(entry, ensure_ascii=False) + "\n")
-                self._file.flush()
+            if self._fd is not None:
+                view = memoryview(line)
+                while view:
+                    written = os.write(self._fd, view)
+                    if written <= 0:
+                        raise OSError("wire log write returned %d" % written)
+                    view = view[written:]
             if self.echo:
                 print("[%s] %-5s %s" % (entry["t"], protocol, message), flush=True)
 
     def close(self):
         with self._lock:
-            if self._file:
-                self._file.close()
-                self._file = None
+            if self._fd is not None:
+                os.close(self._fd)
+                self._fd = None
 
 
 class Harness:
