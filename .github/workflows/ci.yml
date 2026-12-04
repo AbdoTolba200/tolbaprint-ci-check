@@ -85,6 +85,7 @@ jobs:
           path: |
             app/build/test-results/testDebugUnitTest/*.xml
             app/build/reports/tests/testDebugUnitTest
+            app/schemas
           if-no-files-found: warn
       - name: Assemble debug APK (verify integrations build)
         run: ./gradlew :app:assembleDebug --console=plain --no-daemon
