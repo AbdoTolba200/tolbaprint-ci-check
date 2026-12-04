@@ -24,7 +24,6 @@ void main() {
   // The engine's answer to getUndoHoldState, changed between pumps.
   var holdState = 'HELD';
   var submits = 0;
-  var cleared = 0;
   var submitAnswer = <String, dynamic>{};
   var previewComplete = true;
   var previewPages = 2;
@@ -34,7 +33,6 @@ void main() {
   setUp(() {
     holdState = 'HELD';
     submits = 0;
-    cleared = 0;
     previewComplete = true;
     previewPages = 2;
     traceIds.clear();
@@ -153,7 +151,6 @@ void main() {
         case 'takeDroppedUndoHolds':
           return <dynamic>[];
         case 'clearSecurePrint':
-          cleared++;
           return <String, dynamic>{'ok': true};
         default:
           // Anything else behaves like an older host: the bridge treats it as
@@ -195,15 +192,6 @@ void main() {
   FilledButton printButton(WidgetTester tester) =>
       tester.widget<FilledButton>(find.byKey(const Key('confirm-submit')));
 
-  /// A Text's line, whether it is plain or rich: the card may render either, and
-  /// reading `data` alone would return null for a rich one.
-  String textOf(WidgetTester tester, String key) {
-    final text = tester.widget<Text>(find.byKey(ValueKey(key)));
-    return text.data ?? text.textSpan?.toPlainText() ?? '';
-  }
-
-  String cardTitle(WidgetTester tester) => textOf(tester, 'undo-hold-title');
-  String cardBody(WidgetTester tester) => textOf(tester, 'undo-hold-body');
 
   /// Let the card's poll (2s) and the bridge's poll (2s) run, then let the
   /// answers settle before the next assertion.
@@ -245,6 +233,10 @@ void main() {
     // Only the explicit Print press sends, once.
     await tapPrint(tester);
     expect(submits, 1);
+    // The engine ends the hold, so the bridge stops watching it and no timer is
+    // left behind. A hold that never ends is the test's gap, not the app's: the
+    // watch is bounded and the bridge stops it on dispose.
+    holdState = 'DISPATCHED';
     await advance(tester, 5);
   });
 }
