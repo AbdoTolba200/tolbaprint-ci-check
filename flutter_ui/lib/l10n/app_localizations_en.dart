@@ -938,6 +938,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveCancelAction => 'Cancel job';
 
   @override
+  String get jobAdjTitle => 'Settings the printer changed';
+
+  @override
+  String get jobAdjNotRecorded => 'Not recorded for this job.';
+
+  @override
+  String get jobAdjNone => 'Nothing was changed.';
+
+  @override
+  String get jobAdjUnavailable => 'Could not read what was changed.';
+
+  @override
   String get liveRetryAction => 'Retry';
 
   @override

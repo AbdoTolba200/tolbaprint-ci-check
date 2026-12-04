@@ -1820,6 +1820,30 @@ abstract class AppLocalizations {
   /// **'إلغاء المهمة'**
   String get liveCancelAction;
 
+  /// No description provided for @jobAdjTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'الإعدادات التي غيّرتها الطابعة'**
+  String get jobAdjTitle;
+
+  /// No description provided for @jobAdjNotRecorded.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُسجَّل لهذه المهمة.'**
+  String get jobAdjNotRecorded;
+
+  /// No description provided for @jobAdjNone.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يتغيّر أي إعداد.'**
+  String get jobAdjNone;
+
+  /// No description provided for @jobAdjUnavailable.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذرت قراءة ما تغيّر.'**
+  String get jobAdjUnavailable;
+
   /// No description provided for @liveRetryAction.
   ///
   /// In ar, this message translates to:

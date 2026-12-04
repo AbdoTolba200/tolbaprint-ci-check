@@ -933,6 +933,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get liveCancelAction => 'إلغاء المهمة';
 
   @override
+  String get jobAdjTitle => 'الإعدادات التي غيّرتها الطابعة';
+
+  @override
+  String get jobAdjNotRecorded => 'لم تُسجَّل لهذه المهمة.';
+
+  @override
+  String get jobAdjNone => 'لم يتغيّر أي إعداد.';
+
+  @override
+  String get jobAdjUnavailable => 'تعذرت قراءة ما تغيّر.';
+
+  @override
   String get liveRetryAction => 'إعادة المحاولة';
 
   @override
