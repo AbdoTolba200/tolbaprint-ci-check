@@ -1,3 +1,4 @@
+import '../widgets/printer_location_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1065,6 +1066,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  // Where the selected printer is, before the user confirms (50.29, 50.31).
+                  PrinterNoteLine(note: printer?.notes, localeName: l10n.localeName, emphasis: true),
                   // Read-only print plan: printer, tray, why, and what was
                   // ruled out. It never switches anything; using a suggested
                   // printer is an explicit tap.
