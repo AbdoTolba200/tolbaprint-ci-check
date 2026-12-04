@@ -46,3 +46,6 @@ Thumbs.db
 /*.patch
 /*.diff
 /*.diff.txt
+
+# simulator TLS material is generated in CI, never committed
+tools/printer-sim/tolbaprint_sim/certs/
