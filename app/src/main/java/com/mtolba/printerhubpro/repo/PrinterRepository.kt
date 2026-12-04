@@ -204,7 +204,14 @@ class PrinterRepository(
     private val credentialVault: CredentialVault = CredentialVault.create()
 ) : LocalWebBackendApi {
     private val db = AppDatabase.get(context)
-    private val tlsPinsAttached = TlsPinStore.attach(context)
+    private val tlsPinDao = db.tlsPinDao()
+    // 42.2: pins live in the printer profile (printer_tls_pins). They are loaded before anything can dial, and
+    // that read is blocking on purpose: an IPP call that ran before the pins were in would accept any certificate.
+    private val tlsPinsAttached = TlsPinStore.attach(
+        com.mtolba.printerhubpro.data.RoomTlsPinSink(tlsPinDao),
+        kotlinx.coroutines.runBlocking(Dispatchers.IO) { tlsPinDao.getAll() }
+            .map { TlsPinStore.Row(it.printerId, it.hostPort, it.fingerprint) }
+    )
     private val plaintextAllowAttached = com.mtolba.printerhubpro.security.PlaintextAllowStore.attach(context)
     private val trustedNetworksAttached = com.mtolba.printerhubpro.security.TrustedNetworks.attach(context)
     private val printerDao = db.printerDao()
@@ -1305,6 +1312,9 @@ class PrinterRepository(
 
     suspend fun deletePrinter(id: String) {
         printerDao.deleteById(id)
+        // 42.2: the pin belongs to the printer's profile and goes with it.
+        tlsPinDao.deleteForPrinter(id)
+        TlsPinStore.forgetPrinter(id)
     }
 
     // ---- U-1 (spec §7): per-printer presets (bridge savePrinterPreset/deletePrinterPreset/applyPrinterPreset) ----
@@ -1455,11 +1465,11 @@ class PrinterRepository(
 
     /** Phase 4o: explicit user action. Pins the certificate fingerprint the user was shown. */
     fun trustShownTlsCertificate(printer: PrinterDevice, shownFingerprint: String): TlsPinStore.TrustOutcome =
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint, tlsDialAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.trustShown(it.host, it.port, shownFingerprint, tlsDialAliases(printer, it), printer.id) }
             ?: TlsPinStore.TrustOutcome.NOT_PRESENTED_NOW
 
     fun clearTlsPin(printer: PrinterDevice) {
-        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port, tlsDialAliases(printer, it)) }
+        resolveIppEndpointConfig(printer)?.let { TlsPinStore.clear(it.host, it.port, tlsDialAliases(printer, it), printer.id) }
     }
 
     private fun tlsPinMap(printer: PrinterDevice): Map<String, Any?> {

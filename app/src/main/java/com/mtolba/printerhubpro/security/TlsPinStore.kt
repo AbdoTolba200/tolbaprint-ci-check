@@ -1,22 +1,51 @@
 package com.mtolba.printerhubpro.security
 
-import android.content.Context
-import android.content.SharedPreferences
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Phase 4o (spec 22/42): persists the SHA-256 certificate pin a user explicitly
  * trusted for a printer's host:port, and hands it to the Rust engine before IPP
  * calls. Trust is only ever recorded by an explicit user action
  * ([trust]); a changed certificate is reported, never silently re-pinned.
+ *
+ * Spec 42.2: the pin is stored in the printer's profile (table printer_tls_pins, keyed by printer id), through
+ * a [Sink]. The in-memory map is only the synchronous view the engine calls read; a pin is added to it only
+ * after the sink has saved it, and removed only after the sink has removed it.
  */
 object TlsPinStore {
-    private const val PREFS = "tls_pins_v1"
-    @Volatile private var prefs: SharedPreferences? = null
+    /** Persistence for pins, one record per (printer, host:port). Both calls return false when nothing was written. */
+    interface Sink {
+        fun save(printerId: String, hostPort: String, fingerprint: String): Boolean
+        fun remove(printerId: String, hostPort: String): Boolean
+    }
 
-    fun attach(context: Context) {
-        if (prefs == null) prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    data class Row(val printerId: String, val hostPort: String, val fingerprint: String)
+
+    @Volatile private var sink: Sink? = null
+    private val pins = ConcurrentHashMap<String, String>()
+    private val owners = ConcurrentHashMap<String, String>()
+
+    /** Loads the stored pins and attaches the sink. Rows that are not a valid fingerprint are not loaded. */
+    fun attach(newSink: Sink, rows: List<Row>) {
+        pins.clear(); owners.clear()
+        rows.forEach { row ->
+            val fp = normalize(row.fingerprint)
+            if (row.printerId.isNotBlank() && row.hostPort.isNotBlank() && isValid(fp)) {
+                pins[row.hostPort] = fp
+                owners[row.hostPort] = row.printerId
+            }
+        }
+        sink = newSink
+    }
+
+    /** Test helper and shutdown: forgets the sink and every in-memory pin. */
+    fun detach() { sink = null; pins.clear(); owners.clear() }
+
+    /** The printer's pins are gone with the printer. The caller has already deleted the stored rows. */
+    fun forgetPrinter(printerId: String) {
+        owners.entries.filter { it.value == printerId }.forEach { pins.remove(it.key); owners.remove(it.key) }
     }
 
     /**
@@ -36,7 +65,7 @@ object TlsPinStore {
     fun isValid(fingerprint: String): Boolean =
         normalize(fingerprint).let { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
 
-    fun pinned(host: String, port: Int): String = prefs?.getString(key(host, port), "").orEmpty()
+    fun pinned(host: String, port: Int): String = pins[key(host, port)].orEmpty()
 
     /** Pure state decision, unit tested. */
     fun decide(pinned: String, presented: String): State = when {
@@ -54,8 +83,8 @@ object TlsPinStore {
      */
     fun apply(host: String, port: Int) {
         if (host.isBlank()) return
-        val store = prefs ?: return
-        RustNetBridge.setIppTlsPin(host, port, store.getString(key(host, port), "").orEmpty())
+        if (sink == null) return
+        RustNetBridge.setIppTlsPin(host, port, pins[key(host, port)].orEmpty())
     }
 
     /**
@@ -80,10 +109,10 @@ object TlsPinStore {
             apply(dialHost, port)
             return
         }
-        val store = prefs ?: return
+        if (sink == null) return
         val stored = pinForDial(
-            store.getString(key(pinHost, port), "").orEmpty(),
-            store.getString(key(dialHost, port), "").orEmpty()
+            pins[key(pinHost, port)].orEmpty(),
+            pins[key(dialHost, port)].orEmpty()
         )
         RustNetBridge.setIppTlsPin(dialHost, port, stored)
     }
@@ -96,8 +125,8 @@ object TlsPinStore {
      */
     fun applyForAliases(pinHost: String, aliases: Collection<String>, port: Int) {
         if (pinHost.isBlank()) return
-        val store = prefs ?: return
-        val stored = store.getString(key(pinHost, port), "").orEmpty()
+        if (sink == null) return
+        val stored = pins[key(pinHost, port)].orEmpty()
         allHosts(pinHost, aliases, port).forEach { RustNetBridge.setIppTlsPin(it, port, stored) }
     }
 
@@ -137,13 +166,13 @@ object TlsPinStore {
      * still presents exactly that certificate, and the pin stored is [shown], never
      * whatever the printer happens to present at tap time.
      */
-    fun trustShown(host: String, port: Int, shown: String, aliases: Collection<String> = emptyList()): TrustOutcome {
+    fun trustShown(host: String, port: Int, shown: String, aliases: Collection<String> = emptyList(), printerId: String = ""): TrustOutcome {
         val fp = normalize(shown)
         if (!isValid(fp)) return TrustOutcome.INVALID_FINGERPRINT
         val seen = allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) }
         if (seen.none { it.isNotBlank() }) return TrustOutcome.NOT_PRESENTED_NOW
         if (!anySeenEquals(fp, seen)) return TrustOutcome.CERT_CHANGED_SINCE_SHOWN
-        return if (trust(host, port, fp, aliases)) {
+        return if (trust(host, port, fp, aliases, printerId)) {
             TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.TRUSTED_BY_USER, fp)
             TrustOutcome.PINNED
         } else {
@@ -168,18 +197,33 @@ object TlsPinStore {
         return true
     }
 
-    fun trust(host: String, port: Int, fingerprint: String, aliases: Collection<String> = emptyList()): Boolean {
+    /**
+     * Stores the pin in the printer's profile. False when the fingerprint is invalid, no printer id is given,
+     * no store is attached, or the write failed. In every false case the pin in force is unchanged.
+     */
+    fun trust(host: String, port: Int, fingerprint: String, aliases: Collection<String> = emptyList(), printerId: String = ""): Boolean {
         val fp = normalize(fingerprint)
         if (!isValid(fp)) return false
-        val store = prefs ?: return false
-        store.edit().putString(key(host, port), fp).apply()
+        val store = sink ?: return false
+        if (printerId.isBlank()) return false
+        val k = key(host, port)
+        if (!store.save(printerId, k, fp)) return false
+        pins[k] = fp
+        owners[k] = printerId
         applyForAliases(host, aliases, port)
         return true
     }
 
-    fun clear(host: String, port: Int, aliases: Collection<String> = emptyList()) {
+    /** Removes the pin. Returns false (pin kept) when the stored record could not be removed. */
+    fun clear(host: String, port: Int, aliases: Collection<String> = emptyList(), printerId: String = ""): Boolean {
+        val k = key(host, port)
+        val store = sink ?: return false
+        val owner = printerId.ifBlank { owners[k].orEmpty() }
+        if (owner.isNotBlank() && !store.remove(owner, k)) return false
         TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.PIN_CLEARED, pinned(host, port))
-        prefs?.edit()?.remove(key(host, port))?.apply()
+        pins.remove(k)
+        owners.remove(k)
         applyForAliases(host, aliases, port)
+        return true
     }
 }

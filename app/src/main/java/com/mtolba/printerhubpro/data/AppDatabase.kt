@@ -11,6 +11,7 @@ import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterTlsPinEntity
 import com.mtolba.printerhubpro.model.PrintDecisionRecordEntity
 import com.mtolba.printerhubpro.model.QueuedPrintJobEntity
 import com.mtolba.printerhubpro.model.SupplySnapshotEntity
@@ -47,9 +48,10 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         DiagnosticRunEntity::class,
         DiscoveryRecordEntity::class,
         QueuedPrintJobEntity::class,
-        PrintDecisionRecordEntity::class
+        PrintDecisionRecordEntity::class,
+        PrinterTlsPinEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -58,6 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun queuedJobDao(): QueuedJobDao
     abstract fun printDecisionDao(): PrintDecisionDao
+    abstract fun tlsPinDao(): TlsPinDao
 
     companion object {
         /**
@@ -218,6 +221,22 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v14 -> v15 (42.2): adds the printer_tls_pins table, the trusted certificate fingerprint per printer,
+         * host and port. Only ADDS a table: no existing row or column is touched. There is nothing to copy in:
+         * pins were kept in SharedPreferences, and the spec decision was a clean cut (no real pins exist yet).
+         * The SQL mirrors Room's generated schema for PrinterTlsPinEntity exactly.
+         */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SQL_14_15_CREATE_PRINTER_TLS_PINS)
+            }
+        }
+
+        const val SQL_14_15_CREATE_PRINTER_TLS_PINS =
+            "CREATE TABLE IF NOT EXISTS `printer_tls_pins` (`printerId` TEXT NOT NULL, `hostPort` TEXT NOT NULL, " +
+                "`fingerprint` TEXT NOT NULL, PRIMARY KEY(`printerId`, `hostPort`))"
+
+        /**
          * Every migration, in one place. The production builder and the migration test both read
          * this array, so a new version bump cannot leave one of them behind: a test that lists
          * migrations itself drifts silently the next time the database version moves.
@@ -228,7 +247,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_10_11,
             MIGRATION_11_12,
             MIGRATION_12_13,
-            MIGRATION_13_14
+            MIGRATION_13_14,
+            MIGRATION_14_15
         )
 
         @Volatile
