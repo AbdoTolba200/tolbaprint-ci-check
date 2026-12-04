@@ -1979,6 +1979,22 @@ class PrinterRepository(
     }
 
     /**
+     * 15.2: puts a printer in a user group (Office, Home or any custom name) or takes it out (blank).
+     * Network, USB, Color and Monochrome are never stored: PrinterGroups derives them from what the
+     * printer reported. Written, not compiled, not run.
+     */
+    suspend fun setPrinterGroup(id: String, groupRaw: String): Result<String> {
+        val group = PrinterGroups.normalizeUserGroup(groupRaw)
+            ?: return Result.failure(IllegalArgumentException("RESERVED_OR_TOO_LONG"))
+        if (printerDao.getById(id) == null) return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
+        printerDao.updateCategory(id, group)
+        return Result.success(group)
+    }
+
+    suspend fun groupsOf(id: String): List<String> =
+        printerDao.getById(id)?.let { PrinterGroups.groupsOf(it) }.orEmpty()
+
+    /**
      * Phase 2c: saves (or clears) the printer login. The password goes through the
      * credential vault like every other authPassword write. A blank password with
      * [clear] = false keeps the stored one (so the user can fix only the username).
