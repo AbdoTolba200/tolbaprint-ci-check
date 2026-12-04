@@ -147,9 +147,14 @@ class Row11_3JobFunctionsTest {
 
 /** 11.3: the registered chain reaches the new version, with no destructive fallback. */
 class Row11_3MigrationChainTest {
-    @Test fun chainRunsFromEightToFourteenWithoutAGap() {
+    // The chain is asserted as it really is: one registered step for every version from 8 up to the
+    // last, each one version long, in order. A new migration makes this fail until the list here is
+    // extended on purpose (Row11_3MigrationChainSchemaTest checks the exported schema for the last one).
+    @Test fun chainRunsFromEightToSeventeenWithoutAGap() {
         val steps = com.mtolba.printerhubpro.data.AppDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals((8..13).map { it to it + 1 }, steps)
+        assertEquals((8..17).map { it to it + 1 }, steps)
+        assertEquals("every step is exactly one version", true, steps.all { it.second == it.first + 1 })
+        assertEquals("each step starts where the last ended", steps.drop(1).map { it.first }, steps.dropLast(1).map { it.second })
     }
 }
 

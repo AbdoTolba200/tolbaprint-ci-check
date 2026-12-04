@@ -64,8 +64,12 @@ class PrintJobSettingsSentTests {
         } finally { room.close() }
     }
 
-    @Test fun migrationIsRegisteredAfter14to15() {
-        assertEquals(listOf(14 to 15, 15 to 16), AppDatabase.MIGRATIONS.filter { it.startVersion >= 14 }.map { it.startVersion to it.endVersion })
+    @Test fun migrationsFrom14AreRegisteredInOrder() {
+        // 14->15 TLS pins, 15->16 settings-sent columns, 16->17 printer profiles, 17->18 per-job preset adjustments.
+        assertEquals(
+            listOf(14 to 15, 15 to 16, 16 to 17, 17 to 18),
+            AppDatabase.MIGRATIONS.filter { it.startVersion >= 14 }.map { it.startVersion to it.endVersion }
+        )
     }
 
     @Test fun lastConfirmedJobCountsOnlyConfirmedCompletionOfThisKindOnThisPrinter() {
