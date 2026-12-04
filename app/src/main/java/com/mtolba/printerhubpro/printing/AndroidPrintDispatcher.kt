@@ -17,17 +17,20 @@ object AndroidPrintDispatcher {
         context: Context,
         file: File,
         jobName: String = file.name,
-        attributes: PrintAttributes = PrintAttributes.Builder().build()
+        attributes: PrintAttributes = PrintAttributes.Builder().build(),
+        /** Spec 8.11 / 8.20: PrintPayload.rotationDegrees. 0 prints the pages as they are. */
+        rotationDegrees: Int = 0
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-        manager.print(jobName, TolbaPrintDocumentAdapter(file, jobName), attributes)
+        manager.print(jobName, TolbaPrintDocumentAdapter(file, jobName, rotationDegrees), attributes)
     }
 
     fun cacheAndPrintUri(
         context: Context,
         uri: Uri,
         fallbackName: String = "TolbaPrint_Document",
-        attributes: PrintAttributes = PrintAttributes.Builder().build()
+        attributes: PrintAttributes = PrintAttributes.Builder().build(),
+        rotationDegrees: Int = 0
     ): Result<File> = runCatching {
         val resolver = context.contentResolver
         val name = resolver.getType(uri)?.substringAfterLast('/')?.let { "$fallbackName.$it" } ?: fallbackName
@@ -35,7 +38,7 @@ object AndroidPrintDispatcher {
         resolver.openInputStream(uri)?.use { input ->
             outFile.outputStream().use { output -> input.copyTo(output) }
         } ?: error("تعذر فتح المستند المصدر")
-        printFile(context, outFile, outFile.name, attributes)
+        printFile(context, outFile, outFile.name, attributes, rotationDegrees)
         outFile
     }
 

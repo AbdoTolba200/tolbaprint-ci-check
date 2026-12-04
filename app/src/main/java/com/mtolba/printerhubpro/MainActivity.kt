@@ -922,7 +922,8 @@ class MainActivity : ComponentActivity() {
                                                     context = this@MainActivity,
                                                     file = file,
                                                     jobName = prepared.first().displayName,
-                                                    attributes = frameworkAttributes
+                                                    attributes = frameworkAttributes,
+                                                    rotationDegrees = preparedPlan.effectivePayload.rotationDegrees
                                                 )
                                                 file
                                             } else {
@@ -930,7 +931,8 @@ class MainActivity : ComponentActivity() {
                                                     this@MainActivity,
                                                     prepared.first().sourceUri ?: error("رابط المصدر مفقود"),
                                                     prepared.first().displayName,
-                                                    frameworkAttributes
+                                                    frameworkAttributes,
+                                                    preparedPlan.effectivePayload.rotationDegrees
                                                 ).getOrThrow()
                                             }
                                         }

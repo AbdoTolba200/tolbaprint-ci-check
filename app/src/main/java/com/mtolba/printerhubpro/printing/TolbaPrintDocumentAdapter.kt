@@ -25,8 +25,35 @@ import kotlin.math.min
 
 class TolbaPrintDocumentAdapter(
     private val file: File,
-    private val displayName: String = file.name
+    private val displayName: String = file.name,
+    /**
+     * Spec 8.11 / 8.20: clockwise rotation of every page, a multiple of 90 (PrintPayload.rotationDegrees).
+     * A value that is not a multiple of 90 fails the write with a reason; it never prints unrotated.
+     */
+    private val rotationDegrees: Int = 0,
+    /** Per-page quarter turns by 1-based SOURCE page number. A page here overrides [rotationDegrees]. */
+    pageRotations: Map<Int, Int> = emptyMap()
 ) : PrintDocumentAdapter() {
+    private val cleanedRotations: Map<Int, Int> = PageRotation.normalizeAll(pageRotations)
+
+    /** Quarter turns for a source page: its own entry if it has one, otherwise the document-wide turn. */
+    private fun turnsFor(sourcePage: Int): Int {
+        check(rotationDegrees % 90 == 0) { "تدوير غير صالح: $rotationDegrees درجة" }
+        return cleanedRotations[sourcePage] ?: PageRotation.normalize(rotationDegrees / 90)
+    }
+
+    /** Starts a page whose size is the turned size and whose canvas is set so the upright drawing lands turned. */
+    private fun PdfDocument.startTurnedPage(width: Int, height: Int, number: Int, turns: Int): PdfDocument.Page {
+        val (turnedWidth, turnedHeight) = PageRotation.rotatedSize(width, height, turns)
+        val page = startPage(PdfDocument.PageInfo.Builder(turnedWidth, turnedHeight, number).create())
+        if (PageRotation.normalize(turns) != PageRotation.NONE) {
+            val (tx, ty, degrees) = PageRotation.canvasTransform(width, height, turns)
+            page.canvas.translate(tx, ty)
+            page.canvas.rotate(degrees)
+        }
+        return page
+    }
+
     private var latestAttributes: PrintAttributes? = null
     private var sourcePageCount: Int = PrintDocumentInfo.PAGE_COUNT_UNKNOWN
 
@@ -100,7 +127,22 @@ class TolbaPrintDocumentAdapter(
             destination.fileDescriptor.syncSafe()
             return emptyArray()
         }
-        if (selectedPages.size == pageCount && selectedPages.firstOrNull() == 1 && selectedPages.lastOrNull() == pageCount) {
+        val anyTurn = selectedPages.any { turnsFor(it) != PageRotation.NONE }
+        val allPages = selectedPages.size == pageCount && selectedPages.firstOrNull() == 1 && selectedPages.lastOrNull() == pageCount
+        if (anyTurn && allPages && cleanedRotations.isEmpty() && file.length() <= MAX_EXTRACTION_BYTES) {
+            // Same turn on every page: set /Rotate in the file itself, so the text layer survives. A document
+            // the rotator refuses (encrypted, indirect or inherited /Rotate) falls through to the drawing path
+            // below, which still turns every page. It is never printed unrotated.
+            val outcome = PdfPageRotator.rotate(file.readBytes(), PageRotation.degrees(turnsFor(1)))
+            if (outcome is PdfPageRotator.Outcome.Rotated) {
+                FileOutputStream(destination.fileDescriptor).use { output ->
+                    output.write(outcome.bytes)
+                    output.flush()
+                }
+                return arrayOf(PageRange.ALL_PAGES)
+            }
+        }
+        if (allPages && !anyTurn) {
             FileInputStream(file).use { input ->
                 FileOutputStream(destination.fileDescriptor).use { output ->
                     input.copyTo(output)
@@ -123,8 +165,7 @@ class TolbaPrintDocumentAdapter(
                             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             try {
                                 sourcePage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                                val info = PdfDocument.PageInfo.Builder(width, height, outputIndex + 1).create()
-                                val page = document.startPage(info)
+                                val page = document.startTurnedPage(width, height, outputIndex + 1, turnsFor(pageNumber))
                                 page.canvas.drawBitmap(bitmap, 0f, 0f, null)
                                 document.finishPage(page)
                             } finally {
@@ -183,8 +224,7 @@ class TolbaPrintDocumentAdapter(
 
         val document = PdfDocument()
         try {
-            val pageInfo = PdfDocument.PageInfo.Builder(pageSize.first, pageSize.second, 1).create()
-            val page = document.startPage(pageInfo)
+            val page = document.startTurnedPage(pageSize.first, pageSize.second, 1, turnsFor(1))
             page.canvas.drawBitmap(bitmap, null, RectF(dx, dy, dx + drawWidth, dy + drawHeight), null)
             document.finishPage(page)
             FileOutputStream(destination.fileDescriptor).use { output ->
@@ -290,8 +330,7 @@ class TolbaPrintDocumentAdapter(
         try {
             selectedPages.forEachIndexed { outputIndex, sourcePage ->
                 if (cancellationSignal.isCanceled) error("Canceled")
-                val pageInfo = PdfDocument.PageInfo.Builder(layout.pageWidth, layout.pageHeight, outputIndex + 1).create()
-                val page = document.startPage(pageInfo)
+                val page = document.startTurnedPage(layout.pageWidth, layout.pageHeight, outputIndex + 1, turnsFor(sourcePage))
                 var y = layout.margins.top.toFloat() + layout.lineHeight
                 layout.pages[sourcePage - 1].forEach { line ->
                     page.canvas.drawText(line.ifBlank { " " }, layout.margins.left.toFloat(), y, paint)
