@@ -45,6 +45,13 @@ Flutter must render these payloads as-is, without synthetic capability/status in
 - `togglePage(page)`
   - Toggles a PDF page in the selected set
   - Returns updated `PreviewState`
+- `setPreviewRotation(rotationDegrees)`
+  - Spec 9.1: stores the preview's rotation on the print-source session, clockwise in whole
+    quarter turns (0/90/180/270). `submitPrintPlan` sends it as `PrintPayload.rotationDegrees`,
+    so the pages that looked turned are the pages that print turned
+  - Refused (`Rotation is unavailable for this source type.`) for a source that cannot carry a
+    rotation: only a PDF can, since the direct path rewrites its own /Rotate
+  - Returns updated `PreviewState`, which now carries `rotationDegrees` and `rotationSupported`
 
 ## Print Setup / Submission Methods
 

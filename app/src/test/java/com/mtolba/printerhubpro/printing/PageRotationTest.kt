@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,5 +102,59 @@ class PageRotationCanvasTransformTest {
                 assertTrue("turns=$turns", nx >= 0f && nx <= tw && ny >= 0f && ny <= th)
             }
         }
+    }
+}
+
+/**
+ * Spec 9.1: the turn the preview shows is the turn the job carries. The bridge stores the
+ * preview's value on the print-source session and sends it as PrintPayload.rotationDegrees, so
+ * every page of the job turns by exactly that angle, and a value that is not a quarter turn is
+ * refused instead of quietly becoming another angle.
+ */
+class Row9_1PreviewRotationTest {
+
+    @Test
+    fun everyPreviewQuarterTurnBecomesTheSameTurnOnEveryPrintedPage() {
+        for ((previewDegrees, expectedTurns) in
+            listOf(0 to 0, 90 to 1, 180 to 2, 270 to 3, 360 to 0, -90 to 3)) {
+            val payloadDegrees = PageRotation.payloadDegrees(previewDegrees)
+            for (page in 1..4) {
+                // TolbaPrintDocumentAdapter's rule for a page with no override of its own:
+                // PageRotation.normalize(rotationDegrees / 90). The direct path's PdfPageRotator
+                // is fed PageRotation.degrees of the same turn.
+                assertEquals(
+                    "preview $previewDegrees page $page",
+                    expectedTurns,
+                    PageRotation.normalize(payloadDegrees / 90)
+                )
+                assertEquals(
+                    "preview $previewDegrees page $page degrees",
+                    PageRotation.degrees(previewDegrees / 90),
+                    PageRotation.degrees(payloadDegrees / 90)
+                )
+            }
+            // And the page really is drawn turned: a quarter turn puts the long side across.
+            assertEquals(
+                "preview $previewDegrees swaps sides",
+                expectedTurns == 1 || expectedTurns == 3,
+                PageRotation.swapsSides(payloadDegrees / 90)
+            )
+        }
+    }
+
+    @Test
+    fun aRotationThatIsNotAQuarterTurnIsRefusedInsteadOfRounded() {
+        for (bad in listOf(45, 91, -45, 1)) {
+            val thrown = assertThrows(IllegalArgumentException::class.java) {
+                PageRotation.payloadDegrees(bad)
+            }
+            assertTrue("$bad", thrown.message.orEmpty().contains("$bad"))
+        }
+    }
+
+    @Test
+    fun zeroIsTheStraightCopyPath() {
+        assertEquals(0, PageRotation.payloadDegrees(0))
+        assertFalse(PageRotation.swapsSides(PageRotation.payloadDegrees(0) / 90))
     }
 }

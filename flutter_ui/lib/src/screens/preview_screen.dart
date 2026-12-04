@@ -22,8 +22,13 @@ import 'print_flow_shared.dart';
 /// per preview session, capped for speed). Page selection and range controls
 /// call the real toggle/setPageRange bridge methods. Honest states: no file,
 /// unrenderable file type, failed thumbnails — each says what actually
-/// happened. Rotation is intentionally absent: the core exposes no print
-/// rotation support and a display-only rotate would imply one.
+/// happened.
+///
+/// Rotation is a print setting here, not a display trick: the control calls
+/// `setPreviewRotation`, the core keeps the turn on the print-source session and
+/// `submitPrintPlan` sends it with the job (the direct path rewrites the PDF's own
+/// /Rotate). The picture turns because the paper will. The control appears only
+/// when the core says this source can carry a rotation.
 class PreviewScreen extends StatefulWidget {
   const PreviewScreen({super.key, required this.bridge, required this.setSection});
 
@@ -48,6 +53,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   /// Re-entrancy guard for the page-selection channel calls (toggle + range).
   bool _selectionBusy = false;
+
+  /// Re-entrancy guard for the rotate channel call.
+  bool _rotating = false;
 
   /// Re-entrancy guard for the refresh button.
   bool _syncing = false;
@@ -165,6 +173,25 @@ class _PreviewScreenState extends State<PreviewScreen> {
     setState(() {});
   }
 
+  /// Spec 9.1: steps the document a quarter turn clockwise. The value goes to the
+  /// core, which keeps it on the print-source session and sends it with the plan,
+  /// so this turns the printed page and not only the picture on screen.
+  Future<void> _rotateAllPages() async {
+    if (!widget.bridge.preview.rotationSupported || _rotating) return;
+    _rotating = true;
+    try {
+      await widget.bridge
+          .setPreviewRotation((widget.bridge.preview.rotationDegrees + 90) % 360)
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // Keep the last good bridge preview state on failure/timeout.
+    } finally {
+      _rotating = false;
+    }
+    if (!mounted) return;
+    setState(() {});
+  }
+
   Future<Uint8List?> _thumbFuture(int page) {
     return _thumbFutures.putIfAbsent(page, () => _loadThumb(page));
   }
@@ -176,6 +203,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
     _ensurePreviewSession(preview);
     final selectedPages = preview.selectedPages.toSet();
     final supportsSelection = preview.pageSelectionSupported;
+    final supportsRotation = preview.rotationSupported;
+    final quarterTurns = preview.rotationDegrees ~/ 90;
     final canRenderPages = preview.previewAvailable && preview.totalPages > 0;
     final pageCountForList = preview.totalPages.clamp(0, 120);
     final crossAxisCount =
@@ -340,17 +369,24 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                         maxScale: 4.0,
                                         child: ClipRRect(
                                           borderRadius: BorderRadius.circular(16),
-                                          // Decode at display size: the viewer
-                                          // area is height-bound ~500dp, so a
-                                          // DPR-aware cacheWidth keeps the
-                                          // full-res raster out of memory.
-                                          child: Image.memory(
-                                            _pageImage!,
-                                            fit: BoxFit.contain,
-                                            cacheWidth: (MediaQuery.sizeOf(context).width *
-                                                    MediaQuery.devicePixelRatioOf(context))
-                                                .round()
-                                                .clamp(600, 1600),
+                                          // The page is drawn turned because the
+                                          // job is sent turned; this is the same
+                                          // quarter turn, not a separate state.
+                                          child: RotatedBox(
+                                            key: const Key('preview_page_image_rotated'),
+                                            quarterTurns: quarterTurns,
+                                            // Decode at display size: the viewer
+                                            // area is height-bound ~500dp, so a
+                                            // DPR-aware cacheWidth keeps the
+                                            // full-res raster out of memory.
+                                            child: Image.memory(
+                                              _pageImage!,
+                                              fit: BoxFit.contain,
+                                              cacheWidth: (MediaQuery.sizeOf(context).width *
+                                                      MediaQuery.devicePixelRatioOf(context))
+                                                  .round()
+                                                  .clamp(600, 1600),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -362,6 +398,27 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         pfs(l10n.localeName, 'previewZoomHint'),
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
+                      if (supportsRotation) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              pfsFmt(l10n.localeName, 'previewRotationLabel',
+                                  values: {'deg': '${preview.rotationDegrees}'}),
+                              key: const Key('preview_rotation_label'),
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              key: const Key('preview_rotate_button'),
+                              tooltip: a11yLabel(context, 'rotate'),
+                              onPressed: _rotating ? null : _rotateAllPages,
+                              icon: const Icon(Icons.rotate_right_rounded),
+                            ),
+                          ],
+                        ),
+                      ],
                       if (supportsSelection) ...[
                         const SizedBox(height: 16),
                         PremiumButton(
@@ -450,6 +507,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                   selected: selectedPages.contains(page),
                                   current: page == _currentPage,
                                   supportsSelection: supportsSelection,
+                                  quarterTurns: quarterTurns,
                                   imageFuture: _thumbFuture(page),
                                   onOpen: () async {
                                     setState(() => _currentPage = page);
@@ -539,6 +597,7 @@ class _PageThumbnail extends StatelessWidget {
     required this.selected,
     required this.current,
     required this.supportsSelection,
+    required this.quarterTurns,
     required this.imageFuture,
     required this.onOpen,
     required this.onToggle,
@@ -548,6 +607,10 @@ class _PageThumbnail extends StatelessWidget {
   final bool selected;
   final bool current;
   final bool supportsSelection;
+
+  /// The same quarter turn the job carries, so a thumbnail never shows a page
+  /// upright that will print sideways.
+  final int quarterTurns;
   final Future<Uint8List?> imageFuture;
   final VoidCallback onOpen;
   final VoidCallback onToggle;
@@ -607,7 +670,10 @@ class _PageThumbnail extends StatelessWidget {
                   }
                   return ClipRRect(
                     borderRadius: BorderRadius.circular(14),
-                    child: Image.memory(snapshot.data!, fit: BoxFit.cover),
+                    child: RotatedBox(
+                      quarterTurns: quarterTurns,
+                      child: Image.memory(snapshot.data!, fit: BoxFit.cover),
+                    ),
                   );
                 },
               ),

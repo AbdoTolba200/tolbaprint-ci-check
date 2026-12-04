@@ -106,6 +106,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         var selectedPages: Set<Int>,
         var pageRange: String,
         var validationError: String? = null,
+        /**
+         * Spec 9.1: the rotation the preview shows, clockwise in degrees (0/90/180/270). It lives
+         * on the session so the job the user submits carries the same turn the preview drew.
+         */
+        var rotationDegrees: Int = 0,
         val formatNote: String = "",
         val userMessage: String,
         val technicalMessage: String,
@@ -481,6 +486,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val page = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGE)
                     ?: error("page is required")
                 val updated = togglePageSelection(page)
+                result.success(previewStateMap(updated))
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_PREVIEW_ROTATION -> {
+                val degrees = call.argument<Int>(FlutterUiBridgeContract.ARG_ROTATION_DEGREES)
+                    ?: error("rotationDegrees is required")
+                val updated = setPreviewRotation(degrees)
                 result.success(previewStateMap(updated))
             }
 
@@ -2728,6 +2740,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "pageRange" to "All",
                 "canSubmit" to false,
                 "previewAvailable" to false,
+                "rotationDegrees" to 0,
+                "rotationSupported" to false,
                 "userMessage" to "No source selected yet.",
                 "technicalMessage" to "Pick a file using pickPrintSource.",
                 "documentFacts" to com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null)
@@ -2747,6 +2761,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             "pageRange" to session.pageRange,
             "canSubmit" to (!session.pageSelectionSupported || selectedPages.isNotEmpty()),
             "previewAvailable" to (session.pageSelectionSupported || session.isImage),
+            "rotationDegrees" to session.rotationDegrees,
+            "rotationSupported" to rotationSupported(session),
             "error" to session.validationError,
             // Honest limitation for text-only formats (TXT, DOCX); "" when none.
             "formatNote" to session.formatNote,
@@ -2756,6 +2772,28 @@ class FlutterFrontendActivity : FlutterActivity() {
             "selectedAt" to session.selectedAt,
             "documentFacts" to session.documentFacts
         )
+    }
+
+    /**
+     * Spec 9.1: the direct path ships the user's own bytes, and only a PDF can carry a rotation in
+     * them (PdfPageRotator rewrites the page's own /Rotate). An image or another format is refused
+     * at send time, so the preview offers no control the job could not keep.
+     */
+    private fun rotationSupported(session: PrintSourceSession): Boolean = session.isPdf
+
+    /**
+     * Spec 9.1: rotation is a print setting, not a display trick. The value is kept on the
+     * print-source session so [submitPrintPlan] sends it with the plan; the direct path rewrites
+     * the PDF's /Rotate from it and refuses a format that cannot carry one.
+     */
+    private fun setPreviewRotation(degrees: Int): PrintSourceSession {
+        val session = printSourceSession ?: error("No source selected")
+        if (!rotationSupported(session)) {
+            error("Rotation is unavailable for this source type.")
+        }
+        session.rotationDegrees = com.mtolba.printerhubpro.printing.PageRotation.payloadDegrees(degrees)
+        printSourceSession = session
+        return session
     }
 
     private fun updatePageRange(rangeText: String): PrintSourceSession {
@@ -3085,7 +3123,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             // id here, or the PIN never attaches to this job. Every other print keeps a fresh id.
             requestTraceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID)
                 .orEmpty()
-                .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" }
+                .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" },
+            // Spec 9.1: the rotation the preview showed travels with the job, so the pages that
+            // looked turned on screen are the pages that come out turned.
+            rotationDegrees = session.rotationDegrees
         )
 
         // 6l0: a UI-supplied trace id is a lookup key (secure-print PINs are registered under it),

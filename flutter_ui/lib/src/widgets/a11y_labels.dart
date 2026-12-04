@@ -11,6 +11,7 @@ const Map<String, List<String>> _l = {
   'previous': ['السابق', 'Previous'],
   'next': ['التالي', 'Next'],
   'refresh': ['تحديث', 'Refresh'],
+  'rotate': ['تدوير', 'Rotate'],
   'action': ['إجراء', 'Action'],
 };
 

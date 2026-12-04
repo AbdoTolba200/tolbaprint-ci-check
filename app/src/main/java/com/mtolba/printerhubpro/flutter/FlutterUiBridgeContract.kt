@@ -19,6 +19,9 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PREVIEW_PAGE_IMAGE = "getPreviewPageImage"
     const val METHOD_SET_PAGE_RANGE = "setPageRange"
     const val METHOD_TOGGLE_PAGE = "togglePage"
+    // Spec 9.1: the preview's rotate control. The value lives on the print-source session and
+    // travels with the plan, so the turn the user sees is the turn the job carries.
+    const val METHOD_SET_PREVIEW_ROTATION = "setPreviewRotation"
     const val METHOD_GET_PRINT_SETUP_STATE = "getPrintSetupState"
     const val METHOD_ESTIMATE_PRINT_COST = "estimatePrintCost"
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
@@ -203,6 +206,7 @@ object FlutterUiBridgeContract {
     const val ARG_FILE_URI = "fileUri"
     const val ARG_PAGE = "page"
     const val ARG_PAGE_RANGE = "pageRange"
+    const val ARG_ROTATION_DEGREES = "rotationDegrees"
     const val ARG_MAX_WIDTH = "maxWidth"
     const val ARG_MESSAGE = "message"
     const val ARG_HISTORY = "history"

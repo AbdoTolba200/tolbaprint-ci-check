@@ -780,6 +780,8 @@ class PreviewStateVm {
     required this.userMessage,
     required this.technicalMessage,
     this.error,
+    this.rotationDegrees = 0,
+    this.rotationSupported = false,
     this.known = false,
   });
 
@@ -803,6 +805,15 @@ class PreviewStateVm {
   final String technicalMessage;
   final String? error;
 
+  /// Spec 9.1: the rotation the preview shows, clockwise in degrees (0/90/180/270).
+  /// It is the job's rotation too, not a display-only turn: the core keeps it on the
+  /// print-source session and sends it with the plan.
+  final int rotationDegrees;
+
+  /// True when this source can carry a rotation all the way to the paper (a PDF). An
+  /// image or another format is refused at send time, so no control is offered for it.
+  final bool rotationSupported;
+
   factory PreviewStateVm.fromMap(Map<dynamic, dynamic> map) => PreviewStateVm(
         known: true,
         hasSource: map['hasSource'] == true,
@@ -821,6 +832,8 @@ class PreviewStateVm {
         userMessage: map['userMessage']?.toString() ?? '',
         technicalMessage: map['technicalMessage']?.toString() ?? '',
         error: map['error']?.toString(),
+        rotationDegrees: (map['rotationDegrees'] as num?)?.toInt() ?? 0,
+        rotationSupported: map['rotationSupported'] == true,
       );
 }
 

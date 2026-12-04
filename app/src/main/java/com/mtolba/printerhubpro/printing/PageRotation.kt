@@ -19,6 +19,17 @@ object PageRotation {
     /** The clockwise angle in degrees for [quarterTurns], after normalising. */
     fun degrees(quarterTurns: Int): Int = normalize(quarterTurns) * 90
 
+    /**
+     * Spec 9.1: the degrees a print payload carries for a rotation the preview asked for. Whole
+     * quarter turns only, folded into 0..359 clockwise, so a counter that wraps after a full circle
+     * still sends a printable angle. A value that is not a quarter turn is refused instead of
+     * rounded: a rotation that quietly becomes another angle is a lie about the page.
+     */
+    fun payloadDegrees(previewDegrees: Int): Int {
+        require(previewDegrees % 90 == 0) { "تدوير غير صالح: $previewDegrees درجة" }
+        return degrees(previewDegrees / 90)
+    }
+
     /** True when the turn puts the page's long side where its short side was. */
     fun swapsSides(quarterTurns: Int): Boolean {
         val turns = normalize(quarterTurns)

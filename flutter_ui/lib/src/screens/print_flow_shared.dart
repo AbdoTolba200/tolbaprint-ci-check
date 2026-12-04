@@ -43,6 +43,12 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'قرّب بإصبعين أو بنقرة مزدوجة لرؤية التفاصيل',
     'en': 'Pinch or double-tap to see details',
   },
+  // Spec 9.1: the preview's rotate control. The degrees shown are the degrees the job
+  // carries, so the label says the same number the print will.
+  'previewRotationLabel': {
+    'ar': 'الدوران: {deg}°',
+    'en': 'Rotation: {deg}°',
+  },
   'previewThumbUnavailable': {
     'ar': 'لا تتوفر صورة مصغرة',
     'en': 'No thumbnail available',

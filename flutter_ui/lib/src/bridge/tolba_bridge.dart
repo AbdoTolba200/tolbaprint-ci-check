@@ -894,6 +894,22 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 9.1: the turn the preview shows is the turn the job carries. [degrees] is a
+  /// whole quarter turn clockwise (0/90/180/270); the core keeps it on the print-source
+  /// session and sends it with the plan. A value the core refuses leaves the last good
+  /// state in place, exactly like the page-selection calls.
+  Future<void> setPreviewRotation(int degrees) async {
+    if (kIsWeb) return;
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'setPreviewRotation',
+      {'rotationDegrees': degrees},
+    );
+    if (raw != null) {
+      _preview = PreviewStateVm.fromMap(raw);
+      _scheduleNotify();
+    }
+  }
+
   Future<Uint8List?> previewPageImage(int page, {int maxWidth = 1024}) async {
     if (kIsWeb) return null;
     try {
