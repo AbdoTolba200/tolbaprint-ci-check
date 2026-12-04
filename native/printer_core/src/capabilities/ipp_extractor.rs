@@ -2185,3 +2185,107 @@ mod tls_pin_gate_tests {
         assert_eq!(IppCapabilityExtractor::tls_settings_for("extractor-pinned.test", 443), (false, "ipp"));
     }
 }
+
+/// Area E batch E1: whole-row tests for 6.13, 6.20 and 6.36.
+/// Written, not compiled, not run.
+#[cfg(test)]
+mod area_e_row_tests {
+    use super::*;
+    use crate::capabilities::provenance::CapabilitySource;
+
+    fn extract(rows: Vec<(&'static str, u8, &'static str)>) -> IppCapabilityResult {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
+            })
+            .collect();
+        IppCapabilityExtractor::new().parse_attributes(ReportedAttributes::from_entries(&entries))
+    }
+
+    /// Row 6.13: Tray 1, Tray 2, Tray 3 and a manual keyword each come back as the
+    /// printer's own keyword with a positional id, and capacity stays unknown.
+    #[test]
+    fn row_6_13_three_trays_and_manual_keep_the_printers_keywords() {
+        let r = extract(vec![
+            ("media-source-supported", 0x44, "tray-1"),
+            ("media-source-supported", 0x44, "tray-2"),
+            ("media-source-supported", 0x44, "tray-3"),
+            ("media-source-supported", 0x44, "manual"),
+        ]);
+        let trays = r.capabilities.input_trays;
+        assert_eq!(
+            trays.iter().map(|t| (t.id.as_str(), t.name.as_str())).collect::<Vec<_>>(),
+            vec![("tray-1", "tray-1"), ("tray-2", "tray-2"), ("tray-3", "tray-3"), ("tray-4", "manual")]
+        );
+        assert!(trays.iter().all(|t| t.capacity.is_none() && t.current_level.is_none()));
+        assert!(trays.iter().all(|t| t.supported_media_types.is_empty() && t.supported_media_sizes.is_empty()));
+    }
+
+    #[test]
+    fn row_6_13_no_media_source_keywords_means_no_trays() {
+        let r = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert!(r.capabilities.input_trays.is_empty());
+    }
+
+    /// Row 6.20: all six pages-per-sheet values from the spec, in order, with evidence
+    /// from IPP; a device that sends none claims none.
+    #[test]
+    fn row_6_20_pages_per_sheet_one_to_sixteen_and_silence() {
+        let r = extract(vec![
+            ("number-up-supported", 0x21, "1"),
+            ("number-up-supported", 0x21, "2"),
+            ("number-up-supported", 0x21, "4"),
+            ("number-up-supported", 0x21, "6"),
+            ("number-up-supported", 0x21, "9"),
+            ("number-up-supported", 0x21, "16"),
+        ]);
+        assert_eq!(r.capabilities.pages_per_sheet_supported, vec![1, 2, 4, 6, 9, 16]);
+        let claim = r
+            .capabilities
+            .attribute_evidence
+            .get(attribute::PAGES_PER_SHEET)
+            .expect("evidence recorded");
+        assert_eq!(claim.source, CapabilitySource::Ipp);
+        let silent = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert!(silent.capabilities.pages_per_sheet_supported.is_empty());
+        assert!(!silent.capabilities.attribute_evidence.contains(attribute::PAGES_PER_SHEET));
+    }
+
+    /// Row 6.36: each attribute the extractor reports carries value, source, confidence
+    /// and observed time; confidence is in 0..=1; and an attribute the device did not
+    /// send has no claim, so it is never shown as supported.
+    #[test]
+    fn row_6_36_every_reported_attribute_has_value_source_confidence_and_time() {
+        let r = extract(vec![
+            ("color-supported", 0x22, "true"),
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+            ("printer-resolution-supported", 0x32, "600x600dpi"),
+            ("number-up-supported", 0x21, "1"),
+            ("number-up-supported", 0x21, "2"),
+            ("copies-supported", 0x33, "1-99"),
+        ]);
+        let evidence = &r.capabilities.attribute_evidence;
+        for name in [
+            attribute::COLOR_MODES,
+            attribute::DUPLEX_MODES,
+            attribute::RESOLUTIONS,
+            attribute::PAGES_PER_SHEET,
+        ] {
+            let claim = evidence.get(name).unwrap_or_else(|| panic!("no claim for {name}"));
+            assert_eq!(claim.attribute, name);
+            assert!(!claim.value.is_null(), "{name} has a value");
+            assert_eq!(claim.source, CapabilitySource::Ipp, "{name} source");
+            assert!((0.0..=1.0).contains(&claim.confidence), "{name} confidence");
+            assert!(claim.observed_at <= chrono::Utc::now(), "{name} observed_at is not in the future");
+        }
+        // The device did not send these, so there is no claim for them.
+        assert!(!evidence.contains(attribute::FINISHING_OPTIONS));
+        assert!(!evidence.contains(attribute::BORDERLESS));
+        assert!(!evidence.contains(attribute::PRINT_SCALING));
+    }
+}

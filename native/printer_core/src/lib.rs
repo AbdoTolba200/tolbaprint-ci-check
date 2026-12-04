@@ -6,6 +6,10 @@ mod label;
 mod capabilities;
 mod discovery;
 mod duplicate_suppression;
+#[allow(dead_code)]
+mod device_identity;
+#[allow(dead_code)]
+mod field_budget;
 mod identity;
 mod ipp;
 mod merge;
