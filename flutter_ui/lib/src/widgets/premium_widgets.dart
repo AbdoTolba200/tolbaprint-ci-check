@@ -135,22 +135,29 @@ class PremiumButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
 
-    final child = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (icon != null) ...[
-          Icon(icon, color: Colors.white),
-          const SizedBox(width: 12),
+    final labelText = Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontWeight: FontWeight.w900,
+        color: Colors.white,
+        fontSize: 16,
+      ),
+    );
+    // With a bounded width the label is Flexible, so a long label wraps inside the button instead of
+    // overflowing it (never shrunk). Inside an unbounded parent (a Row that sizes the button to its
+    // content) a Flexible would throw, so the label is plain there.
+    final child = LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 12),
+          ],
+          if (box.hasBoundedWidth) Flexible(child: labelText) else labelText,
         ],
-        Text(
-          label,
-          style: const TextStyle(
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
-            fontSize: 16,
-          ),
-        ),
-      ],
+      ),
     );
 
     final card = Container(

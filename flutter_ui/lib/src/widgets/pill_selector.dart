@@ -80,15 +80,18 @@ class PillSelector<T> extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                   ],
-                  AnimatedDefaultTextStyle(
-                    duration: TolbaMotion.of(context, TolbaMotion.fast),
-                    style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: selected ? Colors.white : scheme.onSurfaceVariant,
+                  // Flexible: a label wider than the row wraps instead of overflowing it.
+                  Flexible(
+                    child: AnimatedDefaultTextStyle(
+                      duration: TolbaMotion.of(context, TolbaMotion.fast),
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 13,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                        color: selected ? Colors.white : scheme.onSurfaceVariant,
+                      ),
+                      child: Text(item.label),
                     ),
-                    child: Text(item.label),
                   ),
                 ],
               ),

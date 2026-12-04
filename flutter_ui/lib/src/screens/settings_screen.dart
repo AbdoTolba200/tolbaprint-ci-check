@@ -1023,7 +1023,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 title: Text(l10n.settingsAiEngine,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text(l10n.settingsAiEngineSub, style: const TextStyle(fontSize: 12)),
-                trailing: DropdownButton<String>(
+                // Bounded width: an unbounded trailing used the whole tile on a narrow screen.
+                trailing: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: DropdownButton<String>(
+                  isExpanded: true,
                   // No silent default: until the user picks a provider the
                   // dropdown shows a hint and saving a key is refused.
                   value: _providers.contains(settings.aiProvider) ? settings.aiProvider : null,
@@ -1041,6 +1045,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                                     fontSize: 13, fontWeight: FontWeight.bold)),
                           ))
                       .toList(growable: false),
+                  ),
                 ),
               ),
             ),
@@ -1215,11 +1220,15 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           Row(
             children: [
               Expanded(child: statusLine),
-              TextButton(
-                onPressed: _checkingHealth ? null : _runHealthCheck,
-                child: Text(
-                  _checkingHealth ? l10n.aiHealthChecking : l10n.aiHealthCheckAction,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+              // Flexible: the action label wraps rather than pushing the row past the card.
+              Flexible(
+                child: TextButton(
+                  onPressed: _checkingHealth ? null : _runHealthCheck,
+                  child: Text(
+                    _checkingHealth ? l10n.aiHealthChecking : l10n.aiHealthCheckAction,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
                 ),
               ),
             ],

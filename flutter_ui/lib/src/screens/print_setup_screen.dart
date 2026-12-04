@@ -478,6 +478,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             // (new option lists / clamped value) rebuilds the field fresh.
             key: ValueKey('setup-option-$optionKey-$_setupSignature-$_presetEpoch'),
             initialValue: current.isEmpty ? null : current,
+            // isExpanded: the field takes the row width, so a long option label wraps/clips inside it.
+            isExpanded: true,
             decoration: InputDecoration(
               labelText: label,
               labelStyle: const TextStyle(fontWeight: FontWeight.bold),
@@ -654,8 +656,16 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                   // Copies stepper (support-gated).
                   GlassCard(
                     padding: const EdgeInsets.all(24),
-                    child: Row(
+                    // A Wrap, not a Row: on a narrow screen the stepper drops under the title instead of overflowing.
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
                       children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
@@ -665,8 +675,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           child: const Icon(Icons.file_copy_rounded, color: TolbaColors.primary),
                         ),
                         const SizedBox(width: 16),
-                        Text(l10n.setupCopies, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
-                        const Spacer(),
+                        Flexible(child: Text(l10n.setupCopies, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
+                          ],
+                        ),
                         Container(
                           decoration: BoxDecoration(
                             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.5),

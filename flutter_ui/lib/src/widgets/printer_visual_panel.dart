@@ -2627,13 +2627,21 @@ class _FallbackPrinterArt extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        CustomPaint(
-          size: const Size(190, 110),
-          painter: _GenericPrinterPainter(dark: dark),
+        // The artwork scales down to the space left; the caption keeps its size and wraps (large text
+        // or a narrow screen used to overflow this column).
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: CustomPaint(
+              size: const Size(190, 110),
+              painter: _GenericPrinterPainter(dark: dark),
+            ),
+          ),
         ),
         const SizedBox(height: 10),
         Text(
           'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل',
+          textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,
             color: Theme.of(context).colorScheme.outline,

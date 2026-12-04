@@ -576,7 +576,14 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildHero(context, printer, favorite, isDefault),
+                // The hero takes at most 55% of the height and scrolls inside that if it is taller (narrow
+                // screen, large text), so the tab content below always keeps room and nothing overflows.
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+                  child: SingleChildScrollView(
+                    child: _buildHero(context, printer, favorite, isDefault),
+                  ),
+                ),
                 Divider(
                   height: 1,
                   color: Theme.of(context).brightness == Brightness.dark
@@ -738,9 +745,12 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               Icon(Icons.lan_rounded,
                   size: 13, color: Theme.of(context).colorScheme.outline),
               const SizedBox(width: 4),
-              Text(
-                '${printer.connectionKind} • ${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
-                style: Theme.of(context).textTheme.labelSmall,
+              // Expanded: the line wraps on a narrow screen instead of overflowing the row.
+              Expanded(
+                child: Text(
+                  '${printer.connectionKind} • ${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               ),
             ],
           ),
