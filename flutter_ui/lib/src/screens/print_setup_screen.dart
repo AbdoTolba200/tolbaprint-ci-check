@@ -20,6 +20,7 @@ import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
+import '../widgets/professional_options_block.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -937,6 +938,12 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   setState(() => _scalingMode = v);
                                   widget.bridge.updatePrintDraftValue('scalingMode', v);
                                 },
+                              ),
+                            // Row 19.14: what the printer itself reported as professional options (Advanced only).
+                            if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
+                              ProfessionalOptionsBlock(
+                                bridge: widget.bridge,
+                                printerId: widget.bridge.selectedPrinterId!,
                               ),
                           ],
                         ),

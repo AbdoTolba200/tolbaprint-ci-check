@@ -17,6 +17,7 @@ import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
 import '../models/device_classification.dart';
 import '../models/print_presets.dart';
+import '../models/professional_options.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
 import '../models/queue_rows.dart';
@@ -1223,6 +1224,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return jobDetailLinesFrom(await _channel.invokeMethod<Object?>('getJobDetails', {'jobId': jobId}));
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// Row 19.14: the professional print options this printer reported, as
+  /// `[{key, label, values[], reported}]`. Null when the host cannot answer. Only `reported: true` entries are kept.
+  Future<List<ProfessionalOptionVm>?> getProfessionalPrintOptions(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getProfessionalPrintOptions', {'printerId': printerId});
+      return raw == null ? null : professionalOptionsFrom(raw);
+    } catch (_) {
+      return null;
     }
   }
 
