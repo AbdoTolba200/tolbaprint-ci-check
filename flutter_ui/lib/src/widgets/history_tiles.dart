@@ -1,0 +1,201 @@
+import 'package:flutter/material.dart';
+
+import '../models/history_query.dart';
+
+const Map<String, Map<String, String>> _hs = {
+  'confirmed': {'ar': 'تأكدت الطباعة', 'en': 'Confirmed printed'},
+  'unconfirmed': {
+    'ar': 'غير مؤكدة: أُرسلت لكن الطابعة لم تؤكد',
+    'en': 'Unconfirmed: sent, but the printer did not confirm',
+  },
+  'failed': {'ar': 'فشلت', 'en': 'Failed'},
+  'canceled': {'ar': 'أُلغيت', 'en': 'Canceled'},
+  'active': {'ar': 'قيد التنفيذ', 'en': 'In progress'},
+  'times': {'ar': '{n} مرات', 'en': '{n} times'},
+  'mixed': {'ar': 'نتائجها مختلفة', 'en': 'Results differ'},
+  'reprint': {'ar': 'أعد الطباعة', 'en': 'Print again'},
+  'gone': {'ar': 'الطابعة لم تعد موجودة', 'en': 'That printer is gone'},
+  'offline': {'ar': 'الطابعة غير متصلة الآن', 'en': 'That printer is offline'},
+  'unsupported': {
+    'ar': 'الطابعة لا تدعم هذا النوع من الملفات',
+    'en': 'That printer does not support this file type',
+  },
+  'unknown': {
+    'ar': 'لم نتأكد من حالة الطابعة بعد',
+    'en': 'We could not confirm the printer state yet',
+  },
+  'any': {'ar': 'الكل', 'en': 'All'},
+  'printer': {'ar': 'الطابعة', 'en': 'Printer'},
+  'type': {'ar': 'النوع', 'en': 'Type'},
+  'result': {'ar': 'النتيجة', 'en': 'Result'},
+};
+
+String historyText(String locale, String key, [String n = '']) {
+  final t = _hs[key];
+  if (t == null) return key;
+  return (t[locale] ?? t['ar'] ?? key).replaceAll('{n}', n);
+}
+
+String resultLabel(String locale, HistoryResult r) =>
+    historyText(locale, r.name);
+
+String reprintBlockText(String locale, ReprintVerdict v) => switch (v) {
+      ReprintVerdict.printerGone => historyText(locale, 'gone'),
+      ReprintVerdict.offline => historyText(locale, 'offline'),
+      ReprintVerdict.unsupported => historyText(locale, 'unsupported'),
+      ReprintVerdict.unknown => historyText(locale, 'unknown'),
+      ReprintVerdict.ready => '',
+    };
+
+/// One history row for a group of similar jobs (50.65, 50.68). An
+/// unconfirmed job is labelled as such, never as success or failure. The
+/// reprint button re-checks the printer through [recheck] first (50.67) and
+/// only then calls [onReprint]; it never copies old settings blindly.
+class HistoryGroupTile extends StatefulWidget {
+  const HistoryGroupTile({
+    super.key,
+    required this.group,
+    required this.localeName,
+    required this.recheck,
+    required this.onReprint,
+  });
+
+  final HistoryGroup group;
+  final String localeName;
+  final Future<PrinterNow> Function(HistoryEntry e) recheck;
+  final void Function(HistoryEntry e) onReprint;
+
+  @override
+  State<HistoryGroupTile> createState() => _HistoryGroupTileState();
+}
+
+class _HistoryGroupTileState extends State<HistoryGroupTile> {
+  String _block = '';
+
+  Future<void> _reprint() async {
+    final e = widget.group.latest;
+    final verdict = checkReprint(await widget.recheck(e));
+    if (!mounted) return;
+    if (verdict == ReprintVerdict.ready) {
+      setState(() => _block = '');
+      widget.onReprint(e);
+    } else {
+      setState(() => _block = reprintBlockText(widget.localeName, verdict));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.localeName;
+    final g = widget.group;
+    final e = g.latest;
+    final extra = <String>[
+      if (g.count > 1) historyText(l, 'times', '${g.count}'),
+      if (g.hasMixedResults) historyText(l, 'mixed'),
+    ];
+    return Card(
+      key: Key('history-group-${e.id}'),
+      child: ListTile(
+        title: Text(e.documentName),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text([e.printerName, ...extra].join(' • ')),
+            Text(resultLabel(l, e.result), key: const Key('history-result')),
+            if (_block.isNotEmpty)
+              Text(_block, key: const Key('history-reprint-block')),
+          ],
+        ),
+        trailing: TextButton(
+          key: const Key('history-reprint'),
+          onPressed: _reprint,
+          child: Text(historyText(l, 'reprint')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Filters by printer, file type and result (50.66). Date bounds and text
+/// search are set by the screen; this bar keeps the three pickers.
+class HistoryFilterBar extends StatelessWidget {
+  const HistoryFilterBar({
+    super.key,
+    required this.localeName,
+    required this.filter,
+    required this.printers,
+    required this.docTypes,
+    required this.onChanged,
+  });
+
+  final String localeName;
+  final HistoryFilter filter;
+  final List<String> printers;
+  final List<String> docTypes;
+  final ValueChanged<HistoryFilter> onChanged;
+
+  HistoryFilter _with({
+    Object? printer = _keep,
+    Object? docType = _keep,
+    Object? result = _keep,
+  }) =>
+      HistoryFilter(
+        printer: identical(printer, _keep) ? filter.printer : printer as String?,
+        docType: identical(docType, _keep) ? filter.docType : docType as String?,
+        result: identical(result, _keep)
+            ? filter.result
+            : result as HistoryResult?,
+        from: filter.from,
+        to: filter.to,
+        text: filter.text,
+      );
+
+  static const Object _keep = Object();
+
+  @override
+  Widget build(BuildContext context) {
+    final l = localeName;
+    DropdownMenuItem<T?> any<T>() =>
+        DropdownMenuItem<T?>(value: null, child: Text(historyText(l, 'any')));
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        DropdownButton<String?>(
+          key: const Key('history-filter-printer'),
+          hint: Text(historyText(l, 'printer')),
+          value: filter.printer,
+          items: [
+            any<String>(),
+            for (final p in printers)
+              DropdownMenuItem<String?>(value: p, child: Text(p)),
+          ],
+          onChanged: (v) => onChanged(_with(printer: v)),
+        ),
+        DropdownButton<String?>(
+          key: const Key('history-filter-type'),
+          hint: Text(historyText(l, 'type')),
+          value: filter.docType,
+          items: [
+            any<String>(),
+            for (final t in docTypes)
+              DropdownMenuItem<String?>(value: t, child: Text(t)),
+          ],
+          onChanged: (v) => onChanged(_with(docType: v)),
+        ),
+        DropdownButton<HistoryResult?>(
+          key: const Key('history-filter-result'),
+          hint: Text(historyText(l, 'result')),
+          value: filter.result,
+          items: [
+            any<HistoryResult>(),
+            for (final r in HistoryResult.values)
+              DropdownMenuItem<HistoryResult?>(
+                  value: r, child: Text(resultLabel(l, r))),
+          ],
+          onChanged: (v) => onChanged(_with(result: v)),
+        ),
+      ],
+    );
+  }
+}
