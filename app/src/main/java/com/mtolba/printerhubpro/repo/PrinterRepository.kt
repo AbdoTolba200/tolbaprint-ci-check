@@ -478,7 +478,8 @@ class PrinterRepository(
      *
      * [partPlan] is the print plan for exactly the units in [plan].toResend, built by the caller for
      * the target printer; this function does not pick pages. It refuses without a target printer,
-     * without [approval] == GRANTED, and when nothing is left to send. The part is journaled under
+     * without [approval] == GRANTED, when nothing is left to send, and (GROUP_CONFLICT) when the journal will
+     * not put the original into the group; in every refusal nothing is written. The part is journaled under
      * the original's group key with the next part index (1 for the first recovery part), so the
      * group status counts the original and the part together. Audit lines are written first.
      */
@@ -497,6 +498,16 @@ class PrinterRepository(
         }
         val printer = printerDao.getAllOnce().firstOrNull { it.id == go.printerId }
             ?: return Result.failure(RecoveryPartRefused("TARGET_PRINTER_NOT_FOUND", "The printer the plan chose is not saved on this phone."))
+        // The original joins the group first, so the group status counts it and the part together.
+        // A refusal here writes nothing: no audit line, no part.
+        if (!com.mtolba.printerhubpro.printing.RecoveryPartStart.claimGroup(jobJournal, originalKey, go)) {
+            return Result.failure(
+                RecoveryPartRefused(
+                    "GROUP_CONFLICT",
+                    "The original job cannot join group ${go.groupKey} as part ${go.originalPartIndex}: it is in another group, or that index is taken."
+                )
+            )
+        }
         auditRecovery(originalKey, plan, cause, approval)
         return submitCanonicalPrintPlan(
             printer = printer,

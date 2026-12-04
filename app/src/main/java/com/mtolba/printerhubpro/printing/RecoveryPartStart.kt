@@ -16,6 +16,8 @@ object RecoveryPartStart {
             val printerId: String,
             val groupKey: String,
             val partIndex: Int,
+            /** Where the original sits in [groupKey]: its own index when it already has one, else 0. */
+            val originalPartIndex: Int,
             /** The original's recorded needs with only the page count of this part set, or null when the original recorded none. */
             val needs: RecordedJobNeeds?,
             val unitCount: Int
@@ -55,8 +57,17 @@ object RecoveryPartStart {
             printerId = target,
             groupKey = groupKey,
             partIndex = highest + 1,
+            originalPartIndex = original.partIndex ?: 0,
             needs = original.needs?.copy(selectedPages = pageCount),
             unitCount = plan.toResend.size
         )
     }
+
+    /**
+     * Puts the original into the group before the part is written, so the group status counts both.
+     * False (nothing changed) when the journal refuses: the original already sits in a different
+     * group or index, or the index is taken by another checkpoint. The caller must then not write the part.
+     */
+    fun claimGroup(journal: JobCheckpointJournal, originalKey: String, go: Decision.Go): Boolean =
+        journal.assignGroup(originalKey, go.groupKey, go.originalPartIndex)
 }

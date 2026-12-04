@@ -112,4 +112,38 @@ class RecoveryPartStartTest {
         assertEquals(2, parts.last().needs?.selectedPages)
         assertTrue(parts.first().needs?.selectedPages == null)
     }
+
+    @Test
+    fun theOriginalJoinsTheGroupAtIndexZeroBeforeThePartIsWritten() {
+        val j = journal().also { it.seedOriginal() }
+        val go = RecoveryPartStart.decide(j, "orig", plan(), yes) as RecoveryPartStart.Decision.Go
+        assertEquals(0, go.originalPartIndex)
+        assertTrue(RecoveryPartStart.claimGroup(j, "orig", go))
+        assertEquals("orig", j.get("orig")!!.groupKey)
+        assertEquals(0, j.get("orig")!!.partIndex)
+        assertEquals(listOf("orig"), j.partsOf("orig").map { it.idempotencyKey })
+        // idempotent
+        assertTrue(RecoveryPartStart.claimGroup(j, "orig", go))
+    }
+
+    @Test
+    fun aGroupedOriginalIsClaimedAtItsOwnIndex() {
+        val j = journal().also { it.seedOriginal(groupKey = "g", partIndex = 2) }
+        val go = RecoveryPartStart.decide(j, "orig", plan(), yes) as RecoveryPartStart.Decision.Go
+        assertEquals(2, go.originalPartIndex)
+        assertEquals(3, go.partIndex)
+        assertTrue(RecoveryPartStart.claimGroup(j, "orig", go))
+    }
+
+    @Test
+    fun whenTheJournalRefusesTheGroupNothingIsChangedAndClaimIsFalse() {
+        val j = journal().also { it.seedOriginal() }
+        // another checkpoint already holds index 0 of the group the original would get
+        runBlocking { j.runJournaled("squatter", "p9", groupKey = "orig", partIndex = 0) { Result.success(Unit) } }
+        val go = RecoveryPartStart.decide(j, "orig", plan(), yes) as RecoveryPartStart.Decision.Go
+        assertEquals(false, RecoveryPartStart.claimGroup(j, "orig", go))
+        assertNull(j.get("orig")!!.groupKey)
+        assertNull(j.get("orig")!!.partIndex)
+        assertEquals(listOf("squatter"), j.partsOf("orig").map { it.idempotencyKey })
+    }
 }
