@@ -131,6 +131,7 @@ jobs:
           name: emulator-evidence
           path: |
             logcat.txt
-            screen-01-launch.png
+            overflow.txt
+            s*.png
             activity.txt
           if-no-files-found: warn
