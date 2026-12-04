@@ -173,6 +173,17 @@ data class JobDocument(
     val textOnly: Boolean = false
 )
 
+/** 32.1: structured requirements for the decision engine, with what the file could not tell. */
+data class DocumentJobRequirements(
+    val jobNeeds: JobNeeds,
+    /** Facts the reader could not read from the file. */
+    val unknownFromFile: List<String>,
+    /** Settings only the user can choose. */
+    val needsUserChoice: List<String>,
+    /** Facts only the printer can answer. */
+    val needsPrinterData: List<String>
+)
+
 data class JobEstimate(
     /** One estimate per document, in the same order as the job. */
     val documents: List<DocumentEstimate>,
@@ -193,6 +204,40 @@ object DocumentJobPlanner {
             colourPages = facts.colourPages,
             duplexRelevant = (pages ?: 0) > 1,
             pagesUnknown = pages == null
+        )
+    }
+
+    /**
+     * 32.1: what the file says, in the shape the decision engine reads, plus what the file could not
+     * say. Nothing is guessed: a count, colour or size the reader could not read stays null / empty and
+     * is named in [DocumentJobRequirements.unknownFromFile]. Paper type, quality and finishing are the
+     * user's to choose, and tray and media support are the printer's to report.
+     */
+    fun requirementsOf(facts: DocumentFacts, fileType: String? = null): DocumentJobRequirements {
+        val needs = needsOf(facts)
+        val estimate = DocumentPlanEstimator.estimate(facts)
+        val copies = facts.copies.coerceAtLeast(1)
+        val perCopy = estimate.impressions?.let { it / copies }
+        val unknown = buildList {
+            if (needs.pagesUnknown) add("pages")
+            if (facts.colourPages == null) add("colour")
+            if (needs.paperSizes.isEmpty()) add("pageSize")
+            add("orientation")
+        }
+        return DocumentJobRequirements(
+            jobNeeds = JobNeeds(
+                pages = facts.totalPages?.takeIf { it > 0 },
+                copies = copies,
+                colorContent = facts.colourPages?.let { it > 0 },
+                wantsDuplex = facts.duplex,
+                mediaSize = needs.paperSizes.singleOrNull(),
+                selectedPages = if (facts.selectedPages != null) perCopy else null,
+                pageSizes = needs.paperSizes,
+                fileType = fileType
+            ),
+            unknownFromFile = unknown,
+            needsUserChoice = listOf("mediaType", "quality", "finishing"),
+            needsPrinterData = listOf("trays", "supportedMedia")
         )
     }
 

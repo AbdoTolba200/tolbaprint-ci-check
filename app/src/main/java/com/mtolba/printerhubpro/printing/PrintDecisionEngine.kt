@@ -743,7 +743,9 @@ data class JobNeeds(
     /** 30.2: the lowest resolution the job needs in dpi; null means the job does not constrain it. */
     val minDpi: Int? = null,
     /** 34.11: duplex flip direction, "long" or "short" edge. null means the user did not choose one. */
-    val flipEdge: String? = null
+    val flipEdge: String? = null,
+    /** 29.2: the file's type ("pdf", "docx", "image"), when known. null is unknown and constrains nothing. */
+    val fileType: String? = null
 ) {
     /** Pages that will actually come out, when the page count is known. */
     val effectivePages: Int?

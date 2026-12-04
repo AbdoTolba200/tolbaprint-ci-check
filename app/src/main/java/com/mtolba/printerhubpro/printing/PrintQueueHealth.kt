@@ -65,6 +65,13 @@ object PrintQueueHealth {
     data class AuditEntry(val atMs: Long, val jobId: String, val kind: String, val detail: String)
 
     /**
+     * 33.6: an automatic decision (an assignment, a move, a hold) as one record, with the reason codes
+     * it was made for. The caller passes the codes from the plan or the distribution it acted on.
+     */
+    fun automaticDecision(atMs: Long, jobId: String, what: String, reasonCodes: List<String>): AuditEntry =
+        AuditEntry(atMs, jobId, "AUTOMATIC_DECISION", "$what | reasons=${reasonCodes.joinToString(",")}")
+
+    /**
      * 33.6: every change of state, printer or priority, and every removal, as one record. Comparing
      * two snapshots is enough: the queue itself stays a pure state holder.
      */
