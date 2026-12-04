@@ -621,9 +621,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               ),
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                                child: Text(
-                                  '${_isAvailable(support['copies']) ? _copies : 1}',
-                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+                                child: Semantics(
+                                  label: l10n.localeName == 'ar' ? 'عدد النسخ' : 'Copies',
+                                  value: '${_isAvailable(support['copies']) ? _copies : 1}',
+                                  excludeSemantics: true,
+                                  child: Text(
+                                    '${_isAvailable(support['copies']) ? _copies : 1}',
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+                                  ),
                                 ),
                               ),
                               IconButton(tooltip: a11yLabel(context, 'more'), 
