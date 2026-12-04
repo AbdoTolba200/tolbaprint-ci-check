@@ -66,10 +66,22 @@ def tap(n):
     adb("shell", "input", "swipe", str(n.cx), str(n.cy), str(n.cx), str(n.cy), "120")
 def back(): adb("shell", "input", "keyevent", "4")
 def swipe_up(): adb("shell", "input", "swipe", str(W // 2), str(int(H * .75)), str(W // 2), str(int(H * .25)), "300")
+def focus_info():
+    a = adb("shell", "dumpsys", "activity", "activities")
+    lines = [l.strip()[:160] for l in a.splitlines() if re.search(r"(mResumedActivity|topResumedActivity|ResumedActivity:)", l)]
+    w = adb("shell", "dumpsys", "window")
+    foc = [l.strip()[:160] for l in w.splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l]
+    return lines[:3], foc[:3]
 def in_app():
-    out = adb("shell", "dumpsys", "activity", "activities")
-    m = re.search(r"mResumedActivity.*", out)
-    return bool(m and PKG in m.group(0))
+    """True when our package is the resumed/focused app. Polls for ~6 s: right after a tap the window
+    manager can report a transition for a moment (the emulator is slow). A false answer logs what it saw."""
+    lines, foc = [], []
+    for _ in range(4):
+        lines, foc = focus_info()
+        if any(PKG in l for l in lines + foc): return True
+        time.sleep(1.5)
+    log(f"in_app=False: resumed={lines} focus={foc}")
+    return False
 def relaunch():
     adb("shell", "am", "start", "-n", ACT); time.sleep(6)
 
@@ -161,6 +173,90 @@ def goto_tab(idx, label):
     if t: tap(t); time.sleep(3)
     return t is not None
 
+
+# ---- targeted visits: named screens the generic sweep never reached
+def make_samples():
+    try:
+        from PIL import Image
+        Image.new("RGB", (400, 300), (30, 120, 220)).save("/tmp/sample.png")
+    except Exception as e:
+        log(f"sample png not created: {e}")
+    pdf = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+           b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+           b"4 0 obj<</Length 44>>stream\nBT /F1 24 Tf 20 100 Td (TolbaPrint) Tj ET\nendstream endobj\n"
+           b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%EOF\n")
+    open("/tmp/sample.pdf", "wb").write(pdf)
+    for f in ("/tmp/sample.pdf", "/tmp/sample.png"):
+        if os.path.exists(f):
+            adb("push", f, "/sdcard/Download/" + os.path.basename(f))
+            adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/" + os.path.basename(f))
+make_samples()
+
+def snap(name, note=""):
+    time.sleep(2)
+    shot(name); nodes = dump(name); count[0] += 1; record(name, nodes, note); return nodes
+
+def visit(tab_label, rx, name):
+    if not goto_tab(0, tab_label):
+        unreachable.append(f"target '{name}': tab '{tab_label}' not reachable"); return None
+    n = None
+    for _ in range(4):
+        n = find(dump(), rx)
+        if n: break
+        swipe_up(); time.sleep(1.5)
+    if not n:
+        unreachable.append(f"target '{name}': no control matching '{rx}' on tab '{tab_label}' after scrolling"); return None
+    before = sig(dump())
+    tap(n); time.sleep(4)
+    ok = in_app()
+    nodes = snap(f"t-{name}", f"from '{n.label}' on {tab_label} in_app={ok}")
+    log(f"target {name}: in_app={ok} changed={sig(nodes) != before}")
+    if not ok: unreachable.append(f"target '{name}': tapped '{n.label}', the app is no longer the resumed app")
+    elif sig(nodes) == before: unreachable.append(f"target '{name}': tapped '{n.label}', screen did not change")
+    return nodes
+
+for tab, rx, nm in [("Home", r"Diagnostics", "diagnostics"), ("Home", r"Quick print", "quick-print"), ("Home", r"Saved printers", "saved-printers"),
+                    ("Home", r"Discover printers?", "discover-printers"), ("Home", r"View all", "alerts"),
+                    ("Printers", r"Add a printer manually", "add-printer-manually"), ("Printers", r"Refresh search", "refresh-search")]:
+    visit(tab, rx, nm)
+    restore()
+
+# file picker route: Files tab, pick a file in the system document picker
+nodes = visit("Files", r"Pick a file", "files-picker")
+if nodes is not None:
+    time.sleep(3)
+    pk = dump("t-files-picker-dump")
+    log("picker labels: " + "; ".join(labels(pk)[:30]))
+    f = find(pk, r"sample\.pdf") or find(pk, r"sample\.png")
+    if not f:
+        roots = [n for n in pk if "roots" in (n.desc or "").lower()]
+        if roots: tap(roots[0]); time.sleep(2)
+        d = find(dump(), r"downloads?")
+        if d: tap(d); time.sleep(3)
+        f = find(dump(), r"sample\.pdf") or find(dump(), r"sample\.png")
+    snap("t-files-picker-list", f"picker, file row found={bool(f)}")
+    if f:
+        tap(f); time.sleep(6)
+        ok = in_app()
+        nodes = snap("t-files-after-pick", f"in_app={ok}")
+        for rxx, nm in [(r"Continue.*|Next.*|Preview.*", "after-pick-continue")]:
+            b = find(nodes, rxx)
+            if b:
+                tap(b); time.sleep(5); snap("t-" + nm, f"from '{b.label}'")
+            else:
+                unreachable.append("after picking a file: no Continue/Next/Preview control found")
+    else:
+        unreachable.append("document picker: sample.pdf / sample.png not listed (picker labels in walk.log)")
+        back(); time.sleep(2)
+restore()
+
+# share/view route: open the app with a file through its VIEW intent filter (no picker)
+adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "file:///sdcard/Download/sample.pdf", "-t", "application/pdf", "-n", ACT)
+time.sleep(8)
+ok = in_app()
+snap("t-view-intent-pdf", f"VIEW intent for sample.pdf in_app={ok}")
+restore()
+
 for ti, t in enumerate(tabs):
     if count[0] >= MAX_SCREENS: break
     tab_label = t.label
@@ -179,10 +275,14 @@ for ti, t in enumerate(tabs):
         if count[0] >= MAX_SCREENS: break
         if not goto_tab(ti, tab_label): unreachable.append(f"tab '{tab_label}' lost before '{c.label}'"); break
         for _ in range(scr): swipe_up(); time.sleep(1)
-        fresh = dump()
-        c2 = find(fresh, re.escape(c.label))
+        c2 = None
+        for _try in range(3):
+            fresh = dump(); c2 = find(fresh, re.escape(c.label))
+            if c2: break
+            time.sleep(2)
         if not c2: unreachable.append(f"'{c.label}' on tab '{tab_label}': control not found on revisit"); continue
         tap(c2); time.sleep(4)
+        log(f"tap '{c.label}' on {tab_label}: in_app check follows")
         if not in_app():
             unreachable.append(f"'{c.label}' on tab '{tab_label}': left the app (external intent or crash)"); relaunch(); continue
         sub = dump()
