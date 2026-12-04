@@ -1,0 +1,138 @@
+import 'package:flutter/material.dart';
+
+import '../bridge/tolba_bridge.dart';
+import '../models/capability_summary.dart';
+
+String _date(DateTime t) {
+  final l = t.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${l.year}-${two(l.month)}-${two(l.day)}';
+}
+
+/// Rows 50.14 to 50.19: the plain-language capability sentence for the
+/// selected printer. It reads the real getPrinterCapabilities answer, so it is
+/// regenerated whenever the printer changes or the card is reloaded, and it
+/// shows when the data was last verified. A read that fails or confirms
+/// nothing shows no sentence at all, only a note (no invented capability).
+class CapabilitySummaryCard extends StatefulWidget {
+  const CapabilitySummaryCard({
+    super.key,
+    required this.bridge,
+    required this.printerId,
+    required this.localeName,
+    this.onOpenDetails,
+    this.capabilitiesOverride,
+    this.line = false,
+  });
+
+  final TolbaBridge bridge;
+  final String printerId;
+  final String localeName;
+
+  /// Opens the full capabilities page. Null hides the details link.
+  final VoidCallback? onOpenDetails;
+
+  /// Test hook: a payload to use instead of reading from the bridge.
+  final Future<Map<String, dynamic>?> Function()? capabilitiesOverride;
+
+  /// One sentence only, for a printer card: nothing is drawn when the engine
+  /// confirmed nothing (the full card carries the "no data" note).
+  final bool line;
+
+  @override
+  State<CapabilitySummaryCard> createState() => _CapabilitySummaryCardState();
+}
+
+class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
+  late Future<Map<String, dynamic>?> _f = _load();
+
+  Future<Map<String, dynamic>?> _load() => widget.capabilitiesOverride != null
+      ? widget.capabilitiesOverride!()
+      : widget.bridge.getPrinterCapabilities(widget.printerId);
+
+  @override
+  void didUpdateWidget(CapabilitySummaryCard old) {
+    super.didUpdateWidget(old);
+    if (old.printerId != widget.printerId) _f = _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.localeName;
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _f,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const SizedBox(height: 8);
+        }
+        final s = buildCapabilitySummary(snap.data);
+        if (widget.line) {
+          if (s.isEmpty) return const SizedBox.shrink();
+          return Text(summarySentence(l, s),
+              key: const Key('capsum-line'),
+              style: Theme.of(context).textTheme.bodyMedium);
+        }
+        final children = <Widget>[
+          Text(capabilitySummaryText(l, 'title'),
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+        ];
+        if (s.isEmpty) {
+          children.add(Text(capabilitySummaryText(l, 'none'),
+              key: const Key('capsum-none')));
+        } else {
+          children.add(Text(summarySentence(l, s), key: const Key('capsum-sentence')));
+          if (s.verifiedAt != null) {
+            children.add(Text(
+                capabilitySummaryText(l, 'verified', {'d': _date(s.verifiedAt!)}),
+                key: const Key('capsum-verified')));
+          }
+          if (s.stale) {
+            children.add(Row(children: [
+              const Icon(Icons.schedule, size: 16),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(capabilitySummaryText(l, 'stale'),
+                      key: const Key('capsum-stale'))),
+            ]));
+          }
+          children.add(ExpansionTile(
+            key: const Key('capsum-trace'),
+            tilePadding: EdgeInsets.zero,
+            title: Text(capabilitySummaryText(l, 'source')
+                .replaceAll(': {s}', '')),
+            children: [
+              for (final p in s.parts)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(p.traceable
+                        ? '${partText(l, p)}: ${capabilitySummaryText(l, 'source', {'s': p.source!})} (${_date(p.verifiedAt!)})'
+                        : '${partText(l, p)}: ${capabilitySummaryText(l, 'noSource')}'),
+                  ),
+                ),
+            ],
+          ));
+        }
+        if (widget.onOpenDetails != null) {
+          children.add(Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const Key('capsum-details'),
+              onPressed: widget.onOpenDetails,
+              child: Text(capabilitySummaryText(l, 'details')),
+            ),
+          ));
+        }
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: children),
+          ),
+        );
+      },
+    );
+  }
+}
