@@ -79,18 +79,37 @@ def usable(node_list):
     return [n for n in node_list if n["text"] or n["desc"] or n["id"]]
 
 
+def _hit(have, value, exact):
+    if not have:
+        return False
+    return (have == value) if exact else (value.lower() in have.lower())
+
+
 def match(node_list, text=None, desc=None, resource_id=None, exact=False):
+    """Nodes matching a selector.
+
+    A text selector looks at text values first, and only when no node has the text
+    does it fall back to the content description. Two reasons for that order:
+
+    * a build that publishes its strings as content-desc (Flutter does; every dump at
+      ad4ed689 has text="" and the words in content-desc) is still selectable with the
+      same tap_text / has_text / wait_text calls a steps file already uses;
+    * a steps file written against a build that publishes text keeps behaving exactly
+      as before, because a real text match still wins and is still found first in tree
+      order.
+
+    A description selector is unchanged: it matches descriptions only.
+    """
     hits = []
     for node in node_list:
         for value, field in ((text, "text"), (desc, "desc"), (resource_id, "id")):
             if not value:
                 continue
-            have = node[field]
-            if not have:
-                continue
-            if (have == value) if exact else (value.lower() in have.lower()):
+            if _hit(node[field], value, exact):
                 hits.append(node)
                 break
+    if not hits and text:
+        hits = [node for node in node_list if _hit(node["desc"], text, exact)]
     return hits
 
 

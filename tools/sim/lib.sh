@@ -14,7 +14,29 @@
 
 record() {
   # record <name> <PASS|FAIL|BLOCKED> <detail>
-  printf '{"name": "%s", "status": "%s", "detail": "%s"}\n' "$1" "$2" "$3" >> "$STEP_RESULTS"
+  #
+  # The result file is JSON Lines, one object per line, and sim_runner skips a line it
+  # cannot parse (`json.loads` fails, `continue`). So a detail carrying a double quote
+  # used to delete its own record: a step that failed with "the probe did not respond"
+  # in its message produced no result at all, and the scenario ended as "the steps file
+  # recorded no result" with the real reason gone. Escape the three fields before they
+  # are written, so every line stays one object whatever a step writes.
+  printf '{"name": "%s", "status": "%s", "detail": "%s"}\n' \
+      "$(_json_escape "$1")" "$(_json_escape "$2")" "$(_json_escape "$3")" \
+      >> "$STEP_RESULTS"
+}
+
+_json_escape() {
+  # _json_escape <text>: backslash, quote and the control characters JSON forbids.
+  # Pure bash on purpose: record() must not need a subprocess, and this file is sourced
+  # on a device where every fork costs time.
+  local text="$1"
+  text=${text//\\/\\\\}
+  text=${text//\"/\\\"}
+  text=${text//$'\n'/\\n}
+  text=${text//$'\r'/\\r}
+  text=${text//$'\t'/\\t}
+  printf '%s' "$text"
 }
 
 shot() {
