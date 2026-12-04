@@ -123,6 +123,27 @@ impl CapabilitySource {
     }
 }
 
+/// The three-state answer spec 6.36 asks for on every property: what the device
+/// said, read off the claimed value. A property with no claim is Unknown, never
+/// Supported — silence is not a "yes".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaimState {
+    Supported,
+    Unsupported,
+    Unknown,
+}
+
+impl ClaimState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClaimState::Supported => "supported",
+            ClaimState::Unsupported => "unsupported",
+            ClaimState::Unknown => "unknown",
+        }
+    }
+}
+
 /// One attribute, as one source reported it, at one moment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +189,26 @@ impl AttributeClaim {
 
     pub fn is_stale(&self, now: DateTime<Utc>, max_age: Duration) -> bool {
         self.age(now) > max_age
+    }
+
+    /// Supported / Unsupported / Unknown for this claim, from the value the source
+    /// actually reported. `false`, an empty list and an empty collection are the
+    /// device saying "none of these", so they are Unsupported; an empty string or
+    /// null carries no answer either way, so it stays Unknown rather than being
+    /// read as a "no".
+    pub fn state(&self) -> ClaimState {
+        match &self.value {
+            serde_json::Value::Bool(true) => ClaimState::Supported,
+            serde_json::Value::Bool(false) => ClaimState::Unsupported,
+            serde_json::Value::Number(_) => ClaimState::Supported,
+            serde_json::Value::String(text) if !text.is_empty() => ClaimState::Supported,
+            serde_json::Value::String(_) => ClaimState::Unknown,
+            serde_json::Value::Array(items) if items.is_empty() => ClaimState::Unsupported,
+            serde_json::Value::Array(_) => ClaimState::Supported,
+            serde_json::Value::Object(map) if map.is_empty() => ClaimState::Unsupported,
+            serde_json::Value::Object(_) => ClaimState::Supported,
+            serde_json::Value::Null => ClaimState::Unknown,
+        }
     }
 
     /// True when `candidate` should replace `self` under the merge policy.
@@ -236,6 +277,15 @@ impl CapabilityEvidence {
         self.claims.get(attribute).map(|c| c.confidence)
     }
 
+    /// Supported / Unsupported / Unknown for one attribute. No claim at all is
+    /// Unknown: an unverified property must never be shown as supported.
+    pub fn state_of(&self, attribute: &str) -> ClaimState {
+        self.claims
+            .get(attribute)
+            .map(|claim| claim.state())
+            .unwrap_or(ClaimState::Unknown)
+    }
+
     pub fn source_of(&self, attribute: &str) -> Option<CapabilitySource> {
         self.claims.get(attribute).map(|c| c.source)
     }
@@ -294,6 +344,7 @@ impl CapabilityEvidence {
                     serde_json::json!({
                         "attribute": c.attribute,
                         "value": c.value,
+                        "state": c.state().as_str(),
                         "source": c.source.as_str(),
                         "confidence": c.confidence,
                         "observedAt": c.observed_at.to_rfc3339(),
@@ -497,5 +548,76 @@ mod tests {
         assert_eq!(first["source"], json!("PJL"));
         assert_eq!(first["confidence"], json!(0.75));
         assert!(first["observedAt"].as_str().unwrap().contains('T'));
+    }
+
+    /// Spec 6.36: one property carries value, its three-state answer, the source,
+    /// when it was last verified, and a confidence — all five in one record.
+    #[test]
+    fn row6_36_every_claim_carries_value_state_source_verified_and_confidence() {
+        let mut evidence = CapabilityEvidence::new();
+        evidence.record(
+            AttributeClaim::new(
+                attribute::DUPLEX_MODES,
+                json!(["None", "Auto"]),
+                CapabilitySource::Ipp,
+                0.9,
+            )
+            .with_observed_at(at(30)),
+        );
+        let array = evidence.to_json_array();
+        let entries = array.as_array().expect("array");
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        for key in ["attribute", "value", "state", "source", "confidence", "observedAt"] {
+            assert!(entry.get(key).is_some(), "claim is missing {key}");
+        }
+        assert_eq!(entry["value"], json!(["None", "Auto"]));
+        assert_eq!(entry["state"], json!("supported"));
+        assert_eq!(entry["source"], json!("IPP"));
+        assert_eq!(entry["confidence"], json!(0.9));
+        assert!(entry["observedAt"].as_str().expect("string").contains('T'));
+    }
+
+    /// A property no source verified is Unknown and never appears as supported:
+    /// it has no claim, so it is absent from the capability JSON entirely.
+    #[test]
+    fn row6_36_unverified_property_is_unknown_and_never_supported() {
+        let empty = CapabilityEvidence::new();
+        assert_eq!(empty.state_of(attribute::FINISHING_OPTIONS), ClaimState::Unknown);
+        assert_eq!(empty.to_json_array(), json!([]));
+
+        let mut one = CapabilityEvidence::new();
+        one.record(AttributeClaim::new(
+            attribute::MEDIA_SIZES,
+            json!(["A4"]),
+            CapabilitySource::Ipp,
+            0.8,
+        ));
+        assert_eq!(one.state_of(attribute::MEDIA_SIZES), ClaimState::Supported);
+        assert_eq!(one.state_of(attribute::FINISHING_OPTIONS), ClaimState::Unknown);
+    }
+
+    /// The state follows the reported value, not a default: a "no" is Unsupported,
+    /// silence is Unknown, and an empty list is the device's "no".
+    #[test]
+    fn row6_36_state_follows_the_claimed_value() {
+        let cases = [
+            (json!(true), ClaimState::Supported),
+            (json!(false), ClaimState::Unsupported),
+            (json!(["A4"]), ClaimState::Supported),
+            (json!([]), ClaimState::Unsupported),
+            (json!({}), ClaimState::Unsupported),
+            (json!(600), ClaimState::Supported),
+            (json!(""), ClaimState::Unknown),
+            (json!(null), ClaimState::Unknown),
+        ];
+        for (value, expected) in cases {
+            let claim =
+                AttributeClaim::new(attribute::STAPLING, value.clone(), CapabilitySource::Ipp, 0.5);
+            assert_eq!(claim.state(), expected, "value {value} mapped to the wrong state");
+        }
+        assert_eq!(ClaimState::Supported.as_str(), "supported");
+        assert_eq!(ClaimState::Unsupported.as_str(), "unsupported");
+        assert_eq!(ClaimState::Unknown.as_str(), "unknown");
     }
 }

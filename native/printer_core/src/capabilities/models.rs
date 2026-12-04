@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::provenance::{AttributeClaim, CapabilityEvidence, CapabilitySource};
+use super::provenance::{AttributeClaim, CapabilityEvidence, CapabilitySource, ClaimState};
 
 /// Represents a discovered printer device
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -702,6 +702,13 @@ impl PrinterCapabilities {
         self.attribute_evidence.source_of(attribute)
     }
 
+    /// Spec 6.36: Supported / Unsupported / Unknown for one attribute. Unknown
+    /// when nothing reported it, so the caller cannot show an unverified
+    /// property as supported by accident.
+    pub fn attribute_state(&self, attribute: &str) -> ClaimState {
+        self.attribute_evidence.state_of(attribute)
+    }
+
     /// How long ago this attribute was observed; None when it never was.
     pub fn attribute_age(&self, attribute: &str) -> Option<chrono::Duration> {
         self.attribute_evidence.age_of(attribute, Utc::now())
@@ -952,5 +959,36 @@ mod tests {
         for (media_type, word) in table {
             assert_eq!(media_type.bridge_label(), word);
         }
+    }
+
+    /// Spec 6.36 on the model: per attribute the caller can read value, state,
+    /// source, last-verified age and confidence, and an attribute nobody reported
+    /// answers Unknown instead of Supported.
+    #[test]
+    fn row6_36_model_answers_state_source_verified_and_confidence_per_attribute() {
+        use crate::capabilities::provenance::{attribute, CapabilitySource, ClaimState};
+
+        let mut caps = PrinterCapabilities::new();
+        caps.record_attribute_list(
+            attribute::MEDIA_SIZES,
+            &["A4".to_string()],
+            CapabilitySource::Ipp,
+            0.9,
+        );
+        caps.record_attribute(
+            attribute::STAPLING,
+            serde_json::json!(false),
+            CapabilitySource::Ppd,
+            0.7,
+        );
+
+        assert_eq!(caps.attribute_state(attribute::MEDIA_SIZES), ClaimState::Supported);
+        assert_eq!(caps.attribute_state(attribute::STAPLING), ClaimState::Unsupported);
+        assert_eq!(caps.attribute_state(attribute::FINISHING_OPTIONS), ClaimState::Unknown);
+        assert_eq!(caps.attribute_source(attribute::MEDIA_SIZES), Some(CapabilitySource::Ipp));
+        assert_eq!(caps.attribute_confidence(attribute::MEDIA_SIZES), Some(0.9));
+        assert!(caps.attribute_age(attribute::MEDIA_SIZES).is_some());
+        assert!(caps.attribute_claim(attribute::MEDIA_SIZES).is_some());
+        assert!(caps.attribute_claim(attribute::FINISHING_OPTIONS).is_none());
     }
 }
