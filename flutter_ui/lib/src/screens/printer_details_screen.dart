@@ -30,6 +30,7 @@ import 'print_confirm_screen.dart';
 import 'print_setup_screen.dart';
 import 'print_source_screen.dart';
 import 'test_page_screen.dart';
+import '../widgets/empty_hints.dart';
 
 /// SCREEN 06/07 — Printer Details. The flagship console: identity hero with
 /// real actions (refresh / print / test page / favorite / default), then five
@@ -526,6 +527,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               child: EmptyState(
                 icon: Icons.local_printshop_rounded,
                 title: PviStrings.of(context, 'noPrinterSelected'),
+                message: emptyHint(context, 'noPrinterSelected'),
               ),
             ),
           );
@@ -1172,6 +1174,7 @@ class _JobsTab extends StatelessWidget {
       return EmptyState(
         icon: Icons.history_rounded,
         title: PviStrings.of(context, 'jobsEmpty'),
+        message: emptyHint(context, 'jobsEmpty'),
         compact: true,
       );
     }

@@ -11,6 +11,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
 import '../widgets/section_header.dart';
+import '../widgets/empty_hints.dart';
 
 /// Saved printers — real management surface: Default / Favorites / All
 /// sections with honest counts, search + sort, and the same real-bridge card
@@ -330,6 +331,16 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
           EmptyState(
             icon: Icons.filter_alt_off_outlined,
             title: l10n.noFilterMatches,
+            message: emptyHint(context, 'filterNoMatch'),
+            actionLabel: l10n.filterAll,
+            onAction: () {
+              _searchDebounce?.cancel();
+              _searchController.clear();
+              setState(() {
+                _query = '';
+                _section = _sectionAll;
+              });
+            },
           ),
         ];
     }

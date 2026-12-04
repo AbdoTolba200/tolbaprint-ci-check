@@ -10,6 +10,7 @@ import '../widgets/motion.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/status_badge.dart';
 import 's1_strings.dart';
+import '../widgets/empty_hints.dart';
 
 /// Alerts — severity filter (all/info/warning/critical) via PillSelector,
 /// grouped by severity (critical first), staggered entrances. Critical cards
@@ -147,6 +148,9 @@ class _AlertsScreenState extends State<AlertsScreen> {
           child: EmptyState(
             icon: Icons.filter_alt_off_outlined,
             title: l10n.noFilterMatches,
+            message: emptyHint(context, 'filterNoMatch'),
+            actionLabel: l10n.filterAll,
+            onAction: () => setState(() => _filter = null),
           ),
         )
       else ...[
