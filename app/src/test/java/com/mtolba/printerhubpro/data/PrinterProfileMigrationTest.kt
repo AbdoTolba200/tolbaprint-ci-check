@@ -50,8 +50,8 @@ class PrinterProfileMigrationTest {
         } finally { room.close() }
     }
 
-    @Test fun v17IsLastInTheChain() {
-        assertEquals(16 to 17, AppDatabase.MIGRATIONS.last().let { it.startVersion to it.endVersion })
+    @Test fun v17IsInTheChain() {
+        assertEquals(16 to 17, AppDatabase.MIGRATIONS.single { it.startVersion == 16 }.let { it.startVersion to it.endVersion })
     }
 
     @Test fun profileSurvivesReplaceOnPrinterRowAndNullStaysNull() {

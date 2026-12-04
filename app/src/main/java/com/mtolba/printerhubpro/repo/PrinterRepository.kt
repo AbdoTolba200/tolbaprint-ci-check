@@ -100,6 +100,7 @@ import com.mtolba.printerhubpro.printing.TransportDecision
 import com.mtolba.printerhubpro.printing.TransportDecisionPolicy
 import com.mtolba.printerhubpro.printing.PdfPageRotator
 import com.mtolba.printerhubpro.printing.PresetAdjustment
+import com.mtolba.printerhubpro.printing.PresetAdjustmentsCodec
 import com.mtolba.printerhubpro.printing.PresetCapabilityCheck
 import com.mtolba.printerhubpro.printing.PresetCapabilityStamp
 import com.mtolba.printerhubpro.printing.PresetValidationResult
@@ -728,14 +729,14 @@ class PrinterRepository(
     fun setInterruptedSendDialogAvailable(available: Boolean) { interruptedSendDialogAvailable = available }
     fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
 
-    // Spec 7.3: what the last payload build changed because the printer does not list the stored
-    // default. Keyed by printer, newest build wins, empty when the last build changed nothing. It
-    // is not per submission: a payload does not carry its own adjustments.
-    private val presetAdjustmentsByPrinter = ConcurrentHashMap<String, List<PresetAdjustment>>()
-
-    /** The adaptations the latest payload build made for [printerId], so the screen can say so. */
-    fun lastPresetAdjustments(printerId: String): List<PresetAdjustment> =
-        presetAdjustmentsByPrinter[printerId].orEmpty()
+    /**
+     * Spec 7.3: what the app changed in the stored defaults for the job [jobId], because the printer
+     * does not list them. Per job: the adjustments travel with the payload and are written on the job row.
+     * Empty = the job was built with no change. null = no such job, or a job from before v18 that never
+     * recorded it. Note: a job built from a canonical plan records only what this layer changed (nothing).
+     */
+    suspend fun presetAdjustmentsForJob(jobId: String): List<PresetAdjustment>? =
+        PresetAdjustmentsCodec.fromJson(jobDao.getById(jobId)?.presetAdjustmentsJson)
 
     /**
      * Spec 7.3: the violations [JobSettingsValidator] would raise at send time for [printerId] and
@@ -4241,6 +4242,7 @@ class PrinterRepository(
                 margins = jobMargins(payload),
                 paperSource = jobPaperSource(payload),
                 mediaType = jobMediaType(payload),
+                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments),
                 ippJobId = ippTracking?.jobId?.takeIf { it > 0 }
             )
         )
@@ -4325,7 +4327,8 @@ class PrinterRepository(
                 quality = jobQuality(payload),
                 margins = jobMargins(payload),
                 paperSource = jobPaperSource(payload),
-                mediaType = jobMediaType(payload)
+                mediaType = jobMediaType(payload),
+                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments)
             )
         )
     }
@@ -4395,7 +4398,8 @@ class PrinterRepository(
                 quality = jobQuality(payload),
                 margins = jobMargins(payload),
                 paperSource = jobPaperSource(payload),
-                mediaType = jobMediaType(payload)
+                mediaType = jobMediaType(payload),
+                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments)
             )
         )
     }
@@ -4455,7 +4459,8 @@ class PrinterRepository(
                 quality = jobQuality(payload),
                 margins = jobMargins(payload),
                 paperSource = jobPaperSource(payload),
-                mediaType = jobMediaType(payload)
+                mediaType = jobMediaType(payload),
+                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments)
             )
         )
     }
@@ -4832,7 +4837,7 @@ class PrinterRepository(
     /**
      * Spec 7.3: every setting the payload carries, for the guard. By the time a payload reaches
      * the guard, [buildPayload] has already adapted a stored default the printer cannot take (and
-     * recorded that in [lastPresetAdjustments]), so the guard refuses only what is still unsupported.
+     * put that on the payload as presetAdjustments), so the guard refuses only what is still unsupported.
      * Output bin is not checked: the printer reports no list for it and none is stored.
      */
     private fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
@@ -6769,12 +6774,8 @@ class PrinterRepository(
         )
         val logId = submissionId.ifBlank { nextSubmissionId("PRESET") }
         return when (validation.result) {
-            PresetValidationResult.VALID -> {
-                presetAdjustmentsByPrinter.remove(id)
-                base
-            }
+            PresetValidationResult.VALID -> base
             PresetValidationResult.ADJUSTED -> {
-                presetAdjustmentsByPrinter[id] = validation.adjustments
                 validation.adjustments.forEach { adjustment ->
                     logPipeline(
                         logId,
@@ -6785,7 +6786,8 @@ class PrinterRepository(
                     paperSource = validation.resolved.paperSource,
                     paperSize = validation.resolved.paperSize,
                     colorMode = validation.resolved.colorMode,
-                    duplexMode = validation.resolved.duplexMode
+                    duplexMode = validation.resolved.duplexMode,
+                    presetAdjustments = validation.adjustments
                 )
             }
             PresetValidationResult.INVALID -> {
@@ -6958,6 +6960,7 @@ class PrinterRepository(
             margins?.let { put("margins", it) }
             paperSource?.let { put("paperSource", it) }
             mediaType?.let { put("mediaType", it) }
+            presetAdjustmentsJson?.let { put("presetAdjustmentsJson", it) }
         }
     }
 
@@ -7173,7 +7176,8 @@ class PrinterRepository(
             quality = if (has("quality")) optString("quality").ifBlank { null } else null,
             margins = if (has("margins")) optString("margins").ifBlank { null } else null,
             paperSource = if (has("paperSource")) optString("paperSource").ifBlank { null } else null,
-            mediaType = if (has("mediaType")) optString("mediaType").ifBlank { null } else null
+            mediaType = if (has("mediaType")) optString("mediaType").ifBlank { null } else null,
+            presetAdjustmentsJson = if (has("presetAdjustmentsJson")) optString("presetAdjustmentsJson").ifBlank { null } else null
         )
     }
 

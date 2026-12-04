@@ -427,7 +427,12 @@ data class PrintJob(
     val margins: String? = null,
     val paperSource: String? = null,
     /** 50.4: the media type submitted ("Auto" is stored as null). Same rule as the four above: settings sent. */
-    val mediaType: String? = null
+    val mediaType: String? = null,
+    /**
+     * 7.3: what the app changed in the stored defaults before this job (a JSON array of adjustments, "[]" when it
+     * changed nothing). null = not recorded (jobs from before v18). Read it with PresetAdjustmentsCodec.
+     */
+    val presetAdjustmentsJson: String? = null
 )
 
 @Entity(
@@ -534,7 +539,12 @@ data class PrintPayload(
      * user's own bytes, so there [com.mtolba.printerhubpro.printing.PdfPageRotator] rewrites the PDF's
      * own /Rotate instead of rasterising, which would throw away the text layer.
      */
-    val rotationDegrees: Int = 0
+    val rotationDegrees: Int = 0,
+    /**
+     * 7.3: what the payload build changed because the printer does not list the stored default. Travels with
+     * the payload, so it ends up on the job record it belongs to. Empty = this layer changed nothing.
+     */
+    val presetAdjustments: List<com.mtolba.printerhubpro.printing.PresetAdjustment> = emptyList()
 )
 
 data class PrinterPreset(

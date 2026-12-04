@@ -53,7 +53,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         PrinterTlsPinEntity::class,
         PrinterProfileEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -262,6 +262,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v17 -> v18 (7.3): print_jobs gains presetAdjustmentsJson, what the app changed in the stored defaults for
+         * that job. Nullable with no default: NULL means not recorded, and existing rows keep meaning exactly that.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN presetAdjustmentsJson TEXT")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -289,7 +299,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_13_14,
             MIGRATION_14_15,
             MIGRATION_15_16,
-            MIGRATION_16_17
+            MIGRATION_16_17,
+            MIGRATION_17_18
         )
 
         @Volatile
