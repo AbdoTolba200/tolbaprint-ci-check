@@ -680,7 +680,9 @@ object PrinterNetworkTools {
             if (snmp != null && 161 !in this) add(161)
         }.distinct().sorted()
         // §51.1/§51.5: protocol evidence comes from the read-only adaptive probe, so an
-        // open port is never mistaken for a working protocol. No document bytes, no PJL.
+        // open port is never mistaken for a working protocol. No document bytes, and this probe
+        // sends no PJL. The one PJL read in the scan is INFO ID (51.6), a read-only probe allowed in
+        // the normal scan; it changes no device state (51.19).
         val protocolStarted = System.currentTimeMillis()
         // §51.5/§51.12: the whole probe result, not just the strongest report - the host-level
         // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a

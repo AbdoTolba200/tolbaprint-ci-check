@@ -45,6 +45,12 @@ class Row51_18ReadOnlyProbesOnlyTest {
     }
 }
 
+/**
+ * Spec 51.19 forbids document data, print commands and PJL that changes device state. The spec does not list
+ * the refused PJL commands. The list below (SET, DEFAULT, ENTER LANGUAGE, JOB, RDYMSG, INITIALIZE, USTATUS)
+ * is an implementation choice derived from that principle, not spec wording. INFO ID is allowed: row 51.6
+ * names it and it changes no state.
+ */
 class Row51_19NoDocumentOrStateChangingCommandsTest {
     @Test
     fun readOnlyPjlIsAllowedWithOrWithoutUel() {
@@ -77,16 +83,16 @@ class Row51_19NoDocumentOrStateChangingCommandsTest {
 
 class Row51_20ProbeTimeoutAttemptsAndRecordTest {
     private var now = 0L
-    private fun runner(max: Int = 2) = ProbeRunner({ now }, max)
+    private fun runner(max: Int = ProbeBudget.ATTEMPTS_PER_STAGE) = ProbeRunner({ now }, max)
     private val readReq = ProbeRequest(ProbeKind.HTTP_READ, method = "GET")
 
     @Test
     fun timeoutIsClampedIntoTheShortWindow() {
         var seen = -1
         runner().run("d", readReq, 60000) { t -> seen = t; ProbeOutcome.Ok(1) }
-        assertEquals(1500, seen)
+        assertEquals(ProbeBudget.MAX_TIMEOUT_MS, seen)
         runner().run("d", readReq, 10) { t -> seen = t; ProbeOutcome.Ok(1) }
-        assertEquals(300, seen)
+        assertEquals(ProbeBudget.MIN_TIMEOUT_MS, seen)
     }
 
     @Test
@@ -98,6 +104,13 @@ class Row51_20ProbeTimeoutAttemptsAndRecordTest {
         assertEquals(ProbeOutcome.Failed("TIMEOUT", true), out)
         assertEquals(listOf(1, 2), r.records.map { it.attempt })
         assertTrue(r.records.all { it.result == "TIMEOUT" && it.durationMs == 40L })
+    }
+
+    @Test
+    fun theDefaultCeilingIsTheSharedBudgetsOneAttempt() {
+        var calls = 0
+        runner().run("d", readReq, 500) { _ -> calls++; ProbeOutcome.Failed("TIMEOUT", retryable = true) }
+        assertEquals(ProbeBudget.ATTEMPTS_PER_STAGE, calls)
     }
 
     @Test

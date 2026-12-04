@@ -122,11 +122,12 @@ data class ProbeRecord(
 
 /**
  * Spec 51.4 (row 51.20): every verification has a short timeout and a ceiling on attempts, and its result and
- * duration are recorded. The attempt itself runs inside [run]'s block, which must honour the timeout it is given.
+ * duration are recorded. The bounds are ProbeBudget's (one attempt per stage, 300-2500 ms); this class does not
+ * keep a second copy of them. The attempt itself runs inside [run]'s block, which must honour the timeout it is given.
  */
 class ProbeRunner(
     private val nowMs: () -> Long,
-    private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS
+    private val maxAttempts: Int = ProbeBudget.ATTEMPTS_PER_STAGE
 ) {
     val records = mutableListOf<ProbeRecord>()
 
@@ -141,7 +142,7 @@ class ProbeRunner(
             records += ProbeRecord(deviceKey, request.kind, 0, "REFUSED_${refusal.code}", 0)
             return ProbeOutcome.Failed("REFUSED_${refusal.code}", retryable = false)
         }
-        val timeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+        val timeout = ProbeBudget.clampTimeout(timeoutMs)
         var last: ProbeOutcome<T> = ProbeOutcome.Failed("NOT_RUN", false)
         for (attempt in 1..maxAttempts.coerceAtLeast(1)) {
             val started = nowMs()
@@ -156,11 +157,5 @@ class ProbeRunner(
             if (outcome is ProbeOutcome.Ok || (outcome is ProbeOutcome.Failed && !outcome.retryable)) break
         }
         return last
-    }
-
-    companion object {
-        const val DEFAULT_MAX_ATTEMPTS = 2
-        const val MIN_TIMEOUT_MS = 300
-        const val MAX_TIMEOUT_MS = 1500
     }
 }
