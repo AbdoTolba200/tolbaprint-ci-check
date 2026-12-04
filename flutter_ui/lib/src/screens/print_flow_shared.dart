@@ -296,13 +296,13 @@ class _StepNode extends StatelessWidget {
         : Theme.of(context).colorScheme.outline.withValues(alpha: 0.6);
 
     return AnimatedContainer(
-      duration: TolbaMotion.medium,
+      duration: TolbaMotion.of(context, TolbaMotion.medium),
       curve: TolbaMotion.decelerate,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedContainer(
-            duration: TolbaMotion.medium,
+            duration: TolbaMotion.of(context, TolbaMotion.medium),
             curve: TolbaMotion.spring,
             width: isCurrent ? 26 : 22,
             height: isCurrent ? 26 : 22,
