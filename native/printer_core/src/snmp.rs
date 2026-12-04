@@ -872,7 +872,8 @@ fn map_consumable_state(level: i32, max_capacity: i32) -> String {
     }
     if max_capacity > 0 {
         let ratio = (level as f64 / max_capacity as f64) * 100.0;
-        if ratio <= 10.0 {
+        // 15%: the same line the Kotlin side uses, so the app has one LOW number.
+        if ratio <= 15.0 {
             return "LOW".to_string();
         }
         return "OK".to_string();
@@ -1425,6 +1426,15 @@ mod tests {
         // A reported capacity still drives LOW and OK from the ratio.
         assert_eq!(map_consumable_state(5, 100), "LOW");
         assert_eq!(map_consumable_state(60, 100), "OK");
+    }
+
+    /// Area E (spec 31.11), written, not compiled, not run: one LOW line at 15%.
+    #[test]
+    fn consumable_low_line_is_fifteen_percent() {
+        assert_eq!(map_consumable_state(15, 100), "LOW");
+        assert_eq!(map_consumable_state(12, 100), "LOW");
+        assert_eq!(map_consumable_state(16, 100), "OK");
+        assert_eq!(map_consumable_state(30, 200), "LOW");
     }
 }
 

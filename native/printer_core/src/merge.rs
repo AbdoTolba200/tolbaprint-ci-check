@@ -345,6 +345,8 @@ fn parse_snmp_trays(snmp: &Value) -> Vec<MergedTray> {
             let capacity = item.get("capacity").and_then(Value::as_i64).unwrap_or(-1) as i32;
             let percent = if level >= 0 && capacity > 0 {
                 ((level as f64 / capacity as f64) * 100.0).round() as i32
+            } else if level == 0 {
+                0
             } else {
                 -1
             };
@@ -423,6 +425,10 @@ fn parse_snmp_consumables(snmp: &Value) -> Vec<MergedConsumable> {
                 .unwrap_or(-1) as i32;
             let percent = if level >= 0 && max_capacity > 0 {
                 ((level as f64 / max_capacity as f64) * 100.0).round() as i32
+            } else if level == 0 {
+                // The printer said zero. Without a maximum that is still empty, not
+                // "not reported" (-1): a zero needs no capacity to mean zero.
+                0
             } else {
                 -1
             };
@@ -568,7 +574,7 @@ fn derive_consumable_truth(consumables: &[MergedConsumable]) -> String {
     }
     if printing_supplies
         .iter()
-        .any(|item| item.state == "LOW" || (1..=10).contains(&item.level_percent))
+        .any(|item| item.state == "LOW" || (1..=15).contains(&item.level_percent))
     {
         return "LOW".to_string();
     }
@@ -760,6 +766,30 @@ mod tests {
         // level_percent==0 on a real cartridge is confirmed empty, not unknown.
         let supplies = vec![consumable("Black Toner", "UNKNOWN", 0)];
         assert_eq!(derive_consumable_truth(&supplies), "EMPTY");
+    }
+
+    /// Area E (spec 31.11), written, not compiled, not run.
+    #[test]
+    fn reported_zero_without_a_maximum_stays_zero_and_empty() {
+        let snmp = serde_json::json!({"consumables": [
+            {"name": "Black Toner", "state": "EMPTY", "level": 0, "maxCapacity": -1},
+            {"name": "Cyan Toner", "state": "UNKNOWN", "level": -2, "maxCapacity": -1}
+        ]});
+        let items = parse_snmp_consumables(&snmp);
+        assert_eq!(items[0].level_percent, 0, "a reported zero is not -1");
+        assert_eq!(items[1].level_percent, -1, "-2 stays not reported");
+        assert_eq!(derive_consumable_truth(&items), "EMPTY");
+        let tray = serde_json::json!({"trays": [
+            {"name": "Tray 1", "state": "EMPTY", "currentLevel": 0, "capacity": -1}
+        ]});
+        assert_eq!(parse_snmp_trays(&tray)[0].level_percent, 0);
+    }
+
+    /// Area E (spec 31.11): the merged verdict uses the same 15% line as snmp.rs.
+    #[test]
+    fn low_verdict_uses_fifteen_percent() {
+        assert_eq!(derive_consumable_truth(&[consumable("Black Toner", "OK", 15)]), "LOW");
+        assert_eq!(derive_consumable_truth(&[consumable("Black Toner", "OK", 16)]), "OK");
     }
 
     #[test]
