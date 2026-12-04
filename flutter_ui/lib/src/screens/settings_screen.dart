@@ -639,6 +639,17 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 ),
               ],
             ),
+            // Rows 19.13/19.14: say what the chosen mode does. Both modes read the same data; Advanced only shows more of it.
+            const SizedBox(height: 8),
+            Text(
+              settings.simpleMode ? l10n.settingsModeSimpleNote : l10n.settingsModeAdvancedNote,
+              key: const ValueKey('settings-mode-note'),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: TolbaType.secondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),

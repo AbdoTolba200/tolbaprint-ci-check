@@ -913,6 +913,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             if (_isAvailable(support['scaling']))
                               DropdownButtonFormField<String>(
                                 key: const ValueKey('setup-option-scaling'),
+                                isExpanded: true,
                                 initialValue: _scalingMode,
                                 decoration: InputDecoration(
                                   labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
