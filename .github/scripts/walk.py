@@ -144,6 +144,12 @@ tabs = nav_items(nodes)
 if not tabs: unreachable.append("bottom navigation: no controls found in the bottom band")
 log(f"tabs: {[t.label for t in tabs]}")
 
+# onboarding can finish on a sub-screen: tap the Home tab and re-capture home
+_ht = find(tabs, r"Home")
+if _ht:
+    tap(_ht); time.sleep(3)
+    nodes = capture("home")
+
 def rows(nodes):
     out = []
     for n in nodes:
@@ -221,8 +227,28 @@ for tab, rx, nm in [("Home", r"Diagnostics", "diagnostics"), ("Home", r"Quick pr
     visit(tab, rx, nm)
     restore()
 
-# file picker route: Files tab, pick a file in the system document picker
-nodes = visit("Files", r"Pick a file", "files-picker")
+# file picker route: Files tab -> open the pick sheet -> 'Pick a file' -> system document picker
+nodes = None
+if goto_tab(0, "Files"):
+    n = None
+    for _ in range(4):
+        d = dump()
+        n = find(d, r"Pick a file") or find(d, r"Browse files and pick.*")
+        if n: break
+        swipe_up(); time.sleep(1.5)
+    if not n:
+        unreachable.append("target 'files-picker': no 'Pick a file' / 'Browse files' control on tab 'Files' after scrolling")
+    else:
+        tap(n); time.sleep(4)
+        nodes = snap("t-files-picker", f"from '{n.label}' on Files")
+        if in_app():
+            p = find(nodes, r"Pick a file")
+            if p:
+                log("files-picker: opening the system document picker via 'Pick a file'")
+                tap(p); time.sleep(5)
+            else:
+                unreachable.append("files picker: sheet opened but no 'Pick a file' control on it")
+                nodes = None
 if nodes is not None:
     time.sleep(3)
     pk = dump("t-files-picker-dump")
@@ -254,7 +280,14 @@ restore()
 adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "file:///sdcard/Download/sample.pdf", "-t", "application/pdf", "-n", ACT)
 time.sleep(8)
 ok = in_app()
-snap("t-view-intent-pdf", f"VIEW intent for sample.pdf in_app={ok}")
+vi = snap("t-view-intent-pdf", f"VIEW intent for sample.pdf in_app={ok}")
+b = find(vi, r"Edit") or find(vi, r"Print")
+if b:
+    tap(b); time.sleep(5)
+    ok2 = in_app()
+    snap("t-view-intent-" + re.sub(r"\W+", "-", b.label.lower()), f"from '{b.label}' in_app={ok2}")
+else:
+    unreachable.append("VIEW intent sheet: no Edit/Print control found")
 restore()
 
 for ti, t in enumerate(tabs):
@@ -276,7 +309,8 @@ for ti, t in enumerate(tabs):
         if not goto_tab(ti, tab_label): unreachable.append(f"tab '{tab_label}' lost before '{c.label}'"); break
         for _ in range(scr): swipe_up(); time.sleep(1)
         c2 = None
-        for _try in range(3):
+        for _try in range(4):
+            if not in_app(): relaunch(); goto_tab(ti, tab_label)
             fresh = dump(); c2 = find(fresh, re.escape(c.label))
             if c2: break
             time.sleep(2)
