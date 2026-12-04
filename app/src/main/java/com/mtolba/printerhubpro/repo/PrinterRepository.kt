@@ -2040,6 +2040,60 @@ class PrinterRepository(
         return Result.success(updated)
     }
 
+    /**
+     * 43.4: asks the printer what it declares (job hold, job password, accounting fields) and says whether the job
+     * would print now or wait for release and which fields are still missing. Nothing is sent as a job.
+     * An unreachable printer declares nothing, so a hold or accounting request is described as unsupported, never
+     * assumed. Written, not compiled, not run.
+     */
+    suspend fun describeRelease(
+        printerId: String,
+        holdForRelease: Boolean,
+        accountingRequired: Boolean,
+        pin: String,
+        accountId: String,
+        accountingUserId: String
+    ): com.mtolba.printerhubpro.network.ReleaseModel.Outcome? {
+        val printer = printerDao.getById(printerId) ?: return null
+        val endpoint = resolveIppEndpointConfig(printer)
+        val declared = if (endpoint == null) {
+            com.mtolba.printerhubpro.network.ReleaseCapabilities.Declared(false, false, false)
+        } else {
+            val allowSelfSignedTls = runCatching {
+                runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+            }.getOrDefault(false)
+            val traceId = nextSubmissionId("IPP_RELEASE_CAPS")
+            runCatching {
+                val result = runIppOperationWithEndpointFallback(
+                    printer = printer,
+                    endpoint = endpoint,
+                    operationName = "Get-Printer-Attributes",
+                    timeoutMs = 4000,
+                    bridgeFailureClassification = baseIppClassification(endpoint),
+                    traceRequestId = traceId,
+                    allowSelfSignedTls = allowSelfSignedTls
+                ) { rustEndpoint, timeout ->
+                    RustNetBridge.ippGetPrinterAttributes(
+                        endpoint = rustEndpoint,
+                        timeoutMs = timeout,
+                        requestTraceId = traceId
+                    )
+                }
+                if (!result.ok) com.mtolba.printerhubpro.network.ReleaseCapabilities.Declared(false, false, false)
+                else com.mtolba.printerhubpro.network.ReleaseCapabilities.from(result.attributes.map { it.name to it.value })
+            }.getOrDefault(com.mtolba.printerhubpro.network.ReleaseCapabilities.Declared(false, false, false))
+        }
+        return com.mtolba.printerhubpro.network.ReleaseModel.describe(
+            holdForRelease = holdForRelease,
+            printerDeclaresRelease = declared.release,
+            printerDeclaresAccounting = declared.accounting,
+            accountingRequired = accountingRequired,
+            hasPin = pin.isNotEmpty(),
+            hasAccountId = accountId.isNotBlank(),
+            hasAccountingUserId = accountingUserId.isNotBlank()
+        )
+    }
+
     /** 15.1 Open Printer Web Interface: the address to open, or null when the printer has no web interface to open. */
     suspend fun webInterfaceUrl(id: String): String? =
         printerDao.getById(id)?.let { PrinterWebInterface.urlFor(it) }
