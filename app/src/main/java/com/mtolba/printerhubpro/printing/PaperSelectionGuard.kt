@@ -98,7 +98,7 @@ object PaperSelectionGuard {
             tray.levelPercent == null -> warnings += Reason(
                 "TRAY_LEVEL_UNKNOWN", "${tray.name}: كمية الورق غير معلنة.", tray.source
             )
-            tray.levelPercent < 15 -> warnings += Reason(
+            tray.levelPercent <= 15 -> warnings += Reason(
                 "TRAY_LOW", "${tray.name}: الورق منخفض (${tray.levelPercent}%).", tray.source
             )
             else -> reasons += Reason("TRAY_LEVEL", "${tray.name}: ${tray.levelPercent}% معلن.", tray.source)
