@@ -10,11 +10,12 @@
 
 #![allow(dead_code)]
 
-#[path = "../../src/ipp.rs"]
-pub mod engine_ipp;
-
-#[path = "../../src/net.rs"]
-pub mod engine_net;
+// lib.rs exposes `ipp` and `net` (doc-hidden) so the tests link the real
+// engine code from the rlib. Compiling src/ipp.rs and src/net.rs verbatim via
+// #[path] cannot work: they import crate::capabilities and
+// crate::duplicate_suppression, which a test binary root does not have.
+pub use printer_core::ipp as engine_ipp;
+pub use printer_core::net as engine_net;
 
 #[allow(unused_imports)] // each test binary uses a different subset
 pub use engine_ipp::{get_job_attributes, get_printer_attributes, print_job, IppEndpointInput, IppJobOptions};

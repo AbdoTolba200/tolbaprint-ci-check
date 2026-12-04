@@ -13,9 +13,11 @@ mod field_budget;
 #[allow(dead_code)]
 mod field_log;
 mod identity;
-mod ipp;
+#[doc(hidden)]
+pub mod ipp;
 mod merge;
-mod net;
+#[doc(hidden)]
+pub mod net;
 mod pjl;
 mod snmp;
 
