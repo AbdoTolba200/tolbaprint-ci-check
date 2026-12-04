@@ -598,6 +598,13 @@ object PrintDecisionEngine {
 
     private fun snapshotFacts(snapshot: PrinterSnapshot, tray: TrayDecision): List<String> = buildList {
         add("printer=${snapshot.printerId} name=${snapshot.displayName}")
+        // 29.3 / 29.11: the identity the decision was built on, only for the parts that were reported.
+        if (snapshot.manufacturer != null || snapshot.model != null || snapshot.firmware != null || snapshot.accessories != null) {
+            add(
+                "identity manufacturer=${snapshot.manufacturer ?: "unknown"} model=${snapshot.model ?: "unknown"} " +
+                    "firmware=${snapshot.firmware ?: "unknown"} accessories=${snapshot.accessories?.joinToString(",") ?: "unknown"}"
+            )
+        }
         add("state=${snapshot.operationalState} reasons=${snapshot.stateReasons.joinToString(",")} source=${snapshot.stateSource} age=${snapshot.snapshotAgeSeconds}s")
         add("queue=${snapshot.queuedJobs ?: "unknown"}")
         add("queueEstimateMs=${snapshot.expectedRemainingMs ?: "unknown"}")

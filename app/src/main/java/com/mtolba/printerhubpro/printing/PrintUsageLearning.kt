@@ -49,8 +49,18 @@ object PrintUsageLearning {
     fun adjust(
         base: DecisionWeights = DecisionWeights(),
         outcomes: List<Outcome>,
-        minSamples: Int = 5
+        minSamples: Int = 5,
+        /** 35.5: the user can turn learning off. Off means the base weights, unchanged, and a note saying so. */
+        enabled: Boolean = true
     ): Adjustment {
+        if (!enabled) {
+            return Adjustment(
+                weights = base,
+                notes = listOf("التعلّم من اختياراتك متوقف؛ الأوزان كما هي."),
+                samples = outcomes.size,
+                confidence = FactConfidence.UNKNOWN
+            )
+        }
         if (outcomes.size < minSamples) {
             return Adjustment(
                 weights = base,
