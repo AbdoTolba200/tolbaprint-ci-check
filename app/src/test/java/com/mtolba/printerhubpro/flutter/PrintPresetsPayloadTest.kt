@@ -57,4 +57,30 @@ class PrintPresetsPayloadTest {
         val bad = PrintPresetsPayload.validation(PrintPresetsPayload.CheckState.CHECKED, listOf("copies" to "r"))
         assertEquals(false, bad["ok"])
     }
+
+    private fun stored(stamp: com.mtolba.printerhubpro.printing.PresetCapabilityCheck, copies: Int = 0, paper: String = "") =
+        PrintPresetsPayload.StoredPresetView(
+            "mine", "", "", copies, "", paper, "", "", "", "", stamp,
+            ok = true, adjusted = false, adjustments = emptyList(), reasons = listOf("r"), error = ""
+        )
+
+    @Test fun `stored preset keeps blanks null and reports the real stamp check`() {
+        val C = com.mtolba.printerhubpro.printing.PresetCapabilityCheck
+        val m = PrintPresetsPayload.presets(support(), null, stored = listOf(
+            stored(C.NOT_RECORDED), stored(C.CHANGED, copies = 2, paper = "A4"), stored(C.MATCHES)
+        ))
+        assertEquals(true, m["customPresetAvailable"])
+        @Suppress("UNCHECKED_CAST") val list = m["storedPresets"] as List<Map<String, Any?>>
+        assertNull(list[0]["stampCheck"]); assertEquals("CHANGED", list[1]["stampCheck"]); assertEquals("MATCHES", list[2]["stampCheck"])
+        @Suppress("UNCHECKED_CAST") val s0 = list[0]["settings"] as Map<String, Any?>
+        assertNull(s0["copies"]); assertNull(s0["paperSize"])
+        @Suppress("UNCHECKED_CAST") val s1 = list[1]["settings"] as Map<String, Any?>
+        assertEquals(2, s1["copies"]); assertEquals("A4", s1["paperSize"])
+        assertEquals(listOf("r"), list[0]["reasons"]); assertNull(list[0]["error"])
+    }
+
+    @Test fun `no stored presets means none available`() {
+        val m = PrintPresetsPayload.presets(support(), null)
+        assertEquals(false, m["customPresetAvailable"]); assertEquals(emptyList<Any>(), m["storedPresets"])
+    }
 }

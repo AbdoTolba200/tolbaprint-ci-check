@@ -79,6 +79,38 @@ object PrintPresetsPayload {
     )
 
     /**
+     * One stored (user-saved) preset as the repository reports it. Raw strings from the store; the
+     * validation fields are PrinterRepository.applyPrinterPreset's own result, not computed here.
+     * [stampCheck] is MATCHES or CHANGED; null means no stamp was recorded.
+     */
+    data class StoredPresetView(
+        val name: String,
+        val protocol: String, val paperSource: String, val copies: Int, val orientation: String,
+        val paperSize: String, val quality: String, val colorMode: String, val duplexMode: String,
+        val mediaType: String,
+        val stampCheck: PresetCapabilityCheck,
+        val ok: Boolean, val adjusted: Boolean, val adjustments: List<String>, val reasons: List<String>, val error: String
+    )
+
+    /** Blank stays null and copies <= 0 stays null (the store's "not set"); nothing is defaulted. */
+    fun storedEntry(p: StoredPresetView): Map<String, Any?> = mapOf(
+        "name" to p.name,
+        "settings" to mapOf(
+            "protocol" to p.protocol.ifBlank { null }, "paperSource" to p.paperSource.ifBlank { null },
+            "copies" to p.copies.takeIf { it > 0 }, "orientation" to p.orientation.ifBlank { null },
+            "paperSize" to p.paperSize.ifBlank { null }, "quality" to p.quality.ifBlank { null },
+            "colorMode" to p.colorMode.ifBlank { null }, "duplexMode" to p.duplexMode.ifBlank { null },
+            "mediaType" to p.mediaType.ifBlank { null }
+        ),
+        "stampCheck" to when (p.stampCheck) {
+            PresetCapabilityCheck.NOT_RECORDED -> null
+            else -> p.stampCheck.name
+        },
+        "ok" to p.ok, "adjusted" to p.adjusted, "adjustments" to p.adjustments,
+        "reasons" to p.reasons, "error" to p.error.ifBlank { null }
+    )
+
+    /**
      * getPrintPresets response. Fixed presets come from NamedPresets.fixed(); [custom] is the user's
      * saved one in the same shape, or null. A preset has no stamp of its own for the fixed five (they
      * are not saved against a printer), so stampCheck is reported only for custom, from
@@ -89,7 +121,8 @@ object PrintPresetsPayload {
         support: PrintSettingsSupport,
         currentStamp: String?,
         custom: NamedPreset? = null,
-        customStampCheck: PresetCapabilityCheck? = null
+        customStampCheck: PresetCapabilityCheck? = null,
+        stored: List<StoredPresetView> = emptyList()
     ): Map<String, Any?> {
         val evidence = hasEvidence(support)
         val entries = NamedPresets.all(custom).map { p ->
@@ -108,7 +141,11 @@ object PrintPresetsPayload {
             "presets" to entries,
             "capabilitiesKnown" to evidence,
             "capabilityStamp" to currentStamp?.takeIf { it.isNotBlank() },
-            "customPresetAvailable" to (custom != null)
+            "customPresetAvailable" to (custom != null || stored.isNotEmpty()),
+            // The user's own saved presets for this printer (spec 7.4 Custom). Each is validated by the
+            // repository (applyPrinterPreset) against the printer's capabilities now, and carries its
+            // stored stamp check. Which one is "the" Custom preset is the UI's call; none is picked here.
+            "storedPresets" to stored.map(::storedEntry)
         )
     }
 }

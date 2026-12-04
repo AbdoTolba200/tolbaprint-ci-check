@@ -2851,8 +2851,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     /**
      * Spec 7.4: the six named presets for one printer, from NamedPresets (unchanged), each checked against
      * what this printer reports. A printer that reported nothing gives applicable = null. The custom preset
-     * is not exposed: stored printer presets use a different shape (PrinterPreset) and converting them
-     * would invent values, so customPresetAvailable is false until D stores one as a NamedPreset.
+     * is exposed as storedPresets (batch 20): the repository's own stored presets, unconverted.
      */
     private suspend fun getPrintPresets(call: MethodCall): Map<String, Any?> {
         val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
@@ -2873,7 +2872,20 @@ class FlutterFrontendActivity : FlutterActivity() {
                 colorModes = printer.supportedColorModes, duplexModes = printer.supportedDuplexModes
             )
         )
-        return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.presets(support, stamp)
+        // Custom (7.4): the user's stored presets, validated by the repository itself. Raw store values
+        // are passed through; nothing is converted. Empty stamp = NOT_RECORDED.
+        val stored = repo.printerPresets(printerId).map { p ->
+            val applied = repo.applyPrinterPreset(printerId, p.name)
+            com.mtolba.printerhubpro.flutter.PrintPresetsPayload.StoredPresetView(
+                name = p.name, protocol = p.protocol, paperSource = p.paperSource, copies = p.copies,
+                orientation = p.orientation, paperSize = p.paperSize, quality = p.quality,
+                colorMode = p.colorMode, duplexMode = p.duplexMode, mediaType = p.mediaType,
+                stampCheck = com.mtolba.printerhubpro.printing.PresetCapabilityStamp.check(p.capabilityStamp, stamp),
+                ok = applied.ok, adjusted = applied.adjusted, adjustments = applied.adjustments,
+                reasons = applied.reasons, error = applied.error
+            )
+        }
+        return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.presets(support, stamp, stored = stored)
     }
 
     private suspend fun submitPrintPlan(call: MethodCall): Map<String, Any?> {
