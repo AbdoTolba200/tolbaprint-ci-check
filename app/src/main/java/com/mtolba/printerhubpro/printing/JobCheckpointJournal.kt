@@ -99,7 +99,24 @@ data class JobCheckpoint(
      */
     val groupKey: String? = null,
     /** Position of this part inside [groupKey]. null whenever [groupKey] is null. */
-    val partIndex: Int? = null
+    val partIndex: Int? = null,
+    /**
+     * 34.25: what the user answered to a recovery plan, oldest first. Append-only: a later answer
+     * never replaces an earlier one, because the audit has to show both. Empty means never asked.
+     */
+    val approvals: List<RecordedApproval> = emptyList()
+)
+
+enum class ApprovalAnswer { APPROVED, DECLINED }
+
+/** 34.25: one answer the user gave to a recovery plan, with the plan's own audit lines at that moment. */
+data class RecordedApproval(
+    val answer: ApprovalAnswer,
+    val atMs: Long,
+    /** The alternative printer the plan proposed and the answer was about; null when the plan used the original. */
+    val alternativePrinterId: String? = null,
+    /** PrintRecoveryPlanner.Plan.audit as it stood when the user answered. */
+    val planAudit: List<String> = emptyList()
 )
 
 /**
@@ -209,7 +226,8 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                             readProgress(o.optJSONObject("progress")),
                             readNeeds(o.optJSONObject("needs")),
                             o.optString("groupKey").ifBlank { null },
-                            if (o.has("partIndex")) o.optInt("partIndex") else null
+                            if (o.has("partIndex")) o.optInt("partIndex") else null,
+                            readApprovals(o.optJSONArray("approvals"))
                         )
                     )
                 }
@@ -237,6 +255,7 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             it.needs?.let { needs -> entry.put("needs", writeNeeds(needs)) }
             it.groupKey?.let { g -> entry.put("groupKey", g) }
             it.partIndex?.let { n -> entry.put("partIndex", n) }
+            if (it.approvals.isNotEmpty()) entry.put("approvals", writeApprovals(it.approvals))
             arr.put(entry)
         }
         file.parentFile?.mkdirs()
@@ -245,6 +264,37 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
         if (!tmp.renameTo(file)) {
             file.delete()
             check(tmp.renameTo(file)) { "checkpoint rename failed" }
+        }
+    }
+}
+
+private fun writeApprovals(list: List<RecordedApproval>): JSONArray {
+    val arr = JSONArray()
+    list.forEach { a ->
+        val o = JSONObject().put("answer", a.answer.name).put("atMs", a.atMs)
+        a.alternativePrinterId?.let { o.put("alternativePrinterId", it) }
+        o.put("planAudit", JSONArray().also { lines -> a.planAudit.forEach { lines.put(it) } })
+        arr.put(o)
+    }
+    return arr
+}
+
+/** Entries with an unreadable answer are skipped; nothing is invented to fill them. */
+private fun readApprovals(arr: JSONArray?): List<RecordedApproval> {
+    if (arr == null) return emptyList()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val answer = runCatching { ApprovalAnswer.valueOf(o.optString("answer")) }.getOrNull() ?: continue
+            val lines = o.optJSONArray("planAudit")
+            add(
+                RecordedApproval(
+                    answer = answer,
+                    atMs = o.optLong("atMs"),
+                    alternativePrinterId = o.optString("alternativePrinterId").ifBlank { null },
+                    planAudit = if (lines == null) emptyList() else (0 until lines.length()).map { lines.optString(it) }
+                )
+            )
         }
     }
 }
@@ -552,6 +602,28 @@ class JobCheckpointJournal(
         persist()
         true
     }
+
+    /**
+     * 34.25: records the user's answer to a recovery plan on the checkpoint it was about. Append-only
+     * and allowed on any stage, a finished one included, because the answer is part of the history and
+     * changes nothing about what happened. Returns false for an unknown key. The checkpoint's stage and
+     * timestamp are left alone.
+     */
+    fun recordApproval(
+        key: String,
+        answer: ApprovalAnswer,
+        alternativePrinterId: String? = null,
+        planAudit: List<String> = emptyList()
+    ): Boolean = synchronized(lock) {
+        val cur = items[key] ?: return false
+        val entry = RecordedApproval(answer, clock(), alternativePrinterId?.takeIf { it.isNotBlank() }, planAudit)
+        items[key] = cur.copy(approvals = cur.approvals + entry)
+        persist()
+        true
+    }
+
+    /** The answers recorded for [key], oldest first. Empty when none, or for an unknown key. */
+    fun approvalsOf(key: String): List<RecordedApproval> = synchronized(lock) { items[key]?.approvals.orEmpty() }
 
     /** The needs recorded for [key], or null when none were: never an empty set of needs. */
     fun recordedNeeds(key: String): RecordedJobNeeds? = synchronized(lock) { items[key]?.needs }
