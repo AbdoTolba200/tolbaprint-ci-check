@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -773,7 +774,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   isDense: true,
                   labelText: sc(lang, 'snmpCommunityLabel'),
                   helperText: sc(lang, 'snmpCommunityHint'),
-                  suffixIcon: IconButton(
+                  suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
                     icon: const Icon(Icons.check_rounded, size: 20),
                     onPressed: () => _saveSetting('snmpCommunity', {
                       'snmpCommunity': _snmpField.text.trim().isEmpty
