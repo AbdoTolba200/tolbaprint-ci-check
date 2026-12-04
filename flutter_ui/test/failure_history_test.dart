@@ -193,6 +193,23 @@ void main() {
     expect(find.text('فشلت'), findsNothing);
   });
 
+  testWidgets('row 76: a history card reads as one item with the result', (t) async {
+    final h = t.ensureSemantics();
+    final g = HistoryGroup(
+        [he('1', 'cv', 'P1', HistoryResult.confirmed, DateTime(2026, 12, 4))]);
+    await t.pumpWidget(wrap(HistoryGroupTile(
+        group: g,
+        localeName: 'ar',
+        recheck: (_) async =>
+            const PrinterNow(exists: true, online: true, supportsDocType: true),
+        onReprint: (_) {})));
+    final node = t.getSemantics(find.byKey(const Key('history-group-semantics')));
+    expect(node.label, contains('cv'));
+    expect(node.label, contains('P1'));
+    expect(node.label, contains('تأكدت الطباعة'));
+    h.dispose();
+  });
+
   testWidgets('row 67/69: one tap reprints after a ready re-check', (t) async {
     HistoryEntry? printed;
     final g = HistoryGroup(
