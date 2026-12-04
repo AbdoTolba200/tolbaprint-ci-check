@@ -422,7 +422,8 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
       if (index == countSpacerIdx) return const SizedBox(height: 20);
       if (index == countIdx) {
         return Text(
-          l10n.discoveredCount(filtered.length, widget.bridge.printers.length),
+          widget.bridge.numeralText(
+              l10n.discoveredCount(filtered.length, widget.bridge.printers.length)),
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w900,
                 letterSpacing: -0.5,

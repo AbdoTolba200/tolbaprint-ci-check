@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -113,7 +114,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final extended = TolbaBreakpoints.isExtended(MediaQuery.sizeOf(context).width);
     final now = DateTime.now();
     final greeting = greetingIsMorning(now.hour) ? l10n.dashGreetingMorning : l10n.dashGreetingEvening;
-    final dateText = DateFormat.yMMMMEEEEd(l10n.localeName).format(now);
+    final dateText = applyNumerals(
+        DateFormat.yMMMMEEEEd(l10n.localeName).format(now), widget.bridge.numerals.value);
 
     final heroSection = loading
         ? const _HeroSkeleton()
@@ -169,6 +171,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       stats: stats,
       alertCount: alerts.length,
       columns: extended ? 4 : 2,
+      numerals: bridge.numerals.value,
     );
 
     final alertsSection = _AlertsPreview(
@@ -178,6 +181,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
 
     final jobsSections = _JobsSections(
+      numerals: bridge.numerals.value,
       jobs: bridge.jobs,
       loading: loading,
       hasPrinter: stats.defaultPrinter != null,
@@ -697,7 +701,13 @@ class _QuickAction extends StatelessWidget {
 /// SCREEN 03 (4) — stats strip: CountUpText cards fed ONLY by live counts
 /// (connected/total printers, active jobs, alerts, completed).
 class _StatsStrip extends StatelessWidget {
-  const _StatsStrip({required this.stats, required this.alertCount, required this.columns});
+  const _StatsStrip({
+    required this.stats,
+    required this.alertCount,
+    required this.columns,
+    required this.numerals,
+  });
+  final NumeralStyle numerals;
   final DashboardStats stats;
   final int alertCount;
   final int columns;
@@ -709,22 +719,26 @@ class _StatsStrip extends StatelessWidget {
       _StatTile(
         label: l10n.dashStatConnected,
         icon: Icons.wifi_rounded,
+        numerals: numerals,
         value: stats.onlineCount,
         suffix: '/${stats.totalPrinters}',
       ),
       _StatTile(
         label: l10n.dashStatActiveJobs,
         icon: Icons.bolt_rounded,
+        numerals: numerals,
         value: stats.activeJobs,
       ),
       _StatTile(
         label: l10n.navAlerts,
         icon: Icons.notifications_rounded,
+        numerals: numerals,
         value: alertCount,
       ),
       _StatTile(
         label: l10n.dashStatCompleted,
         icon: Icons.check_circle_outline_rounded,
+        numerals: numerals,
         value: stats.completedJobs,
       ),
     ];
@@ -767,8 +781,10 @@ class _StatTile extends StatelessWidget {
     required this.label,
     required this.value,
     required this.icon,
+    required this.numerals,
     this.suffix = '',
   });
+  final NumeralStyle numerals;
   final String label;
   final int value;
   final IconData icon;
@@ -797,6 +813,7 @@ class _StatTile extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: CountUpText(
                     value: value,
+                    numerals: numerals,
                     suffix: suffix,
                     // The number is the point of the tile: large, heavy, full-contrast ink on a solid surface.
                     key: const Key('dash-stat-value'),
@@ -873,6 +890,7 @@ class _AlertsPreview extends StatelessWidget {
 /// print CTA only when a printer actually exists.
 class _JobsSections extends StatelessWidget {
   const _JobsSections({
+    required this.numerals,
     required this.jobs,
     required this.loading,
     required this.hasPrinter,
@@ -881,6 +899,7 @@ class _JobsSections extends StatelessWidget {
     required this.onQuickPrint,
   });
 
+  final NumeralStyle numerals;
   final List<JobVm> jobs;
   final bool loading;
   final bool hasPrinter;
@@ -935,7 +954,8 @@ class _JobsSections extends StatelessWidget {
           const SizedBox(height: 12),
           ...active.take(3).map((job) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: _ActiveJobCard(job: job, onTap: () => onOpenLiveJob(job)),
+                child: _ActiveJobCard(
+                    job: job, numerals: numerals, onTap: () => onOpenLiveJob(job)),
               )),
           const SizedBox(height: 12),
         ],
@@ -1075,7 +1095,8 @@ class _AlertCard extends StatelessWidget {
 /// Active job card: real reported progress only — determinate bar when the
 /// core reports a fraction, indeterminate (never a fake %) when it does not.
 class _ActiveJobCard extends StatelessWidget {
-  const _ActiveJobCard({required this.job, required this.onTap});
+  const _ActiveJobCard({required this.job, required this.numerals, required this.onTap});
+  final NumeralStyle numerals;
   final JobVm job;
   final VoidCallback onTap;
 
@@ -1138,7 +1159,9 @@ class _ActiveJobCard extends StatelessWidget {
               if (job.totalPages > 0) ...[
                 const SizedBox(height: 8),
                 Text(
-                  '${l10n.liveStatPages}: ${job.pagesPrinted} / ${job.totalPages}',
+                  applyNumerals(
+                      '${l10n.liveStatPages}: ${job.pagesPrinted} / ${job.totalPages}',
+                      numerals),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ],

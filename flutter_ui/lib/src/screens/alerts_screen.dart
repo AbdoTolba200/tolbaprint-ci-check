@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
@@ -161,6 +162,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
               child: _GroupHeader(
                 label: _severityLabel(l10n, groups[g].$1),
                 count: groups[g].$2.length,
+                numerals: widget.bridge.numerals.value,
                 color: _severityStyle(context, groups[g].$1).$1,
               ),
             ),
@@ -193,7 +195,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
           ],
         ],
         Text(
-          '${alerts.length} ${s1(lang, 'alertsGroupCount')}',
+          widget.bridge.numeralText('${alerts.length} ${s1(lang, 'alertsGroupCount')}'),
           style: Theme.of(context).textTheme.labelSmall,
         ),
       ],
@@ -210,8 +212,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
 }
 
 class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.label, required this.count, required this.color});
+  const _GroupHeader({
+    required this.label,
+    required this.count,
+    required this.color,
+    required this.numerals,
+  });
 
+  final NumeralStyle numerals;
   final String label;
   final int count;
   final Color color;
@@ -227,7 +235,7 @@ class _GroupHeader extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          '$label • $count',
+          applyNumerals('$label • $count', numerals),
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,

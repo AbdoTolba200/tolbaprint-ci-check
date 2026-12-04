@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -202,8 +203,12 @@ class CountUpText extends StatelessWidget {
     this.prefix = '',
     this.suffix = '',
     this.fractionDigits = 0,
+    this.numerals = NumeralStyle.western,
   });
 
+  /// Digit style (50.72). The animation runs on the number; only the shown text
+  /// changes its digits.
+  final NumeralStyle numerals;
   final num value;
   final TextStyle? style;
   final Duration duration;
@@ -223,7 +228,8 @@ class CountUpText extends StatelessWidget {
   Widget build(BuildContext context) {
     final animationsOff = MediaQuery.disableAnimationsOf(context);
     if (animationsOff) {
-      return Text('$prefix${_format(value.toDouble())}$suffix', style: style);
+      return Text(applyNumerals('$prefix${_format(value.toDouble())}$suffix', numerals),
+          style: style);
     }
 
     return TweenAnimationBuilder<double>(
@@ -231,7 +237,8 @@ class CountUpText extends StatelessWidget {
       duration: duration,
       curve: curve,
       builder: (context, animated, _) =>
-          Text('$prefix${_format(animated)}$suffix', style: style),
+          Text(applyNumerals('$prefix${_format(animated)}$suffix', numerals),
+              style: style),
     );
   }
 }

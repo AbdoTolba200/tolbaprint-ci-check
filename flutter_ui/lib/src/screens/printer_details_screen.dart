@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'dart:async';
 import 'dart:io' show File;
 
@@ -643,6 +644,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                           _DiagnosticsTab(
                             diagnostics: bundle.diagnostics,
                             details: bundle.details,
+                            numerals: widget.bridge.numerals.value,
                           ),
                           _JobsTab(
                             bridge: widget.bridge,
@@ -673,7 +675,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     final busyTestPage = _busy.contains('testPage');
     final busyFavorite = _busy.contains('favorite');
     final busyDefault = _busy.contains('default');
-    final lastUpdate = _lastUpdateText(printer.lastSeenText);
+    final lastUpdate = widget.bridge.numeralText(_lastUpdateText(printer.lastSeenText));
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
@@ -959,8 +961,13 @@ class _SuppliesTab extends StatelessWidget {
 /// Diagnostics — userMessage / likelyCause / suggestedSteps + the 7 domains
 /// cards + technical payload in advanced mode.
 class _DiagnosticsTab extends StatefulWidget {
-  const _DiagnosticsTab({required this.diagnostics, required this.details});
+  const _DiagnosticsTab({
+    required this.diagnostics,
+    required this.details,
+    required this.numerals,
+  });
 
+  final NumeralStyle numerals;
   final Map<String, dynamic>? diagnostics;
   final PrinterDetailsVm details;
 
@@ -1035,7 +1042,7 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
                     decoration: const BoxDecoration(
                         color: TolbaColors.primary, shape: BoxShape.circle),
                     child: Text(
-                      '${i + 1}',
+                      applyNumerals('${i + 1}', widget.numerals),
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
@@ -1052,7 +1059,9 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
           const SizedBox(height: 14),
         ],
         Text(
-          '${PviStrings.of(context, 'diagDomains')} (${domains.length})',
+          applyNumerals(
+              '${PviStrings.of(context, 'diagDomains')} (${domains.length})',
+              widget.numerals),
           style: Theme.of(context)
               .textTheme
               .titleSmall
