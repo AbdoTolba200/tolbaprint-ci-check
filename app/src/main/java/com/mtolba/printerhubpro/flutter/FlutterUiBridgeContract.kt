@@ -27,6 +27,11 @@ object FlutterUiBridgeContract {
     // One-tap reprint from history. getReprintDecision(jobId) -> {ok, allowed, needsConfirmation, reasonAr} (no probe, nothing sent).
     // reprintJob(jobId, confirmed=false) -> {ok:true, job} or {ok:false, code, message, printerId?, printerState?}; see ReprintGate for the codes.
     const val METHOD_GET_REPRINT_DECISION = "getReprintDecision"
+    // Finished prints (printer-confirmed only; see FinishedPrints). getFinishedPrints(limit=20, printerId?, fileType?) -> {ok, prints:[...]};
+    // getLastSuccessfulSettings(printerId, fileType) -> {ok, found, print?} where print is one getFinishedPrints entry.
+    const val METHOD_GET_FINISHED_PRINTS = "getFinishedPrints"
+    const val METHOD_GET_LAST_SUCCESSFUL_SETTINGS = "getLastSuccessfulSettings"
+    const val ARG_FILE_TYPE = "fileType"
     const val METHOD_REPRINT_JOB = "reprintJob"
     const val ARG_CONFIRMED = "confirmed"
     const val METHOD_GET_PRINTER_DIAGNOSTICS = "getPrinterDiagnostics"

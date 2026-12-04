@@ -562,6 +562,31 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            FlutterUiBridgeContract.METHOD_GET_FINISHED_PRINTS -> respondAsync(result) {
+                val limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 20
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)?.takeIf { it.isNotBlank() }
+                val fileType = call.argument<String>(FlutterUiBridgeContract.ARG_FILE_TYPE)?.takeIf { it.isNotBlank() }
+                mapOf(
+                    "ok" to true,
+                    "prints" to com.mtolba.printerhubpro.printing.FinishedPrints
+                        .list(repo.jobs.first(), printerId, fileType, limit)
+                        .map { com.mtolba.printerhubpro.printing.FinishedPrints.toMap(it) }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_LAST_SUCCESSFUL_SETTINGS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)?.takeIf { it.isNotBlank() }
+                    ?: error("printerId is required")
+                val fileType = call.argument<String>(FlutterUiBridgeContract.ARG_FILE_TYPE)?.takeIf { it.isNotBlank() }
+                    ?: error("fileType is required")
+                val hit = com.mtolba.printerhubpro.printing.FinishedPrints.lastSuccessful(repo.jobs.first(), printerId, fileType)
+                mapOf(
+                    "ok" to true,
+                    "found" to (hit != null),
+                    "print" to hit?.let { com.mtolba.printerhubpro.printing.FinishedPrints.toMap(it) }
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_REPRINT_DECISION -> respondAsync(result) {
                 val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
                     ?: error("jobId is required")
