@@ -743,6 +743,14 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_GET_PRINT_PRESETS -> respondAsync(result) { getPrintPresets(call) }
 
+            FlutterUiBridgeContract.METHOD_GET_PRESET_ADJUSTMENTS_FOR_JOB -> respondAsync(result) {
+                val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
+                    ?.takeIf { it.isNotBlank() } ?: error("jobId is required")
+                com.mtolba.printerhubpro.flutter.PrintPresetsPayload.jobAdjustments(
+                    jobId, repo.presetAdjustmentsForJob(jobId)
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_FILE -> respondAsync(result) {
                 val uris = pendingExternalUris
                 val first = uris.firstOrNull()

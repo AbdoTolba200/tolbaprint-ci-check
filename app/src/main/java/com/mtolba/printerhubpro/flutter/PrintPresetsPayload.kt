@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.flutter
 import com.mtolba.printerhubpro.printing.NamedPreset
 import com.mtolba.printerhubpro.printing.NamedPresetKind
 import com.mtolba.printerhubpro.printing.NamedPresets
+import com.mtolba.printerhubpro.printing.PresetAdjustment
 import com.mtolba.printerhubpro.printing.PresetCapabilityCheck
 import com.mtolba.printerhubpro.printing.PrintSettingsRequest
 import com.mtolba.printerhubpro.printing.PrintSettingsSupport
@@ -45,6 +46,18 @@ object PrintPresetsPayload {
     fun missingArguments(missing: List<String>): Map<String, Any?> = mapOf(
         "checked" to false, "ok" to null, "error" to "MISSING_ARGUMENT", "missing" to missing,
         "checkedFields" to emptyList<String>(), "notCheckedFields" to JOB_SETTINGS_NOT_CHECKED_FIELDS
+    )
+
+    /**
+     * presetAdjustmentsForJob response. [adjustments] null = the job never recorded any (recorded false,
+     * adjustments null); empty = recorded and nothing was adjusted (recorded true, adjustments []).
+     */
+    fun jobAdjustments(jobId: String, adjustments: List<PresetAdjustment>?): Map<String, Any?> = mapOf(
+        "jobId" to jobId,
+        "recorded" to (adjustments != null),
+        "adjustments" to adjustments?.map {
+            mapOf("field" to it.field, "from" to it.from, "to" to it.to, "reason" to it.reason)
+        }
     )
 
     private fun tokens(raw: String): Set<String> =

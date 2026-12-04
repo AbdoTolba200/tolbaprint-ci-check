@@ -83,4 +83,16 @@ class PrintPresetsPayloadTest {
         val m = PrintPresetsPayload.presets(support(), null)
         assertEquals(false, m["customPresetAvailable"]); assertEquals(emptyList<Any>(), m["storedPresets"])
     }
+
+    @Test fun `job adjustments keep null, empty and a list apart`() {
+        val none = PrintPresetsPayload.jobAdjustments("j1", null)
+        assertEquals(false, none["recorded"]); assertNull(none["adjustments"])
+        val empty = PrintPresetsPayload.jobAdjustments("j1", emptyList())
+        assertEquals(true, empty["recorded"]); assertEquals(emptyList<Any>(), empty["adjustments"])
+        val some = PrintPresetsPayload.jobAdjustments(
+            "j2", listOf(com.mtolba.printerhubpro.printing.PresetAdjustment("duplexMode", "DUPLEX_LONG", "SIMPLEX", "why"))
+        )
+        assertEquals("j2", some["jobId"]); assertEquals(true, some["recorded"])
+        assertEquals(listOf(mapOf("field" to "duplexMode", "from" to "DUPLEX_LONG", "to" to "SIMPLEX", "reason" to "why")), some["adjustments"])
+    }
 }

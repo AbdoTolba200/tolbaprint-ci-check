@@ -63,6 +63,8 @@ object FlutterUiBridgeContract {
     const val METHOD_VALIDATE_PRINT_SETTINGS = "validatePrintSettings"
     /** Spec 7.4: the six named presets for a printer, each checked against its current capabilities. Arg printerId. */
     const val METHOD_GET_PRINT_PRESETS = "getPrintPresets"
+    /** Read-only. Arg jobId. Reply {jobId, recorded, adjustments: [{field, from, to, reason}] | null}. */
+    const val METHOD_GET_PRESET_ADJUSTMENTS_FOR_JOB = "getPresetAdjustmentsForJob"
     const val ARG_PAGES_PER_SHEET = "pagesPerSheet"
     const val ARG_COLLATE = "collate"
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
