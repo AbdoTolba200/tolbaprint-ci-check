@@ -738,7 +738,8 @@ object PrinterNetworkTools {
                 ssdpModelName = ssdpModelName,
                 ssdpDeviceType = ssdp?.deviceType.orEmpty(),
                 faviconHash = faviconFor(ip, web80, web443)?.digest.orEmpty(),
-                faviconVendor = faviconFor(ip, web80, web443)?.vendor.orEmpty()
+                faviconVendor = faviconFor(ip, web80, web443)?.vendor.orEmpty(),
+                manualModel = runCatching { manualModelLookup(ip) }.getOrDefault("")
             )
         )
         // §51.16/§51.29: a host that answered at all is a device on the network and is
@@ -1071,7 +1072,16 @@ object PrinterNetworkTools {
         }
     }
 
+    /**
+     * 51.24: the model the user typed for the device at this IP, or "". Set by the repository, which owns the
+     * store; empty until then, so a probe never invents one.
+     */
+    @Volatile
+    var manualModelLookup: (String) -> String = { "" }
+
     internal fun classifyDeviceKind(printer: PrinterDevice): String =
+        // 51.24: a device the user said is not a printer is shown as exactly that.
+        if (com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(printer)) com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_LABEL else
         // 51.24: a correction the user made by hand outranks the machine verdict, so the
         // next probe cannot silently undo it. The correction is only ever read from this
         // one saved printer (51.26), never from a shared store.

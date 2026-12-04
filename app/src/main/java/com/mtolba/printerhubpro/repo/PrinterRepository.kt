@@ -168,6 +168,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -306,7 +307,14 @@ class PrinterRepository(
         )
     }
 
+    /**
+     * The printer list every screen shows. 51.24: a device the user said is not a printer is not in it.
+     * Ignored devices stay (the existing behaviour); [allDevices] is the list with nothing left out,
+     * for the device-classification screen, which must still show a device so the user can undo that.
+     */
     val printers: Flow<List<PrinterDevice>> = printerDao.observeAll()
+        .map { list -> list.filter { !com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(it) } }
+    val allDevices: Flow<List<PrinterDevice>> = printerDao.observeAll()
     val jobs: Flow<List<PrintJob>> = jobDao.observeAll()
     val settings: Flow<AppSettings> = settingsStore.settings
     private val printGuardMutex = Mutex()
@@ -384,7 +392,15 @@ class PrinterRepository(
                 context.assets.open("favicon_catalog.json").bufferedReader().use { it.readText() }
             )
         }.getOrDefault(com.mtolba.printerhubpro.core.FaviconCatalog.EMPTY)
+        // 51.24: the model the user typed for a device is read back at fingerprint time, by IP.
+        PrinterNetworkTools.manualModelLookup = { ip ->
+            runBlocking { printerDao.getByIp(ip)?.id }?.let { manualModels.get(it) }.orEmpty()
+        }
     }
+    // 51.24: models the user typed, local to this phone. Nothing is shared (51.25 is not built).
+    private val manualModels = com.mtolba.printerhubpro.core.ManualModelStore(
+        com.mtolba.printerhubpro.core.FileManualModelStorage(File(context.filesDir, "manual-device-models.txt"))
+    )
     // 34.19: replacement-printer jobs linked to the original job, append-only.
     private val replacementLinks = com.mtolba.printerhubpro.network.ReplacementJobLinks(File(context.filesDir, "replacement-job-links.jsonl"))
     private val queueNoProgressAfterMs = 5 * 60 * 1000L
@@ -408,7 +424,7 @@ class PrinterRepository(
     suspend fun decidePrintTarget(needs: JobNeeds, printerIds: List<String>? = null): PrintDecision {
         val now = System.currentTimeMillis()
         val candidates = printerDao.getAllOnce()
-            .filter { !it.ignored }
+            .filter { !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
             .filter { printerIds == null || printerIds.contains(it.id) }
         val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
         return PrintDecisionEngine.decide(needs, snapshots, printDecisionPolicy)
@@ -424,7 +440,7 @@ class PrinterRepository(
     ): com.mtolba.printerhubpro.printing.PrintPlanService.Result {
         val now = System.currentTimeMillis()
         val candidates = printerDao.getAllOnce()
-            .filter { !it.ignored }
+            .filter { !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
             .filter { printerIds == null || printerIds.contains(it.id) }
         val snapshots = candidates.map { PrintDecisionInputs.snapshot(it, now) }
         return com.mtolba.printerhubpro.printing.PrintPlanService.build(
@@ -465,6 +481,50 @@ class PrinterRepository(
             queueAuditStore.append(listOf(com.mtolba.printerhubpro.printing.QueueAudit.recovery(System.currentTimeMillis(), jobId, audited)))
         }
         return audited
+    }
+
+    /**
+     * 51.24: stores the user's correction of what a device is, then replies. accepted is true only after the
+     * row was written and read back carrying that label and date. A label outside the four accepted ones
+     * (the three band labels and "ليست طابعة") is refused and nothing is written.
+     */
+    suspend fun setDeviceCorrection(printerId: String, kindLabel: String): Map<String, Any?> {
+        val now = System.currentTimeMillis()
+        val row = printerDao.getAllOnce().firstOrNull { it.id == printerId }
+            ?: return com.mtolba.printerhubpro.core.DeviceOverrides.correctionPayload(printerId, kindLabel, 0L, false) + ("error" to "PRINTER_NOT_FOUND")
+        val edited = com.mtolba.printerhubpro.core.DeviceOverrides.withCorrection(row, kindLabel, now)
+            ?: return com.mtolba.printerhubpro.core.DeviceOverrides.correctionPayload(printerId, kindLabel, 0L, false) + ("error" to "LABEL_REFUSED")
+        val written = try {
+            printerDao.upsert(edited)
+            printerDao.getAllOnce().firstOrNull { it.id == printerId }
+                ?.let { it.kindOverride == edited.kindOverride && it.kindOverrideAt == edited.kindOverrideAt } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        return com.mtolba.printerhubpro.core.DeviceOverrides.correctionPayload(printerId, kindLabel, now, written) +
+            if (written) emptyMap() else mapOf("error" to "WRITE_FAILED")
+    }
+
+    /**
+     * 51.24: the model name the user typed for a device. Kept on this phone only and used as evidence the next
+     * time the device is fingerprinted, listed as the user's statement. accepted is true only after the value
+     * read back. A blank model is refused. Nothing is shared (51.25 is not built).
+     */
+    suspend fun setDeviceManualModel(printerId: String, model: String): Map<String, Any?> {
+        val exists = printerDao.getAllOnce().any { it.id == printerId }
+        val stored = exists && manualModels.set(printerId, model)
+        return mapOf(
+            "printerId" to printerId,
+            "accepted" to stored,
+            "model" to (if (stored) manualModels.get(printerId) else ""),
+            "error" to when {
+                !exists -> "PRINTER_NOT_FOUND"
+                !stored -> "MODEL_REFUSED_OR_NOT_WRITTEN"
+                else -> ""
+            }
+        )
     }
 
     /** 36.4: why [startRecoveryPart] did not start. [code] is stable for a caller to branch on. */
@@ -2516,7 +2576,7 @@ class PrinterRepository(
         val currentSettings = settings.first()
         val now = System.currentTimeMillis()
         val printers = printerDao.getAllOnce()
-            .filter { !it.ignored }
+            .filter { !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
             .sortedWith(
                 compareByDescending<PrinterDevice> { it.isDefault }
                     .thenByDescending { it.isFavorite }
@@ -4093,7 +4153,7 @@ class PrinterRepository(
     }
 
     override suspend fun listPrinters(): List<PrinterDevice> {
-        return printerDao.getAllOnce().filter { !it.ignored }
+        return printerDao.getAllOnce().filter { !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
     }
 
     override suspend fun getPrinter(printerId: String): PrinterDevice? {

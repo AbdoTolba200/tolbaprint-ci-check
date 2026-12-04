@@ -95,6 +95,8 @@ data class FingerprintSignals(
      */
     val faviconHash: String = "",
     val faviconVendor: String = "",
+    /** 51.24: the model the user typed for this device (kept on this phone). Empty when none. */
+    val manualModel: String = "",
     /** Subject CN / O of the certificate the device presented (§51.8). */
     val tlsCommonName: String = "",
     val tlsOrganization: String = "",
@@ -374,6 +376,18 @@ object DiscoveryFingerprint {
             )
         }
 
+        // --- §51.24 the model the user typed. Listed as the user's own statement, with a small weight,
+        // and never worth a printer protocol that answered: the evidence list says who said it.
+        if (signals.manualModel.isNotBlank()) {
+            evidence += FingerprintEvidence(
+                layer = FingerprintLayer.USER_CORRECTION,
+                source = "طراز أدخله المستخدم",
+                claim = "المستخدم ذكر أن الطراز: ${signals.manualModel.take(60)}",
+                weight = 10,
+                observedAtMs = at
+            )
+        }
+
         // --- §51.9 SNMP identity: the most precise source.
         val snmpIdentity = listOf(
             signals.snmpSysDescr, signals.snmpHrDeviceDescr,
@@ -625,7 +639,9 @@ object DiscoveryFingerprint {
          * stay empty and the favicon signal is simply absent.
          */
         faviconHash: String = "",
-        faviconVendor: String = ""
+        faviconVendor: String = "",
+        /** 51.24: the model the user typed for this device, or empty. It is evidence the user gave, not something the device reported. */
+        manualModel: String = ""
     ): FingerprintSignals {
         val proto = protocol.lowercase(Locale.US)
         val strongProtocol = protocolConfidence >= 60
@@ -707,6 +723,7 @@ object DiscoveryFingerprint {
             ssdpDeviceType = ssdpDeviceType.trim(),
             faviconHash = faviconHash.trim(),
             faviconVendor = faviconVendor.trim(),
+            manualModel = manualModel.trim().take(60),
             vendorTokens = vendorTokens,
             nonPrinterTokens = nonPrinterTokens
         )

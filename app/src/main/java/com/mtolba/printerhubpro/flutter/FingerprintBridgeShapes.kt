@@ -123,7 +123,7 @@ object FingerprintBridgeShapes {
     }
 
     /** §51.24: the three labels a correction may use, in the order the UI lists them. */
-    fun correctionLabels(): List<String> = DeviceBand.values().map { it.arabicLabel }
+    fun correctionLabels(): List<String> = com.mtolba.printerhubpro.core.DeviceOverrides.validLabels()
 
     /**
      * One row for the devices list.
@@ -144,6 +144,29 @@ object FingerprintBridgeShapes {
         verdict: FingerprintVerdict? = null,
         ignored: Boolean = false
     ): Map<String, Any?> {
+        // 51.24: the user said this is not a printer. It is reported as that, with only the ignore action,
+        // and it is never offered for printing.
+        if (com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(kindOverride, kindOverrideAtMs)) {
+            return mapOf(
+                "printerId" to printerId,
+                "name" to name,
+                "ip" to ip,
+                "band" to com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_BAND,
+                "bandLabel" to com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_LABEL,
+                "confidence" to 0,
+                "action" to DeviceAction.IGNORE.name,
+                "listing" to DeviceListing.LISTED_UNKNOWN.name,
+                "evidenceCount" to (verdict?.evidence?.size ?: 0),
+                "contradictionCount" to (verdict?.contradictions?.size ?: 0),
+                "looksLikeNonPrinter" to true,
+                "canPrint" to false,
+                "hasExplanation" to (verdict?.evidence?.isNotEmpty() ?: false),
+                "corrected" to true,
+                "correctedLabel" to com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_LABEL,
+                "correctedAtMs" to kindOverrideAtMs,
+                "ignored" to ignored
+            )
+        }
         val storedBand = DiscoveryFingerprint.bandForRow(kindOverride, kindOverrideAtMs, diagnosticsJson)
         val band = storedBand ?: verdict?.band
         val looksLikeNonPrinter = verdict?.looksLikeNonPrinter ?: false
