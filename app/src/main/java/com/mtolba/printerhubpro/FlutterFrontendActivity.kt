@@ -2856,7 +2856,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             ),
             "paperSizes" to enumOptions(capabilityState.paperSizes, { it.name }, { it.label }),
             "colorModes" to enumOptions(capabilityState.colorModes, { it.name }, { it.label }),
-            "duplexModes" to enumOptions(capabilityState.duplexModes, { it.name }, { it.label }),
+            "duplexModes" to enumOptions(
+                // Row 7.2: the printer's own list, narrowed by what the document needs (a one-page document is not offered two-sided).
+                com.mtolba.printerhubpro.printing.CommonPrintOptions.duplexFor(
+                    capabilityState.duplexModes,
+                    { it.name },
+                    session?.documentFacts?.get("duplexRelevant") as? Boolean
+                ),
+                { it.name },
+                { it.label }
+            ),
             "qualities" to enumOptions(capabilityState.qualities, { it.name }, { it.label }),
             "inputTrays" to enumOptions(capabilityState.paperSources, { it.name }, { it.label }),
             "orientations" to enumOptions(

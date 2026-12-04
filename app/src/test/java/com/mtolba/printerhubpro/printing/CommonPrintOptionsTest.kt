@@ -61,4 +61,12 @@ class CommonPrintOptionsTest {
         assertEquals(listOf("LONG_EDGE", "NONE"), CommonPrintOptions.build(laser, CommonPrintOptions.DocumentNeeds(duplexRelevant = true)).duplexModes)
         assertEquals(listOf("LONG_EDGE", "NONE"), CommonPrintOptions.build(laser).duplexModes)
     }
+
+    @Test
+    fun theSetupPayloadFilterKeepsSimplexAndAutoForAOnePageDocument() {
+        val all = listOf("AUTO", "SIMPLEX", "DUPLEX_LONG", "DUPLEX_SHORT")
+        assertEquals(listOf("AUTO", "SIMPLEX"), CommonPrintOptions.duplexFor(all, { it }, false))
+        assertEquals(all, CommonPrintOptions.duplexFor(all, { it }, true))
+        assertEquals(all, CommonPrintOptions.duplexFor(all, { it }, null))
+    }
 }

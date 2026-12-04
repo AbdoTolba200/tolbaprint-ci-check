@@ -32,7 +32,14 @@ object CommonPrintOptions {
         val notReported: List<String>
     )
 
-    private val ONE_SIDED = setOf("none", "one-sided", "simplex", "off")
+    private val ONE_SIDED = setOf("none", "one-sided", "simplex", "off", "auto")
+
+    /**
+     * The duplex values the setup step offers for this document: the printer's own list, minus the
+     * two-sided ones when the document is known to have one page. Unknown (null) changes nothing.
+     */
+    fun <T> duplexFor(values: List<T>, name: (T) -> String, duplexRelevant: Boolean?): List<T> =
+        if (duplexRelevant == false) values.filter { name(it).trim().lowercase(Locale.US).replace('_', '-') in ONE_SIDED } else values
 
     fun build(support: PrintSettingsSupport, document: DocumentNeeds = DocumentNeeds()): Result {
         fun sorted(set: Set<String>) = set.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase(Locale.US) }
