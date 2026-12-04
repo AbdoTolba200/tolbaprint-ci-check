@@ -51,10 +51,11 @@ void main() {
 
     test('TolbaMotion durations and presets exist', () {
       expect(TolbaMotion.instant, const Duration(milliseconds: 100));
-      expect(TolbaMotion.fast, const Duration(milliseconds: 180));
-      expect(TolbaMotion.medium, const Duration(milliseconds: 280));
-      expect(TolbaMotion.slow, const Duration(milliseconds: 450));
-      expect(TolbaMotion.xslow, const Duration(milliseconds: 650));
+      expect(TolbaMotion.fast, const Duration(milliseconds: 150));
+      // Spec 50.73: nothing longer than 250 ms.
+      expect(TolbaMotion.medium, const Duration(milliseconds: 220));
+      expect(TolbaMotion.slow, const Duration(milliseconds: 250));
+      expect(TolbaMotion.xslow, const Duration(milliseconds: 250));
 
       final controller = AnimationController(vsync: const TestVSync());
       final wrapped = TolbaMotion.fadeSlide(controller, const Text('x'));
