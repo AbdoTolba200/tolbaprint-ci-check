@@ -562,7 +562,8 @@ class _BackRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        Text(label, style: Theme.of(context).textTheme.labelMedium),
+        // Wraps on a narrow screen or a large text scale instead of overflowing.
+        Flexible(child: Text(label, style: Theme.of(context).textTheme.labelMedium)),
       ],
     );
   }
@@ -714,7 +715,8 @@ class _StatusCenter extends StatelessWidget {
                       : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 4),
-                Text(
+                Flexible(
+                  child: Text(
                   printerConfirmed ? l10n.liveSourceConfirmed : l10n.liveSourceEstimated,
                   style: TextStyle(
                     color: printerConfirmed
@@ -722,6 +724,7 @@ class _StatusCenter extends StatelessWidget {
                         : Theme.of(context).colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.bold,
                     fontSize: 11,
+                  ),
                   ),
                 ),
               ],
