@@ -945,5 +945,10 @@
   "sharedIntakeDismiss": "تجاهل",
   "sharedIntakeFailed": "تعذّر فتح الملف المشارك.",
   "sharedIntakeFirstOnly": "تمت مشاركة {count} ملفات. يُفتح الأول فقط.",
-  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}}
+  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}},
+  "navPresets": "الإعدادات الجاهزة",
+  "presetsScreenTitle": "الإعدادات الجاهزة",
+  "presetsScreenSubtitle": "إعدادات جاهزة ومحفوظة للطابعة المحددة.",
+  "presetsNoPrinterTitle": "لم تُحدَّد طابعة",
+  "presetsNoPrinterBody": "اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة."
 }

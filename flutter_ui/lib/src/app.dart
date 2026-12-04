@@ -23,6 +23,7 @@ import 'screens/printer_details_screen.dart';
 import 'screens/print_confirm_screen.dart';
 import 'screens/print_setup_screen.dart';
 import 'screens/print_source_screen.dart';
+import 'screens/presets_screen.dart';
 import 'screens/saved_printers_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/scan_center_screen.dart';
@@ -217,6 +218,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
         return PrintSourceScreen(bridge: _bridge, setSection: setSection);
       case AppSection.printSetup:
         return PrintSetupScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.presets:
+        return PresetsScreen(bridge: _bridge, setSection: setSection);
       case AppSection.preview:
         return PreviewScreen(bridge: _bridge, setSection: setSection);
       case AppSection.printConfirm:

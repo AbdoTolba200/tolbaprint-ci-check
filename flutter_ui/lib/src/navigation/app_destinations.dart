@@ -9,6 +9,7 @@ enum AppSection {
   printerDetails,
   printSource,
   printSetup,
+  presets,
   preview,
   printConfirm,
   shareConfirm,
@@ -57,6 +58,7 @@ class AppDestination {
     AppDestination(section: AppSection.discovery, label: 'اكتشاف متقدم', icon: Icons.radar_rounded, group: 'secondary'),
     AppDestination(section: AppSection.printerDetails, label: 'تفاصيل الطابعة', icon: Icons.memory_outlined, group: 'secondary'),
     AppDestination(section: AppSection.printSetup, label: 'إعدادات الطباعة', icon: Icons.tune_rounded, group: 'secondary'),
+    AppDestination(section: AppSection.presets, label: 'الإعدادات الجاهزة', icon: Icons.bookmarks_outlined, group: 'secondary'),
     AppDestination(section: AppSection.preview, label: 'المعاينة', icon: Icons.preview_outlined, group: 'secondary'),
     AppDestination(section: AppSection.printConfirm, label: 'تأكيد الطباعة', icon: Icons.verified_outlined, group: 'secondary'),
     AppDestination(section: AppSection.alerts, label: 'التنبيهات', icon: Icons.notification_important_outlined, group: 'secondary'),
@@ -89,6 +91,8 @@ String destinationLabel(AppLocalizations l10n, AppDestination destination) {
       return l10n.navPrinterDetails;
     case AppSection.printSetup:
       return l10n.navPrintSetup;
+    case AppSection.presets:
+      return l10n.navPresets;
     case AppSection.preview:
       return l10n.navPreview;
     case AppSection.printConfirm:

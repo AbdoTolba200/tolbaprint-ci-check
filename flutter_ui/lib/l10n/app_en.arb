@@ -697,5 +697,10 @@
   "sharedIntakeDismiss": "Dismiss",
   "sharedIntakeFailed": "The shared file could not be opened.",
   "sharedIntakeFirstOnly": "{count} files were shared. Only the first one opens.",
-  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}}
+  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}},
+  "navPresets": "Presets",
+  "presetsScreenTitle": "Presets",
+  "presetsScreenSubtitle": "Ready-made and saved settings for the selected printer.",
+  "presetsNoPrinterTitle": "No printer selected",
+  "presetsNoPrinterBody": "Pick a printer first. Presets are listed per printer."
 }
