@@ -59,6 +59,12 @@ object FlutterUiBridgeContract {
     const val METHOD_CONFIRM_SHARED_FILE = "confirmSharedFile"
     const val METHOD_DISMISS_SHARED_FILE = "dismissSharedFile"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
+    /** Spec 7.1/7.2: validate-before-send. Args printerId, copies, pagesPerSheet, collate (all required: none is defaulted). */
+    const val METHOD_VALIDATE_PRINT_SETTINGS = "validatePrintSettings"
+    /** Spec 7.4: the six named presets for a printer, each checked against its current capabilities. Arg printerId. */
+    const val METHOD_GET_PRINT_PRESETS = "getPrintPresets"
+    const val ARG_PAGES_PER_SHEET = "pagesPerSheet"
+    const val ARG_COLLATE = "collate"
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
     const val ARG_COPIES = "copies"
 

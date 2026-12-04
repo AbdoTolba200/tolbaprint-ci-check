@@ -739,6 +739,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 result.success(mapOf("ok" to true, "enabled" to quickPrintCardAvailable))
             }
 
+            FlutterUiBridgeContract.METHOD_VALIDATE_PRINT_SETTINGS -> respondAsync(result) { validatePrintSettings(call) }
+
+            FlutterUiBridgeContract.METHOD_GET_PRINT_PRESETS -> respondAsync(result) { getPrintPresets(call) }
+
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_FILE -> respondAsync(result) {
                 val uris = pendingExternalUris
                 val first = uris.firstOrNull()
@@ -2811,6 +2815,67 @@ class FlutterFrontendActivity : FlutterActivity() {
         )
     }
 
+    /**
+     * Spec 7.1/7.2: validate-before-send. Needs printerId, copies, pagesPerSheet and collate from the UI;
+     * a missing one is reported, never defaulted. The validator covers only those three settings and the
+     * response says so (checkedFields / notCheckedFields). Written, not compiled, not run; needs D's
+     * repo.checkJobSettings (apply after D).
+     */
+    private suspend fun validatePrintSettings(call: MethodCall): Map<String, Any?> {
+        val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+        val copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES)
+        val perSheet = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES_PER_SHEET)
+        val collate = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLLATE)
+        val missing = buildList {
+            if (printerId.isNullOrBlank()) add(FlutterUiBridgeContract.ARG_PRINTER_ID)
+            if (copies == null) add(FlutterUiBridgeContract.ARG_COPIES)
+            if (perSheet == null) add(FlutterUiBridgeContract.ARG_PAGES_PER_SHEET)
+            if (collate == null) add(FlutterUiBridgeContract.ARG_COLLATE)
+        }
+        if (missing.isNotEmpty()) return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.missingArguments(missing)
+        val check = repo.checkJobSettings(
+            printerId!!,
+            com.mtolba.printerhubpro.printing.JobSettingsRequest(copies!!, perSheet!!, collate!!)
+        )
+        val P = com.mtolba.printerhubpro.flutter.PrintPresetsPayload
+        return when (check) {
+            is com.mtolba.printerhubpro.repo.JobSettingsCheck.PrinterUnknown ->
+                P.validation(P.CheckState.PRINTER_UNKNOWN, emptyList())
+            is com.mtolba.printerhubpro.repo.JobSettingsCheck.NoLimitsReported ->
+                P.validation(P.CheckState.NO_LIMITS_REPORTED, emptyList())
+            is com.mtolba.printerhubpro.repo.JobSettingsCheck.Checked ->
+                P.validation(P.CheckState.CHECKED, check.violations.map { it.field to it.reason })
+        }
+    }
+
+    /**
+     * Spec 7.4: the six named presets for one printer, from NamedPresets (unchanged), each checked against
+     * what this printer reports. A printer that reported nothing gives applicable = null. The custom preset
+     * is not exposed: stored printer presets use a different shape (PrinterPreset) and converting them
+     * would invent values, so customPresetAvailable is false until D stores one as a NamedPreset.
+     */
+    private suspend fun getPrintPresets(call: MethodCall): Map<String, Any?> {
+        val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+            ?: error("printerId is required")
+        val printer = repo.printers.first().firstOrNull { it.id == printerId }
+            ?: error("Printer not found")
+        val limits = com.mtolba.printerhubpro.printing.JobSettingLimits.fromCapabilities(printer.capabilitiesJson)
+        val support = com.mtolba.printerhubpro.flutter.PrintPresetsPayload.supportFrom(
+            paperSizes = printer.supportedPaperSizes, qualities = printer.supportedQualities,
+            colorModes = printer.supportedColorModes, duplexModes = printer.supportedDuplexModes,
+            resolutions = printer.supportedResolutions, mediaTypes = printer.supportedMediaTypes,
+            paperSources = printer.supportedPaperSources,
+            copiesMin = limits.copiesMin, copiesMax = limits.copiesMax
+        )
+        val stamp = com.mtolba.printerhubpro.printing.PresetCapabilityStamp.of(
+            com.mtolba.printerhubpro.printing.PrinterCapabilityStrings(
+                paperSources = printer.supportedPaperSources, paperSizes = printer.supportedPaperSizes,
+                colorModes = printer.supportedColorModes, duplexModes = printer.supportedDuplexModes
+            )
+        )
+        return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.presets(support, stamp)
+    }
+
     private suspend fun submitPrintPlan(call: MethodCall): Map<String, Any?> {
         val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
             ?: error("printerId is required")
@@ -2913,6 +2978,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             requestId = payload.requestTraceId
         )
 
+        // Spec 32/34: what the job needs, written next to it. Nulls stay null; apply after D's `needs` parameter.
+        @Suppress("UNCHECKED_CAST")
+        val factSizes = (session.documentFacts["pageSizes"] as? List<*>)?.filterIsInstance<String>()
+        val sizesWithUnknown = factSizes?.let {
+            if (session.documentFacts["pageSizesIncludeUnknown"] == true) it + com.mtolba.printerhubpro.printing.UNKNOWN_PAGE_SIZE else it
+        }
+        val jobNeeds = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.record(
+            payload, session.totalPages, selectedPages.size, sizesWithUnknown
+        )
+
         // Phase 62a: optional undo window. Default 0 = unchanged immediate dispatch.
         val holdSeconds = (call.argument<Int>("holdSeconds") ?: 0).coerceIn(0, 30)
         fun cleanupTemp() {
@@ -2937,7 +3012,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 onCancel = { cleanupTemp() },
                 dispatch = {
                     try {
-                        repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
+                        repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
                         // The file that was really submitted, so history records its kind (not the last suggestion's).
                         com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
                             printer.id,
@@ -3001,7 +3076,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Same rule as the held path: the temp copy survives whenever the send may have happened.
         var sendMayHaveHappened = false
         try {
-            repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId).getOrThrow()
+            repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
             // The file that was really submitted, so history records its kind (not the last suggestion's).
             com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
                 printer.id,
