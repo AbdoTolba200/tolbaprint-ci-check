@@ -160,9 +160,6 @@ object PrintDecisionEngine {
         if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) {
             warnings += Reason("DUPLEX_UNCONFIRMED", "الطابعة لم تؤكد دعم الوجهين.", chosenSnapshot.capabilitySource)
         }
-        if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == false) {
-            warnings += Reason("DUPLEX_UNAVAILABLE", "الوجهين غير مدعوم على هذه الطابعة؛ ستُطبع على وجه واحد.", chosenSnapshot.capabilitySource)
-        }
         if (needs.pageSizes.filter { it.isNotBlank() }.distinct().size > 1) {
             warnings += Reason("MIXED_PAGE_SIZES", "المستند يحتوي أكثر من مقاس صفحة؛ درج واحد لا يخدمها كلها، راجع الخطة.", null)
         }
