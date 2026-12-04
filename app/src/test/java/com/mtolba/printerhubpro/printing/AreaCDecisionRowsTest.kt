@@ -116,7 +116,7 @@ class AreaCDecisionRowsTest {
     // ---- 29.4 / 29.5 ------------------------------------------------------------------
 
     @Test
-    fun `row 29-4 live state: unreachable, jam, full bins and queue each show up as stated`() {
+    fun `row 29-4 live state unreachable, jam, full bins and queue each show up as stated`() {
         val d = PrintDecisionEngine.decide(
             a4,
             listOf(
@@ -145,7 +145,7 @@ class AreaCDecisionRowsTest {
     }
 
     @Test
-    fun `row 29-5 capabilities keep three values: supported, unsupported and unknown`() {
+    fun `row 29-5 capabilities keep three values supported, unsupported and unknown`() {
         val needs = JobNeeds(pages = 2, mediaSize = "A4", colorContent = true)
         val d = PrintDecisionEngine.decide(
             needs,
