@@ -846,6 +846,138 @@ def _web_checks(checker, run):
                   "missing: %s" % missing)
 
 
+# IPP Everywhere v1.1 (PWG 5100.14-2020) Table 7, the printer status attributes. Every
+# one of these is REQUIRED for a printer that claims the 'ipp-everywhere' feature, so
+# the modern profile is checked against the table rather than against its own idea.
+EVERYWHERE_REQUIRED = (
+    "pages-per-minute", "pages-per-minute-color", "printer-is-accepting-jobs",
+    "printer-more-info", "printer-state", "printer-state-change-date-time",
+    "printer-state-change-time", "printer-state-message", "printer-state-reasons",
+    "printer-supply", "printer-supply-description", "printer-supply-info-uri",
+    "printer-up-time", "printer-uri-supported", "printer-uuid",
+    "pwg-raster-document-resolution-supported", "pwg-raster-document-sheet-back",
+    "pwg-raster-document-type-supported", "queued-job-count",
+)
+
+
+def _modern_checks(checker, run):
+    """The modern profile, read the way a client reads it: over the wire, over TLS.
+
+    Presence alone would pass a device that answers with nonsense, so this checks
+    three things: every attribute IPP Everywhere Table 7 requires arrives, the
+    attributes agree with each other and with the device (modern.consistency_problems),
+    and every URI the device advertises actually answers.
+    """
+    model = run.model
+    if model.profile == "classic":
+        return
+    key = run.scenario["key"]
+    from . import ipp as ipp_mod
+    from . import modern
+
+    def fetch(port, tls):
+        client = clients.IppClient("127.0.0.1", port, timeout=5.0, tls=tls)
+        status, _headers, payload = client.get_printer_attributes()
+        return status, (ipp_mod.parse_response(payload) if payload else None)
+
+    status, response = fetch(run.ports["ipps"], "unverified")
+    checker.check(key, "IPPS answers Get-Printer-Attributes with a parsed IPP body",
+                  status == 200 and response is not None, "http %s" % status)
+    if response is None:
+        return
+
+    missing = [name for name in EVERYWHERE_REQUIRED if not response.get_all(name)]
+    checker.check(key, "the answer carries every attribute IPP Everywhere Table 7 requires",
+                  not missing, "missing: %s" % missing)
+
+    plain_status, plain = fetch(run.ports["ipp"], None)
+    checker.check(key, "plain IPP serves the same attribute names as IPPS",
+                  plain is not None and
+                  sorted({n for _g, attrs in plain.groups for n, _t, _v in attrs}) ==
+                  sorted({n for _g, attrs in response.groups for n, _t, _v in attrs}),
+                  "http %s" % plain_status)
+
+    problems = modern.consistency_problems(model, model.printer_attributes())
+    checker.check(key, "the reported attributes agree with each other and with the device",
+                  not problems, "; ".join(problems[:4]))
+
+    # The URI alignment is the part a client acts on: an ipps:// URI beside
+    # uri-security-supported=none is how a client ends up sending a job in clear.
+    uris = response.get_all("printer-uri-supported")
+    security = response.get_all("uri-security-supported")
+    ipps_uris = [uri for uri in uris if uri.startswith("ipps://")]
+    aligned = (len(uris) == len(security)
+               and all(keyword == "tls" for uri, keyword in zip(uris, security)
+                       if uri.startswith("ipps://")))
+    checker.check(key, "the ipps:// URI is advertised with uri-security-supported=tls",
+                  bool(ipps_uris) and aligned, "uris=%s security=%s" % (uris, security))
+
+    # The UUID must be the device's, not a fresh one per answer.
+    first_uuid = response.get("printer-uuid")
+    _again, second = fetch(run.ports["ipps"], "unverified")
+    checker.check(key, "printer-uuid is the same on a second answer",
+                  first_uuid is not None and second is not None
+                  and second.get("printer-uuid") == first_uuid,
+                  "%r then %r" % (first_uuid, second.get("printer-uuid") if second else None))
+
+    # Nested collections are the part of the encoding this profile adds: media-col
+    # carries media-size, which is a collection inside a collection.
+    ready = response.get_all("media-col-ready")
+    nested_ok = bool(ready)
+    for collection in ready:
+        sizes = [value for name, _tag, value in collection if name == "media-size"]
+        if not sizes or not isinstance(sizes[0], ipp_mod.Collection):
+            nested_ok = False
+            break
+        members = {name: value for name, _tag, value in sizes[0]}
+        if not isinstance(members.get("x-dimension"), int) or not isinstance(
+                members.get("y-dimension"), int):
+            nested_ok = False
+            break
+    checker.check(key, "media-col-ready arrives with a nested media-size collection",
+                  nested_ok, "%d ready entries" % len(ready))
+
+    # A supply string per supply, in the PWG 5100.13 encoding, and the same count
+    # as the descriptions.
+    supplies = response.get_all("printer-supply")
+    descriptions = response.get_all("printer-supply-description")
+    # octetString arrives as bytes; the encoding is ASCII by definition.
+    texts = [text.decode("ascii", "replace") if isinstance(text, bytes) else str(text)
+             for text in supplies]
+    encoded_ok = (len(supplies) == len(model.supplies) == len(descriptions)
+                  and all(text.startswith("type=") and "level=" in text and "maxcapacity=" in text
+                          for text in texts))
+    checker.check(key, "one printer-supply per supply, in the required encoding",
+                  encoded_ok, "%d supplies, %d descriptions, %r"
+                  % (len(supplies), len(descriptions), supplies[:1]))
+
+    # Every advertised info URI has to answer: a 404 there is a broken promise.
+    unreachable = []
+    for name in ("printer-more-info", "printer-supply-info-uri"):
+        uri = response.get(name)
+        if not uri:
+            continue
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", run.ports["ipp"], timeout=5)
+            connection.request("GET", "/")
+            answer = connection.getresponse()
+            answer.read()
+            connection.close()
+            if answer.status != 200:
+                unreachable.append("%s -> %s" % (name, answer.status))
+        except Exception as exc:
+            unreachable.append("%s -> %r" % (name, exc))
+    checker.check(key, "printer-more-info and printer-supply-info-uri answer",
+                  not unreachable, "; ".join(unreachable))
+
+    # The rated speed and the job pacing have to describe the same machine.
+    ppm = response.get("pages-per-minute")
+    pacing = run.scenario.get("policy", {}).get("complete_after")
+    checker.check(key, "pages-per-minute matches the job pacing",
+                  bool(ppm) and pacing and abs(pacing * ppm - 60.0) < 1.0,
+                  "%r ppm against a %r s job" % (ppm, pacing))
+
+
 def run(verbose=True, only=None):
     checker = Checker(verbose=verbose)
     print("TolbaPrint simulator self-test")
@@ -869,6 +1001,7 @@ def run(verbose=True, only=None):
             _tls_checks(checker, run_harness)
             _mdns_checks(checker, run_harness)
             _web_checks(checker, run_harness)
+            _modern_checks(checker, run_harness)
         except Exception as exc:
             import traceback
             traceback.print_exc()

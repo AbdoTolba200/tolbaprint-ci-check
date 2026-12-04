@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import ssl
 import threading
 import time
 
@@ -128,6 +129,10 @@ class Harness:
         device_spec["ipp_host"] = self.scenario.get("advertise_host") or self._advertise_host()
         device_spec["ipp_port"] = self.ports["ipp"]
         device_spec["ipp_path"] = "/ipp/print"
+        if (self.scenario.get("ipp") or {}).get("tls"):
+            # A device that answers IPPS advertises the port it answers on, so the
+            # ipps:// URI in printer-uri-supported is one a client can actually use.
+            device_spec["ipps_port"] = self.ports["ipps"]
         return PrinterModel(**device_spec)
 
     def _advertise_host(self):
@@ -151,6 +156,9 @@ class Harness:
     def start(self):
         self.started_at = time.time()
         self.model = self._build_model()
+        # The model reports printer-up-time and the *-change-time pair from this,
+        # so the clock a client reads is this device's own uptime.
+        self.model.started = self.started_at
         self.device = Device(self.model, self.scenario.get("policy"), self.log)
 
         disappear_after = self.scenario.get("policy", {}).get("disappear_after_jobs")
@@ -266,6 +274,20 @@ class Harness:
             common["rp"] = model.ipp_path.lstrip("/")
             common["qtotal"] = "1"
             common["UUID"] = "sim-%s" % model.serial
+        if model.profile != "classic":
+            # The modern profile publishes what the device actually is: the same UUID
+            # IPP reports, the formats it really accepts, and the TLS version it
+            # really speaks (IPP Everywhere 4.2: 'UUID' is REQUIRED, 'TLS' is the
+            # highest version supported, 'none' when the service is not encrypted).
+            from . import modern
+            common["UUID"] = modern.printer_uuid(model)
+            formats = list(model.formats_supported or [])
+            if formats:
+                common["pdl"] = ",".join(formats)
+            else:
+                common.pop("pdl", None)
+            if model.ipps_port and service_type.startswith("_ipps"):
+                common["TLS"] = "1.3" if ssl.HAS_TLSv1_3 else "1.2"
         return common
 
     # ---- going away ------------------------------------------------------

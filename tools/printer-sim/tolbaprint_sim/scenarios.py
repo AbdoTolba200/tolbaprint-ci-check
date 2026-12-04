@@ -1003,6 +1003,76 @@ scenario(
 )
 
 
+# ---------------------------------------------------------------------------
+# 26. A modern device over IPPS
+# ---------------------------------------------------------------------------
+scenario(
+    "modern-ipps",
+    title="Modern IPPS printer: the full IPP Everywhere attribute set",
+    intent="A current network printer reached over IPPS, reporting what a modern client "
+           "asks for: identity and type, rated speed, the media combinations each tray "
+           "can feed, supplies as printer-supply, PWG Raster capabilities and the job "
+           "template defaults. It is the control case for 'does the app read a modern "
+           "device', next to the thinner devices the other scenarios describe.",
+    device=_base_device(
+        profile="everywhere",
+        info="TolbaPrint Lab LP-200, IPPS",
+        media_supported=[A4, LETTER, LEGAL],
+        media_ready=[A4, LETTER],
+        media_default=A4,
+        media_types=["stationery", "photographic"],
+        media_source_supported=["auto", "tray-1", "tray-2"],
+        sides_supported=["one-sided", "two-sided-long-edge"],
+        supplies=_supplies(),
+        trays=[Tray(1, "Tray 1", A4, level=180, max_capacity=250, media_type="stationery"),
+               Tray(2, "Tray 2", LETTER, level=250, max_capacity=250, media_type="stationery")],
+        # 24 impressions per minute, so a one-page job completes in 2.5 s. The
+        # policy below paces the job to that number: a device that reports a speed
+        # it does not keep is two answers that disagree.
+        pages_per_minute=24,
+        pages_per_minute_color=0,
+        dns_sd_name="TolbaPrint Lab LP-200",
+        state_message="",
+        job_hold_until_supported=["indefinite"],
+    ),
+    policy={"complete_after": 2.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
+    ipp={"mode": "answer", "tls": True},
+    snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
+          "users": ({"name": DEFAULT_V3_USER, "auth": DEFAULT_V3_AUTH,
+                     "priv": DEFAULT_V3_PRIV},)},
+    lpd={"mode": "answer"},
+    raw={"mode": "answer", "pjl": "answer"},
+    mdns={"hostname": "tolbaprint-lab"},
+    credentials={
+        "ipp": (DEFAULT_IPP_USER, DEFAULT_IPP_PASSWORD, "not required"),
+        "snmp_community": DEFAULT_COMMUNITY,
+        "snmp_v3": (DEFAULT_V3_USER, DEFAULT_V3_AUTH, DEFAULT_V3_PRIV),
+        "lpd_queue": "lp",
+    },
+    expected=[
+        "The device answers IPPS on its TLS port and advertises an ipps:// URI with "
+        "uri-security-supported=tls beside the plain ipp:// one.",
+        "Identity reads from the device: printer-make-and-model, printer-kind, a "
+        "printer-uuid that does not change between runs, and a rated speed.",
+        "Capabilities come from the device: two trays (A4 and Letter, both loaded), "
+        "one-sided and two-sided-long-edge, A4 default, PDF/PostScript/PWG-raster/JPEG.",
+        "Supplies come from printer-supply and marker-levels: black toner at 42% and "
+        "the drum at 88%, the same numbers SNMP reports.",
+        "Paper types come from media-type-supported and the per-tray media-type in "
+        "media-col-ready: stationery in both trays.",
+    ],
+    must_not=[
+        "must not report colour, a colour page rate, or a colour print mode",
+        "must not show a tray, media size or paper type the device does not report",
+        "must not report a supply level the device does not carry",
+        "must not treat a self-signed certificate as a valid one without saying so",
+        "must not report the plain-IPP answer as the secure one",
+    ],
+    proves=["IPPS transport", "the IPP Everywhere attribute set", "two trays and their "
+            "media combinations", "supplies as printer-supply", "PWG Raster capabilities"],
+)
+
+
 def get(key):
     if key not in SCENARIOS:
         raise KeyError("unknown scenario %r (known: %s)"

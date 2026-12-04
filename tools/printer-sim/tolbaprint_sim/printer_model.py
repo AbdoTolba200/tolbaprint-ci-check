@@ -81,6 +81,8 @@ TAG_CHARSET = 0x47
 TAG_LANGUAGE = 0x48
 TAG_MIME = 0x49
 TAG_COLLECTION = 0x34
+TAG_OCTETSTRING = 0x30
+TAG_DATETIME = 0x31
 
 
 # PWG 5100.7 media-size collection dimensions: hundredths of a millimetre.
@@ -106,7 +108,8 @@ class Supply:
 
 class Tray:
     def __init__(self, index, name, media_name, level=100, max_capacity=250,
-                 subunit_status=SUBUNIT_AVAILABLE_IDLE, type_name="sheetFeedAutoRemovableTray"):
+                 subunit_status=SUBUNIT_AVAILABLE_IDLE, type_name="sheetFeedAutoRemovableTray",
+                 media_type=None):
         self.index = index
         self.name = name
         self.media_name = media_name
@@ -114,6 +117,10 @@ class Tray:
         self.max_capacity = max_capacity
         self.subunit_status = subunit_status
         self.type_name = type_name
+        # The media type loaded in this tray (PWG 5101.1 keyword), when the device
+        # knows it. None means the tray does not report a type, which is not the
+        # same as reporting 'stationery'.
+        self.media_type = media_type
 
 
 class PrinterModel:
@@ -130,7 +137,10 @@ class PrinterModel:
                  output_bins=None, ipp_versions=None, operations=None,
                  marker_levels_known=True, requires_auth=False,
                  job_password_supported=None, job_hold_until_supported=None,
-                 printer_icons=None, printer_more_info=None, reports=None):
+                 printer_icons=None, printer_more_info=None, reports=None,
+                 profile="classic", ipps_port=None, pages_per_minute=24,
+                 pages_per_minute_color=0, state_message="", printer_kind="document",
+                 dns_sd_name=None):
         self.name = name
         self.make_model = make_model
         self.serial = serial
@@ -192,10 +202,49 @@ class PrinterModel:
         self.marker_levels_known = marker_levels_known
         self.requires_auth = requires_auth
         self.started = None  # set by harness
+        # "classic" is the device this simulator has always described. "everywhere"
+        # adds the IPP Everywhere attribute set in modern.py, all of it derived from
+        # the same fields, so the two profiles cannot disagree about the device.
+        self.profile = profile
+        # The IPPS port, when this device serves TLS. It is part of the identity: a
+        # printer that answers IPPS advertises an ipps:// URI for it.
+        self.ipps_port = ipps_port
+        # Rated speed, in impressions per minute. The modern profile reports it, and
+        # a scenario that sets it should pace its jobs to match: a device that says
+        # 24 ppm and takes a minute per page is two lies, not one.
+        self.pages_per_minute = pages_per_minute
+        self.pages_per_minute_color = pages_per_minute_color
+        self.state_message = state_message
+        self.printer_kind = printer_kind
+        self.dns_sd_name = dns_sd_name
 
     # ---- identity strings ----------------------------------------------
     def printer_uri(self):
         return "ipp://%s:%d%s" % (self.ipp_host, self.ipp_port, self.ipp_path)
+
+    def printer_uris(self):
+        """Every URI this device can be reached on, in the order it prefers them.
+
+        printer-uri-supported is 1setOf uri and uri-security-supported is aligned
+        with it value by value, so a device that serves TLS lists both URIs and
+        says which one is secure. Listing only the plain URI while also answering
+        IPPS would tell a client there is no secure path to a device that has one.
+        """
+        uris = [self.printer_uri()]
+        if self.ipps_port:
+            uris.append("ipps://%s:%d%s" % (self.ipp_host, self.ipps_port, self.ipp_path))
+        return uris
+
+    def uri_security(self):
+        return ["none"] + (["tls"] if self.ipps_port else [])
+
+    def uri_authentication(self):
+        keyword = "basic" if self.requires_auth else "none"
+        return [keyword] * len(self.printer_uris())
+
+    def web_uri(self):
+        """The device's own web interface, which is what the *-info-uri attributes point at."""
+        return "http://%s:%d/" % (self.ipp_host, self.ipp_port)
 
     def make_model_string(self):
         return self.make_model
@@ -269,10 +318,12 @@ class PrinterModel:
         that into the IPP additional-value encoding.
         """
         attrs = []
-        attrs.append(("printer-uri-supported", TAG_URI, self.printer_uri()))
-        attrs.append(("uri-security-supported", TAG_KEYWORD, "none"))
-        attrs.append(("uri-authentication-supported", TAG_KEYWORD,
-                      "basic" if getattr(self, "requires_auth", False) else "none"))
+        for uri in self.printer_uris():
+            attrs.append(("printer-uri-supported", TAG_URI, uri))
+        for keyword in self.uri_security():
+            attrs.append(("uri-security-supported", TAG_KEYWORD, keyword))
+        for keyword in self.uri_authentication():
+            attrs.append(("uri-authentication-supported", TAG_KEYWORD, keyword))
         attrs.append(("printer-name", TAG_NAME, self.name))
         attrs.append(("printer-info", TAG_TEXT, self.info))
         attrs.append(("printer-make-and-model", TAG_TEXT, self.make_model))
@@ -385,6 +436,11 @@ class PrinterModel:
                 attrs.append(("marker-levels", TAG_INTEGER, level))
             for name in names:
                 attrs.append(("marker-names", TAG_NAME, name))
+        if self.profile != "classic":
+            # Imported here: modern.py imports this module for its tags and media
+            # table, so a module-level import would be a cycle.
+            from . import modern
+            attrs = modern.extend(attrs, self)
         if self.reports is not None:
             allowed = set(self.reports)
             attrs = [a for a in attrs if a[0] in allowed]

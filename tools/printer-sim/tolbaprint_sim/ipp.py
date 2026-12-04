@@ -264,6 +264,30 @@ def encode_collection(name, members):
         member_bytes = member_name.encode("utf-8")
         out.extend(bytes([TAG_MEMBER_ATTR_NAME]) + b"\x00\x00"
                    + struct.pack(">H", len(member_bytes)) + member_bytes)
+        if member_tag == TAG_BEG_COLLECTION:
+            # A collection inside a collection: media-col carries media-size, which
+            # is itself a collection (PWG 5100.7). The nested value has no name of
+            # its own, so it is encoded with an empty name field.
+            out.extend(encode_collection_value(member_value))
+            continue
+        value_bytes = _encode_value(member_tag, member_value)
+        out.extend(bytes([member_tag]) + b"\x00\x00"
+                   + struct.pack(">H", len(value_bytes)) + value_bytes)
+    out.extend(bytes([TAG_END_COLLECTION]) + b"\x00\x00" + b"\x00\x00")
+    return bytes(out)
+
+
+def encode_collection_value(members):
+    """A nameless collection value, for a collection nested inside another one."""
+    out = bytearray()
+    out.extend(bytes([TAG_BEG_COLLECTION]) + b"\x00\x00" + b"\x00\x00")
+    for member_name, member_tag, member_value in members:
+        member_bytes = member_name.encode("utf-8")
+        out.extend(bytes([TAG_MEMBER_ATTR_NAME]) + b"\x00\x00"
+                   + struct.pack(">H", len(member_bytes)) + member_bytes)
+        if member_tag == TAG_BEG_COLLECTION:
+            out.extend(encode_collection_value(member_value))
+            continue
         value_bytes = _encode_value(member_tag, member_value)
         out.extend(bytes([member_tag]) + b"\x00\x00"
                    + struct.pack(">H", len(value_bytes)) + value_bytes)
@@ -362,7 +386,7 @@ def parse_response(body):
     pos = 8
     current_group = None
     last_name = None
-    collections = []  # stack of (attribute_name, members)
+    collections = []  # stack of (attribute_name, members, member_name)
     member_name = None
     while pos < len(body):
         tag = body[pos]
@@ -390,7 +414,11 @@ def parse_response(body):
 
         if tag == TAG_BEG_COLLECTION:
             attribute_name = name if name_length else last_name
-            collections.append((attribute_name, []))
+            # A collection nested inside another one (media-col carries media-size)
+            # is encoded with an empty name; its name is the member name that
+            # preceded it. Keeping it here is what lets endCollection attach the
+            # finished collection to its parent instead of to the group.
+            collections.append((attribute_name, [], member_name))
             member_name = None
             continue
         if tag == TAG_MEMBER_ATTR_NAME:
@@ -399,8 +427,14 @@ def parse_response(body):
         if tag == TAG_END_COLLECTION:
             if not collections:
                 raise IppError("endCollection with no begin")
-            attribute_name, members = collections.pop()
+            attribute_name, members, nested_name = collections.pop()
             value = Collection(members)
+            if collections:
+                # Nested: hand it back to the collection that contains it, under the
+                # member name it was introduced with.
+                collections[-1][1].append((nested_name or attribute_name,
+                                           TAG_BEG_COLLECTION, value))
+                continue
             if current_group is None:
                 raise IppError("attribute before any group delimiter")
             current_group[1].append((attribute_name, TAG_BEG_COLLECTION, value))
