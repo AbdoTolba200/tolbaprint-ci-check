@@ -82,6 +82,7 @@ class PrinterSummaryVm {
     this.capabilitiesJson = '',
     this.documentFormats = const [],
     this.hotspots = const [],
+    this.notes = '',
   });
 
   final String id;
@@ -142,6 +143,9 @@ class PrinterSummaryVm {
   // Printer Visual Intelligence (spec §3) — catalog-provided component hotspots.
   final List<ComponentHotspotVm> hotspots;
 
+  /// The user's own note on where the printer is (spec 50.29). Empty if none.
+  final String notes;
+
   factory PrinterSummaryVm.fromMap(Map<dynamic, dynamic> map) => PrinterSummaryVm(
         id: map['id']?.toString() ?? '',
         displayName: map['displayName']?.toString() ?? 'Printer',
@@ -189,6 +193,7 @@ class PrinterSummaryVm {
         documentFormats:
             _parseDocumentFormats(map['capabilitiesJson']?.toString() ?? ''),
         hotspots: ComponentHotspotVm.listFrom(map['hotspots']),
+        notes: map['notes']?.toString() ?? '',
       );
 
   static List<String> _parseDocumentFormats(String capabilitiesJson) {
