@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -291,6 +292,7 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     label: _statusLabel(l10n, active.status),
                     printerConfirmed: printerConfirmed,
                     statusSource: statusSource,
+                    numerals: widget.bridge.numerals.value,
                   ),
                 ),
 
@@ -302,7 +304,7 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     Expanded(
                       child: _StatTile(
                         label: l10n.liveStatPages,
-                        value: '${active.pagesPrinted} / ${active.totalPages}',
+                        value: widget.bridge.numeralText('${active.pagesPrinted} / ${active.totalPages}'),
                         icon: Icons.auto_stories_rounded,
                       ),
                     ),
@@ -579,8 +581,10 @@ class _StatusCenter extends StatelessWidget {
     required this.label,
     required this.printerConfirmed,
     required this.statusSource,
+    required this.numerals,
   });
 
+  final NumeralStyle numerals;
   final JobVm active;
   final Color statusColor;
   final bool isTerminal;
@@ -603,7 +607,7 @@ class _StatusCenter extends StatelessWidget {
               ? null
               : (active.progress == null
                   ? jobProgressText(Localizations.localeOf(context).languageCode, 'unknown')
-                  : '${(active.progress!.clamp(0.0, 1.0) * 100).round()}%'),
+                  : applyNumerals('${(active.progress!.clamp(0.0, 1.0) * 100).round()}%', numerals)),
           child: ExcludeSemantics(
             child: SizedBox(
           width: 200,
@@ -631,7 +635,7 @@ class _StatusCenter extends StatelessWidget {
                               child: Text(
                                 active.progress == null
                                     ? '\u2014'
-                                    : '${(active.progress!.clamp(0.0, 1.0) * 100).round()}%',
+                                    : applyNumerals('${(active.progress!.clamp(0.0, 1.0) * 100).round()}%', numerals),
                                 style: const TextStyle(
                                   fontSize: 42,
                                   fontWeight: FontWeight.w900,

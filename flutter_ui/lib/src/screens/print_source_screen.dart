@@ -189,12 +189,12 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         if (preview.totalPages > 0)
                           _MetaChip(
                             icon: Icons.auto_stories_rounded,
-                            label: l10n.setupPagesCount('${preview.totalPages}'),
+                            label: l10n.setupPagesCount(widget.bridge.numeralText('${preview.totalPages}')),
                           ),
                         if (preview.sizeBytes >= 0)
                           _MetaChip(
                             icon: Icons.sd_storage_rounded,
-                            label: _formatSize(preview.sizeBytes),
+                            label: widget.bridge.numeralText(_formatSize(preview.sizeBytes)),
                           ),
                         if (preview.mimeType.isNotEmpty)
                           _MetaChip(

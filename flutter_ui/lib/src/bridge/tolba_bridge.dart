@@ -1520,7 +1520,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The saved choice. Every screen that shows a date or a count reads it.
   late final NumeralPreference numerals =
-      NumeralPreference(save: _saveNumeralStyle);
+      NumeralPreference(save: _saveNumeralStyle)..addListener(_scheduleNotify);
+
+  /// [text] with its digits in the saved style, for screens that show numbers.
+  String numeralText(String text) => applyNumerals(text, numerals.value);
 
   static NumeralStyle? _numeralFromHost(Object? v) => switch (v) {
         'western' => NumeralStyle.western,

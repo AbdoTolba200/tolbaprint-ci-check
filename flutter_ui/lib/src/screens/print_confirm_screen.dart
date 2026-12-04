@@ -1084,7 +1084,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       children: [
                         InfoTile(label: l10n.confirmLabelFile, value: setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified),
                         InfoTile(label: l10n.confirmLabelPrinter, value: printer?.displayName ?? l10n.setupPrinterUnspecified),
-                        InfoTile(label: l10n.confirmLabelCopies, value: '$copies'),
+                        InfoTile(label: l10n.confirmLabelCopies, value: widget.bridge.numeralText('$copies')),
                         InfoTile(label: l10n.confirmLabelPages, value: _draftValue(draft, 'pageRange', setup.pageRange)),
                         InfoTile(label: l10n.setupColorMode, value: _reportedLabel(setup.colorModes, draft, 'colorMode')),
                         InfoTile(label: l10n.setupOrientation, value: _reportedLabel(setup.orientations, draft, 'orientation')),
@@ -1131,7 +1131,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                                           ),
                                         ),
                                         Text(
-                                          '$sheets',
+                                          widget.bridge.numeralText('$sheets'),
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w900, fontSize: 22),
                                         ),
