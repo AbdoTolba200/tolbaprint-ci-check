@@ -186,6 +186,13 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // The service is plain HTTP: said next to the switch that turns it on.
+                  InlineBanner(
+                    key: const Key('web-http-warning'),
+                    variant: InlineBannerVariant.warning,
+                    message: l10n.webHttpWarning,
+                  ),
+                  const SizedBox(height: 10),
                   PremiumButton(
                     key: const Key('web-toggle'),
                     onPressed: _busy ? null : _toggle,

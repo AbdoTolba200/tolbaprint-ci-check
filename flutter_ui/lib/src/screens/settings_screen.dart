@@ -1395,6 +1395,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             ),
           ),
         ),
+        // The service is plain HTTP: said next to the switch that turns it on.
+        Text(l10n.webHttpWarning,
+            key: const Key('web-http-warning-settings'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: TolbaType.caption)),
+        const SizedBox(height: 6),
         if (web.url.isNotEmpty)
           InfoTile(label: l10n.webUrlLabel, value: web.url, mono: true),
         if (web.port != null) ...[
