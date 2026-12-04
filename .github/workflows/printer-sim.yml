@@ -234,6 +234,14 @@ jobs:
           echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null || true
           free -h
 
+      - name: Generate simulator TLS material (temp repo only, real repo commits the pair)
+        run: |
+          mkdir -p tools/printer-sim/tolbaprint_sim/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+            -keyout tools/printer-sim/tolbaprint_sim/certs/printer-key.pem \
+            -out tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
+
       - name: Let the simulator bind the printer ports
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=161
 
@@ -247,19 +255,19 @@ jobs:
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
             --quiet > "$GITHUB_WORKSPACE/sim-logs/simulator.out" 2>&1 &
           echo $! > "$GITHUB_WORKSPACE/sim-logs/simulator.pid"
-          for port in 631 6631 9100; do
-            bound=no
-            for attempt in $(seq 1 60); do
-              if (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; then bound=yes; break; fi
-              sleep 0.5
+          bound=no
+          for attempt in $(seq 1 60); do
+            for port in 631 6631 515 9100; do
+              if (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; then bound=yes; break 2; fi
             done
-            if [ "$bound" != yes ]; then
-              echo "::error::simulator did not bind port $port within 30s"
-              echo "--- simulator.out ---"; cat "$GITHUB_WORKSPACE/sim-logs/simulator.out" || true
-              ss -tln || true
-              exit 1
-            fi
+            sleep 0.5
           done
+          if [ "$bound" != yes ]; then
+            echo "::error::simulator bound none of 631/6631/515/9100 within 30s"
+            echo "--- simulator.out ---"; cat "$GITHUB_WORKSPACE/sim-logs/simulator.out" || true
+            ss -tln || true
+            exit 1
+          fi
           ls -l "$GITHUB_WORKSPACE/sim-logs"
 
       - name: Prepare evidence dir
