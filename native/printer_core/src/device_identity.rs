@@ -620,6 +620,69 @@ pub fn identity_wire_json(raw: &str, pjl_config: Option<&str>) -> serde_json::Va
     out
 }
 
+/// Spec 4.1: everything the engine could learn about one discovered printer, assembled
+/// from the facts discovery and the protocol probes actually produced. Each part carries
+/// only what a source reported; the two unknown lists say what is missing, so a screen can
+/// show a gap instead of a guess.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterIntelligence {
+    pub identity: DeviceIdentity,
+    pub network: NetworkInfo,
+    pub device: DeviceInfo,
+    /// Spec 4.4: the key this device's own profile is stored under; empty when the device
+    /// stated nothing that could name it.
+    pub profile_key: String,
+    /// Spec 4.5: where the model came from - the device id, the name, or nothing.
+    pub model_basis: ModelBasis,
+    pub unknown_identity_fields: Vec<&'static str>,
+    pub unknown_device_fields: Vec<&'static str>,
+}
+
+impl PrinterIntelligence {
+    pub fn to_wire_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "ok": true,
+            "deviceIdentity": device_identity_json(&self.identity),
+            "unknownIdentityFields": self.unknown_identity_fields,
+            "modelBasis": self.model_basis.as_str(),
+            "network": self.network.to_wire_json(),
+            "device": self.device.to_wire_json(),
+            "unknownDeviceFields": self.unknown_device_fields,
+            "profileKey": self.profile_key,
+        })
+    }
+}
+
+/// Spec 4.1: on discovery, collect as much real information as the sources hold. The
+/// discovery record supplies the address, the hostname, the MAC and the serial it read;
+/// the device id supplies the manufacturer, the model and the device's own serial; PJL
+/// supplies a firmware version when the printer stated one; the capability set supplies
+/// colour and the finishing units; the merged status supplies state, operation, errors,
+/// supplies and trays. A source that is absent simply contributes nothing.
+pub fn collect_printer_intelligence(
+    device: &DiscoveredDevice,
+    device_id: Option<&str>,
+    pjl_config: Option<&str>,
+    capabilities: Option<&PrinterCapabilities>,
+    status: Option<&MergedCapabilityStatusResult>,
+) -> PrinterIntelligence {
+    let identity = DeviceIdentity::from_discovery(device, device_id, capabilities, pjl_config);
+    let network = NetworkInfo::from_discovery(device);
+    let empty = MergedCapabilityStatusResult::default();
+    let device_info = DeviceInfo::from_sources(status.unwrap_or(&empty), capabilities);
+    let parsed = device_id.map(DeviceId::parse).unwrap_or_default();
+    PrinterIntelligence {
+        profile_key: profile_key(&identity),
+        model_basis: resolve_model(&device.model, &parsed).basis,
+        unknown_identity_fields: identity.unknown_fields(),
+        unknown_device_fields: device_info.unknown_fields(),
+        identity,
+        network,
+        device: device_info,
+    }
+}
+
 /// The same wire JSON for the JNI entry points, where the PJL config is an optional
 /// second argument: absent, empty or whitespace-only means "no PJL text", so the
 /// one-argument call and an empty second argument produce the same identity.
@@ -1036,6 +1099,127 @@ mod tests {
 
         // A device that states nothing gets no key, so no profile is stored under a guess.
         assert_eq!(profile_key(&DeviceIdentity::default()), "");
+    }
+
+    /// Row 4.1: on discovery the engine collects every fact the sources hold, and a source
+    /// that said nothing contributes nothing.
+    #[test]
+    fn row_4_1_discovery_collects_every_fact_the_sources_hold() {
+        let mut discovered = DiscoveredDevice::new("192.168.1.31".to_string());
+        discovered.hostname = Some("hp4000.local".to_string());
+        discovered.mac_address = Some("3c:d9:2b:00:00:01".to_string());
+        discovered.serial_number = Some("CN12AB3CDE".to_string());
+        discovered.vendor = "HP".to_string();
+        discovered.model = "HP LaserJet 4000".to_string();
+        discovered.detected_protocols = vec!["IPP".to_string(), "SNMP".to_string()];
+        discovered.open_ports = vec![631, 9100];
+        discovered.last_seen = 1_764_000_000;
+
+        let mut caps = PrinterCapabilities::default();
+        caps.color_modes = vec![ColorMode::Monochrome];
+        caps.finishing_options = vec![FinishingOption::Staple];
+
+        let mut status = MergedCapabilityStatusResult::default();
+        status.online_truth = "ONLINE".to_string();
+        status.current_operation = "idle".to_string();
+        status.error_truth = "NONE".to_string();
+        status.consumables = vec![MergedConsumable {
+            name: "Black Toner".to_string(),
+            state: "OK".to_string(),
+            level_percent: 42,
+            source_protocol: "SNMP".to_string(),
+        }];
+        status.trays = vec![MergedTray {
+            source: "Tray 1".to_string(),
+            state: "READY".to_string(),
+            level_percent: 80,
+            source_protocol: "SNMP".to_string(),
+            media_name: "iso_a4".to_string(),
+            media_type: "stationery".to_string(),
+        }];
+        status.output_trays = vec![MergedOutputTray {
+            name: "Top bin".to_string(),
+            state: "READY".to_string(),
+            free_percent: 90,
+            source_protocol: "SNMP".to_string(),
+        }];
+        status.capabilities.color_modes = vec!["monochrome".to_string()];
+
+        let intel = collect_printer_intelligence(
+            &discovered,
+            Some("MFG:HP;MDL:LaserJet 4000;SN:ABC123;DES:HP LaserJet 4000;CLS:PRINTER;"),
+            Some("@PJL INFO CONFIG\r\nFWVER=20240115\r\n"),
+            Some(&caps),
+            Some(&status),
+        );
+
+        // Identity: what each source stated, the device id winning where it speaks.
+        assert_eq!(intel.identity.manufacturer.as_deref(), Some("HP"));
+        assert_eq!(intel.identity.model.as_deref(), Some("LaserJet 4000"));
+        assert_eq!(intel.identity.serial_number.as_deref(), Some("ABC123"));
+        assert_eq!(intel.identity.firmware_version.as_deref(), Some("20240115"));
+        assert_eq!(intel.identity.mac_address.as_deref(), Some("3c:d9:2b:00:00:01"));
+        assert_eq!(intel.identity.ip_address.as_deref(), Some("192.168.1.31"));
+        assert_eq!(intel.identity.hostname.as_deref(), Some("hp4000.local"));
+        assert_eq!(intel.identity.connection_type.as_deref(), Some("Network"));
+        assert_eq!(intel.identity.color, Some(false));
+        assert_eq!(intel.model_basis, ModelBasis::DeviceId);
+        assert_eq!(
+            intel.unknown_identity_fields,
+            vec!["printer_technology", "multifunction"]
+        );
+
+        // Network: what the scan proved.
+        assert_eq!(
+            intel.network.supported_protocols,
+            vec!["IPP".to_string(), "SNMP".to_string()]
+        );
+        assert_eq!(intel.network.open_ports, vec![631, 9100]);
+        assert!(intel.network.last_seen.is_some());
+
+        // Device: what the probes reported.
+        assert_eq!(intel.device.printer_state.as_deref(), Some("ONLINE"));
+        assert_eq!(intel.device.current_operation.as_deref(), Some("idle"));
+        assert_eq!(intel.device.supplies.len(), 1);
+        assert_eq!(intel.device.paper_trays.len(), 1);
+        assert_eq!(intel.device.output_trays.len(), 1);
+        assert_eq!(intel.device.accessories, vec!["Staple".to_string()]);
+        assert!(intel
+            .device
+            .available_capabilities
+            .contains(&"color:monochrome".to_string()));
+        assert_eq!(intel.profile_key, "serial:abc123");
+        assert!(intel.unknown_device_fields.is_empty());
+
+        let wire = intel.to_wire_json();
+        assert_eq!(wire["ok"], serde_json::json!(true));
+        assert_eq!(wire["profileKey"], serde_json::json!("serial:abc123"));
+        assert_eq!(wire["modelBasis"], serde_json::json!("deviceId"));
+        assert_eq!(wire["deviceIdentity"]["model"], serde_json::json!("LaserJet 4000"));
+        assert_eq!(wire["network"]["openPorts"], serde_json::json!([631, 9100]));
+        assert_eq!(wire["device"]["printerState"], serde_json::json!("ONLINE"));
+
+        // A record with nothing else on it: the address is all that is known, and every
+        // other field is listed as unknown instead of invented.
+        let bare = collect_printer_intelligence(
+            &DiscoveredDevice::new("192.168.1.40".to_string()),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(bare.identity.ip_address.as_deref(), Some("192.168.1.40"));
+        assert_eq!(bare.identity.manufacturer, None);
+        assert_eq!(bare.identity.model, None);
+        assert_eq!(bare.identity.mac_address, None);
+        assert_eq!(bare.model_basis, ModelBasis::Unknown);
+        assert!(bare.network.supported_protocols.is_empty());
+        assert!(bare.network.open_ports.is_empty());
+        assert_eq!(bare.device.printer_state, None);
+        assert!(bare.device.supplies.is_empty());
+        assert_eq!(bare.profile_key, "ip:192.168.1.40");
+        assert!(bare.unknown_identity_fields.contains(&"manufacturer"));
+        assert_eq!(bare.unknown_device_fields, DEVICE_INFO_FIELD_NAMES.to_vec());
     }
 
     /// Row 4.5: the printer's name is never what decides the model when the device id

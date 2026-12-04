@@ -29,7 +29,11 @@ use discovery::{
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
-use device_identity::{identity_wire_json_optional, network_wire_json};
+use device_identity::{
+    collect_printer_intelligence, identity_wire_json_optional, network_wire_json,
+};
+use discovery::discovery_result::DiscoveredDevice;
+use merge::MergedCapabilityStatusResult;
 use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
@@ -330,6 +334,55 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let facts = serde_json::from_str::<serde_json::Value>(&raw)
             .unwrap_or_else(|_| json!({}));
         let json = safe_json_string(network_wire_json(&facts));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Spec 4.1: collect everything the sources hold for one discovered printer.
+/// `device_json` is a discovery record (DiscoveredDevice). `device_id`, `pjl_config`,
+/// `capabilities_json` and `status_json` are optional: an empty or unreadable one counts
+/// as absent, never as a guess. A discovery record that cannot be read answers ok=false.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCollectPrinterIntelligence(
+    mut env: JNIEnv,
+    _class: JClass,
+    device_json: JString,
+    device_id: JString,
+    pjl_config: JString,
+    capabilities_json: JString,
+    status_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let device_text = to_rust_string(env, device_json);
+        let device = match serde_json::from_str::<DiscoveredDevice>(&device_text) {
+            Ok(device) => device,
+            Err(error) => {
+                let json = safe_json_string(json!({
+                    "ok": false,
+                    "reason": format!("discovery record could not be read: {}", error)
+                }));
+                return env.new_string(json).unwrap().into_raw();
+            }
+        };
+        let device_id_text = to_rust_string(env, device_id);
+        let pjl_text = to_rust_string(env, pjl_config);
+        let capabilities_text = to_rust_string(env, capabilities_json);
+        let status_text = to_rust_string(env, status_json);
+        let capabilities = serde_json::from_str::<PrinterCapabilities>(&capabilities_text).ok();
+        let status = serde_json::from_str::<MergedCapabilityStatusResult>(&status_text).ok();
+        let identity_hint = device_id_text.trim();
+        let intelligence = collect_printer_intelligence(
+            &device,
+            if identity_hint.is_empty() {
+                None
+            } else {
+                Some(identity_hint)
+            },
+            Some(pjl_text.as_str()),
+            capabilities.as_ref(),
+            status.as_ref(),
+        );
+        let json = safe_json_string(intelligence.to_wire_json());
         env.new_string(json).unwrap().into_raw()
     })
 }

@@ -34,7 +34,7 @@ pub struct MergedConsumable {
     pub source_protocol: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityModel {
     pub copies_supported: String,
@@ -47,7 +47,7 @@ pub struct CapabilityModel {
     pub capability_truth: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedCapabilityStatusResult {
     pub ok: bool,
