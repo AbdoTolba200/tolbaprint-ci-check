@@ -264,12 +264,19 @@ class Harness:
             "product": "(%s)" % model.make_model,
             "note": model.location,
             "adminurl": "http://%s:%d/" % (model.ipp_host, self.ports["ipp"]),
-            "pdl": "application/pdf,image/jpeg,image/pwg-raster,image/urf",
             "Color": "T" if model.color_supported else "F",
             "Duplex": "T" if any("two-sided" in s for s in model.sides_supported) else "F",
             "usb_MDL": model.make_model,
             "usb_MFG": model.make_model.split(" ")[0],
         }
+        # 'pdl' is the device's own format list, in every profile. It used to be a
+        # fixed string ending in image/urf, which no scenario's device accepts: a
+        # printer that advertises a format it cannot take is the same defect as one
+        # that advertises a capability it does not have. A device that reports no
+        # formats publishes no 'pdl' key rather than a guessed one.
+        formats = list(model.formats_supported or [])
+        if formats:
+            common["pdl"] = ",".join(formats)
         if service_type.startswith("_ipp"):
             common["rp"] = model.ipp_path.lstrip("/")
             common["qtotal"] = "1"
@@ -281,11 +288,6 @@ class Harness:
             # highest version supported, 'none' when the service is not encrypted).
             from . import modern
             common["UUID"] = modern.printer_uuid(model)
-            formats = list(model.formats_supported or [])
-            if formats:
-                common["pdl"] = ",".join(formats)
-            else:
-                common.pop("pdl", None)
             if model.ipps_port and service_type.startswith("_ipps"):
                 common["TLS"] = "1.3" if ssl.HAS_TLSv1_3 else "1.2"
         return common

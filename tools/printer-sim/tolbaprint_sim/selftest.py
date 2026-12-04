@@ -814,6 +814,20 @@ def _mdns_checks(checker, run):
             checker.check(key, "mDNS TXT carries rp=%s" % run.model.ipp_path.strip("/"),
                           txt.get("rp") == run.model.ipp_path.strip("/"),
                           "got %r" % txt.get("rp"))
+            # The advertised format list must be the device's own. A printer that
+            # names a format it answers 0x040A to is lying to the browser the same
+            # way it would by naming a capability it does not have.
+            formats = list(run.model.formats_supported or [])
+            if formats:
+                checker.check(key, "mDNS TXT pdl for %s is the device's format list"
+                              % service_type,
+                              txt.get("pdl") == ",".join(formats),
+                              "advertised %r, device accepts %r"
+                              % (txt.get("pdl"), formats))
+            else:
+                checker.check(key, "mDNS TXT for %s advertises no pdl, because the "
+                              "device reports no formats" % service_type,
+                              "pdl" not in txt, "advertised %r" % txt.get("pdl"))
         addresses = [r for r in records if r["type"] == mdns_mod.TYPE_A]
         checker.check(key, "mDNS answer for %s includes the device's A record" % service_type,
                       bool(addresses), "no A record")
