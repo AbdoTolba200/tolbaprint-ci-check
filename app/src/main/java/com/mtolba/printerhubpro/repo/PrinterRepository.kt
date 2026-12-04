@@ -954,6 +954,45 @@ class PrinterRepository(
     }
 
     fun clearSecurePrint(requestTraceId: String) = securePrintStore.clear(requestTraceId)
+
+    // 43.2/43.5: job-account-id / job-accounting-user-id per request trace id. Memory only.
+    private val jobAccountingStore = com.mtolba.printerhubpro.printing.JobAccountingStore()
+
+    /**
+     * Registers the account fields for the print whose payload carries [requestTraceId]. Call before submitting.
+     * Returns null when stored, otherwise a code: ACCOUNT_ID_INVALID, ACCOUNTING_USER_ID_INVALID, PRINTER_NOT_FOUND,
+     * ACCOUNTING_NOT_DECLARED (the printer did not say it supports both fields, so nothing would be sent and the job
+     * must not be described as accounted). Only the IPP path sends them. Values are never logged.
+     * Written, not compiled, not run.
+     */
+    suspend fun setJobAccounting(requestTraceId: String, printerId: String, accountId: String, accountingUserId: String): String? {
+        jobAccountingStore.validate(accountId, accountingUserId)?.let { return it }
+        val printer = printerDao.getById(printerId) ?: return "PRINTER_NOT_FOUND"
+        val endpoint = resolveIppEndpointConfig(printer) ?: return "ACCOUNTING_NOT_DECLARED"
+        val allowSelfSignedTls = runCatching {
+            runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+        }.getOrDefault(false)
+        val traceId = nextSubmissionId("IPP_ACCOUNTING_CAPS")
+        val declared = runCatching {
+            val result = runIppOperationWithEndpointFallback(
+                printer = printer,
+                endpoint = endpoint,
+                operationName = "Get-Printer-Attributes",
+                timeoutMs = 4000,
+                bridgeFailureClassification = baseIppClassification(endpoint),
+                traceRequestId = traceId,
+                allowSelfSignedTls = allowSelfSignedTls
+            ) { rustEndpoint, timeout ->
+                RustNetBridge.ippGetPrinterAttributes(endpoint = rustEndpoint, timeoutMs = timeout, requestTraceId = traceId)
+            }
+            if (!result.ok) null
+            else com.mtolba.printerhubpro.network.ReleaseCapabilities.from(result.attributes.map { it.name to it.value })
+        }.getOrNull()
+        if (declared == null || !declared.accounting) return "ACCOUNTING_NOT_DECLARED"
+        return if (jobAccountingStore.put(requestTraceId, accountId, accountingUserId)) null else "ACCOUNT_ID_INVALID"
+    }
+
+    fun clearJobAccounting(requestTraceId: String) = jobAccountingStore.clear(requestTraceId)
     // Interrupted-send choice (user decision): until the UI shows the dialog, the legacy
     // "first press refused, second press sends" behaviour stays. The bridge flips this to true
     // when the dialog exists; then only resolveInterruptedSend re-arms a key.
@@ -6100,7 +6139,10 @@ class PrinterRepository(
         val ippJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
             idempotencyKey = idempotencyKey,
             resendUncertain = resendConfirmed,
-            allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port)
+            allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port),
+            // 43.2/43.5: only what setJobAccounting stored after the printer declared both fields.
+            jobAccountId = jobAccountingStore.peek(submissionId)?.accountId.orEmpty(),
+            jobAccountingUserId = jobAccountingStore.peek(submissionId)?.accountingUserId.orEmpty()
         )
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
@@ -6265,6 +6307,13 @@ class PrinterRepository(
         // throw UncertainResendRefused(idempotencyKey, result.reason). Waits on confirmation that the
         // Rust side lands with that literal; no string is matched until then.
         var finalResult = result
+        // 43.5: the printer took the job but did not take the account fields: say so, never claim it accounted.
+        if (result.ok && result.accountingIgnored) {
+            logPipeline(submissionId, "accounting ignored by printer (job accepted)")
+            finalResult = finalResult.copy(
+                reason = result.reason.ifBlank { "Print-Job accepted." } + " " + com.mtolba.printerhubpro.printing.JobAccountingStore.IGNORED_NOTICE
+            )
+        }
         if (safeCopies > 1 && effectiveCopies == 1 && result.ok) {
             finalResult = result.copy(
                 reason = buildString {
