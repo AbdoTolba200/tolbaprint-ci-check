@@ -89,9 +89,17 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  child: Row(
+                  // A Wrap, not a Row: on a narrow screen or at a large text
+                  // scale the skip button moves to its own line instead of
+                  // overflowing. Nothing here is shrunk or cut off.
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
                             width: 32,
@@ -102,13 +110,19 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          const Text(
-                            'TolbaPrint',
-                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                          // Only the brand word can run out of room at an extreme
+                          // text scale; it is elided there, never shrunk.
+                          const Flexible(
+                            child: Text(
+                              'TolbaPrint',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                            ),
                           ),
                         ],
                       ),
-                      const Spacer(),
                       TextButton(
                         key: const Key('onb-skip'),
                         onPressed: widget.onDone,
@@ -254,13 +268,13 @@ class _OnboardingPageContent extends StatelessWidget {
     final cardColor = isDark ? TolbaColors.darkSurface : TolbaColors.lightSurface;
     final inkColor = isDark ? TolbaColors.darkTextPrimary : TolbaColors.textPrimary;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
+    // The page padding and the centering/scrolling live in _CenteredPage: it
+    // scrolls when the screen is short or the text scale is large, instead of
+    // overflowing. Nothing here shrinks the text.
+    return _CenteredPage(
       // Keyed by page id so the entrance replays on every page change.
       key: ValueKey<String>(page.id),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+      children: [
           // Composed-shape illustration — brand palette, no image assets,
           // wrapped in a thin brand-gradient border.
           Container(
@@ -316,8 +330,35 @@ class _OnboardingPageContent extends StatelessWidget {
                   ),
             ),
           ),
-        ],
-      ),
+      ],
+    );
+  }
+}
+
+/// Centers the page content when it fits and scrolls it when it does not, so a
+/// 320x640 screen or a large text scale never overflows the page. The content is
+/// laid out at its natural size: no text is shrunk to make it fit.
+class _CenteredPage extends StatelessWidget {
+  const _CenteredPage({super.key, required this.children});
+
+  final List<Widget> children;
+
+  static const EdgeInsets _pad = EdgeInsets.symmetric(horizontal: 40, vertical: 8);
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minHeight =
+            constraints.maxHeight.isFinite ? math.max(0.0, constraints.maxHeight - _pad.vertical) : 0.0;
+        return SingleChildScrollView(
+          padding: _pad,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: children),
+          ),
+        );
+      },
     );
   }
 }
