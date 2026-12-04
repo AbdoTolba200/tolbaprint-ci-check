@@ -950,5 +950,12 @@
   "presetsScreenTitle": "الإعدادات الجاهزة",
   "presetsScreenSubtitle": "إعدادات جاهزة ومحفوظة للطابعة المحددة.",
   "presetsNoPrinterTitle": "لم تُحدَّد طابعة",
-  "presetsNoPrinterBody": "اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة."
+  "presetsNoPrinterBody": "اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.",
+  "jobDetailsTitle": "تفاصيل المهمة",
+  "jobDetailsOpenTooltip": "تفاصيل المهمة",
+  "jobDetailsNotRecorded": "غير مسجَّل",
+  "jobDetailsNone": "لم يُبلَّغ بأي تفاصيل لهذه المهمة.",
+  "jobDetailsNoJobTitle": "لم تُحدَّد مهمة",
+  "jobDetailsNoJobBody": "افتح مهمة من قائمة المهام لعرض تفاصيلها.",
+  "jobDetailsOpenLive": "فتح المراقبة المباشرة"
 }

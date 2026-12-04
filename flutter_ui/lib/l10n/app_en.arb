@@ -702,5 +702,12 @@
   "presetsScreenTitle": "Presets",
   "presetsScreenSubtitle": "Ready-made and saved settings for the selected printer.",
   "presetsNoPrinterTitle": "No printer selected",
-  "presetsNoPrinterBody": "Pick a printer first. Presets are listed per printer."
+  "presetsNoPrinterBody": "Pick a printer first. Presets are listed per printer.",
+  "jobDetailsTitle": "Job details",
+  "jobDetailsOpenTooltip": "Job details",
+  "jobDetailsNotRecorded": "Not recorded",
+  "jobDetailsNone": "No details were reported for this job.",
+  "jobDetailsNoJobTitle": "No job selected",
+  "jobDetailsNoJobBody": "Open a job from the jobs list to see its details.",
+  "jobDetailsOpenLive": "Open live monitor"
 }

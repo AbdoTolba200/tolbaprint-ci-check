@@ -23,6 +23,7 @@ import 'screens/printer_details_screen.dart';
 import 'screens/print_confirm_screen.dart';
 import 'screens/print_setup_screen.dart';
 import 'screens/print_source_screen.dart';
+import 'screens/job_details_screen.dart';
 import 'screens/presets_screen.dart';
 import 'screens/saved_printers_screen.dart';
 import 'screens/settings_screen.dart';
@@ -226,6 +227,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
         return PrintConfirmScreen(bridge: _bridge, setSection: setSection);
       case AppSection.liveJob:
         return LiveJobScreen(bridge: _bridge);
+      case AppSection.jobDetails:
+        return JobDetailsScreen(bridge: _bridge, setSection: setSection);
       case AppSection.jobHistory:
         return JobHistoryScreen(bridge: _bridge, setSection: setSection);
       case AppSection.alerts:

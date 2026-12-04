@@ -125,6 +125,11 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     return list;
   }
 
+  void _openJobDetails(JobVm job) {
+    widget.bridge.selectJob(job.id);
+    widget.setSection(AppSection.jobDetails);
+  }
+
   void _openLiveJob(JobVm job) {
     widget.bridge.selectJob(job.id);
     widget.setSection(AppSection.liveJob);
@@ -346,6 +351,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
           onDelete: () => _deleteJob(job),
           // Job cards open the live monitor for the job.
           onOpenLive: () => _openLiveJob(job),
+          onOpenDetails: () => _openJobDetails(job),
         );
 
     return Stack(
@@ -533,6 +539,7 @@ class _HistoryJobCard extends StatelessWidget {
     required this.onCancel,
     required this.onDelete,
     required this.onOpenLive,
+    required this.onOpenDetails,
     this.busy = false,
   });
 
@@ -545,6 +552,7 @@ class _HistoryJobCard extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onDelete;
   final VoidCallback onOpenLive;
+  final VoidCallback onOpenDetails;
 
   /// When an action round-trip is in flight the mutating buttons lock so a
   /// second tap can never fire a second core call.
@@ -679,6 +687,14 @@ class _HistoryJobCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                // Job details (spec 19.1): the lines the host recorded for this job.
+                IconButton.filledTonal(
+                  key: Key('history-details-${job.id}'),
+                  tooltip: AppLocalizations.of(context).jobDetailsOpenTooltip,
+                  onPressed: onOpenDetails,
+                  icon: const Icon(Icons.info_outline_rounded, size: TolbaSizes.iconMd),
+                  visualDensity: VisualDensity.compact,
                 ),
                 // Open live monitor.
                 IconButton.filledTonal(
