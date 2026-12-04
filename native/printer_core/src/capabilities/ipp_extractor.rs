@@ -1100,6 +1100,10 @@ impl Default for IppCapabilityExtractor {
     }
 }
 
+#[cfg(test)]
+#[path = "ipp_extractor_tray_rows.rs"]
+mod tray_rows;
+
 /// Diagnostics view: one entry per attribute name, repeats joined with a comma so a
 /// set stays visible in the JSON the app logs.
 fn raw_attribute_map(attributes: &ReportedAttributes) -> HashMap<String, serde_json::Value> {
