@@ -767,18 +767,24 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_CONFIRM_SHARED_FILE -> respondAsync(result) {
-                val uri = pendingExternalUris.firstOrNull() ?: error("No shared file is waiting")
-                pendingExternalUris = emptyList()
-                val session = try {
-                    preparePrintSourceSession(uri)
-                } catch (error: Throwable) {
-                    printSourceSession = null
-                    lastPreviewFailure = error.message ?: "Failed to prepare shared source"
-                    throw error
-                }
-                printSourceSession = session
-                lastPreviewFailure = null
-                previewStateMap(session)
+                // The waiting file is cleared only after preparation succeeds (PendingSharedFileConfirm),
+                // so a failed confirm can be retried or dismissed.
+                com.mtolba.printerhubpro.flutter.PendingSharedFileConfirm.confirm(
+                    waiting = { pendingExternalUris },
+                    clear = { done -> pendingExternalUris = pendingExternalUris.filterNot { it in done } },
+                    prepare = { uri ->
+                        val session = try {
+                            preparePrintSourceSession(uri)
+                        } catch (error: Throwable) {
+                            printSourceSession = null
+                            lastPreviewFailure = error.message ?: "Failed to prepare shared source"
+                            throw error
+                        }
+                        printSourceSession = session
+                        lastPreviewFailure = null
+                        previewStateMap(session)
+                    }
+                )
             }
 
             FlutterUiBridgeContract.METHOD_DISMISS_SHARED_FILE -> {
