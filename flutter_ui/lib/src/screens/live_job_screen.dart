@@ -46,6 +46,9 @@ class LiveJobScreen extends StatefulWidget {
 class _LiveJobScreenState extends State<LiveJobScreen> {
   bool _busyAction = false;
   String? _actionError;
+  // Spec 50.12: a cancel the engine accepted is said out loud. It claims only
+  // that the request was sent: the job's own status says whether it stopped.
+  String? _actionNote;
 
   static const _terminalStatuses = ['completed', 'failed', 'cancelled'];
 
@@ -80,6 +83,11 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
     setState(() {
       _busyAction = false;
       _actionError = ok ? null : l10n.liveCancelFailed;
+      _actionNote = ok
+          ? (Localizations.localeOf(context).languageCode == 'ar'
+              ? 'أُرسل طلب الإلغاء. حالة المهمة تُظهر إن كانت الطابعة أوقفتها.'
+              : 'Cancel request sent. The job status shows whether the printer stopped it.')
+          : null;
     });
   }
 
@@ -444,6 +452,10 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if ((_actionNote ?? '').isNotEmpty && (_actionError ?? '').isEmpty) ...[
+          Text(_actionNote!, key: const Key('live-cancel-note')),
+          const SizedBox(height: 16),
+        ],
         if ((_actionError ?? '').isNotEmpty) ...[
           InlineBanner(
             variant: InlineBannerVariant.critical,
