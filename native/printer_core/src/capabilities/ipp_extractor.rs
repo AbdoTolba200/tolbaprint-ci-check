@@ -1631,6 +1631,27 @@ mod print_setting_limits_tests {
         );
     }
 
+    /// 6.20: auto-fit is a scaling mode the device states in its own keyword. It is
+    /// read as AutoFit (not Auto, not a custom word) and only when the device lists it.
+    #[test]
+    fn row6_20_auto_fit_is_read_only_when_the_device_lists_it() {
+        let listed = extract(vec![
+            ("print-scaling-supported", 0x44, "auto-fit"),
+            ("print-scaling-supported", 0x44, "fill"),
+        ]);
+        assert_eq!(
+            listed.capabilities.print_scaling_supported,
+            vec![PrintScaling::AutoFit, PrintScaling::Fill]
+        );
+        let unlisted = extract(vec![("print-scaling-supported", 0x44, "fit")]);
+        assert!(!unlisted
+            .capabilities
+            .print_scaling_supported
+            .contains(&PrintScaling::AutoFit));
+        let silent = extract(vec![("printer-name", 0x42, "Quiet 200")]);
+        assert!(silent.capabilities.print_scaling_supported.is_empty());
+    }
+
     /// Out-of-band answers are not values, and a set of them is not an empty set of
     /// supported values: it is no answer at all.
     #[test]
