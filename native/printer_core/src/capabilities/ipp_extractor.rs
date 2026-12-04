@@ -358,7 +358,7 @@ impl IppCapabilityExtractor {
         }
     }
 
-    fn parse_attributes(&self, attributes: ReportedAttributes) -> IppCapabilityResult {
+    pub fn parse_attributes(&self, attributes: ReportedAttributes) -> IppCapabilityResult {
         let mut capabilities = PrinterCapabilities::new();
         let mut confidence = 0.0f32;
 

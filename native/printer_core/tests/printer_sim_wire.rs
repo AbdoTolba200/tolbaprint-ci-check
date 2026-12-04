@@ -582,3 +582,59 @@ fn a_real_print_job_is_accepted_and_the_device_logs_it() {
         sim.wire_log_dump()
     );
 }
+
+// ---------------------------------------------------------------------------
+// Row 41.5 (area E batch E5): the whole journey, discovery to send to status, with no
+// printer connected. Written, not compiled, not run.
+// ---------------------------------------------------------------------------
+
+/// Step 1 finds the device (the port answers), step 2 reads its capabilities through the
+/// engine's own extractor, step 3 sends a job, step 4 follows the job to its state. Every
+/// step uses the output of the one before: the job goes to the endpoint the probe found,
+/// and the status question carries the id the send returned.
+#[test]
+fn row_41_5_discovery_to_send_to_status_runs_without_a_printer() {
+    let sim = Sim::start("healthy");
+
+    // 1. Discovery: the port is open.
+    let probe = net::tcp_probe("127.0.0.1", sim.ipp_port as i32, 2000);
+    assert!(probe.ok && probe.port_open, "discovery did not find the device: {}", probe.error);
+
+    // 2. Capabilities, through the engine's extractor.
+    let attrs = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
+    assert!(attrs.ok, "capability read failed: reason={} error={}", attrs.reason, attrs.error);
+    let reported = capabilities::ipp_extractor::ReportedAttributes::from_entries(&attrs.attributes);
+    let caps = capabilities::ipp_extractor::IppCapabilityExtractor::new()
+        .parse_attributes(reported)
+        .capabilities;
+    assert!(
+        !caps.supported_media_sizes.is_empty(),
+        "the healthy device reported paper sizes, so the extractor must keep them"
+    );
+
+    // 3. Send.
+    let sent = ipp::print_job(
+        ipp_endpoint(sim.ipp_port, 5000),
+        "Journey.pdf",
+        "application/pdf",
+        b"%PDF-1.7\n%%EOF\n",
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(sent.ok, "send failed: reason={} error={}", sent.reason, sent.error);
+    assert!(sent.job_id > 0);
+
+    // 4. Status, for the id the send returned.
+    let status = ipp::get_job_attributes(ipp_endpoint(sim.ipp_port, 3000), sent.job_id, TRACE);
+    assert!(status.ok, "status failed: reason={} error={}", status.reason, status.error);
+    assert!(
+        (3..=9).contains(&status.job_state),
+        "job-state must be one of the RFC 8011 states, got {}",
+        status.job_state
+    );
+    let wire = sim.wire_log_dump();
+    for needle in ["Get-Printer-Attributes request-id=", "Print-Job request-id=", "Get-Job-Attributes request-id="] {
+        assert!(wire.contains(needle), "the device log has no '{needle}'. Log:\n{wire}");
+    }
+}

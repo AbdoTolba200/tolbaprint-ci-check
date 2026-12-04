@@ -128,6 +128,113 @@ pub fn lookup_tls_pin(host: &str, port: i32) -> Option<String> {
     tls_map(&IPP_TLS_PINS).lock().ok()?.get(&credential_key(host, port)).cloned()
 }
 
+/// Spec 41.4: the certificate's end of validity, as the last handshake saw it. Kept per
+/// host:port next to the fingerprint, as an RFC 3339 UTC string ("" when unknown).
+static IPP_TLS_NOT_AFTER: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+/// One DER element: (tag, content, rest). Handles short form and long form lengths up to
+/// four length bytes; anything else is `None`.
+fn der_tlv(buf: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let tag = *buf.first()?;
+    let first = *buf.get(1)?;
+    let (len, header) = if first < 0x80 {
+        (first as usize, 2usize)
+    } else {
+        let n = (first & 0x7f) as usize;
+        if n == 0 || n > 4 || buf.len() < 2 + n {
+            return None;
+        }
+        let mut len = 0usize;
+        for b in &buf[2..2 + n] {
+            len = (len << 8) | *b as usize;
+        }
+        (len, 2 + n)
+    };
+    let end = header.checked_add(len)?;
+    if buf.len() < end {
+        return None;
+    }
+    Some((tag, &buf[header..end], &buf[end..]))
+}
+
+fn der_time(tag: u8, content: &[u8]) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::TimeZone;
+    let text = std::str::from_utf8(content).ok()?;
+    let digits = text.strip_suffix('Z')?;
+    let full = match tag {
+        // UTCTime YYMMDDHHMMSS: RFC 5280 reads 50-99 as 19xx and 00-49 as 20xx.
+        0x17 if digits.len() == 12 => {
+            let yy: u32 = digits.get(0..2)?.parse().ok()?;
+            format!("{}{}", if yy >= 50 { "19" } else { "20" }, digits)
+        }
+        // GeneralizedTime YYYYMMDDHHMMSS.
+        0x18 if digits.len() == 14 => digits.to_string(),
+        _ => return None,
+    };
+    let naive = chrono::NaiveDateTime::parse_from_str(&full, "%Y%m%d%H%M%S").ok()?;
+    Some(chrono::Utc.from_utc_datetime(&naive))
+}
+
+/// The `notAfter` of an X.509 certificate in DER, or `None` when it cannot be read.
+/// Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version OPTIONAL, serial,
+/// signature, issuer, validity SEQUENCE { notBefore, notAfter }, ... }, ... }
+pub fn cert_not_after(der: &[u8]) -> Option<chrono::DateTime<chrono::Utc>> {
+    let (tag, cert, _) = der_tlv(der)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (tag, tbs, _) = der_tlv(cert)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let mut rest = tbs;
+    let (mut tag, mut _content, mut after) = der_tlv(rest)?;
+    if tag == 0xA0 {
+        rest = after;
+        let next = der_tlv(rest)?;
+        tag = next.0;
+        _content = next.1;
+        after = next.2;
+    }
+    // `tag` is now the serial number (INTEGER); skip it, the signature and the issuer.
+    if tag != 0x02 {
+        return None;
+    }
+    rest = after;
+    for _ in 0..2 {
+        let (_, _, next) = der_tlv(rest)?;
+        rest = next;
+    }
+    let (tag, validity, _) = der_tlv(rest)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (_, _, after_not_before) = der_tlv(validity)?;
+    let (time_tag, time_content, _) = der_tlv(after_not_before)?;
+    der_time(time_tag, time_content)
+}
+
+/// When the last handshake's certificate stops being valid, as RFC 3339 UTC ("" when it
+/// was never read). The trust prompt shows this, and shows "expired" when it is past.
+pub fn last_seen_tls_not_after(host: &str, port: i32) -> String {
+    tls_map(&IPP_TLS_NOT_AFTER)
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&credential_key(host, port)).cloned())
+        .unwrap_or_default()
+}
+
+/// `Some(true)` when the last certificate seen is past its end date, `Some(false)` when it
+/// is not, `None` when the date was never read. Unknown is not "valid".
+pub fn last_seen_tls_expired(host: &str, port: i32) -> Option<bool> {
+    let text = last_seen_tls_not_after(host, port);
+    if text.is_empty() {
+        return None;
+    }
+    let not_after = chrono::DateTime::parse_from_rfc3339(&text).ok()?;
+    Some(not_after.with_timezone(&chrono::Utc) < chrono::Utc::now())
+}
+
 /// Fingerprint the last TLS handshake to host:port presented ("" when none).
 pub fn last_seen_tls_fingerprint(host: &str, port: i32) -> String {
     tls_map(&IPP_TLS_SEEN)
@@ -1695,6 +1802,19 @@ impl rustls::client::danger::ServerCertVerifier for PinnedCertVerifier {
         _now: rustls::pki_types::UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
         let seen = cert_sha256_hex(end_entity.as_ref());
+        // Spec 41.4: a pinned or first-use self-signed certificate is still accepted past
+        // its end date (printers ship expired ones), but the date is recorded so the app
+        // can say "certificate expired" instead of showing a silent success.
+        if let Ok(mut guard) = tls_map(&IPP_TLS_NOT_AFTER).lock() {
+            match cert_not_after(end_entity.as_ref()) {
+                Some(date) => {
+                    guard.insert(self.key.clone(), date.to_rfc3339());
+                }
+                None => {
+                    guard.remove(&self.key);
+                }
+            }
+        }
         if let Ok(mut guard) = tls_map(&IPP_TLS_SEEN).lock() {
             guard.insert(self.key.clone(), seen.clone());
         }
