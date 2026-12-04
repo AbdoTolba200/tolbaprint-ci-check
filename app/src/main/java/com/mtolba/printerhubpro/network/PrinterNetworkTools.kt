@@ -129,7 +129,7 @@ object PrinterNetworkTools {
     private val adaptiveIppPorts: Set<Int> = setOf(631, 8631, 10631, 18631)
     private val adaptiveRawPorts: Set<Int> = setOf(9100, 9101, 9102, 9103)
 
-    private fun candidatePrinterPorts(hintedPort: Int = 0): List<Int> =
+    internal fun candidatePrinterPorts(hintedPort: Int = 0): List<Int> =
         (adaptivePrinterPorts + listOfNotNull(hintedPort.takeIf { it > 0 })).distinct()
 
     private fun detectOpenPrinterPorts(host: String, timeoutMs: Int, hintedPort: Int = 0): List<Int> {
@@ -142,7 +142,7 @@ object PrinterNetworkTools {
      * decides what the read-only probe asks first. It is never published as support for a
      * protocol: a port that accepts a connection has proved nothing about what it speaks.
      */
-    private fun portPriorProtocol(openPorts: List<Int>, hintedProtocol: String = "UNKNOWN"): String {
+    internal fun portPriorProtocol(openPorts: List<Int>, hintedProtocol: String = "UNKNOWN"): String {
         if (hintedProtocol != "UNKNOWN") return hintedProtocol
         return when {
             openPorts.any { it in adaptiveIppPorts } -> "IPP"
@@ -696,7 +696,7 @@ object PrinterNetworkTools {
         // §51.5/§51.12: the whole probe result, not just the strongest report - the host-level
         // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a
         // capability of the port that gave it.
-        val protocolReports = probeProtocolReports(ip, openPorts, timeoutMs)
+        val protocolReports = probeProtocolReports(ip, openPorts, timeoutMs, hintedPort)
         val protocolEvidence = protocolReports
             .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
             .maxByOrNull { it.confidence }
@@ -929,7 +929,7 @@ object PrinterNetworkTools {
         candidate.copy(deviceKind = classifyDeviceKind(candidate), serviceSummary = classifyServiceSummary(candidate))
     }.getOrNull()
 
-    private fun parseMdnsProtocolGuess(serviceType: String): String {
+    internal fun parseMdnsProtocolGuess(serviceType: String): String {
         val token = serviceType.lowercase(Locale.US)
         return when {
             token.contains("_ipps") -> "IPPS"
@@ -1036,10 +1036,11 @@ object PrinterNetworkTools {
     private fun probeProtocolReports(
         ip: String,
         openPorts: List<Int>,
-        timeoutMs: Int
+        timeoutMs: Int,
+        hintedPort: Int = 0
     ): List<RustNetBridge.AdaptiveProbeResult> {
         if (!RustNetBridge.isRuntimeLoaded()) return emptyList()
-        val candidates = openPorts.filter { it in PROTOCOL_PROBE_PORTS }.take(4)
+        val candidates = protocolProbeCandidates(openPorts, hintedPort)
         if (candidates.isEmpty()) return emptyList()
         return runCatching {
             RustNetBridge.adaptiveProbeMany(ip, candidates, ProbeBudget.clampTimeout(timeoutMs))
@@ -1047,6 +1048,26 @@ object PrinterNetworkTools {
     }
 
     private val PROTOCOL_PROBE_PORTS = DiscoveryFingerprint.PROTOCOL_PROBE_PORTS
+
+    /** At most this many ports per host get the read-only protocol probe. */
+    internal const val MAX_PROTOCOL_PROBE_PORTS = 4
+
+    /**
+     * Spec 3.3: which open ports are worth the read-only protocol probe. The port a service
+     * announced or the user configured (2525, 1234, anything) comes first, then the standard
+     * print ports, then the additional IPP ports (8631, 10631, 18631). Before this, a listener on
+     * 8631 or on a configured port was found but never probed, so it could never be anything
+     * more than "port only". 80 and 443 are web ports: they are read by the web stage, not
+     * guessed as a print protocol here. The probe itself stays read-only and withholds IPP
+     * until HTTP is proven, so adding a port here never sends IPP to a RAW or LPD listener.
+     */
+    internal fun protocolProbeCandidates(openPorts: List<Int>, hintedPort: Int = 0): List<Int> {
+        val webPorts = setOf(80, 443)
+        val configured = openPorts.filter { it == hintedPort && hintedPort > 0 && it !in webPorts }
+        val standard = openPorts.filter { it in PROTOCOL_PROBE_PORTS && it !in configured }
+        val additionalIpp = openPorts.filter { it in adaptiveIppPorts && it !in configured && it !in standard }
+        return (configured + standard + additionalIpp).distinct().take(MAX_PROTOCOL_PROBE_PORTS)
+    }
 
     private fun looksLikeManagedPrinter(printer: PrinterDevice): Boolean {
         val text = listOf(printer.brandHint, printer.modelHint, printer.webTitle, printer.webServer, printer.capabilitiesJson, printer.lastStatusDetails).joinToString(" ").lowercase(Locale.US)
