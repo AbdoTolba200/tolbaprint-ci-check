@@ -474,6 +474,8 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: TolbaColors.primary,
+                    // Tighter side padding: in a narrow hero (landscape phone) the label was 3.7 px too wide.
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   icon: const Icon(Icons.print_rounded, size: TolbaSizes.iconMd),
                   label: Text(l10n.dashPrint),
@@ -487,6 +489,7 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   icon: const Icon(Icons.info_outline_rounded, size: TolbaSizes.iconMd),
                   label: Text(l10n.dashDetails),
