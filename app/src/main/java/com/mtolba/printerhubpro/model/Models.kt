@@ -372,7 +372,12 @@ data class PrinterDevice(
      */
     val consumablesJson: String? = null,
     /** 15.2: the user's printer groups this printer belongs to, as PrinterGroups.serializeStored writes them. '' = in none. */
-    @ColumnInfo(defaultValue = "''") val groupKeys: String = ""
+    @ColumnInfo(defaultValue = "''") val groupKeys: String = "",
+    /**
+     * The firmware version the printer itself reported (read from its PJL FWVER/VERSION answer), or null when it never
+     * reported one. Written only through FirmwareVersionRules.merge, so a later query that returns nothing never erases it.
+     */
+    val firmwareVersion: String? = null
 )
 
 @Entity(

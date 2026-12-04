@@ -46,7 +46,7 @@ class Row11_2ErrorCodeMigrationTest {
             assertEquals("ok-old", c.getString(0)); assertTrue(c.isNull(3)); assertTrue(c.isNull(4))
         }
         db.close()
-        assertEquals(18 to 19, AppDatabase.MIGRATIONS.last().let { it.startVersion to it.endVersion })
+        assertEquals(18 to 19, AppDatabase.MIGRATIONS.single { it.startVersion == 18 }.let { it.startVersion to it.endVersion })
         assertEquals(1, AppDatabase.MIGRATIONS.count { it.startVersion == 18 })
     }
 }

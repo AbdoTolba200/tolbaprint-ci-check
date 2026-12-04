@@ -53,7 +53,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         PrinterTlsPinEntity::class,
         PrinterProfileEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -283,6 +283,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v19 -> v20: printers gains firmwareVersion, what the printer reported about itself. Nullable with no
+         * default: NULL means it never reported one, and existing rows keep meaning exactly that.
+         */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE printers ADD COLUMN firmwareVersion TEXT")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -312,7 +322,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_15_16,
             MIGRATION_16_17,
             MIGRATION_17_18,
-            MIGRATION_18_19
+            MIGRATION_18_19,
+            MIGRATION_19_20
         )
 
         @Volatile

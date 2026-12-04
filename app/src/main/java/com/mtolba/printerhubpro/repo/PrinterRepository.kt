@@ -2097,6 +2097,18 @@ class PrinterRepository(
     suspend fun setPrinterGroup(id: String, groupRaw: String): Result<String> =
         setPrinterGroups(id, if (groupRaw.isBlank()) emptyList() else listOf(groupRaw)).map { it.firstOrNull().orEmpty() }
 
+    /**
+     * Saves the firmware version a capability query returned for this printer. Only a non-blank value replaces the stored
+     * one; null or blank leaves it as it was (FirmwareVersionRules.merge). Returns the value now stored, or null when the
+     * printer is unknown or never reported one. Written, not compiled, not run.
+     */
+    suspend fun recordFirmwareVersion(printerId: String, reported: String?): String? {
+        val printer = printerDao.getById(printerId) ?: return null
+        val merged = com.mtolba.printerhubpro.model.FirmwareVersionRules.merge(printer.firmwareVersion, reported)
+        if (merged != printer.firmwareVersion) printerDao.upsert(printer.copy(firmwareVersion = merged))
+        return merged
+    }
+
     /** Replaces the printer's user groups (the printers.groupKeys column). Any invalid name refuses the whole call. */
     suspend fun setPrinterGroups(id: String, groupsRaw: List<String>): Result<List<String>> {
         val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
