@@ -3672,3 +3672,95 @@ mod media_weight_tests {
         assert_eq!(without, "{\"mediaSource\":\"tray-2\"}");
     }
 }
+
+/// Area E batch E5: certificate end date (spec 41.4). Written, not compiled, not run.
+#[cfg(test)]
+mod cert_expiry_tests {
+    use super::*;
+
+    fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        if content.len() < 0x80 {
+            out.push(content.len() as u8);
+        } else {
+            out.push(0x82);
+            out.extend_from_slice(&(content.len() as u16).to_be_bytes());
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    /// A DER certificate skeleton with only the fields the reader walks: version, serial,
+    /// signature, issuer, validity. Not a valid certificate, which is the point: the
+    /// reader must not need one.
+    fn skeleton(not_before: (u8, &str), not_after: (u8, &str), with_version: bool) -> Vec<u8> {
+        let mut tbs = Vec::new();
+        if with_version {
+            tbs.extend(tlv(0xA0, &tlv(0x02, &[2])));
+        }
+        tbs.extend(tlv(0x02, &[1]));
+        tbs.extend(tlv(0x30, &tlv(0x06, &[0x2a, 0x03])));
+        tbs.extend(tlv(0x30, &tlv(0x31, &tlv(0x30, &[]))));
+        let mut validity = tlv(not_before.0, not_before.1.as_bytes());
+        validity.extend(tlv(not_after.0, not_after.1.as_bytes()));
+        tbs.extend(tlv(0x30, &validity));
+        tbs.extend(tlv(0x30, &[]));
+        tlv(0x30, &tlv(0x30, &tbs))
+    }
+
+    #[test]
+    fn row_41_4_reads_utc_time_not_after_with_a_version_field() {
+        let der = skeleton((0x17, "200101000000Z"), (0x17, "210615120000Z"), true);
+        let got = cert_not_after(&der).expect("date");
+        assert_eq!(got.to_rfc3339(), "2021-06-15T12:00:00+00:00");
+    }
+
+    #[test]
+    fn row_41_4_reads_generalized_time_and_the_century_rule() {
+        let der = skeleton((0x17, "700101000000Z"), (0x18, "20491231235959Z"), false);
+        assert_eq!(cert_not_after(&der).unwrap().to_rfc3339(), "2049-12-31T23:59:59+00:00");
+        let old = skeleton((0x17, "700101000000Z"), (0x17, "990101000000Z"), true);
+        assert_eq!(cert_not_after(&old).unwrap().to_rfc3339(), "1999-01-01T00:00:00+00:00");
+    }
+
+    #[test]
+    fn row_41_4_unreadable_input_gives_no_date_and_never_panics() {
+        assert!(cert_not_after(&[]).is_none());
+        assert!(cert_not_after(&[0x30, 0x84, 0xff, 0xff, 0xff, 0xff]).is_none());
+        assert!(cert_not_after(b"not a certificate").is_none());
+        let bad_time = skeleton((0x17, "200101000000Z"), (0x17, "zzzz"), true);
+        assert!(cert_not_after(&bad_time).is_none());
+        assert!(cert_not_after(&skeleton((0x17, "200101000000Z"), (0x13, "210615120000Z"), true)).is_none());
+    }
+
+    /// The throwaway test certificate really parses, and its date is in the future of
+    /// when it was made (10 years) but before 2100.
+    #[test]
+    fn row_41_4_the_test_certificate_has_a_readable_end_date() {
+        let der = include_bytes!("../tests/support/tls/cert.der");
+        let got = cert_not_after(der).expect("the throwaway certificate has a notAfter");
+        assert!(got.to_rfc3339().as_str() > "2026-01-01");
+        assert!(got.to_rfc3339().as_str() < "2100-01-01");
+    }
+
+    #[test]
+    fn row_41_4_unknown_expiry_is_not_reported_as_valid() {
+        assert_eq!(last_seen_tls_not_after("expiry-never-seen.local", 443), "");
+        assert_eq!(last_seen_tls_expired("expiry-never-seen.local", 443), None);
+    }
+
+    #[test]
+    fn row_41_4_a_recorded_past_date_is_expired_and_a_future_date_is_not() {
+        let key = credential_key("expiry-recorded.local", 443);
+        {
+            let mut guard = tls_map(&IPP_TLS_NOT_AFTER).lock().unwrap();
+            guard.insert(key.clone(), "2001-01-01T00:00:00+00:00".to_string());
+        }
+        assert_eq!(last_seen_tls_expired("expiry-recorded.local", 443), Some(true));
+        {
+            let mut guard = tls_map(&IPP_TLS_NOT_AFTER).lock().unwrap();
+            guard.insert(key, "2999-01-01T00:00:00+00:00".to_string());
+        }
+        assert_eq!(last_seen_tls_expired("expiry-recorded.local", 443), Some(false));
+    }
+}
