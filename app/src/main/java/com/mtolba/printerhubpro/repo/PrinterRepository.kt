@@ -743,9 +743,22 @@ class PrinterRepository(
             org.json.JSONObject().put("code", it.code).put("text", it.textAr).put("source", it.source)
         }))
         put("snapshotFacts", org.json.JSONArray().apply { decision.snapshotFacts.forEach { put(it) } })
-        put("eligible", org.json.JSONArray(decision.eligible.map {
-            org.json.JSONObject().put("printerId", it.printerId).put("score", it.score)
-        }))
+        // 36.6: each eligible printer also keeps the weights its score was built from, so the record
+        // says what the score rested on. Built element by element for the same reason as
+        // "explanation": JSONArray(Collection) would write a toString for anything that is not a JSON type.
+        put("eligible", org.json.JSONArray().apply {
+            PrintDecisionRecordRows.eligibleRows(decision.eligible).forEach { row ->
+                put(org.json.JSONObject().apply {
+                    put("printerId", row.printerId)
+                    put("score", row.score)
+                    put("weights", org.json.JSONArray().apply {
+                        row.weights.forEach { w ->
+                            put(org.json.JSONObject().put("dimension", w.dimension).put("weight", w.weight).put("points", w.points))
+                        }
+                    })
+                })
+            }
+        })
         put("rejected", org.json.JSONArray(decision.rejected.map {
             org.json.JSONObject().put("printerId", it.printerId)
                 .put("blockers", org.json.JSONArray(it.blockers.map { blocker -> blocker.code }))
