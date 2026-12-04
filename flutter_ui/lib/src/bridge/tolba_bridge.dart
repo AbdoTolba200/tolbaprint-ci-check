@@ -1868,6 +1868,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// one. It reads no single `printerId` and no tray.
   Future<String?> recordPrintDecision({
     int? pages,
+    int? selectedPages,
     int? copies,
     bool? colorContent,
     bool? wantsDuplex,
@@ -1880,6 +1881,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb) return null;
     final outcome = await _invokeOp('recordPrintDecision', <String, dynamic>{
       if (pages != null && pages > 0) 'pages': pages,
+      if (selectedPages != null && selectedPages > 0) 'selectedPages': selectedPages,
       if (copies != null) 'copies': copies.clamp(1, 999),
       if (colorContent != null) 'colorContent': colorContent,
       if (wantsDuplex != null) 'wantsDuplex': wantsDuplex,

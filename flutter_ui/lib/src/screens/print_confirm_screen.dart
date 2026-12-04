@@ -167,6 +167,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
     final id = await widget.bridge.recordPrintDecision(
       pages: _printPages(setup),
+      selectedPages: widget.bridge.preview.pageSelectionSupported ? widget.bridge.preview.selectedPages.length : null,
       copies: _draftInt(draft, 'copies', 1).clamp(1, 999),
       // Colour content of the document is not known here, so it is not claimed.
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),

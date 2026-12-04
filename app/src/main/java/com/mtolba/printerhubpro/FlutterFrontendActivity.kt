@@ -1519,7 +1519,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
                     mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
                     mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
-                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() },
+                    selectedPages = call.argument<Int>(FlutterUiBridgeContract.ARG_SELECTED_PAGES)?.takeIf { it > 0 }
                 )
                 val record = repo.recordPrintDecision(
                     needs = needs,
