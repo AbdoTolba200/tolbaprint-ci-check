@@ -110,7 +110,14 @@ object RustNetBridge {
         /** True only for a send the user confirmed after an uncertain-outcome refusal. */
         val resendUncertain: Boolean = false,
         /** Spec 22.1: the user allowed this printer to receive a document over plain ipp://. Default false. */
-        val allowPlaintextDocument: Boolean = false
+        val allowPlaintextDocument: Boolean = false,
+        /**
+         * Spec 43.2: IPP `job-account-id`. Only what the user entered, never defaulted; "" = omitted.
+         * Treated like the PIN: never logged, toString redacts it.
+         */
+        val jobAccountId: String = "",
+        /** Spec 43.2: IPP `job-accounting-user-id`. Same rules as [jobAccountId]. */
+        val jobAccountingUserId: String = ""
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -118,6 +125,8 @@ object RustNetBridge {
                 "pageRange=$pageRange, marginsPreset=$marginsPreset, orientation=$orientation, " +
                 "mediaType=$mediaType, jobPassword=${if (jobPassword.isEmpty()) "" else "<redacted>"}, " +
                 "jobHoldUntil=$jobHoldUntil, securePrintRequested=$securePrintRequested, " +
+                "jobAccountId=${if (jobAccountId.isEmpty()) "" else "<redacted>"}, " +
+                "jobAccountingUserId=${if (jobAccountingUserId.isEmpty()) "" else "<redacted>"}, " +
                 "idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
 
@@ -166,8 +175,17 @@ object RustNetBridge {
         /** Non-empty only when the document went out unencrypted by the user's choice. */
         val transportNote: String = "",
         /** Spec 31.2 / 34: media-col-ready entries. mediaWeightGsm is null when the printer did not report it (Unknown). */
-        val mediaColReady: List<MediaColReadyEntry> = emptyList()
-    )
+        val mediaColReady: List<MediaColReadyEntry> = emptyList(),
+        /**
+         * Spec 43.5: names (never values) of attributes the printer reported as ignored or substituted
+         * (e.g. "job-account-id"). Empty = none reported.
+         */
+        val ignoredAttributes: List<String> = emptyList()
+    ) {
+        /** True when the printer ignored the account field, so the job must not be claimed as accounted. */
+        val accountingIgnored: Boolean
+            get() = ignoredAttributes.any { it == "job-account-id" || it == "job-accounting-user-id" }
+    }
 
     data class MediaColReadyEntry(val mediaSource: String, val mediaWeightGsm: Int?)
 
@@ -1082,6 +1100,8 @@ object RustNetBridge {
             put("mediaType", jobOptions.mediaType)
             if (jobOptions.jobPassword.isNotEmpty()) put("jobPassword", jobOptions.jobPassword)
             if (jobOptions.jobHoldUntil.isNotEmpty()) put("jobHoldUntil", jobOptions.jobHoldUntil)
+            if (jobOptions.jobAccountId.isNotEmpty()) put("jobAccountId", jobOptions.jobAccountId)
+            if (jobOptions.jobAccountingUserId.isNotEmpty()) put("jobAccountingUserId", jobOptions.jobAccountingUserId)
             if (jobOptions.securePrintRequested) put("securePrintRequested", true)
             if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
             if (jobOptions.resendUncertain) put("resendUncertain", true)
@@ -1272,8 +1292,20 @@ object RustNetBridge {
             error = obj.optString("error"),
             transportEncrypted = obj.optBoolean("transportEncrypted", false),
             transportNote = obj.optString("transportNote"),
-            mediaColReady = parseMediaColReady(obj.optJSONArray("mediaColReady"))
+            mediaColReady = parseMediaColReady(obj.optJSONArray("mediaColReady")),
+            ignoredAttributes = parseIgnoredAttributes(obj.optJSONArray("ignoredAttributes"))
         )
+    }
+
+    /** Names only; blanks and non-strings are dropped, order kept, duplicates removed. */
+    internal fun parseIgnoredAttributes(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val name = (arr.opt(i) as? String)?.trim().orEmpty()
+                if (name.isNotEmpty() && name !in this) add(name)
+            }
+        }
     }
 
     internal fun parseMediaColReady(arr: JSONArray?): List<MediaColReadyEntry> {
