@@ -1978,4 +1978,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get discoveryNoneYetTitle => 'لم يتم العثور على طابعات بعد';
+
+  @override
+  String get continueNeedsPrinter => 'اختر طابعة من القائمة للمتابعة.';
 }

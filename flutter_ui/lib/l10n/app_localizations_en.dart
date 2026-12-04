@@ -1999,4 +1999,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get discoveryNoneYetTitle => 'No printers found yet';
+
+  @override
+  String get continueNeedsPrinter =>
+      'Choose a printer from the list to continue.';
 }

@@ -3721,6 +3721,12 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'لم يتم العثور على طابعات بعد'**
   String get discoveryNoneYetTitle;
+
+  /// No description provided for @continueNeedsPrinter.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر طابعة من القائمة للمتابعة.'**
+  String get continueNeedsPrinter;
 }
 
 class _AppLocalizationsDelegate
