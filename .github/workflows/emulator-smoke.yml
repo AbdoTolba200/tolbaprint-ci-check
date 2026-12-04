@@ -60,9 +60,29 @@ jobs:
           script: |
             adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            # .FlutterFrontendActivity is the launcher in AndroidManifest.xml; .MainActivity is
+            # the legacy Compose shell and shows a different (3-page) onboarding.
             adb shell am start -n com.mtolba.printerhubpro/.FlutterFrontendActivity
-            sleep 25
-            adb exec-out screencap -p > screen-01-launch.png
+            sleep 20
+            adb exec-out screencap -p > s01-flutter-launch.png
+            # Skip the Flutter onboarding (its "skip" control sits top-right on a 320x640 screen).
+            adb shell input tap 250 90
+            sleep 8
+            adb exec-out screencap -p > s02-after-skip.png
+            # Walk the app shell's bottom navigation, one shot per tab.
+            adb shell input tap 40 600
+            sleep 6
+            adb exec-out screencap -p > s03-tab-1.png
+            adb shell input tap 110 600
+            sleep 6
+            adb exec-out screencap -p > s04-tab-2.png
+            adb shell input tap 180 600
+            sleep 6
+            adb exec-out screencap -p > s05-tab-3.png
+            adb shell input tap 260 600
+            sleep 6
+            adb exec-out screencap -p > s06-tab-4.png
+            md5sum s0*.png
             adb shell dumpsys activity activities > activity.txt
             adb logcat -d > logcat.txt
       - name: Upload emulator evidence
