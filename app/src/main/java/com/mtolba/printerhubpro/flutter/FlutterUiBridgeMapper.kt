@@ -84,6 +84,7 @@ object FlutterUiBridgeMapper {
             "serialHint" to printer.serialHint,
             "macHint" to printer.macHint,
             "hostName" to printer.hostName,
+            "notes" to printer.notes,
             "lastStatusDetails" to printer.lastStatusDetails,
             "classification" to printer.endpointClassification,
             "endpointHost" to printer.endpointHost,
