@@ -21,7 +21,7 @@ jobs:
         run: cargo test --locked --no-run
       - name: Run Rust engine tests
         working-directory: native/printer_core
-        run: cargo test --locked -- -q
+        run: cargo test --locked
 
   flutter-analyze-test:
     runs-on: ubuntu-latest
