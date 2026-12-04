@@ -1983,12 +1983,28 @@ class PrinterRepository(
      * Network, USB, Color and Monochrome are never stored: PrinterGroups derives them from what the
      * printer reported. Written, not compiled, not run.
      */
-    suspend fun setPrinterGroup(id: String, groupRaw: String): Result<String> {
-        val group = PrinterGroups.normalizeUserGroup(groupRaw)
-            ?: return Result.failure(IllegalArgumentException("RESERVED_OR_TOO_LONG"))
-        if (printerDao.getById(id) == null) return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
-        printerDao.updateCategory(id, group)
-        return Result.success(group)
+    suspend fun setPrinterGroup(id: String, groupRaw: String): Result<String> =
+        setPrinterGroups(id, if (groupRaw.isBlank()) emptyList() else listOf(groupRaw)).map { it.firstOrNull().orEmpty() }
+
+    /** Replaces the printer's user groups (the printers.groupKeys column). Any invalid name refuses the whole call. */
+    suspend fun setPrinterGroups(id: String, groupsRaw: List<String>): Result<List<String>> {
+        val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
+        val cleaned = groupsRaw.map {
+            PrinterGroups.normalizeUserGroup(it) ?: return Result.failure(IllegalArgumentException("RESERVED_OR_TOO_LONG"))
+        }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        printerDao.upsert(printer.copy(groupKeys = PrinterGroups.serializeStored(cleaned)))
+        return Result.success(cleaned)
+    }
+
+    suspend fun addPrinterToGroup(id: String, groupRaw: String): Result<List<String>> {
+        val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
+        return setPrinterGroups(id, PrinterGroups.userGroupsOf(printer.groupKeys, printer.category) + groupRaw)
+    }
+
+    suspend fun removePrinterFromGroup(id: String, groupRaw: String): Result<List<String>> {
+        val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
+        return setPrinterGroups(id, PrinterGroups.userGroupsOf(printer.groupKeys, printer.category)
+            .filterNot { it.equals(groupRaw.trim(), ignoreCase = true) })
     }
 
     /**
@@ -2012,9 +2028,10 @@ class PrinterRepository(
         }
         val problem = PrinterEditRules.check(address, notes)
         if (problem != null) return Result.failure(IllegalArgumentException(problem))
-        val userGroup = group?.let {
-            PrinterGroups.normalizeUserGroup(it)
+        val userGroups = group?.let { g ->
+            val one = PrinterGroups.normalizeUserGroup(g)
                 ?: return Result.failure(IllegalArgumentException("RESERVED_OR_TOO_LONG"))
+            if (one.isEmpty()) emptyList() else listOf(one)
         }
         val newAddress = address?.trim()
         val addressChanged = newAddress != null && !newAddress.equals(printer.ip, ignoreCase = true)
@@ -2022,7 +2039,7 @@ class PrinterRepository(
             name = name?.trim() ?: printer.name,
             customName = name?.trim() ?: printer.customName,
             notes = notes?.trim() ?: printer.notes,
-            category = userGroup ?: printer.category
+            groupKeys = userGroups?.let { PrinterGroups.serializeStored(it) } ?: printer.groupKeys
         )
         if (addressChanged) {
             updated = updated.copy(

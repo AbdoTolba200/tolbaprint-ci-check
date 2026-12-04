@@ -53,4 +53,27 @@ class Row15_2PrinterGroupsTest {
         assertTrue(a.contains("Lab"))
         assertEquals("Lab", a.first())
     }
+
+    @Test fun storedGroupsRoundTripAndKeepOrderWithoutDuplicates() {
+        val s = PrinterGroups.serializeStored(listOf("office", "Lab", "OFFICE", "  ", "Network"))
+        assertEquals(listOf("Office", "Lab"), PrinterGroups.parseStored(s))
+        assertEquals("", PrinterGroups.serializeStored(emptyList()))
+        assertEquals(emptyList<String>(), PrinterGroups.parseStored(""))
+    }
+
+    @Test fun aPrinterCanBeInSeveralUserGroupsAtOnce() {
+        val stored = PrinterGroups.serializeStored(listOf("Office", "Floor 2"))
+        val groups = PrinterGroups.groupsOf(stored, "Network", "", "color", true)
+        assertEquals(listOf("Office", "Floor 2", "Network", "Color"), groups)
+    }
+
+    @Test fun theOldSingleCategoryOnlyCountsWhileTheListIsEmpty() {
+        assertEquals(listOf("Home"), PrinterGroups.userGroupsOf("", "Home"))
+        assertEquals(listOf("Office"), PrinterGroups.userGroupsOf("Office", "Home"))
+        assertEquals(emptyList<String>(), PrinterGroups.userGroupsOf("", "General"))
+    }
+
+    @Test fun namesWithLineBreaksAreRefused() {
+        assertNull(PrinterGroups.normalizeUserGroup("a\nb"))
+    }
 }

@@ -24,6 +24,7 @@ object PrinterGroups {
 
     /** A user group name to store, "" to clear, or null when it is a derived group name or too long. */
     fun normalizeUserGroup(raw: String): String? {
+        if (raw.contains('\n') || raw.contains('\r')) return null
         val t = raw.trim().replace(Regex("\\s+"), " ")
         if (t.length > MAX_LEN) return null
         if (derivedNames.any { it.equals(t, ignoreCase = true) }) return null
@@ -32,10 +33,23 @@ object PrinterGroups {
         return listOf(OFFICE, HOME).firstOrNull { it.equals(t, ignoreCase = true) } ?: t
     }
 
+    /** groupKeys column format: one user group per line. Names never contain a line break (normalizeUserGroup). */
+    fun serializeStored(groups: List<String>): String =
+        groups.mapNotNull { normalizeUserGroup(it)?.takeIf { g -> g.isNotEmpty() } }
+            .distinctBy { it.lowercase() }.joinToString("\n")
+
+    fun parseStored(stored: String): List<String> =
+        stored.split('\n').mapNotNull { normalizeUserGroup(it)?.takeIf { g -> g.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+
+    /** The user's groups: the stored list; the old single category only counts while the list is empty. */
+    fun userGroupsOf(groupKeys: String, category: String): List<String> =
+        parseStored(groupKeys).ifEmpty { listOfNotNull(userGroupOf(category)) }
+
     fun userGroupOf(category: String): String? = category.trim().takeIf { it.lowercase() !in unset }
 
     fun groupsOf(p: PrinterDevice): List<String> = groupsOf(
-        category = p.category,
+        category = p.groupKeys.takeIf { it.isNotBlank() } ?: p.category,
         connectionType = p.connectionType,
         discoveryChannels = p.discoveryChannels,
         supportedColorModes = p.supportedColorModes,
@@ -50,7 +64,8 @@ object PrinterGroups {
         hasNetworkAddress: Boolean
     ): List<String> {
         val out = linkedSetOf<String>()
-        userGroupOf(category)?.let { out += it }
+        // category may carry the stored list (one group per line) or the legacy single category
+        category.split('\n').forEach { c -> userGroupOf(c)?.let { out += it } }
         val usb = connectionType.contains("USB", true) || discoveryChannels.contains("USB", true)
         if (usb) out += USB
         val lan = discoveryChannels.contains("LAN", true) || discoveryChannels.contains("WIFI", true) ||
