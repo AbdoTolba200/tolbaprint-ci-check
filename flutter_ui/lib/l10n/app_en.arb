@@ -709,5 +709,7 @@
   "jobDetailsNone": "No details were reported for this job.",
   "jobDetailsNoJobTitle": "No job selected",
   "jobDetailsNoJobBody": "Open a job from the jobs list to see its details.",
-  "jobDetailsOpenLive": "Open live monitor"
+  "jobDetailsOpenLive": "Open live monitor",
+  "settingsModeSimpleNote": "Simple mode shows the main options and fills in the printer's defaults for you.",
+  "settingsModeAdvancedNote": "Advanced mode adds protocol, media type, scaling and technical details. It uses the same data as Simple mode."
 }
