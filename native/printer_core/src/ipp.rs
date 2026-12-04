@@ -1352,6 +1352,17 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "job-password-repertoire-configured",
         "job-password-repertoire-supported",
         "job-hold-until-supported",
+        // 6.20-6.26 and 43.2/43.5: the extractor reads scaling and margins, and the app must know
+        // the printer declares the accounting fields before it sends them. All of these are
+        // filtered out of the reply unless named here.
+        "print-scaling-supported",
+        "media-bottom-margin-supported",
+        "media-left-margin-supported",
+        "media-right-margin-supported",
+        "media-top-margin-supported",
+        "job-creation-attributes-supported",
+        "job-account-id-supported",
+        "job-accounting-user-id-supported",
         // Device-supplied imagery (RFC 8011): lets the app show the printer's
         // OWN icon before any catalog/online lookup. Values arrive as ordinary
         // URI attributes; the app validates scheme/host before fetching them.
@@ -2311,6 +2322,11 @@ fn find_crlf(source: &[u8], from: usize) -> Option<usize> {
         .map(|pos| pos + from)
 }
 
+/// One entry per attribute value. A real printer sends hundreds of values for media-supported,
+/// media-size-supported and job-creation-attributes-supported together; the old limit of 160 cut
+/// the reply off mid-list and dropped whatever the printer happened to send last.
+const MAX_PARSED_ATTRIBUTE_ENTRIES: usize = 1024;
+
 fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
     if body.len() < 8 {
         return Err("IPP payload is shorter than header.".to_string());
@@ -2385,7 +2401,7 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
             value_tag: format!("0x{tag:02X}"),
         });
 
-        if attributes.len() > 160 {
+        if attributes.len() > MAX_PARSED_ATTRIBUTE_ENTRIES {
             break;
         }
     }
@@ -3090,6 +3106,100 @@ mod tests {
                 "requested-attributes should include {expected}"
             );
         }
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_the_scaling_margin_and_accounting_attributes() {
+        let request = build_get_printer_attributes_request("ipp://192.168.1.50:631/ipp/print", 9);
+        let parsed = parse_ipp_response(&request).expect("request should parse");
+        let requested = extract_attribute_values(&parsed.attributes, "requested-attributes");
+        for expected in [
+            "print-scaling-supported",
+            "media-bottom-margin-supported",
+            "media-left-margin-supported",
+            "media-right-margin-supported",
+            "media-top-margin-supported",
+            "job-creation-attributes-supported",
+            "job-account-id-supported",
+            "job-accounting-user-id-supported",
+        ] {
+            assert!(
+                requested.iter().any(|value| value == expected),
+                "requested-attributes should include {expected}"
+            );
+            assert!(contains(&request, expected.as_bytes()), "{expected} is not on the wire");
+        }
+        // Each name is asked for once.
+        let mut sorted = requested.clone();
+        sorted.sort();
+        let before = sorted.len();
+        sorted.dedup();
+        assert_eq!(before, sorted.len(), "a requested attribute is listed twice");
+    }
+
+    #[test]
+    fn scaling_margin_and_accounting_values_reach_result_attributes_like_the_others() {
+        let mut body = vec![0x02, 0x00, 0x00, 0x00];
+        body.extend_from_slice(&3u32.to_be_bytes());
+        body.push(TAG_PRINTER_ATTRIBUTES);
+        append_attr_string(&mut body, TAG_KEYWORD, "print-scaling-supported", "auto");
+        append_additional_attr_value(&mut body, TAG_KEYWORD, "fit");
+        append_attr_integer(&mut body, "media-top-margin-supported", 0);
+        append_additional_attr_value_integer_for_test(&mut body, 635);
+        append_attr_integer(&mut body, "media-bottom-margin-supported", 423);
+        append_attr_integer(&mut body, "media-left-margin-supported", 317);
+        append_attr_integer(&mut body, "media-right-margin-supported", 317);
+        append_attr_string(&mut body, TAG_KEYWORD, "job-creation-attributes-supported", "copies");
+        append_additional_attr_value(&mut body, TAG_KEYWORD, "job-account-id");
+        for name in ["job-account-id-supported", "job-accounting-user-id-supported"] {
+            body.push(TAG_BOOLEAN);
+            body.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            body.extend_from_slice(name.as_bytes());
+            body.extend_from_slice(&1u16.to_be_bytes());
+            body.push(1);
+        }
+        body.push(TAG_END_OF_ATTRIBUTES);
+        let parsed = parse_ipp_response(&body).expect("parses");
+        let input = accounting_test_input();
+        let mut result = base_result("Get-Printer-Attributes", &input, "trace-attrs");
+        apply_parsed_response(&mut result, &parsed);
+        let vals = |n: &str| extract_attribute_values(&result.attributes, n);
+        assert_eq!(vals("print-scaling-supported"), vec!["auto", "fit"]);
+        assert_eq!(vals("media-top-margin-supported"), vec!["0", "635"]);
+        assert_eq!(vals("media-bottom-margin-supported"), vec!["423"]);
+        assert_eq!(vals("media-left-margin-supported"), vec!["317"]);
+        assert_eq!(vals("media-right-margin-supported"), vec!["317"]);
+        assert_eq!(vals("job-creation-attributes-supported"), vec!["copies", "job-account-id"]);
+        assert_eq!(vals("job-account-id-supported"), vec!["true"]);
+        assert_eq!(vals("job-accounting-user-id-supported"), vec!["true"]);
+        assert!(result
+            .attributes
+            .iter()
+            .all(|e| e.group == "printer-attributes"));
+    }
+
+    /// An integer additional value: empty name, four big-endian bytes.
+    fn append_additional_attr_value_integer_for_test(out: &mut Vec<u8>, value: i32) {
+        out.push(TAG_INTEGER);
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&4u16.to_be_bytes());
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    #[test]
+    fn a_reply_with_hundreds_of_values_is_not_cut_off() {
+        let mut body = vec![0x02, 0x00, 0x00, 0x00];
+        body.extend_from_slice(&3u32.to_be_bytes());
+        body.push(TAG_PRINTER_ATTRIBUTES);
+        append_attr_string(&mut body, TAG_KEYWORD, "media-supported", "m0");
+        for i in 1..300 {
+            append_additional_attr_value(&mut body, TAG_KEYWORD, &format!("m{i}"));
+        }
+        append_attr_string(&mut body, TAG_KEYWORD, "print-scaling-supported", "fit");
+        body.push(TAG_END_OF_ATTRIBUTES);
+        let parsed = parse_ipp_response(&body).expect("parses");
+        assert_eq!(extract_attribute_values(&parsed.attributes, "media-supported").len(), 300);
+        assert_eq!(extract_attribute_values(&parsed.attributes, "print-scaling-supported"), vec!["fit"]);
     }
 
     #[test]
