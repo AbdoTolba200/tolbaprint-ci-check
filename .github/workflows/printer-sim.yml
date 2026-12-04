@@ -210,6 +210,10 @@ jobs:
           flutter-version: 3.47.7
           cache: true
 
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+
       - name: Install Rust targets and cargo-ndk
         run: |
           if ! command -v cargo >/dev/null 2>&1; then
