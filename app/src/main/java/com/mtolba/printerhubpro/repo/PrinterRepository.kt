@@ -467,6 +467,47 @@ class PrinterRepository(
         return audited
     }
 
+    /** 36.4: why [startRecoveryPart] did not start. [code] is stable for a caller to branch on. */
+    class RecoveryPartRefused(val code: String, message: String) : IllegalStateException(message)
+
+    /**
+     * 36.4: starts the recovery part of a stopped job on the printer the planner chose, for only the
+     * units the planner said certainly did not print. Code present, no UI, unreachable until wired:
+     * nothing in the app calls it yet, and the screen that shows the plan and collects the approval
+     * is not built.
+     *
+     * [partPlan] is the print plan for exactly the units in [plan].toResend, built by the caller for
+     * the target printer; this function does not pick pages. It refuses without a target printer,
+     * without [approval] == GRANTED, and when nothing is left to send. The part is journaled under
+     * the original's group key with the next part index (1 for the first recovery part), so the
+     * group status counts the original and the part together. Audit lines are written first.
+     */
+    suspend fun startRecoveryPart(
+        originalKey: String,
+        plan: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan,
+        approval: com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval,
+        partPlan: CanonicalPrintPlan,
+        cause: String? = null,
+        currentSettings: AppSettings? = null
+    ): Result<Unit> {
+        val go = when (val d = com.mtolba.printerhubpro.printing.RecoveryPartStart.decide(jobJournal, originalKey, plan, approval)) {
+            is com.mtolba.printerhubpro.printing.RecoveryPartStart.Decision.Refused ->
+                return Result.failure(RecoveryPartRefused(d.code, d.message))
+            is com.mtolba.printerhubpro.printing.RecoveryPartStart.Decision.Go -> d
+        }
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == go.printerId }
+            ?: return Result.failure(RecoveryPartRefused("TARGET_PRINTER_NOT_FOUND", "The printer the plan chose is not saved on this phone."))
+        auditRecovery(originalKey, plan, cause, approval)
+        return submitCanonicalPrintPlan(
+            printer = printer,
+            plan = partPlan,
+            currentSettings = currentSettings,
+            needs = go.needs,
+            groupKey = go.groupKey,
+            partIndex = go.partIndex
+        )
+    }
+
     /**
      * Spec §31: re-check a tray the user picked by hand against the job before sending, and offer a
      * monochrome fallback when a colour supply is low and black is fine. Read-only.
@@ -773,7 +814,7 @@ class PrinterRepository(
      * Read-only: it reports, it resumes nothing, and it decides nothing.
      */
     fun interruptedAtStart(nowMs: Long = System.currentTimeMillis()): PrintRecoveryOnStart.Report =
-        PrintRecoveryOnStart.report(recoveredAtStart, nowMs)
+        PrintRecoveryOnStart.report(recoveredAtStart, nowMs, jobJournal::partsOf)
     fun resolveInterruptedSend(submissionKey: String, choice: InterruptedChoice): Boolean =
         jobJournal.resolveInterrupted(submissionKey, choice)
     private val pipelineLogTag = "PrintPipeline"
@@ -3266,7 +3307,11 @@ class PrinterRepository(
         /** 7f9: the decision the user approved, so the submission links to that row and not a guess. */
         decisionId: String? = null,
         /** Spec 32/34: the job's needs, stored on the journal checkpoint before sending. Null records nothing. */
-        needs: RecordedJobNeeds? = null
+        needs: RecordedJobNeeds? = null,
+        /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
+        groupKey: String? = null,
+        /** 36.4: this part's position in [groupKey]. */
+        partIndex: Int? = null
     ): Result<Unit> {
         if (plan.printerId != printer.id) {
             return Result.failure(
@@ -3313,7 +3358,9 @@ class PrinterRepository(
             recordDecisionSubmission = true,
             // 7f9: null when the caller could not name it; the repository then falls back to the guess.
             decisionId = decisionId,
-            needs = needs
+            needs = needs,
+            groupKey = groupKey,
+            partIndex = partIndex
         )
     }
 
@@ -3367,7 +3414,11 @@ class PrinterRepository(
          * between begin and markSending so a recovery can plan from it. Null means the caller did
          * not know; nothing is then recorded and nothing is defaulted.
          */
-        needs: RecordedJobNeeds? = null
+        needs: RecordedJobNeeds? = null,
+        /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
+        groupKey: String? = null,
+        /** 36.4: this part's position in [groupKey]. */
+        partIndex: Int? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -3396,7 +3447,9 @@ class PrinterRepository(
             submissionKey,
             decisionId = decisionId,
             settings = safePayload.toJobSettingsRequest(),
-            needs = needs
+            needs = needs,
+            groupKey = groupKey,
+            partIndex = partIndex
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
@@ -4867,6 +4920,9 @@ class PrinterRepository(
         settings: JobSettingsRequest? = null,
         /** Spec 32/34: stored on the journal checkpoint between begin and markSending. Null records nothing. */
         needs: RecordedJobNeeds? = null,
+        /** 36.4: the group and position of a recovery part, forwarded to the journal. Null for an ordinary job. */
+        groupKey: String? = null,
+        partIndex: Int? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -4961,6 +5017,8 @@ class PrinterRepository(
                             printerId = printerId,
                             secondPressConfirms = !interruptedSendDialogAvailable,
                             needs = needs,
+                            groupKey = groupKey,
+                            partIndex = partIndex,
                             onProceed = {
                                 // RUNNING on evidence, not on intent: this runs after markSending, so the
                                 // job really is on its way out. takeNext starts the printer's next queued
