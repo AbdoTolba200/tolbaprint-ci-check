@@ -38,9 +38,9 @@ sealed class ArticleResult {
 
 data class ArticleOptions(val includeImages: Boolean = false)
 
-/** Spec 52.3 layout controls. Out-of-range values are refused, not clamped silently. */
-data class ReaderLayout(val marginMm: Int = 15, val fontPt: Int = 11) {
-    val valid: Boolean get() = marginMm in 5..40 && fontPt in 8..20
+/** Spec 52.3 layout controls: margins, font size and page width. Out-of-range values are refused, not clamped silently. */
+data class ReaderLayout(val marginMm: Int = 15, val fontPt: Int = 11, val pageWidthMm: Int = 210) {
+    val valid: Boolean get() = marginMm in 5..40 && fontPt in 8..20 && pageWidthMm in 100..420 && pageWidthMm - 2 * marginMm >= 60
 }
 
 data class PageEstimate(val pages: Int, val estimated: Boolean = true)
@@ -90,7 +90,7 @@ object ArticleExtractor {
     /** A rough page count, always flagged as an estimate: the real count comes from the preview engine. */
     fun estimatePages(article: ArticleResult.Article, layout: ReaderLayout, imagesIncluded: Boolean): PageEstimate? {
         if (!layout.valid) return null
-        val usable = (210 - 2 * layout.marginMm).toDouble() * (297 - 2 * layout.marginMm)
+        val usable = (layout.pageWidthMm - 2 * layout.marginMm).toDouble() * (297 - 2 * layout.marginMm)
         val base = 180.0 * 267.0
         val scale = (11.0 / layout.fontPt) * (11.0 / layout.fontPt)
         val charsPerPage = max(200.0, 2200.0 * (usable / base) * scale)

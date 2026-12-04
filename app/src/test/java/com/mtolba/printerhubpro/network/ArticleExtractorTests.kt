@@ -75,6 +75,9 @@ class Row52_19ImagesLayoutAndHeadersTest {
         assertTrue(ReaderLayout(15, 11).valid)
         assertFalse(ReaderLayout(2, 11).valid)
         assertFalse(ReaderLayout(15, 30).valid)
+        assertTrue(ReaderLayout(15, 11, 148).valid)
+        assertFalse(ReaderLayout(15, 11, 50).valid)
+        assertFalse(ReaderLayout(40, 11, 130).valid)
     }
 
     @Test
@@ -95,6 +98,8 @@ class Row52_20PageCountBeforeConfirmTest {
         val big = ArticleExtractor.estimatePages(a, ReaderLayout(40, 20), false)!!
         assertTrue(big.pages >= base.pages)
         assertNull(ArticleExtractor.estimatePages(a, ReaderLayout(1, 11), false))
+        val narrow = ArticleExtractor.estimatePages(a, ReaderLayout(15, 11, 105), false)!!
+        assertTrue(narrow.pages >= base.pages)
     }
 }
 
