@@ -2037,4 +2037,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get presetsNoPrinterBody =>
       'Pick a printer first. Presets are listed per printer.';
+
+  @override
+  String get jobDetailsTitle => 'Job details';
+
+  @override
+  String get jobDetailsOpenTooltip => 'Job details';
+
+  @override
+  String get jobDetailsNotRecorded => 'Not recorded';
+
+  @override
+  String get jobDetailsNone => 'No details were reported for this job.';
+
+  @override
+  String get jobDetailsNoJobTitle => 'No job selected';
+
+  @override
+  String get jobDetailsNoJobBody =>
+      'Open a job from the jobs list to see its details.';
+
+  @override
+  String get jobDetailsOpenLive => 'Open live monitor';
 }

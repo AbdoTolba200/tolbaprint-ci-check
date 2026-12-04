@@ -3787,6 +3787,48 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.'**
   String get presetsNoPrinterBody;
+
+  /// No description provided for @jobDetailsTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'تفاصيل المهمة'**
+  String get jobDetailsTitle;
+
+  /// No description provided for @jobDetailsOpenTooltip.
+  ///
+  /// In ar, this message translates to:
+  /// **'تفاصيل المهمة'**
+  String get jobDetailsOpenTooltip;
+
+  /// No description provided for @jobDetailsNotRecorded.
+  ///
+  /// In ar, this message translates to:
+  /// **'غير مسجَّل'**
+  String get jobDetailsNotRecorded;
+
+  /// No description provided for @jobDetailsNone.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُبلَّغ بأي تفاصيل لهذه المهمة.'**
+  String get jobDetailsNone;
+
+  /// No description provided for @jobDetailsNoJobTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُحدَّد مهمة'**
+  String get jobDetailsNoJobTitle;
+
+  /// No description provided for @jobDetailsNoJobBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'افتح مهمة من قائمة المهام لعرض تفاصيلها.'**
+  String get jobDetailsNoJobBody;
+
+  /// No description provided for @jobDetailsOpenLive.
+  ///
+  /// In ar, this message translates to:
+  /// **'فتح المراقبة المباشرة'**
+  String get jobDetailsOpenLive;
 }
 
 class _AppLocalizationsDelegate

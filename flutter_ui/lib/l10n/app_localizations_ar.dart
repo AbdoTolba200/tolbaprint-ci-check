@@ -2014,4 +2014,25 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get presetsNoPrinterBody =>
       'اختر طابعة أولًا. الإعدادات الجاهزة تُعرض لكل طابعة.';
+
+  @override
+  String get jobDetailsTitle => 'تفاصيل المهمة';
+
+  @override
+  String get jobDetailsOpenTooltip => 'تفاصيل المهمة';
+
+  @override
+  String get jobDetailsNotRecorded => 'غير مسجَّل';
+
+  @override
+  String get jobDetailsNone => 'لم يُبلَّغ بأي تفاصيل لهذه المهمة.';
+
+  @override
+  String get jobDetailsNoJobTitle => 'لم تُحدَّد مهمة';
+
+  @override
+  String get jobDetailsNoJobBody => 'افتح مهمة من قائمة المهام لعرض تفاصيلها.';
+
+  @override
+  String get jobDetailsOpenLive => 'فتح المراقبة المباشرة';
 }
