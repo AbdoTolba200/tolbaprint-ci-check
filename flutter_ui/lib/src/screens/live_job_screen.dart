@@ -11,6 +11,7 @@ import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/fault_explanation_line.dart';
+import '../widgets/job_adjustments_block.dart';
 import '../widgets/job_progress_strings.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
@@ -424,6 +425,8 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                   ),
                 ],
 
+                const SizedBox(height: 24),
+                JobAdjustmentsBlock(bridge: widget.bridge, jobId: active.id),
                 const SizedBox(height: 32),
 
                 // Action row.
