@@ -152,6 +152,13 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     return stage.label.isNotEmpty ? stage.label : stage.id;
   }
 
+  static final RegExp _arabicLetters = RegExp(r'[\u0600-\u06FF]');
+
+  bool _showsHostMessage(AppLocalizations l10n, String message) {
+    if (message.trim().isEmpty) return false;
+    return l10n.localeName == 'ar' || !_arabicLetters.hasMatch(message);
+  }
+
   String _stageStateLabel(AppLocalizations l10n, String state) => switch (state) {
         'running' => l10n.stageStateRunning,
         'completed' => l10n.stageStateCompleted,
@@ -209,15 +216,19 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  progress.message,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.95),
-                    fontSize: 13,
-                    height: 1.5,
-                    fontWeight: FontWeight.w600,
+                // The host's own message. A message in a script the app is not showing (an Arabic
+                // line under the English locale) is left out, not translated or guessed at.
+                if (_showsHostMessage(l10n, progress.message))
+                  Text(
+                    progress.message,
+                    key: const ValueKey('disc-host-message'),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.95),
+                      fontSize: 13,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
                 if (progress.currentTarget.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -559,10 +570,9 @@ class _CountTile extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 2),
+          // Wraps: the full label shows at 320 dp and at large text sizes (it used to end in an ellipsis).
           Text(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
