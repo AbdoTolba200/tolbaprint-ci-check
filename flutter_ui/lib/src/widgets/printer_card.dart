@@ -1,3 +1,4 @@
+import 'printer_location_widgets.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -439,6 +440,7 @@ class PrinterCard extends StatelessWidget {
                                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                                 ),
                           ),
+                          PrinterNoteLine(note: printer.notes, localeName: l10n.localeName),
                           const SizedBox(height: 12),
                           Wrap(
                             spacing: 8,
