@@ -21,7 +21,15 @@ data class DocumentFacts(
     /** Pages that carry any non-greyscale content, when the reader could tell. */
     val colourPages: Int? = null,
     /** Pages with no content when the reader could tell (spec 38.7). Null means it could not tell. */
-    val blankPages: Int? = null
+    val blankPages: Int? = null,
+    /** 32.2: orientation of each page, "portrait" or "landscape", when the reader could tell. null means not read. */
+    val pageOrientations: List<String>? = null,
+    /** 32.3: margin the user chose in mm; null means none chosen. */
+    val marginsMm: Int? = null,
+    /** 32.3: "fit", "actual" or "custom"; null means none chosen. */
+    val scaling: String? = null,
+    /** 32.3: percentage for "custom". */
+    val scalingPercent: Int? = null
 )
 
 data class DocumentEstimate(
@@ -222,7 +230,18 @@ object DocumentJobPlanner {
             if (needs.pagesUnknown) add("pages")
             if (facts.colourPages == null) add("colour")
             if (needs.paperSizes.isEmpty()) add("pageSize")
-            add("orientation")
+            if (facts.pageOrientations.isNullOrEmpty()) add("orientation")
+        }
+        val orientations = facts.pageOrientations.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        // 32.3: a layout choice counts only when it is complete. A custom scale with no usable
+        // percentage is still a question for the user, never a default.
+        val scaling = facts.scaling?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val scalingComplete = scaling != null && (scaling != "custom" || (facts.scalingPercent ?: 0) > 0)
+        val margins = facts.marginsMm?.takeIf { it >= 0 }
+        val choices = buildList {
+            add("mediaType"); add("quality"); add("finishing")
+            if (margins == null) add("margins")
+            if (!scalingComplete) add("scaling")
         }
         return DocumentJobRequirements(
             jobNeeds = JobNeeds(
@@ -233,10 +252,15 @@ object DocumentJobPlanner {
                 mediaSize = needs.paperSizes.singleOrNull(),
                 selectedPages = if (facts.selectedPages != null) perCopy else null,
                 pageSizes = needs.paperSizes,
-                fileType = fileType
+                fileType = fileType,
+                orientation = orientations.distinct().singleOrNull(),
+                pageOrientations = orientations,
+                marginsMm = margins,
+                scaling = if (scalingComplete) scaling else null,
+                scalingPercent = if (scalingComplete && scaling == "custom") facts.scalingPercent else null
             ),
             unknownFromFile = unknown,
-            needsUserChoice = listOf("mediaType", "quality", "finishing"),
+            needsUserChoice = choices,
             needsPrinterData = listOf("trays", "supportedMedia")
         )
     }

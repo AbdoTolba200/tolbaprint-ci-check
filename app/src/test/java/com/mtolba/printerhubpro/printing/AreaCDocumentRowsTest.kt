@@ -46,7 +46,7 @@ class AreaCDocumentRowsTest {
         assertEquals("A4", r.jobNeeds.mediaSize)
         assertEquals("pdf", r.jobNeeds.fileType)
         assertEquals(listOf("orientation"), r.unknownFromFile)
-        assertEquals(listOf("mediaType", "quality", "finishing"), r.needsUserChoice)
+        assertEquals(listOf("mediaType", "quality", "finishing", "margins", "scaling"), r.needsUserChoice)
         assertEquals(listOf("trays", "supportedMedia"), r.needsPrinterData)
     }
 

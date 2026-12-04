@@ -169,6 +169,12 @@ object PrintDecisionEngine {
         if (needs.collate == true && chosenSnapshot.supportsCollate == null) {
             warnings += Reason("COLLATE_UNCONFIRMED", "الطابعة لم تؤكد دعم ترتيب النسخ.", chosenSnapshot.capabilitySource)
         }
+        if (needs.scaling != null && chosenSnapshot.supportedScalings == null) {
+            warnings += Reason("SCALING_UNCONFIRMED", "الطابعة لم تعلن أنماط التحجيم المدعومة.", chosenSnapshot.capabilitySource)
+        }
+        if (needs.marginsMm != null && chosenSnapshot.minMarginMm == null) {
+            warnings += Reason("MARGIN_UNCONFIRMED", "الطابعة لم تعلن أقل هامش تدعمه.", chosenSnapshot.capabilitySource)
+        }
         if (!needs.finishing.isNullOrBlank() && chosenSnapshot.supportedFinishings == null) {
             warnings += Reason("FINISHING_UNCONFIRMED", "الطابعة لم تعلن التشطيبات المدعومة.", chosenSnapshot.capabilitySource)
         }
@@ -285,6 +291,19 @@ object PrintDecisionEngine {
         val edges = snapshot.supportedFlipEdges
         if (needs.wantsDuplex && needs.flipEdge != null && edges != null && needs.flipEdge !in edges) {
             blockers += Reason("FLIP_EDGE_UNSUPPORTED", "اتجاه التقليب المطلوب (${needs.flipEdge}) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource)
+        }
+        // 32.3: layout. Refused when the printer reported it cannot, never approximated or clipped.
+        needs.scaling?.let { wanted ->
+            val reported = snapshot.supportedScalings
+            if (reported != null && reported.none { it.equals(wanted, ignoreCase = true) }) {
+                blockers += Reason("SCALING_UNSUPPORTED", "التحجيم المطلوب ($wanted) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource)
+            }
+        }
+        needs.marginsMm?.let { wanted ->
+            val min = snapshot.minMarginMm
+            if (min != null && wanted < min) {
+                blockers += Reason("MARGIN_UNSUPPORTED", "الهامش المطلوب ($wanted مم) أصغر من أقل هامش تطبعه هذه الطابعة ($min مم).", snapshot.capabilitySource)
+            }
         }
         // 30.2: collation and finishing are hard constraints only when the printer said no. Not
         // reporting them is unknown, which becomes a warning later and never a rejection.
@@ -738,7 +757,11 @@ data class PrinterSnapshot internal constructor(
     /** 30.2: resolutions the printer reported, in dpi; null means not reported. */
     val supportedResolutionsDpi: List<Int>? = null,
     /** 34.11: duplex flip edges the printer reported, "long" and/or "short". null means not reported, never "both". */
-    val supportedFlipEdges: Set<String>? = null
+    val supportedFlipEdges: Set<String>? = null,
+    /** 32.3: scaling modes the printer reported ("fit", "actual", "custom"). null means not reported, never "all". */
+    val supportedScalings: Set<String>? = null,
+    /** 32.3: the smallest margin the printer can print to, in mm. null means not reported. */
+    val minMarginMm: Int? = null
 )
 
 /** What the document needs (spec §32 output, filled by the document engine or the UI). */
@@ -766,7 +789,15 @@ data class JobNeeds(
     /** 34.11: duplex flip direction, "long" or "short" edge. null means the user did not choose one. */
     val flipEdge: String? = null,
     /** 29.2: the file's type ("pdf", "docx", "image"), when known. null is unknown and constrains nothing. */
-    val fileType: String? = null
+    val fileType: String? = null,
+    /** 32.2: orientation of each page ("portrait"/"landscape") when the reader could tell; empty means not read. */
+    val pageOrientations: List<String> = emptyList(),
+    /** 32.3: the margin the job needs in mm; null means the job does not constrain it. */
+    val marginsMm: Int? = null,
+    /** 32.3: "fit", "actual" or "custom"; null means the user did not choose. */
+    val scaling: String? = null,
+    /** 32.3: the percentage for "custom". Meaningless, and ignored, for any other mode. */
+    val scalingPercent: Int? = null
 ) {
     /** Pages that will actually come out, when the page count is known. */
     val effectivePages: Int?
