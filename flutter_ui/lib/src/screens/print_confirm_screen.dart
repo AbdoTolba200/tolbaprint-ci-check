@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/engine_flags.dart';
@@ -42,6 +43,9 @@ import 'print_readiness.dart';
 ///    pages, and says "unknown" when the core never reported a page count;
 ///  - submit failures surface the real error inline and keep the button
 ///    retry-safe.
+/// Spec 50.9: the job is held locally for ten seconds unless the user changes it.
+const int kDefaultUndoHoldSeconds = 10;
+
 class PrintConfirmScreen extends StatefulWidget {
   const PrintConfirmScreen({super.key, required this.bridge, required this.setSection});
 
@@ -73,9 +77,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   PrintDecisionVm? _shownDecision;
   bool _checkingDecision = false;
 
-  // Undo window (62a). Off by default: with 0 the engine dispatches at once,
-  // and the window only exists while the app still controls the job.
-  int _holdSeconds = 0;
+  // Undo window (62a, spec 50.9). Ten seconds by default; the user can pick 0
+  // (the engine then dispatches at once) or 5. The window only exists while
+  // the app still controls the job.
+  int _holdSeconds = kDefaultUndoHoldSeconds;
 
   // A held submit: the engine accepted the job and is holding it. The screen
   // keeps what the interrupted-send choice needs.
@@ -167,6 +172,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
     final id = await widget.bridge.recordPrintDecision(
       pages: _printPages(setup),
+      selectedPages: widget.bridge.preview.pageSelectionSupported ? widget.bridge.preview.selectedPages.length : null,
       copies: _draftInt(draft, 'copies', 1).clamp(1, 999),
       // Colour content of the document is not known here, so it is not claimed.
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
@@ -988,8 +994,29 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       );
                     },
                   ),
-                  const SizedBox(height: 24),
-                  // Settings summary.
+                const SizedBox(height: 24),
+                Builder(builder: (context) {
+                  final wcPreview = widget.bridge.preview;
+                  final wcDraft = widget.bridge.printDraft;
+                  final wcDuplex = _draftValue(wcDraft, 'duplexMode', 'SIMPLEX').toUpperCase();
+                  return WasteCheckSection(
+                    sourceKey: '${wcPreview.fileName}|${wcPreview.mimeType}|${wcPreview.totalPages}',
+                    totalPages: wcPreview.totalPages,
+                    selectedPages: wcPreview.selectedPages,
+                    pageRange: wcPreview.pageRange,
+                    pageSelectionSupported: wcPreview.pageSelectionSupported,
+                    copies: _draftInt(wcDraft, 'copies', 1),
+                    duplex: wcDuplex.contains('DUPLEX') || wcDuplex.contains('TWO'),
+                    detect: widget.bridge.detectBlankPages,
+                    applyRange: (r) async {
+                      await widget.bridge.setPreviewPageRange(r);
+                      if (mounted) setState(() {});
+                    },
+                    localeName: l10n.localeName,
+                  );
+                }),
+                const SizedBox(height: 16),
+                // Settings summary.
                   SectionCard(
                     title: l10n.confirmSummaryTitle,
                     accentHairline: true,
@@ -1214,7 +1241,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       refreshOn: widget.bridge.undoHoldFailure,
                     ),
                   ],
-                  // The undo window is a choice, and it is off unless asked for.
+                  // The undo window is a choice; it starts at ten seconds and can be turned off.
                   if (_holdId == null) ...[
                     const SizedBox(height: 16),
                     Text(undoHoldText(l10n.localeName, 'holdWindowLabel'),
