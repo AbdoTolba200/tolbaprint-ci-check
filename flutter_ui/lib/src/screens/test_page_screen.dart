@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
@@ -351,7 +352,7 @@ class _TestPageScreenState extends State<TestPageScreen> {
               title: TestPageStrings.of(context, 'copies'),
               child: Row(
                 children: [
-                  IconButton(
+                  IconButton(tooltip: a11yLabel(context, 'fewer'), 
                     key: const Key('test_page_copies_minus'),
                     onPressed: _copies > 1 ? () => setState(() => _copies--) : null,
                     icon: const Icon(Icons.remove_circle_outline_rounded),
@@ -361,7 +362,7 @@ class _TestPageScreenState extends State<TestPageScreen> {
                     key: const Key('test_page_copies_value'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  IconButton(
+                  IconButton(tooltip: a11yLabel(context, 'more'), 
                     key: const Key('test_page_copies_plus'),
                     onPressed: _copies < 10 ? () => setState(() => _copies++) : null,
                     icon: const Icon(Icons.add_circle_outline_rounded),
