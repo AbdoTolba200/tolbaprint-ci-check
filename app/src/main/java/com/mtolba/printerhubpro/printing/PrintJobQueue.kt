@@ -80,6 +80,8 @@ class PrintJobQueue(
         private set
     private val jobs = LinkedHashMap<String, QueuedJob>()
     private val pausedPrinters = mutableSetOf<String>()
+    /** 34.13: printers that stopped working, with the reason the caller gave. A frozen printer gets no new units. */
+    private val frozenPrinters = LinkedHashMap<String, String>()
     private var seq = 0L
 
     /** Returns false when [id] already exists (idempotent enqueue). */
@@ -96,7 +98,7 @@ class PrintJobQueue(
 
     /** Next runnable job for [printerId], marked RUNNING; null if busy, paused, or nothing due. */
     fun takeNext(printerId: String): QueuedJob? = synchronized(lock) {
-        if (printerId in pausedPrinters) return null
+        if (printerId in pausedPrinters || printerId in frozenPrinters) return null
         if (jobs.values.any { it.printerId == printerId && it.state == QueuedJobState.RUNNING }) return null
         val now = clock()
         val waiting = jobs.values
@@ -218,6 +220,26 @@ class PrintJobQueue(
     fun pausePrinter(printerId: String) { synchronized(lock) { pausedPrinters += printerId } }
     fun resumePrinter(printerId: String) { synchronized(lock) { pausedPrinters -= printerId } }
     fun isPrinterPaused(printerId: String) = synchronized(lock) { printerId in pausedPrinters }
+
+    /**
+     * 34.13: a fault was detected on [printerId], so no new unit goes to it. This is not a pause the
+     * user chose and it is not a verdict on what was already sent: a RUNNING job keeps its state and
+     * nothing is failed, canceled or requeued here, because what the printer already received may
+     * still print. Returns false for a blank id or reason. Freezing twice keeps the first reason.
+     */
+    fun freezePrinter(printerId: String, reason: String): Boolean = synchronized(lock) {
+        if (printerId.isBlank() || reason.isBlank()) return false
+        if (printerId !in frozenPrinters) frozenPrinters[printerId] = reason
+        true
+    }
+
+    /** Lifts a freeze. Returns false when the printer was not frozen. Only the caller that saw the fault clear should call it. */
+    fun unfreezePrinter(printerId: String): Boolean = synchronized(lock) { frozenPrinters.remove(printerId) != null }
+
+    fun isPrinterFrozen(printerId: String) = synchronized(lock) { printerId in frozenPrinters }
+
+    /** Why [printerId] is frozen, or null when it is not. */
+    fun freezeReason(printerId: String): String? = synchronized(lock) { frozenPrinters[printerId] }
 
     fun get(id: String): QueuedJob? = synchronized(lock) { jobs[id] }
     fun snapshot(printerId: String? = null): List<QueuedJob> = synchronized(lock) {
