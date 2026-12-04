@@ -28,6 +28,23 @@ export SIM_PORT="${SIM_PORT:-631}"
 export SIM_SCENARIO="$SCENARIO"
 
 mkdir -p "$ARTIFACTS"
+
+# Memory log: sample every 5s so a runner kill can be told apart from an OOM.
+# Temp-repo CI diagnostic; remove or keep behind a flag when porting upstream.
+MEMLOG="$ARTIFACTS/memlog.txt"
+(
+  while true; do
+    {
+      echo "== $(date -u +%H:%M:%S) =="
+      free -m
+      ps -eo pid,rss,comm --sort=-rss | head -10
+    } >> "$MEMLOG" 2>&1
+    sleep 5
+  done
+) &
+MEMLOG_PID=$!
+trap 'kill "$MEMLOG_PID" 2>/dev/null || true' EXIT
+
 say() { echo "[drive-app] $*"; }
 
 step() {
