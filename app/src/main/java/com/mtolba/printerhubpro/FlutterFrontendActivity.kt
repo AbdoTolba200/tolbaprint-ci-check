@@ -1770,7 +1770,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             // B7 batch 5/7 (written, not compiled, not run). No stored verdict exists, so every row is built
             // without one: it shows the stored band or the user's correction, and offers verify, never print.
             "getDeviceClassifications" -> respondAsync(result) {
-                val rows = repo.printers.first().map { p ->
+                // repo.printers excludes devices classified as not-a-printer; allDevices excludes nothing, so the
+                // user can still see such a device and undo the correction. Needs D27's allDevices flow.
+                val rows = repo.allDevices.first().map { p ->
                     com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.classificationRow(
                         printerId = p.id,
                         name = p.customName.ifBlank { p.name },
@@ -1798,15 +1800,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                 com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.ignoredPayload(id, ignored)
             }
 
+            // The repository owns the rule and returns the whole reply map (printerId, accepted, kindLabel, band,
+            // correctedAtMs, validLabels, error). Needs D27's repo.setDeviceCorrection.
             "setDeviceCorrection" -> respondAsync(result) {
                 val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 val label = call.argument<String>("kindLabel").orEmpty()
-                val now = System.currentTimeMillis()
-                val row = repo.getPrinter(id) ?: error("Printer not found")
-                val edited = com.mtolba.printerhubpro.core.PrinterStateEdits.withCorrection(row, label, now)
-                if (edited != null) repo.upsertPrinterRaw(edited)
-                // A refused label is echoed as accepted=false and nothing is stored.
-                com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.correctionPayload(id, if (edited != null) label else "", if (edited != null) now else 0L)
+                repo.setDeviceCorrection(id, label)
+            }
+
+            // Reply {printerId, accepted, model, error} comes from the repository. Needs D27's repo.setDeviceManualModel.
+            "setDeviceManualModel" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val model = call.argument<String>("model") ?: error("model is required")
+                repo.setDeviceManualModel(id, model)
             }
 
             "getDerivedIdentity", "getDerivedIdentityExplanation" -> respondAsync(result) {
