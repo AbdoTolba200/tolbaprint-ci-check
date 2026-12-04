@@ -382,6 +382,8 @@ class PrinterRepository(
     // 33.6 / spec 29: the audit trail survives a restart (B5 hook).
     private val queueAuditStore = com.mtolba.printerhubpro.printing.FileQueueAuditStore(File(context.filesDir, "queue-audit.jsonl"))
     private val queueHealth = PrintQueueHealthController(auditStore = queueAuditStore)
+    // 36.4: the source file of each journaled job, so a recovery part can be built from it. Refused when absent.
+    private val recoverySources = com.mtolba.printerhubpro.printing.RecoverySourceStore(File(context.filesDir, "recovery-sources.tsv"))
     // Spec 42.5 / 22.1: certificate and plaintext decisions survive a restart and can be exported.
     private val tlsDecisionSink = com.mtolba.printerhubpro.security.TlsDecisionFileSink(File(context.filesDir, "tls-decisions.jsonl"))
         .also { it.attach() }
@@ -623,6 +625,56 @@ class PrinterRepository(
             policy = policy,
             nowMs = nowMs
         )
+    }
+
+    /**
+     * 36.4: the CanonicalPrintPlan for only the units the plan says missed the paper, on the plan's target printer.
+     * Failure codes (Result.failure(RecoveryPartRefused)): NO_TARGET_PRINTER, NOTHING_TO_SEND, TARGET_PRINTER_NOT_FOUND,
+     * NO_SOURCE_RECORDED (the job was not read from one plain file, or ran before sources were kept),
+     * SOURCE_FILE_GONE, NOT_EXPRESSIBLE (the units are not the same pages in every copy), PREPARE_FAILED.
+     * The part is printed with the target printer's saved defaults, not the original job's settings (the original's
+     * are not kept in a form a plan can use), and startRecoveryPart still needs the user's approval. Written, not
+     * compiled, not run.
+     */
+    suspend fun partPlanFor(
+        originalKey: String,
+        plan: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan
+    ): Result<CanonicalPrintPlan> {
+        val targetId = plan.targetPrinterId
+        if (targetId.isNullOrBlank()) return Result.failure(RecoveryPartRefused("NO_TARGET_PRINTER", "The plan has no printer to continue on."))
+        if (plan.jobId != originalKey) return Result.failure(RecoveryPartRefused("PLAN_FOR_ANOTHER_JOB", "The recovery plan was made for a different job."))
+        if (plan.toResend.isEmpty()) return Result.failure(RecoveryPartRefused("NOTHING_TO_SEND", "No unit is known to have missed the paper."))
+        val printer = printerDao.getAllOnce().firstOrNull { it.id == targetId }
+            ?: return Result.failure(RecoveryPartRefused("TARGET_PRINTER_NOT_FOUND", "The printer the plan chose is not saved on this phone."))
+        val source = recoverySources.get(originalKey)
+            ?: return Result.failure(RecoveryPartRefused("NO_SOURCE_RECORDED", "The document of this job was not kept, so the missing pages cannot be rebuilt."))
+        val file = File(source.path)
+        if (!file.exists()) return Result.failure(RecoveryPartRefused("SOURCE_FILE_GONE", "The original file is no longer on this phone."))
+        val shape = com.mtolba.printerhubpro.printing.RecoveryPartShape.of(plan.toResend)
+            ?: return Result.failure(RecoveryPartRefused("NOT_EXPRESSIBLE", "The missing pages are not the same in every copy, so they cannot be sent as one job."))
+        val selection = runCatching { buildPreparedSelectionForSubmit(file, shape.rangeText) }
+            .getOrElse { return Result.failure(RecoveryPartRefused("PREPARE_FAILED", it.message ?: "The pages could not be prepared.")) }
+        return runCatching {
+            val payload = printer.buildPayload(copies = shape.copies).withSafeCopies().copy(
+                requestTraceId = nextSubmissionId("RECOVERY_PART")
+            )
+            buildCanonicalPrintPlan(
+                printer = printer,
+                selectedProtocol = safeProtocol(printer.defaultProtocol),
+                requestedPayload = payload,
+                executionPath = PrintExecutionPath.DIRECT_BACKEND,
+                sourceUris = listOf(Uri.fromFile(file)),
+                selectedPages = emptySet(),
+                totalPages = selection.preparedFile.pageCount ?: 0,
+                pageRangeText = selection.normalizedPageRange,
+                preparedDocuments = listOf(
+                    CanonicalPreparedDocument.fromPreparedFile(
+                        selection.preparedFile,
+                        fromPageFiltering = selection.cleanupTemp != null
+                    )
+                )
+            )
+        }.fold({ Result.success(it) }, { Result.failure(RecoveryPartRefused("PREPARE_FAILED", it.message ?: "The plan could not be built.")) })
     }
 
     /** What recoveryPlanFor could not read, in the user's terms (for the approval screen). Empty list = nothing missing. */
@@ -3774,6 +3826,18 @@ class PrinterRepository(
             "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
+        // 36.4: remember the source of an ordinary single-file, all-pages job that was read straight from a file on
+        // disk (no temp copy, no page filtering), so a recovery part can replay exactly that document.
+        if (groupKey == null && files.size == 1) {
+            val only = files.first()
+            val uri = only.sourceUri
+            val path = if (only.tempFile == null && uri != null && uri.scheme == "file") uri.path else null
+            if (recoverySources.recordable(path, only.displayName, only.mimeType, files.size, safePayload.pageRange)) {
+                recoverySources.record(
+                    com.mtolba.printerhubpro.printing.RecoverySourceStore.Source(submissionKey, path!!, only.displayName, only.mimeType)
+                )
+            }
+        }
         return runWithSubmissionGuard(
             submissionKey,
             decisionId = decisionId,
