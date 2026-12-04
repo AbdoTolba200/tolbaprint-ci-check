@@ -50,7 +50,7 @@ class _GlowSpot extends StatelessWidget {
     // pumpAndSettle in widget tests keeps working).
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: TolbaMotion.xslow,
+      duration: TolbaMotion.of(context, TolbaMotion.xslow),
       curve: TolbaMotion.decelerate,
       builder: (context, t, _) {
         return Transform.translate(
@@ -230,7 +230,7 @@ class _PressScaleState extends State<_PressScale> {
       onPointerCancel: (_) => setState(() => _pressed = false),
       child: AnimatedScale(
         scale: _pressed ? 0.985 : 1,
-        duration: TolbaMotion.instant,
+        duration: TolbaMotion.of(context, TolbaMotion.instant),
         curve: Curves.easeOut,
         child: widget.child,
       ),
