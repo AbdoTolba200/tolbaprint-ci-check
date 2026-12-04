@@ -1841,12 +1841,16 @@ class PrinterRepository(
 
     fun freezePrinterSends(printerId: String, reason: String): Map<String, Any?> {
         if (printerId.isBlank()) return mapOf("ok" to false, "error" to "PRINTER_REQUIRED")
-        com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printerId, reason.ifBlank { "stopped answering" })
+        val why = reason.ifBlank { "stopped answering" }
+        com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printerId, why)
+        // 34.13: the queue holds the printer's waiting jobs too; nothing already sent is failed or re-queued.
+        printJobQueue.freezePrinter(printerId, why)
         return getFrozenPrinters()
     }
 
     fun unfreezePrinterSends(printerId: String): Map<String, Any?> {
         com.mtolba.printerhubpro.network.PrinterSendFreeze.unfreeze(printerId)
+        printJobQueue.unfreezePrinter(printerId)
         return getFrozenPrinters()
     }
 
@@ -2739,8 +2743,12 @@ class PrinterRepository(
                         allowOnlineEnrichment = false
                     )
                     if (!probe.pingOk) probeUnreachable += printer.id
+                    applyProbeFreeze(printer.id, probe.pingOk, now)
                     checked += 1
-                }.onFailure { probeUnreachable += printer.id }
+                }.onFailure {
+                    probeUnreachable += printer.id
+                    applyProbeFreeze(printer.id, false, now)
+                }
             }
         }
 
@@ -2802,6 +2810,53 @@ class PrinterRepository(
      * @param probeUnreachable printers this cycle probed and got nothing back from
      * @param nowMs the clock reading of the cycle
      */
+    /**
+     * 34.13 / 33.6: a printer that was probed and did not answer stops taking new queue units, and one that answers
+     * again is released, but only a freeze this probe set itself (a freeze by the user or by an unknown outcome
+     * stays until that cause is cleared). Each change is written to the audit trail with its reason code.
+     */
+    private fun applyProbeFreeze(printerId: String, pingOk: Boolean, nowMs: Long) {
+        val action = ProbeFreezeRules.decide(pingOk, printJobQueue.freezeReason(printerId))
+        val entry = when (action) {
+            ProbeFreezeRules.Action.FREEZE ->
+                if (printJobQueue.freezePrinter(printerId, ProbeFreezeRules.REASON))
+                    com.mtolba.printerhubpro.printing.PrintQueueHealth.automaticDecision(
+                        nowMs, "printer:$printerId", "froze new sends", listOf(ProbeFreezeRules.CODE_UNREACHABLE)
+                    ) else null
+            ProbeFreezeRules.Action.UNFREEZE ->
+                if (printJobQueue.unfreezePrinter(printerId))
+                    com.mtolba.printerhubpro.printing.PrintQueueHealth.automaticDecision(
+                        nowMs, "printer:$printerId", "released new sends", listOf(ProbeFreezeRules.CODE_ANSWERED_AGAIN)
+                    ) else null
+            ProbeFreezeRules.Action.NONE -> null
+        }
+        if (entry != null) queueAuditStore.append(listOf(entry))
+    }
+
+    /**
+     * 33.1: one row per queued job with a progress figure that is either the printer's own or confirmed pages from
+     * the journal, and no figure at all when neither exists. The queue id is the submission key; the printer's
+     * figure is read from the tracking snapshot under the same key and only counts when the printer reported it.
+     */
+    fun queueRows(): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "rows" to printJobQueue.snapshot().map { job ->
+            val event = JobTrackingEngine.snapshot(job.id)
+            val printerPercent = event?.takeIf { it.statusSource == "PRINTER" && !it.truthfulEstimate }?.progressPercent
+            val progress = com.mtolba.printerhubpro.printing.QueueProgress.of(printerPercent, jobJournal.progressOf(job.id))
+            mapOf(
+                "id" to job.id,
+                "printerId" to job.printerId,
+                "state" to job.state.name,
+                "priority" to job.priority.name,
+                "percent" to progress.percent,
+                "progressSource" to progress.source.name,
+                "printerFrozen" to printJobQueue.isPrinterFrozen(job.printerId),
+                "frozenReason" to printJobQueue.freezeReason(job.printerId)
+            )
+        }
+    )
+
     private fun reportQueueHealth(
         printersById: Map<String, PrinterDevice>,
         probeUnreachable: Set<String>,
@@ -6099,6 +6154,7 @@ class PrinterRepository(
         rememberTransport(submissionId, finalResult)
         if (finalResult.outcome == "uncertain" && !resendConfirmed) {
             com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printer.id, "the last job's outcome is unknown")
+            printJobQueue.freezePrinter(printer.id, "the last job's outcome is unknown")
         }
         if (finalResult.ok && finalResult.jobId > 0) {
             rememberIppJobTracking(
