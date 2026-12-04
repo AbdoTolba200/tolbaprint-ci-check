@@ -277,6 +277,8 @@ object FlutterUiBridgeContract {
     const val ARG_MEDIA_SIZE = "mediaSize"
     const val ARG_MEDIA_TYPE = "mediaType"
     const val ARG_QUALITY = "quality"
+    /** 50.25: how many pages the user kept after the waste check; the total is ARG_PAGES. */
+    const val ARG_SELECTED_PAGES = "selectedPages"
     const val ARG_TRAY_ID = "trayId"
     const val ARG_TRAY_NAME = "trayName"
     const val ARG_DUPLEX = "duplex"

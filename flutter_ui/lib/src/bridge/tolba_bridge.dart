@@ -12,6 +12,8 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/print_plan_record.dart';
+import '../models/waste_check.dart';
 import '../models/device_classification.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
@@ -830,6 +832,32 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (raw != null) {
       _preview = PreviewStateVm.fromMap(raw);
       _scheduleNotify();
+    }
+  }
+
+  /// Asks the engine which pages of the current document look blank
+  /// (spec 50.20). Any failure means "nothing to offer", never an error shown.
+  Future<WasteCheckVm> detectBlankPages() async {
+    if (kIsWeb) return WasteCheckVm.none;
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('detectBlankPages');
+      return WasteCheckVm.fromMap(raw);
+    } catch (_) {
+      return WasteCheckVm.none;
+    }
+  }
+
+  /// 50.25: the saved print plans (decision trail), newest first. Any
+  /// failure is an empty list: history never blocks on this.
+  Future<List<PrintPlanRecordVm>> printDecisionHistory({int limit = 20}) async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'printDecisionHistory', {'limit': limit});
+      return PrintPlanRecordVm.listFromReply(raw);
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -1854,6 +1882,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// one. It reads no single `printerId` and no tray.
   Future<String?> recordPrintDecision({
     int? pages,
+    int? selectedPages,
     int? copies,
     bool? colorContent,
     bool? wantsDuplex,
@@ -1866,6 +1895,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb) return null;
     final outcome = await _invokeOp('recordPrintDecision', <String, dynamic>{
       if (pages != null && pages > 0) 'pages': pages,
+      if (selectedPages != null && selectedPages > 0) 'selectedPages': selectedPages,
       if (copies != null) 'copies': copies.clamp(1, 999),
       if (colorContent != null) 'colorContent': colorContent,
       if (wantsDuplex != null) 'wantsDuplex': wantsDuplex,
