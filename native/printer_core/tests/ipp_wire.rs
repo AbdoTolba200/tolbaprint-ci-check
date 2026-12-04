@@ -520,3 +520,38 @@ fn media_type_keyword_omitted_when_unset_on_the_wire() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Area E batch E4 (spec 41.4). Written, not compiled, not run.
+// ---------------------------------------------------------------------------
+
+/// Row 41.4, an open port with no protocol: the port accepts and sends bytes that are not
+/// HTTP or IPP. Get-Printer-Attributes must fail without a panic and without any
+/// capability or IPP status.
+#[test]
+fn row_41_4_open_port_that_speaks_no_protocol_is_not_a_printer() {
+    let mut server = spawn_fake_http_server(
+        1,
+        support::HttpBehavior::Respond(b"220 hello, this is not a printer\r\n".to_vec()),
+    );
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(!result.ok);
+    assert_eq!(result.ipp_status_code, -1, "no IPP status was ever seen");
+    assert!(result.attributes.is_empty(), "no attribute is invented from garbage");
+}
+
+/// Row 41.4, a job accepted with no paper-out confirmation: the printer says the job is
+/// pending (3). The engine reports pending and never completed (9).
+#[test]
+fn row_41_4_job_accepted_but_not_completed_is_reported_as_pending() {
+    let body = print_job_success_body(9, 43, 3);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = do_print_job(server.port, 2000);
+    server.join();
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert_eq!(result.job_id, 43);
+    assert_eq!(result.job_state, 3);
+    assert_ne!(result.job_state, 9, "accepted is not printed");
+}
+

@@ -934,8 +934,25 @@ fn snmp_request(
     parse_snmp_response(&buf[..size])
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only: the UDP port the probe on this thread talks to instead of 161, so a
+    /// fake agent can listen on an unprivileged port. Production always uses 161.
+    static TEST_SNMP_PORT: std::cell::Cell<Option<u16>> = std::cell::Cell::new(None);
+}
+
+fn snmp_port() -> u16 {
+    #[cfg(test)]
+    {
+        if let Some(port) = TEST_SNMP_PORT.with(|p| p.get()) {
+            return port;
+        }
+    }
+    161
+}
+
 fn resolve_snmp_addr(host: &str) -> Result<SocketAddr, String> {
-    let addr_text = format!("{}:161", host.trim());
+    let addr_text = format!("{}:{}", host.trim(), snmp_port());
     addr_text
         .to_socket_addrs()
         .map_err(|e| format!("resolve failed: {}", e))?
@@ -1588,5 +1605,159 @@ mod walk_tests {
         );
         assert_eq!(value_for_index(column, &rows, 1), Some("180".to_string()));
         assert_eq!(value_for_index(column, &rows, 2), Some("40".to_string()));
+    }
+
+    // ---- Area E batch E4: a fake SNMP agent (spec 41.3) and its mandatory partial-reply
+    // case (spec 41.4). Written, not compiled, not run.
+
+    /// How the fake agent answers.
+    #[derive(Clone, Copy, PartialEq)]
+    enum AgentMode {
+        /// Answers every OID it holds; error-status 2 (noSuchName) for the rest.
+        Full,
+        /// Answers only sysDescr; every other OID gets noSuchName.
+        OnlySysDescr,
+    }
+
+    fn oid_key(oid: &str) -> Vec<u32> {
+        oid.split('.').filter_map(|p| p.parse().ok()).collect()
+    }
+
+    /// Reads (pdu tag, request id, oid) out of a request this module built.
+    fn read_request(bytes: &[u8]) -> Option<(u8, i32, String)> {
+        let mut r = BerReader::new(bytes);
+        r.read_expected_tag(0x30).ok()?;
+        r.read_length().ok()?;
+        r.read_expected_tag(0x02).ok()?;
+        r.skip_value().ok()?;
+        r.read_expected_tag(0x04).ok()?;
+        r.skip_value().ok()?;
+        let pdu = r.read_any_tag().ok()?;
+        r.read_length().ok()?;
+        r.read_expected_tag(0x02).ok()?;
+        let id = parse_integer(r.read_value_bytes().ok()?).ok()?;
+        r.read_expected_tag(0x02).ok()?;
+        r.skip_value().ok()?;
+        r.read_expected_tag(0x02).ok()?;
+        r.skip_value().ok()?;
+        r.read_expected_tag(0x30).ok()?;
+        r.read_length().ok()?;
+        r.read_expected_tag(0x30).ok()?;
+        r.read_length().ok()?;
+        r.read_expected_tag(0x06).ok()?;
+        let oid = decode_oid(r.read_value_bytes().ok()?);
+        Some((pdu, id, oid))
+    }
+
+    enum FakeValue {
+        Text(&'static str),
+        Int(i32),
+    }
+
+    fn encode_response(request_id: i32, status: i32, oid: &str, value: Option<&FakeValue>) -> Vec<u8> {
+        let value_bytes = match value {
+            Some(FakeValue::Text(t)) => ber_octet_string(t.as_bytes()),
+            Some(FakeValue::Int(i)) => ber_integer(*i),
+            None => ber_null(),
+        };
+        let bind = ber_sequence(&[ber_oid(&encode_oid(oid).unwrap()), value_bytes]);
+        let pdu = ber_constructed(
+            0xA2,
+            &[ber_integer(request_id), ber_integer(status), ber_integer(0), ber_sequence(&[bind])],
+        );
+        ber_sequence(&[ber_integer(0), ber_octet_string(b"public"), pdu])
+    }
+
+    /// Spawns the agent on 127.0.0.1:0 and points this thread's probe at it. Returns a
+    /// stop flag and the number of requests it saw.
+    fn start_fake_agent(
+        mode: AgentMode,
+    ) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind fake agent");
+        socket.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        TEST_SNMP_PORT.with(|p| p.set(Some(socket.local_addr().unwrap().port())));
+        let stop = Arc::new(AtomicBool::new(false));
+        let seen = Arc::new(AtomicUsize::new(0));
+        let (stop2, seen2) = (stop.clone(), seen.clone());
+        std::thread::spawn(move || {
+            let mut table: BTreeMap<Vec<u32>, (String, FakeValue)> = BTreeMap::new();
+            let mut put = |oid: &str, v: FakeValue| {
+                table.insert(oid_key(oid), (oid.to_string(), v));
+            };
+            put("1.3.6.1.2.1.1.1.0", FakeValue::Text("Fake Printer 1000"));
+            put("1.3.6.1.2.1.1.5.0", FakeValue::Text("fake-host"));
+            put("1.3.6.1.2.1.43.5.1.1.17.1", FakeValue::Text("SN-FAKE-1"));
+            put("1.3.6.1.2.1.25.3.2.1.3.1", FakeValue::Text("Fake Printer 1000 engine"));
+            put("1.3.6.1.2.1.25.3.5.1.1.1", FakeValue::Int(3));
+            let mut buf = [0u8; 2048];
+            while !stop2.load(Ordering::SeqCst) {
+                let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
+                seen2.fetch_add(1, Ordering::SeqCst);
+                let Some((pdu, id, oid)) = read_request(&buf[..n]) else { continue };
+                let hit = if pdu == 0xA1 {
+                    table.range(oid_key(&oid)..).find(|(k, _)| **k != oid_key(&oid))
+                } else {
+                    table.get_key_value(&oid_key(&oid))
+                };
+                let answer = match (hit, mode) {
+                    (Some((_, (name, v))), AgentMode::Full) => encode_response(id, 0, name, Some(v)),
+                    (Some((_, (name, v))), AgentMode::OnlySysDescr) if name == "1.3.6.1.2.1.1.1.0" => {
+                        encode_response(id, 0, name, Some(v))
+                    }
+                    _ => encode_response(id, 2, &oid, None),
+                };
+                let _ = socket.send_to(&answer, from);
+            }
+        });
+        (stop, seen)
+    }
+
+    /// Row 41.3 (fake SNMP server): the probe reads what a live agent holds, over a real
+    /// UDP socket, and does not invent what the agent does not hold.
+    #[test]
+    fn row_41_3_fake_snmp_agent_is_read_over_udp() {
+        let (stop, seen) = start_fake_agent(AgentMode::Full);
+        let result = probe_printer("127.0.0.1", "public", 900, "e4-full");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(result.reachable);
+        assert_eq!(result.sys_descr, "Fake Printer 1000");
+        assert_eq!(result.sys_name, "fake-host");
+        assert_eq!(result.serial, "SN-FAKE-1");
+        assert_eq!(result.hr_device_descr, "Fake Printer 1000 engine");
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst) >= 8, "the base OIDs were all asked");
+        assert!(result.trays.is_empty(), "the agent holds no input table, so no trays are invented");
+        assert!(result.consumables.is_empty());
+        assert!(result.output_trays.is_empty());
+        // sysLocation is not in the agent's table: reported=false, empty value.
+        let location = result
+            .oid_values
+            .iter()
+            .find(|e| e.oid == "1.3.6.1.2.1.1.6.0")
+            .expect("the OID was asked");
+        assert!(!location.reported);
+        assert_eq!(location.value, "");
+    }
+
+    /// Row 41.4 (partial SNMP reply): an agent that answers one OID and refuses the rest
+    /// gives that one value, marks the others not reported, and the probe still returns.
+    #[test]
+    fn row_41_4_partial_snmp_reply_keeps_only_what_was_answered() {
+        let (stop, _seen) = start_fake_agent(AgentMode::OnlySysDescr);
+        let result = probe_printer("127.0.0.1", "public", 900, "e4-partial");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(result.reachable);
+        assert_eq!(result.sys_descr, "Fake Printer 1000");
+        assert_eq!(result.serial, "");
+        assert_eq!(result.hr_device_descr, "");
+        assert!(result.trays.is_empty() && result.consumables.is_empty());
+        let reported: Vec<&str> = result
+            .oid_values
+            .iter()
+            .filter(|e| e.reported)
+            .map(|e| e.oid.as_str())
+            .collect();
+        assert_eq!(reported, vec!["1.3.6.1.2.1.1.1.0"]);
     }
 }
