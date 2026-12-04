@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 
 import 'camera_strings.dart';
@@ -106,13 +107,13 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
                   Row(
                     children: [
                       Text(_t('copies')),
-                      IconButton(
+                      IconButton(tooltip: a11yLabel(context, 'fewer'), 
                         key: const Key('cameraPages.minus'),
                         icon: const Icon(Icons.remove),
                         onPressed: _copies > 1 ? () => setState(() => _copies--) : null,
                       ),
                       Text('$_copies', key: const Key('cameraPages.copies')),
-                      IconButton(
+                      IconButton(tooltip: a11yLabel(context, 'more'), 
                         key: const Key('cameraPages.plus'),
                         icon: const Icon(Icons.add),
                         onPressed: (max == null || _copies < max) ? () => setState(() => _copies++) : null,
