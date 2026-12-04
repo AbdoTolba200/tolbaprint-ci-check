@@ -286,26 +286,18 @@ fun String.toArabicPageRange(): String {
 class MainActivity : ComponentActivity() {
     private lateinit var repo: PrinterRepository
     private val incomingUrisFlow = MutableStateFlow<List<Uri>>(emptyList())
-    private var pendingUsbPermissionAction: (() -> Unit)? = null
-    private var pendingUsbPrinterName: String = ""
-    companion object {
-        private const val ACTION_USB_PERMISSION = "com.mtolba.printerhubpro.USB_PERMISSION"
-    }
-    private val usbPermissionReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != ACTION_USB_PERMISSION) return
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            val action = pendingUsbPermissionAction
-            val printerName = pendingUsbPrinterName
-            pendingUsbPermissionAction = null
-            pendingUsbPrinterName = ""
-            if (granted) {
-                toast("تم منح إذن USB للطابعة ${printerName.ifBlank { "المحددة" }}")
-                action?.invoke()
-            } else {
-                toast("لم يتم منح إذن USB. أعد توصيل الطابعة أو وافق على الإذن ثم حاول مرة أخرى.")
-            }
+    private val usbGate by lazy(LazyThreadSafetyMode.NONE) { UsbPermissionGate(this) }
+
+    /** The words the user reads for a USB access result. The gate itself shows nothing. */
+    private fun usbResultMessage(result: UsbPermissionResult): String = when (result) {
+        is UsbPermissionResult.Denied -> "لم يتم منح إذن USB. أعد توصيل الطابعة أو وافق على الإذن ثم حاول مرة أخرى."
+        is UsbPermissionResult.Unavailable -> when (result.code) {
+            UsbPermissionGate.CODE_NO_TARGET -> "تعذر تحديد هدف طابعة USB. أعد اكتشافها من شاشة الفحص."
+            UsbPermissionGate.CODE_HOST_UNAVAILABLE -> "مضيف USB غير متاح على هذا الجهاز."
+            UsbPermissionGate.CODE_NOT_CONNECTED -> "طابعة USB غير متصلة حاليًا. قم بتوصيلها ثم أعد المحاولة."
+            else -> "تم إلغاء طلب إذن USB."
         }
+        else -> ""
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -482,37 +474,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestUsbPermissionIfNeeded(printer: PrinterDevice, onGranted: () -> Unit): Boolean {
-        val target = extractUsbTarget(printer) ?: run {
-            toast("تعذر تحديد هدف طابعة USB. أعد اكتشافها من شاشة الفحص.")
-            return false
-        }
-        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager ?: run {
-            toast("مضيف USB غير متاح على هذا الجهاز.")
-            return false
-        }
-        val device = manager.deviceList.values.firstOrNull {
-                (target.deviceId != null && it.deviceId == target.deviceId) ||
-                (it.vendorId == target.vendorId && it.productId == target.productId)
-        } ?: run {
-            toast("طابعة USB غير متصلة حاليًا. قم بتوصيلها ثم أعد المحاولة.")
-            return false
-        }
-        if (manager.hasPermission(device)) return true
-        pendingUsbPermissionAction = onGranted
-        pendingUsbPrinterName = printer.customName.ifBlank { printer.name }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        val permissionIntent = PendingIntent.getBroadcast(
-            this,
-            device.deviceId,
-            Intent(ACTION_USB_PERMISSION).setPackage(packageName),
-            flags
-        )
-        manager.requestPermission(device, permissionIntent)
-        toast("تم طلب إذن USB. وافق على النافذة ثم أعد محاولة الطباعة.")
-        return false
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
@@ -522,13 +483,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         repo = PrinterRepository(applicationContext)
-        val usbFilter = IntentFilter(ACTION_USB_PERMISSION)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(usbPermissionReceiver, usbFilter, RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(usbPermissionReceiver, usbFilter)
-        }
+        usbGate.register()
         handleIncomingIntent(intent)
         startLiveMonitoringService()
 
@@ -716,17 +671,29 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (printer.isUsbPrinter()) {
-                    if (!requestUsbPermissionIfNeeded(printer, onReady)) return
+                    lifecycleScope.launch {
+                        val result = usbGate.ensure(printer)
+                        if (result.isReady) onReady() else toast(usbResultMessage(result))
+                    }
+                    return
                 }
                 onReady()
             }
 
             fun ensurePrintersReady(printersToCheck: List<PrinterDevice>, onReady: () -> Unit) {
-                val target = printersToCheck.firstOrNull { it.isUsbPrinter() || it.isBluetoothPrinter() }
-                if (target == null) {
-                    onReady()
+                // Every USB printer is asked, one after another, not just the first. Bluetooth access is
+                // app-wide, so one Bluetooth printer stands for all of them.
+                val bluetoothTarget = printersToCheck.firstOrNull { it.isBluetoothPrinter() }
+                val afterUsb = {
+                    if (bluetoothTarget == null) onReady() else ensurePrinterReady(bluetoothTarget, onReady)
+                }
+                if (printersToCheck.none { it.isUsbPrinter() }) {
+                    afterUsb()
                 } else {
-                    ensurePrinterReady(target, onReady)
+                    lifecycleScope.launch {
+                        val result = usbGate.ensureAll(printersToCheck)
+                        if (result.isReady) afterUsb() else toast(usbResultMessage(result))
+                    }
                 }
             }
 
@@ -1647,7 +1614,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(usbPermissionReceiver) }
+        usbGate.unregister()
         super.onDestroy()
     }
 }
