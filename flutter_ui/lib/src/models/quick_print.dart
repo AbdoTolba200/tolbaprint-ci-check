@@ -21,6 +21,36 @@ class FinishedPrint {
   final bool succeeded;
   final Map<String, String> settings;
   final int at;
+
+  /// One entry of the host's `getFinishedPrints` / `getLastSuccessfulSettings`
+  /// (F32). The host lists printer-confirmed prints only, so every entry is a
+  /// success. Null when the entry has no printer id or file type: nothing is
+  /// made up. Only string settings are taken, under the setup's own key names
+  /// (the host says `duplex`, the draft says `duplexMode`). A value the host did
+  /// not record (null) or sent as another type is left out.
+  static FinishedPrint? fromHostMap(Map<dynamic, dynamic>? m) {
+    if (m == null) return null;
+    final printerId = m['printerId']?.toString() ?? '';
+    final kind = (m['fileType']?.toString() ?? '').trim().toLowerCase();
+    if (printerId.isEmpty || kind.isEmpty) return null;
+    final sent = m['settingsSent'];
+    final settings = <String, String>{};
+    if (sent is Map) {
+      for (final e in sent.entries) {
+        final key = e.key.toString() == 'duplex' ? 'duplexMode' : e.key.toString();
+        final v = e.value;
+        if (v is String && v.trim().isNotEmpty) settings[key] = v.trim();
+      }
+    }
+    final at = m['completedAt'];
+    return FinishedPrint(
+      printerId: printerId,
+      docKind: kind,
+      succeeded: true,
+      settings: settings,
+      at: at is num ? at.toInt() : 0,
+    );
+  }
 }
 
 /// 50.4: the last SUCCESSFUL print of the same kind of document on the same

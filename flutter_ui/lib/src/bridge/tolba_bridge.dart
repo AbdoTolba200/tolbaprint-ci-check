@@ -23,7 +23,7 @@ import '../models/professional_options.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
 import '../models/queue_rows.dart';
-import '../models/quick_print.dart' show SharedFileVm;
+import '../models/quick_print.dart' show FinishedPrint, SharedFileVm;
 import '../models/print_decision.dart';
 import '../models/undo_hold.dart';
 
@@ -1956,6 +1956,26 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _printDraft.clear();
     _scheduleNotify();
     return (ok: true, failure: null);
+  }
+
+  /// `getLastSuccessfulSettings` (spec 50.4): the settings of the last print of
+  /// this file type on this printer that the printer confirmed. Null when the
+  /// host has none or cannot answer: the setup then keeps the host defaults.
+  Future<FinishedPrint?> getLastSuccessfulSettings(
+      String printerId, String fileType) async {
+    if (kIsWeb || printerId.isEmpty || fileType.isEmpty) return null;
+    final outcome = await _invokeOp('getLastSuccessfulSettings',
+        <String, dynamic>{'printerId': printerId, 'fileType': fileType});
+    final payload = outcome.payload;
+    if (!outcome.available ||
+        outcome.error.isNotEmpty ||
+        payload == null ||
+        payload['ok'] != true ||
+        payload['found'] != true) {
+      return null;
+    }
+    final entry = payload['print'];
+    return FinishedPrint.fromHostMap(entry is Map ? entry : null);
   }
 
   /// `dismissSharedFile` — drops the waiting shared file. Never throws.

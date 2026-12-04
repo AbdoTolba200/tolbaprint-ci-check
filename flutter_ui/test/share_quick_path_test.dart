@@ -42,6 +42,8 @@ void main() {
   Object? confirmAnswer;
   var sourceAfterConfirm = false;
   var setupCanSubmit = true;
+  Object? lastSuccess;
+  Map<dynamic, dynamic>? lastArgs;
   Map<String, dynamic> submitAnswer = {'submitted': true, 'requestId': 'req-9', 'job': {'id': 'j-77'}};
 
   setUp(() {
@@ -51,6 +53,7 @@ void main() {
     sourceAfterConfirm = false;
     pendingSharedFile.value = null;
     setupCanSubmit = true;
+    lastSuccess = null;
     submitAnswer = {'submitted': true, 'requestId': 'req-9', 'job': {'id': 'j-77'}};
   });
 
@@ -117,6 +120,10 @@ void main() {
         return {'printers': printers, 'jobs': const [], 'settings': const {}, 'preview': preview(has: has)};
       }
       if (call.method == 'getPrintSetupState') return setupPayload();
+      if (call.method == 'getLastSuccessfulSettings') {
+        lastArgs = call.arguments as Map<dynamic, dynamic>?;
+        return lastSuccess;
+      }
       if (call.method == 'submitPrintPlan') {
         submits++;
         return submitAnswer;
@@ -368,5 +375,62 @@ void main() {
     await t.pumpAndSettle();
     expect(b.printDraft['colorMode'], 'AUTO');
     b.dispose();
+  });
+
+  Map<String, dynamic> hostPrint(Map<String, Object?> sent, {String printer = 'p1', String type = 'pdf'}) => {
+        'jobId': 'j-1',
+        'documentName': 'a.pdf',
+        'printerId': printer,
+        'printerName': 'P',
+        'fileType': type,
+        'completedAt': 1700000000000,
+        'confirmedPages': 3,
+        'settingsSent': {
+          'copies': 1, 'pageRange': null, 'paperSize': null, 'colorMode': null, 'duplex': null,
+          'orientation': null, 'quality': null, 'margins': null, 'paperSource': null,
+          'mediaType': null, 'presetName': null, ...sent,
+        },
+      };
+
+  test('row 50.4: host entry maps to a finished print, nulls and odd types left out', () {
+    final p = FinishedPrint.fromHostMap(hostPrint({'colorMode': 'COLOR', 'duplex': 'LONG_EDGE', 'copies': 2}))!;
+    expect(p.printerId, 'p1');
+    expect(p.docKind, 'pdf');
+    expect(p.succeeded, isTrue);
+    expect(p.settings, {'colorMode': 'COLOR', 'duplexMode': 'LONG_EDGE'});
+    expect(FinishedPrint.fromHostMap(null), isNull);
+    expect(FinishedPrint.fromHostMap({'printerId': '', 'fileType': 'pdf'}), isNull);
+    expect(FinishedPrint.fromHostMap({'printerId': 'p1', 'fileType': ' '}), isNull);
+  });
+
+  testWidgets('row 50.4: the host last-successful print seeds the setup, unsupported values dropped', (t) async {
+    tall(t);
+    lastSuccess = {'ok': true, 'found': true, 'print': hostPrint({'colorMode': 'COLOR', 'duplex': 'LONG_EDGE'})};
+    final b = await boot([printer('p1', 'P', def: true)]);
+    b.selectPrinter('p1');
+    await t.pumpWidget(host(PrintSetupScreen(bridge: b, setSection: (_) {})));
+    await t.pumpAndSettle();
+    expect(lastArgs, {'printerId': 'p1', 'fileType': 'pdf'});
+    expect(b.printDraft['colorMode'], 'COLOR');
+    expect(b.printDraft['duplexMode'], 'SIMPLEX', reason: 'LONG_EDGE is not offered by this printer');
+    b.dispose();
+  });
+
+  testWidgets('row 50.4: found:false, ok:false or no answer keeps the host defaults', (t) async {
+    for (final answer in <Object?>[
+      {'ok': true, 'found': false, 'print': null},
+      {'ok': false, 'code': 'X'},
+      null,
+    ]) {
+      tall(t);
+      lastSuccess = answer;
+      final b = await boot([printer('p1', 'P', def: true)]);
+      b.selectPrinter('p1');
+      await t.pumpWidget(host(PrintSetupScreen(bridge: b, setSection: (_) {})));
+      await t.pumpAndSettle();
+      expect(b.printDraft['colorMode'], 'AUTO');
+      await t.pumpWidget(const SizedBox());
+      b.dispose();
+    }
   });
 }

@@ -370,18 +370,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     return '';
   }
 
-  /// 50.4: only options this printer lists right now are taken over.
-  void _seedFromLastSuccess(PrintSetupVm setup) {
-    final provider = widget.finishedPrints;
-    final printerId = widget.bridge.selectedPrinterId;
-    if (provider == null || printerId == null) return;
-    final name = setup.fileName.toLowerCase();
-    final dot = name.lastIndexOf('.');
-    final kind = dot < 0 ? '' : name.substring(dot + 1);
-    if (kind.isEmpty) return;
-    final last = pickRepeatSettings(provider(), printerId: printerId, docKind: kind);
+  Map<String, Iterable<String>> _seedAllowed(PrintSetupVm setup) {
     Iterable<String> ids(List<OptionItemVm> l) => l.map((o) => o.id);
-    final seed = seedFromLastSuccess(last, {
+    return {
       'orientation': ids(setup.orientations),
       'paperSize': ids(setup.paperSizes),
       'paperSource': ids(setup.inputTrays),
@@ -390,8 +381,43 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       'duplexMode': ids(setup.duplexModes),
       'protocol': ids(setup.protocolOptions),
       'mediaType': ids(setup.mediaTypes),
+    };
+  }
+
+  /// 50.4: only options this printer lists right now are taken over.
+  /// A provider (when given) answers at once; otherwise the host is asked for
+  /// the last confirmed print of this file type on this printer, and the answer
+  /// is applied only to values the user has not touched since.
+  void _seedFromLastSuccess(PrintSetupVm setup) {
+    final printerId = widget.bridge.selectedPrinterId;
+    if (printerId == null) return;
+    final name = setup.fileName.toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final kind = dot < 0 ? '' : name.substring(dot + 1);
+    if (kind.isEmpty) return;
+    final provider = widget.finishedPrints;
+    if (provider != null) {
+      final last = pickRepeatSettings(provider(), printerId: printerId, docKind: kind);
+      seedFromLastSuccess(last, _seedAllowed(setup))
+          .forEach(widget.bridge.updatePrintDraftValue);
+      return;
+    }
+    final untouched = widget.bridge.printDraft;
+    widget.bridge.getLastSuccessfulSettings(printerId, kind).then((last) {
+      if (!mounted || last == null) return;
+      if (widget.bridge.selectedPrinterId != printerId) return;
+      final seed = seedFromLastSuccess(last, _seedAllowed(setup));
+      final current = widget.bridge.printDraft;
+      var changed = false;
+      seed.forEach((key, value) {
+        if (current[key]?.toString() == untouched[key]?.toString() &&
+            current[key]?.toString() != value) {
+          widget.bridge.updatePrintDraftValue(key, value);
+          changed = true;
+        }
+      });
+      if (changed) setState(() => _syncDraft(setup));
     });
-    seed.forEach(widget.bridge.updatePrintDraftValue);
   }
 
   /// Re-applies the bridge draft to local fields, clamped to the option
