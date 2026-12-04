@@ -1,0 +1,228 @@
+/// Rows 50.14 to 50.19: the capability matrix as one plain sentence.
+///
+/// Only attributes the engine CONFIRMED become words. An unknown attribute is
+/// left out and never written as a negation (an unknown "duplex" must not turn
+/// into "single-sided"). Every part keeps the attribute it came from, its
+/// source and the time it was verified, so the screen can show where a phrase
+/// came from. Source and time are read from the payload; when the engine does
+/// not send them the part says so instead of inventing them.
+enum CapabilityFact { color, duplex, paper, tray }
+
+class SummaryPart {
+  const SummaryPart({
+    required this.fact,
+    required this.attributeId,
+    required this.key,
+    this.args = const {},
+    this.source,
+    this.verifiedAt,
+  });
+
+  final CapabilityFact fact;
+  final String attributeId;
+
+  /// Locale-table key, see capabilitySummaryText.
+  final String key;
+  final Map<String, String> args;
+  final String? source;
+  final DateTime? verifiedAt;
+
+  bool get traceable => (source ?? '').isNotEmpty && verifiedAt != null;
+}
+
+class CapabilitySummary {
+  const CapabilitySummary(this.parts, {this.verifiedAt, this.stale = false});
+  final List<SummaryPart> parts;
+
+  /// Oldest verification time among the parts that carry one.
+  final DateTime? verifiedAt;
+
+  /// True when that time is older than the allowed age, so the summary is
+  /// regenerated from a fresh read before it is trusted again.
+  final bool stale;
+
+  bool get isEmpty => parts.isEmpty;
+}
+
+const Duration kCapabilityMaxAge = Duration(days: 7);
+
+DateTime? _time(Object? v) {
+  if (v is num && v > 0) {
+    return DateTime.fromMillisecondsSinceEpoch(v.toInt(), isUtc: true);
+  }
+  if (v is String && v.isNotEmpty) {
+    final n = int.tryParse(v);
+    if (n != null && n > 0) return DateTime.fromMillisecondsSinceEpoch(n, isUtc: true);
+    return DateTime.tryParse(v)?.toUtc();
+  }
+  return null;
+}
+
+String _state(Map a) =>
+    (a['state'] ?? a['status'] ?? '').toString().trim().toLowerCase();
+
+bool _confirmedYes(String s) => const {'supported', 'confirmed', 'ok', 'true'}.contains(s);
+bool _confirmedNo(String s) => const {'unsupported', 'notsupported', 'disabled', 'false'}.contains(s);
+
+CapabilityFact? _factOf(Map a) {
+  final id = '${a['id'] ?? ''} ${a['name'] ?? ''}'.toLowerCase();
+  if (id.contains('duplex') || id.contains('وجهين') || id.contains('sides')) return CapabilityFact.duplex;
+  if (id.contains('color') || id.contains('colour') || id.contains('لون')) return CapabilityFact.color;
+  if (id.contains('tray') || id.contains('input') || id.contains('درج')) return CapabilityFact.tray;
+  if (id.contains('paper') || id.contains('media') || id.contains('ورق')) return CapabilityFact.paper;
+  return null;
+}
+
+List<String> _values(Object? v) => v
+    .toString()
+    .split(RegExp(r'[,;،/|]'))
+    .map((e) => e.trim())
+    .where((e) => e.isNotEmpty)
+    .toList();
+
+final _paper = RegExp(r'\b(A[0-9]|B[0-9]|Letter|Legal|Tabloid)\b', caseSensitive: false);
+
+/// Builds the summary. [now] is injectable for the staleness check.
+CapabilitySummary buildCapabilitySummary(Map<String, dynamic>? capabilities, {DateTime? now}) {
+  final raw = (capabilities?['attributes'] as List?) ?? const [];
+  final byFact = <CapabilityFact, Map>{};
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final f = _factOf(item);
+    if (f == null) continue;
+    final s = _state(item);
+    if (!_confirmedYes(s) && !_confirmedNo(s)) continue; // unknown or odd: omitted
+    byFact.putIfAbsent(f, () => item);
+  }
+
+  final parts = <SummaryPart>[];
+  SummaryPart part(CapabilityFact f, Map a, String key, [Map<String, String> args = const {}]) =>
+      SummaryPart(
+        fact: f,
+        attributeId: '${a['id'] ?? a['name'] ?? ''}',
+        key: key,
+        args: args,
+        source: (a['source'] ?? a['capabilitySource'] ?? '').toString().isEmpty
+            ? null
+            : (a['source'] ?? a['capabilitySource']).toString(),
+        verifiedAt: _time(a['verifiedAt'] ?? a['lastVerified'] ?? a['checkedAt']),
+      );
+
+  final color = byFact[CapabilityFact.color];
+  if (color != null) {
+    final vals = _values(color['value'] ?? '').map((e) => e.toLowerCase()).toList();
+    if (_confirmedYes(_state(color))) {
+      final hasColor = vals.any((v) => v.contains('color') || v.contains('colour') || v.contains('لون') || v.contains('rgb'));
+      final hasMono = vals.any((v) => v.contains('mono') || v.contains('gray') || v.contains('grey') || v.contains('black') || v.contains('أبيض'));
+      if (hasColor) {
+        parts.add(part(CapabilityFact.color, color, 'color'));
+      } else if (hasMono) {
+        parts.add(part(CapabilityFact.color, color, 'monoOnly'));
+      }
+      // A confirmed state with no readable value says nothing about colour.
+    } else {
+      parts.add(part(CapabilityFact.color, color, 'monoOnly'));
+    }
+  }
+
+  final paper = byFact[CapabilityFact.paper];
+  if (paper != null && _confirmedYes(_state(paper))) {
+    final sizes = _paper
+        .allMatches('${paper['value'] ?? ''}')
+        .map((m) => m.group(0)!.toUpperCase())
+        .toSet()
+        .toList();
+    if (sizes.isNotEmpty) parts.add(part(CapabilityFact.paper, paper, 'paper', {'sizes': sizes.join('|')}));
+  }
+
+  final tray = byFact[CapabilityFact.tray];
+  if (tray != null && _confirmedYes(_state(tray))) {
+    final n = int.tryParse(RegExp(r'\d+').firstMatch('${tray['value'] ?? ''}')?.group(0) ?? '');
+    if (n != null && n > 0) {
+      parts.add(part(CapabilityFact.tray, tray, n == 1 ? 'tray1' : 'trays', {'n': '$n'}));
+    }
+  }
+
+  final duplex = byFact[CapabilityFact.duplex];
+  if (duplex != null) {
+    parts.add(part(CapabilityFact.duplex, duplex, _confirmedYes(_state(duplex)) ? 'duplex' : 'simplex'));
+  }
+
+  DateTime? oldest;
+  for (final p in parts) {
+    final t = p.verifiedAt;
+    if (t != null && (oldest == null || t.isBefore(oldest))) oldest = t;
+  }
+  final n = (now ?? DateTime.now()).toUtc();
+  final stale = oldest != null && n.difference(oldest) > kCapabilityMaxAge;
+  return CapabilitySummary(parts, verifiedAt: oldest, stale: stale);
+}
+
+const Map<String, Map<String, String>> _xs = {
+  'ar': {
+    'color': 'طباعة ملونة وأبيض وأسود',
+    'monoOnly': 'أبيض وأسود فقط',
+    'paper': 'ورق {sizes}',
+    'tray1': 'درج واحد',
+    'trays': '{n} أدراج',
+    'duplex': 'طباعة على الوجهين',
+    'simplex': 'طباعة على وجه واحد',
+    'title': 'ملخص الطابعة',
+    'details': 'التفاصيل الكاملة',
+    'verified': 'آخر تحقق: {d}',
+    'stale': 'البيانات قديمة، تُحدَّث عند الفتح',
+    'source': 'المصدر: {s}',
+    'noSource': 'المصدر أو وقت التحقق غير مسجّل بعد',
+    'none': 'لا توجد بيانات مؤكدة عن هذه الطابعة بعد',
+    'and': 'و',
+  },
+  'en': {
+    'color': 'Color and black and white',
+    'monoOnly': 'Black and white only',
+    'paper': 'Paper {sizes}',
+    'tray1': 'one tray',
+    'trays': '{n} trays',
+    'duplex': 'two-sided printing',
+    'simplex': 'one-sided printing',
+    'title': 'Printer summary',
+    'details': 'Full details',
+    'verified': 'Last verified: {d}',
+    'stale': 'Data is old, refreshed when opened',
+    'source': 'Source: {s}',
+    'noSource': 'Source or verification time not recorded yet',
+    'none': 'No confirmed data about this printer yet',
+    'and': 'and',
+  },
+};
+
+String capabilitySummaryText(String locale, String key, [Map<String, String> args = const {}]) {
+  final t = _xs[locale.startsWith('ar') ? 'ar' : 'en']!;
+  var s = t[key] ?? key;
+  args.forEach((k, v) => s = s.replaceAll('{$k}', v));
+  return s;
+}
+
+/// One phrase for a part. Paper sizes join with the locale's "and".
+String partText(String locale, SummaryPart p) {
+  if (p.key == 'paper') {
+    final sizes = p.args['sizes']!.split('|');
+    final ar = locale.startsWith('ar');
+    final String joined;
+    if (sizes.length == 1) {
+      joined = sizes.first;
+    } else if (ar) {
+      // Arabic attaches "and" to the next word: A4 وA5.
+      joined = [sizes.first, ...sizes.skip(1).map((e) => 'و$e')].join(' ');
+    } else {
+      joined = '${sizes.sublist(0, sizes.length - 1).join(', ')} and ${sizes.last}';
+    }
+    return capabilitySummaryText(locale, 'paper', {'sizes': joined});
+  }
+  return capabilitySummaryText(locale, p.key, p.args);
+}
+
+/// The whole sentence, parts joined with a comma that fits the locale.
+String summarySentence(String locale, CapabilitySummary s) {
+  final sep = locale.startsWith('ar') ? '، ' : ', ';
+  return s.parts.map((p) => partText(locale, p)).join(sep);
+}
