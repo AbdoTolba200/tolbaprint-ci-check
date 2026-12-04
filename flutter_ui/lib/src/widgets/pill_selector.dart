@@ -48,7 +48,7 @@ class PillSelector<T> extends StatelessWidget {
     Widget buildPill(PillSelectorItem<T> item) {
       final selected = _isSelected(item);
       return AnimatedContainer(
-        duration: TolbaMotion.medium,
+        duration: TolbaMotion.of(context, TolbaMotion.medium),
         curve: TolbaMotion.spring,
         child: Material(
           color: selected ? TolbaColors.primary : Colors.transparent,
@@ -81,7 +81,7 @@ class PillSelector<T> extends StatelessWidget {
                     const SizedBox(width: 6),
                   ],
                   AnimatedDefaultTextStyle(
-                    duration: TolbaMotion.fast,
+                    duration: TolbaMotion.of(context, TolbaMotion.fast),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 13,
