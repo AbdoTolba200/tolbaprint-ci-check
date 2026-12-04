@@ -1,4 +1,5 @@
 import 'printer_location_widgets.dart';
+import 'capability_summary_card.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -522,6 +523,18 @@ class PrinterCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                // Spec 50.17 / 50.58: the plain capability sentence, read from the
+                // engine. Only when the card has a bridge to ask.
+                if (menuActions != null) ...[
+                  const SizedBox(height: 12),
+                  CapabilitySummaryCard(
+                    key: ValueKey('card-capsum-${printer.id}'),
+                    bridge: menuActions.bridge,
+                    printerId: printer.id,
+                    localeName: Localizations.localeOf(context).languageCode,
+                    line: true,
+                  ),
+                ],
                 if (!simple && printer.catalogDisplayLabel.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -564,7 +577,9 @@ class PrinterCard extends StatelessWidget {
     final value = raw.toLowerCase();
     if (value.contains('ready') || value.contains('online') || value.contains('جاه')) return l10n.pcStatusReady;
     if (value.contains('busy') || value.contains('printing')) return l10n.pcStatusBusy;
-    if (value.contains('offline') || value.contains('error')) return l10n.pcStatusUnavailable;
+    // Spec 50.59: error and unavailable are different states.
+    if (value.contains('error') || value.contains('fault')) return l10n.pcStatusNeedsAttention;
+    if (value.contains('offline')) return l10n.pcStatusUnavailable;
     return l10n.pcStatusNeedsAttention;
   }
 
@@ -661,7 +676,7 @@ class _PressScaleState extends State<_PressScale> {
       onPointerCancel: (_) => setState(() => _pressed = false),
       child: AnimatedScale(
         scale: _pressed ? 0.985 : 1,
-        duration: TolbaMotion.instant,
+        duration: TolbaMotion.of(context, TolbaMotion.instant),
         curve: Curves.easeOut,
         child: widget.child,
       ),
@@ -728,7 +743,7 @@ class PrinterVisual extends StatelessWidget {
                         if (wasSyncLoaded) return child;
                         return AnimatedOpacity(
                           opacity: frame == null ? 0 : 1,
-                          duration: TolbaMotion.medium,
+                          duration: TolbaMotion.of(context, TolbaMotion.medium),
                           curve: TolbaMotion.decelerate,
                           child: child,
                         );
