@@ -1,3 +1,4 @@
+import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -12,6 +13,8 @@ import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/print_request_field.dart';
 import '../widgets/suggestion_line.dart';
+import '../widgets/capability_summary_card.dart';
+import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import 'saved_presets_bar.dart';
@@ -480,6 +483,24 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
+                  // Spec 50.17: the plain summary sits at the top of the setup.
+                  if (selectedPrinter != null) ...[
+                    CapabilitySummaryCard(
+                      key: ValueKey('capsum-${selectedPrinter.id}'),
+                      bridge: widget.bridge,
+                      printerId: selectedPrinter.id,
+                      localeName: l10n.localeName,
+                      onOpenDetails: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CapabilitiesScreen(
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   if (selectedPrinter != null)
                     SuggestionLine(
                       key: ValueKey('suggestion-${selectedPrinter.id}'),
@@ -589,7 +610,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           ),
                           child: Row(
                             children: [
-                              IconButton(
+                              IconButton(tooltip: a11yLabel(context, 'fewer'), 
                                 onPressed: _isAvailable(support['copies'])
                                     ? () {
                                         setState(() => _copies = (_copies - 1).clamp(1, 999));
@@ -605,7 +626,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
                                 ),
                               ),
-                              IconButton(
+                              IconButton(tooltip: a11yLabel(context, 'more'), 
                                 onPressed: _isAvailable(support['copies'])
                                     ? () {
                                         setState(() => _copies = (_copies + 1).clamp(1, 999));
@@ -745,7 +766,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               labelText: l10n.setupCustomRange,
                               hintText: l10n.setupRangeHint,
                               prefixIcon: const Icon(Icons.pages_rounded),
-                              suffixIcon: IconButton(
+                              suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
                                 icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
                                 onPressed: _applySetupRange,
                               ),
