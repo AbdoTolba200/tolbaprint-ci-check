@@ -16,6 +16,7 @@ import 'screens/key_gated_assistant.dart';
 import 'screens/job_history_screen.dart';
 import 'screens/live_job_screen.dart';
 import 'screens/manual_add_printer_screen.dart';
+import 'models/first_run.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/preview_screen.dart';
 import 'screens/printer_details_screen.dart';
@@ -110,7 +111,10 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     if (!mounted) return;
     setState(() {
       _showOnboarding = false;
-      _section = _bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard;
+      _section = sectionAfterOnboarding(
+        hasSource: _bridge.preview.hasSource,
+        hasPrinter: _bridge.printers.isNotEmpty,
+      );
     });
   }
 
