@@ -2003,4 +2003,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get continueNeedsPrinter =>
       'Choose a printer from the list to continue.';
+
+  @override
+  String get sharedIntakeTitle => 'A file was shared to TolbaPrint';
+
+  @override
+  String get sharedIntakeOpen => 'Open to print';
+
+  @override
+  String get sharedIntakeDismiss => 'Dismiss';
+
+  @override
+  String get sharedIntakeFailed => 'The shared file could not be opened.';
+
+  @override
+  String sharedIntakeFirstOnly(int count) {
+    return '$count files were shared. Only the first one opens.';
+  }
 }

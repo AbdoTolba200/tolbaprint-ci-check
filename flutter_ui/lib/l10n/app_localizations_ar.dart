@@ -1981,4 +1981,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get continueNeedsPrinter => 'اختر طابعة من القائمة للمتابعة.';
+
+  @override
+  String get sharedIntakeTitle => 'تمت مشاركة ملف مع TolbaPrint';
+
+  @override
+  String get sharedIntakeOpen => 'فتح للطباعة';
+
+  @override
+  String get sharedIntakeDismiss => 'تجاهل';
+
+  @override
+  String get sharedIntakeFailed => 'تعذّر فتح الملف المشارك.';
+
+  @override
+  String sharedIntakeFirstOnly(int count) {
+    return 'تمت مشاركة $count ملفات. يُفتح الأول فقط.';
+  }
 }

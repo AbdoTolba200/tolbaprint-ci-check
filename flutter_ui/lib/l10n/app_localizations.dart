@@ -3727,6 +3727,36 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'اختر طابعة من القائمة للمتابعة.'**
   String get continueNeedsPrinter;
+
+  /// No description provided for @sharedIntakeTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'تمت مشاركة ملف مع TolbaPrint'**
+  String get sharedIntakeTitle;
+
+  /// No description provided for @sharedIntakeOpen.
+  ///
+  /// In ar, this message translates to:
+  /// **'فتح للطباعة'**
+  String get sharedIntakeOpen;
+
+  /// No description provided for @sharedIntakeDismiss.
+  ///
+  /// In ar, this message translates to:
+  /// **'تجاهل'**
+  String get sharedIntakeDismiss;
+
+  /// No description provided for @sharedIntakeFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر فتح الملف المشارك.'**
+  String get sharedIntakeFailed;
+
+  /// No description provided for @sharedIntakeFirstOnly.
+  ///
+  /// In ar, this message translates to:
+  /// **'تمت مشاركة {count} ملفات. يُفتح الأول فقط.'**
+  String sharedIntakeFirstOnly(int count);
 }
 
 class _AppLocalizationsDelegate
