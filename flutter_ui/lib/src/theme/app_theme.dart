@@ -15,6 +15,16 @@ class TolbaColors {
   static const Color primary = Color(0xFF078EFA);
   static const Color accent = Color(0xFFAD89EB);
 
+  /// Brand blue for text and filled buttons on light surfaces: white on it is
+  /// 5.0:1 (AA), where white on [primary] is only 3.4:1 (spec 50.75).
+  static const Color primaryStrong = Color(0xFF0670C8);
+
+  /// Brand blue as text on dark surfaces (5.5:1 on the card colour).
+  static const Color primaryOnDark = Color(0xFF4DA9FB);
+
+  /// Text on a [primary] fill in dark mode (5.3:1).
+  static const Color onPrimaryDark = Color(0xFF00182E);
+
   // Light surfaces
   static const Color lightBg = Color(0xFFF7FAFF);
   static const Color lightSurface = Colors.white;
@@ -131,11 +141,17 @@ class TolbaSizes {
 class TolbaMotion {
   TolbaMotion._();
 
+  // Spec 50.73: no transition runs longer than 250 ms.
   static const Duration instant = Duration(milliseconds: 100);
-  static const Duration fast = Duration(milliseconds: 180);
-  static const Duration medium = Duration(milliseconds: 280);
-  static const Duration slow = Duration(milliseconds: 450);
-  static const Duration xslow = Duration(milliseconds: 650);
+  static const Duration fast = Duration(milliseconds: 150);
+  static const Duration medium = Duration(milliseconds: 220);
+  static const Duration slow = Duration(milliseconds: 250);
+  static const Duration xslow = Duration(milliseconds: 250);
+
+  /// Spec 50.74: with the system's reduce-motion setting on, an animation
+  /// takes no time. Use this around a duration inside a build method.
+  static Duration of(BuildContext context, Duration d) =>
+      MediaQuery.disableAnimationsOf(context) ? Duration.zero : d;
 
   /// Signature curve for emphasized state changes.
   static const Curve emphasized = Curves.easeInOutCubicEmphasized;
@@ -420,10 +436,10 @@ ThemeData buildTolbaTheme(Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: TolbaColors.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: isDark ? TolbaColors.primary : TolbaColors.primaryStrong,
+        foregroundColor: isDark ? TolbaColors.onPrimaryDark : Colors.white,
         minimumSize: const Size(0, TolbaSizes.buttonH),
-        textStyle: sized(TolbaType.button, FontWeight.w700, Colors.white),
+        textStyle: sized(TolbaType.button, FontWeight.w700, isDark ? TolbaColors.onPrimaryDark : Colors.white),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(TolbaRadius.md),
         ),
@@ -431,9 +447,9 @@ ThemeData buildTolbaTheme(Brightness brightness) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: TolbaColors.primary,
+        foregroundColor: isDark ? TolbaColors.primaryOnDark : TolbaColors.primaryStrong,
         minimumSize: const Size(0, TolbaSizes.buttonH),
-        side: const BorderSide(color: TolbaColors.primary),
+        side: BorderSide(color: isDark ? TolbaColors.primary : TolbaColors.primaryStrong),
         textStyle: sized(TolbaType.button, FontWeight.w700, TolbaColors.primary),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(TolbaRadius.md),
