@@ -294,6 +294,35 @@ An older printer with no IPP listener: 631 closed, LPD and 9100 open.
 - transport availability honesty; LPD job reporting
 
 
+## `mdns-stale-port` - Advertised over mDNS on a port that answers nothing
+
+A stale advertisement: the printer announced itself and then the service moved or stopped. The name is discoverable, the address is right, the port is wrong. Common after a device reboot or a DHCP change.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; secure print: job-password-supported not reported, so the device has not said it can hold a job for release
+- SNMP: answers v1/v2c community `public`
+- LPD: answer
+- raw 9100: answer
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The printer is listed because mDNS says it exists, and its address is shown.
+- The advertised port does not answer, and the app says the printer could not be reached on it rather than showing capabilities.
+- Scanning the address finds IPP on the port that really is listening.
+
+**Must not claim**
+
+- must not show capabilities for a printer it never reached
+- must not drop the printer silently: it was advertised, so it is worth showing as unreachable
+- must not mark the device offline forever after one refused connection
+
+**Proves**
+
+- mDNS advertisement parsing; stale-port handling; unreachable is not offline
+
+
 ## `media-mismatch` - Tray holds Letter, the job asks for A4
 
 media-supported lists A4 and Letter; media-ready is Letter only, and the tray reports Letter. The job asks for A4.
@@ -324,6 +353,75 @@ media-supported lists A4 and Letter; media-ready is Letter only, and the tray re
 **Proves**
 
 - media-supported versus media-ready; pre-print warning; truthful post-print reporting
+
+
+## `modern-ipps` - Modern IPPS printer: the full IPP Everywhere attribute set
+
+A current network printer reached over IPPS, reporting what a modern client asks for: identity and type, rated speed, the media combinations each tray can feed, supplies as printer-supply, PWG Raster capabilities and the job template defaults. It is the control case for 'does the app read a modern device', next to the thinner devices the other scenarios describe.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; reports media types stationery, photographic; secure print: job-password-supported not reported, so the device has not said it can hold a job for release; accepts job-hold-until indefinite
+- SNMP: answers v1/v2c community `public`; v3 USM user(s) tolba
+- LPD: answer
+- raw 9100: answer
+- IPP credentials: `admin` / `tolba-pass` (not required)
+- SNMPv3: user `tolba`, auth SHA `tolba-auth-pass`, priv AES `tolba-priv-pass`
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The device answers IPPS on its TLS port and advertises an ipps:// URI with uri-security-supported=tls beside the plain ipp:// one.
+- Identity reads from the device: printer-make-and-model, printer-kind, a printer-uuid that does not change between runs, and a rated speed.
+- Capabilities come from the device: two trays (A4 and Letter, both loaded), one-sided and two-sided-long-edge, A4 default, PDF/PostScript/PWG-raster/JPEG.
+- Supplies come from printer-supply and marker-levels: black toner at 42% and the drum at 88%, the same numbers SNMP reports.
+- Paper types come from media-type-supported and the per-tray media-type in media-col-ready: stationery in both trays.
+
+**Must not claim**
+
+- must not report colour, a colour page rate, or a colour print mode
+- must not show a tray, media size or paper type the device does not report
+- must not report a supply level the device does not carry
+- must not treat a self-signed certificate as a valid one without saying so
+- must not report the plain-IPP answer as the secure one
+
+**Proves**
+
+- IPPS transport; the IPP Everywhere attribute set; two trays and their media combinations; supplies as printer-supply; PWG Raster capabilities
+
+
+## `modern-ipps-print` - Modern IPPS printer: the print path
+
+The same device as modern-ipps, with its own scenario key because the runner maps one key to one simulator scenario and one tools/sim/steps/<key>.sh. The device, its answers and its pacing are identical on purpose: where modern-ipps reads the printer's screens, this one sends a job and watches it finish, so a difference between the two runs is the app, never the printer.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; reports media types stationery, photographic; secure print: job-password-supported not reported, so the device has not said it can hold a job for release; accepts job-hold-until indefinite
+- SNMP: answers v1/v2c community `public`; v3 USM user(s) tolba
+- LPD: answer
+- raw 9100: answer
+- IPP credentials: `admin` / `tolba-pass` (not required)
+- SNMPv3: user `tolba`, auth SHA `tolba-auth-pass`, priv AES `tolba-priv-pass`
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The app adds the printer and reaches the print settings screen: the device answers Get-Printer-Attributes on its IPP port and its IPPS port.
+- The paper size control offers the A4 this device reports as media-default and ready in Tray 1.
+- The paper source control offers the trays this device reports: Tray 1 (A4) and Tray 2 (Letter).
+- Print-Job is accepted and the job follows the device's own states to completed in about 2.5 s, at the 24 impressions per minute the device reports.
+- The completed state is labelled as coming from the printer, not estimated.
+
+**Must not claim**
+
+- must not report the job as completed before the device says so
+- must not offer a paper size, a tray or a colour mode the device does not report
+- must not treat a self-signed certificate as a valid one without saying so
+- must not report the plain-IPP answer as the secure one
+
+**Proves**
+
+- the print path against a modern device; job pacing at the reported speed; one device serving two scenario keys with the same answers
 
 
 ## `no-consumables` - Printer reports no consumable levels
@@ -390,6 +488,34 @@ No document-format-supported and no document-format-default. A PDF job is answer
 - absent format data; 0x040A handling; no silent format spoofing
 
 
+## `no-media` - Printer that reports no media and no trays
+
+A device with an empty paper list: a label printer, or a printer whose trays are all removed. Nothing about paper can come from the device, so anything the app shows about paper is its own invention.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; secure print: job-password-supported not reported, so the device has not said it can hold a job for release
+- SNMP: answers v1/v2c community `public`
+- LPD: answer
+- raw 9100: answer
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The paper list is empty because the device listed nothing, and the screen says so rather than showing a default.
+- A job can still be sent with no media attribute, and its result is reported as unconfirmed.
+
+**Must not claim**
+
+- must not show A4, Letter or any other size the device never listed
+- must not claim a tray, a paper level or a paper type
+- must not block printing entirely because no size was reported, unless it says that is why
+
+**Proves**
+
+- empty media list; no default paper; no invented tray
+
+
 ## `no-secure-print` - Printer without secure print: no PIN capability, and a PIN is refused
 
 A device that does not hold jobs behind a PIN. It does not report job-password-supported at all - that is how a real printer says it cannot, there is no 'false' value for that attribute (PWG 5100.11 6.4.7) - and it refuses any Print-Job that carries a job-password with client-error-attributes-or-values-not-supported (RFC 8011 4.1.7).
@@ -424,6 +550,63 @@ A device that does not hold jobs behind a PIN. It does not report job-password-s
 - refusal reporting for an unsupported job attribute; the difference between 'held' and 'sent'
 
 
+## `offline` - Printer that is switched off: every port closed
+
+Nothing listens on any port. The address is known and the device is not there. This is the case a client most often lies about, by showing a cached capability screen for a printer that is gone.
+
+**What the device does**
+
+- IPP: no listener on 631
+- SNMP: no listener on 161
+- LPD: closed
+- raw 9100: closed
+
+**Expected app behaviour**
+
+- The printer is reported as unreachable, on every transport that was tried.
+- Nothing about its capabilities, supplies or state is shown as current.
+
+**Must not claim**
+
+- must not show cached capabilities as if they were read now
+- must not report a job as sent or printed
+- must not crash or hang on the refused connections
+
+**Proves**
+
+- closed ports; unreachable reporting; no cached values shown as current
+
+
+## `out-of-range-values` - Printer reports values outside its own declared ranges
+
+Firmware that lies about itself: a supply level above its capacity, and a media size ready in the tray that its own supported list does not contain. A client that trusts the numbers prints nonsense percentages and offers paper the printer never said it had.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; secure print: job-password-supported not reported, so the device has not said it can hold a job for release
+- SNMP: answers v1/v2c community `public`
+- LPD: answer
+- raw 9100: answer
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- A supply level above its capacity is reported as at least full, not as 250%.
+- A negative supply level is reported as unknown or empty, never as a negative percentage.
+- A tray level above its capacity is reported as at least full.
+- A5 is ready in the tray but is not in media-supported, and the app does not add A5 to the supported sizes because the ready list mentioned it.
+
+**Must not claim**
+
+- must not display a percentage above 100 or below 0
+- must not offer a paper size the device did not list as supported
+- must not crash or blank the capability screen over an out-of-range value
+
+**Proves**
+
+- range clamping; contradictory lists; no crash on bad numbers
+
+
 ## `raw-no-pjl` - Raw port that does not speak PJL
 
 9100 accepts the connection and treats the probe's bytes as print data: no PJL text ever comes back. A device without PJL is common on cheap print servers.
@@ -449,6 +632,34 @@ A device that does not hold jobs behind a PIN. It does not report job-password-s
 **Proves**
 
 - PJL silence handling; no invented identity
+
+
+## `refuses-job` - Printer that is not accepting jobs and refuses Print-Job
+
+A device that says printer-is-accepting-jobs=false and answers Print-Job with client-error-not-possible. A refusal is not a failure to deliver: the device answered, and the app has to report what it said.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; secure print: job-password-supported not reported, so the device has not said it can hold a job for release
+- SNMP: answers v1/v2c community `public`
+- LPD: answer
+- raw 9100: answer
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The printer is shown as stopped with its reason (media needed), and as not accepting jobs.
+- If a job is sent anyway, the refusal is reported as the printer refusing it, with the status the device returned.
+
+**Must not claim**
+
+- must not report the job as printed or as queued
+- must not report a network failure for a device that answered
+- must not claim the printer is offline
+
+**Proves**
+
+- not-accepting-jobs; 0x0406 refusal reported as a refusal; device state reason shown
 
 
 ## `reports-colour-only` - Printer that answers about colour and nothing else
@@ -540,6 +751,34 @@ The capability says secure print is supported (job-password-supported = 8, encry
 **Proves**
 
 - capability answer versus job answer disagreement; refusal reporting
+
+
+## `self-signed-tls` - IPPS only over a self-signed certificate
+
+A printer whose TLS certificate nobody signed. Every LAN printer is like this: the certificate is generated by the device, CN and SAN name the device, and no public CA is involved. The app has to decide what to do with it and say which decision it made.
+
+**What the device does**
+
+- IPP: answers Get-Printer-Attributes, Get-Jobs, Get-Job-Attributes, Print-Job and Cancel-Job; media sizes as 1setOf collection; secure print: job-password-supported not reported, so the device has not said it can hold a job for release
+- SNMP: answers v1/v2c community `public`
+- LPD: answer
+- raw 9100: answer
+- SNMP community: `public`
+
+**Expected app behaviour**
+
+- The device answers IPP over TLS on the advertised port, and plain IPP on its own port, so both paths can be compared.
+- Whatever the app decides about the certificate, it says so: trusted by the user, pinned by fingerprint, or refused with a reason.
+
+**Must not claim**
+
+- must not report a certificate as valid because it is self-signed
+- must not silently downgrade to plain IPP and present the result as secure
+- must not treat a refused certificate as the printer being offline
+
+**Proves**
+
+- TLS transport; self-signed certificate handling; no silent downgrade
 
 
 ## `unsupported-attributes-hard` - Strict printer that fails the request over an unmodelled attribute
