@@ -559,7 +559,7 @@ object PrintDecisionEngine {
         }
         if (chosen.levelPercent == null) {
             warning = Reason("TRAY_LEVEL_UNKNOWN", "كمية الورق في ${chosen.name} غير معلنة.", chosen.source)
-        } else if (chosen.levelPercent < policy.lowPaperThresholdPercent) {
+        } else if (chosen.levelPercent <= policy.lowPaperThresholdPercent) {
             warning = Reason("TRAY_LOW", "ورق ${chosen.name} منخفض (${chosen.levelPercent}%).", chosen.source)
         }
         return TrayDecision(chosen.id, chosen.name, reasons, warning)
@@ -585,7 +585,7 @@ object PrintDecisionEngine {
                 )
                 return@forEach
             }
-            if (level < policy.lowSupplyThresholdPercent) {
+            if (level <= policy.lowSupplyThresholdPercent) {
                 out += Reason(
                     "SUPPLY_LOW_${supply.channel}",
                     "${supply.channel}: ${level}% فقط. قد لا تكفي هذه المهمة.",
@@ -798,7 +798,12 @@ data class DecisionPolicy(
      * policy. Default false: a busy printer is reported, not silently swapped.
      */
     val allowAutoSwitchWhenBusy: Boolean = false,
-    val lowSupplyThresholdPercent: Int = 10,
+    /**
+     * "Low" means at or below this percent (the same "<= 15" the supply display uses), for supplies
+     * and for paper. This is the default only: a value the user stored in settings (SettingsStore)
+     * still wins over it.
+     */
+    val lowSupplyThresholdPercent: Int = 15,
     val lowPaperThresholdPercent: Int = 15,
     /** Two printers closer than this are a tie: ask instead of picking. */
     val closeScoreGap: Double = 8.0,

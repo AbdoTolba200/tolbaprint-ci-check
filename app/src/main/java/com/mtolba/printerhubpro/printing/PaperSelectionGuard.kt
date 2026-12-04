@@ -110,19 +110,19 @@ object PaperSelectionGuard {
      * Suggests monochrome when the job asks for colour, a colour channel is low, and black is not.
      * Returns null when there is nothing honest to suggest.
      */
-    fun suggestMonochrome(needs: JobNeeds, snapshot: PrinterSnapshot, lowThresholdPercent: Int = 10): Reason? {
+    fun suggestMonochrome(needs: JobNeeds, snapshot: PrinterSnapshot, lowThresholdPercent: Int = 15): Reason? {
         if (needs.colorContent != true) return null
         // 7c P1: only consumables that put colour on paper can justify monochrome. A low drum or
         // fuser is a maintenance item, not a reason to print a colour document in black and white.
         val colourants = snapshot.supplies.filter { isColourant(it) }
         val colourLow = colourants
             .filter { !isBlackChannel(it.channel) }
-            .filter { it.levelPercent != null && it.levelPercent!! < lowThresholdPercent }
+            .filter { it.levelPercent != null && it.levelPercent!! <= lowThresholdPercent }
             .minByOrNull { it.levelPercent ?: 100 }
             ?: return null
         val black = colourants.firstOrNull { isBlackChannel(it.channel) }
         val blackLevel = black?.levelPercent
-        if (blackLevel != null && blackLevel < lowThresholdPercent) return null
+        if (blackLevel != null && blackLevel <= lowThresholdPercent) return null
         return Reason(
             "MONO_FALLBACK_AVAILABLE",
             "${colourLow.channel}: ${colourLow.levelPercent}% فقط. يمكنك الطباعة بالأبيض والأسود بدلًا من ذلك؛ " +
