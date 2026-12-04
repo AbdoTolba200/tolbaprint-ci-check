@@ -323,6 +323,20 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     };
   }
 
+  String _provenanceLine(Map<String, dynamic> attr) {
+    String text(Object? v) {
+      final t = (v ?? '').toString().trim();
+      return t.isEmpty ? '—' : t;
+    }
+
+    final at = attr['lastVerifiedAt'];
+    final verified = (at is num && at > 0)
+        ? DateTime.fromMillisecondsSinceEpoch(at.toInt(), isUtc: true)
+            .toIso8601String()
+        : '—';
+    return '${text(attr['source'])} · ${text(attr['confidence'])} · $verified';
+  }
+
   Widget _attributeGroup(BuildContext context, String title,
       List<Map<String, dynamic>> attrs, String kind) {
     if (attrs.isEmpty) return const SizedBox.shrink();
@@ -352,12 +366,20 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
                               _attrValue(attr),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
+                          // Spec 6.36: source, confidence and last-verified time travel
+                          // with every attribute. Shown as the core sent them; a time of
+                          // 0 or none means it was never verified and says so with a dash.
+                          Text(
+                            _provenanceLine(attr),
+                            key: const ValueKey('cap-provenance'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
                     StatusChip(
-                      label: _statusLabel(context, attr['status']),
+                      label: _statusLabel(context, attr['state'] ?? attr['status']),
                       kind: kind,
                     ),
                   ],

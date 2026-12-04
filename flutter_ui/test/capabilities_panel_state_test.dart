@@ -92,4 +92,41 @@ void main() {
     expect(find.text('Color modes'), findsOneWidget);
     expect(find.textContaining('no capability payload'), findsNothing);
   });
+
+  testWidgets(
+      'every attribute shows its own state, source, confidence and verified time (6.36)',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_host(CapabilitiesPanel(
+      capabilities: <String, dynamic>{
+        'printerId': 'p1',
+        'capabilitiesJson': '{}',
+        'attributes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'key': 'duplex',
+            'label': 'Duplex',
+            'value': 'two-sided',
+            'state': 'SUPPORTED',
+            'source': 'IPP',
+            'lastVerifiedAt': 1700000000000,
+            'confidence': 'CONFIRMED',
+          },
+          _attribute('Resolution', 'UNKNOWN'),
+        ],
+        'confidenceSummary': 'x',
+      },
+      legacyRows: const <DiagnosticVm>[],
+    )));
+    await tester.pumpAndSettle();
+
+    // The state chip reads "state": a supported attribute is not labelled Unknown.
+    expect(find.text('Supported'), findsWidgets);
+    expect(find.text('IPP · CONFIRMED · 2023-11-14T22:13:20.000Z'),
+        findsOneWidget);
+    // Never verified (time 0): a dash, not a made-up time.
+    expect(find.text('saved · REPORTED · —'), findsOneWidget);
+  });
 }
