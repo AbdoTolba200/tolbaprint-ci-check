@@ -4537,7 +4537,10 @@ class PrinterRepository(
         diagnosticLog: String
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
-        JobTrackingEngine.markFailed(traceId, message)
+        // 11.2: the structured code is the IPP status keyword the printer itself answered with, read from the failure
+        // text the send path wrote ("ipp=<code>:<keyword>"). No keyword in the text means null, never a guess.
+        val errorCode = IppErrorCode.fromFailureText(message) ?: IppErrorCode.fromFailureText(diagnosticLog)
+        JobTrackingEngine.markFailed(traceId, message, errorCode)
         val failedEvent = JobTrackingEngine.snapshot(traceId)
         val preservedStatus = when (parseOnlineState(printer.status)) {
             PrinterOnlineState.ONLINE,
@@ -4602,7 +4605,8 @@ class PrinterRepository(
                 margins = jobMargins(payload),
                 paperSource = jobPaperSource(payload),
                 mediaType = jobMediaType(payload),
-                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments)
+                presetAdjustmentsJson = PresetAdjustmentsCodec.toJson(payload.presetAdjustments),
+                errorCode = failedEvent?.errorCode ?: errorCode
             )
         )
     }
