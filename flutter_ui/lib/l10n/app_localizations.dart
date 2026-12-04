@@ -2462,6 +2462,42 @@ abstract class AppLocalizations {
   /// **'الحالة الحالية: {phase}'**
   String discCurrentPhase(String phase);
 
+  /// No description provided for @discMsgIdleNoPrinters.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد طابعات محفوظة بعد، ابدأ بالاكتشاف'**
+  String get discMsgIdleNoPrinters;
+
+  /// No description provided for @discMsgIdleHasPrinters.
+  ///
+  /// In ar, this message translates to:
+  /// **'لديك طابعات محفوظة. ابدأ الاكتشاف للبحث عن المزيد أو للتحقق منها.'**
+  String get discMsgIdleHasPrinters;
+
+  /// No description provided for @discMsgConnected.
+  ///
+  /// In ar, this message translates to:
+  /// **'متصل بنواة TolbaPrint.'**
+  String get discMsgConnected;
+
+  /// No description provided for @discMsgScanDone.
+  ///
+  /// In ar, this message translates to:
+  /// **'انتهت دورة الاكتشاف.'**
+  String get discMsgScanDone;
+
+  /// No description provided for @discMsgScanFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'فشلت دورة الاكتشاف.'**
+  String get discMsgScanFailed;
+
+  /// No description provided for @discMsgDisconnected.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذر الاتصال بنواة TolbaPrint.'**
+  String get discMsgDisconnected;
+
   /// No description provided for @discCurrentTarget.
   ///
   /// In ar, this message translates to:

@@ -1281,6 +1281,26 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get discMsgIdleNoPrinters =>
+      'لا توجد طابعات محفوظة بعد، ابدأ بالاكتشاف';
+
+  @override
+  String get discMsgIdleHasPrinters =>
+      'لديك طابعات محفوظة. ابدأ الاكتشاف للبحث عن المزيد أو للتحقق منها.';
+
+  @override
+  String get discMsgConnected => 'متصل بنواة TolbaPrint.';
+
+  @override
+  String get discMsgScanDone => 'انتهت دورة الاكتشاف.';
+
+  @override
+  String get discMsgScanFailed => 'فشلت دورة الاكتشاف.';
+
+  @override
+  String get discMsgDisconnected => 'تعذر الاتصال بنواة TolbaPrint.';
+
+  @override
   String discCurrentTarget(String target) {
     return 'الهدف الحالي: $target';
   }

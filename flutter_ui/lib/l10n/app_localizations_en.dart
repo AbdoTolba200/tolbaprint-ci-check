@@ -1291,6 +1291,26 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get discMsgIdleNoPrinters =>
+      'No saved printers yet. Start with discovery.';
+
+  @override
+  String get discMsgIdleHasPrinters =>
+      'You have saved printers. Start discovery to look for more or to check them.';
+
+  @override
+  String get discMsgConnected => 'Connected to the TolbaPrint core.';
+
+  @override
+  String get discMsgScanDone => 'The discovery cycle finished.';
+
+  @override
+  String get discMsgScanFailed => 'The discovery cycle failed.';
+
+  @override
+  String get discMsgDisconnected => 'Could not reach the TolbaPrint core.';
+
+  @override
   String discCurrentTarget(String target) {
     return 'Current target: $target';
   }
