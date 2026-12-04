@@ -11,6 +11,7 @@ enum AppSection {
   printSetup,
   preview,
   printConfirm,
+  shareConfirm,
   liveJob,
   jobHistory,
   alerts,
@@ -112,5 +113,7 @@ String destinationLabel(AppLocalizations l10n, AppDestination destination) {
       return l10n.navHelp;
     case AppSection.about:
       return l10n.navAbout;
+    case AppSection.shareConfirm:
+      return l10n.navPrintConfirm;
   }
 }

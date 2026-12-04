@@ -46,11 +46,37 @@ import 'print_readiness.dart';
 /// Spec 50.9: the job is held locally for ten seconds unless the user changes it.
 const int kDefaultUndoHoldSeconds = 10;
 
+/// Lets a card that sits above this screen press Print for it (spec 50.3).
+/// The press runs the screen's own submit, so every check on this screen
+/// (capabilities, the printer acknowledgement, the hold window, the PIN) still
+/// applies. [canSubmit] is the screen's own answer, [error] the failure it
+/// would show, and [busy] is true while a submit is in flight.
+class PrintConfirmController {
+  final ValueNotifier<bool> canSubmit = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> error = ValueNotifier<String?>(null);
+  final ValueNotifier<bool> busy = ValueNotifier<bool>(false);
+  Future<void> Function()? _run;
+
+  /// Does nothing until the screen is built and able to submit.
+  Future<void> submit() async => _run?.call();
+}
+
 class PrintConfirmScreen extends StatefulWidget {
-  const PrintConfirmScreen({super.key, required this.bridge, required this.setSection});
+  const PrintConfirmScreen({
+    super.key,
+    required this.bridge,
+    required this.setSection,
+    this.controller,
+    this.embedded = false,
+  });
 
   final TolbaBridge bridge;
   final void Function(AppSection) setSection;
+  final PrintConfirmController? controller;
+
+  /// True under a card that owns Edit, Print and the failure line: this screen
+  /// then leaves out its own buttons so there is one Print, not two.
+  final bool embedded;
 
   @override
   State<PrintConfirmScreen> createState() => _PrintConfirmScreenState();
@@ -115,6 +141,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   @override
   void initState() {
     super.initState();
+    widget.controller?._run = _runFromController;
     widget.bridge.getEngineFlags().then((f) {
       if (!mounted) return;
       setState(() => _flags = f);
@@ -133,6 +160,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
 
   @override
   void dispose() {
+    widget.controller?._run = null;
     // The engine's "the UI can show the interrupted-send dialog" announcement is
     // per screen: leaving the screen hands the decision back to the engine's
     // legacy path instead of leaving the flag set app-wide.
@@ -560,6 +588,24 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return id.startsWith(prefix) ? id.substring(prefix.length) : '';
   }
 
+  Future<void> _runFromController() async {
+    final setup = await _ensureSetupFuture();
+    if (!mounted) return;
+    final printer = widget.bridge.printerById(widget.bridge.selectedPrinterId ?? '');
+    if (!(setup.canSubmit && printer != null && !_submitting && _holdId == null)) return;
+    await _submitWithAck(setup);
+  }
+
+  void _publish(bool canSubmitNow) {
+    final c = widget.controller;
+    if (c == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      c.canSubmit.value = canSubmitNow;
+      c.error.value = _submitError;
+      c.busy.value = _submitting;
+    });
+  }
+
   /// Print, with the acknowledgement a job that may have printed requires.
   /// Cancelling leaves everything as it was: the PIN text stays, the banner
   /// stays, and nothing is sent.
@@ -898,6 +944,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           // is how a duplicate page comes out of the printer.
           final canSubmitNow =
               setup.canSubmit && printer != null && !_submitting && _holdId == null;
+          _publish(canSubmitNow);
 
           return Stack(
             children: [
@@ -1165,6 +1212,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   // Real submit failure — retry-safe, button stays enabled.
                   if ((_submitError ?? '').isNotEmpty) ...[
                     const SizedBox(height: 16),
+                    // Under a card the failure shows on the card; a certificate
+                    // step still needs its own text here.
+                    if (!widget.embedded || _certTrust != PrintTrustStep.notRequired)
                     InlineBanner(
                       // A certificate that is not trusted yet is a required
                       // step, not a failed send: it keeps a warning's weight and
@@ -1297,6 +1347,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     },
                   ),
                   const SizedBox(height: 32),
+                  if (!widget.embedded)
                   Row(
                     children: [
                       Expanded(

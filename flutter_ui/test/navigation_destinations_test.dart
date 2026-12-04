@@ -29,10 +29,14 @@ void main() {
       expect(sections.toSet().length, sections.length);
     });
 
-    test('every section except liveJob and the key-gated question screen is reachable', () {
+    test('every section except liveJob, the key-gated question screen and the share card is reachable', () {
       final destinationSections = AppDestination.defaultSet.map((d) => d.section).toSet();
       final expected = AppSection.values
-          .where((s) => s != AppSection.liveJob && s != AppSection.aiAssistant)
+          // shareConfirm opens from the host's share event, not from a tab.
+          .where((s) =>
+              s != AppSection.liveJob &&
+              s != AppSection.aiAssistant &&
+              s != AppSection.shareConfirm)
           .toSet();
       expect(destinationSections, expected);
     });

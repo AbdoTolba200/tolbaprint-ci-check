@@ -26,6 +26,8 @@ import 'screens/print_source_screen.dart';
 import 'screens/saved_printers_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/scan_center_screen.dart';
+import 'models/quick_print.dart';
+import 'screens/share_confirm_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/web_service_screen.dart';
 import 'theme/app_theme.dart';
@@ -59,7 +61,26 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   void initState() {
     super.initState();
     _bridge = TolbaBridge();
+    shareArrived.addListener(_onShareArrived);
+    _bridge.sharedFileDoorbell.addListener(_takeSharedFile);
     _bootstrap();
+  }
+
+  /// 50.3: the host says a file arrived from the share sheet. The flag is
+  /// taken down at once so one share opens the card once.
+  /// Asks the host for the waiting shared file: on the doorbell, and once after
+  /// bootstrap because a share that launched the app rings no doorbell.
+  Future<void> _takeSharedFile() async {
+    final file = await _bridge.takePendingSharedFile();
+    if (file == null || !mounted) return;
+    pendingSharedFile.value = file;
+    shareArrived.value = true;
+  }
+
+  void _onShareArrived() {
+    if (!shareArrived.value) return;
+    shareArrived.value = false;
+    if (mounted) setState(() => _section = AppSection.shareConfirm);
   }
 
   Future<void> _bootstrap() async {
@@ -93,6 +114,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // Real failure signal: the bridge only lands here when hydration failed.
       _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
     });
+    await _takeSharedFile();
   }
 
   Locale? _resolveLocale(String languageCode) {
@@ -137,6 +159,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
 
   @override
   void dispose() {
+    shareArrived.removeListener(_onShareArrived);
+    _bridge.sharedFileDoorbell.removeListener(_takeSharedFile);
     _bridge.dispose();
     super.dispose();
   }
@@ -230,6 +254,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
         );
       case AppSection.about:
         return AboutSystemScreen(bridge: _bridge, setSection: setSection);
+      case AppSection.shareConfirm:
+        return ShareConfirmScreen(bridge: _bridge, setSection: setSection);
     }
   }
 }

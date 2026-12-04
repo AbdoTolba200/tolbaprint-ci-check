@@ -1,3 +1,4 @@
+import '../models/quick_print.dart';
 import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 
@@ -31,10 +32,20 @@ import 'saved_presets_bar.dart';
 /// the channel; refreshes are explicit (draft page-range changes, pull
 /// refresh button).
 class PrintSetupScreen extends StatefulWidget {
-  const PrintSetupScreen({super.key, required this.bridge, required this.setSection});
+  const PrintSetupScreen({
+    super.key,
+    required this.bridge,
+    required this.setSection,
+    this.finishedPrints,
+  });
 
   final TolbaBridge bridge;
   final void Function(AppSection) setSection;
+
+  /// 50.4: finished prints with their settings. Null until the host keeps
+  /// them; then the setup starts from the last SUCCESSFUL print of the same
+  /// kind of document on the same printer instead of the host defaults.
+  final List<FinishedPrint> Function()? finishedPrints;
 
   @override
   State<PrintSetupScreen> createState() => _PrintSetupScreenState();
@@ -331,11 +342,37 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     return '';
   }
 
+  /// 50.4: only options this printer lists right now are taken over.
+  void _seedFromLastSuccess(PrintSetupVm setup) {
+    final provider = widget.finishedPrints;
+    final printerId = widget.bridge.selectedPrinterId;
+    if (provider == null || printerId == null) return;
+    final name = setup.fileName.toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final kind = dot < 0 ? '' : name.substring(dot + 1);
+    if (kind.isEmpty) return;
+    final last = pickRepeatSettings(provider(), printerId: printerId, docKind: kind);
+    Iterable<String> ids(List<OptionItemVm> l) => l.map((o) => o.id);
+    final seed = seedFromLastSuccess(last, {
+      'orientation': ids(setup.orientations),
+      'paperSize': ids(setup.paperSizes),
+      'paperSource': ids(setup.inputTrays),
+      'quality': ids(setup.qualities),
+      'colorMode': ids(setup.colorModes),
+      'duplexMode': ids(setup.duplexModes),
+      'protocol': ids(setup.protocolOptions),
+      'mediaType': ids(setup.mediaTypes),
+    });
+    seed.forEach(widget.bridge.updatePrintDraftValue);
+  }
+
   /// Re-applies the bridge draft to local fields, clamped to the option
   /// lists of THIS setup payload. Safe to run again when a refreshed setup
   /// arrives (initializePrintDraft no-ops once a draft exists).
   void _syncDraft(PrintSetupVm setup) {
+    final freshDraft = widget.bridge.printDraft.isEmpty;
     widget.bridge.initializePrintDraft(setup);
+    if (freshDraft) _seedFromLastSuccess(setup);
     final draft = widget.bridge.printDraft;
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);

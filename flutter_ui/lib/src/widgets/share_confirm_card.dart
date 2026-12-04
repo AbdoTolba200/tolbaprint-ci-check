@@ -13,12 +13,22 @@ class ShareConfirmCard extends StatelessWidget {
     required this.localeName,
     required this.onPrint,
     required this.onEdit,
+    this.printEnabled = true,
+    this.printOverride,
   });
 
   final ShareConfirm data;
   final String localeName;
   final VoidCallback onPrint;
   final VoidCallback onEdit;
+
+  /// An outer check (the printer can take the job) that can turn Print off on
+  /// top of what the card itself knows.
+  final bool printEnabled;
+
+  /// When set, decides Print by itself. Used before the shared file is opened,
+  /// when the page count is not known yet but the file and printer are.
+  final bool? printOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +66,7 @@ class ShareConfirmCard extends StatelessWidget {
               children: [
                 FilledButton(
                   key: const Key('share-print'),
-                  onPressed: data.canPrint ? onPrint : null,
+                  onPressed: (printOverride ?? (data.canPrint && printEnabled)) ? onPrint : null,
                   child: Text(quickPrintText(l, 'print')),
                 ),
                 OutlinedButton(

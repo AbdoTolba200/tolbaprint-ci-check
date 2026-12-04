@@ -18,6 +18,7 @@ import '../models/device_classification.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
 import '../models/queue_rows.dart';
+import '../models/quick_print.dart' show SharedFileVm;
 import '../models/print_decision.dart';
 import '../models/undo_hold.dart';
 
@@ -33,10 +34,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventSharedLink = 'shared_link';
   static const _eventUndoHoldFailed = 'undo_hold_failed';
   static const _eventNfcTag = 'nfc_tag';
+  static const _eventSharedFile = 'shared_file';
 
   /// Doorbell for a shared link: the event carries no URL, so the UI takes the
   /// pending link itself (`takePendingSharedLink`). Incremented once per event.
   final ValueNotifier<int> sharedLinkDoorbell = ValueNotifier<int>(0);
+
+  /// Doorbell for a shared file (50.3): no data in the event, the UI takes the
+  /// pending file itself (`takePendingSharedFile`).
+  final ValueNotifier<int> sharedFileDoorbell = ValueNotifier<int>(0);
 
   /// The last `undo_hold_failed` event: {holdId, failureCode}. A hold that fails
   /// while dispatching announces itself here; the card refreshes on it instead of
@@ -226,6 +232,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
     if (!hydrated && !kIsWeb) {
       try {
+        // Before getBootstrap: otherwise the old path takes a shared file first
+        // and the card never sees it.
+        await setQuickPrintCardAvailable(true);
         final result =
             await _channel.invokeMethod<Map<dynamic, dynamic>>('getBootstrap');
         if (result != null) {
@@ -327,6 +336,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case _eventNfcTag:
           if (data is Map) nfcTag.value = NfcTagVm.fromMap(data);
+          _setEventsHealth(true);
+          break;
+        case _eventSharedFile:
+          sharedFileDoorbell.value++;
           _setEventsHealth(true);
           break;
         case _eventSharedLink:
@@ -1730,6 +1743,51 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> dismissLostWaitingJobs() async {
     if (kIsWeb) return;
     await _invokeOp('dismissLostWaitingJobs');
+  }
+
+  /// `setQuickPrintCardAvailable` — tells the host the UI has the share card, so
+  /// a shared file waits for it instead of the old path. Call before bootstrap.
+  Future<void> setQuickPrintCardAvailable(bool enabled) async {
+    if (kIsWeb) return;
+    await _invokeOp('setQuickPrintCardAvailable', <String, dynamic>{'enabled': enabled});
+  }
+
+  /// `takePendingSharedFile` — the waiting shared file, or null when none (or on
+  /// any failure).
+  Future<SharedFileVm?> takePendingSharedFile() async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('takePendingSharedFile');
+    final payload = outcome.payload;
+    if (!outcome.available || outcome.error.isNotEmpty || payload == null) return null;
+    final vm = SharedFileVm.fromMap(payload);
+    return vm.hasFile ? vm : null;
+  }
+
+  /// `confirmSharedFile` — builds the print session from the first shared file.
+  /// The reply is the same map as `getPreviewState`; there is no ok key. Success
+  /// is: the call did not throw AND the reply says hasSource. A thrown error is
+  /// a failure and its message is returned for the screen to show. The host may
+  /// keep the pending file after a failure, so the caller keeps it for a retry.
+  Future<({bool ok, String message})> confirmSharedFile() async {
+    if (kIsWeb) return (ok: false, message: '');
+    final outcome = await _invokeOp('confirmSharedFile');
+    if (!outcome.available) return (ok: false, message: '');
+    if (outcome.error.isNotEmpty) return (ok: false, message: outcome.message);
+    final payload = outcome.payload;
+    if (payload == null) return (ok: false, message: '');
+    final vm = PreviewStateVm.fromMap(payload);
+    if (!vm.hasSource) return (ok: false, message: '${payload['error'] ?? ''}');
+    _preview = vm;
+    _selectedPrintSource = vm.fileName.isNotEmpty ? vm.fileName : null;
+    _printDraft.clear();
+    _scheduleNotify();
+    return (ok: true, message: '');
+  }
+
+  /// `dismissSharedFile` — drops the waiting shared file. Never throws.
+  Future<void> dismissSharedFile() async {
+    if (kIsWeb) return;
+    await _invokeOp('dismissSharedFile');
   }
 
   /// `setInterruptedSendDialogAvailable` — tells the engine the UI can show the
