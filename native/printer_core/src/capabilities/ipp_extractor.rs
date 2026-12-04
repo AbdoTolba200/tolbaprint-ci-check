@@ -419,6 +419,22 @@ impl IppCapabilityExtractor {
             );
         }
 
+        // Long-edge and short-edge are separate answers inside sides-supported.
+        {
+            let sides = attributes.keywords("sides-supported");
+            if !sides.is_empty() {
+                let has = |k: &str| sides.iter().any(|s| s.eq_ignore_ascii_case(k));
+                capabilities.duplex_long_edge = Some(has("two-sided-long-edge"));
+                capabilities.duplex_short_edge = Some(has("two-sided-short-edge"));
+                capabilities.record_attribute(
+                    attribute::DUPLEX_EDGES,
+                    serde_json::json!([capabilities.duplex_long_edge, capabilities.duplex_short_edge]),
+                    CapabilitySource::Ipp,
+                    0.9,
+                );
+            }
+        }
+
         // Parse resolutions
         if let Some(resolutions) = self.parse_resolutions(&attributes) {
             capabilities.resolutions = resolutions;
@@ -2287,5 +2303,230 @@ mod area_e_row_tests {
         assert!(!evidence.contains(attribute::FINISHING_OPTIONS));
         assert!(!evidence.contains(attribute::BORDERLESS));
         assert!(!evidence.contains(attribute::PRINT_SCALING));
+    }
+}
+
+/// Area E batch E2: whole-row tests for 6.3, 6.27, 6.34 and 6.35.
+/// Written, not compiled, not run.
+#[cfg(test)]
+mod area_e_row_tests_e2 {
+    use super::*;
+
+    fn extract(rows: Vec<(&'static str, u8, &'static str)>) -> IppCapabilityResult {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
+            })
+            .collect();
+        IppCapabilityExtractor::new().parse_attributes(ReportedAttributes::from_entries(&entries))
+    }
+
+    fn size_rows(
+        name: &'static str,
+        x: &'static str,
+        y: &'static str,
+    ) -> Vec<(&'static str, u8, &'static str)> {
+        vec![
+            ("media-size-supported", 0x34, ""),
+            ("media-size-supported", 0x4A, "x-dimension"),
+            ("media-size-supported", 0x21, x),
+            ("media-size-supported", 0x4A, "y-dimension"),
+            ("media-size-supported", 0x21, y),
+            ("media-size-supported", 0x4A, "media-size-name"),
+            ("media-size-supported", 0x44, name),
+            ("media-size-supported", 0x37, ""),
+        ]
+    }
+
+    /// Row 6.3, paper sizes: A3, A4, A5, A6, Letter, Legal, Executive are each read with
+    /// their real dimensions (nearest millimetre).
+    #[test]
+    fn row_6_3_the_seven_named_paper_sizes_are_read() {
+        let mut rows = Vec::new();
+        rows.extend(size_rows("iso_a3_297x420mm", "29700", "42000"));
+        rows.extend(size_rows("iso_a4_210x297mm", "21000", "29700"));
+        rows.extend(size_rows("iso_a5_148x210mm", "14800", "21000"));
+        rows.extend(size_rows("iso_a6_105x148mm", "10500", "14800"));
+        rows.extend(size_rows("na_letter_8.5x11in", "21590", "27940"));
+        rows.extend(size_rows("na_legal_8.5x14in", "21590", "35560"));
+        rows.extend(size_rows("na_executive_7.25x10.5in", "18415", "26670"));
+        let sizes = extract(rows).capabilities.supported_media_sizes;
+        let got: Vec<(&str, u32, u32)> = sizes
+            .iter()
+            .map(|s| (s.name.as_str(), s.width_mm, s.height_mm))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("iso_a3_297x420mm", 297, 420),
+                ("iso_a4_210x297mm", 210, 297),
+                ("iso_a5_148x210mm", 148, 210),
+                ("iso_a6_105x148mm", 105, 148),
+                ("na_letter_8.5x11in", 216, 279),
+                ("na_legal_8.5x14in", 216, 356),
+                ("na_executive_7.25x10.5in", 184, 267),
+            ]
+        );
+    }
+
+    /// Row 6.3, colour, duplex with edges, quality, dpi and media types. Photo quality has
+    /// no IPP value (print-quality is 3, 4, 5), so it is never produced from IPP.
+    #[test]
+    fn row_6_3_colour_duplex_edges_quality_dpi_and_media_types() {
+        let r = extract(vec![
+            ("print-color-mode-supported", 0x44, "monochrome"),
+            ("print-color-mode-supported", 0x44, "color"),
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+            ("sides-supported", 0x44, "two-sided-short-edge"),
+            ("print-quality-supported", 0x23, "3"),
+            ("print-quality-supported", 0x23, "4"),
+            ("print-quality-supported", 0x23, "5"),
+            ("printer-resolution-supported", 0x32, "300x300dpi"),
+            ("printer-resolution-supported", 0x32, "600x600dpi"),
+            ("media-type-supported", 0x44, "stationery"),
+            ("media-type-supported", 0x44, "stationery-heavyweight"),
+            ("media-type-supported", 0x44, "stationery-lightweight"),
+            ("media-type-supported", 0x44, "photographic-glossy"),
+            ("media-type-supported", 0x44, "photographic-matte"),
+            ("media-type-supported", 0x44, "labels"),
+            ("media-type-supported", 0x44, "envelope"),
+            ("media-type-supported", 0x44, "cardstock"),
+            ("media-type-supported", 0x44, "x-vendor-special"),
+        ]);
+        let c = r.capabilities;
+        assert_eq!(c.color_modes, vec![ColorMode::Monochrome, ColorMode::Color]);
+        assert_eq!(c.duplex_modes, vec![DuplexMode::None, DuplexMode::Auto]);
+        assert_eq!(c.duplex_long_edge, Some(true));
+        assert_eq!(c.duplex_short_edge, Some(true));
+        assert_eq!(
+            c.print_qualities,
+            vec![PrintQuality::Draft, PrintQuality::Normal, PrintQuality::High]
+        );
+        assert!(!c.print_qualities.contains(&PrintQuality::Photo));
+        assert_eq!(
+            c.resolutions.iter().map(|x| x.horizontal_dpi).collect::<Vec<_>>(),
+            vec![300, 600]
+        );
+        assert_eq!(
+            c.supported_media_types,
+            vec![
+                MediaType::Plain,
+                MediaType::Thick,
+                MediaType::Thin,
+                MediaType::Glossy,
+                MediaType::Matte,
+                MediaType::Labels,
+                MediaType::Envelope,
+                MediaType::Cardstock,
+                MediaType::Custom("x-vendor-special".to_string()),
+            ]
+        );
+        assert!(c.attribute_evidence.contains(attribute::DUPLEX_EDGES));
+    }
+
+    #[test]
+    fn row_6_3_one_edge_only_and_no_sides_at_all() {
+        let long_only = extract(vec![
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+        ])
+        .capabilities;
+        assert_eq!(long_only.duplex_long_edge, Some(true));
+        assert_eq!(long_only.duplex_short_edge, Some(false));
+        let silent = extract(vec![("printer-name", 0x42, "Quiet 200")]).capabilities;
+        assert_eq!(silent.duplex_long_edge, None);
+        assert_eq!(silent.duplex_short_edge, None);
+        assert!(!silent.attribute_evidence.contains(attribute::DUPLEX_EDGES));
+    }
+
+    #[test]
+    fn row_6_3_edge_answers_survive_a_silent_source_in_a_merge() {
+        let mut stated = PrinterCapabilities::default();
+        stated.duplex_long_edge = Some(true);
+        stated.duplex_short_edge = Some(false);
+        let mut base = PrinterCapabilities::default();
+        base.merge(stated.clone());
+        assert_eq!(base.duplex_long_edge, Some(true));
+        assert_eq!(base.duplex_short_edge, Some(false));
+        base.merge(PrinterCapabilities::default());
+        assert_eq!(base.duplex_long_edge, Some(true));
+        assert_eq!(base.duplex_short_edge, Some(false));
+    }
+
+    /// Row 6.27: collate is stated-able, stated-unable or silent; a merge keeps a stated
+    /// answer when the other source is silent.
+    #[test]
+    fn row_6_27_collate_three_states_and_merge() {
+        let able = extract(vec![(
+            "multiple-document-handling-supported",
+            0x44,
+            "separate-documents-collated-copies",
+        )])
+        .capabilities;
+        let unable = extract(vec![(
+            "multiple-document-handling-supported",
+            0x44,
+            "separate-documents-uncollated-copies",
+        )])
+        .capabilities;
+        let silent = PrinterCapabilities::default();
+        assert_eq!(able.collation_supported, Some(true));
+        assert_eq!(unable.collation_supported, Some(false));
+        assert_eq!(silent.collation_supported, None);
+        let mut merged = PrinterCapabilities::default();
+        merged.merge(able);
+        merged.merge(silent.clone());
+        assert_eq!(merged.collation_supported, Some(true));
+        let mut merged2 = PrinterCapabilities::default();
+        merged2.merge(unable);
+        merged2.merge(silent);
+        assert_eq!(merged2.collation_supported, Some(false));
+    }
+
+    /// Row 6.34: min and max copies when the device states them, none when it does not,
+    /// and a merge keeps the tighter range.
+    #[test]
+    fn row_6_34_copies_range_absence_and_tighter_merge() {
+        let r = extract(vec![("copies-supported", 0x33, "1-99")]).capabilities;
+        assert_eq!((r.copies_min, r.copies_max, r.copies_default), (Some(1), Some(99), None));
+        let none = extract(vec![("printer-name", 0x42, "Quiet 200")]).capabilities;
+        assert_eq!((none.copies_min, none.copies_max, none.copies_default), (None, None, None));
+        let mut a = extract(vec![("copies-supported", 0x33, "1-99")]).capabilities;
+        let b = extract(vec![("copies-supported", 0x33, "1-20")]).capabilities;
+        a.merge(b);
+        assert_eq!((a.copies_min, a.copies_max), (Some(1), Some(20)));
+    }
+
+    /// Row 6.35: options are not the same for every printer. A colour duplex device and a
+    /// plain mono one produce different sets, and an unknown device claims nothing.
+    #[test]
+    fn row_6_35_two_printers_do_not_share_a_fixed_option_set() {
+        let rich = extract(vec![
+            ("color-supported", 0x22, "true"),
+            ("sides-supported", 0x44, "one-sided"),
+            ("sides-supported", 0x44, "two-sided-long-edge"),
+            ("finishings-supported", 0x23, "4"),
+        ])
+        .capabilities;
+        let plain = extract(vec![
+            ("color-supported", 0x22, "false"),
+            ("sides-supported", 0x44, "one-sided"),
+        ])
+        .capabilities;
+        assert_ne!(rich.color_modes, plain.color_modes);
+        assert_eq!(plain.color_modes, vec![ColorMode::Monochrome]);
+        assert_eq!(plain.duplex_modes, vec![DuplexMode::None]);
+        assert_eq!(plain.duplex_long_edge, Some(false));
+        assert!(plain.finishing_options.is_empty());
+        assert!(rich.finishing_options.contains(&FinishingOption::Staple));
+        let unknown = PrinterCapabilities::default();
+        assert!(unknown.color_modes.is_empty() && unknown.duplex_modes.is_empty());
+        assert!(unknown.supported_media_sizes.is_empty() && unknown.finishing_options.is_empty());
+        assert_eq!(unknown.confidence, 0.0);
     }
 }

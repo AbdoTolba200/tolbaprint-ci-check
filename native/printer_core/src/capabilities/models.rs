@@ -317,6 +317,13 @@ pub struct PrinterCapabilities {
     /// print-scaling-supported: the scaling modes the device accepts.
     #[serde(default)]
     pub print_scaling_supported: Vec<PrintScaling>,
+    /// sides-supported two-sided-long-edge: `Some(true)` offered, `Some(false)` the device
+    /// listed its sides without it, `None` it did not list sides at all.
+    #[serde(default)]
+    pub duplex_long_edge: Option<bool>,
+    /// Same for two-sided-short-edge.
+    #[serde(default)]
+    pub duplex_short_edge: Option<bool>,
     /// Smallest margin per edge the device stated.
     #[serde(default)]
     pub margins_min: MediaMargins,
@@ -403,6 +410,8 @@ impl Default for PrinterCapabilities {
             copies_default: None,
             pages_per_sheet_supported: vec![],
             collation_supported: None,
+            duplex_long_edge: None,
+            duplex_short_edge: None,
             print_scaling_supported: vec![],
             margins_min: MediaMargins::default(),
             borderless_supported: None,
@@ -471,6 +480,16 @@ impl PrinterCapabilities {
         // A device that can collate can still collate when another source says nothing,
         // and silence never overrules a source that stated it cannot.
         self.collation_supported = match (self.collation_supported, other.collation_supported) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (None, None) => None,
+        };
+        self.duplex_long_edge = match (self.duplex_long_edge, other.duplex_long_edge) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (None, None) => None,
+        };
+        self.duplex_short_edge = match (self.duplex_short_edge, other.duplex_short_edge) {
             (Some(true), _) | (_, Some(true)) => Some(true),
             (Some(false), _) | (_, Some(false)) => Some(false),
             (None, None) => None,

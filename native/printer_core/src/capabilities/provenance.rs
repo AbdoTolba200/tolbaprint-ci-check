@@ -61,6 +61,8 @@ pub mod attribute {
     pub const COLLATION: &str = "collation_supported";
     /// print-scaling-supported: the scaling modes the device accepts.
     pub const PRINT_SCALING: &str = "print_scaling_supported";
+    /// sides-supported long-edge / short-edge availability, as `[long, short]`.
+    pub const DUPLEX_EDGES: &str = "duplex_edges";
 }
 
 /// Where a capability claim came from.
