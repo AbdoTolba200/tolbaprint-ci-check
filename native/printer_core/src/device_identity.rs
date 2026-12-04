@@ -1038,6 +1038,39 @@ mod tests {
         assert_eq!(profile_key(&DeviceIdentity::default()), "");
     }
 
+    /// Row 4.5: the printer's name is never what decides the model when the device id
+    /// states a manufacturer and a model number. The name is used only when the device
+    /// stated nothing finer, and the wire says which of the two happened.
+    #[test]
+    fn row_4_5_the_name_never_decides_the_model_when_the_device_id_states_one() {
+        // The name says HP LaserJet; the device says Brother HL-L2350DW.
+        let named = resolve_model("HP LaserJet 4000", &DeviceId::parse("MFG:Brother;MDL:HL-L2350DW;"));
+        assert_eq!(named.basis, ModelBasis::DeviceId);
+        assert_eq!(named.vendor.as_deref(), Some("Brother"));
+        assert_eq!(named.model.as_deref(), Some("HL-L2350DW"));
+
+        // A model number without a manufacturer is still finer data than the name.
+        let model_only = resolve_model("Front Desk Printer", &DeviceId::parse("MDL:HL-L2350DW;"));
+        assert_eq!(model_only.model.as_deref(), Some("HL-L2350DW"));
+
+        // A device id that names no model (a serial only) leaves the name as the only
+        // source, and the basis says so instead of pretending the id identified it.
+        let serial_only = resolve_model("Brother HL-L2350DW", &DeviceId::parse("SN:ABC123;"));
+        assert_eq!(serial_only.basis, ModelBasis::NameOnly);
+        assert_eq!(serial_only.model.as_deref(), Some("Brother HL-L2350DW"));
+        assert_eq!(serial_only.vendor.as_deref(), Some("Brother"));
+
+        // The wire carries the same answer, so the app can show where the model came from.
+        let json = identity_wire_json("HP LaserJet 4000", None);
+        assert_eq!(json["modelBasis"], serde_json::json!("nameOnly"));
+        let from_id = identity_wire_json("MFG:Brother;MDL:HL-L2350DW;", None);
+        assert_eq!(from_id["modelBasis"], serde_json::json!("deviceId"));
+        assert_eq!(
+            from_id["deviceIdentity"]["model"],
+            serde_json::json!("HL-L2350DW")
+        );
+    }
+
     /// Row 4.5: the device id beats the name, whatever the name says.
     #[test]
     fn row_4_5_device_id_beats_the_printer_name() {
