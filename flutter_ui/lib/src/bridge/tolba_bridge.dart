@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
 import '../models/brain_models.dart';
@@ -167,14 +166,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   PreviewStateVm get preview => _preview;
   Map<String, dynamic> get printDraft => Map<String, dynamic>.from(_printDraft);
 
-  Uri _apiUri(String path) {
-    if (kIsWeb) {
-      return Uri.base.resolve(path.startsWith('/') ? path.substring(1) : path);
-    }
-    return Uri.parse(
-        'http://127.0.0.1:18737${path.startsWith('/') ? path : '/$path'}');
-  }
-
   // ---- Notify coalescing (perf) --------------------------------------------
   // Every notification rebuilds the whole MaterialApp (app.dart's root
   // AnimatedBuilder listens on this bridge). Bursts — a poll tick landing in
@@ -197,24 +188,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  Future<Map<String, dynamic>?> _getJson(String path) async {
-    final response = await http
-        .get(_apiUri(path), headers: const {'Accept': 'application/json'});
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('HTTP ${response.statusCode} for $path');
-    }
-    final body = jsonDecode(response.body);
-    return body is Map<String, dynamic> ? body : null;
-  }
-
-  Future<List<dynamic>> _getJsonListFromEnvelope(
-      String path, String key) async {
-    final json = await _getJson(path);
-    if (json == null) return const [];
-    final list = json[key];
-    return list is List ? list : const [];
-  }
-
   Future<void> bootstrap() async {
     bootstrapMessage = 'جاري تحميل الحالة الفعلية للطابعات والمهام';
     _scheduleNotify();
@@ -222,16 +195,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     bool hydrated = false;
     Object? bootstrapError;
 
-    if (kIsWeb) {
-      try {
-        await _hydrateFromHttp();
-        hydrated = true;
-      } catch (e) {
-        bootstrapError = e;
-      }
-    }
-
-    if (!hydrated && !kIsWeb) {
+    if (!hydrated) {
       try {
         // Before getBootstrap: otherwise the old path takes a shared file first
         // and the card never sees it.
@@ -364,53 +328,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _hydrateFromHttp() async {
-    final overview = await _getJson('/api/overview');
-    final printersRaw =
-        await _getJsonListFromEnvelope('/api/printers', 'printers');
-    final jobsRaw = await _getJsonListFromEnvelope('/api/jobs', 'jobs');
-    final webState = await _getJson('/api/web/state');
-
-    _printers = printersRaw
-        .map((e) => _printerFromWebMap(Map<String, dynamic>.from(e as Map)))
-        .toList(growable: false);
-    _jobs = jobsRaw
-        .map((e) => _jobFromWebMap(Map<String, dynamic>.from(e as Map)))
-        .toList(growable: false);
-
-    _progress = DiscoveryProgressVm(
-      phase: 'live-monitor',
-      scannedCount:
-          (overview?['printersTotal'] as num?)?.toInt() ?? _printers.length,
-      candidateCount: _printers.length,
-      confirmedCount: (overview?['printersOnline'] as num?)?.toInt() ??
-          _printers
-              .where((p) => p.onlineState.toUpperCase() == 'ONLINE')
-              .length,
-      currentTarget: _printers.isNotEmpty
-          ? (_printers.first.ipAddress.isNotEmpty
-              ? _printers.first.ipAddress
-              : _printers.first.displayName)
-          : '',
-      message: 'الواجهة متصلة بحالة TolbaPrint الحقيقية.',
-      timeline: const [
-        'Loaded live printers list.',
-        'Loaded live jobs history.',
-        'No synthetic fallback data.',
-      ],
-    );
-
-    _webService = WebServiceVm(
-      enabled: (webState?['enabled'] ?? webState?['running']) == true,
-      running: webState?['running'] == true,
-      url: Uri.base.origin,
-      port: (webState?['port'] as num?)?.toInt(),
-      pairingRequired: webState?['pairingRequired'] == true,
-      connectedClients: (webState?['connectedClients'] as num?)?.toInt() ?? 0,
-      lastInboundFile: webState?['lastInboundFile']?.toString() ?? '',
-    );
-  }
-
   void _hydrateBootstrap(Map<dynamic, dynamic> raw) {
     final printerMaps = (raw['printers'] as List?) ?? const [];
     _printers = printerMaps
@@ -460,210 +377,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _appVersion = raw['appVersion']?.toString() ?? '';
   }
 
-  PrinterSummaryVm _printerFromWebMap(Map<String, dynamic> map) {
-    final onlineTruth = map['onlineTruth']?.toString() ?? 'UNKNOWN';
-    final imageUrl =
-        (map['catalogImageUrl'] ?? map['imageUrl'] ?? '').toString();
-    final catalogModel = (map['catalogModelName'] ?? '').toString();
-    final model = catalogModel.isNotEmpty
-        ? catalogModel
-        : (map['model']?.toString() ?? '');
-    final recommendation =
-        (map['recommendedAction'] ?? map['smartRecommendation'] ?? '')
-            .toString();
-    final catalogSource = (map['catalogSource'] ?? '').toString().toLowerCase();
-    final catalogMatchType = _catalogMatchTypeFromSource(catalogSource);
-    final imageAssetKey = _fallbackImageAssetKey(map);
-
-    return PrinterSummaryVm(
-      id: map['id']?.toString() ?? '',
-      displayName: (map['name'] ?? map['displayName'] ?? 'Printer').toString(),
-      vendor: ((map['vendorProfile'] ?? '').toString().isNotEmpty)
-          ? map['vendorProfile'].toString()
-          : (map['vendor']?.toString() ?? ''),
-      model: model,
-      family: map['modelProfileKey']?.toString() ?? '',
-      imageUrl: imageUrl,
-      imageAssetKey: imageAssetKey,
-      onlineState: onlineTruth,
-      readinessState: ((map['statusSummary'] ?? map['readinessState'] ?? '')
-              .toString()
-              .isNotEmpty)
-          ? (map['statusSummary'] ?? map['readinessState']).toString()
-          : (map['status']?.toString() ?? 'UNKNOWN'),
-      // §51.21: the label is the core band's, read from the bridge. The Dart side used to
-      // recompute it from reachability alone, so a device that was merely online read
-      // "Confirmed" whatever its evidence said.
-      confidenceLabel: (map['confidenceLabel'] ?? '').toString(),
-      confidenceBand: (map['confidenceBand'] ?? '').toString(),
-      // Missing compatibility evidence is unknown, not an inferred 92/65%.
-      confidenceScore:
-          ((map['compatibilityScore'] as num?)?.toDouble() ?? 0) / 100.0,
-      connectionKind:
-          ((map['endpointClassification'] ?? '').toString().isNotEmpty)
-              ? map['endpointClassification'].toString()
-              : ((map['connectionType'] ?? '').toString().isNotEmpty
-                  ? map['connectionType'].toString()
-                  : 'network'),
-      primaryProtocol: _inferProtocol(map),
-      ipAddress: _ipWithPort(map),
-      lastSeenText:
-          map['lastSeen']?.toString() ?? map['lastSeenText']?.toString() ?? '',
-      hasConsumables: (map['tonerStatus'] ?? '').toString().isNotEmpty,
-      hasTrayData: (map['trayStatusJson'] ?? '').toString().isNotEmpty,
-      hasLiveStatus: (map['statusSummary'] ?? map['lastStatusDetails'] ?? '')
-          .toString()
-          .isNotEmpty,
-      catalogMatchType: catalogMatchType,
-      catalogMatchConfidence: ((map['catalogMatchConfidence'] as num?)
-                  ?.toDouble() ??
-              (((map['compatibilityScore'] as num?)?.toDouble() ?? 0) / 100.0))
-          .clamp(0.0, 1.0)
-          .toDouble(),
-      catalogDisplayLabel: model.isNotEmpty
-          ? model
-          : ((map['vendorProfile'] ?? map['brandHint'] ?? 'Generic Printer')
-              .toString()),
-      visualRepresentative: catalogMatchType != 'exact_model',
-      statusHint: map['statusSummary']?.toString() ??
-          map['endpointReason']?.toString() ??
-          '',
-      tonerSummary: map['tonerStatus']?.toString() ?? '',
-      paperSummary: map['paperStatus']?.toString() ?? '',
-      liveMessage: map['statusSummary']?.toString() ??
-          map['lastStatusDetails']?.toString() ??
-          '',
-      // V2 mapper parity: these keys flow through when the web backend sends
-      // them (absent → honest empty/false defaults, never fabricated).
-      recommendedAction: recommendation,
-      isDefault: map['isDefault'] == true,
-      isFavorite: map['isFavorite'] == true,
-      inkLevelsJson: (map['inkLevelsJson'] ?? '').toString(),
-      trayStatusJson: (map['trayStatusJson'] ?? '').toString(),
-      printerCategory: (map['printerCategory'] ?? '').toString(),
-    );
-  }
-
-  String _catalogMatchTypeFromSource(String source) {
-    if (source.contains('exact')) return 'exact_model';
-    if (source.contains('family')) return 'family_match';
-    if (source.contains('vendor')) return 'vendor_class_match';
-    return 'generic_fallback';
-  }
-
-  String _fallbackImageAssetKey(Map<String, dynamic> map) {
-    final explicit =
-        (map['deviceImageHint'] ?? map['imageAssetKey'] ?? '').toString();
-    if (explicit.isNotEmpty) return explicit;
-    final text = [
-      map['catalogModelName'],
-      map['model'],
-      map['vendorProfile'],
-      map['brandHint'],
-      map['deviceKind']
-    ].whereType<String>().join(' ').toLowerCase();
-
-    if (text.contains('laser') || text.contains('laserjet'))
-      return 'laser-office';
-    if (text.contains('ecotank') ||
-        text.contains('officejet') ||
-        text.contains('ink')) return 'inktank';
-    if (text.contains('pixma') || text.contains('photo')) return 'photo-pixma';
-    if (text.contains('mfp') ||
-        text.contains('multifunction') ||
-        text.contains('imagerunner')) return 'mfp-enterprise';
-    if (text.contains('label') ||
-        text.contains('zebra') ||
-        text.contains('thermal')) return 'label-thermal';
-    return 'generic';
-  }
-
-  String _inferProtocol(Map<String, dynamic> map) {
-    final explicit =
-        (map['defaultProtocol'] ?? map['primaryProtocol'] ?? '').toString();
-    if (explicit.isNotEmpty && explicit.toUpperCase() != 'AUTO')
-      return explicit;
-    final endpoint = (map['endpointPath'] ?? '').toString().toLowerCase();
-    final classification =
-        (map['endpointClassification'] ?? map['classification'] ?? '')
-            .toString()
-            .toLowerCase();
-    final detectedProtocols = (map['detectedProtocols'] as List?)
-            ?.map((e) => e.toString().toUpperCase())
-            .toList(growable: false) ??
-        const <String>[];
-    if (detectedProtocols.any((p) => p.contains('IPP'))) return 'IPP';
-    if (detectedProtocols
-        .any((p) => p.contains('RAW') || p.contains('JETDIRECT'))) return 'RAW';
-    if (detectedProtocols.any((p) => p.contains('LPD'))) return 'LPD';
-    if (classification.contains('ipp')) return 'IPP';
-    if (classification.contains('raw') || classification.contains('jetdirect'))
-      return 'RAW';
-    if (classification.contains('lpd')) return 'LPD';
-    final port = (map['endpointPort'] as num?)?.toInt() ?? 0;
-    if (endpoint.contains('ipp') && port == 631) {
-      return 'IPP';
-    }
-    if (const [9100, 9101, 9102, 9103, 9104, 9105, 19100].contains(port))
-      return 'RAW';
-    if (const [515, 1515, 20515].contains(port)) return 'LPD';
-    return 'AUTO';
-  }
-
-  String _ipWithPort(Map<String, dynamic> map) {
-    final host = (map['ip'] ?? map['endpointHost'] ?? '').toString();
-    final port = (map['endpointPort'] as num?)?.toInt() ?? 0;
-    if (host.isEmpty) return '';
-    return port > 0 && !host.contains(':') ? '$host:$port' : host;
-  }
-
-  JobVm _jobFromWebMap(Map<String, dynamic> map) {
-    final totalPages =
-        ((map['pageCount'] as num?)?.toInt() ?? 1).clamp(1, 9999);
-    final progress =
-        jobProgressFromMap(map, key: 'progressPercent', scale: 100);
-    final pagesPrinted = progress == null
-        ? 0
-        : (totalPages * progress).round().clamp(0, totalPages);
-    final lifecycle = (map['lifecycleState']?.toString() ??
-            map['status']?.toString() ??
-            'queued')
-        .toLowerCase();
-    final normalized = lifecycle == 'spooling' ? 'processing' : lifecycle;
-    final backendCanRetry =
-        map.containsKey('canRetry') ? map['canRetry'] == true : null;
-    final backendCanCancel =
-        map.containsKey('canCancel') ? map['canCancel'] == true : null;
-    return JobVm(
-      id: map['id']?.toString() ?? '',
-      traceId: map['traceId']?.toString() ?? '',
-      documentName: map['documentName']?.toString() ?? 'Document',
-      printerName: map['printerName']?.toString() ?? 'Printer',
-      status: normalized,
-      protocol: map['protocolUsed']?.toString() ??
-          map['protocol']?.toString() ??
-          'AUTO',
-      createdAtText: map['createdAt']?.toString() ??
-          map['createdAtText']?.toString() ??
-          '',
-      fileType: map['fileType']?.toString() ?? '',
-      pagesPrinted: pagesPrinted,
-      totalPages: totalPages,
-      progress: progress,
-      explanation:
-          map['message']?.toString() ?? map['explanation']?.toString() ?? '',
-      failureReason: normalized == 'failed'
-          ? (map['message']?.toString() ??
-              map['failureReason']?.toString() ??
-              '')
-          : '',
-      canRetry: backendCanRetry ?? normalized == 'failed',
-      canCancel: backendCanCancel ??
-          const ['queued', 'submitted', 'processing', 'printing']
-              .contains(normalized),
-    );
-  }
-
   /// One alert per printer with a non-empty [PrinterSummaryVm.recommendedAction]
   /// — no cap, no synthesized conditions (V2 §4). Empty recommendedAction
   /// means the backend found nothing actionable and NO alert is emitted.
@@ -709,28 +422,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _tick() async {
     if (!_appInForeground) return;
     try {
-      if (kIsWeb) {
-        await _hydrateFromHttp();
-      } else {
-        final printersRaw =
-            await _channel.invokeMethod<List<dynamic>>('getPrinters');
-        if (printersRaw != null) {
-          _printers = printersRaw
-              .map((e) => PrinterSummaryVm.fromMap(e as Map))
-              .toList(growable: false);
-        }
-        final jobsRaw = await _channel.invokeMethod<List<dynamic>>('getJobs');
-        if (jobsRaw != null) {
-          _jobs = jobsRaw
-              .map((e) => JobVm.fromMap(e as Map))
-              .toList(growable: false);
-        }
+      final printersRaw =
+          await _channel.invokeMethod<List<dynamic>>('getPrinters');
+      if (printersRaw != null) {
+        _printers = printersRaw
+            .map((e) => PrinterSummaryVm.fromMap(e as Map))
+            .toList(growable: false);
+      }
+      final jobsRaw = await _channel.invokeMethod<List<dynamic>>('getJobs');
+      if (jobsRaw != null) {
+        _jobs =
+            jobsRaw.map((e) => JobVm.fromMap(e as Map)).toList(growable: false);
+      }
 
-        final discoveryRaw = await _channel
-            .invokeMethod<Map<dynamic, dynamic>>('getDiscoveryState');
-        if (discoveryRaw != null) {
-          _progress = DiscoveryProgressVm.fromMap(discoveryRaw);
-        }
+      final discoveryRaw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getDiscoveryState');
+      if (discoveryRaw != null) {
+        _progress = DiscoveryProgressVm.fromMap(discoveryRaw);
       }
       _alerts = _deriveAlertsFromLiveState();
     } catch (e) {
