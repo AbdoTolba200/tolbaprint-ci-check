@@ -165,7 +165,7 @@ void main() {
 
   testWidgets('Row7_4ASavedPresetTheHostRefusedIsNotOffered', (t) async {
     final b = await bridge(() => vm(storedPresets: [stored('Old', ok: false, reasons: ['printer replaced'])]));
-    final (l, _) = await pumpPanel(t, b, 'en');
+    await pumpPanel(t, b, 'en');
     expect(find.textContaining('printer replaced'), findsOneWidget);
     expect(find.byKey(const ValueKey('stored-preset-apply-Old')), findsNothing);
     await finish(t, b);

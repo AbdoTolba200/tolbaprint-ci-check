@@ -103,11 +103,13 @@ class Row51_24DeviceOverridesTests {
         assertEquals(true, row["corrected"])
     }
 
+    // A weak starting point on purpose: one open print port and nothing else (the port prior alone), so the score is
+    // far below the 100 cap and a typed model has room to raise it. A device that already scores 100 cannot rise.
     private fun signals(manual: String) = DiscoveryFingerprint.signalsFromProbe(
         ip = "192.168.1.40", observedAtMs = 1_700_000_000_000L, openPorts = listOf(631),
-        httpAnswered = true, web80 = true, web443 = false, snmpAnswered = false,
-        protocol = "IPP", protocolConfidence = 80, protocolBanner = "",
-        httpTitle = "Office Printer", httpServer = "", httpBody = "",
+        httpAnswered = false, web80 = false, web443 = false, snmpAnswered = false,
+        protocol = "", protocolConfidence = 0, protocolBanner = "",
+        httpTitle = "", httpServer = "", httpBody = "",
         snmpSysDescr = "", snmpModel = "", snmpPrinterName = "",
         macAddress = "", macVendor = "", mdnsServiceType = "", mdnsTxtRecords = emptyList(),
         reverseDnsName = "", manualModel = manual
@@ -117,6 +119,7 @@ class Row51_24DeviceOverridesTests {
     fun aModelTheUserTypedRaisesConfidenceAndIsListedAsTheirStatement() {
         val without = DiscoveryFingerprint.evaluate(signals(""))
         val with = DiscoveryFingerprint.evaluate(signals("LaserJet Pro M404n"))
+        assertTrue("the starting point must be below the cap: ${without.confidence}", without.confidence < 100)
         assertTrue("confidence must rise: ${without.confidence} -> ${with.confidence}", with.confidence > without.confidence)
         val line = with.evidence.single { it.layer == FingerprintLayer.USER_CORRECTION }
         assertEquals("طراز أدخله المستخدم", line.source)

@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
-import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
@@ -128,36 +125,6 @@ void main() {
         'capabilitySource': 'ipp',
       };
 
-  Map<String, dynamic> jobMap({
-    String id = 'j1',
-    String status = 'printing',
-    bool canRetry = false,
-    bool canCancel = true,
-    double progress = 0.5,
-    String statusSource = 'PRINTER',
-    bool truthfulEstimate = false,
-    String createdAtText = '2026-11-04 10:00:00',
-  }) =>
-      {
-        'id': id,
-        'traceId': 't-$id',
-        'documentName': 'Doc $id',
-        'printerName': 'Office LaserJet',
-        'status': status,
-        'protocol': 'IPP',
-        'createdAtText': createdAtText,
-        'fileType': 'pdf',
-        'pagesPrinted': (5 * progress).round(),
-        'totalPages': 5,
-        'progress': progress,
-        'explanation': status == 'failed' ? 'Printer unreachable' : '',
-        'failureReason': status == 'failed' ? 'connection refused' : '',
-        'canRetry': canRetry,
-        'canCancel': canCancel,
-        'truthfulEstimate': truthfulEstimate,
-        'statusSource': statusSource,
-      };
-
   /// Handler serving the standard bootstrap + per-test method responses.
   void setHandler({
     List<Map<String, dynamic>> printers = const [],
@@ -210,6 +177,7 @@ void main() {
 
   final sections = <AppSection>[];
   final calls = <MethodCall>[];
+  TolbaBridge? setupBridge;
 
   Future<void> pumpSetup(WidgetTester tester, Object? Function() validation, {Object? presets}) async {
     useTallViewport(tester);
@@ -229,10 +197,17 @@ void main() {
         return null;
       },
     );
-    addTearDown(bridge.dispose);
+    setupBridge = bridge;
     bridge.selectPrinter('p1');
     await tester.pumpWidget(harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: sections.add)));
     await tester.pumpAndSettle();
+  }
+
+  /// The bridge polls on a periodic timer, so it is disposed inside the test body, not in a tear-down.
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    setupBridge?.dispose();
+    setupBridge = null;
   }
 
   Future<void> tapConfirm(WidgetTester tester) async {
@@ -241,9 +216,6 @@ void main() {
     await tester.tap(b);
     await tester.pumpAndSettle();
   }
-
-  Finder field(String key) => find.byWidgetPredicate((w) =>
-      w is DropdownButtonFormField<String> && w.key is ValueKey && (w.key as ValueKey).value.toString().startsWith('setup-option-$key'));
 
   Map<String, dynamic> verdict({bool checked = true, Object? ok = true, List<Map<String, dynamic>> violations = const []}) => {
         'checked': checked,
@@ -261,6 +233,7 @@ void main() {
     expect(sections, [AppSection.printConfirm]);
     final v = calls.firstWhere((c) => c.method == 'validatePrintSettings');
     expect(v.arguments, {'printerId': 'p1', 'copies': 1});
+    await finish(tester);
   });
 
   testWidgets('Row7_3AViolationBlocksTheSendAndNamesTheField', (tester) async {
@@ -271,6 +244,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(sections, isEmpty);
     expect(find.textContaining('copies: max is 99'), findsOneWidget);
+    await finish(tester);
   });
 
   testWidgets('Row7_3AHostThatCannotAnswerBlocksTheSend', (tester) async {
@@ -279,6 +253,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(sections, isEmpty);
     expect(find.byKey(const ValueKey('setup-validation-blocked')), findsOneWidget);
+    await finish(tester);
   });
 
   testWidgets('Row7_3AnUndecidedCheckBlocksTheSend', (tester) async {
@@ -286,12 +261,14 @@ void main() {
     await tapConfirm(tester);
     expect(sections, isEmpty);
     expect(find.byKey(const ValueKey('setup-validation-blocked')), findsOneWidget);
+    await finish(tester);
   });
 
   testWidgets('Row7_3OkTrueWithoutCheckedTrueBlocksTheSend', (tester) async {
     await pumpSetup(tester, () => verdict(checked: false, ok: true));
     await tapConfirm(tester);
     expect(sections, isEmpty);
+    await finish(tester);
   });
 
   testWidgets('Row7_4ThePresetsPanelIsOnTheSetupScreen', (tester) async {
@@ -308,5 +285,6 @@ void main() {
     expect(find.byKey(const ValueKey('printer-presets')), findsOneWidget);
     expect(find.byKey(const ValueKey('preset-apply-normal')), findsOneWidget);
     expect(calls.where((c) => c.method == 'getPrintPresets').first.arguments, {'printerId': 'p1'});
+    await finish(tester);
   });
 }
