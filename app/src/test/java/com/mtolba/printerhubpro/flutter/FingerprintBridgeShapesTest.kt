@@ -165,12 +165,15 @@ class FingerprintBridgeShapesTest {
     }
 
     @Test
-    fun theThreeLabelsAreOfferedToTheUi() {
+    fun theFourLabelsAreOfferedToTheUi() {
+        // 51.24: the three bands plus "not a printer", which is the user's own say and not a band.
         val labels = FingerprintBridgeShapes.correctionLabels()
-        assertEquals(3, labels.size)
+        assertEquals(4, labels.size)
         assertTrue(labels.contains(DeviceBand.CONFIRMED_PRINTER.arabicLabel))
         assertTrue(labels.contains(DeviceBand.PRINTER_CANDIDATE.arabicLabel))
         assertTrue(labels.contains(DeviceBand.UNKNOWN_DEVICE.arabicLabel))
+        assertTrue(labels.contains("ليست طابعة"))
+        assertEquals(labels.size, labels.toSet().size)
     }
 
     @Test
