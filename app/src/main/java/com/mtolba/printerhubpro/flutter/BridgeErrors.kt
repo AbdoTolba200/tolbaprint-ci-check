@@ -32,6 +32,7 @@ object BridgeErrors {
 
     fun codeOf(error: Throwable): String {
         when (error) {
+            is UsbPermissionRefused -> return error.code
             is PrintDecisionChangedException -> return PRINT_DECISION_CHANGED
             is JobSettingsRefused -> return JOB_SETTINGS_REFUSED
             is UnidentifiedPrinterRefused -> return PRINTER_UNIDENTIFIED

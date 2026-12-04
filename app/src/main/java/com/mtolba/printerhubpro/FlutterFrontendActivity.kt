@@ -126,6 +126,29 @@ class FlutterFrontendActivity : FlutterActivity() {
         ModelProfilesCatalog.load(applicationContext)
     }
     private val eventSerializationMutex = Mutex()
+    private val usbGate: UsbPermissionGate by lazy { UsbPermissionGate(this) }
+
+    /**
+     * USB printers need a granted permission before any transport call. Call this only on the print
+     * path, before the repository sends. LAN and Bluetooth printers return immediately. A grant just
+     * made does NOT mean "resend": the call simply returns and the caller continues once. A refusal is
+     * a typed error that carries the printer name, so the UI words it itself (no toast here).
+     */
+    private suspend fun ensureUsbReady(printer: com.mtolba.printerhubpro.model.PrinterDevice) {
+        val isUsb = printer.connectionType.contains("USB", true) || printer.discoveryChannels.contains("USB", true)
+        if (!isUsb) return
+        val outcome = usbGate.ensure(printer)
+        if (outcome.isReady) return
+        throw com.mtolba.printerhubpro.flutter.UsbPermissionRefused(
+            code = outcome.errorCode ?: "USB_PERMISSION_DENIED",
+            printerName = printer.name
+        )
+    }
+
+    private suspend fun ensureUsbReadyById(printerId: String) {
+        val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return
+        ensureUsbReady(printer)
+    }
 
     private var liveMonitorService: LiveStatusMonitorService? = null
     private var eventSink: EventChannel.EventSink? = null
@@ -190,6 +213,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
         requestNotificationPermissionOnce()
+        // USB printing needs the user's permission per device; the gate owns the request and its receiver.
+        usbGate.register()
     }
 
     /**
@@ -791,6 +816,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1
                 val pageRange = call.argument<String>("pageRange") ?: "All"
                 val traceId = "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                ensureUsbReadyById(printerId)
                 repo.submitPrint(printerId, filePath, copies, pageRange, traceId).getOrThrow()
                 val transport = repo.transportFor(traceId)
                 mapOf(
@@ -1033,6 +1059,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("printerId is required")
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("PRINTER_NOT_FOUND")
+                ensureUsbReady(printer)
                 repo.printTestPage(printer, repo.settings.first()).getOrThrow()
                 // The repository records the job synchronously; report the newest job row
                 // for this printer as the test-page job. No fabricated job ids.
@@ -1736,6 +1763,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_PRINT_THERMAL -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                ensureUsbReadyById(printerId)
                 repo.printThermal(
                     printerId = printerId,
                     kind = call.argument<String>("kind").orEmpty(),
@@ -1750,6 +1778,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_PRINT_THERMAL_FILE -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                ensureUsbReadyById(printerId)
                 repo.printThermalFile(printerId, call.argument<String>("filePath") ?: error("filePath is required"))
             }
 
@@ -2695,6 +2724,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             ?: error("printerId is required")
         val printer = repo.printers.first().firstOrNull { it.id == printerId }
             ?: error("Printer not found")
+        ensureUsbReady(printer)
         val submitCapabilityState = resolveCapabilityState(
             printer = printer,
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
@@ -3328,7 +3358,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     result.error(
                         com.mtolba.printerhubpro.flutter.BridgeErrors.codeOf(error),
                         error.message ?: "Unknown Flutter bridge error",
-                        null
+                        // USB refusals carry the printer name as structured data, so the UI words it itself.
+                        (error as? com.mtolba.printerhubpro.flutter.UsbPermissionRefused)
+                            ?.let { mapOf("printerName" to it.printerName, "code" to it.code) }
                     )
                 }
         }
@@ -3755,6 +3787,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
         pendingImportContinuations.clear()
+        usbGate.unregister()
         activityScope.cancel()
         super.onDestroy()
     }
