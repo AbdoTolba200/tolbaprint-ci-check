@@ -253,6 +253,19 @@ void main() {
     await advance(tester, 5);
   });
 
+  testWidgets('row 9: the undo window starts at ten seconds and can be turned off', (tester) async {
+    expect(kDefaultUndoHoldSeconds, 10);
+    await pumpScreen(tester);
+    ChoiceChip chip(int s) => tester.widget<ChoiceChip>(find.byKey(ValueKey('hold-window-$s')));
+    expect(chip(10).selected, isTrue);
+    expect(chip(5).selected, isFalse);
+    expect(chip(0).selected, isFalse);
+    await tester.tap(find.byKey(const ValueKey('hold-window-0')));
+    await tester.pump();
+    expect(chip(0).selected, isTrue);
+    expect(chip(10).selected, isFalse);
+  });
+
   testWidgets('a job that may have printed asks before the next send', (tester) async {
     await pumpScreen(tester);
     await tapPrint(tester);
