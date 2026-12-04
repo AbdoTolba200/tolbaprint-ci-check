@@ -12,6 +12,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
 import '../models/device_classification.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
@@ -844,6 +845,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return WasteCheckVm.fromMap(raw);
     } catch (_) {
       return WasteCheckVm.none;
+    }
+  }
+
+  /// 50.25: the saved print plans (decision trail), newest first. Any
+  /// failure is an empty list: history never blocks on this.
+  Future<List<PrintPlanRecordVm>> printDecisionHistory({int limit = 20}) async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'printDecisionHistory', {'limit': limit});
+      return PrintPlanRecordVm.listFromReply(raw);
+    } catch (_) {
+      return const [];
     }
   }
 
