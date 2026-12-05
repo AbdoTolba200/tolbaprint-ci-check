@@ -4300,6 +4300,14 @@ class PrinterRepository(
         .put("colorMode", payload.colorMode.name).put("duplexMode", payload.duplexMode.name)
         .put("margins", payload.margins).put("pageRange", payload.pageRange)
         .put("scalingMode", payload.scalingMode).put("mediaType", payload.mediaType)
+        // Everything a replayed retry must reproduce, or it prints a different page than the one the
+        // user set up: the rotation they asked for, and the adjustments this app made to the
+        // printer's stored defaults because the printer does not list them.
+        .put("rotationDegrees", payload.rotationDegrees)
+        .put("presetAdjustments", PresetAdjustmentsCodec.toJson(payload.presetAdjustments))
+        // Recorded because the record describes the send it came from. A reprint does not replay it:
+        // RetryGatePolicy.reprintPayload clears it so the retry gets its own trace id.
+        .put("requestTraceId", payload.requestTraceId)
 
     private fun payloadFromJson(o: JSONObject) = PrintPayload(
         protocol = PrinterProtocol.valueOf(o.getString("protocol")),
@@ -4313,7 +4321,12 @@ class PrinterRepository(
         margins = o.optString("margins"),
         pageRange = o.optString("pageRange", "All"),
         scalingMode = o.optString("scalingMode", "Fit to page"),
-        mediaType = o.optString("mediaType", "Auto")
+        mediaType = o.optString("mediaType", "Auto"),
+        requestTraceId = o.optString("requestTraceId", ""),
+        rotationDegrees = o.optInt("rotationDegrees", 0),
+        // No key (a record written before the field was carried) or blank text means no adjustments,
+        // which is exactly what such a record's send did.
+        presetAdjustments = PresetAdjustmentsCodec.fromJson(o.optString("presetAdjustments", "")).orEmpty()
     )
 
     private fun writeAtomically(target: File, text: String) {

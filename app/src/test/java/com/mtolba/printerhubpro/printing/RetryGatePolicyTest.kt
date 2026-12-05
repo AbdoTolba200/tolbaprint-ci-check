@@ -127,6 +127,18 @@ class RetryGatePolicyTest {
         assertEquals(defaults, RetryGatePolicy.reprintPayload(null, defaults))
     }
 
+    @Test fun aReplayedRetryGetsItsOwnTraceId() {
+        val original = payload(copies = 2).copy(requestTraceId = "submit-old")
+        assertEquals("", RetryGatePolicy.reprintPayload(original, payload()).requestTraceId)
+        assertEquals("", RetryGatePolicy.reprintPayload(null, payload().copy(requestTraceId = "submit-old")).requestTraceId)
+    }
+
+    @Test fun aReplayedRetryKeepsEverythingElseTheOriginalSent() {
+        val original = payload(copies = 3, quality = PrintQuality.HIGH).copy(requestTraceId = "submit-old")
+        val replayed = RetryGatePolicy.reprintPayload(original, payload())
+        assertEquals(original.copy(requestTraceId = ""), replayed)
+    }
+
     @Test fun differingPayloadIsNotSilentlyReplacedByDefaults() {
         val original = payload(copies = 2)
         val defaults = payload(copies = 1)

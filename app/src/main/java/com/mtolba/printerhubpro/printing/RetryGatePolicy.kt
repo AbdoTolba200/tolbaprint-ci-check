@@ -96,8 +96,17 @@ object RetryGatePolicy {
      */
     fun reprintPageRange(original: String?): String = original?.trim()?.ifBlank { "All" } ?: "All"
 
-    /** The original job's settings when remembered, else the printer's current defaults. */
-    fun reprintPayload(original: PrintPayload?, defaults: PrintPayload): PrintPayload = original ?: defaults
+    /**
+     * The original job's settings when remembered, else the printer's current defaults.
+     *
+     * requestTraceId is deliberately cleared: a retry is a NEW attempt and gets its own trace id.
+     * Replaying the original's would file this attempt's job tracking and pipeline logs under the id
+     * of a send that may already have printed, so nothing downstream could tell the two attempts
+     * apart. The submission key does not include the trace id, so duplicate protection is unaffected
+     * either way - this is about which attempt the id points at, not about whether it is safe to send.
+     */
+    fun reprintPayload(original: PrintPayload?, defaults: PrintPayload): PrintPayload =
+        (original ?: defaults).copy(requestTraceId = "")
 
     /** A refusal that asks the user to decide is not a failed job and must not create a history row. */
     fun shouldRecordFailedJob(error: Throwable): Boolean = error !is InterruptedSendException
