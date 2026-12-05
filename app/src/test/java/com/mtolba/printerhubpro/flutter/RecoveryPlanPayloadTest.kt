@@ -25,7 +25,7 @@ class RecoveryPlanPayloadTest {
         assertEquals(listOf("gap"), r["evidenceGaps"])
         val m = r["plan"] as Map<*, *>
         assertEquals(
-            setOf("jobId", "targetPrinterId", "targetPrinterName", "toResend", "confirmed", "unknown", "copiesCompleted",
+            setOf("jobId", "originalPrinterId", "targetPrinterId", "targetPrinterName", "toResend", "confirmed", "unknown", "copiesCompleted",
                 "copiesUntouched", "duplicateRisk", "needsUserApproval", "autoContinueAllowed", "orderPreserved",
                 "evidenceLevel", "evidenceStale", "mismatches", "reasons", "audit", "idempotencyKeys"), m.keys
         )

@@ -130,6 +130,10 @@ android {
         unitTests {
             // Robolectric: give local unit tests access to the merged app resources.
             includeAndroidResources = true
+            // android.util.Log has no implementation on the JVM, so any code path that logs threw
+            // "Method e in android.util.Log not mocked" and took its test down with it. The default
+            // returns stub values instead; it changes nothing in the app, only what a unit test sees.
+            returnDefaultValues = true
         }
     }
 }
