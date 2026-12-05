@@ -175,6 +175,12 @@ void main() {
       _step0,
       '2. ',
       _step1,
+      // The action is the app's, not the maker's, so it is stripped here beside the table's own words:
+      // what remains is still exactly the card with no table answer. This test and
+      // fault_panel_order_test.dart are a pair and neither is redundant - a strip removes the action from
+      // both sides, so this one cannot see the action appearing on a card that has no table answer, and
+      // that test pins one copy of the action and its position last. Do not delete either as duplicate.
+      'That did not work',
     ]) {
       final int at = stripped.indexOf(added);
       expect(at, isNot(-1), reason: 'the answered card is missing "$added"');
