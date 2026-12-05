@@ -34,8 +34,32 @@ class PrinterKnowledgeCatalog private constructor(
         // product image, relative 0..1 coordinates following the family layout. Only
         // components with a reasonably certain position are listed; anything else must
         // render in the separate component list — never as a guessed dot on the image.
-        val hotspots: List<ComponentHotspot> = emptyList()
-    )
+        val hotspots: List<ComponentHotspot> = emptyList(),
+        // Spec 46.2: the catalog's per-model image and its provenance. The image is only ever shown through
+        // [displayableImage], which refuses an image the file cannot vouch for.
+        val deviceId: String? = null,
+        val image: String? = null,
+        val imageSource: String? = null,
+        val imageLicense: String? = null,
+        val lastVerified: String? = null,
+        val confidence: String = UNVERIFIED_CONFIDENCE
+    ) {
+        /**
+         * The model image the UI may display, or null. 46.2 requires the image, its source, its licence, a verification
+         * date and a confidence, so an image missing any of them - or still marked unverified - is not shown at all.
+         * A model photo with no provenance reads as fact; showing nothing is the honest answer.
+         */
+        val displayableImage: String?
+            get() {
+                if (image.isNullOrBlank()) return null
+                if (imageSource.isNullOrBlank()) return null
+                if (imageLicense.isNullOrBlank()) return null
+                if (lastVerified.isNullOrBlank()) return null
+                if (confidence.isBlank()) return null
+                if (confidence.equals(UNVERIFIED_CONFIDENCE, ignoreCase = true)) return null
+                return image
+            }
+    }
 
     /**
      * One interactive marker on the model image. [dataKey] links the marker to live
@@ -142,6 +166,10 @@ class PrinterKnowledgeCatalog private constructor(
             val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
             return PrinterKnowledgeCatalog(root)
         }
+
+        /** Parses a catalog document directly, so what the loader reads can be asserted without an Android asset. */
+        fun fromJson(json: String): PrinterKnowledgeCatalog =
+            PrinterKnowledgeCatalog(runCatching { JSONObject(json) }.getOrElse { JSONObject() })
     }
 }
 
@@ -170,9 +198,24 @@ private fun JSONObject.toModelEntry(): PrinterKnowledgeCatalog.ModelEntry {
         driverUrl = optString("driverUrl", ""),
         notes = optString("notes", ""),
         deviceKind = optString("deviceKind", "NetworkPrinter"),
-        hotspots = parseHotspots(optJSONObject("visual"))
+        hotspots = parseHotspots(optJSONObject("visual")),
+        deviceId = nullableString("deviceId"),
+        image = nullableString("image"),
+        imageSource = nullableString("imageSource"),
+        imageLicense = nullableString("imageLicense"),
+        lastVerified = nullableString("lastVerified"),
+        confidence = optString("confidence", UNVERIFIED_CONFIDENCE).ifBlank { UNVERIFIED_CONFIDENCE }
     )
 }
+
+/** A JSON null, an absent key and an empty string all mean "not recorded", never a placeholder value. */
+private fun JSONObject.nullableString(key: String): String? {
+    if (isNull(key)) return null
+    return optString(key, "").trim().ifBlank { null }
+}
+
+/** The confidence a model must carry while it has no vouched-for image. Mirrors CatalogSchema.UNVERIFIED. */
+internal const val UNVERIFIED_CONFIDENCE = "unverified"
 
 private fun parseHotspots(visual: JSONObject?): List<PrinterKnowledgeCatalog.ComponentHotspot> {
     if (visual == null) return emptyList()
