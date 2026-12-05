@@ -1881,6 +1881,76 @@ object RustNetBridge {
         )
     }
 
+    /**
+     * Doc 10 section 4, facts in and plan out: one JSON string each way.
+     *
+     * Three answers, different on purpose. [ScanPlan.available] false with ENTRY_MISSING is a
+     * library that does not carry the entry point - an old Rust library with a new Kotlin half,
+     * a real state during a rollout - and it must say so rather than crash or read as "no
+     * printers". ok false with a reason is Rust answering that there is no range, which is an
+     * answer. ok true is a plan.
+     */
+    fun scanPlan(factsJson: String): ScanPlan {
+        if (!isRuntimeLoaded()) {
+            return ScanPlan(available = false, ok = false, failure = "ENGINE_UNAVAILABLE")
+        }
+        return runCatching { parseScanPlan(nativeScanPlan(factsJson)) }
+            .getOrElse { error -> planForFailure(error) }
+    }
+
+    /** The failure classifier, separate from the call so the missing-entry state can be tested. */
+    internal fun planForFailure(error: Throwable): ScanPlan =
+        if (error is UnsatisfiedLinkError || error is NoSuchMethodError) {
+            // The entry point is not in this library build. Named, not swallowed.
+            ScanPlan(available = false, ok = false, failure = "ENTRY_MISSING")
+        } else {
+            ScanPlan(
+                available = true,
+                ok = false,
+                failure = error.message.orEmpty().ifBlank { "NATIVE_CALL_FAILED" }
+            )
+        }
+
+    internal fun parseScanPlan(raw: String): ScanPlan {
+        val json = JSONObject(raw)
+        if (!json.has("ok")) {
+            // A plan without the flag is not a plan for a network with no printers.
+            return ScanPlan(available = true, ok = false, failure = "PLAN_UNREADABLE")
+        }
+        if (!json.optBoolean("ok", false)) {
+            return ScanPlan(
+                available = true,
+                ok = false,
+                reason = json.optString("reason", "PLAN_REFUSED"),
+                note = json.optString("note", ""),
+                timeoutMs = json.optInt("timeoutMs", 0)
+            )
+        }
+        val channelsJson = json.optJSONArray("channels")
+        val channels = if (channelsJson == null) {
+            emptyList()
+        } else {
+            (0 until channelsJson.length())
+                .map { channelsJson.optString(it, "") }
+                .filter { it.isNotBlank() }
+        }
+        return ScanPlan(
+            available = true,
+            ok = true,
+            prefix = json.optString("prefix", ""),
+            startHost = json.optInt("startHost", 0),
+            endHost = json.optInt("endHost", 0),
+            timeoutMs = json.optInt("timeoutMs", 0),
+            channels = channels,
+            source = json.optString("source", ""),
+            interfaceName = if (json.isNull("interface")) "" else json.optString("interface", ""),
+            narrowed = json.optBoolean("narrowed", false),
+            note = json.optString("note", "")
+        )
+    }
+
+    private external fun nativeScanPlan(factsJson: String): String
+
     private external fun nativeChooseSubnet(
         overridePrefix: String,
         storedPrefix: String,
@@ -2103,3 +2173,26 @@ object RustNetBridge {
         timeoutMs: Int
     ): String
 }
+
+/**
+ * Doc 10 section 4: the answer to a scan-plan request.
+ *
+ * [available] false means the engine could not be asked at all, which is its own state and
+ * never "no printers found". [ok] false with [reason] means Rust was asked and answered that
+ * there is no range. [ok] true is a plan, and [note] is the sentence the card shows.
+ */
+data class ScanPlan(
+    val available: Boolean,
+    val ok: Boolean,
+    val prefix: String = "",
+    val startHost: Int = 0,
+    val endHost: Int = 0,
+    val timeoutMs: Int = 0,
+    val channels: List<String> = emptyList(),
+    val source: String = "",
+    val interfaceName: String = "",
+    val narrowed: Boolean = false,
+    val note: String = "",
+    val reason: String = "",
+    val failure: String = ""
+)

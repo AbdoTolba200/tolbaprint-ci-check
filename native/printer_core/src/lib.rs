@@ -1238,6 +1238,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// Doc 10 section 4, facts in and plan out: one JSON string each way.
+///
+/// The plan already is JSON, so it is handed back as written rather than round-tripped
+/// through a value: a second serialisation is a second place the shape can drift.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeScanPlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    facts_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let facts = to_rust_string(env, facts_json);
+        let plan = discovery::boundary::scan_plan_json(&facts);
+        env.new_string(plan).unwrap().into_raw()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStartDiscovery(
     mut env: JNIEnv,
