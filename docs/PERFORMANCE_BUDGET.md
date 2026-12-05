@@ -10,7 +10,7 @@ measure is not a measurement; the commands below are how a number is produced, n
 | App open <= 2 s | `adb shell am start -W` (TotalTime), cold start, mid-range phone (47.2-C) | not measured |
 | First preview page <= 1 s for a 50-page PDF | Log timestamp: file picked -> first thumbnail drawn; fixed 50-page fixture (47.2-P). Preview timing markers are not logged yet - see Gap G2 | not measurable yet (needs markers) |
 | Memory < 300 MB | `adb shell dumpsys meminfo com.mtolba.printerhubpro` TOTAL PSS after previewing the 50-page PDF (47.2-M) | not measured |
-| APK size < 40 MB per ABI | `.github/workflows/apk-size.yml` fails above 40 MiB per split APK (47.2-S; written, not run) | not measured |
+| APK size < 40 MB per ABI | `.github/workflows/apk-size.yml` fails at or above 40 MiB per split APK (47.2-S; exactly 40 MiB fails, matching the strict `< 40 MB` in the spec and the strict constants in `PerformanceBudget.kt`). The file is added but has never run in CI: **not enforced** | not measured |
 | Discovery success >= 95% | Declared device set + N runs each; success = printer found with correct address (47.3) | not measured (needs devices) |
 | Model identification >= 90% | Same device set; compare identity.rs output with the printer's real model (47.3) | not measured (needs devices) |
 | Opt-in field logging (protocol version + per-stage result, no user data) | Schema + writer in `native/printer_core/src/perf_budget.rs` (`FieldLogRecord` / `FieldLogWriter`), unit-tested as Row47_4FieldLoggingTest. lib.rs now compiles the module in all builds; `data/FieldLoggingStore.kt` is the Android store. Not wired: no stage call sites, no JNI sink, no Dart toggle (Gap G1) | implemented, not wired |
@@ -69,12 +69,12 @@ Gap G2: `data/PreviewTimingMarkers.kt` is the clock (injected time, unit-tested)
 selection and `PREVIEW_FIRST_PAGE_DRAWN` when the first page bitmap hits the screen. Until
 then this row stays "not measurable", not "passed".
 
-### 47.2-S APK size < 40 MB per ABI (CI workflow, written, not run)
+### 47.2-S APK size < 40 MB per ABI (CI workflow added, never run: not enforced)
 
-The workflow is `.github/workflows/apk-size.yml` (new file; ci.yml is untouched). Its check step:
+The workflow file `.github/workflows/apk-size.yml` is added (ci.yml is untouched) but no CI run of it exists, so nothing enforces the budget yet. Its pins match ci.yml (Flutter 3.47.7, NDK 28.2.13676358, Java 17, platforms;android-34, build-tools 34.0.0). Its check step:
 
 ```yaml
-      - name: APK size budget (spec 47.2, 40 MB per ABI)
+      - name: APK size budget (spec 47.2, 40 MiB per ABI)
         run: |
           set -e
           found=0
@@ -82,9 +82,9 @@ The workflow is `.github/workflows/apk-size.yml` (new file; ci.yml is untouched)
             [ -e "$apk" ] || continue
             found=1
             size=$(stat -c%s "$apk")
-            echo "$apk: $((size / 1024 / 1024)) MiB"
-            if [ "$size" -gt 41943040 ]; then
-              echo "::error::$apk exceeds the 40 MiB per-ABI budget (spec 47.2)"
+            echo "$apk: $((size / 1024 / 1024)) MiB ($size bytes)"
+            if [ "$size" -ge 41943040 ]; then
+              echo "::error::$apk reaches or exceeds the 40 MiB per-ABI budget (spec 47.2)"
               exit 1
             fi
           done
@@ -127,7 +127,7 @@ Patch-ready Kotlin half (G1b) - new file, not applied, placed here because the o
 file list is not mine:
 
 ```kotlin
-// app/src/main/java/com/mtolba/printerhubpro/data/FieldLoggingStore.kt  (NEW, not applied)
+// app/src/main/java/com/mtolba/printerhubpro/data/FieldLoggingStore.kt  (this is the file now in the tree; kept here as the original sketch)
 package com.mtolba.printerhubpro.data
 
 import android.content.Context
