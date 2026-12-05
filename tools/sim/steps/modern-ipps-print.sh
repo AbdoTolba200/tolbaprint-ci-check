@@ -84,6 +84,17 @@ tap_label() {
     ui tap-desc "$v" > /dev/null 2>&1 && return 0
     ui tap-text "$v" > /dev/null 2>&1 && return 0
   done
+  # Nothing matched. A system dialog on top hides the app's whole tree, so before this reads
+  # as "the control is not there", the top window is read and a dialog is answered.
+  if clear_dialog_on_top "tap $ar${en:+/$en}"; then
+    for v in "$ar" "$en"; do
+      [ -n "$v" ] || continue
+      ui tap-desc "$v" --exact > /dev/null 2>&1 && return 0
+      ui tap-text "$v" --exact > /dev/null 2>&1 && return 0
+      ui tap-desc "$v" > /dev/null 2>&1 && return 0
+      ui tap-text "$v" > /dev/null 2>&1 && return 0
+    done
+  fi
   return 1
 }
 
@@ -98,6 +109,13 @@ tap_exact_label() {
     ui tap-desc "$v" --exact > /dev/null 2>&1 && return 0
     ui tap-text "$v" --exact > /dev/null 2>&1 && return 0
   done
+  if clear_dialog_on_top "tap-exact $ar${en:+/$en}"; then
+    for v in "$ar" "$en"; do
+      [ -n "$v" ] || continue
+      ui tap-desc "$v" --exact > /dev/null 2>&1 && return 0
+      ui tap-text "$v" --exact > /dev/null 2>&1 && return 0
+    done
+  fi
   return 1
 }
 
@@ -125,6 +143,174 @@ ensure_first_run_clear() {
 }
 
 
+# --- system dialogs -------------------------------------------------------
+# Android's own permission dialogs live in their own window, and uiautomator dumps only the
+# top window: while one is up the app's whole tree is absent from the dump, so every
+# selector misses and a screen that is really there reads as missing. That is what happened
+# in the 2026-12-05 06:0x run - the location dialog was up over an app that was already on
+# the Printers screen, the nav tap went to the dialog, and the step reported "the Printers
+# destination is not selectable".
+#
+# [evidence] that run's dump: package com.android.permissioncontroller; ids grant_dialog,
+#   permission_message, permission_location_accuracy_*, permission_allow_foreground_only_button,
+#   permission_allow_one_time_button, permission_deny_button; title "Allow TolbaPrint to
+#   access this device's location?"; buttons "While using the app", "Only this time",
+#   "Don't allow".
+# The controller's package and those resource ids are the same in every language, so they
+# are the handle. The visible words are only the fallback, for a dialog drawn by something
+# else, and then only as exact matches: "Allow" is inside "Don't allow" and "السماح" inside
+# "عدم السماح".
+SYS_DIALOG_PKG="com.android.permissioncontroller"
+SYS_DIALOG_SEEN=""
+# Set while a dialog is being answered, so the answer's own taps cannot re-enter the check.
+SYS_DIALOG_BUSY=""
+
+dialog_title() {
+  # dialog_title <selectors text>: the dialog's own title line, as the dump prints it. The
+  # selector list truncates a long text, so this is for the record, not for matching.
+  sed -n "s/.*text='\(Allow [^']*\|السماح [^']*\)'.*/\1/p" "$1" 2>/dev/null | head -1
+}
+
+system_dialog_up() {
+  # system_dialog_up <selectors text>: 0 when the top window is an Android permission
+  # dialog. Two checks, both of them the dialog's own:
+  #   * the permission controller owns the window, and its resource ids travel in every
+  #     language - that is the handle whenever the ids are there;
+  #   * a dialog drawn without ids is recognised by its own words, and both halves have to
+  #     be present: the title asking on the app's behalf, and a decision button answering.
+  # Either way an allow or deny control has to be in the same dump, so a screen that merely
+  # mentions the package is never answered.
+  local f="$1"
+  [ -s "$f" ] || return 1
+  if screen_has "$f" "$SYS_DIALOG_PKG"; then
+    screen_has "$f" "permission_allow" || screen_has "$f" "permission_deny_button" || return 1
+    return 0
+  fi
+  if grep -qE "text='(Allow [^']* to [^']*|السماح لـ[^']* بالوصول[^']*)'" "$f" 2>/dev/null; then
+    if screen_has "$f" "Don't allow" || screen_has "$f" "Don’t allow" \
+       || screen_has "$f" "عدم السماح" || screen_has "$f" "While using the app" \
+       || screen_has "$f" "Only this time" || screen_has "$f" "أثناء استخدام التطبيق"; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+answer_system_dialog() {
+  # answer_system_dialog <selectors text>: tap the allow choice this dialog offers and say
+  # which one in SYS_DIALOG_ANSWER. Location gets "While using the app"
+  # (permission_allow_foreground_only_button): discovery needs the permission for as long as
+  # the app is in use, and "Only this time" would take it away again on the next launch.
+  # Notifications get the plain allow; the media/storage pair gets "Allow all". Nothing here
+  # ever taps a deny control.
+  local f="$1" id=""
+  if screen_has "$f" "permission_allow_all"; then id="permission_allow_all_button"
+  elif screen_has "$f" "permission_allow_foregro"; then id="permission_allow_foreground_only_button"
+  elif screen_has "$f" "permission_allow_button"; then id="permission_allow_button"
+  fi
+  if [ -n "$id" ]; then
+    if ui tap-id "$SYS_DIALOG_PKG:id/$id" --exact > /dev/null 2>&1 \
+       || ui tap-id "$SYS_DIALOG_PKG:id/$id" > /dev/null 2>&1; then
+      SYS_DIALOG_ANSWER="$id"
+      return 0
+    fi
+  fi
+  if tap_exact_label "أثناء استخدام التطبيق" "While using the app"; then SYS_DIALOG_ANSWER="While using the app"; return 0; fi
+  if tap_exact_label "السماح للكل" "Allow all"; then SYS_DIALOG_ANSWER="Allow all"; return 0; fi
+  if tap_exact_label "السماح" "Allow"; then SYS_DIALOG_ANSWER="Allow"; return 0; fi
+  SYS_DIALOG_ANSWER=""
+  return 1
+}
+
+clear_system_dialogs() {
+  # clear_system_dialogs <where>: answer up to three permission dialogs, then stop. Routine,
+  # not a one-off: the same dialog can appear at launch, again on the first scan, again after
+  # a relaunch, and the share intake can bring one of its own. Every answer is written to the
+  # transport with the dialog's own title, so a run says what it granted and where.
+  local where="${1:-flow}" i f title
+  for i in 1 2 3; do
+    f=$(dump_tree "dialog-$where-$i")
+    if ! system_dialog_up "$ARTIFACTS/screen-dialog-$where-$i.txt"; then
+      return 0
+    fi
+    title=$(dialog_title "$ARTIFACTS/screen-dialog-$where-$i.txt")
+    SYS_DIALOG_BUSY=1
+    if ! answer_system_dialog "$ARTIFACTS/screen-dialog-$where-$i.txt"; then
+      SYS_DIALOG_BUSY=""
+      note "$where: an Android permission dialog is on top ('${title:-title not read}') and it offers no allow control this step recognises (looked for permission_allow_all_button, permission_allow_foreground_only_button, permission_allow_button). It was left alone rather than guessed at."
+      return 1
+    fi
+    SYS_DIALOG_BUSY=""
+    note "$where: answered the Android permission dialog '${title:-title not read}' with '$SYS_DIALOG_ANSWER'"
+    SYS_DIALOG_SEEN="${SYS_DIALOG_SEEN}${SYS_DIALOG_SEEN:+, }$SYS_DIALOG_ANSWER"
+    sleep 1
+  done
+  return 0
+}
+
+maybe_clear_dialog() {
+  # maybe_clear_dialog <selectors text> <where>: for the polling loops. It costs nothing
+  # when no dialog is up, because the dump has already been read.
+  system_dialog_up "$1" || return 0
+  clear_system_dialogs "$2"
+}
+
+clear_dialog_on_top() {
+  # clear_dialog_on_top <where>: 0 when a permission dialog was on top and has been
+  # answered, so the caller can retry what it was trying. It costs one dump, and only after
+  # a caller has already failed to find something. The guard stops the answer's own taps
+  # from re-entering this.
+  [ -n "$SYS_DIALOG_BUSY" ] && return 1
+  local where="${1:-flow}" f title
+  # One fixed dump name: the label is for the note, and a label carrying a slash or a space
+  # is not a filename.
+  f=$(dump_screen "dialog-on-top")
+  system_dialog_up "$f" || return 1
+  title=$(dialog_title "$f")
+  SYS_DIALOG_BUSY=1
+  if ! answer_system_dialog "$f"; then
+    SYS_DIALOG_BUSY=""
+    note "$where: an Android permission dialog is on top ('${title:-title not read}') and it offers no allow control this step recognises (looked for permission_allow_all_button, permission_allow_foreground_only_button, permission_allow_button). It was left alone rather than guessed at."
+    return 1
+  fi
+  SYS_DIALOG_BUSY=""
+  note "$where: the screen did not change because an Android permission dialog was on top ('${title:-title not read}'); it was answered with '$SYS_DIALOG_ANSWER' and the action was retried"
+  SYS_DIALOG_SEEN="${SYS_DIALOG_SEEN}${SYS_DIALOG_SEEN:+, }$SYS_DIALOG_ANSWER"
+  sleep 1
+  return 0
+}
+
+top_labels() {
+  # top_labels <selectors text>: the first few labels of whatever is on top, so a failure
+  # line names the window instead of guessing at it.
+  { sed -n "s/.*text='\([^']\+\)'.*/\1/p" "$1" 2>/dev/null | head -3
+    sed -n "s/.*desc='\([^']\+\)'.*/\1/p" "$1" 2>/dev/null | head -3
+  } | paste -sd '|' - 2>/dev/null | tr '|' '\n' | head -4 | paste -sd ';' -
+}
+
+nav_try() {
+  # nav_try <index>: the bottom-bar selector attempts, with no side effects, so a tap that
+  # hit a dialog on top can be retried once the dialog is answered.
+  local index="$1" label
+  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
+  local labels=()
+  case "$index" in
+    1) labels=("الرئيسية" "Home") ;;
+    2) labels=("الطابعات" "Printers") ;;
+    3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
+    4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
+    5) labels=("الإعدادات" "Settings" "المزيد" "More") ;;
+    *) return 1 ;;
+  esac
+  for label in "${labels[@]}"; do
+    ui tap-text "$label" --exact > /dev/null 2>&1 && return 0
+  done
+  for label in "${labels[@]}"; do
+    ui tap-desc "$label" --exact > /dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
 tap_nav() {
   # tap_nav <index>: the bottom bar.
   #
@@ -138,24 +324,21 @@ tap_nav() {
   # So: position first, then every known label as an exact text match, then as an exact
   # description. Exact matters twice over: a substring "الطابعات" opens "اكتشف الطابعات",
   # and a substring "حفظ" hits the save-all button instead of a card's save.
-  local index="$1"
-  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
-  local labels=()
-  case "$index" in
-    1) labels=("الرئيسية" "Home") ;;
-    2) labels=("الطابعات" "Printers") ;;
-    3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
-    4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
-    5) labels=("الإعدادات" "Settings" "المزيد" "More") ;;
-    *) return 1 ;;
-  esac
-  local label
-  for label in "${labels[@]}"; do
-    ui tap-text "$label" --exact > /dev/null 2>&1 && return 0
-  done
-  for label in "${labels[@]}"; do
-    ui tap-desc "$label" --exact > /dev/null 2>&1 && return 0
-  done
+  local index="$1" f
+  # A system dialog owns the top window, so it is answered before the bar is touched:
+  # otherwise every selector below misses and the bar reads as absent.
+  clear_system_dialogs "nav-$index" || true
+  nav_try "$index" && return 0
+  # Nothing matched. A dialog on top is answered and the bar retried; if there is none, the
+  # window that is actually there is named, so this never reads as a missing destination.
+  if clear_dialog_on_top "nav-$index"; then
+    sleep 2
+    nav_try "$index" && return 0
+    f=$(dump_screen "nav-$index-after")
+  else
+    f=$(dump_screen "nav-$index-top")
+  fi
+  note "nav $index: no bottom-bar item matched in the top window, and no system dialog is on top. The top window's labels begin: $(top_labels "$f")"
   return 1
 }
 
@@ -166,6 +349,9 @@ wait_any() {
   WAIT_SELECTORS=""
   for i in $(seq 1 "$seconds"); do
     f=$(dump_screen "wait-$label")
+    if maybe_clear_dialog "$f" "wait-$label"; then
+      f=$(dump_screen "wait-$label")
+    fi
     if screen_has "$f" "$ar" || { [ -n "$en" ] && screen_has "$f" "$en"; }; then
       WAIT_SELECTORS="$f"
       return 0
@@ -248,9 +434,14 @@ try_discovery() {
     note "discovery: no Refresh search button on the Printers screen"
     return 1
   fi
+  # The scan is what asks for location, so this is where the dialog shows up.
+  clear_system_dialogs "discovery" || true
   confirm_network_trust || note "discovery: no trust dialog appeared, so the network was already confirmed or the question did not show"
   for i in $(seq 1 "$DISCOVERY_WAIT"); do
     f=$(dump_screen print-discovery-probe)
+    if maybe_clear_dialog "$f" "discovery-probe"; then
+      f=$(dump_screen print-discovery-probe)
+    fi
     if screen_has "$f" "$SIM_HOST"; then
       if tap_label "$SIM_HOST" "$SIM_HOST"; then
         summary "discovery: found $SIM_HOST and opened it"
@@ -581,6 +772,7 @@ row_visible() {
   local phase i f needle
   ROW_WHERE=""
   ROW_NEEDLE=""
+  ROW_LAST_SCREEN=""
   for phase in current widened; do
     if [ "$phase" = widened ]; then
       widen_display || true
@@ -592,6 +784,13 @@ row_visible() {
         sleep 1
       fi
       f=$(dump_screen "print-row-$phase-$i")
+      ROW_LAST_SCREEN="$ARTIFACTS/screen-print-row-$phase-$i.txt"
+      # A dialog on top hides the whole list, so it is answered before the row is called
+      # missing.
+      if maybe_clear_dialog "$f" "row-$phase-$i"; then
+        f=$(dump_screen "print-row-$phase-$i")
+        ROW_LAST_SCREEN="$ARTIFACTS/screen-print-row-$phase-$i.txt"
+      fi
       for needle in "$@"; do
         [ -n "$needle" ] || continue
         if screen_has "$f" "$needle"; then
@@ -629,7 +828,7 @@ prove_saved_row() {
     note "a printer row carrying $SIM_HOST is on the Printers screen (found in the $ROW_WHERE) but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not"
     return 1
   fi
-  note "no printer row at all is on the Printers screen (looked in the $ROW_WHERE). Screen: $ARTIFACTS/screen-print-row-widened-3.txt"
+  note "no printer row at all is on the Printers screen (looked in the $ROW_WHERE). The last window read begins: $(top_labels "${ROW_LAST_SCREEN:-/dev/null}"). Screen: ${ROW_LAST_SCREEN:-none}"
   return 1
 }
 
@@ -732,7 +931,7 @@ try_add_and_save() {
   # row is an add failure; a row with no traffic is a save the app did not have to probe.
   local label="$1" port="$2" proto="$3" f coords count pitch mark traffic
   if ! soft_open_printers; then
-    note "$label: the Printers destination is not selectable"
+    note "$label: the Printers destination could not be opened, so nothing was typed; the top window and any dialog on it are named on the nav line above"
     return 1
   fi
   if ! soft_open_manual_add; then
@@ -820,7 +1019,7 @@ ensure_printer() {
   # then plain IPP on the same device so the print path can still be exercised while the
   # certificate is not pinned.
   if ! tap_nav 2; then
-    note "the Printers destination is not selectable: no 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched, after the first-run routine tried the dialog and onboarding first (bounded to eight taps)"
+    note "the Printers destination could not be opened: no 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched in the top window. What that window was is on the nav line above: a system dialog is answered there and named, so it is never reported as a missing destination."
     return 1
   fi
   sleep 2
@@ -844,6 +1043,9 @@ share_card() {
   # landed here and the step called it "the app accepts the share and shows nothing".
   local f
   f=$(dump_screen print-share-card)
+  if maybe_clear_dialog "$f" "share-card"; then
+    f=$(dump_screen print-share-card)
+  fi
   screen_has "$f" ".pdf" || return 1
   if screen_has "$f" "معاينة المستند" || screen_has "$f" "Document preview"; then return 1; fi
   if screen_has "$f" "الخطوة 1" || screen_has "$f" "Step 1"; then return 1; fi
@@ -889,7 +1091,7 @@ set_default_printer() {
   # confirm-free by design (printer_card.dart:256).
   local ok=1
   if ! tap_nav 2; then
-    note "set default: the Printers destination is not selectable"
+    note "set default: the Printers destination could not be opened; the top window and any dialog on it are named on the nav line above"
     return 1
   fi
   sleep 2
@@ -919,6 +1121,7 @@ stop_blocked() {
   # record, never a pass and never a FAIL that blames the app for something it did right.
   record modern-ipps-print BLOCKED "$1"
   summary "blocked: $1"
+  summary "permission dialogs answered by the step: ${SYS_DIALOG_SEEN:-none}"
   echo "BLOCKED modern-ipps-print: $1"
   exit 0
 }
@@ -927,6 +1130,10 @@ stop_blocked() {
 
 preflight
 ensure_first_run_clear
+# A permission dialog can arrive after onboarding - the location one does, the first time
+# the app looks at the network - and again on the first scan. Answered here as routine, and
+# again before every navigation tap, so one appearing never reads as a missing widget.
+clear_system_dialogs "start" || true
 
 if ! ensure_printer; then
   fail modern-ipps-print "the modern device is not in the app: discovery found nothing, \
@@ -1027,6 +1234,9 @@ setup_state=none
 i=0
 while [ "$i" -lt 25 ]; do
   f=$(dump_screen wait-setup)
+  if maybe_clear_dialog "$f" "wait-setup"; then
+    f=$(dump_screen wait-setup)
+  fi
   if screen_has "$f" "تعذر تحميل إعدادات الطباعة" \
      || screen_has "$f" "Couldn't load print settings"; then
     setup_state=failed; WAIT_SELECTORS="$f"; break
@@ -1109,6 +1319,9 @@ outcome=none
 i=0
 while [ "$i" -lt 150 ]; do
   f=$(dump_screen print-job)
+  if maybe_clear_dialog "$f" "print-job"; then
+    f=$(dump_screen print-job)
+  fi
   if screen_has "$f" "$JOB_COMPLETED_AR" || screen_has "$f" "$JOB_COMPLETED_EN"; then
     outcome=completed; break
   fi
@@ -1168,5 +1381,6 @@ else
   esac
 fi
 
+summary "permission dialogs answered by the step: ${SYS_DIALOG_SEEN:-none}"
 restore_display
 echo "PASS modern-ipps-print"
