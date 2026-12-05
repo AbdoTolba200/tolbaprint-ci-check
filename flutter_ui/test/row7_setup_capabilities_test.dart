@@ -70,6 +70,7 @@ void main() {
     String colorSupport = 'available',
     String scalingSupport = 'available',
     List<String> scalingModes = const ['fit', 'actual'],
+    String defaultScalingMode = 'Fit',
     List<int> selectedPages = const [1, 2],
     int pageCount = 10,
   }) =>
@@ -126,7 +127,7 @@ void main() {
           'quality': 'NORMAL',
           'colorMode': 'AUTO',
           'duplexMode': 'SIMPLEX',
-          'scalingMode': 'Fit',
+          'scalingMode': defaultScalingMode,
           'mediaType': 'Auto',
         },
         'warnings': const <String>[],
@@ -275,6 +276,8 @@ void main() {
     await openAdvanced(tester);
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
     expect(dd.items!.map((e) => e.value).toList(), ['fit']);
+    // One reported mode is the only answer there is, so the picker shows it.
+    expect(dd.initialValue, 'fit');
   });
 
   testWidgets('Row6_20APrinterThatReportedNoScalingGetsNoPicker', (tester) async {
@@ -290,5 +293,24 @@ void main() {
     await openAdvanced(tester);
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
     expect(dd.items!.map((e) => e.value).toList(), ['fit', 'actual']);
+    // The host default is Fit and that is what the job sends, so the picker shows it rather than
+    // pretending nothing has been chosen.
+    expect(dd.initialValue, 'fit');
+  });
+
+  testWidgets('Row6_20TwoReportedModesWithNoStoredChoiceShowNoSelection', (tester) async {
+    // The stored choice is not one this printer reports, and there are two modes to choose from.
+    // Neither is seeded: the picker shows no selection and the job sends no print-scaling
+    // attribute, so the printer decides. Seeding the alphabetically first mode would show "actual"
+    // here, and actual crops the page.
+    await pumpSetup(
+      tester,
+      setupPayload(scalingModes: ['fit', 'actual'], defaultScalingMode: 'fill'),
+      advanced: true,
+    );
+    await openAdvanced(tester);
+    final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
+    expect(dd.items!.map((e) => e.value).toList(), ['fit', 'actual']);
+    expect(dd.initialValue, isNull);
   });
 }

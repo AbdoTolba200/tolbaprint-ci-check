@@ -343,12 +343,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   }
 
   /// 6.20: the draft carries the engine's own scaling keyword ("fit", "actual"), because that is
-  /// what the job sends. The confirm screen shows a word a person reads, and shows the draft's own
-  /// value for anything else so nothing is renamed behind the user's back.
+  /// what the job sends. An empty draft means nobody chose: the host no longer writes a default,
+  /// the transport omits the attribute, and the printer decides - so the line says that instead of
+  /// printing nothing or claiming the printer never reported scaling.
   String _scalingText(Map<String, dynamic> draft) {
     final value = _reportedValue(draft, 'scalingMode');
     if (value == null) {
-      return pfs(AppLocalizations.of(context).localeName, 'setupValueNotReported');
+      return pfs(AppLocalizations.of(context).localeName, 'setupPrinterDefault');
     }
     final ar = AppLocalizations.of(context).localeName == 'ar';
     switch (value.trim().toLowerCase()) {
@@ -733,7 +734,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         quality: _payloadValue(draft, 'quality'),
         colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
         duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
-        scalingMode: _draftValue(draft, 'scalingMode', 'Fit'),
+        scalingMode: _draftValue(draft, 'scalingMode', ''),
         mediaType: _draftValue(draft, 'mediaType', 'Auto'),
         pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
         requestTraceId: traceId,

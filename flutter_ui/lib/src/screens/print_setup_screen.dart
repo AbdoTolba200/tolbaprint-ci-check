@@ -403,9 +403,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     }
   }
 
+  /// 6.20: a stored choice the printer still reports is kept. A printer that reported exactly one
+  /// mode is the only case where the screen can pick for the user without guessing - there is one
+  /// answer. Two or more is the user's call, so nothing is seeded: the picker shows no selection
+  /// and the job sends no print-scaling attribute, which is the printer's own decision. Nothing
+  /// here depends on which mode comes first in the list.
   String _scalingResolved(String wanted, List<String> reported) {
     if (wanted.isNotEmpty && reported.contains(wanted)) return wanted;
-    return reported.isEmpty ? '' : reported.first;
+    return reported.length == 1 ? reported.first : '';
   }
 
   String _scalingLabel(String locale, String mode) {
@@ -493,8 +498,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions);
     _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes);
     // 6.20: the picker's values are the printer's own keywords, so a stored display word from an
-    // older draft is mapped onto one; when nothing maps, the first mode the printer reported is
-    // used, so the screen never shows a mode the job will not send.
+    // older draft is mapped onto one. Only an unambiguous printer (exactly one reported mode) is
+    // seeded; with two or more the screen shows no selection rather than showing the alphabetically
+    // first mode, because showing "actual" while the job sends nothing would crop a document the
+    // user never chose to crop.
     _scalingMode =
         _scalingResolved(_scalingKeyword(draft['scalingMode']?.toString() ?? ''), setup.scalingModes);
     // Only overwrite the field when the core's range actually changed — a
@@ -1042,9 +1049,12 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               DropdownButtonFormField<String>(
                                 key: const ValueKey('setup-option-scaling'),
                                 isExpanded: true,
+                                // No selection when the user has not chosen and the printer
+                                // reported more than one mode: the hint says who decides.
                                 initialValue: setup.scalingModes.contains(_scalingMode)
                                     ? _scalingMode
-                                    : setup.scalingModes.first,
+                                    : null,
+                                hint: Text(pfs(l10n.localeName, 'setupPrinterDefault')),
                                 decoration: InputDecoration(
                                   labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
                                 ),
