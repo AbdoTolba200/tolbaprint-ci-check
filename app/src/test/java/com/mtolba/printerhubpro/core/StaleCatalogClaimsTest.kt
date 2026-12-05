@@ -131,6 +131,21 @@ class StaleCatalogClaimsTest {
         assertEquals(1000L, inherited.catalogResolvedAt)
     }
 
+    /**
+     * PrinterProfileEngine writes the score it computed into smartRecommendation ("Confidence: 70%") before enrich
+     * runs. The clear sets the score field to 0, so the note goes in the same pass: one row, one answer, and the note
+     * is the copy a person reads.
+     */
+    @Test fun theClearTakesTheConfidenceNoteWithTheScore() {
+        val scored = wrongRow().copy(
+            smartRecommendation = mergeNoteSegments(wrongRow().smartRecommendation, "Confidence: 70%")
+        )
+        assertTrue(scored.smartRecommendation.contains("Confidence: 70%"))
+        val after = enrich(scored)
+        assertEquals(0, after.compatibilityScore)
+        assertFalse("one row, one answer", after.smartRecommendation.contains("Confidence:"))
+    }
+
     @Test fun aStoredCorrectExactRowComesBackWithTheSameValues() {
         val row0 = applyLocalCatalogEntry(
             PrinterDevice(name = "Office", ip = "10.0.0.8", brandHint = "HP", modelHint = "HP LaserJet Pro M404dn"),

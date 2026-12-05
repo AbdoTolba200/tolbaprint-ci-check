@@ -18,6 +18,12 @@ const val LOCAL_CATALOG_MATCH_NOTE = "ØªÙ…Øª Ù…Ø·Ø§Ø¨Ù‚Ø© �
 const val LOCAL_CATALOG_SOURCE_NOTE = "Catalog source: LOCAL_CATALOG"
 const val EXACT_MODEL_TYPE_NOTE = "Catalog match type: EXACT_MODEL"
 const val UNRESOLVED_SOURCE = "UNRESOLVED"
+/**
+ * PrinterProfileEngine writes the score it computed into smartRecommendation ("Confidence: 70%") before enrich runs.
+ * The clear sets compatibilityScore back to 0, so that note has to go with it: one row must not answer the same
+ * question twice, and the note is the copy a person reads.
+ */
+private val CONFIDENCE_NOTE = Regex("""^Confidence: \d{1,3}%$""")
 private const val GENERIC_VENDOR_PROFILE = "\u0639\u0627\u0645"
 
 /**
@@ -70,7 +76,8 @@ internal fun hasLocalCatalogClaims(printer: PrinterDevice): Boolean =
  * Restored: everything the entry wrote is removed, the label goes back to UNRESOLVED and the row is marked
  * catalogClaimsCleared so savePrinter does not merge the stored copy back in.
  * What cannot be restored, and is left unknown instead of guessed: compatibilityScore. The entry raised it to at least
- * 92 and the value it replaced was never recorded, so it becomes 0. modelHintInferred is cleared only when it equals
+ * 92 and the value it replaced was never recorded, so it becomes 0, and the "Confidence: N%" note that went with the
+ * old score is dropped in the same pass. modelHintInferred is cleared only when it equals
  * the stale model name; the printer's own modelHint, which the device reported, is never touched.
  * deviceKind is deliberately NOT touched. applyLocalCatalogEntry only writes it when the stored kind looks unknown, and
  * that guard compares against a mojibake literal that the entity's Arabic default never contains, so the catalog has
@@ -84,6 +91,7 @@ internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: Pr
     fun scrub(text: String): String = text.split(" | ")
         .map { it.trim() }
         .filter { it.isNotBlank() && it !in dropNotes && it != LOCAL_CATALOG_MATCH_NOTE }
+        .filter { !CONFIDENCE_NOTE.matches(it) }
         .joinToString(" | ")
     val vendorCameFromEntry = staleEntry != null && printer.vendorProfile == staleEntry.vendor &&
         !printer.vendorProfile.equals(printer.brandHint, ignoreCase = true)
