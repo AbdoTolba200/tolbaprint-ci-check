@@ -28,8 +28,11 @@ class ScalingSupportTest {
         assertEquals(false, a.isSelectable())
     }
 
-    @Test fun reportedOnlyUnnamedKeywordsIsUnknownNotRefusal() {
-        assertEquals(OptionAvailability.UNKNOWN, support("""{"ippScalingKeywordsReported":["fill","auto"]}"""))
+    @Test fun reportedFillIsSelectableAndAutoOnItsOwnIsNot() {
+        // Row 8.21: fill is a mode the engine can name, so a printer that reports it gets a picker.
+        assertEquals(OptionAvailability.LIMITED, support("""{"ippScalingKeywordsReported":["fill","auto"]}"""))
+        // "auto" alone still has no name in the engine's vocabulary: not evidence of a mode.
+        assertEquals(OptionAvailability.UNKNOWN, support("""{"ippScalingKeywordsReported":["auto"]}"""))
     }
 
     @Test fun silenceIsNeitherYesNorNo() {

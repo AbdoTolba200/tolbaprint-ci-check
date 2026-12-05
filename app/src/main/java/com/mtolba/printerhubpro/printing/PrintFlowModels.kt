@@ -279,15 +279,17 @@ data class PrintSetupState(
  * from what the printer itself reported (print-scaling-supported), read through IppLayoutCapabilities.
  *  - Not IPP: UNKNOWN.
  *  - No evidence (no key, empty list, blank or unreadable JSON): UNKNOWN. Silence is never a yes.
- *  - Keywords reported but none has an engine name (only "fill"/"auto"): UNKNOWN, not a refusal.
- *  - Reported "fit" or "auto-fit" (with or without "none"): LIMITED.
+ *  - Keywords reported but none has an engine name (only "auto"): UNKNOWN, not a refusal.
+ *  - Reported "fit", "auto-fit" or "fill" (with or without "none"): LIMITED.
  *  - Reported only "none": UNSUPPORTED. The printer said so itself, which is evidence of absence.
  * Keywords (ippScalingKeywordsReported) win over the older mapped list (ippScalingsSupported).
  */
 internal fun resolveScalingSupport(capabilitiesJson: String, isIpp: Boolean): OptionAvailability {
     if (!isIpp) return OptionAvailability.UNKNOWN
     val modes = IppLayoutCapabilities.storedScalings(capabilitiesJson) ?: return OptionAvailability.UNKNOWN
-    return if ("fit" in modes) OptionAvailability.LIMITED else OptionAvailability.UNSUPPORTED
+    // "fit" and "fill" are the modes where the printer scales the page. "actual" only says it can print
+    // unscaled, which is not a choice, so a printer that reported only that stays UNSUPPORTED.
+    return if (modes.any { it == "fit" || it == "fill" }) OptionAvailability.LIMITED else OptionAvailability.UNSUPPORTED
 }
 
 fun resolvePrintOptionSupport(

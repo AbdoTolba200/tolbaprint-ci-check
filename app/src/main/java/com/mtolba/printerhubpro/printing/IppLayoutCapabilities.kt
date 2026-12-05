@@ -5,9 +5,9 @@ import org.json.JSONObject
 /**
  * 32.3: layout capabilities the PRINTER reported, nothing else.
  *
- * Scaling: IPP print-scaling-supported. fit and auto-fit mean "fit"; none means "actual". "auto" and "fill" have no
- * name in the engine's vocabulary and are dropped. IPP has no value for a custom percentage, so "custom" is never in
- * the set. If none of the reported values maps, scalings is null (not reported), not an empty set.
+ * Scaling: IPP print-scaling-supported. fit and auto-fit mean "fit", fill means "fill", none means "actual". "auto"
+ * has no name in the engine's vocabulary and is dropped. IPP has no value for a custom percentage, so "custom" is
+ * never in the set. If none of the reported values maps, scalings is null (not reported), not an empty set.
  *
  * Margins: media-bottom/left/right/top-margin-supported, integers in hundredths of a millimetre. The smallest
  * margin the printer can print to on every side is the largest of the four per-side minimums, rounded UP to a whole
@@ -35,14 +35,18 @@ object IppLayoutCapabilities {
     }
 
     /**
-     * The one place the printer's own keywords become the engine's names ("fit", "actual"). Keywords with no name
-     * there ("fill", "auto") are not in the result, so the result is never used to say what the printer reported.
+     * The one place the printer's own keywords become the engine's names ("fit", "fill", "actual"). Keywords with
+     * no name there ("auto") are not in the result, so the result is never used to say what the printer reported.
+     * "fill" is the printer's own word for scaling up to the sheet and cropping what overflows, and the transport
+     * already sends it (TransportOwnership maps "fill" to "fill"); dropping it here made a mode the device reports
+     * unselectable, so a printer that reported only fill offered no scaling picker at all.
      * Null when nothing maps.
      */
     fun mapScalings(keywords: List<String>): List<String>? =
         keywords.mapNotNull {
             when (it.trim().lowercase()) {
                 "fit", "auto-fit" -> "fit"
+                "fill" -> "fill"
                 "none" -> "actual"
                 else -> null
             }
