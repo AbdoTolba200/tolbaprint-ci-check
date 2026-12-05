@@ -192,4 +192,153 @@ object UrlPrintFetcher {
         }
         return Result(false, "TOO_MANY_REDIRECTS")
     }
+    // ---- Row 52.23: article fetch. Network belongs below the Dart layer (row2.7), so the rules
+    // that decide whether a link may be fetched and what comes back live here, not in article_fetcher.dart.
+
+    const val ARTICLE_MAX_BYTES = 2 * 1024 * 1024
+    private const val ARTICLE_MAX_REDIRECTS = 5
+
+    const val ARTICLE_OK = "ARTICLE_OK"
+    const val ARTICLE_INVALID_LINK = "ARTICLE_INVALID_LINK"
+    const val ARTICLE_NOT_HTTPS = "ARTICLE_NOT_HTTPS"
+    const val ARTICLE_HOST_NOT_ALLOWED = "ARTICLE_HOST_NOT_ALLOWED"
+    const val ARTICLE_ACCESS_REFUSED = "ARTICLE_ACCESS_REFUSED"
+    const val ARTICLE_NOT_HTML = "ARTICLE_NOT_HTML"
+    const val ARTICLE_TOO_LARGE = "ARTICLE_TOO_LARGE"
+    const val ARTICLE_NETWORK = "ARTICLE_NETWORK"
+    const val ARTICLE_TOO_MANY_REDIRECTS = "ARTICLE_TOO_MANY_REDIRECTS"
+    const val ARTICLE_HTTP_PREFIX = "ARTICLE_HTTP_"
+
+    data class HtmlResult(
+        val ok: Boolean,
+        val reason: String,
+        val html: String = "",
+        val finalUrl: String = "",
+        val status: Int = 0
+    )
+
+    /**
+     * True when [host] must never be fetched: this device, a private or link-local range, or a
+     * name that cannot be a public site. Same list the Dart fetcher enforced before the move.
+     */
+    fun articleHostBlocked(host: String): Boolean {
+        val h = host.lowercase(Locale.US)
+        if (h.isEmpty()) return true
+        if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
+            h.endsWith(".internal") || h.endsWith(".lan")
+        ) {
+            return true
+        }
+        if (h.contains(":")) {
+            // IPv6 literal (URI.host drops the brackets).
+            if (h == "::" || h == "::1") return true
+            if (h.startsWith("::ffff:")) return true // v4-mapped: not checked, refuse
+            if (h.startsWith("fc") || h.startsWith("fd")) return true // fc00::/7
+            if (Regex("^fe[89ab]").containsMatchIn(h)) return true // fe80::/10
+            return false
+        }
+        val v4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$").find(h)
+        if (v4 != null) {
+            val o = (1..4).map { v4.groupValues[it].toInt() }
+            if (o.any { it > 255 }) return true
+            if (o[0] == 0 || o[0] == 10 || o[0] == 127 || o[0] >= 224) return true
+            if (o[0] == 169 && o[1] == 254) return true
+            if (o[0] == 172 && o[1] in 16..31) return true
+            if (o[0] == 192 && o[1] == 168) return true
+            if (o[0] == 100 && o[1] in 64..127) return true // CGNAT
+            return false
+        }
+        // A single-label name (no dot) is an intranet host, not a public site.
+        return !h.contains('.')
+    }
+
+    /** Null when [raw] may be fetched; otherwise the stable reason code for refusing it. */
+    fun articleRejectReason(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty() || text.length > 2048) return ARTICLE_INVALID_LINK
+        val uri = runCatching { URI(text) }.getOrNull() ?: return ARTICLE_INVALID_LINK
+        if (uri.host.isNullOrEmpty()) return ARTICLE_INVALID_LINK
+        if (!uri.rawUserInfo.isNullOrEmpty()) return ARTICLE_INVALID_LINK
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return ARTICLE_INVALID_LINK
+        if (scheme == "http") return ARTICLE_NOT_HTTPS
+        if (scheme != "https") return ARTICLE_INVALID_LINK
+        if (articleHostBlocked(uri.host)) return ARTICLE_HOST_NOT_ALLOWED
+        return null
+    }
+
+    fun isHtmlContentType(contentType: String?): Boolean {
+        val v = contentType?.lowercase(Locale.US).orEmpty()
+        return v.startsWith("text/html") || v.startsWith("application/xhtml+xml")
+    }
+
+    private fun charsetOf(contentType: String?): String {
+        val m = Regex("charset\\s*=\\s*\"?([A-Za-z0-9_\\-]+)", RegexOption.IGNORE_CASE)
+            .find(contentType.orEmpty()) ?: return "UTF-8"
+        return m.groupValues[1]
+    }
+
+    /**
+     * Fetches one html document for the article reader. Every hop is re-checked, redirects are
+     * followed by hand so a hop cannot leave https or reach a private host, and the body is capped.
+     * Reasons are stable codes; the exception class never reaches the UI.
+     */
+    fun fetchHtml(rawUrl: String, timeoutMs: Int = 20_000): HtmlResult {
+        var current = rawUrl.trim()
+        val timeout = timeoutMs.coerceIn(1_000, 60_000)
+        repeat(ARTICLE_MAX_REDIRECTS + 1) { hop ->
+            articleRejectReason(current)?.let { return HtmlResult(false, it) }
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeout
+                readTimeout = timeout
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "TolbaPrint/1.0 (article print)")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            }
+            try {
+                val code = conn.responseCode
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    val location = conn.getHeaderField("Location").orEmpty()
+                    if (location.isBlank()) return HtmlResult(false, ARTICLE_HTTP_PREFIX + code, status = code)
+                    if (hop >= ARTICLE_MAX_REDIRECTS) return HtmlResult(false, ARTICLE_TOO_MANY_REDIRECTS, status = code)
+                    val next = runCatching { URI(current).resolve(location).toString() }.getOrNull()
+                        ?: return HtmlResult(false, ARTICLE_INVALID_LINK, status = code)
+                    current = next
+                    return@repeat
+                }
+                if (code == 401 || code == 402 || code == 403 || code == 407) {
+                    return HtmlResult(false, ARTICLE_ACCESS_REFUSED, status = code)
+                }
+                if (code !in 200..299) return HtmlResult(false, ARTICLE_HTTP_PREFIX + code, status = code)
+                if (!isHtmlContentType(conn.contentType)) {
+                    return HtmlResult(false, ARTICLE_NOT_HTML, status = code)
+                }
+                if (conn.contentLengthLong > ARTICLE_MAX_BYTES) {
+                    return HtmlResult(false, ARTICLE_TOO_LARGE, status = code)
+                }
+                val bytes = java.io.ByteArrayOutputStream()
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        bytes.write(buf, 0, n)
+                        if (bytes.size() > ARTICLE_MAX_BYTES) {
+                            return HtmlResult(false, ARTICLE_TOO_LARGE, status = code)
+                        }
+                    }
+                }
+                if (bytes.size() == 0) return HtmlResult(false, ARTICLE_NOT_HTML, status = code)
+                val html = runCatching {
+                    String(bytes.toByteArray(), java.nio.charset.Charset.forName(charsetOf(conn.contentType)))
+                }.getOrElse { String(bytes.toByteArray(), Charsets.UTF_8) }
+                return HtmlResult(true, ARTICLE_OK, html = html, finalUrl = current, status = code)
+            } catch (_: Throwable) {
+                return HtmlResult(false, ARTICLE_NETWORK, status = 0)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return HtmlResult(false, ARTICLE_TOO_MANY_REDIRECTS)
+    }
 }

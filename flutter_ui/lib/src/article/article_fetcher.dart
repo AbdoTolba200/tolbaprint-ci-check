@@ -1,20 +1,21 @@
 // Fetches the HTML of an article page for the readability pass (row 52.23).
 //
-// Dart-side on purpose: the host fetcher (UrlPrintFetcher) only accepts PDF,
-// JPEG and PNG. Rules here: https only, no credentials in the link, no
-// loopback or private addresses, redirects followed by hand (max 5) and each
-// hop checked again, 2 MB cap, text/html only. Every refusal is a named
-// [ArticleFetchProblem]; nothing returns an empty page as a success.
+// Network lives below the Dart layer (row2.7), so the rules that decide
+// whether a link may be fetched, and what comes back, live in Kotlin:
+// UrlPrintFetcher.fetchHtml. Kotlin owns https only, no credentials in the
+// link, refusal of loopback / private / link-local / CGNAT hosts re-checked on
+// every redirect hop, the 5-hop limit, the 2 MB cap and text/html only.
 //
-// Limits (stated, not hidden): the address check looks at the host text only.
-// A public name that resolves to a private address is NOT caught here (no DNS
-// lookup is made). The charset comes from the response header only; a page
-// that declares its charset only inside the HTML is decoded as UTF-8.
+// Dart owns the call and the mapping: every stable reason code the host
+// returns maps onto one [ArticleFetchProblem]. A code this file does not know
+// is a named [ArticleFetchProblem.network] failure, never an empty success.
+//
+// Limits (stated, not hidden): the host check looks at the host text only. A
+// public name that resolves to a private address is NOT caught (no DNS lookup
+// is made). The charset comes from the response header only; a page that
+// declares its charset only inside the HTML is decoded as UTF-8.
 
-import 'dart:async';
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import '../bridge/tolba_bridge.dart';
 
 enum ArticleFetchProblem {
   invalidLink,
@@ -47,119 +48,84 @@ class ArticleFetchFailed extends ArticleFetchResult {
   final int? status;
 }
 
-const int articleMaxBytes = 2 * 1024 * 1024;
-const int articleMaxRedirects = 5;
+/// The host's answer, as the bridge returns it. `reason` is a stable code
+/// (`ARTICLE_OK`, `ARTICLE_NOT_HTTPS`, `ARTICLE_HTTP_404`, ...).
+class ArticleHostReply {
+  const ArticleHostReply({
+    required this.ok,
+    this.reason = '',
+    this.html = '',
+    this.finalUrl = '',
+    this.status = 0,
+  });
+  final bool ok;
+  final String reason;
+  final String html;
+  final String finalUrl;
+  final int status;
 
-/// True when [host] must never be fetched: this device, a private or
-/// link-local range, or a name that cannot be a public site.
-bool isBlockedArticleHost(String host) {
-  final h = host.toLowerCase();
-  if (h.isEmpty) return true;
-  if (h == 'localhost' ||
-      h.endsWith('.localhost') ||
-      h.endsWith('.local') ||
-      h.endsWith('.internal') ||
-      h.endsWith('.lan')) {
-    return true;
-  }
-  if (h.contains(':')) {
-    // IPv6 literal (Uri.host drops the brackets).
-    if (h == '::' || h == '::1') return true;
-    if (h.startsWith('::ffff:')) return true; // v4-mapped: not checked, refuse
-    if (h.startsWith('fc') || h.startsWith('fd')) return true; // fc00::/7
-    if (RegExp(r'^fe[89ab]').hasMatch(h)) return true; // fe80::/10
-    return false;
-  }
-  final v4 = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$').firstMatch(h);
-  if (v4 != null) {
-    final o = [for (var i = 1; i <= 4; i++) int.parse(v4.group(i)!)];
-    if (o.any((n) => n > 255)) return true;
-    if (o[0] == 0 || o[0] == 10 || o[0] == 127 || o[0] >= 224) return true;
-    if (o[0] == 169 && o[1] == 254) return true;
-    if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return true;
-    if (o[0] == 192 && o[1] == 168) return true;
-    if (o[0] == 100 && o[1] >= 64 && o[1] <= 127) return true; // CGNAT
-    return false;
-  }
-  // A single-label name (no dot) is an intranet host, not a public site.
-  return !h.contains('.');
+  factory ArticleHostReply.fromMap(Map<dynamic, dynamic> map) => ArticleHostReply(
+        ok: map['ok'] == true,
+        reason: '${map['reason'] ?? ''}',
+        html: '${map['html'] ?? ''}',
+        finalUrl: '${map['finalUrl'] ?? ''}',
+        status: map['status'] is int ? map['status'] as int : 0,
+      );
 }
 
-/// Fetches [rawUrl]. [client] is injectable so tests run offline.
+/// The one seam the tests replace: the host call. Defaults to the bridge.
+typedef ArticleHostFetch = Future<ArticleHostReply> Function(String url);
+
+Future<ArticleHostReply> bridgeArticleFetch(String url) async {
+  final bridge = TolbaBridge.current;
+  if (bridge == null) return const ArticleHostReply(ok: false, reason: 'ARTICLE_NETWORK');
+  return ArticleHostReply.fromMap(await bridge.fetchArticleHtml(url));
+}
+
+const String _httpPrefix = 'ARTICLE_HTTP_';
+
+/// Maps one host answer onto the reader's result. Exhaustive over the codes the
+/// host can return; anything else fails as [ArticleFetchProblem.network].
+ArticleFetchResult articleResultFromHost(ArticleHostReply reply, String requestedUrl) {
+  if (reply.ok) {
+    return ArticleFetched(
+      html: reply.html,
+      finalUrl: reply.finalUrl.isEmpty ? requestedUrl : reply.finalUrl,
+    );
+  }
+  if (reply.reason.startsWith(_httpPrefix)) {
+    final code = int.tryParse(reply.reason.substring(_httpPrefix.length));
+    return ArticleFetchFailed(
+      ArticleFetchProblem.httpError,
+      status: code ?? (reply.status > 0 ? reply.status : null),
+    );
+  }
+  final problem = const <String, ArticleFetchProblem>{
+    'ARTICLE_INVALID_LINK': ArticleFetchProblem.invalidLink,
+    'ARTICLE_NOT_HTTPS': ArticleFetchProblem.notHttps,
+    'ARTICLE_HOST_NOT_ALLOWED': ArticleFetchProblem.hostNotAllowed,
+    'ARTICLE_ACCESS_REFUSED': ArticleFetchProblem.accessRefused,
+    'ARTICLE_NOT_HTML': ArticleFetchProblem.notHtml,
+    'ARTICLE_TOO_LARGE': ArticleFetchProblem.tooLarge,
+    'ARTICLE_NETWORK': ArticleFetchProblem.network,
+    'ARTICLE_TOO_MANY_REDIRECTS': ArticleFetchProblem.tooManyRedirects,
+  }[reply.reason];
+  if (problem == null) return const ArticleFetchFailed(ArticleFetchProblem.network);
+  final keepsStatus = problem == ArticleFetchProblem.accessRefused ||
+      problem == ArticleFetchProblem.httpError;
+  return ArticleFetchFailed(problem, status: keepsStatus && reply.status > 0 ? reply.status : null);
+}
+
+/// Fetches [rawUrl] through the host. [host] is injectable so tests run offline.
 Future<ArticleFetchResult> fetchArticleHtml(
   String rawUrl, {
-  http.Client? client,
-  Duration timeout = const Duration(seconds: 20),
+  ArticleHostFetch? host,
 }) async {
-  final own = client == null;
-  final c = client ?? http.Client();
   try {
-    var uri = Uri.tryParse(rawUrl.trim());
-    for (var hop = 0; hop <= articleMaxRedirects; hop++) {
-      if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
-        return const ArticleFetchFailed(ArticleFetchProblem.invalidLink);
-      }
-      final scheme = uri.scheme.toLowerCase();
-      if (scheme == 'http') {
-        return const ArticleFetchFailed(ArticleFetchProblem.notHttps);
-      }
-      if (scheme != 'https') {
-        return const ArticleFetchFailed(ArticleFetchProblem.invalidLink);
-      }
-      if (isBlockedArticleHost(uri.host)) {
-        return const ArticleFetchFailed(ArticleFetchProblem.hostNotAllowed);
-      }
-
-      final req = http.Request('GET', uri)
-        ..followRedirects = false
-        ..headers['accept'] = 'text/html,application/xhtml+xml'
-        ..headers['user-agent'] = 'TolbaPrint/1.0 (article print)';
-      final res = await c.send(req).timeout(timeout);
-
-      final code = res.statusCode;
-      if (const {301, 302, 303, 307, 308}.contains(code)) {
-        await res.stream.drain<void>();
-        final loc = res.headers['location'];
-        if (loc == null || loc.isEmpty) {
-          return ArticleFetchFailed(ArticleFetchProblem.httpError, status: code);
-        }
-        uri = uri.resolve(loc);
-        continue;
-      }
-      if (code == 401 || code == 402 || code == 403 || code == 407) {
-        await res.stream.drain<void>();
-        return ArticleFetchFailed(ArticleFetchProblem.accessRefused, status: code);
-      }
-      if (code < 200 || code >= 300) {
-        await res.stream.drain<void>();
-        return ArticleFetchFailed(ArticleFetchProblem.httpError, status: code);
-      }
-
-      final type = (res.headers['content-type'] ?? '').toLowerCase();
-      if (!type.contains('text/html') && !type.contains('application/xhtml')) {
-        await res.stream.drain<void>();
-        return const ArticleFetchFailed(ArticleFetchProblem.notHtml);
-      }
-
-      final bytes = <int>[];
-      await for (final chunk in res.stream.timeout(timeout)) {
-        bytes.addAll(chunk);
-        if (bytes.length > articleMaxBytes) {
-          return const ArticleFetchFailed(ArticleFetchProblem.tooLarge);
-        }
-      }
-      final latin = RegExp(r'charset\s*=\s*"?(iso-8859-1|latin1|windows-1252)')
-          .hasMatch(type);
-      final html = latin
-          ? latin1.decode(bytes)
-          : utf8.decode(bytes, allowMalformed: true);
-      return ArticleFetched(html: html, finalUrl: uri.toString());
-    }
-    return const ArticleFetchFailed(ArticleFetchProblem.tooManyRedirects);
-  } on Exception {
-    // Timeouts and socket/TLS failures. Named, never an empty success.
+    final reply = await (host ?? bridgeArticleFetch)(rawUrl);
+    return articleResultFromHost(reply, rawUrl);
+  } catch (_) {
+    // A bridge that cannot answer is a named failure, never an empty page.
     return const ArticleFetchFailed(ArticleFetchProblem.network);
-  } finally {
-    if (own) c.close();
   }
 }

@@ -2260,6 +2260,20 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("ok" to true, "waitsForRelease" to o.waitsForRelease, "missing" to o.missing.map { it.name }, "message" to o.message)
             }
 
+            // Row 52.23: the article reader's fetch. Network stays below the Dart layer (row2.7),
+            // so the rules that decide what may be fetched live in UrlPrintFetcher.
+            FlutterUiBridgeContract.METHOD_FETCH_ARTICLE_HTML -> respondAsync(result) {
+                val url = call.argument<String>("url").orEmpty()
+                val r = com.mtolba.printerhubpro.network.UrlPrintFetcher.fetchHtml(url)
+                mapOf(
+                    "ok" to r.ok,
+                    "reason" to r.reason,
+                    "html" to r.html,
+                    "finalUrl" to r.finalUrl,
+                    "status" to r.status
+                )
+            }
+
             // I-5 (§3): newest-first discovery history.
             FlutterUiBridgeContract.METHOD_GET_DISCOVERY_HISTORY -> respondAsync(result) {
                 val limit = call.argument<Int>(FlutterUiBridgeContract.ARG_LIMIT) ?: 50

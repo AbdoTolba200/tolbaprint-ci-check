@@ -85,7 +85,7 @@ void main() {
   // 20px overflow got in, so this asserts both that nothing overflows at 411dp and that the chip's
   // label still fits on one line rather than wrapping or being clipped.
   for (final lang in ['en', 'ar']) {
-    testWidgets('HistoryCardAtNormalPhoneWidth_${lang}', (t) async {
+    testWidgets('HistoryCardAtNormalPhoneWidth_$lang', (t) async {
       await run(t, lang, 1.0, (b) => JobHistoryScreen(bridge: b, setSection: (_) {}),
           size: const Size(411, 891));
       final chip = find.byKey(const Key('job-chip'));

@@ -106,6 +106,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (_submitDepth == 0 && submitInFlight.value) submitInFlight.value = false;
   }
 
+  /// The app's one bridge instance, for callers that are not widgets (row 52.23's article fetch).
+  /// Null in tests and before the app starts; a caller that finds it null reports a failure.
+  static TolbaBridge? current;
+
   TolbaBridge() {
     WidgetsBinding.instance.addObserver(this);
   }
@@ -3595,6 +3599,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       },
     );
     return AiChatReplyVm.fromMap(raw ?? const {});
+  }
+
+  /// Row 52.23: the article reader's fetch. The host owns the rules (https only, host checks on
+  /// every hop, redirect limit, 2 MB cap, text/html); this returns its answer verbatim.
+  Future<Map<dynamic, dynamic>> fetchArticleHtml(String url) async {
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'fetchArticleHtml',
+      {'url': url},
+    );
+    return raw ?? const {};
   }
 
   // ---- Suggestions, cloud consent, saved suggestions ----

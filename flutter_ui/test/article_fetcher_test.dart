@@ -1,121 +1,109 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:tolbaprint_flutter_ui/src/article/article_fetcher.dart';
+// Row 52.23 after the move: the rules (https only, host checks on every hop, redirect limit,
+// 2 MB cap, text/html) now live in Kotlin (UrlPrintFetcher.fetchHtml, tested by
+// UrlPrintFetcherHtmlTest). What is left in Dart is the call and the mapping, and that is what
+// this file tests: every reason code the host can return lands on exactly one problem, an
+// unknown code fails as a named network error, and a host that cannot answer is never an
+// empty success.
 
-http.Response html(String body, {int status = 200}) => http.Response(body, status,
-    headers: {'content-type': 'text/html; charset=utf-8'});
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/article/article_fetcher.dart';
 
 ArticleFetchProblem problemOf(ArticleFetchResult r) {
   expect(r, isA<ArticleFetchFailed>(), reason: 'expected a failure');
   return (r as ArticleFetchFailed).problem;
 }
 
+ArticleHostReply failed(String reason, {int status = 0}) =>
+    ArticleHostReply(ok: false, reason: reason, status: status);
+
 void main() {
-  group('isBlockedArticleHost', () {
-    test('blocks this device, private ranges and intranet names', () {
-      for (final h in [
-        'localhost', '127.0.0.1', '10.1.2.3', '192.168.1.5', '172.16.0.1',
-        '172.31.255.255', '169.254.1.1', '0.0.0.0', '::1', 'fd00::1',
-        'fe80::1', 'printer.local', 'router', '100.64.0.1',
-      ]) {
-        expect(isBlockedArticleHost(h), isTrue, reason: h);
-      }
-    });
-    test('allows ordinary public hosts', () {
-      for (final h in ['example.com', 'news.example.co.uk', '8.8.8.8', '172.32.0.1']) {
-        expect(isBlockedArticleHost(h), isFalse, reason: h);
-      }
-    });
-  });
-
-  group('fetchArticleHtml', () {
-    test('returns the page body for a plain https article', () async {
-      final c = MockClient((r) async => html('<p>hello</p>'));
-      final r = await fetchArticleHtml('https://example.com/a', client: c);
+  group('articleResultFromHost', () {
+    test('an ok answer carries the body and the final url', () {
+      final r = articleResultFromHost(
+        const ArticleHostReply(
+            ok: true, reason: 'ARTICLE_OK', html: '<p>hi</p>', finalUrl: 'https://example.com/final'),
+        'https://example.com/a',
+      );
       expect(r, isA<ArticleFetched>());
-      expect((r as ArticleFetched).html, '<p>hello</p>');
+      expect((r as ArticleFetched).html, '<p>hi</p>');
+      expect(r.finalUrl, 'https://example.com/final');
     });
 
-    test('refuses plain http and never calls the network', () async {
-      var calls = 0;
-      final c = MockClient((r) async { calls++; return html('x'); });
-      final r = await fetchArticleHtml('http://example.com/a', client: c);
-      expect(problemOf(r), ArticleFetchProblem.notHttps);
-      expect(calls, 0);
+    test('an ok answer with no final url falls back to the requested link', () {
+      final r = articleResultFromHost(
+        const ArticleHostReply(ok: true, reason: 'ARTICLE_OK', html: 'x'),
+        'https://example.com/a',
+      );
+      expect((r as ArticleFetched).finalUrl, 'https://example.com/a');
     });
 
-    test('refuses a private host before any request', () async {
-      var calls = 0;
-      final c = MockClient((r) async { calls++; return html('x'); });
-      final r = await fetchArticleHtml('https://192.168.1.1/a', client: c);
-      expect(problemOf(r), ArticleFetchProblem.hostNotAllowed);
-      expect(calls, 0);
+    test('every refusal code the host returns has its own problem', () {
+      const codes = {
+        'ARTICLE_INVALID_LINK': ArticleFetchProblem.invalidLink,
+        'ARTICLE_NOT_HTTPS': ArticleFetchProblem.notHttps,
+        'ARTICLE_HOST_NOT_ALLOWED': ArticleFetchProblem.hostNotAllowed,
+        'ARTICLE_ACCESS_REFUSED': ArticleFetchProblem.accessRefused,
+        'ARTICLE_NOT_HTML': ArticleFetchProblem.notHtml,
+        'ARTICLE_TOO_LARGE': ArticleFetchProblem.tooLarge,
+        'ARTICLE_NETWORK': ArticleFetchProblem.network,
+        'ARTICLE_TOO_MANY_REDIRECTS': ArticleFetchProblem.tooManyRedirects,
+      };
+      codes.forEach((code, problem) {
+        expect(problemOf(articleResultFromHost(failed(code), 'https://example.com/a')), problem,
+            reason: code);
+      });
+      // Nothing is collapsed: with the http-prefix family that is all nine members.
+      expect(
+        {...codes.values, ArticleFetchProblem.httpError},
+        ArticleFetchProblem.values.toSet(),
+        reason: 'a code was collapsed onto another problem, or a problem lost its code',
+      );
     });
 
-    test('refuses a redirect that lands on a private host', () async {
-      final c = MockClient((r) async => r.url.host == 'example.com'
-          ? http.Response('', 302, headers: {'location': 'https://10.0.0.1/x'})
-          : html('secret'));
-      final r = await fetchArticleHtml('https://example.com/a', client: c);
-      expect(problemOf(r), ArticleFetchProblem.hostNotAllowed);
-    });
-
-    test('refuses a redirect down to http', () async {
-      final c = MockClient((r) async =>
-          http.Response('', 301, headers: {'location': 'http://example.com/a'}));
-      final r = await fetchArticleHtml('https://example.com/a', client: c);
-      expect(problemOf(r), ArticleFetchProblem.notHttps);
-    });
-
-    test('gives up on a redirect loop', () async {
-      final c = MockClient((r) async =>
-          http.Response('', 302, headers: {'location': 'https://example.com/b'}));
-      final r = await fetchArticleHtml('https://example.com/a', client: c);
-      expect(problemOf(r), ArticleFetchProblem.tooManyRedirects);
-    });
-
-    test('401/402/403 are access refused with the status kept', () async {
-      for (final s in [401, 402, 403]) {
-        final c = MockClient((r) async => html('no', status: s));
-        final r = await fetchArticleHtml('https://example.com/a', client: c);
-        expect(problemOf(r), ArticleFetchProblem.accessRefused);
+    test('an http status code is an http error carrying the status', () {
+      for (final s in [404, 500, 418]) {
+        final r = articleResultFromHost(failed('ARTICLE_HTTP_$s'), 'https://example.com/a');
+        expect(problemOf(r), ArticleFetchProblem.httpError);
         expect((r as ArticleFetchFailed).status, s);
       }
     });
 
-    test('404 and 500 are http errors, not empty pages', () async {
-      for (final s in [404, 500]) {
-        final c = MockClient((r) async => html('no', status: s));
-        final r = await fetchArticleHtml('https://example.com/a', client: c);
-        expect(problemOf(r), ArticleFetchProblem.httpError);
-      }
+    test('access refused keeps the status the host saw', () {
+      final r = articleResultFromHost(failed('ARTICLE_ACCESS_REFUSED', status: 403), 'https://example.com/a');
+      expect(problemOf(r), ArticleFetchProblem.accessRefused);
+      expect((r as ArticleFetchFailed).status, 403);
     });
 
-    test('a PDF or JSON answer is not html', () async {
-      final c = MockClient((r) async =>
-          http.Response('%PDF', 200, headers: {'content-type': 'application/pdf'}));
-      expect(problemOf(await fetchArticleHtml('https://example.com/a', client: c)),
-          ArticleFetchProblem.notHtml);
+    test('a problem that carries no status does not invent one', () {
+      final r = articleResultFromHost(failed('ARTICLE_TOO_LARGE', status: 200), 'https://example.com/a');
+      expect((r as ArticleFetchFailed).status, isNull);
     });
 
-    test('a page over 2 MB is refused', () async {
-      final big = 'a' * (articleMaxBytes + 1);
-      final c = MockClient((r) async => html(big));
-      expect(problemOf(await fetchArticleHtml('https://example.com/a', client: c)),
-          ArticleFetchProblem.tooLarge);
+    test('a code this file does not know fails as network, never as an empty page', () {
+      final r = articleResultFromHost(failed('SOMETHING_NEW'), 'https://example.com/a');
+      expect(problemOf(r), ArticleFetchProblem.network);
+    });
+  });
+
+  group('fetchArticleHtml', () {
+    test('hands the link to the host once and returns its answer', () async {
+      final calls = <String>[];
+      final r = await fetchArticleHtml(
+        'https://example.com/a',
+        host: (url) async {
+          calls.add(url);
+          return const ArticleHostReply(ok: true, reason: 'ARTICLE_OK', html: '<p>x</p>');
+        },
+      );
+      expect(calls, ['https://example.com/a']);
+      expect((r as ArticleFetched).html, '<p>x</p>');
     });
 
-    test('a network error is named, not swallowed into an empty page', () async {
-      final c = MockClient((r) async => throw http.ClientException('down'));
-      expect(problemOf(await fetchArticleHtml('https://example.com/a', client: c)),
-          ArticleFetchProblem.network);
-    });
-
-    test('a link with credentials is refused', () async {
-      final c = MockClient((r) async => html('x'));
-      expect(problemOf(await fetchArticleHtml('https://u:p@example.com/a', client: c)),
-          ArticleFetchProblem.invalidLink);
+    test('a host that throws is a named network failure', () async {
+      final r = await fetchArticleHtml('https://example.com/a', host: (url) async {
+        throw StateError('bridge gone');
+      });
+      expect(problemOf(r), ArticleFetchProblem.network);
     });
   });
 }

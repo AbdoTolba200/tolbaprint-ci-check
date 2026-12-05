@@ -394,6 +394,7 @@ object FlutterUiBridgeContract {
     const val METHOD_PRINT_THERMAL = "printThermal"
     const val METHOD_PRINT_THERMAL_FILE = "printThermalFile"
     const val METHOD_DESCRIBE_RELEASE = "describeRelease"
+    const val METHOD_FETCH_ARTICLE_HTML = "fetchArticleHtml"
 
     // V2 arguments.
     const val ARG_NAME = "name"

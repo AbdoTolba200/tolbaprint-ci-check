@@ -67,6 +67,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   void initState() {
     super.initState();
     _bridge = TolbaBridge();
+    TolbaBridge.current = _bridge;
     shareArrived.addListener(_onShareArrived);
     _bridge.sharedFileDoorbell.addListener(_takeSharedFile);
     // 50.51: a launch shortcut may ask for a section (the scan shortcut asks for the scan centre).
