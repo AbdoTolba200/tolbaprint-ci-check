@@ -14,9 +14,11 @@ import '../widgets/lost_waiting_jobs_notice.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/printer_card.dart';
+import '../widgets/printer_status_sheet.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import 's1_strings.dart';
+import 'brain_strings.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, required this.bridge, required this.setSection});
@@ -135,6 +137,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   widget.setSection(AppSection.printerDetails);
                 },
                 onRefresh: () => widget.bridge.refreshData(),
+                // Row 13.3: the printer's own state in plain words, from what it reported.
+                onExplainStatus: () => showPrinterStatus(
+                  context,
+                  bridge: widget.bridge,
+                  printerId: stats.defaultPrinter!.id,
+                ),
               )
             : EmptyState(
                 icon: Icons.print_disabled_outlined,
@@ -318,6 +326,7 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
     required this.onPrint,
     required this.onDetails,
     required this.onRefresh,
+    required this.onExplainStatus,
   });
 
   final PrinterSummaryVm printer;
@@ -325,6 +334,7 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
   final VoidCallback onPrint;
   final VoidCallback onDetails;
   final VoidCallback onRefresh;
+  final VoidCallback onExplainStatus;
 
   String _statusLabel(AppLocalizations l10n) {
     final value = printer.readinessState.toLowerCase();
@@ -444,6 +454,27 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                       ),
                 ),
             ],
+          ),
+          // Row 13.3: one tap says what the printer itself is reporting. The
+          // sheet is local only and changes nothing.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('dash-hero-status'),
+              onPressed: onExplainStatus,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.fact_check_outlined, size: TolbaSizes.iconSm),
+              label: Text(
+                bs(Localizations.localeOf(context).languageCode, 'status.tooltip'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ),
           if (printer.ipAddress.isNotEmpty) ...[
             const SizedBox(height: 8),

@@ -3152,7 +3152,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     .let { it ?: PrintQuality.UNKNOWN }.name,
                 "colorMode" to safeColorMode(printer.defaultColorMode).name,
                 "duplexMode" to safeDuplexMode(printer.defaultDuplexMode).name,
-                "scalingMode" to "Fit",
+                "scalingMode" to "",
                 "mediaType" to "Auto"
             ),
             "catalog" to mapOf(
@@ -3319,7 +3319,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             duplexMode = safeDuplexMode(call.argument<String>("duplexMode")),
             margins = "Normal",
             pageRange = normalizedRange,
-            scalingMode = call.argument<String>("scalingMode").orEmpty().ifBlank { "Fit" },
+            scalingMode = call.argument<String>("scalingMode").orEmpty(),
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
             // Secure print: the UI registers a PIN under a requestTraceId and must send the SAME
             // id here, or the PIN never attaches to this job. Every other print keeps a fresh id.
