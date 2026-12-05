@@ -91,6 +91,12 @@ void main() {
     final Finder reprint = find.byKey(const Key('history-reprint-job-1'));
     await tester.ensureVisible(reprint);
     await tester.pump();
+    // Diagnostic: name the state instead of inferring it. Two signals disagreed - the row is built
+    // with busy: false and the button reads enabled in the source, yet no bridge call was recorded -
+    // so the next run says whether onPressed is null at the moment of the tap.
+    final IconButton control = tester.widget<IconButton>(reprint);
+    expect(control.onPressed, isNotNull,
+        reason: 'the reprint control must be enabled before the tap, or the tap cannot do anything');
     await tester.tap(reprint);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));

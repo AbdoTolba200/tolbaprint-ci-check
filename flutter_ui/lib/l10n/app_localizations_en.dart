@@ -9,37 +9,26 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String catalogIdentityOnly(String name) {
-    return 'Catalog match: $name. The model profile has not been downloaded yet.';
-  }
-
-  @override
-  String get articleCardTitle =>
-      'Print an article from a link';
+  String get articleCardTitle => 'Print an article from a link';
 
   @override
   String get articleCardSub =>
       'Paste the link to an article page (https). Only the article text is kept, without ads or menus, then turned into a PDF for preview. Pages behind a subscription or login are not printed.';
 
   @override
-  String get articleCardLabel =>
-      'Article link';
+  String get articleCardLabel => 'Article link';
 
   @override
-  String get articleCardButton =>
-      'Extract article and continue';
+  String get articleCardButton => 'Extract article and continue';
 
   @override
-  String get articleCardWorking =>
-      'Fetching the article…';
+  String get articleCardWorking => 'Fetching the article…';
 
   @override
-  String get articleCardRendering =>
-      'Preparing the PDF…';
+  String get articleCardRendering => 'Preparing the PDF…';
 
   @override
-  String get articleErrInvalid =>
-      'That link is not valid.';
+  String get articleErrInvalid => 'That link is not valid.';
 
   @override
   String get articleErrNotHttps =>
@@ -87,13 +76,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get articleErrUse =>
-
-  @override
-  String get sectionsMore => 'More';
-
-  @override
-  String get sectionsSheetTitle => 'All sections';
       'The PDF was prepared but could not be opened in the print flow.';
+
+  @override
+  String catalogIdentityOnly(String name) {
+    return 'Catalog match: $name. The model profile has not been downloaded yet.';
+  }
 
   @override
   String get navHome => 'Home';
@@ -719,6 +707,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String catalogProvenanceInstalled(String count, String date) {
+    return 'Catalog: $count models, downloaded $date';
+  }
+
+  @override
+  String catalogProvenanceBundled(String count) {
+    return 'Catalog: $count models that came with the app, names only';
+  }
+
+  @override
+  String catalogUpdateFailedInstalled(String count, String date) {
+    return 'Could not update the catalog. This phone keeps the copy it already has: $count models, downloaded $date.';
+  }
+
+  @override
+  String catalogUpdateFailedBundled(String count) {
+    return 'Could not download the catalog. This phone is using the copy that came with the app: $count models, names only, no specifications.';
+  }
+
+  @override
+  String get catalogRetryTomorrow => 'The app will try again tomorrow.';
+
+  @override
+  String catalogRetryOnDate(String date) {
+    return 'The app will try again on $date.';
+  }
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override
@@ -857,6 +873,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsWebServiceTile => 'Local web service';
+
+  @override
+  String get jobFailureOpenDiagnostics => 'Open full diagnostics';
 
   @override
   String get settingsDiagnosticsTile => 'Advanced diagnostics';
@@ -2300,4 +2319,45 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get discoveryCovSrcDerived =>
       'This range was taken from the current Wi-Fi network.';
+
+  @override
+  String get modelPhotoNotYetTitle =>
+      'NOT AVAILABLE YET: NOT A REAL IDENTIFICATION';
+
+  @override
+  String get modelPhotoNotYetBody =>
+      'There is no model image database yet, so this feature identifies nothing. No result on this screen is a real identification.';
+
+  @override
+  String get modelPhotoCapture => 'Photograph the device';
+
+  @override
+  String get modelPhotoWorking => 'Working...';
+
+  @override
+  String get modelPhotoNoCamera =>
+      'Camera capture is not connected in this build.';
+
+  @override
+  String modelPhotoCaptured(int bytes) {
+    return 'Photo captured ($bytes bytes)';
+  }
+
+  @override
+  String modelPhotoError(String detail) {
+    return 'Could not identify the device from the photo: $detail';
+  }
+
+  @override
+  String get modelPhotoNoMatch => 'No candidate models matched this photo.';
+
+  @override
+  String get modelPhotoNothingIdentified =>
+      'Nothing was identified. This screen does not determine the model.';
+
+  @override
+  String get sectionsMore => 'More';
+
+  @override
+  String get sectionsSheetTitle => 'All sections';
 }

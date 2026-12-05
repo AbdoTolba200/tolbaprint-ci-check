@@ -98,6 +98,120 @@ abstract class AppLocalizations {
     Locale('en')
   ];
 
+  /// No description provided for @articleCardTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'طباعة مقال من رابط'**
+  String get articleCardTitle;
+
+  /// No description provided for @articleCardSub.
+  ///
+  /// In ar, this message translates to:
+  /// **'الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.'**
+  String get articleCardSub;
+
+  /// No description provided for @articleCardLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'رابط المقال'**
+  String get articleCardLabel;
+
+  /// No description provided for @articleCardButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'استخراج المقال ومتابعة'**
+  String get articleCardButton;
+
+  /// No description provided for @articleCardWorking.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ جلب المقال…'**
+  String get articleCardWorking;
+
+  /// No description provided for @articleCardRendering.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ تجهيز ملف PDF…'**
+  String get articleCardRendering;
+
+  /// No description provided for @articleErrInvalid.
+  ///
+  /// In ar, this message translates to:
+  /// **'الرابط غير صالح.'**
+  String get articleErrInvalid;
+
+  /// No description provided for @articleErrNotHttps.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُقبل روابط المقالات المشفّرة فقط (https).'**
+  String get articleErrNotHttps;
+
+  /// No description provided for @articleErrHost.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا العنوان غير مسموح به (عنوان الجهاز نفسه أو عنوان داخلي خاص).'**
+  String get articleErrHost;
+
+  /// No description provided for @articleErrAccess.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفض الموقع إرسال الصفحة. قد تحتاج إلى تسجيل دخول أو اشتراك، ولم تُطبع أي صفحة.'**
+  String get articleErrAccess;
+
+  /// No description provided for @articleErrHttp.
+  ///
+  /// In ar, this message translates to:
+  /// **'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.'**
+  String get articleErrHttp;
+
+  /// No description provided for @articleErrNotHtml.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا الرابط ليس صفحة ويب. إن كان ملف PDF أو صورة فاستخدم «الطباعة من رابط».'**
+  String get articleErrNotHtml;
+
+  /// No description provided for @articleErrTooLarge.
+  ///
+  /// In ar, this message translates to:
+  /// **'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.'**
+  String get articleErrTooLarge;
+
+  /// No description provided for @articleErrNetwork.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر الوصول إلى الموقع. تحقق من الاتصال ثم حاول مرة أخرى.'**
+  String get articleErrNetwork;
+
+  /// No description provided for @articleErrRedirects.
+  ///
+  /// In ar, this message translates to:
+  /// **'أعاد الرابط التوجيه مرات كثيرة جدًا، ولم تُطبع أي صفحة.'**
+  String get articleErrRedirects;
+
+  /// No description provided for @articleErrProtected.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذه الصفحة محمية باشتراك أو تسجيل دخول فلا يمكن طباعتها. افتحها في المتصفح بعد تسجيل الدخول واطبع من هناك.'**
+  String get articleErrProtected;
+
+  /// No description provided for @articleErrUnreadable.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُعثر على نص مقال مقروء في هذه الصفحة، فلم يُطبع شيء. قد تحمّل الصفحة نصها بالسكربتات أو قد لا تكون مقالًا.'**
+  String get articleErrUnreadable;
+
+  /// No description provided for @articleErrRender.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.'**
+  String get articleErrRender;
+
+  /// No description provided for @articleErrUse.
+  ///
+  /// In ar, this message translates to:
+  /// **'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.'**
+  String get articleErrUse;
+
   /// No description provided for @catalogIdentityOnly.
   ///
   /// In ar, this message translates to:
@@ -1256,6 +1370,42 @@ abstract class AppLocalizations {
   /// **'• هوية بصرية دقيقة: {label}'**
   String pcVisualIdentityPrecise(String label);
 
+  /// No description provided for @catalogProvenanceInstalled.
+  ///
+  /// In ar, this message translates to:
+  /// **'الكتالوج: {count} موديل، نُزِّل في {date}'**
+  String catalogProvenanceInstalled(String count, String date);
+
+  /// No description provided for @catalogProvenanceBundled.
+  ///
+  /// In ar, this message translates to:
+  /// **'الكتالوج: {count} موديل مرفقة مع التطبيق، الأسماء فقط'**
+  String catalogProvenanceBundled(String count);
+
+  /// No description provided for @catalogUpdateFailedInstalled.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر تحديث الكتالوج. يستخدم الهاتف النسخة الموجودة بالفعل: {count} موديل، نُزِّلت في {date}.'**
+  String catalogUpdateFailedInstalled(String count, String date);
+
+  /// No description provided for @catalogUpdateFailedBundled.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر تنزيل الكتالوج. يستخدم الهاتف النسخة المرفقة مع التطبيق: {count} موديل، الأسماء فقط، بدون مواصفات.'**
+  String catalogUpdateFailedBundled(String count);
+
+  /// No description provided for @catalogRetryTomorrow.
+  ///
+  /// In ar, this message translates to:
+  /// **'سيحاول التطبيق مرة أخرى غدًا.'**
+  String get catalogRetryTomorrow;
+
+  /// No description provided for @catalogRetryOnDate.
+  ///
+  /// In ar, this message translates to:
+  /// **'سيحاول التطبيق مرة أخرى في {date}.'**
+  String catalogRetryOnDate(String date);
+
   /// No description provided for @settingsTitle.
   ///
   /// In ar, this message translates to:
@@ -1513,6 +1663,12 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'خدمة الويب المحلية'**
   String get settingsWebServiceTile;
+
+  /// No description provided for @jobFailureOpenDiagnostics.
+  ///
+  /// In ar, this message translates to:
+  /// **'افتح التشخيص الكامل'**
+  String get jobFailureOpenDiagnostics;
 
   /// No description provided for @settingsDiagnosticsTile.
   ///
@@ -4106,119 +4262,59 @@ abstract class AppLocalizations {
   /// **'هذا النطاق مأخوذ من شبكة الواي فاي الحالية.'**
   String get discoveryCovSrcDerived;
 
-  /// No description provided for @articleCardTitle.
+  /// No description provided for @modelPhotoNotYetTitle.
   ///
   /// In ar, this message translates to:
-  /// **'طباعة مقال من رابط'**
-  String get articleCardTitle;
+  /// **'غير متاح بعد: ليس تعرّفاً حقيقياً'**
+  String get modelPhotoNotYetTitle;
 
-  /// No description provided for @articleCardSub.
+  /// No description provided for @modelPhotoNotYetBody.
   ///
   /// In ar, this message translates to:
-  /// **'الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.'**
-  String get articleCardSub;
+  /// **'لا توجد قاعدة بيانات صور للموديلات بعد، لذلك لا تتعرّف هذه الميزة على أي جهاز. لا تُعدّ أي نتيجة في هذه الشاشة تعرّفاً حقيقياً.'**
+  String get modelPhotoNotYetBody;
 
-  /// No description provided for @articleCardLabel.
+  /// No description provided for @modelPhotoCapture.
   ///
   /// In ar, this message translates to:
-  /// **'رابط المقال'**
-  String get articleCardLabel;
+  /// **'التقط صورة للجهاز'**
+  String get modelPhotoCapture;
 
-  /// No description provided for @articleCardButton.
+  /// No description provided for @modelPhotoWorking.
   ///
   /// In ar, this message translates to:
-  /// **'استخراج المقال ومتابعة'**
-  String get articleCardButton;
+  /// **'جارٍ العمل...'**
+  String get modelPhotoWorking;
 
-  /// No description provided for @articleCardWorking.
+  /// No description provided for @modelPhotoNoCamera.
   ///
   /// In ar, this message translates to:
-  /// **'جارٍ جلب المقال…'**
-  String get articleCardWorking;
+  /// **'التقاط الصورة بالكاميرا غير متصل في هذا الإصدار.'**
+  String get modelPhotoNoCamera;
 
-  /// No description provided for @articleCardRendering.
+  /// No description provided for @modelPhotoCaptured.
   ///
   /// In ar, this message translates to:
-  /// **'جارٍ تجهيز ملف PDF…'**
-  String get articleCardRendering;
+  /// **'تم التقاط الصورة ({bytes} بايت)'**
+  String modelPhotoCaptured(int bytes);
 
-  /// No description provided for @articleErrInvalid.
+  /// No description provided for @modelPhotoError.
   ///
   /// In ar, this message translates to:
-  /// **'الرابط غير صالح.'**
-  String get articleErrInvalid;
+  /// **'تعذّر التعرّف على الجهاز من الصورة: {detail}'**
+  String modelPhotoError(String detail);
 
-  /// No description provided for @articleErrNotHttps.
+  /// No description provided for @modelPhotoNoMatch.
   ///
   /// In ar, this message translates to:
-  /// **'تُقبل روابط المقالات المشفّرة فقط (https).'**
-  String get articleErrNotHttps;
+  /// **'لم يتطابق أي موديل مرشح مع هذه الصورة.'**
+  String get modelPhotoNoMatch;
 
-  /// No description provided for @articleErrHost.
+  /// No description provided for @modelPhotoNothingIdentified.
   ///
   /// In ar, this message translates to:
-  /// **'هذا العنوان غير مسموح به (عنوان الجهاز نفسه أو عنوان داخلي خاص).'**
-  String get articleErrHost;
-
-  /// No description provided for @articleErrAccess.
-  ///
-  /// In ar, this message translates to:
-  /// **'رفض الموقع إرسال الصفحة. قد تحتاج إلى تسجيل دخول أو اشتراك، ولم تُطبع أي صفحة.'**
-  String get articleErrAccess;
-
-  /// No description provided for @articleErrHttp.
-  ///
-  /// In ar, this message translates to:
-  /// **'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.'**
-  String get articleErrHttp;
-
-  /// No description provided for @articleErrNotHtml.
-  ///
-  /// In ar, this message translates to:
-  /// **'هذا الرابط ليس صفحة ويب. إن كان ملف PDF أو صورة فاستخدم «الطباعة من رابط».'**
-  String get articleErrNotHtml;
-
-  /// No description provided for @articleErrTooLarge.
-  ///
-  /// In ar, this message translates to:
-  /// **'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.'**
-  String get articleErrTooLarge;
-
-  /// No description provided for @articleErrNetwork.
-  ///
-  /// In ar, this message translates to:
-  /// **'تعذّر الوصول إلى الموقع. تحقق من الاتصال ثم حاول مرة أخرى.'**
-  String get articleErrNetwork;
-
-  /// No description provided for @articleErrRedirects.
-  ///
-  /// In ar, this message translates to:
-  /// **'أعاد الرابط التوجيه مرات كثيرة جدًا، ولم تُطبع أي صفحة.'**
-  String get articleErrRedirects;
-
-  /// No description provided for @articleErrProtected.
-  ///
-  /// In ar, this message translates to:
-  /// **'هذه الصفحة محمية باشتراك أو تسجيل دخول فلا يمكن طباعتها. افتحها في المتصفح بعد تسجيل الدخول واطبع من هناك.'**
-  String get articleErrProtected;
-
-  /// No description provided for @articleErrUnreadable.
-  ///
-  /// In ar, this message translates to:
-  /// **'لم يُعثر على نص مقال مقروء في هذه الصفحة، فلم يُطبع شيء. قد تحمّل الصفحة نصها بالسكربتات أو قد لا تكون مقالًا.'**
-  String get articleErrUnreadable;
-
-  /// No description provided for @articleErrRender.
-  ///
-  /// In ar, this message translates to:
-  /// **'تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.'**
-  String get articleErrRender;
-
-  /// No description provided for @articleErrUse.
-  ///
-  /// In ar, this message translates to:
-  /// **'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.'**
-  String get articleErrUse;
+  /// **'لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل.'**
+  String get modelPhotoNothingIdentified;
 
   /// No description provided for @sectionsMore.
   ///

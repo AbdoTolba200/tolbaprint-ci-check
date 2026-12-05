@@ -9,41 +9,29 @@ class AppLocalizationsAr extends AppLocalizations {
   AppLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
-  String catalogIdentityOnly(String name) {
-    return 'مطابقة الكتالوج: $name. لم يُنزَّل ملف الموديل بعد.';
-  }
-
-  @override
-  String get articleCardTitle =>
-      'طباعة مقال من رابط';
+  String get articleCardTitle => 'طباعة مقال من رابط';
 
   @override
   String get articleCardSub =>
       'الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.';
 
   @override
-  String get articleCardLabel =>
-      'رابط المقال';
+  String get articleCardLabel => 'رابط المقال';
 
   @override
-  String get articleCardButton =>
-      'استخراج المقال ومتابعة';
+  String get articleCardButton => 'استخراج المقال ومتابعة';
 
   @override
-  String get articleCardWorking =>
-      'جارٍ جلب المقال…';
+  String get articleCardWorking => 'جارٍ جلب المقال…';
 
   @override
-  String get articleCardRendering =>
-      'جارٍ تجهيز ملف PDF…';
+  String get articleCardRendering => 'جارٍ تجهيز ملف PDF…';
 
   @override
-  String get articleErrInvalid =>
-      'الرابط غير صالح.';
+  String get articleErrInvalid => 'الرابط غير صالح.';
 
   @override
-  String get articleErrNotHttps =>
-      'تُقبل روابط المقالات المشفّرة فقط (https).';
+  String get articleErrNotHttps => 'تُقبل روابط المقالات المشفّرة فقط (https).';
 
   @override
   String get articleErrHost =>
@@ -54,16 +42,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'رفض الموقع إرسال الصفحة. قد تحتاج إلى تسجيل دخول أو اشتراك، ولم تُطبع أي صفحة.';
 
   @override
-  String get articleErrHttp =>
-      'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.';
+  String get articleErrHttp => 'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.';
 
   @override
   String get articleErrNotHtml =>
       'هذا الرابط ليس صفحة ويب. إن كان ملف PDF أو صورة فاستخدم «الطباعة من رابط».';
 
   @override
-  String get articleErrTooLarge =>
-      'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.';
+  String get articleErrTooLarge => 'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.';
 
   @override
   String get articleErrNetwork =>
@@ -86,14 +72,12 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.';
 
   @override
-  String get articleErrUse =>
+  String get articleErrUse => 'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.';
 
   @override
-  String get sectionsMore => 'المزيد';
-
-  @override
-  String get sectionsSheetTitle => 'كل الأقسام';
-      'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.';
+  String catalogIdentityOnly(String name) {
+    return 'مطابقة الكتالوج: $name. لم يُنزَّل ملف الموديل بعد.';
+  }
 
   @override
   String get navHome => 'الرئيسية';
@@ -715,6 +699,34 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String catalogProvenanceInstalled(String count, String date) {
+    return 'الكتالوج: $count موديل، نُزِّل في $date';
+  }
+
+  @override
+  String catalogProvenanceBundled(String count) {
+    return 'الكتالوج: $count موديل مرفقة مع التطبيق، الأسماء فقط';
+  }
+
+  @override
+  String catalogUpdateFailedInstalled(String count, String date) {
+    return 'تعذّر تحديث الكتالوج. يستخدم الهاتف النسخة الموجودة بالفعل: $count موديل، نُزِّلت في $date.';
+  }
+
+  @override
+  String catalogUpdateFailedBundled(String count) {
+    return 'تعذّر تنزيل الكتالوج. يستخدم الهاتف النسخة المرفقة مع التطبيق: $count موديل، الأسماء فقط، بدون مواصفات.';
+  }
+
+  @override
+  String get catalogRetryTomorrow => 'سيحاول التطبيق مرة أخرى غدًا.';
+
+  @override
+  String catalogRetryOnDate(String date) {
+    return 'سيحاول التطبيق مرة أخرى في $date.';
+  }
+
+  @override
   String get settingsTitle => 'الإعدادات';
 
   @override
@@ -851,6 +863,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsWebServiceTile => 'خدمة الويب المحلية';
+
+  @override
+  String get jobFailureOpenDiagnostics => 'افتح التشخيص الكامل';
 
   @override
   String get settingsDiagnosticsTile => 'التشخيص المتقدم';
@@ -2267,4 +2282,44 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get discoveryCovSrcDerived =>
       'هذا النطاق مأخوذ من شبكة الواي فاي الحالية.';
+
+  @override
+  String get modelPhotoNotYetTitle => 'غير متاح بعد: ليس تعرّفاً حقيقياً';
+
+  @override
+  String get modelPhotoNotYetBody =>
+      'لا توجد قاعدة بيانات صور للموديلات بعد، لذلك لا تتعرّف هذه الميزة على أي جهاز. لا تُعدّ أي نتيجة في هذه الشاشة تعرّفاً حقيقياً.';
+
+  @override
+  String get modelPhotoCapture => 'التقط صورة للجهاز';
+
+  @override
+  String get modelPhotoWorking => 'جارٍ العمل...';
+
+  @override
+  String get modelPhotoNoCamera =>
+      'التقاط الصورة بالكاميرا غير متصل في هذا الإصدار.';
+
+  @override
+  String modelPhotoCaptured(int bytes) {
+    return 'تم التقاط الصورة ($bytes بايت)';
+  }
+
+  @override
+  String modelPhotoError(String detail) {
+    return 'تعذّر التعرّف على الجهاز من الصورة: $detail';
+  }
+
+  @override
+  String get modelPhotoNoMatch => 'لم يتطابق أي موديل مرشح مع هذه الصورة.';
+
+  @override
+  String get modelPhotoNothingIdentified =>
+      'لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل.';
+
+  @override
+  String get sectionsMore => 'المزيد';
+
+  @override
+  String get sectionsSheetTitle => 'كل الأقسام';
 }

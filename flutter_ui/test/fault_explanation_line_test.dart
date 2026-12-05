@@ -129,7 +129,7 @@ void main() {
     // The marker names the source, so the maker's words are never read as the app's own reading.
     expect(find.byKey(const Key('fault-db-source')), findsOneWidget);
     expect(
-      tester.widget<BidiText>(find.byKey(const Key('fault-db-source'))).text,
+      tester.widget<Text>(find.byKey(const Key('fault-db-source'))).data,
       _marker,
     );
 

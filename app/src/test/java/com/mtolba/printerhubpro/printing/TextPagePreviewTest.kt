@@ -103,7 +103,8 @@ class TextPagePreviewTest {
 
     @Test
     fun `thumbnail size keeps the page shape and render checks the page number`() {
-        assertEquals(400 to 565, TextPagePreview.sizeFor(595, 842, 400))
+        // 400 * 842 / 595 = 566.05, and the integer division truncates, so A4 at 400 wide is 566 tall.
+        assertEquals(400 to 566, TextPagePreview.sizeFor(595, 842, 400))
         val file = fileOf("two.txt", (1..80).joinToString("\n") { "x$it" }.toByteArray())
         val layout = TolbaPrintDocumentAdapter(file).previewLayout()
         val bitmap = TextPagePreview.render(layout, 1, 400)

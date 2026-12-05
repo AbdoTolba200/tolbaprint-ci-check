@@ -1626,7 +1626,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           ),
         ),
         // The service is plain HTTP: said next to the switch that turns it on.
-        Text(l10n.webHttpWarning,
+        // The same sentence the web-service screen draws through InlineBanner, and it is Arabic with
+        // HTTP, HTTPS and Wi-Fi inside it: a plain Text left it unisolated, which is the defect the
+        // sweep exists to stop. This file was not in the sweep; a test finding it is how the 32nd site
+        // turned up after 31 were found by reading.
+        BidiText(l10n.webHttpWarning,
             key: const Key('web-http-warning-settings'),
             style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: TolbaType.caption)),
         const SizedBox(height: 6),

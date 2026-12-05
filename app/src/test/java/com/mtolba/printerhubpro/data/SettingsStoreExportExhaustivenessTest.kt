@@ -111,6 +111,7 @@ class SettingsStoreExportExhaustivenessTest {
         "lastJobType" to "the last job's kind",
         "lastJobDocumentName" to "the last job's document name",
         "lastJobFilePath" to "the last job's file path",
+        "jobRetentionDays" to "how many days of job history the user keeps",
     )
 
     @Test

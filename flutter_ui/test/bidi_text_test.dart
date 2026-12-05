@@ -56,8 +56,11 @@ void main() {
     const source = 'مدعوم (1)';
     final isolated = isolateBidiRuns(source);
     expect(isolated, 'مدعوم (${fsi}1$pdi)');
-    expect(isolated.contains('(${fsi}'), isFalse, reason: 'the opening bracket is outside the isolate');
-    expect(isolated.contains('$pdi)'), isFalse, reason: 'the closing bracket is outside the isolate');
+    // A bracket inside the isolate would show up as an isolate that STARTS with the opening bracket
+    // or ENDS with the closing one. A bracket immediately BEFORE an isolate is the correct shape.
+    expect(isolated.contains('$fsi('), isFalse, reason: 'no isolate starts with the opening bracket');
+    expect(isolated.contains(')$pdi'), isFalse, reason: 'no isolate ends with the closing bracket');
+    expect(isolated.contains('(${fsi}1$pdi)'), isTrue, reason: 'the bracket sits outside the isolated 1');
     expect(isolated.replaceAll(fsi, '').replaceAll(pdi, ''), source);
   });
 

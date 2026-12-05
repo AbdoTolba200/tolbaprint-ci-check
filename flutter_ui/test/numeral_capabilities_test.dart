@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/models/numeral_style.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/capabilities_screen.dart';
@@ -38,8 +39,8 @@ void main() {
     tall(t);
     await t.pumpWidget(host(NumeralStyle.western));
     expect(find.text('82%'), findsOneWidget);
-    expect(find.textContaining('(2)'), findsOneWidget);
-    expect(find.textContaining('(1)'), findsOneWidget);
+    expect(find.textContaining(isolateBidiRuns('(2)')), findsOneWidget);
+    expect(find.textContaining(isolateBidiRuns('(1)')), findsOneWidget);
   });
 
   testWidgets('hindi digits convert the figure and the counts, not the engine text', (t) async {

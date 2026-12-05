@@ -164,7 +164,7 @@ void main() {
     await pumpShare(t, b, []);
     expect(find.byKey(const Key('share-file')), findsOneWidget);
     expect(t.widget<BidiText>(find.byKey(const Key('share-file'))).text, 'report.pdf');
-    expect(t.widget<BidiText>(find.byKey(const Key('share-pages'))).text, '3 صفحة');
+    expect(t.widget<Text>(find.byKey(const Key('share-pages'))).data, '3 صفحة');
     expect(t.widget<BidiText>(find.byKey(const Key('share-printer'))).text, 'Default Two');
     expect(b.selectedPrinterId, 'p2');
     b.dispose();

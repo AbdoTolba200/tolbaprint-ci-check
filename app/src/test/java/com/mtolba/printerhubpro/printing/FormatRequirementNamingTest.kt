@@ -31,8 +31,9 @@ class FormatRequirementNamingTest {
 
     @Test
     fun `formats that need nothing from the system report nothing unmet on any api`() {
+        // PDF is not in this list: it needs PdfRenderer, and the renderer test below asserts exactly
+        // that. Listing it here contradicted that test, which is what made this list the stale side.
         listOf(
-            DocumentTypeRouter.Kind.PDF,
             DocumentTypeRouter.Kind.IMAGE,
             DocumentTypeRouter.Kind.WORD,
             DocumentTypeRouter.Kind.SHEET,

@@ -449,7 +449,7 @@ void main() {
       // Grouping headers with real counts.
       expect(find.text(isolateBidiRuns('مدعوم (1)')), findsOneWidget);
       expect(find.text(isolateBidiRuns('غير مدعوم (1)')), findsOneWidget);
-      expect(find.text('غير معروف (1)'), findsOneWidget);
+      expect(find.text(isolateBidiRuns('غير معروف (1)')), findsOneWidget);
       // Confidence summary rendered from the payload (86%).
       expect(find.text('86%'), findsOneWidget);
 

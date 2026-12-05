@@ -55,12 +55,14 @@ const String _popDirectionalIsolate = '\u2069';
 ///   letters, so {"name":"طابعة"} is not cut in two at the Arabic word. If the
 ///   brackets are not balanced by the end of the text the fragment is left to
 ///   the ordinary rule, which is the behaviour before this refinement.
-/// - A run is isolated only when it carries a Latin letter or an ASCII digit.
-/// Isolating a lone bracket is not neutral: parentheses mirror in right-to-left
-/// text, and an isolated parenthesis stops mirroring and can render backwards.
-/// So "مدعوم (1)" isolates the 1 and leaves both brackets outside,
-/// "(٢)" holds nothing to isolate at all, and "(HP)" isolates HP between its own
-/// brackets.
+/// - A parenthesis at either edge of a run stays outside the isolate: parentheses
+/// mirror in right-to-left text, and an isolated parenthesis stops mirroring and
+/// can render backwards. So "مدعوم (1)" isolates the 1 between its own
+/// brackets, and "(٢)" holds nothing to isolate at all.
+/// - A run is isolated only when it carries a Latin letter, an ASCII digit, or a
+/// JSON-structural character ({ } [ ] "). Punctuation and symbols alone do not
+/// qualify, so a lone bracket is left to the sentence; a lone brace or quote still
+/// isolates, because that is what keeps a fragment's arrangement readable.
 String isolateBidiRuns(String text) {
   if (bidiDirectionOf(text) != TextDirection.rtl) return text;
   final r = text.runes.toList(growable: false);
@@ -117,9 +119,9 @@ String isolateBidiRuns(String text) {
     while (coreEnd >= coreStart && (_isParenthesis(r[coreEnd]) || _isTrailingPunctuation(r[coreEnd]))) {
       coreEnd--;
     }
-    // A run with no Latin letter and no ASCII digit in it is punctuation, a symbol or Arabic-Indic
-    // digits: it has no order of its own to protect, so it is copied untouched.
-    if (coreStart > coreEnd || !_hasLatinLetterOrAsciiDigit(r, coreStart, coreEnd)) {
+    // A run with nothing whose order needs protecting is copied untouched. A Latin letter, an ASCII
+    // digit or a JSON-structural character earns the isolate; a lone bracket or a lone comma does not.
+    if (coreStart > coreEnd || !_carriesOrder(r, coreStart, coreEnd)) {
       i = j;
       continue;
     }
@@ -151,14 +153,20 @@ bool _isTrailingPunctuation(int c) =>
 
 bool _isParenthesis(int c) => c == 0x28 || c == 0x29; // ( )
 
-/// True when the run carries something with an order worth protecting: a Latin letter or an ASCII
-/// digit. Punctuation and symbols alone do not qualify, and neither do Arabic-Indic digits, which are
-/// already right-to-left and stay in the Arabic text around them.
-bool _hasLatinLetterOrAsciiDigit(List<int> r, int from, int to) {
+/// A character that only makes sense as part of a JSON fragment. A run made of these alone still
+/// isolates, which is what keeps a lone brace, a stray quote or an unbalanced fragment in one piece.
+bool _isJsonStructural(int c) =>
+    c == 0x7B || c == 0x7D || c == 0x5B || c == 0x5D || c == 0x22; // { } [ ] "
+
+/// True when the run carries something whose order needs protecting: a Latin letter, an ASCII digit,
+/// or a JSON-structural character. Punctuation and symbols alone do not qualify, and neither do
+/// Arabic-Indic digits, which are already right-to-left and stay in the Arabic text around them.
+bool _carriesOrder(List<int> r, int from, int to) {
   for (var i = from; i <= to; i++) {
     final c = r[i];
     if (_isLtrStrong(c)) return true;
     if (c >= 0x30 && c <= 0x39) return true;
+    if (_isJsonStructural(c)) return true;
   }
   return false;
 }
