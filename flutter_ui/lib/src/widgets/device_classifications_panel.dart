@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/device_classification.dart';
+import '../models/correction_contribution.dart';
+import 'correction_contribution_sheet.dart';
 
 const Map<String, Map<String, String>> _dc = {
   'title': {'ar': 'أجهزة على الشبكة', 'en': 'Devices on the network'},
@@ -140,6 +142,20 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     if (!mounted) return;
     _snack(ok ? 'savedLocally' : 'saveFailed');
     await _load();
+    if (ok && mounted) {
+      // 51.25: a correction the user just made can be shared with the catalog, but only after a review that shows
+      // exactly what leaves and names every network fact that stays. Nothing is uploaded: this build has no server.
+      final CorrectionContribution contribution = buildCorrectionContribution(<String, Object?>{
+        'printerId': d.printerId,
+        'modelName': d.name,
+        'ip': d.ip,
+        'bandLabel': d.bandLabel,
+        'kindLabel': label,
+        'confidence': d.confidence,
+        'correctedAtMs': DateTime.now().millisecondsSinceEpoch,
+      });
+      await showCorrectionContributionSheet(context, contribution: contribution, lang: widget.lang);
+    }
   }
 
   Future<void> _enterModel(DeviceClassificationVm d) async {

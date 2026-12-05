@@ -14,7 +14,6 @@ import '../widgets/device_classifications_panel.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
-import '../widgets/device_action.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_header.dart';
 import 's1_strings.dart';
@@ -93,59 +92,6 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
       }
     }
     if (mounted) setState(() => _scanStarting = false);
-  }
-
-  /// 51.23: the one action a device row offers, wired to the mechanism that already
-  /// exists behind the bridge - print opens the same journey the row tap opens, verify
-  /// asks the host to probe the candidate, ignore records the user's decision. Every
-  /// branch calls the bridge, and a call that fails says so instead of doing nothing.
-  Future<void> _runPrimaryAction(PrinterSummaryVm printer) async {
-    final DevicePrimaryAction action = devicePrimaryActionFor(
-      confidenceBand: printer.confidenceBand,
-    );
-    switch (action) {
-      case DevicePrimaryAction.print:
-        widget.bridge.selectPrinter(printer.id);
-        widget.setSection(
-          widget.bridge.preview.hasSource ? AppSection.printSetup : AppSection.printerDetails,
-        );
-        return;
-      case DevicePrimaryAction.verify:
-        await _deviceCall(printer, action, () => widget.bridge.verifyDevice(printer.id));
-        return;
-      case DevicePrimaryAction.ignore:
-        await _deviceCall(printer, action, () => widget.bridge.setDeviceIgnored(printer.id, true));
-        return;
-    }
-  }
-
-  /// One call, one busy window, one report when it does not take effect. The bridge
-  /// returns null when the host cannot do the thing at all, which is also a failure to
-  /// report rather than a silent no-op.
-  Future<void> _deviceCall(
-    PrinterSummaryVm printer,
-    DevicePrimaryAction action,
-    Future<Object?> Function() call,
-  ) async {
-    final lang = AppLocalizations.of(context).localeName;
-    _onCardBusy(printer.id, true);
-    try {
-      final Object? result = await call().timeout(_opTimeout);
-      if (!mounted) return;
-      if (result == null || result == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(deviceActionFailureMessage(action, lang))),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s1(lang, 'opTimeout'))),
-        );
-      }
-    } finally {
-      _onCardBusy(printer.id, false);
-    }
   }
 
   void _onCardBusy(String printerId, bool busy) {
@@ -581,12 +527,6 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
             },
             actions: _cardActions,
             busy: _busyPrinterIds.contains(printer.id),
-            // 51.23: one control, decided by the row's own state.
-            action: () => _runPrimaryAction(printer),
-            actionLabel: devicePrimaryActionLabel(
-              devicePrimaryActionFor(confidenceBand: printer.confidenceBand),
-              AppLocalizations.of(context).localeName,
-            ),
           ),
         );
       }
