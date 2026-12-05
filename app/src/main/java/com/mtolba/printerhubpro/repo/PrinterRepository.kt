@@ -1901,7 +1901,11 @@ class PrinterRepository(
             "decision" to e.decision.name,
             "networkId" to e.networkId,
             "networkReadable" to e.readable,
-            "scanBlocked" to scanBlockedByNetworkTrust
+            "scanBlocked" to scanBlockedByNetworkTrust,
+            // 42.4: the notice the UI shows before any sweep, and the bounds the sweep really uses (SweepPlan).
+            "scanNotice" to com.mtolba.printerhubpro.network.SweepPlan.SCAN_NOTICE,
+            "scanMaxHosts" to com.mtolba.printerhubpro.network.SweepPlan.MAX_HOSTS,
+            "scanMinIntervalMs" to com.mtolba.printerhubpro.network.SweepPlan.MIN_PROBE_INTERVAL_MS
         )
     }
 
