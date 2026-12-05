@@ -87,8 +87,16 @@ void main() {
   });
 
   testWidgets('Row42_3AllowAndMissingHostMethodDoNotBlock', (tester) async {
-    mock((c) async => {'decision': 'ALLOW', 'networkId': 'n'});
-    expect(await run(tester, TolbaBridge()), isTrue);
+    // 42.4 changed what ALLOW means: the host refuses a sweep until its notice has been shown and
+    // acknowledged, so an ALLOW that arrives with a notice starts the scan once the user continues.
+    // The blank-notice case is Row42_4ABlankNoticeBlocksTheScanInsteadOfStartingOneIntoARefusal, and it blocks.
+    mock((c) async => {'decision': 'ALLOW', 'networkId': 'n', 'scanNotice': 'Scans only your local network.'});
+    expect(
+      await run(tester, TolbaBridge(), during: () async => tester.tap(find.text('Understood, start the search'))),
+      isTrue,
+    );
+    // A host that does not answer at all does not block here: the host enforces its own rule and
+    // the sweep's refusal comes back to the UI as its own sentence (see the scan_policy backstop).
     mock((c) async => throw MissingPluginException());
     expect(await run(tester, TolbaBridge()), isTrue);
   });
