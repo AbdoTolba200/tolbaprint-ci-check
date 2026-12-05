@@ -709,6 +709,9 @@ class JobVm {
         progress: jobProgressFromMap(map),
         explanation: map['explanation']?.toString() ?? '',
         failureReason: map['failureReason']?.toString() ?? '',
+        // 50.45: the key the host journaled this job under. Without this the field stayed empty for every job and
+        // the failure block never offered the recovery button, because it is gated on the key being present.
+        submissionKey: map['submissionKey']?.toString() ?? '',
         canRetry: map['canRetry'] == true,
         canCancel: map['canCancel'] == true,
         truthfulEstimate: map['truthfulEstimate'] == true,

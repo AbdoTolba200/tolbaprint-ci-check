@@ -115,6 +115,10 @@ void main() {
     // The clause's own words on the door, not a shorter paraphrase of them.
     expect(find.text('Print the rest on another printer'), findsOneWidget);
 
+    // The failure block can sit below the fold on a short test surface; scroll it in before tapping so the tap
+    // lands on the button rather than on whatever is behind it.
+    await tester.ensureVisible(door);
+    await tester.pump();
     await tester.tap(door);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

@@ -109,6 +109,9 @@ void main() {
     await openSheet(tester);
     final control = find.byKey(const Key('recovery-resend-uncertain'));
     expect(control, findsOneWidget);
+    // The control is inside the sheet's scroll view and below the fold on a short test surface.
+    await tester.ensureVisible(control);
+    await tester.pump();
     await tester.tap(control);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -128,6 +131,8 @@ void main() {
 
   testWidgets('answering the second question sends with the target the user was shown', (tester) async {
     await openSheet(tester);
+    await tester.ensureVisible(find.byKey(const Key('recovery-resend-uncertain')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('recovery-resend-uncertain')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

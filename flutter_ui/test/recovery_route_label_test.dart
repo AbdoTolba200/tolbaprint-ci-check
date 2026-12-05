@@ -136,6 +136,10 @@ void main() {
     // offered when the plan does not already target it - the setup has to match the rule the test is testing.
     plan = {'ok': true, 'plan': planMap(targetPrinterId: 'prn-1')};
     await openSheet(tester, TolbaBridge());
+    // The picker sits inside the sheet's scroll view; on a short test surface it is below the fold, and a tap
+    // there lands on the sheet background instead of the row. Scroll it into view, then tap what is on screen.
+    await tester.ensureVisible(find.byKey(const Key('recovery-pick-prn-2')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));

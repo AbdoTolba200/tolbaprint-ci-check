@@ -494,9 +494,7 @@ class MainActivity : ComponentActivity() {
             val settings by repo.settings.collectAsState(initial = AppSettings())
             val sharedUris by incomingUrisFlow.collectAsState()
 
-            // 50.51: one place decides where a launch shortcut lands, so a new shortcut cannot quietly open the splash
-            // and be counted as wired. See InitialScreen for what each action maps to and why.
-            var currentScreen by remember { mutableStateOf(InitialScreen.forAction(intent?.action)) }
+            var currentScreen by remember { mutableStateOf(if (intent?.action == QuickPrintWidgetProvider.ACTION_QUICK_PRINT) AppScreen.PRINT else AppScreen.SPLASH) }
             var selectedPrinter by remember { mutableStateOf<PrinterDevice?>(null) }
             var scanResults by remember { mutableStateOf<List<PrinterDevice>>(emptyList()) }
             var scanning by remember { mutableStateOf(false) }
