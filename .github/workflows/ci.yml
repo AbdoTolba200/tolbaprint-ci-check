@@ -485,6 +485,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            mkdir -p "$ARTIFACTS"
             # Non-streaming install: the streamed path failed on the Linux rig with a broken pipe to the
             # package service, and this job installs the same APK with the same steps.
             echo "boot_completed=1" > "$ARTIFACTS/boot-completed.txt"
@@ -495,10 +499,6 @@ jobs:
               exit 1
             fi
             echo "::endgroup::"
-          script: |
-            set -euo pipefail
-            mkdir -p "$ARTIFACTS"
-            adb install -r "$APK"
             adb shell pm clear com.mtolba.printerhubpro
             adb shell ip -4 addr show wlan0 | tee "$ARTIFACTS/wlan0.txt"
             if ! adb shell ip -4 addr show wlan0 | grep -q '10.0.2.15/24'; then
