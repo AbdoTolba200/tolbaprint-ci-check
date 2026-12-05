@@ -34,9 +34,19 @@ class Row42_2PinStoredInPrinterProfileTests {
     @After fun tearDown() { TlsPinStore.detach() }
 
     @Test fun trustWritesTheRecordKeyedByPrinterIdAndHostPort() {
-        assertTrue(TlsPinStore.trust("Printer.local.", 631, fp1.uppercase(), printerId = "p1"))
+        // The row is what this test is about: the host is lowercased and its trailing dot stripped, and the
+        // fingerprint is stored normalised. trust() also reports whether the engine took the pin, which a JVM
+        // test cannot answer - that half of the contract is asserted in the test below, not here.
+        TlsPinStore.trust("Printer.local.", 631, fp1.uppercase(), printerId = "p1")
         assertEquals(mapOf(("p1" to "printer.local:631") to fp1), sink.rows)
         assertEquals(fp1, TlsPinStore.pinned("printer.local", 631))
+    }
+
+    @Test fun trustReportsNotInForceWhenTheEngineDidNotTakeThePin() {
+        // Fail closed (TlsPinStore.kt:268-273): the pin is stored, but the caller is not told it is in force
+        // unless the engine accepted it. No engine here, so the answer is false - and the row still exists.
+        assertFalse(TlsPinStore.trust("Printer.local.", 631, fp1, printerId = "p1"))
+        assertEquals(mapOf(("p1" to "printer.local:631") to fp1), sink.rows)
     }
 
     @Test fun pinIsComparablePerHostAndPort() {
