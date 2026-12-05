@@ -96,7 +96,7 @@ jobs:
           ram-size: 3072M
           emulator-boot-timeout: 1500
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -cores 4 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash tools/rig/emulator-body.sh
       - name: Upload what the rig saw
         if: always()
