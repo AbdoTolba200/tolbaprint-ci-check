@@ -114,7 +114,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         ..showSnackBar(SnackBar(
           content: Text(
             result.message.isNotEmpty
-                ? applyNumerals('${l10n.printerTestPageSent} (${result.message})',
+                ? applyNumerals('${l10n.printerTestPageSent} (${isolateValue(result.message)})',
                     widget.bridge.numerals.value)
                 : l10n.printerTestPageSent,
           ),
@@ -122,7 +122,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     } else {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(_opError(result))));
+        ..showSnackBar(SnackBar(content: BidiText(_opError(result))));
     }
   }
 
@@ -148,7 +148,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     } else {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(_opError(result))));
+        ..showSnackBar(SnackBar(content: BidiText(_opError(result))));
     }
   }
 
@@ -234,7 +234,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                           items: printers
                               .map((p) => DropdownMenuItem(
                                     value: p.id,
-                                    child: Text(
+                                    child: BidiText(
                                       p.displayName,
                                       style: const TextStyle(
                                           fontSize: 13, fontWeight: FontWeight.bold),
@@ -497,7 +497,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(steps[i], style: const TextStyle(fontSize: 14, height: 1.4))),
+                  // The host's own next steps: Arabic in an English interface reads in its own direction.
+                  Expanded(child: BidiText(steps[i], style: const TextStyle(fontSize: 14, height: 1.4))),
                 ],
               ),
             ),

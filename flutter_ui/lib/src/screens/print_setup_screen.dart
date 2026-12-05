@@ -237,12 +237,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       ...(v?.violations ?? const [])
           .map((x) => x.reason.isEmpty ? x.field : '${x.field}: ${x.reason}'),
     ].where((s) => s.isNotEmpty).join('; ');
+    // The reasons are the host's own words, some of them with a field name in front of them: the value goes
+    // in as one placeholder, and the finished line reads in its own direction.
     final text = reasons.isEmpty
         ? l10n.setupValidationNotChecked
-        : '${l10n.setupValidationBlocked} $reasons';
+        : '${l10n.setupValidationBlocked} ${isolateValue(reasons)}';
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(key: const ValueKey('setup-validation-blocked'), content: Text(text)));
+      ..showSnackBar(SnackBar(key: const ValueKey('setup-validation-blocked'), content: BidiText(text)));
   }
 
   String _docKind = '';
@@ -821,14 +823,16 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              // The document's own name, as the host recorded it: Arabic-first names with a
+                              // Latin model inside them read in their own direction.
+                              BidiText(
                                 setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
                                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 4),
-                              Text(
+                              BidiText(
                                 selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified,
                                 style: TextStyle(
                                   color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
@@ -1269,12 +1273,17 @@ class _SupportMark extends StatelessWidget {
           color: color,
         ),
         const SizedBox(width: 4),
-        BidiText(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: color,
+        // The label is a printer's own words ("not reported by this printer") and the row sits in a
+        // narrow field, so it must be able to wrap instead of overflowing. p40 was the first patch to
+        // put this mark inside the scaling field and it overflowed by 14 px at 400 wide.
+        Flexible(
+          child: BidiText(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
           ),
         ),
       ],

@@ -10,6 +10,7 @@ import '../screens/brain_strings.dart';
 import '../dialect/dialect_rebuild.dart';
 import 'fault_escalation_block.dart';
 import 'fault_fix_animation.dart';
+import 'bidi_text.dart';
 
 /// The two words that mark the vendor's error-code table as the source. Kept here rather than in the
 /// shared string table so this change adds no key to it and touches no parity test or dialect map.
@@ -131,7 +132,7 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
               FaultFixAnimation(appAction: _result.dbAppAction),
               if (_result.dbMeaning(lang).isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text(_result.dbMeaning(lang), key: const Key('fault-db-meaning')),
+                BidiText(_result.dbMeaning(lang), key: const Key('fault-db-meaning')),
               ],
               for (final step in _result.dbSteps(lang).asMap().entries) ...[
                 const SizedBox(height: 4),
@@ -140,7 +141,7 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${step.key + 1}. '),
-                    Expanded(child: Text(step.value)),
+                    Expanded(child: BidiText(step.value)),
                   ],
                 ),
               ],

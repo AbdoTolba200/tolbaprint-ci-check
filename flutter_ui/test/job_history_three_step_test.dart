@@ -80,14 +80,16 @@ void main() {
       home: Scaffold(body: JobHistoryScreen(bridge: bridge, setSection: sections.add)),
     ));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    // The row enters through StaggeredEntrance (150ms fade, up to 180ms delay). A tap during the
+    // fade lands on the scroll view instead of the control, so the entrance is finished first.
+    await tester.pump(const Duration(milliseconds: 250));
 
     final Finder reprint = find.byKey(const Key('history-reprint-job-1'));
     await tester.ensureVisible(reprint);
     await tester.pump();
     await tester.tap(reprint);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 250));
     return sections;
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/network_trust.dart';
+import 'bidi_text.dart';
 
 const Map<String, Map<String, String>> _trustStrings = {
   'askTitle': {'ar': 'هل تثق في هذه الشبكة؟', 'en': 'Do you trust this network?'},
@@ -45,7 +46,7 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
         // sweep without the acknowledgement, so scanning here would reach the user as "no printers found".
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'noticeMissing')),
+            content: BidiText(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'noticeMissing')),
           ));
         }
         return false;
@@ -56,7 +57,7 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           title: Text(trustText(lang, 'noticeTitle')),
-          content: SingleChildScrollView(child: Text(trust.scanNotice, key: const ValueKey('scan-notice-text'))),
+          content: SingleChildScrollView(child: BidiText(trust.scanNotice, key: const ValueKey('scan-notice-text'))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trustText(lang, 'cancel'))),
             FilledButton(
@@ -74,7 +75,7 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
     case NetworkTrustDecision.blockPublic:
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'blocked')),
+          content: BidiText(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'blocked')),
         ));
       }
       return false;
@@ -91,7 +92,7 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
               Text(trustText(lang, 'askBody')),
               if (trust.scanNotice.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text(trust.scanNotice),
+                BidiText(trust.scanNotice),
               ],
             ],
           ),

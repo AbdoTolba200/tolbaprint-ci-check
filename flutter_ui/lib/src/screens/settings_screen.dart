@@ -536,7 +536,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
-          content: Text(
+          content: BidiText(
             _opErrorText(result.error, result.message, result.available),
           ),
         ));
@@ -768,7 +768,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           hint: Text(sc(lang, 'defaultPrinterNone')),
           items: [
             for (final p in printers)
-              DropdownMenuItem(value: p.id, child: Text(p.displayName, overflow: TextOverflow.ellipsis)),
+              // The same control as print_setup_screen.dart's printer dropdown, which already isolates the name.
+              DropdownMenuItem(value: p.id, child: BidiText(p.displayName, overflow: TextOverflow.ellipsis)),
           ],
           onChanged: (id) async {
             if (id == null || id == current) return;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/print_decision.dart';
 import 'banner.dart';
 import 'print_decision_strings.dart';
+import 'bidi_text.dart';
 
 /// Read-only print plan: which printer and tray the engine would use, why,
 /// warnings with their source, and the other printers. It never switches
@@ -141,7 +142,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   OutlinedButton(
                     key: const ValueKey('decision-use-chosen'),
                     onPressed: () => widget.onUsePrinter(d.chosenPrinterId),
-                    child: Text('${t('useSuggested')}: ${d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName}'),
+                    child: Text('${t('useSuggested')}: ${isolateValue(d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName)}'),
                   ),
                 ],
               ],
@@ -152,7 +153,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
               if (d.explanation.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text(t('engineText'), style: TextStyle(fontSize: 11, color: cs.outline)),
-                for (final line in d.explanation) Text(line, style: const TextStyle(fontSize: 13)),
+                for (final line in d.explanation) BidiText(line, style: const TextStyle(fontSize: 13)),
               ],
               if (d.warnings.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -162,7 +163,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   InlineBanner(
                     variant: InlineBannerVariant.warning,
                     dense: true,
-                    message: w.source.isEmpty ? w.text : '${w.text}\n${t('source')}: ${w.source}',
+                    message: w.source.isEmpty ? w.text : '${w.text}\n${t('source')}: ${isolateValue(w.source)}',
                   ),
                   const SizedBox(height: 6),
                 ],
@@ -178,7 +179,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                           ? null
                           : OutlinedButton(
                               onPressed: () => widget.onUsePrinter(c.printerId),
-                              child: Text('${t('useSuggested')}: ${c.name.isEmpty ? c.printerId : c.name}'),
+                              child: Text('${t('useSuggested')}: ${isolateValue(c.name.isEmpty ? c.printerId : c.name)}'),
                             )),
                   ],
                 ),
@@ -222,7 +223,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
         padding: const EdgeInsets.only(top: 6),
         child: Row(children: [
           Text('$label: ', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+          Expanded(child: BidiText(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
         ]),
       );
 
@@ -260,9 +261,9 @@ Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> 
             Text(t('changedBody')),
             const SizedBox(height: 10),
             for (final c in changes) ...[
-              Text(c.text, style: const TextStyle(fontWeight: FontWeight.w700)),
+              BidiText(c.text, style: const TextStyle(fontWeight: FontWeight.w700)),
               if (c.source.isNotEmpty)
-                Text('${t('source')}: ${c.source}', style: const TextStyle(fontSize: 11)),
+                Text('${t('source')}: ${isolateValue(c.source)}', style: const TextStyle(fontSize: 11)),
               const SizedBox(height: 8),
             ],
           ],
@@ -303,14 +304,14 @@ Future<bool> showRuledOutChoiceDialog(BuildContext context, DecisionCandidate pr
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+            BidiText(name, style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             Text(t('ruledOutBody')),
             const SizedBox(height: 6),
             if (printer.reasons.isEmpty)
               Text(t('ruledOutNoReason'))
             else
-              for (final r in printer.reasons) Text(r, style: const TextStyle(fontWeight: FontWeight.w700)),
+              for (final r in printer.reasons) BidiText(r, style: const TextStyle(fontWeight: FontWeight.w700)),
           ],
         ),
       ),

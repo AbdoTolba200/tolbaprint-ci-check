@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'bidi_text.dart';
 
 /// Standard content card with a header (title + optional trailing action) and
 /// consistent padding/radius. Use this for grouped content instead of raw
@@ -51,15 +52,21 @@ class SectionCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    // The title and subtitle are usually the app's own words, but not always: the
+                    // diagnostics screen puts the selected printer's name here. BidiText isolates the Latin
+                    // runs inside a mixed string, which is the only thing that changes: textAlign is pinned to
+                    // start so the header keeps the alignment the card has always had.
+                    BidiText(title,
+                        style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.start),
                     if (subtitle != null && subtitle!.isNotEmpty) ...[
                       const SizedBox(height: 2),
-                      Text(
+                      BidiText(
                         subtitle!,
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
                             ?.copyWith(color: muted),
+                        textAlign: TextAlign.start,
                       ),
                     ],
                   ],

@@ -4,6 +4,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/device_classification.dart';
 import '../models/correction_contribution.dart';
 import 'correction_contribution_sheet.dart';
+import 'bidi_text.dart';
 
 const Map<String, Map<String, String>> _dc = {
   'title': {'ar': 'أجهزة على الشبكة', 'en': 'Devices on the network'},
@@ -105,13 +106,13 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
                     for (final r in e.evidence)
                       ListTile(
                         dense: true,
-                        title: Text(r.claim),
-                        subtitle: Text('${r.source}${r.readAtText.isEmpty ? '' : ' · ${r.readAtText}'}'),
+                        title: BidiText(r.claim),
+                        subtitle: BidiText('${r.source}${r.readAtText.isEmpty ? '' : ' · ${r.readAtText}'}'),
                       ),
                     if (e.contradictions.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(dcText(widget.lang, 'against'), style: Theme.of(ctx).textTheme.labelLarge),
-                      for (final c in e.contradictions) ListTile(dense: true, title: Text(c)),
+                      for (final c in e.contradictions) ListTile(dense: true, title: BidiText(c)),
                     ],
                   ],
                 ),

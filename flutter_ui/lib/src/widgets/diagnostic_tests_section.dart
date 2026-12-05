@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/diagnostic_test.dart';
+import 'bidi_text.dart';
 
 /// Rows 12.2-12.4: each test on its own card with name, status, duration, result, failure
 /// reason and timestamp. Status is an icon plus a word, never colour alone (row 50.76).
@@ -55,6 +56,9 @@ class DiagnosticTestsSection extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               child: Semantics(
                 container: true,
+                // Not isolated on purpose: this is a spoken label, not a painted line. Screen readers do
+                // their own bidi, and an isolate mark inside a spoken string risks being read aloud. The
+                // three visual lines below carry the isolation instead.
                 label: '${t.name}. ${diagnosticStatusLabel(t.status, l)}. ${t.result}'
                     '${t.failureReason.isEmpty ? '' : '. ${t.failureReason}'}',
                 child: ExcludeSemantics(
@@ -64,14 +68,14 @@ class DiagnosticTestsSection extends StatelessWidget {
                       Row(children: [
                         Icon(iconFor(t.status), size: 20),
                         const SizedBox(width: 8),
-                        Expanded(child: Text(t.name, style: const TextStyle(fontWeight: FontWeight.w700))),
+                        Expanded(child: BidiText(t.name, style: const TextStyle(fontWeight: FontWeight.w700))),
                         Text(diagnosticStatusLabel(t.status, l)),
                       ]),
                       const SizedBox(height: 6),
-                      Text(t.result),
+                      BidiText(t.result),
                       if (t.failureReason.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        Text(t.failureReason, style: Theme.of(context).textTheme.bodySmall),
+                        BidiText(t.failureReason, style: Theme.of(context).textTheme.bodySmall),
                       ],
                       if (t.fault != DiagnosticFault.none) ...[
                         const SizedBox(height: 4),

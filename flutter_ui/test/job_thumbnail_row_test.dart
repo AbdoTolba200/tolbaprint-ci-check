@@ -80,7 +80,9 @@ void main() {
       home: Scaffold(body: JobHistoryScreen(bridge: bridge, setSection: (AppSection _) {})),
     ));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    // Four rows enter through StaggeredEntrance: 150ms fade, delays 0/60/120/180ms. Pump past all of
+    // them, or the test ends with the entrance timers still pending and fails on that alone.
+    await tester.pump(const Duration(milliseconds: 250));
 
     // Each job has a different state, so each state key appears exactly once.
     expect(find.byKey(const Key('job-thumb-none')), findsOneWidget,

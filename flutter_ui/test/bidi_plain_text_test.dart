@@ -13,6 +13,8 @@ import 'package:tolbaprint_flutter_ui/src/screens/job_history_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/manual_add_printer_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/share_confirm_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/queue_and_security.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/failure_reroute_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/history_tiles.dart';
@@ -136,6 +138,51 @@ void main() {
     await finish(t, b);
   });
 
+  testWidgets('banner: a host message with a Latin model inside it reads in its own direction', (t) async {
+    tall(t);
+    await t.pumpWidget(englishScroll(const InlineBanner(
+      variant: InlineBannerVariant.warning,
+      message: 'طابعة المكتب HP LaserJet لا تستجيب',
+    )));
+    final w = lineShowing(t, 'لا تستجيب');
+    expect(w, isNotNull, reason: 'the banner shows the host message');
+    expect(w!.data, contains('\u2068'), reason: 'the Latin model inside the message is isolated');
+    expect(w.textDirection, TextDirection.rtl,
+        reason: 'the message reads in its own direction, not the interface direction');
+  });
+
+  testWidgets('queue tile: an Arabic printer name beside a Latin state reads in its own direction', (t) async {
+    tall(t);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getQueueRows') {
+        return {
+          'rows': [
+            {
+              'jobId': 'j1',
+              'printerId': 'p1',
+              'printerName': printer,
+              'state': 'PRINTING',
+              'priority': 'NORMAL',
+              'estimateConfidence': 'confirmed',
+              'progressPercent': 20,
+            },
+          ],
+        };
+      }
+      return null;
+    });
+    final b = TolbaBridge();
+    await t.pumpWidget(english(QueuePanel(bridge: b, lang: 'en')));
+    await t.pumpAndSettle();
+    final w = lineShowing(t, 'طابعة المكتب');
+    expect(w, isNotNull, reason: 'the queue shows the job row');
+    expect(w!.data, contains('\u2068'), reason: 'the Latin state token beside the name is isolated');
+    expect(w.textDirection, TextDirection.rtl,
+        reason: 'the name reads in its own direction, not the interface direction');
+    b.dispose();
+  });
+
   testWidgets('job details: the subtitle reads in its own direction', (t) async {
     tall(t);
     final b = await boot();
@@ -153,6 +200,43 @@ void main() {
     await t.pumpAndSettle();
     expectOwnDirection(t, 'M404dn');
     expectOwnDirection(t, 'طابعة المكتب');
+    await finish(t, b);
+  });
+
+  testWidgets('job details: a recorded host value reads in its own direction', (t) async {
+    tall(t);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getBootstrap') {
+        return {
+          'printers': [printerMap()],
+          'jobs': [job()],
+          'settings': const {},
+        };
+      }
+      if (call.method == 'getJobDetails') {
+        return {
+          'lines': [
+            {'label': 'Printer', 'value': printer, 'recorded': true},
+          ],
+        };
+      }
+      return null;
+    });
+    final b = TolbaBridge();
+    await b.bootstrap();
+    b.selectJob('j1');
+    await t.pumpWidget(english(JobDetailsScreen(bridge: b, setSection: (_) {})));
+    await t.pumpAndSettle();
+    // Scoped to the detail row, not the header: the header already isolates the printer name, so a finder
+    // that took the first line carrying the name would pass without this row being fixed at all.
+    final row = find.byKey(const ValueKey('job-detail-line-0'));
+    final value = t
+        .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+        .firstWhere((w) => (w.data ?? '').contains('طابعة المكتب'));
+    expect(value.data, contains('\u2068'), reason: 'the recorded value isolates the Latin model inside the name');
+    expect(value.textDirection, TextDirection.rtl,
+        reason: 'the recorded value reads in its own direction, not the interface direction');
     await finish(t, b);
   });
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
 import 'status_chip.dart';
+import 'bidi_text.dart';
 
 class DiagnosticRow extends StatelessWidget {
   const DiagnosticRow({super.key, required this.item});
@@ -20,11 +21,11 @@ class DiagnosticRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  BidiText(item.title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
-                  Text(item.summary, style: Theme.of(context).textTheme.bodyMedium),
+                  BidiText(item.summary, style: Theme.of(context).textTheme.bodyMedium),
                   const SizedBox(height: 8),
-                  Text(item.technicalValue, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).hintColor)),
+                  BidiText(item.technicalValue, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).hintColor)),
                 ],
               ),
             ),

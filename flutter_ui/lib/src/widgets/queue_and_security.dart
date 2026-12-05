@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/queue_health.dart';
 import '../models/queue_rows.dart';
+import 'bidi_text.dart';
 
 const Map<String, Map<String, String>> _qs = {
   'queueTitle': {'ar': 'الطابور', 'en': 'Queue'},
@@ -127,7 +128,7 @@ class _QueuePanelState extends State<QueuePanel> {
         if (h != null && h.ok)
           for (final l in h.lines)
             Text(
-              '${l.jobId}: ${healthKindText(lang, l.kind)}${l.detail.isEmpty ? '' : ' - ${l.detail}'}',
+              '${l.jobId}: ${healthKindText(lang, l.kind)}${l.detail.isEmpty ? '' : ' - ${isolateValue(l.detail)}'}',
               key: ValueKey('queue-health-${l.jobId}'),
             ),
       ],
@@ -146,7 +147,7 @@ class _QueuePanelState extends State<QueuePanel> {
     if (s == null || s.printerId == r.printerId) return const [];
     return [
       Text(
-        '${qsText(lang, 'suggest')}: ${s.printerName}. ${qsText(lang, 'suggestNote')}',
+        '${qsText(lang, 'suggest')}: ${isolateValue(s.printerName)}. ${qsText(lang, 'suggestNote')}',
         key: ValueKey('queue-suggestion-${r.jobId}'),
       ),
     ];
@@ -167,7 +168,7 @@ class _QueuePanelState extends State<QueuePanel> {
         for (final r in rows)
           ListTile(
             key: ValueKey('queue-${r.jobId}'),
-            title: Text('${r.printerName} · ${r.state}'),
+            title: BidiText('${r.printerName} · ${r.state}'),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

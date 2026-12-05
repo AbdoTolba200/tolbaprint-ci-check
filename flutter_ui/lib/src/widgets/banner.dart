@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'bidi_text.dart';
 
 /// Inline alert banner: info / warning / critical, with icon, message and an
 /// optional action. Messages are caller-provided (localized); the banner never
@@ -65,7 +66,9 @@ class InlineBanner extends StatelessWidget {
           ),
           const SizedBox(width: TolbaSpacing.md),
           Expanded(
-            child: Text(
+            // A host message can mix Arabic with a model, an IP or a path, so it reads in its own direction and
+            // the Latin runs inside it stay in order. An English-only message comes back byte-identical.
+            child: BidiText(
               message,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,

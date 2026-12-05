@@ -96,7 +96,7 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
                     ListTile(
                       key: Key('share-pick-${p.id}'),
                       leading: const Icon(Icons.print_outlined),
-                      title: Text(p.displayName),
+                      title: BidiText(p.displayName),
                       subtitle: p.ipAddress.isEmpty ? null : BidiText(p.ipAddress),
                       trailing: p.isDefault ? const Icon(Icons.push_pin_rounded) : null,
                       onTap: () => Navigator.of(sheetContext).pop(p),
@@ -262,6 +262,9 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
                   ],
                   if ((error ?? '').isNotEmpty) ...[
                     const SizedBox(height: 8),
+                    // Left alone on purpose: error is the host's own words, and the banner isolates its
+                    // message now (banner.dart). Wrapping it here as well would nest two isolates around the
+                    // same string, which does not add order and makes the marks harder to reason about.
                     InlineBanner(
                       key: const Key('share-error'),
                       variant: InlineBannerVariant.critical,

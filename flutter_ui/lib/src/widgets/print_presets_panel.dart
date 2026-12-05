@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/print_presets.dart';
+import 'bidi_text.dart';
 
 /// Rows 7.3/7.4: the printer's presets, exactly as the host reports them for this printer.
 ///
@@ -168,7 +169,8 @@ class _PrintPresetsPanelState extends State<PrintPresetsPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                // A preset name is the user's own text and can be any script: it gets the same treatment as a printer name.
+                BidiText(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text(status, key: ValueKey('stored-preset-status-${s.name}'), style: Theme.of(context).textTheme.labelSmall),
               ],
             ),

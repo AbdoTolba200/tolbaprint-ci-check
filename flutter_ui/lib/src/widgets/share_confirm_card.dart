@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/quick_print.dart';
+import 'bidi_text.dart';
 
 /// 50.3: one confirm card for a shared file. File name, page count, the
 /// default printer, the settings summary, a Print button and an Edit button that
@@ -45,7 +46,7 @@ class ShareConfirmCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(data.fileName,
+            BidiText(data.fileName,
                 key: const Key('share-file'),
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
@@ -55,7 +56,7 @@ class ShareConfirmCard extends StatelessWidget {
                     : quickPrintText(l, 'unknownPages'),
                 key: const Key('share-pages')),
             const SizedBox(height: 4),
-            Text(
+            BidiText(
                 data.printerName.isNotEmpty
                     ? data.printerName
                     : quickPrintText(l, 'noPrinter'),

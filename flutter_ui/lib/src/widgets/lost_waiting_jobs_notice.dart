@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/lost_waiting_jobs.dart';
 import 'banner.dart';
+import 'bidi_text.dart';
 
 /// One-time notice for prints that were waiting and never sent. Shows nothing
 /// when there are none or the host does not support the call. Dismissing asks
@@ -42,7 +43,9 @@ class _LostWaitingJobsNoticeState extends State<LostWaitingJobsNotice> {
       child: InlineBanner(
         key: const ValueKey('lost-waiting-jobs'),
         variant: InlineBannerVariant.warning,
-        message: lostWaitingJobsMessage(lang, _jobs.length, printers: printers),
+        // Each name is isolated where it enters the sentence, not in the message builder: the builder is a
+        // plain string function in models/ and stays free of display marks.
+        message: lostWaitingJobsMessage(lang, _jobs.length, printers: printers.map(isolateValue).toList(growable: false)),
         actionLabel: lostWaitingJobsDismissLabel(lang),
         onAction: () {
           setState(() => _jobs = const []);

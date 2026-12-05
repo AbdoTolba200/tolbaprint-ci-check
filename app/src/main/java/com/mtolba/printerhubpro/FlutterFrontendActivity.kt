@@ -3192,11 +3192,11 @@ class FlutterFrontendActivity : FlutterActivity() {
      */
     private fun outcomeOf(
         result: Map<String, Any?>
-    ): Pair<com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome, String> = when {
-        result["submitted"] == true -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.PRINTED to ""
-        result["held"] == true -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.HELD to
+    ): Pair<com.mtolba.printerhubpro.printing.Outcome, String> = when {
+        result["submitted"] == true -> com.mtolba.printerhubpro.printing.Outcome.PRINTED to ""
+        result["held"] == true -> com.mtolba.printerhubpro.printing.Outcome.HELD to
             result["holdId"]?.toString().orEmpty()
-        else -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.UNCERTAIN to
+        else -> com.mtolba.printerhubpro.printing.Outcome.UNCERTAIN to
             (result["error"]?.toString() ?: result["failureCode"]?.toString().orEmpty())
                 .ifBlank { "NOT_CONFIRMED" }
     }

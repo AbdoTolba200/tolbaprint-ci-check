@@ -91,7 +91,9 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                         children: [
                           Text(lines[i].label, style: Theme.of(context).textTheme.labelMedium),
                           const SizedBox(height: 2),
-                          Text(
+                          // The value is whatever the host recorded for this job (a printer, a tray, its own
+                          // words for why it failed): it reads in its own direction. The label above is ours.
+                          BidiText(
                             lines[i].recorded ? lines[i].value : l10n.jobDetailsNotRecorded,
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
