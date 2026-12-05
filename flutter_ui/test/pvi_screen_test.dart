@@ -597,8 +597,10 @@ void main() {
       // Honest availability banner with the real error code.
     expect(find.ancestor(of: find.textContaining('UNAVAILABLE'), matching: find.byType(InlineBanner)), findsOneWidget);
       expect(find.textContaining('UNAVAILABLE'), findsOneWidget);
-      // Legacy catalog hotspot still works (dot over the printer card image).
-      expect(find.byTooltip('حاضنة التونر'), findsOneWidget);
+      // 46.1: with no profile there is no image the catalog vouches for, so the hotspot is NOT a dot over a
+      // catalog candidate photo. It stays reachable as the honest list entry instead, and the sheet still opens.
+      expect(find.byTooltip('حاضنة التونر'), findsNothing);
+      expect(find.text('حاضنة التونر'), findsOneWidget);
       // Legacy ink gauges: 64% reported + honest Unknown for C.
       expect(find.text('64%'), findsOneWidget);
       expect(find.text('غير معروف'), findsWidgets);

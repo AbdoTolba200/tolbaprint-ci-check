@@ -380,8 +380,12 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
   String? _selectedPviComponentId;
   ComponentHotspotVm? _activeHotspot;
 
-  bool get _hasRealImage =>
-      widget.printer.imageUrl.isNotEmpty || widget.heroImageOverride != null;
+  /// An image may be drawn on this path only when the caller supplied one it already resolved (the offline cache,
+  /// or a test harness). The printer's imageUrl is a catalog CANDIDATE (FlutterUiBridgeMapper sends
+  /// printer.catalogImageUrl), and 46.1 keeps a catalog photo off the screen unless the catalog vouches for it.
+  /// This path has no profile to vouch with, so the candidate is not drawn: the placeholder art and the component
+  /// list stand in, and no hotspot dot is placed on a picture nobody confirmed.
+  bool get _hasRealImage => widget.heroImageOverride != null;
 
   @override
   Widget build(BuildContext context) {
@@ -578,28 +582,6 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
                     children: [
                       if (widget.heroImageOverride != null)
                         widget.heroImageOverride!
-                      else if (_hasRealImage)
-                        // Same DPR-aware decode contract as the PVI canvas.
-                        Image.network(
-                          widget.printer.imageUrl,
-                          fit: BoxFit.contain,
-                          cacheWidth: _PviCanvas._pviCanvasDecodePx(context),
-                          errorBuilder: (_, __, ___) => const _FallbackPrinterArt(),
-                          loadingBuilder: (context, child, progress) {
-                            if (progress?.expectedTotalBytes == null ||
-                                (progress?.cumulativeBytesLoaded ?? 0) ==
-                                    (progress?.expectedTotalBytes ?? 1)) {
-                              return child;
-                            }
-                            return const Center(
-                              child: SizedBox(
-                                width: 28,
-                                height: 28,
-                                child: CircularProgressIndicator(strokeWidth: 2.4),
-                              ),
-                            );
-                          },
-                        )
                       else
                         const _FallbackPrinterArt(),
                       // Soft stage glow under the printer.
@@ -727,9 +709,14 @@ class _PviCanvas extends StatelessWidget {
   final bool showApproximateBadge;
   final ValueChanged<PviComponentVm> onComponentTap;
 
-  /// An image is rendered only when the core CONFIRMED it (source != "none").
-  /// `remoteUrl` alone is a candidate, never presented as the model.
-  bool get _hasConfirmedImage =>
+  /// 46.1: whether an image may be drawn at all is the host's decision now, not this widget's guess. The host sends
+  /// showImage, and the same decision is what keeps an unvouched photo off the screen, so the panel asks instead of
+  /// re-deriving it from the path it was handed. A host that predates the flag sends nothing, and then the old local
+  /// rule stands: a confirmed source with something to render.
+  bool get showImage => profile.image?.showImage ?? _confirmedBySource;
+
+  /// The old rule, kept for hosts that send no showImage. `remoteUrl` alone is a candidate, never the model.
+  bool get _confirmedBySource =>
       profile.image != null &&
       profile.image!.source.toLowerCase() != 'none' &&
       ((profile.image!.localPath?.isNotEmpty ?? false) ||
@@ -739,13 +726,15 @@ class _PviCanvas extends StatelessWidget {
   /// catalog/model art and the user's own photo. A device icon is a generic
   /// glyph — profile coordinates would be invented positions on it.
   bool get _showsPositionedMarkers =>
-      _hasConfirmedImage && profile.image!.source.toLowerCase() != 'device';
+      showImage && profile.image!.source.toLowerCase() != 'device';
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final positioned = profile.positionedComponents;
     final image = profile.image;
+    // The host's own words for the silhouette, in the language the app is in.
+    final placeholderLabel = image?.placeholderLabelFor(Localizations.localeOf(context).languageCode);
 
     return Stack(
       children: [
@@ -772,7 +761,7 @@ class _PviCanvas extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (_hasConfirmedImage) _buildImage(context) else const _FallbackPrinterArt(),
+                    if (showImage) _buildImage(context) else _FallbackPrinterArt(label: placeholderLabel),
                     if (_showsPositionedMarkers)
                       for (var i = 0; i < positioned.length; i++)
                         Positioned.fill(
@@ -2797,7 +2786,11 @@ class _TrayPainter extends CustomPainter {
 /// Honest generic printer artwork — used ONLY when no verified model image
 /// exists. Clearly labelled as a general representation, never as the model.
 class _FallbackPrinterArt extends StatelessWidget {
-  const _FallbackPrinterArt();
+  const _FallbackPrinterArt({this.label});
+
+  /// The host's placeholder label (46.1). Null keeps the caption this panel has always shown, which is what the
+  /// legacy paths and a host that predates the flag get.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -2818,7 +2811,7 @@ class _FallbackPrinterArt extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل',
+          label ?? 'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,

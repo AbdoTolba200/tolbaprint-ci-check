@@ -8,6 +8,7 @@ import '../guides/guide_screen.dart';
 import '../guides/guide_strings.dart';
 import '../screens/brain_strings.dart';
 import '../dialect/dialect_rebuild.dart';
+import 'fault_escalation_block.dart';
 
 /// The two words that mark the vendor's error-code table as the source. Kept here rather than in the
 /// shared string table so this change adds no key to it and touches no parity test or dialect map.
@@ -140,6 +141,17 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                 ),
               ],
             ],
+            // What to offer after the first fix: "that did not work", the fixes already tried, and the
+            // web answer marked unconfirmed once the maker's table has nothing left. The first fix above
+            // stays drawn: this block adds below it and never replaces it.
+            if (_result.hasDbAnswer)
+              FaultEscalationBlock(
+                key: const Key('fault-escalation'),
+                bridge: widget.bridge,
+                jobId: widget.jobId,
+                printerId: widget.printerId,
+                firstFixKey: _result.dbRecordRef,
+              ),
             if (guideForFault(
               _result.faultKey,
               category: _printer == null

@@ -327,6 +327,11 @@ class PviImageVm {
     required this.isVerifiedModel,
     required this.isRepresentative,
     required this.label,
+    this.showImage,
+    this.placeholder,
+    this.placeholderKind,
+    this.placeholderLabelAr,
+    this.placeholderLabelEn,
   });
 
   final String? localPath;
@@ -337,6 +342,16 @@ class PviImageVm {
   final bool isRepresentative;
   final String label;
 
+  /// 46.1: the host's own answer to "may an image be drawn at all", and it also decides which image that is.
+  /// Null when the host predates the flag; then the old local rule stands, so an older host keeps its images.
+  final bool? showImage;
+
+  /// What to draw instead when the host said no: a silhouette the UI draws itself, never a picture of a printer.
+  final String? placeholder;
+  final String? placeholderKind;
+  final String? placeholderLabelAr;
+  final String? placeholderLabelEn;
+
   factory PviImageVm.fromMap(Map<dynamic, dynamic> map) => PviImageVm(
         localPath: map['localPath']?.toString(),
         remoteUrl: map['remoteUrl']?.toString(),
@@ -345,10 +360,27 @@ class PviImageVm {
         isVerifiedModel: map['isVerifiedModel'] == true,
         isRepresentative: map['isRepresentative'] == true,
         label: map['label']?.toString() ?? '',
+        showImage: map['showImage'] is bool ? map['showImage'] as bool : null,
+        placeholder: map['placeholder']?.toString(),
+        placeholderKind: map['placeholderKind']?.toString(),
+        placeholderLabelAr: map['placeholderLabelAr']?.toString(),
+        placeholderLabelEn: map['placeholderLabelEn']?.toString(),
       );
 
+  /// The host's placeholder label for the language the app is in, or null when it sent none.
+  String? placeholderLabelFor(String languageCode) {
+    final ar = placeholderLabelAr?.trim() ?? '';
+    final en = placeholderLabelEn?.trim() ?? '';
+    if (languageCode == 'ar') return ar.isNotEmpty ? ar : (en.isNotEmpty ? en : null);
+    return en.isNotEmpty ? en : (ar.isNotEmpty ? ar : null);
+  }
+
+  /// A file on disk or a URL is not permission to draw it: when the host said the image may not be shown, nothing
+  /// is renderable, whatever path came with it.
   bool get hasRenderableImage =>
-      !isRepresentative && ((localPath?.isNotEmpty ?? false) || (remoteUrl?.isNotEmpty ?? false));
+      showImage != false &&
+      !isRepresentative &&
+      ((localPath?.isNotEmpty ?? false) || (remoteUrl?.isNotEmpty ?? false));
 }
 
 class PviModelProfileVm {

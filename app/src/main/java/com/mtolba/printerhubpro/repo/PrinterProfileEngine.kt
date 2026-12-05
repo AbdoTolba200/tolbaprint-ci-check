@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.core.mergeNoteSegments
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
@@ -94,7 +95,15 @@ object PrinterProfileEngine {
         printer.copy(
             healthSummary = "Virtual/Mobile Printer (Discovery-based)",
             lastStatusDetails = "Profiling failed: ${error.message?.take(60) ?: "Unknown error"} | Supports: $supportStr",
-            compatibilityNotes = "This is likely a virtual or mobile printer. Detected protocols: $supportStr",
+            // A failed profile is a reason to add a line, not to throw away what the row already knows. This used to
+            // replace the notes wholesale, so every save that fell back here (any device where the Rust core is not
+            // loaded, and every Robolectric test) dropped the catalog's provenance note and the protocol guidance
+            // with it, without anything having cleared them. Appending keeps the row's evidence and stays idempotent
+            // across repeated saves.
+            compatibilityNotes = mergeNoteSegments(
+                printer.compatibilityNotes,
+                "This is likely a virtual or mobile printer. Detected protocols: $supportStr"
+            ),
             modelProfileKey = "virtual_mobile_fallback"
         )
     }

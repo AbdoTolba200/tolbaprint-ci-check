@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
 import '../models/brain_models.dart';
+import '../models/fault_next_fix_vm.dart';
 import '../models/catalog_match_type.dart';
 import '../models/catalog_profile_vm.dart';
 import '../models/diagnostic_test.dart';
@@ -3362,6 +3363,28 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return raw == null
         ? const FaultExplanationVm.none()
         : FaultExplanationVm.fromMap(raw);
+  }
+
+  /// What to offer after the user says a fix did not work.
+  ///
+  /// The host decides everything here: whether an untried maker-table fix remains, whether to search the
+  /// web (only when none does, and only while the printer is online), and what the answer is. A web
+  /// answer comes back with `source: 'web'` and is drawn unconfirmed. Null means the host had nothing to
+  /// say, and the panel then shows no next fix rather than inventing one.
+  Future<FaultNextFixVm> faultNextFix({
+    String? jobId,
+    String printerId = '',
+    List<String> tried = const <String>[],
+  }) async {
+    final args = <String, dynamic>{'tried': tried};
+    final job = jobId;
+    if (job != null && job.isNotEmpty) {
+      args['jobId'] = job;
+    } else {
+      args['printerId'] = printerId;
+    }
+    final raw = await _brainCall('faultNextFix', args, 4);
+    return raw == null ? const FaultNextFixVm.none() : FaultNextFixVm.fromMap(raw);
   }
 
   /// Optional hints about the document, only what the app really knows.

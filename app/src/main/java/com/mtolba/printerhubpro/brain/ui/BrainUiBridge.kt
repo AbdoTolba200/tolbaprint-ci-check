@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.brain.DiagnosticsReading
 import com.mtolba.printerhubpro.brain.LocalText
 import com.mtolba.printerhubpro.brain.UnsupportedFinishing
 import com.mtolba.printerhubpro.faults.text.FaultDbPort
+import com.mtolba.printerhubpro.faults.flow.FaultNextFixPort
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -29,6 +30,7 @@ object BrainUiBridge {
     const val METHOD_SUGGEST_SETTINGS = "suggestSettings"
     const val METHOD_EXPLAIN_FAULT = "explainFault"
     const val METHOD_EXPLAIN_JOB_FAILURE = "explainJobFailure"
+    const val METHOD_FAULT_NEXT_FIX = "faultNextFix"
     const val METHOD_INTERPRET_REQUEST = "interpretRequest"
     const val METHOD_LIST_SAVED = "listSavedSuggestions"
     const val METHOD_DELETE_SAVED = "deleteSavedSuggestion"
@@ -41,6 +43,7 @@ object BrainUiBridge {
         METHOD_SUGGEST_SETTINGS,
         METHOD_EXPLAIN_FAULT,
         METHOD_EXPLAIN_JOB_FAILURE,
+        METHOD_FAULT_NEXT_FIX,
         METHOD_INTERPRET_REQUEST,
         METHOD_LIST_SAVED,
         METHOD_DELETE_SAVED,
@@ -80,6 +83,9 @@ object BrainUiBridge {
     @Volatile
     var faultDb: FaultDbPort? = null
 
+    /** What to offer after "that did not work". Null means the panel shows no next fix. */
+    var faultNext: FaultNextFixPort? = null
+
     private val ID_REGEX = Regex("^[A-Za-z0-9_.:-]{1,128}$")
 
     suspend fun handle(method: String, args: Map<*, *>): Map<String, Any?> {
@@ -89,6 +95,7 @@ object BrainUiBridge {
                 METHOD_SUGGEST_SETTINGS -> suggest(p, args)
                 METHOD_EXPLAIN_FAULT -> explain(p, args)
                 METHOD_EXPLAIN_JOB_FAILURE -> explainJob(p, args)
+                METHOD_FAULT_NEXT_FIX -> nextFix(args)
                 METHOD_INTERPRET_REQUEST -> interpret(p, args)
                 METHOD_LIST_SAVED -> list(p)
                 METHOD_DELETE_SAVED -> delete(p, args)
@@ -133,6 +140,22 @@ object BrainUiBridge {
     }
 
     /** Why a failed job failed, from that job's own words. Same reply shape as explainFault. */
+    /**
+     * What to offer after the user says a fix did not work. The port decides everything, including
+     * whether the web is asked at all; the bridge only parses the argument and hands it over.
+     */
+    private suspend fun nextFix(args: Map<*, *>): Map<String, Any?> {
+        val port = faultNext ?: return emptyMap()
+        val jobId = plainId(args["jobId"])
+        val printerId = plainId(args["printerId"]) ?: ""
+        val tried = (args["tried"] as? List<*>)
+            ?.mapNotNull { plainId(it) }
+            ?.take(32)
+            .orEmpty()
+        if (jobId == null && printerId.isEmpty()) return emptyMap()
+        return port.nextFix(jobId, printerId, tried)
+    }
+
     private suspend fun explainJob(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
         val id = plainId(args["jobId"]) ?: return fail("BAD_ARGUMENT")
         val db = faultDb?.jobFailureDetail(id) ?: emptyMap()

@@ -47,11 +47,18 @@ class PrinterImagePlaceholderTest {
         )
     }
 
+    /**
+     * The device's own evidence names the model the catalog does: IPP reports printer-make-and-model as
+     * "HP LaserJet Pro M404dn", vendor word included. That matters, because the gate re-derives the match from what
+     * the printer reports and never from catalogModelName, which is the row's earlier catalog answer. A fixture whose
+     * device evidence said only "LaserJet Pro M404dn" would describe a row the app cannot produce: the same exact
+     * matcher that writes catalogModelName would have found nothing to write.
+     */
     private fun printer(modelName: String = "HP LaserJet Pro M404dn"): PrinterDevice = PrinterDevice(
-        name = "HP printer",
+        name = "HP LaserJet Pro M404dn",
         ip = "192.168.1.20",
         brandHint = "HP",
-        modelHint = "LaserJet Pro M404dn",
+        modelHint = "HP LaserJet Pro M404dn",
         catalogModelName = modelName,
         catalogSource = "EXACT_MODEL",
         catalogImageUrl = "https://example.invalid/candidate.png"
@@ -92,6 +99,23 @@ class PrinterImagePlaceholderTest {
         assertNull(
             PrinterImagePlaceholder.verifiedCatalogImage(printer(modelName = "HP LaserJet Pro M4001dn"), catalog())
         )
+    }
+
+    @Test
+    fun row46_1_a_stale_catalog_name_does_not_earn_a_photo_the_device_contradicts() {
+        // The row the old fuzzy matcher left behind: the HP Smart Tank 7301 carrying the M404dn's catalog name and
+        // its EXACT_MODEL label. The device says it is a Smart Tank, so the gate must not put an M404dn photo beside
+        // that name. This is why the gate re-derives the match instead of trusting catalogModelName.
+        val smartTank = PrinterDevice(
+            name = "HP Smart Tank 7301",
+            ip = "10.44.0.7",
+            brandHint = "HP",
+            modelHint = "HP Smart Tank 7301",
+            catalogModelName = "HP LaserJet Pro M404dn",
+            catalogSource = "EXACT_MODEL",
+            catalogImageUrl = ""
+        )
+        assertNull(PrinterImagePlaceholder.verifiedCatalogImage(smartTank, catalog()))
     }
 
     @Test

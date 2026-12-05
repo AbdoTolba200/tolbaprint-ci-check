@@ -1455,6 +1455,18 @@ class PrinterRepository(
     }
 
     /**
+     * First contact with a printer is the moment the model catalog becomes worth having: the identity index bundled in
+     * the APK answers the name offline, and a downloaded catalog answers the rest. Fire and forget - the refresh runs on
+     * the holder's own background thread, does nothing unless a download or the 30-day check is due, and never blocks
+     * this call, so a printer appears whether or not a catalog is installed or reachable. The print path never calls it.
+     */
+    private fun requestCatalogRefreshIfDue() {
+        runCatching {
+            com.mtolba.printerhubpro.core.catalog.OpenPrintingCatalogHolder.refreshInBackground(context)
+        }
+    }
+
+    /**
      * [claimsCleared] says the incoming row's blank catalog fields are deliberate, because its stale claims were just
      * withdrawn (StaleCatalogClaims.kt). It defaults to the row's own in-memory mark, and a caller that copies the row
      * first has to pass it on, since copy() does not carry that mark.
@@ -2635,6 +2647,7 @@ class PrinterRepository(
             if (!shouldEnrich) {
                 profiled
             } else {
+                requestCatalogRefreshIfDue()
                 runCatching {
                     onlineIdentityResolver.enrich(
                         profiled,
@@ -2916,6 +2929,7 @@ class PrinterRepository(
         if (saveResult) {
             val profiled = PrinterProfileEngine.apply(updated)
             val enriched = if (allowOnlineEnrichment) {
+                requestCatalogRefreshIfDue()
                 runCatching {
                     onlineIdentityResolver.enrich(
                         profiled,
