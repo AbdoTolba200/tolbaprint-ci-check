@@ -171,9 +171,6 @@ void main() {
     // sheet refetches on rebuild - so this asserts the call that carries the pick, not an exact call count.
     expect(targets, contains('prn-2'),
         reason: 'the pick must rebuild the plan for prn-2; the calls the tap caused asked for $targets');
-    final asked = caused.firstWhere(
-        (c) => (c.arguments as Map<dynamic, dynamic>)['preferredTargetPrinterId'] == 'prn-2');
-
     await tester.tap(find.byKey(const Key('recovery-approve')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
