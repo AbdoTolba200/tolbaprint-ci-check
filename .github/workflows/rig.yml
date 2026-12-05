@@ -1,0 +1,113 @@
+# Lean emulator rig: no tests, no Flutter/Rust jobs. Free runners only.
+# apk_run_id: reuse the debug APK artifact of an earlier ci run instead of building (fast iteration).
+name: Emulator rig (lean)
+on:
+  push:
+    branches: [ rig-walk ]
+  workflow_dispatch:
+    inputs:
+      apk_run_id:
+        description: 'reuse app-debug-* artifact from this run id (empty = build)'
+        required: false
+        default: ''
+jobs:
+  build-apk:
+    if: ${{ github.event.inputs.apk_run_id == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: 3.47.7, channel: stable, cache: true }
+      - run: flutter pub get
+        working-directory: flutter_ui
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - run: cargo install cargo-ndk --locked
+      - run: chmod +x ./gradlew native/printer_core/build-android.sh
+      - run: ./gradlew :app:assembleDebug --console=plain --no-daemon
+      - name: Keep the x86_64 split only
+        run: |
+          mkdir -p /tmp/apk
+          for apk in app/build/outputs/apk/debug/*x86_64*.apk; do cp "$apk" "/tmp/apk/app-debug-${GITHUB_SHA::8}-x86_64-built.apk"; done
+          ls -l /tmp/apk
+      - uses: actions/upload-artifact@v4
+        with: { name: rig-apk, path: /tmp/apk/*.apk, if-no-files-found: error }
+  rig:
+    needs: [ build-apk ]
+    if: ${{ always() && (needs.build-apk.result == 'success' || needs.build-apk.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      ARTIFACTS: /tmp/artifacts
+      DISCOVERY_WAIT: '90'
+      SIM_HOST: 10.0.2.2
+      FLEET_LOG_DIR: /tmp/sim-fleet
+      ANDROID_I_WANT_MY_TCG: 'yes'
+      SETTLE_TIMEOUT: '90'
+      ADB_TIMEOUT: '90'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: APK from this run's build
+        if: ${{ github.event.inputs.apk_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with: { name: rig-apk, path: /tmp/apk }
+      - name: APK from an earlier run
+        if: ${{ github.event.inputs.apk_run_id != '' }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download ${{ github.event.inputs.apk_run_id }} -R ${{ github.repository }} -p 'app-debug-*' -D /tmp/apk-all
+          mkdir -p /tmp/apk; cp /tmp/apk-all/*/*x86_64*.apk /tmp/apk/ ; ls -l /tmp/apk
+      - name: Pick the x86_64 APK
+        run: |
+          apk=$(ls /tmp/apk/*x86_64*.apk | head -1); echo "APK=$apk" >> "$GITHUB_ENV"; ls -l "$apk"
+      - name: Start the printer fleet
+        run: |
+          mkdir -p /tmp/sim-fleet /tmp/artifacts
+          sudo python3 tools/printer-sim/fleet.py run --config tools/printer-sim/fleet.json --log-dir /tmp/sim-fleet > /tmp/sim-fleet/fleet.log 2>&1 &
+          for i in $(seq 1 30); do sudo python3 tools/printer-sim/fleet.py status --config tools/printer-sim/fleet.json && exit 0; sleep 1; done
+          echo "::error title=FLEET_DOWN::fleet never answered status"; exit 1
+      - name: Boot, install, launch, walk
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disk-size: 8192M
+          ram-size: 3072M
+          emulator-boot-timeout: 1500
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash tools/rig/emulator-body.sh
+      - name: Upload what the rig saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rig-walk-${{ github.run_id }}
+          path: |
+            /tmp/artifacts
+            /tmp/sim-fleet
+          if-no-files-found: warn
+      - run: sudo pkill -f 'printer-sim/fleet.py' || true
+        if: always()
