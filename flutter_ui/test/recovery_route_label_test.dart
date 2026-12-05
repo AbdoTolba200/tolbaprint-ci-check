@@ -84,6 +84,12 @@ void main() {
   });
 
   Future<void> openSheet(WidgetTester tester, TolbaBridge bridge) async {
+    // A tall surface: these sheets and the live job screen are scroll views whose
+    // children are built lazily, so on the default 800x600 the control under test is
+    // never built at all - ensureVisible cannot scroll to a widget that does not exist.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
     await bridge.refreshData();
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -139,6 +145,11 @@ void main() {
     // The picker sits inside the sheet's scroll view; on a short test surface it is below the fold, and a tap
     // there lands on the sheet background instead of the row. Scroll it into view, then tap what is on screen.
     await tester.ensureVisible(find.byKey(const Key('recovery-pick-prn-2')));
+    await tester.pump();
+    // The picker is disabled while the sheet is busy (recovery_plan_screen.dart:382
+    // enabled: !_busy), so a tap before it settles is a no-op and the plan is never
+    // rebuilt. Let the sheet finish first.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
     await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
     await tester.pump();

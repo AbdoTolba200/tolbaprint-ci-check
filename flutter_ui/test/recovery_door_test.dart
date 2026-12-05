@@ -96,6 +96,12 @@ void main() {
   });
 
   Future<TolbaBridge> pumpLiveJob(WidgetTester tester) async {
+    // A tall surface: these sheets and the live job screen are scroll views whose
+    // children are built lazily, so on the default 800x600 the control under test is
+    // never built at all - ensureVisible cannot scroll to a widget that does not exist.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
     final bridge = TolbaBridge();
     await bridge.refreshData();
     await tester.pumpWidget(MaterialApp(
