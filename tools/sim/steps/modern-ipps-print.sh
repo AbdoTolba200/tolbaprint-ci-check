@@ -78,26 +78,36 @@ tap_label() {
 }
 
 tap_nav() {
-  # tap_nav <index>: the bottom bar. Two builds ship differently here: at ad4ed689 the
-  # items carry "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5" as descriptions, and on the
-  # current build they are plain text nodes with an empty description (screenshot
-  # 2026-12-05: الرئيسية, الطابعات, طباعة, المهام, المزيد). Description first, then the exact
-  # text label in both languages. Exact, because a substring would hit "اكتشف الطابعات"
-  # before it reached the bar.
-  local index="$1" ar en
+  # tap_nav <index>: the bottom bar.
+  #
+  # Three shapes are known, and two of them use different labels:
+  #   [evidence] ad4ed689: the items carry "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5"
+  #     as descriptions, so the position is a language-proof handle;
+  #   [evidence] the Flutter shell (flutter_ui/lib/src/navigation/app_destinations.dart):
+  #     الرئيسية, الطابعات, الوظائف, الملفات, الإعدادات;
+  #   [evidence] the Compose shell's bar (screenshot 2026-12-05): الرئيسية, الطابعات,
+  #     طباعة, المهام, المزيد - plain text nodes with an EMPTY description.
+  # So: position first, then every known label as an exact text match, then as an exact
+  # description. Exact matters twice over: a substring "الطابعات" opens "اكتشف الطابعات",
+  # and a substring "حفظ" hits the save-all button instead of a card's save.
+  local index="$1"
+  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
+  local labels=()
   case "$index" in
-    1) ar="الرئيسية"; en="Home" ;;
-    2) ar="الطابعات"; en="Printers" ;;
-    3) ar="طباعة"; en="Print" ;;
-    4) ar="المهام"; en="Jobs" ;;
-    5) ar="المزيد"; en="More" ;;
+    1) labels=("الرئيسية" "Home") ;;
+    2) labels=("الطابعات" "Printers") ;;
+    3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
+    4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
+    5) labels=("الإعدادات" "Settings" "المزيد" "More") ;;
     *) return 1 ;;
   esac
-  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
-  ui tap-text "$ar" --exact > /dev/null 2>&1 && return 0
-  ui tap-text "$en" --exact > /dev/null 2>&1 && return 0
-  ui tap-desc "$ar" --exact > /dev/null 2>&1 && return 0
-  ui tap-desc "$en" --exact > /dev/null 2>&1 && return 0
+  local label
+  for label in "${labels[@]}"; do
+    ui tap-text "$label" --exact > /dev/null 2>&1 && return 0
+  done
+  for label in "${labels[@]}"; do
+    ui tap-desc "$label" --exact > /dev/null 2>&1 && return 0
+  done
   return 1
 }
 
