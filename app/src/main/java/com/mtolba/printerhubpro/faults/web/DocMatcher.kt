@@ -23,15 +23,53 @@ internal object DocMatcher {
     fun match(entries: List<DocEntry>, key: String): List<DocEntry> {
         val k = HtmlText.norm(key).removePrefix("error ")
         if (k.isEmpty()) return emptyList()
-        val exact = entries.filter { HtmlText.norm(it.label) == k || HtmlText.norm(it.label).removePrefix("error ") == k }
-        if (exact.isNotEmpty()) return exact
-        val keyTokens = tokens(k)
-        val tokenHits = entries.filter { e -> keyTokens.isNotEmpty() && keyTokens.all { it in tokens(HtmlText.norm(e.label)) } }
-        if (tokenHits.isNotEmpty()) return tokenHits
+        // The database names some faults with a qualifier the page puts in the cause instead:
+        // "Cover is Open (front cover)" is the page's "Cover is Open", whose cause says which cover. Dropping the
+        // parenthetical finds that entry, and its cause names the part, so the step still says which cover to close.
+        // It is not a nearest match: every word that remains still has to be on the page.
+        val qualifier = tokens(HtmlText.norm(parenthetical.find(key)?.value ?: ""))
+        val plain = HtmlText.norm(key.replace(parenthetical, " ")).removePrefix("error ")
+        for (candidate in listOf(k, plain).distinct()) {
+            if (candidate.isEmpty()) continue
+            val hits = exact(entries, candidate).ifEmpty { byLabel(entries, candidate) }
+                .ifEmpty { byDetail(entries, candidate) }
+            if (hits.isNotEmpty()) return narrowToQualifier(hits, qualifier)
+        }
+        return emptyList()
+    }
+
+    private val parenthetical = Regex("\\([^)]*\\)")
+
+    private fun exact(entries: List<DocEntry>, key: String): List<DocEntry> =
+        entries.filter { HtmlText.norm(it.label).removePrefix("error ") == key }
+
+    private fun byLabel(entries: List<DocEntry>, key: String): List<DocEntry> {
+        val keyTokens = tokens(key)
+        if (keyTokens.isEmpty()) return emptyList()
+        return entries.filter { e -> keyTokens.all { it in tokens(HtmlText.norm(e.label)) } }
+    }
+
+    private fun byDetail(entries: List<DocEntry>, key: String): List<DocEntry> {
+        val keyTokens = tokens(key)
+        if (keyTokens.isEmpty()) return emptyList()
         return entries.filter { e ->
             val detail = HtmlText.norm(e.labelDetail)
-            detail.isNotEmpty() && keyTokens.isNotEmpty() && keyTokens.all { it in tokens(detail) }
+            detail.isNotEmpty() && keyTokens.all { it in tokens(detail) }
         }
+    }
+
+    /**
+     * When the database's qualifier picked the entry ("(fuser cover)" among two "Cover is Open" rows), keep only the
+     * entries whose own words carry that qualifier. If none does, all hits stay: the page did not distinguish them, and
+     * showing both beats showing the wrong one.
+     */
+    private fun narrowToQualifier(hits: List<DocEntry>, qualifier: Set<String>): List<DocEntry> {
+        if (qualifier.isEmpty() || hits.size <= 1) return hits
+        val narrowed = hits.filter { e ->
+            val words = tokens(HtmlText.norm(e.label + " " + e.labelDetail + " " + e.causes.joinToString(" ") { it.cause ?: "" }))
+            qualifier.all { it in words }
+        }
+        return narrowed.ifEmpty { hits }
     }
 
     private fun tokens(normalised: String): Set<String> =

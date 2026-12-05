@@ -111,6 +111,10 @@ import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
+import com.mtolba.printerhubpro.printing.RetryGate
+import com.mtolba.printerhubpro.printing.RetryGatePolicy
+import com.mtolba.printerhubpro.printing.RetryCache
+import com.mtolba.printerhubpro.printing.RetryRecord
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.RecordedJobNeeds
@@ -3651,12 +3655,13 @@ class PrinterRepository(
         }
         
         val safePayload = payload.withSafeCopies()
+        val documentHash = sha1Hex(text.toByteArray(Charsets.UTF_8))
         val submissionKey = buildSubmissionKey(
             printer = printer,
             kind = "TEXT",
             protocol = protocol,
             payload = safePayload,
-            documentIdentity = sha1Hex(text.toByteArray(Charsets.UTF_8))
+            documentIdentity = documentHash
         )
         val submissionId = safePayload.requestTraceId.takeIf { it.isNotBlank() } ?: nextSubmissionId("TEXT")
         val trackedPayload = safePayload.copy(requestTraceId = submissionId)
@@ -3665,6 +3670,7 @@ class PrinterRepository(
             "user action received: printText printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
+        rememberAttempt(submissionKey, printer.id, "Text", documentHash, safePayload)
         return runWithSubmissionGuard(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
@@ -3720,7 +3726,7 @@ class PrinterRepository(
                     retried,
                     "Queue state: immediate"
                 )
-                rememberLastTextJob(printer.id, finalProtocol, text)
+                rememberLastTextJob(printer.id, finalProtocol, text, submissionKey, documentHash, trackedPayload)
                 logPipeline(submissionId, "submission finished status=SUCCESS protocol=$finalProtocol durationMs=${System.currentTimeMillis() - started}")
             }.onFailure { cause ->
                 when (cause) {
@@ -3904,12 +3910,13 @@ class PrinterRepository(
                 it.sourceUri?.toString().orEmpty()
             ).joinToString("#")
         }
+        val documentHash = sha1Hex(docsIdentity.toByteArray(Charsets.UTF_8))
         val submissionKey = buildSubmissionKey(
             printer = printer,
             kind = "PREPARED_FILES",
             protocol = protocol,
             payload = safePayload,
-            documentIdentity = sha1Hex(docsIdentity.toByteArray(Charsets.UTF_8))
+            documentIdentity = documentHash
         )
         val submissionId = safePayload.requestTraceId.takeIf { it.isNotBlank() } ?: nextSubmissionId("PREPARED_FILES")
         val trackedPayload = safePayload.copy(requestTraceId = submissionId)
@@ -3918,6 +3925,7 @@ class PrinterRepository(
             "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
+        rememberAttempt(submissionKey, printer.id, files.lastOrNull()?.displayName.orEmpty(), documentHash, safePayload)
         // 36.4: remember the source of an ordinary single-file, all-pages job that was read straight from a file on
         // disk (no temp copy, no page filtering), so a recovery part can replay exactly that document.
         if (groupKey == null && files.size == 1) {
@@ -4009,7 +4017,7 @@ class PrinterRepository(
                         retried = retried,
                         diagnosticLog = "Queue state: prepared file"
                     )
-                    rememberLastFileJob(printer.id, finalProtocol, file.displayName, bytes)
+                    rememberLastFileJob(printer.id, finalProtocol, file.displayName, bytes, submissionKey, documentHash, trackedPayload)
                 }
                 logPipeline(submissionId, "submission finished status=SUCCESS protocol=${protocols.firstOrNull()?.name ?: protocol.name} durationMs=${System.currentTimeMillis() - started}")
             }.onFailure { cause ->
@@ -4091,12 +4099,13 @@ class PrinterRepository(
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = uris.joinToString("|") { it.toString() }
+        val documentHash = sha1Hex(docsIdentity.toByteArray(Charsets.UTF_8))
         val submissionKey = buildSubmissionKey(
             printer = printer,
             kind = "FILES",
             protocol = protocol,
             payload = safePayload,
-            documentIdentity = sha1Hex(docsIdentity.toByteArray(Charsets.UTF_8))
+            documentIdentity = documentHash
         )
         val submissionId = safePayload.requestTraceId.takeIf { it.isNotBlank() } ?: nextSubmissionId("FILES")
         val trackedPayload = safePayload.copy(requestTraceId = submissionId)
@@ -4105,6 +4114,7 @@ class PrinterRepository(
             "user action received: printFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${uris.size} copies=${safePayload.copies}"
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
+        rememberAttempt(submissionKey, printer.id, if (uris.isEmpty()) "" else guessFileName(uris.last(), uris.lastIndex), documentHash, safePayload)
         return runWithSubmissionGuard(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
@@ -4162,7 +4172,7 @@ class PrinterRepository(
                         retried,
                         "Queue state: immediate"
                     )
-                    rememberLastFileJob(printer.id, finalProtocol, name, bytes)
+                    rememberLastFileJob(printer.id, finalProtocol, name, bytes, submissionKey, documentHash, trackedPayload)
                 }
                 logPipeline(submissionId, "submission finished status=SUCCESS durationMs=${System.currentTimeMillis() - started}")
             }.onFailure { cause ->
@@ -4270,14 +4280,147 @@ class PrinterRepository(
         return printText(printer, body, printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)), payload, settings)
     }
 
+    // ---- Retry safety (two records, see RetryGatePolicy.basis) ----
+    // CACHE record: written in rememberLastFileJob/rememberLastTextJob, i.e. at the SAME moment, and
+    //   only on success, as the cached bytes (last_job_payload.bin) and the lastJob* settings. It
+    //   carries the identity of those bytes (printer, document name, size, sha1) so a read can PROVE
+    //   the pairing, plus the key and effective payload of that successful send.
+    // ATTEMPT record: written when a submission starts (any outcome). It is the key and payload of
+    //   the newest attempt, which is the one a FAILED job's retry must ask the journal about.
+    // Both are tied together through printer id + document name + the document hash the submission
+    // key was built from (stored next to the key, not recovered from it); anything that does not tie
+    // on all three is treated as "no evidence" (allow), never as a pairing.
+    private val retryCacheFile get() = File(context.filesDir, "last_job_cache.json")
+    private val retryAttemptFile get() = File(context.filesDir, "last_job_attempt.json")
+
+    private fun payloadToJson(o: JSONObject, payload: PrintPayload): JSONObject = o
+        .put("protocol", payload.protocol.name).put("paperSource", payload.paperSource.name)
+        .put("copies", payload.copies).put("orientation", payload.orientation.name)
+        .put("paperSize", payload.paperSize.name).put("quality", payload.quality.name)
+        .put("colorMode", payload.colorMode.name).put("duplexMode", payload.duplexMode.name)
+        .put("margins", payload.margins).put("pageRange", payload.pageRange)
+        .put("scalingMode", payload.scalingMode).put("mediaType", payload.mediaType)
+
+    private fun payloadFromJson(o: JSONObject) = PrintPayload(
+        protocol = PrinterProtocol.valueOf(o.getString("protocol")),
+        paperSource = PaperSource.valueOf(o.getString("paperSource")),
+        copies = o.getInt("copies"),
+        orientation = PageOrientation.valueOf(o.getString("orientation")),
+        paperSize = PaperSize.valueOf(o.getString("paperSize")),
+        quality = PrintQuality.valueOf(o.getString("quality")),
+        colorMode = ColorMode.valueOf(o.getString("colorMode")),
+        duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
+        margins = o.optString("margins"),
+        pageRange = o.optString("pageRange", "All"),
+        scalingMode = o.optString("scalingMode", "Fit to page"),
+        mediaType = o.optString("mediaType", "Auto")
+    )
+
+    private fun writeAtomically(target: File, text: String) {
+        val tmp = File(target.path + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+    }
+
+    private fun rememberAttempt(key: String, printerId: String, documentName: String, documentHash: String, payload: PrintPayload) {
+        // Reprints write their own attempt record too: after a successful reprint the newest attempt is
+        // COMPLETED, so the old failed job can no longer be retried a second time.
+        runCatching {
+            writeAtomically(
+                retryAttemptFile,
+                payloadToJson(
+                    JSONObject().put("key", key).put("printerId", printerId)
+                        .put("documentName", documentName).put("documentHash", documentHash),
+                    payload
+                ).toString()
+            )
+        }
+    }
+
+    /** Called from rememberLastFileJob / rememberLastTextJob, next to the cache bytes and lastJob* fields. */
+    private fun rememberRetryCache(
+        kind: String, key: String, printerId: String, protocol: PrinterProtocol,
+        documentName: String, documentHash: String, size: Long, sha1: String, payload: PrintPayload
+    ) {
+        runCatching {
+            writeAtomically(
+                retryCacheFile,
+                payloadToJson(
+                    JSONObject().put("kind", kind).put("key", key).put("printerId", printerId)
+                        .put("protocol", protocol.name).put("documentName", documentName)
+                        .put("documentHash", documentHash)
+                        .put("size", size).put("sha1", sha1),
+                    payload
+                ).toString()
+            )
+        }
+    }
+
+    private fun readRetryCache(): RetryCache? = runCatching {
+        if (!retryCacheFile.exists()) return@runCatching null
+        val o = JSONObject(retryCacheFile.readText())
+        RetryCache(
+            kind = o.getString("kind"), protocol = o.getString("protocol"),
+            size = o.getLong("size"), sha1 = o.getString("sha1"),
+            record = RetryRecord(
+                o.getString("key"), o.getString("printerId"), o.getString("documentName"),
+                o.optString("documentHash", ""), payloadFromJson(o)
+            )
+        )
+    }.getOrNull()
+
+    private fun readRetryAttempt(): RetryRecord? = runCatching {
+        if (!retryAttemptFile.exists()) return@runCatching null
+        val o = JSONObject(retryAttemptFile.readText())
+        RetryRecord(
+            o.getString("key"), o.getString("printerId"), o.getString("documentName"),
+            o.optString("documentHash", ""), payloadFromJson(o)
+        )
+    }.getOrNull()
+
+    /**
+     * Reads both records once and returns a lookup, so a list of N jobs costs two small file reads
+     * plus N in-memory journal lookups (never one read per job).
+     */
+    fun retryGateResolver(): (String?) -> RetryGate {
+        val cache = readRetryCache()
+        val attempt = readRetryAttempt()
+        val cachedFileSize = cache?.takeIf { it.kind == "file" }?.let { File(context.filesDir, "last_job_payload.bin").let { f -> if (f.isFile) f.length() else -1L } }
+        return { printerId ->
+            val basis = RetryGatePolicy.basis(cache, attempt, printerId)
+            when {
+                cache != null && cache.record.printerId == printerId && cachedFileSize != null && cachedFileSize != cache.size -> RetryGate.CacheMismatch
+                else -> RetryGatePolicy.gateFor(basis.gateKey, basis.gateKey?.let { jobJournal.get(it) })
+            }
+        }
+    }
+
+    fun retryGateFor(printerId: String?): RetryGate = retryGateResolver()(printerId)
+
+    /** The payload a retry replays: the failed attempt's own settings when provably the same document, else the cached send's. */
+    private fun retryPayloadFor(printerId: String?): PrintPayload? =
+        RetryGatePolicy.basis(readRetryCache(), readRetryAttempt(), printerId).payload
+
+
     suspend fun reprintLastJob(printers: List<PrinterDevice>, settings: AppSettings): Result<Unit> {
         val printerId = settings.lastJobPrinterId ?: return Result.failure(IllegalStateException("No previous job"))
         val printer = printers.firstOrNull { it.id == printerId } ?: return Result.failure(IllegalStateException("Printer not found"))
         val protocol = safeProtocol(settings.lastJobProtocol)
+        // Same settings as the original job (copies, quality, color, duplex, page range), not printer defaults.
+        val originalPayload = retryPayloadFor(printerId)
+        // Prove the cached send is still the one the cache record describes (wrong-document guard).
+        // No record at all (older install) = no evidence = allowed, as before.
+        readRetryCache()?.takeIf { it.record.printerId == printerId }?.let { c ->
+            val actualSha1 = if (c.kind == "file") settings.lastJobFilePath?.let { p -> File(p).takeIf { f -> f.isFile }?.let { f -> sha1Hex(f.readBytes()) } }
+                else sha1Hex(settings.quickTextTemplate.toByteArray(Charsets.UTF_8))
+            if (!RetryGatePolicy.cacheMatches(c, actualSha1)) {
+                return Result.failure(IllegalStateException("Retry blocked: the cached document no longer matches the job that was recorded. Print it again from the file."))
+            }
+        }
         return when (settings.lastJobType) {
             "text" -> {
                 val text = settings.quickTextTemplate
-                printText(printer, text, protocol, printer.buildPayload(), settings)
+                printText(printer, text, protocol, RetryGatePolicy.reprintPayload(originalPayload, printer.buildPayload()), settings)
             }
             "file" -> {
                 val path = settings.lastJobFilePath ?: return Result.failure(IllegalStateException("Last file missing"))
@@ -4286,11 +4429,19 @@ class PrinterRepository(
                 // Spec §4.2: reprints go through the canonical plan like every other path
                 // (adds the duplicate-submission guard + capability normalization that the
                 // raw sendFileByProtocol loop previously bypassed).
+                //
+                // Page range: last_job_payload.bin holds the bytes of the prepared file that was
+                // actually sent. For a locally page-filtered PDF those bytes ARE the selected pages
+                // and the remembered range is "All" (effectivePageRange in TransportOwnership.kt);
+                // otherwise the bytes are the full document and the remembered range travels as the
+                // IPP page-ranges attribute. Either way the remembered range is replayed as-is and
+                // the file is never filtered again here (that would filter twice).
                 val preparedSelection = runCatching {
                     buildPreparedSelectionForSubmit(file, "All")
                 }.getOrElse { return Result.failure(it) }
+                val replayRange = RetryGatePolicy.reprintPageRange(originalPayload?.pageRange)
                 runCatching {
-                    val safePayload = printer.buildPayload().withSafeCopies()
+                    val safePayload = RetryGatePolicy.reprintPayload(originalPayload, printer.buildPayload()).withSafeCopies()
                     val plan = buildCanonicalPrintPlan(
                         printer = printer,
                         selectedProtocol = protocol,
@@ -4299,18 +4450,20 @@ class PrinterRepository(
                         sourceUris = listOf(Uri.fromFile(file)),
                         selectedPages = emptySet(),
                         totalPages = preparedSelection.preparedFile.pageCount ?: 0,
-                        pageRangeText = preparedSelection.normalizedPageRange,
+                        pageRangeText = replayRange,
                         preparedDocuments = listOf(
                             CanonicalPreparedDocument.fromPreparedFile(
                                 preparedSelection.preparedFile,
-                                fromPageFiltering = preparedSelection.cleanupTemp != null
+                                fromPageFiltering = false
                             )
                         )
                     )
                     submitCanonicalPrintPlan(printer, plan, currentSettings = settings).getOrThrow()
                 }.also { result ->
                     result.onFailure {
-                        val safePayload = printer.buildPayload().withSafeCopies()
+                        // A refusal because the original may have printed is a decision, not a new failed job.
+                        if (!RetryGatePolicy.shouldRecordFailedJob(it)) return@onFailure
+                        val safePayload = RetryGatePolicy.reprintPayload(originalPayload, printer.buildPayload()).withSafeCopies()
                         registerFailure(printer, settings.lastJobDocumentName ?: file.name, protocol, "reprint", safePayload.copies, it.message ?: "Failed", 0, file.length(), 0, safePayload, false, it.stackTraceToString().take(1200))
                         logPipeline("REPRINT", "submission finished status=FAILED error=${it.message ?: it.javaClass.simpleName}")
                     }.onSuccess {
@@ -4512,6 +4665,21 @@ class PrinterRepository(
         }
         val printerId = target.printerId
             ?: return Result.failure(IllegalStateException("Target job has no printer reference."))
+
+        // Ask the journal about the ORIGINAL send before anything is sent. No journal entry = allow
+        // (a manual press on an older job is the user's own decision).
+        when (val gate = retryGateFor(printerId)) {
+            is RetryGate.DecisionRequired -> return Result.failure(
+                com.mtolba.printerhubpro.printing.InterruptedSendException(gate.key, RetryGatePolicy.DECISION_MESSAGE)
+            )
+            is RetryGate.Blocked -> return Result.failure(
+                IllegalStateException("Retry blocked: the original send is ${gate.stage.name.lowercase()}. Check the printer before printing again.")
+            )
+            RetryGate.CacheMismatch -> return Result.failure(
+                IllegalStateException("Retry blocked: the cached document no longer matches the job that was recorded. Print it again from the file.")
+            )
+            RetryGate.Clear -> Unit
+        }
 
         val currentSettings = settingsStore.settings.first()
         val lastPrinterId = currentSettings.lastJobPrinterId
@@ -5009,7 +5177,8 @@ class PrinterRepository(
         )
     }
 
-    private suspend fun rememberLastTextJob(printerId: String, protocol: PrinterProtocol, text: String) {
+    private suspend fun rememberLastTextJob(printerId: String, protocol: PrinterProtocol, text: String, submissionKey: String, documentHash: String, sentPayload: PrintPayload) {
+        rememberRetryCache("text", submissionKey, printerId, protocol, "Text", documentHash, text.length.toLong(), sha1Hex(text.toByteArray(Charsets.UTF_8)), sentPayload)
         settingsStore.update {
             val recentFiles = updateRecentJson(it.recentFilesJson, "Text document")
             val recentSettings = updateRecentJson(it.recentSettingsJson, "${protocol.name}|$printerId")
@@ -5026,9 +5195,11 @@ class PrinterRepository(
         }
     }
 
-    private suspend fun rememberLastFileJob(printerId: String, protocol: PrinterProtocol, name: String, bytes: ByteArray) {
+    private suspend fun rememberLastFileJob(printerId: String, protocol: PrinterProtocol, name: String, bytes: ByteArray, submissionKey: String, documentHash: String, sentPayload: PrintPayload) {
         val file = File(context.filesDir, "last_job_payload.bin")
         PrinterNetworkTools.writeBytesToFile(file, bytes)
+        // Same moment as the bytes and the lastJob* fields below: one successful send, one identity.
+        rememberRetryCache("file", submissionKey, printerId, protocol, name, documentHash, bytes.size.toLong(), sha1Hex(bytes), sentPayload)
         settingsStore.update {
             val recentFiles = updateRecentJson(it.recentFilesJson, name)
             val recentSettings = updateRecentJson(it.recentSettingsJson, "${protocol.name}|$printerId")

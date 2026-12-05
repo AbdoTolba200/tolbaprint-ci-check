@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mtolba.printerhubpro.model.DiagnosticRunEntity
 import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
+import com.mtolba.printerhubpro.model.FaultEventEntity
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
@@ -51,9 +52,10 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         QueuedPrintJobEntity::class,
         PrintDecisionRecordEntity::class,
         PrinterTlsPinEntity::class,
-        PrinterProfileEntity::class
+        PrinterProfileEntity::class,
+        FaultEventEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,6 +66,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun printDecisionDao(): PrintDecisionDao
     abstract fun tlsPinDao(): TlsPinDao
     abstract fun printerProfileDao(): PrinterProfileDao
+    abstract fun faultEventDao(): FaultEventDao
 
     companion object {
         /**
@@ -323,7 +326,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_16_17,
             MIGRATION_17_18,
             MIGRATION_18_19,
-            MIGRATION_19_20
+            MIGRATION_19_20,
+            MIGRATION_20_21
         )
 
         @Volatile

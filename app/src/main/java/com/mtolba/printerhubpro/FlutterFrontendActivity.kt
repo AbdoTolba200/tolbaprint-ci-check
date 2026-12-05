@@ -570,7 +570,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("jobId is required")
                 // A USB printer needs its permission before the retry sends, same as a first print.
                 repo.jobs.first().firstOrNull { it.id == jobId }?.printerId?.let { ensureUsbReadyById(it) }
-                repo.retryJob(jobId).getOrThrow()
+                val retry = repo.retryJob(jobId)
+                val interrupted = retry.exceptionOrNull() as? com.mtolba.printerhubpro.printing.InterruptedSendException
+                if (interrupted != null) {
+                    // Nothing was sent. The UI shows the existing resume/resend choice for this key.
+                    return@respondAsync PrintSubmitResults.interruptedSendDecisionRequired(interrupted.key, interrupted.message)
+                        .toMutableMap().apply { put("ok", false) }
+                }
+                retry.getOrThrow()
                 val settings = repo.settings.first()
                 val latestMapped = mapJobsWithRetryEligibility(repo.jobs.first(), settings, limit = 1).firstOrNull()
                 mapOf(
@@ -3986,14 +3993,17 @@ class FlutterFrontendActivity : FlutterActivity() {
     ): List<Map<String, Any?>> {
         val ordered = jobs.sortedByDescending { it.createdAt }
         val visible = limit?.let { ordered.take(it) } ?: ordered
+        // One small file read for the whole list. Every caller runs inside respondAsync / the
+        // deliverEvent withContext(Dispatchers.IO) block, so this is already off the main thread.
+        val gateOf = repo.retryGateResolver()
         return visible.map { job ->
             FlutterUiBridgeMapper.jobFullSummary(job).toMutableMap().apply {
-                this["canRetry"] = canRetryJob(job, settings)
+                this["canRetry"] = canRetryJob(job, settings, gateOf)
             }
         }
     }
 
-    private fun canRetryJob(job: PrintJob, settings: AppSettings): Boolean {
+    private fun canRetryJob(job: PrintJob, settings: AppSettings, gateOf: (String?) -> com.mtolba.printerhubpro.printing.RetryGate): Boolean {
         val lifecycle = job.lifecycleState.ifBlank { job.status }.uppercase(Locale.US)
         if (lifecycle !in setOf(JobStatus.FAILED.name, JobStatus.CANCELED.name)) {
             return false
@@ -4006,6 +4016,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             return false
         }
         if (jobPrinterId != lastPrinterId) return false
+        // Same rule as PrinterRepository.retryJob: a send the printer acknowledged (or that is still
+        // running) must not offer retry. An uncertain one stays enabled so the choice dialog can open.
+        val gate = gateOf(jobPrinterId)
+        if (gate is com.mtolba.printerhubpro.printing.RetryGate.Blocked ||
+            gate is com.mtolba.printerhubpro.printing.RetryGate.CacheMismatch) return false
         if (!lastProtocol.equals(job.protocolUsed, ignoreCase = true)) return false
         if (!lastDocumentName.equals(job.documentName, ignoreCase = false)) return false
         return when (settings.lastJobType) {

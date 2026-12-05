@@ -11,6 +11,17 @@
 
 mod support;
 
+// Engine modules import each other through crate:: so this binary declares them too.
+#[allow(dead_code)]
+#[path = "../src/duplicate_suppression.rs"]
+pub mod duplicate_suppression;
+#[path = "../src/capabilities/mod.rs"]
+pub mod capabilities;
+#[path = "../src/ipp.rs"]
+pub mod ipp;
+#[path = "../src/snmp.rs"]
+pub mod snmp;
+
 #[path = "../src/discovery/adaptive_probe.rs"]
 mod adaptive_probe;
 

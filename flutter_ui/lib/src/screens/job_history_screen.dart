@@ -18,6 +18,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/pill_selector.dart';
+import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/banner.dart';
@@ -152,18 +153,17 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     if (_busyAction) return;
     final l10n = AppLocalizations.of(context);
     setState(() => _busyAction = true);
-    bool ok = false;
+    var end = RetryEnd.failed;
     try {
-      ok = await widget.bridge
-          .retryJob(jobId)
-          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+      end = await retryJobWithChoice(context, widget.bridge, jobId);
     } catch (_) {
-      ok = false;
+      end = RetryEnd.failed;
     }
     if (!mounted) return;
     setState(() {
       _busyAction = false;
-      _error = ok ? null : l10n.jobRetryFailed;
+      // Declining the interrupted-send dialog is a choice, not an error.
+      _error = end == RetryEnd.failed ? l10n.jobRetryFailed : null;
     });
   }
 

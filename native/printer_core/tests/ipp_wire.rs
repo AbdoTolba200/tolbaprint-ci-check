@@ -4,6 +4,15 @@
 
 mod support;
 
+// Engine modules import each other through crate:: so this binary declares them too.
+#[allow(dead_code)]
+#[path = "../src/capabilities/mod.rs"]
+pub mod capabilities;
+#[path = "../src/ipp.rs"]
+pub mod ipp;
+#[path = "../src/snmp.rs"]
+pub mod snmp;
+
 // The engine modules reach the shared duplicate-suppression answer through
 // `crate::duplicate_suppression`, so this binary declares the same module.
 #[path = "../src/duplicate_suppression.rs"]

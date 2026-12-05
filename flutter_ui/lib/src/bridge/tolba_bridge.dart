@@ -2227,16 +2227,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> retryJob(String jobId) async {
-    if (kIsWeb) return false;
+  Future<bool> retryJob(String jobId) async => (await retryJobOutcome(jobId)).ok;
+
+  /// `retryJob` with the engine's reason kept. When the original send may already have printed the
+  /// engine sends nothing and answers `error: INTERRUPTED_SEND_DECISION_REQUIRED` plus the
+  /// submissionKey; that is carried in [RetryOutcome.interruptedSubmissionKey] so the UI can open
+  /// the interrupted-send dialog instead of showing a generic failure.
+  Future<RetryOutcome> retryJobOutcome(String jobId) async {
+    if (kIsWeb) return const RetryOutcome(ok: false);
     try {
       final result = await _channel
           .invokeMethod<Map<dynamic, dynamic>>('retryJob', {'jobId': jobId});
       await _tick();
-      final ok = result?['ok'];
-      return ok is bool ? ok : true;
+      return RetryOutcome.fromMap(result);
     } catch (_) {
-      return false;
+      return const RetryOutcome(ok: false);
     }
   }
 
@@ -3650,3 +3655,20 @@ class _OpOutcome {
   final Map<dynamic, dynamic>? payload;
 }
 
+/// Result of `retryJob`. [interruptedSubmissionKey] is set only for INTERRUPTED_SEND_DECISION_REQUIRED.
+class RetryOutcome {
+  const RetryOutcome({required this.ok, this.interruptedSubmissionKey});
+  final bool ok;
+  final String? interruptedSubmissionKey;
+
+  static RetryOutcome fromMap(Map<dynamic, dynamic>? map) {
+    if (map != null && map['error'] == kInterruptedSendDecisionRequired) {
+      final key = '${map['submissionKey'] ?? ''}';
+      // A decision-required answer without a key cannot be resolved: treat it as a plain failure.
+      return RetryOutcome(ok: false, interruptedSubmissionKey: key.isEmpty ? null : key);
+    }
+    final ok = map?['ok'];
+    // Only an explicit false fails; an absent key keeps the historical success semantics.
+    return RetryOutcome(ok: ok is bool ? ok : true);
+  }
+}

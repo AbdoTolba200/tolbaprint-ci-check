@@ -174,6 +174,35 @@ class VendorDocProviderTest {
         )
     }
 
+
+    @Test
+    fun `a qualifier in the database's name picks the part the page names in its cause`() = runBlocking {
+        // The HL-L2350DW page has two "Cover is Open" rows, front cover and fuser cover, and the database tells them
+        // apart with a parenthetical. The parenthetical must choose between them, not return both.
+        val front = provider().find(FaultQuery("brother", "brother-hl-l2350dw", MatchKind.DISPLAY_MESSAGE, "Cover is Open (front cover)"))
+        assertEquals(WebFixStatus.FOUND, front.status)
+        assertEquals(1, front.steps.size)
+        assertTrue(front.steps.first().text.contains("front cover"))
+
+        val fuser = provider().find(FaultQuery("brother", "brother-hl-l2350dw", MatchKind.DISPLAY_MESSAGE, "Cover is Open (fuser cover)"))
+        assertEquals(1, fuser.steps.size)
+        assertTrue(fuser.steps.first().text.contains("fuser cover"))
+
+        val both = provider().find(FaultQuery("brother", "brother-hl-l2350dw", MatchKind.DISPLAY_MESSAGE, "Cover is Open"))
+        assertEquals(2, both.steps.size)
+    }
+
+    @Test
+    fun `a zebra alert the page does not carry stays a no fix found`() = runBlocking {
+        // Records 143 and 144 in the vendor database name alerts the ZD420 page does not list. The honest answer is
+        // that the page does not cover them, not the nearest alert on the page.
+        for (key in listOf("Printhead Shutdown", "Out of Memory")) {
+            val r = provider().find(FaultQuery("zebra", "zebra-zd420", MatchKind.DISPLAY_MESSAGE, key))
+            assertEquals(key, WebFixStatus.DOC_FOUND_CODE_ABSENT, r.status)
+            assertTrue(r.steps.isEmpty())
+        }
+    }
+
     // --- Building blocks -----------------------------------------------------------------------------------
 
     @Test

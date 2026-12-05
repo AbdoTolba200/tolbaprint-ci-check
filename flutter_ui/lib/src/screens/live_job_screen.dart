@@ -16,6 +16,7 @@ import '../widgets/job_adjustments_block.dart';
 import '../widgets/job_progress_strings.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
@@ -100,18 +101,17 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
       _actionError = null;
     });
     // Bounded + reset on ALL paths (same watchdog contract as cancel).
-    bool ok = false;
+    var end = RetryEnd.failed;
     try {
-      ok = await widget.bridge
-          .retryJob(jobId)
-          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+      end = await retryJobWithChoice(context, widget.bridge, jobId);
     } catch (_) {
-      ok = false;
+      end = RetryEnd.failed;
     }
     if (!mounted) return;
     setState(() {
       _busyAction = false;
-      _actionError = ok ? null : l10n.liveRetryUnavailable;
+      // Declining the interrupted-send dialog is a choice, not an error.
+      _actionError = end == RetryEnd.failed ? l10n.liveRetryUnavailable : null;
     });
   }
 
