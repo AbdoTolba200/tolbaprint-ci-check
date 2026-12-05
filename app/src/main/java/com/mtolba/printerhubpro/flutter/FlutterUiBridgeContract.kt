@@ -356,6 +356,14 @@ object FlutterUiBridgeContract {
      * not the original job's settings; the approval screen must say so.
      */
     const val METHOD_START_RECOVERY_PART = "startRecoveryPart"
+    /**
+     * Spec 34.25: answerRecoveryPlan(originalKey, approved, expectedTargetPrinterId?) -> {ok:true} or
+     * {ok:false, code, message}. The answer is recorded on the job's checkpoint; an approval continues the job on the
+     * printer the screen showed and a decline sends nothing. The plan is rebuilt at answer time, so a screen holding a
+     * stale plan is refused with PLAN_CHANGED instead of acting on it. This is the answer path; startRecoveryPart stays
+     * the send-only path it is.
+     */
+    const val METHOD_ANSWER_RECOVERY_PLAN = "answerRecoveryPlan"
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.

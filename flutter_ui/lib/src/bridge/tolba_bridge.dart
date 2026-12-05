@@ -18,6 +18,7 @@ import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
+import '../models/recovery_plan.dart';
 import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
@@ -1254,6 +1255,51 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Row 34: the recovery plan the host builds for a job that stopped. [originalKey] is the
+  /// submission key `getInterruptedSends` reports, not a job row id.
+  ///
+  /// Null means the host could not be asked at all. A host that answers "no plan" returns an
+  /// outcome with ok=false and its reason, which is a different answer and must not be shown as an
+  /// empty plan.
+  Future<RecoveryPlanOutcome?> getRecoveryPlan(String originalKey) async {
+    if (kIsWeb || originalKey.isEmpty) return null;
+    final outcome = await _invokeOp('getRecoveryPlan', <String, dynamic>{
+      'originalKey': originalKey,
+    });
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null) return null;
+    return RecoveryPlanOutcome.fromMap(payload);
+  }
+
+  /// Row 34.25: the user's answer to the plan the screen showed. [expectedTargetPrinterId] is the
+  /// printer that plan named, so the host can refuse with PLAN_CHANGED instead of acting on a plan
+  /// that has moved. An approval continues the safe remainder; a decline records the answer and
+  /// sends nothing.
+  Future<RecoveryAnswerOutcome> answerRecoveryPlan({
+    required String originalKey,
+    required bool approved,
+    String? expectedTargetPrinterId,
+  }) async {
+    if (kIsWeb || originalKey.isEmpty) {
+      return const RecoveryAnswerOutcome(ok: false, code: 'UNAVAILABLE', message: '');
+    }
+    final outcome = await _invokeOp('answerRecoveryPlan', <String, dynamic>{
+      'originalKey': originalKey,
+      'approved': approved,
+      if (expectedTargetPrinterId != null && expectedTargetPrinterId.isNotEmpty)
+        'expectedTargetPrinterId': expectedTargetPrinterId,
+    });
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null) {
+      return RecoveryAnswerOutcome(
+        ok: false,
+        code: outcome.error.isEmpty ? 'UNAVAILABLE' : outcome.error,
+        message: outcome.message,
+      );
+    }
+    return RecoveryAnswerOutcome.fromMap(payload);
   }
 
   /// Row 11.2: every detail line of one job, with a flag for the lines the host never recorded.

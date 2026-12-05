@@ -1,0 +1,346 @@
+import 'package:flutter/material.dart';
+
+import '../bridge/tolba_bridge.dart';
+import '../models/recovery_plan.dart';
+import '../theme/app_theme.dart';
+
+/// Spec 34 / 34.25: the recovery plan for one job, and the two answers to it.
+///
+/// The surface shows what the planner actually decided and nothing else: which units the printer
+/// confirmed, which may already be on paper, which are safe to send, where it would continue, what
+/// would differ there, and why. It never offers "resend the job" - the only send it can start is the
+/// safe remainder, and only when the plan says there is one and names a printer.
+///
+/// Returns true when the user's answer was recorded, null when the sheet was dismissed.
+Future<bool?> showRecoveryPlanSheet(
+  BuildContext context, {
+  required TolbaBridge bridge,
+  required String submissionKey,
+}) {
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _RecoveryPlanSheet(bridge: bridge, submissionKey: submissionKey),
+  );
+}
+
+class _RecoveryPlanSheet extends StatefulWidget {
+  const _RecoveryPlanSheet({required this.bridge, required this.submissionKey});
+
+  final TolbaBridge bridge;
+  final String submissionKey;
+
+  @override
+  State<_RecoveryPlanSheet> createState() => _RecoveryPlanSheetState();
+}
+
+class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
+  late Future<RecoveryPlanOutcome?> _future =
+      widget.bridge.getRecoveryPlan(widget.submissionKey);
+  bool _busy = false;
+  String? _notice;
+
+  /// Refusals that happen before anything is sent. Only these may tell the user nothing went out.
+  static const _refusedBeforeSending = {
+    'PLAN_CHANGED',
+    'NO_PLAN',
+    'JOURNAL_WRITE_FAILED',
+    'MISSING_ORIGINAL_KEY',
+    'MISSING_ANSWER',
+  };
+
+  Future<void> _answer(RecoveryPlanVm plan, {required bool approved}) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    final outcome = await widget.bridge.answerRecoveryPlan(
+      originalKey: widget.submissionKey,
+      approved: approved,
+      expectedTargetPrinterId: plan.targetPrinterId,
+    );
+    if (!mounted) return;
+    if (outcome.ok) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _notice = _noticeFor(outcome);
+      if (outcome.code == 'PLAN_CHANGED' || outcome.code == 'NO_PLAN') {
+        _future = widget.bridge.getRecoveryPlan(widget.submissionKey);
+      }
+    });
+  }
+
+  String _noticeFor(RecoveryAnswerOutcome outcome) {
+    final arabic = Localizations.localeOf(context).languageCode == 'ar';
+    switch (outcome.code) {
+      case 'PLAN_CHANGED':
+        return arabic
+            ? 'تغيّرت الخطة منذ عرضها، وقد تكون الطابعة المستهدفة مختلفة الآن. لم يُرسل شيء؛ اقرأ الخطة الجديدة قبل أن تقرر.'
+            : 'The plan changed since it was shown and may now point at a different printer. Nothing was sent; read the new plan before deciding.';
+      case 'NO_PLAN':
+        return arabic
+            ? 'لا توجد خطة استكمال لهذه المهمة الآن. لم يُرسل شيء.'
+            : 'There is no recovery plan for this job now. Nothing was sent.';
+      case 'JOURNAL_WRITE_FAILED':
+        return arabic
+            ? 'لم يُسجَّل قرارك على المهمة. لم يُرسل شيء.'
+            : 'Your answer could not be recorded on the job. Nothing was sent.';
+      default:
+        final detail = outcome.message.trim();
+        final code = outcome.code.trim();
+        if (_refusedBeforeSending.contains(code)) {
+          return arabic ? 'لم يُرسل شيء ($code).' : 'Nothing was sent ($code).';
+        }
+        return arabic
+            ? 'تعذّر تنفيذ القرار${code.isEmpty ? '' : ' ($code)'}${detail.isEmpty ? '' : ': $detail'}'
+            : 'The decision could not be carried out${code.isEmpty ? '' : ' ($code)'}${detail.isEmpty ? '' : ': $detail'}';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final arabic = Localizations.localeOf(context).languageCode == 'ar';
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = dark ? TolbaColors.darkTextPrimary : TolbaColors.textPrimary;
+    final textSecondary = dark ? TolbaColors.darkTextSecondary : TolbaColors.textSecondary;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: dark ? TolbaColors.darkSurface : TolbaColors.lightSurface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(TolbaRadius.xl)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        TolbaSpacing.xxl,
+        TolbaSpacing.lg,
+        TolbaSpacing.xxl,
+        TolbaSpacing.xxl + MediaQuery.of(context).padding.bottom,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        child: FutureBuilder<RecoveryPlanOutcome?>(
+          future: _future,
+          builder: (context, snap) {
+            final outcome = snap.data;
+            final plan = outcome?.plan;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: textSecondary.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: TolbaSpacing.lg),
+                Text(
+                  arabic ? 'خطة الاستكمال' : 'Recovery plan',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textPrimary),
+                ),
+                const SizedBox(height: TolbaSpacing.md),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (snap.connectionState == ConnectionState.waiting)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: TolbaSpacing.xxl),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (outcome == null)
+                          _line(
+                            arabic
+                                ? 'تعذّر قراءة خطة الاستكمال من المحرك. لا شيء معروض، ولم يُرسل شيء.'
+                                : 'The engine could not be asked for a recovery plan. Nothing is shown and nothing was sent.',
+                            textSecondary,
+                          )
+                        else if (!outcome.ok || plan == null)
+                          _emptyPlan(outcome, arabic, textPrimary, textSecondary)
+                        else
+                          _planBody(plan, arabic, textPrimary, textSecondary),
+                        if (_notice != null) ...[
+                          const SizedBox(height: TolbaSpacing.md),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: TolbaColors.warning.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(TolbaRadius.md),
+                              border: Border.all(color: TolbaColors.warning.withValues(alpha: 0.5)),
+                            ),
+                            padding: const EdgeInsets.all(TolbaSpacing.md),
+                            child: Text(
+                              _notice!,
+                              style: TextStyle(fontSize: 12, height: 1.5, color: textPrimary),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: TolbaSpacing.lg),
+                if (plan != null) ...[
+                  if (plan.canContinue)
+                    FilledButton.icon(
+                      key: const Key('recovery-approve'),
+                      onPressed: _busy ? null : () => _answer(plan, approved: true),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(
+                        arabic
+                            ? 'استكمال ${plan.toResend.length} وحدة لم تُطبع'
+                            : 'Continue the ${plan.toResend.length} unit(s) that did not print',
+                      ),
+                    ),
+                  const SizedBox(height: TolbaSpacing.sm),
+                  OutlinedButton(
+                    key: const Key('recovery-decline'),
+                    onPressed: _busy ? null : () => _answer(plan, approved: false),
+                    child: Text(
+                      arabic ? 'إيقاف — لا تُرسل شيئًا' : 'Stop - send nothing',
+                      style: const TextStyle(color: TolbaColors.error),
+                    ),
+                  ),
+                  const SizedBox(height: TolbaSpacing.sm),
+                ],
+                TextButton(
+                  key: const Key('recovery-close'),
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(null),
+                  child: Text(arabic ? 'إغلاق' : 'Close'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyPlan(
+    RecoveryPlanOutcome outcome,
+    bool arabic,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _line(
+          arabic
+              ? 'لا توجد خطة استكمال لهذه المهمة. السبب كما أعاده المحرك:'
+              : 'There is no recovery plan for this job. The reason the engine gave:',
+          textPrimary,
+        ),
+        const SizedBox(height: TolbaSpacing.sm),
+        _line(outcome.error.isEmpty ? (arabic ? 'غير معروف' : 'not reported') : outcome.error, textSecondary),
+        if (outcome.evidenceGaps.isNotEmpty) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(arabic ? 'ما لم يستطع السجل قراءته:' : 'What the record could not read:', textPrimary),
+          for (final gap in outcome.evidenceGaps)
+            Padding(
+              padding: const EdgeInsets.only(top: TolbaSpacing.xs),
+              child: _line('• $gap', textSecondary),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _planBody(
+    RecoveryPlanVm plan,
+    bool arabic,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: (plan.duplicateRisk ? TolbaColors.warning : TolbaColors.primary).withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(TolbaRadius.md),
+          ),
+          padding: const EdgeInsets.all(TolbaSpacing.md),
+          child: Text(
+            plan.leadText(arabic: arabic),
+            key: const Key('recovery-lead'),
+            style: TextStyle(fontSize: 13, height: 1.5, fontWeight: FontWeight.w700, color: textPrimary),
+          ),
+        ),
+        const SizedBox(height: TolbaSpacing.md),
+        _counts(plan, arabic, textSecondary),
+        if (plan.hasTarget) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(
+            arabic
+                ? 'الاستكمال على: ${plan.targetPrinterName ?? plan.targetPrinterId ?? ''}'
+                : 'Continues on: ${plan.targetPrinterName ?? plan.targetPrinterId ?? ''}',
+            textPrimary,
+          ),
+        ],
+        if (plan.mismatches.isNotEmpty) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(arabic ? 'إعدادات لا تطابق الطابعة البديلة:' : 'Settings the replacement printer does not match:', textPrimary),
+          for (final mismatch in plan.mismatches)
+            Padding(
+              padding: const EdgeInsets.only(top: TolbaSpacing.xs),
+              child: _line(
+                '• ${mismatch.setting}: ${mismatch.original} → ${mismatch.replacement}'
+                '${mismatch.material ? (arabic ? ' (يختلف الناتج)' : ' (the result differs)') : ''}',
+                mismatch.material ? TolbaColors.error : textSecondary,
+              ),
+            ),
+        ],
+        if (plan.reasons.isNotEmpty) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(arabic ? 'لماذا هذه الخطة:' : 'Why this plan:', textPrimary),
+          for (final reason in plan.reasons)
+            Padding(
+              padding: const EdgeInsets.only(top: TolbaSpacing.xs),
+              child: _line('• ${reason.textAr}', textSecondary),
+            ),
+        ],
+        if (plan.evidenceStale) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(
+            arabic
+                ? 'آخر دليل تقدم قديم، وقد لا يعكس حالة المهمة الآن.'
+                : 'The last progress evidence is old and may not reflect the job now.',
+            TolbaColors.warning,
+          ),
+        ],
+        if (plan.pageLevelEvidenceMissing) ...[
+          const SizedBox(height: TolbaSpacing.xs),
+          _line(
+            arabic
+                ? 'الطابعة لم تبلّغ عن تقدم على مستوى الصفحة؛ التصنيف مبني على حالة المهمة فقط.'
+                : 'The printer reported no page-level progress; the classification rests on the job state alone.',
+            textSecondary,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _counts(RecoveryPlanVm plan, bool arabic, Color textSecondary) {
+    return Text(
+      arabic
+          ? 'مؤكد: ${plan.confirmed.length} · قد يكون خرج: ${plan.unknown.length} · آمن للإرسال: ${plan.toResend.length}'
+          : 'Confirmed: ${plan.confirmed.length} · may have printed: ${plan.unknown.length} · safe to send: ${plan.toResend.length}',
+      style: TextStyle(fontSize: 12, color: textSecondary),
+    );
+  }
+
+  Widget _line(String text, Color color) => Text(
+        text,
+        style: TextStyle(fontSize: 12.5, height: 1.5, color: color),
+      );
+}

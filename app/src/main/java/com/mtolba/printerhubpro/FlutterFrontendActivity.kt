@@ -1926,6 +1926,23 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // 34.25 answer path: the screen's answer to a plan it showed. The repository rebuilds the plan at this
+            // moment and refuses with PLAN_CHANGED when it now names a different printer than the screen displayed,
+            // so the answer is never applied to a plan that moved. A decline is recorded and sends nothing; only an
+            // approval continues the job. RecoveryAnswerRequest keeps the refusal code for the screen.
+            FlutterUiBridgeContract.METHOD_ANSWER_RECOVERY_PLAN -> respondAsync(result) {
+                val settings = repo.settings.first()
+                com.mtolba.printerhubpro.flutter.RecoveryAnswerRequest.run(
+                    originalKey = call.argument<String>("originalKey"),
+                    approved = call.argument<Boolean>("approved"),
+                    expectedTargetPrinterId = call.argument<String>("expectedTargetPrinterId"),
+                    answer = { key, decision, expected ->
+                        repo.answerRecoveryPlan(key, decision, expected, settings)
+                    },
+                    refusal = { e -> (e as? com.mtolba.printerhubpro.repo.PrinterRepository.RecoveryPartRefused)?.code }
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
                 com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(repo.queueRows())
             }

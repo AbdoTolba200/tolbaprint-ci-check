@@ -18,6 +18,7 @@ import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/recovery_entry.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
@@ -467,6 +468,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   ],
                 ),
               ),
+              RecoveryEntryCard(bridge: widget.bridge),
               _PrintPlansLoader(bridge: widget.bridge, localeName: l10n.localeName),
               const SizedBox(height: 16),
               TextField(
