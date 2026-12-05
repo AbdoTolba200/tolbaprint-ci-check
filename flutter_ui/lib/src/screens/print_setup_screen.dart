@@ -22,6 +22,7 @@ import 'print_presets.dart';
 import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
 import '../widgets/professional_options_block.dart';
+import '../widgets/bidi_text.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -486,7 +487,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               labelStyle: const TextStyle(fontWeight: FontWeight.bold),
             ),
             items: options
-                .map((e) => DropdownMenuItem<String>(value: e.id, child: Text(labelFor(e))))
+                .map((e) => DropdownMenuItem<String>(value: e.id, child: BidiText(labelFor(e))))
                 .toList(growable: false),
             // Unsupported options stay visible but disabled, with the reason
             // from the support map rendered next to them.
@@ -1018,7 +1019,7 @@ class _SupportMark extends StatelessWidget {
           color: color,
         ),
         const SizedBox(width: 4),
-        Text(
+        BidiText(
           label,
           style: TextStyle(
             fontSize: 11,

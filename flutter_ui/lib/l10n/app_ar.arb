@@ -135,7 +135,7 @@
   "hostRequired": "يرجى إدخال عنوان IP أو اسم المضيف",
   "hostInvalid": "أدخل عنوان IP صحيحًا أو اسم مضيف صالحًا",
   "protocolLabel": "البروتوكول",
-  "protocolHelper": "اتركه فارغًا للتعرف التلقائي (AUTO / IPP / RAW / LPD)",
+  "protocolHelper": "اتركه فارغًا للتعرف التلقائي (AUTO / IPP / IPPS / RAW / LPD). IPPS هو IPP عبر TLS",
   "protocolInvalid": "البروتوكول يجب أن يكون AUTO أو IPP أو RAW أو LPD أو فارغًا",
   "portLabel": "المنفذ",
   "portHelper": "اختياري — مثال: 631 أو 9100 أو 515",

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/brain_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -66,6 +67,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     'zai',
     'groq',
     'mistral',
+    'together',
+    'perplexity',
     'openrouter',
   ];
 
@@ -80,6 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   String? _keyFeedback;
   AiHealthVm? _health;
   bool _checkingHealth = false;
+  BrainConsentVm? _consent;
   final TextEditingController _keyField = TextEditingController();
 
   // Data transfer.
@@ -101,6 +105,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   void initState() {
     super.initState();
     _refreshKeyStatus();
+    _refreshConsent();
     _refreshWebState();
     _loadNotifPrefs();
   }
@@ -270,6 +275,19 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       _settingsError =
           (after != before && after.startsWith('تعذر حفظ الإعدادات')) ? after : null;
     });
+  }
+
+  /// Reads the consent record so the AI section can say, plainly, when the
+  /// current wording has not been accepted yet (a version bump lands here).
+  Future<void> _refreshConsent() async {
+    BrainConsentVm? consent;
+    try {
+      consent = await widget.bridge.getCloudConsent().timeout(const Duration(seconds: 10));
+    } catch (_) {
+      consent = null;
+    }
+    if (!mounted) return;
+    setState(() => _consent = consent);
   }
 
   Future<void> _refreshKeyStatus() async {
@@ -1105,6 +1123,18 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 ),
               ),
             ),
+            _mt(
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: settings.aiEnabled,
+                onChanged: (value) =>
+                    widget.bridge.saveAppSettings({'aiEnabled': value}),
+                title: Text(sc(lang, 'aiEnableTitle'),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(sc(lang, 'aiEnableSub'),
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
             _divider(),
             const SizedBox(height: 8),
             Text(l10n.apiKeyTitle, style: Theme.of(context).textTheme.titleMedium),
@@ -1116,6 +1146,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             const SizedBox(height: 12),
             _buildKeyStatusCard(context, l10n, keyStatus),
             const SizedBox(height: 12),
+            _buildConsentRow(context, lang),
             TextField(
               controller: _keyField,
               obscureText: true,
@@ -1160,6 +1191,42 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     );
   }
 
+  /// Shows only when a provider is chosen and the stored consent does not cover
+  /// the current wording, so nobody is told "consent is required" with no way to
+  /// give it from here.
+  Widget _buildConsentRow(BuildContext context, String lang) {
+    final consent = _consent;
+    if (consent == null || !consent.available) return const SizedBox.shrink();
+    final provider = widget.bridge.settings.aiProvider;
+    if (provider.isEmpty) return const SizedBox.shrink();
+    // Nothing granted yet is the key flow's job to ask for; this row is only for a
+    // record that exists and no longer covers what will be sent.
+    if (consent.acceptedVersion <= 0) return const SizedBox.shrink();
+    if (consent.coversProvider(provider)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InlineBanner(
+            variant: InlineBannerVariant.warning,
+            message: sc(lang, 'consentNeedsUpdate'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () async {
+              final message = await _ensureCloudConsent(lang);
+              await _refreshConsent();
+              if (!mounted) return;
+              setState(() => _keyFeedback = message);
+            },
+            child: Text(sc(lang, 'consentReview')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKeyStatusCard(
     BuildContext context,
     AppLocalizations l10n,
@@ -1186,14 +1253,20 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         message: _opErrorText(keyStatus.error, keyStatus.message, true),
       );
     }
+    final lang = Localizations.localeOf(context).languageCode;
+    final unreadable = keyStatus.unreadable;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             StatusBadge(
-              label: keyStatus.hasKey ? l10n.keyStatusSet : l10n.keyStatusMissing,
-              variant: keyStatus.hasKey ? StatusBadgeVariant.ok : StatusBadgeVariant.unknown,
+              label: unreadable
+                  ? sc(lang, 'keyUnreadable')
+                  : (keyStatus.hasKey ? l10n.keyStatusSet : l10n.keyStatusMissing),
+              variant: unreadable
+                  ? StatusBadgeVariant.warning
+                  : (keyStatus.hasKey ? StatusBadgeVariant.ok : StatusBadgeVariant.unknown),
             ),
             if (keyStatus.providerId.isNotEmpty) ...[
               const SizedBox(width: 8),
@@ -1204,6 +1277,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             ],
           ],
         ),
+        if (unreadable) ...[
+          const SizedBox(height: 8),
+          Text(sc(lang, 'keyUnreadableHint'), style: const TextStyle(fontSize: 12)),
+        ],
         if (keyStatus.hasKey && keyStatus.maskedPreview.isNotEmpty) ...[
           const SizedBox(height: 10),
           InfoTile(
@@ -1217,7 +1294,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   }
 
   Widget _buildClearKeyButton(BuildContext context, AppLocalizations l10n, AiKeyStatusResult? keyStatus) {
-    final canClear = (keyStatus?.hasKey ?? false) && !_clearingKey;
+    // An unreadable key is still something to clear: that is the only way the
+    // user can get back to a store they can write to.
+    final canClear =
+        ((keyStatus?.hasKey ?? false) || (keyStatus?.unreadable ?? false)) && !_clearingKey;
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
         foregroundColor: TolbaColors.error,
@@ -1674,6 +1754,21 @@ const Map<String, Map<String, String>> _clusterStrings = {
   },
   'savedPathLabel': {'ar': 'مسار الملف', 'en': 'File path'},
   'aiKeyFieldHint': {'ar': 'الصق مفتاح المزود هنا', 'en': 'Paste your provider key here'},
+  'aiEnableTitle': {'ar': 'تشغيل الذكاء الاصطناعي', 'en': 'Turn on AI'},
+  'aiEnableSub': {
+    'ar': 'يسمح للمساعد بإرسال سؤالك وبيانات الطابعة إلى المزود الذي اخترته.',
+    'en': 'Lets the assistant send your question and the printer details to the provider you chose.',
+  },
+  'keyUnreadable': {'ar': 'المفتاح غير قابل للقراءة', 'en': 'Key unreadable'},
+  'keyUnreadableHint': {
+    'ar': 'تعذر فتح التخزين المشفّر لهذا المفتاح، غالبًا بعد استعادة نسخة أو إعادة تعيين النظام. امسح المفتاح وأدخله مرة أخرى.',
+    'en': 'The encrypted store for this key could not be opened, usually after a restore or a system reset. Clear the key and enter it again.',
+  },
+  'consentNeedsUpdate': {
+    'ar': 'الموافقة على هذا المزود ناقصة أو قديمة. راجع ما يُرسل قبل استخدام المساعد أو الفحص.',
+    'en': 'Consent for this provider is missing or out of date. Review what is sent before using the assistant or a check.',
+  },
+  'consentReview': {'ar': 'مراجعة الموافقة', 'en': 'Review consent'},
   'aiCurrentKey': {'ar': 'المفتاح الحالي', 'en': 'Current key'},
   'clearKeyConfirmBody': {
     'ar': 'سيتم مسح المفتاح المخزن في النواة، ويتوقف الشرح الذكي حتى تضيف مفتاحًا جديدًا.',

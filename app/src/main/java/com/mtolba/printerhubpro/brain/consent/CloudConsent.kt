@@ -19,7 +19,20 @@ enum class CloudDataClass {
     PRINT_SETTINGS,
 
     /** A printer fault code such as PAPER_JAMMED. No printer message text. */
-    FAULT_CODE
+    FAULT_CODE,
+
+    /**
+     * The printer's own name and model, plus its live status and the diagnostics the assistant
+     * reads. Never its network address, host name or port: those stay on this device. Only the
+     * in-app assistant sends this class.
+     */
+    PRINTER_DETAILS,
+
+    /** Format, settings and outcome of the last few print attempts. No file content, name or path. */
+    RECENT_JOBS,
+
+    /** The text the user types in the assistant, and the assistant's earlier replies in that chat. */
+    ASSISTANT_QUESTION
 }
 
 data class ConsentRecord(
@@ -30,8 +43,11 @@ data class ConsentRecord(
 )
 
 object ConsentPolicy {
-    /** Bump when wording, data classes or the recipient model change. */
-    const val CURRENT_VERSION = 1
+    /**
+     * Bump when wording, data classes or the recipient model change.
+     * 2: the assistant can send the printer's own details, its recent attempts and the typed question.
+     */
+    const val CURRENT_VERSION = 2
 
     /**
      * True only when the stored record is exactly the current version (a lower version means

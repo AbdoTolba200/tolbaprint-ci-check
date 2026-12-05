@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import 'confirm_sheet.dart';
 import 'status_badge.dart';
 import 'status_chip.dart';
+import 'bidi_text.dart';
 
 /// Cluster-local bilingual strings for copy that has no ARB key yet. The ARB
 /// files belong to the design agent and are never edited by this cluster —
@@ -397,7 +398,7 @@ class PrinterCard extends StatelessWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(
+                                child: BidiText(
                                   printer.displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -436,7 +437,7 @@ class PrinterCard extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text(
+                          BidiText(
                             [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' • '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -513,7 +514,7 @@ class PrinterCard extends StatelessWidget {
                         Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
+                          child: BidiText(
                             printer.liveMessage.isNotEmpty ? printer.liveMessage : printer.statusHint,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

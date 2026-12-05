@@ -109,7 +109,10 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   String? _validateProtocol(String? value) {
     final l10n = AppLocalizations.of(context);
     final protocol = (value?.trim() ?? '').toUpperCase();
-    if (protocol.isEmpty || const ['AUTO', 'IPP', 'RAW', 'LPD'].contains(protocol)) {
+    // IPPS is accepted: the host stores it as IPP over TLS (ManualProtocolChoice),
+    // so the entry reaches the transport as a TLS endpoint instead of becoming AUTO.
+    if (protocol.isEmpty ||
+        const ['AUTO', 'IPP', 'IPPS', 'HTTPS', 'RAW', 'LPD'].contains(protocol)) {
       return null;
     }
     return l10n.protocolInvalid;

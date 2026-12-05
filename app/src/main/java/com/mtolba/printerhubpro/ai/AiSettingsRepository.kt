@@ -12,6 +12,9 @@ class AiSettingsRepository(
 
     fun clearApiKey(providerId: String): Result<Unit> = secureStore.clearApiKey(providerId)
 
+    /** Deletes the whole store when it cannot be opened, so the user can type a key again. */
+    fun resetUnreadable(): Boolean = secureStore.resetUnreadable()
+
     fun keyState(providerId: String): AiKeyState = secureStore.readKey(providerId)
 
     // The key is never echoed back, not even partly. Only the fixed dots tell the user a key is saved.

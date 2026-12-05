@@ -18,7 +18,8 @@ class CloudConsentBridge(
     /** Clears the key and withdraws consent (PrinterRepository.clearAiApiKey). True when it worked. */
     private val clearKeyAndConsent: (providerId: String) -> Boolean,
     private val currentVersion: Int = ConsentPolicy.CURRENT_VERSION,
-    private val required: Set<CloudDataClass> = CloudSchemas.consentClasses
+    // The sheet lists the assistant classes too, so a grant has to cover all of them.
+    private val required: Set<CloudDataClass> = CloudSchemas.assistantClasses
 ) {
     fun status(): Map<String, Any?> {
         val record = runCatching { store.record() }.getOrNull()

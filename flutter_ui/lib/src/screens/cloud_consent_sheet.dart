@@ -51,6 +51,7 @@ class _ConsentBody extends StatelessWidget {
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
           const SizedBox(height: 16),
           _point(Icons.upload_rounded, bs(l, 'consent.sent')),
+          _point(Icons.chat_bubble_outline_rounded, bs(l, 'consent.assistant')),
           _point(Icons.cloud_outlined, '${bs(l, 'consent.to')}: $providerName'),
           _point(Icons.toggle_on_outlined, bs(l, 'consent.optional')),
           _point(Icons.save_outlined, bs(l, 'consent.learn')),

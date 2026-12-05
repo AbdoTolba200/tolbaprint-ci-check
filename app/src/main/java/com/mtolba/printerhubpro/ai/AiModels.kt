@@ -29,7 +29,13 @@ data class PrinterIdentitySnapshot(
     val endpointPort: Int,
     val endpointPath: String,
     val endpointClass: String,
-    val protocolGuess: String
+    val protocolGuess: String,
+    /**
+     * The printer's hostname, mDNS name and resolved address as exact strings. Never serialized:
+     * [AiPromptBuilder] replaces every occurrence before a prompt leaves the device, which needs
+     * no heuristic because these are names we can state exactly.
+     */
+    val redactLiterals: List<String> = emptyList()
 )
 
 data class CapabilitySnapshot(
@@ -188,7 +194,13 @@ fun PrinterDevice.toIdentitySnapshot(): PrinterIdentitySnapshot {
                 lpdSupported -> "LPD"
                 else -> "Unknown"
             }
-        }
+        },
+        redactLiterals = listOf(
+            endpointHost.ifBlank { hostName.ifBlank { ip } },
+            hostName,
+            mdnsName,
+            ip
+        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
     )
 }
 
@@ -296,9 +308,8 @@ private fun PrinterIdentitySnapshot.toJson(): JSONObject {
         put("vendor", vendor)
         put("model", model)
         put("family", family)
-        put("endpointHost", endpointHost)
-        put("endpointPort", endpointPort)
-        put("endpointPath", endpointPath)
+        // The network address stays on this device. The provider needs the printer's name, model
+        // and protocol to answer a question; a LAN IP in someone else's logs buys nothing.
         put("endpointClass", endpointClass)
         put("protocolGuess", protocolGuess)
     }
@@ -333,9 +344,8 @@ private fun StatusSnapshot.toJson(): JSONObject {
 
 private fun DiagnosticSnapshot.toJson(): JSONObject {
     return JSONObject().apply {
-        put("endpointHost", endpointHost)
-        put("endpointPort", endpointPort)
-        put("endpointPath", endpointPath)
+        // Same rule as the identity: no address, no port, no path. The service type and the
+        // classification still say what kind of endpoint it is.
         put("endpointServiceType", endpointServiceType)
         put("endpointClass", endpointClass)
         put("endpointReason", endpointReason)

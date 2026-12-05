@@ -1922,15 +1922,38 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     await _invokeOp('setQuickPrintCardAvailable', <String, dynamic>{'enabled': enabled});
   }
 
+  /// Why the last [takePendingSharedFile] produced nothing even though a share
+  /// was waiting: the channel error, or the host's note when it could not read
+  /// the file. Empty when there was simply no share to take. The shell reads it
+  /// so a dropped share is visible on screen instead of landing on Home.
+  String lastSharedFileError = '';
+
   /// `takePendingSharedFile` — the waiting shared file, or null when none (or on
-  /// any failure).
+  /// any failure, with the reason kept in [lastSharedFileError]).
   Future<SharedFileVm?> takePendingSharedFile() async {
     if (kIsWeb) return null;
+    lastSharedFileError = '';
     final outcome = await _invokeOp('takePendingSharedFile');
     final payload = outcome.payload;
-    if (!outcome.available || outcome.error.isNotEmpty || payload == null) return null;
+    if (!outcome.available) {
+      lastSharedFileError = outcome.message;
+      return null;
+    }
+    if (outcome.error.isNotEmpty) {
+      lastSharedFileError =
+          outcome.message.isEmpty ? outcome.error : '${outcome.error}: ${outcome.message}';
+      return null;
+    }
+    if (payload == null) return null;
     final vm = SharedFileVm.fromMap(payload);
-    return vm.hasFile ? vm : null;
+    if (!vm.hasFile) {
+      // count > 0 means a share is waiting but the host could not hand it over.
+      if (vm.count > 0) {
+        lastSharedFileError = vm.note.isEmpty ? 'SHARED_FILE_UNREADABLE' : vm.note;
+      }
+      return null;
+    }
+    return vm;
   }
 
   /// `confirmSharedFile` — builds the print session from the first shared file.
@@ -3436,6 +3459,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb) return;
     _settings = _settings.copyWith(
       aiProvider: (patch['aiProviderId'] as String?) ?? _settings.aiProvider,
+      aiEnabled: (patch['aiEnabled'] as bool?) ?? _settings.aiEnabled,
       ippJobPollingEnabled: (patch['ippJobPollingEnabled'] as bool?) ??
           _settings.ippJobPollingEnabled,
       eventNotificationsEnabled:

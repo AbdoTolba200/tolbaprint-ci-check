@@ -57,6 +57,10 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   // (bridge discovery phase 'disconnected') — the splash then stays visible
   // with an honest error + retry instead of dropping into an empty shell.
   bool _bootstrapFailed = false;
+  /// Owns the messenger so a share that could not be taken can say so from
+  /// _takeSharedFile, which has no Scaffold of its own.
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   AppSection _section = AppSection.dashboard;
 
   @override
@@ -74,7 +78,28 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   /// bootstrap because a share that launched the app rings no doorbell.
   Future<void> _takeSharedFile() async {
     final file = await _bridge.takePendingSharedFile();
-    if (file == null || !mounted) return;
+    if (!mounted) return;
+    if (file == null) {
+      // A share that cannot be taken used to disappear without a word: the app
+      // landed on Home and the file was gone. Say so, with the host's reason.
+      final problem = _bridge.lastSharedFileError;
+      if (problem.isNotEmpty) {
+        final ar = _bridge.settings.languageCode != 'en';
+        // This can run before the first frame (a share that launched the app),
+        // when the messenger does not exist yet, so wait for the frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _messengerKey.currentState?.showSnackBar(
+            SnackBar(
+              content: Text(ar
+                  ? 'وصل ملف مشترك لكن تعذّر فتحه: $problem'
+                  : 'A shared file arrived but could not be opened: $problem'),
+              duration: const Duration(seconds: 15),
+            ),
+          );
+        });
+      }
+      return;
+    }
     pendingSharedFile.value = file;
     shareArrived.value = true;
   }
@@ -106,17 +131,22 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     }
 
     if (!mounted) return;
+    // Take a share that launched the app BEFORE the section is chosen, so the
+    // bootstrap cannot overwrite the card with Home.
+    await _takeSharedFile();
+    if (!mounted) return;
     setState(() {
       _showOnboarding = !hasSeenOnboarding;
       _ready = true;
       // A document shared from another Android app is already prepared by
       // the native bridge; land directly in the real preview step after the
       // shell becomes available instead of making the user find it again.
-      _section = _bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard;
+      _section = pendingSharedFile.value != null
+          ? AppSection.shareConfirm
+          : (_bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard);
       // Real failure signal: the bridge only lands here when hydration failed.
       _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
     });
-    await _takeSharedFile();
   }
 
   Locale? _resolveLocale(String languageCode) {
@@ -174,6 +204,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       builder: (context, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: _messengerKey,
           title: 'TolbaPrint',
           theme: _lightTheme,
           darkTheme: _darkTheme,

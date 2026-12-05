@@ -298,11 +298,15 @@ class PrinterRepository(
             responseSanitizer = AiResponseSanitizer(),
             auditLogger = AiAuditLogger(),
             consentGate = AiConsentGate { providerId, structured ->
-                // Free-text requests cannot satisfy the allow-list, so they never go out.
-                structured && cloudConsentStore.isCloudAllowedFor(
-                    providerId,
+                // Two kinds of request, two consent sets. The brain path is structured and needs the
+                // allow-list classes; the assistant sends the printer's own details, its recent
+                // attempts and the typed question, which the consent screen lists separately.
+                val needed = if (structured) {
                     com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses
-                )
+                } else {
+                    com.mtolba.printerhubpro.brain.cloud.CloudSchemas.assistantClasses
+                }
+                cloudConsentStore.isCloudAllowedFor(providerId, needed)
             }
         )
     }
@@ -3453,9 +3457,10 @@ class PrinterRepository(
         val id = providerId.trim()
         if (id.isEmpty()) return Result.failure(IllegalStateException("Choose a provider first."))
         // A key is stored only after the user has agreed for this provider (consent first, key second).
+        // The key is for the assistant as well as the brain path, so the full set is required.
         val consented = cloudConsentStore.isCloudAllowedFor(
             id,
-            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses
+            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.assistantClasses
         )
         if (!consented) return Result.failure(IllegalStateException("Consent is required before a key is saved."))
         return aiSettingsRepository.saveApiKey(id, apiKey)
@@ -3463,7 +3468,14 @@ class PrinterRepository(
 
     // Removing the key also withdraws consent: the two are one switch for the user.
     fun clearAiApiKey(providerId: String): Result<Unit> {
-        val cleared = aiSettingsRepository.clearApiKey(providerId)
+        // An unreadable store cannot delete one entry: deleting the whole file is the only way
+        // back to a state where the user can type a key again. Nothing in it can be decrypted.
+        val cleared = if (aiSettingsRepository.keyState(providerId) is AiKeyState.Unreadable) {
+            if (aiSettingsRepository.resetUnreadable()) Result.success(Unit)
+            else Result.failure(IllegalStateException("Secure storage could not be reset."))
+        } else {
+            aiSettingsRepository.clearApiKey(providerId)
+        }
         val revoked = cloudConsentStore.revoke()
         return when {
             cleared.isFailure -> cleared
@@ -3478,7 +3490,7 @@ class PrinterRepository(
         if (id.isEmpty()) return false
         return cloudConsentStore.grant(
             id,
-            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.consentClasses,
+            com.mtolba.printerhubpro.brain.cloud.CloudSchemas.assistantClasses,
             System.currentTimeMillis()
         )
     }

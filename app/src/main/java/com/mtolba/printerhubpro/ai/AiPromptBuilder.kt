@@ -5,28 +5,37 @@ import org.json.JSONObject
 class AiPromptBuilder {
 
     fun explain(request: AiExplainRequest): String {
-        return buildJsonPrompt(
-            task = "Explain printer state and reliability with strict truth boundaries.",
-            input = request.toJson()
+        return AiPromptRedaction.scrub(
+            buildJsonPrompt(
+                task = "Explain printer state and reliability with strict truth boundaries.",
+                input = request.toJson()
+            ),
+            request.identity.redactLiterals
         )
     }
 
     fun suggest(request: AiSuggestRequest): String {
-        return buildJsonPrompt(
-            task = "Suggest safe print settings from structured capabilities and status.",
-            input = request.toJson()
+        return AiPromptRedaction.scrub(
+            buildJsonPrompt(
+                task = "Suggest safe print settings from structured capabilities and status.",
+                input = request.toJson()
+            ),
+            request.identity.redactLiterals
         )
     }
 
     fun troubleshoot(request: AiTroubleshootRequest): String {
-        return buildJsonPrompt(
-            task = "Troubleshoot printer issues using diagnostics and recent job outcomes.",
-            input = request.toJson()
+        return AiPromptRedaction.scrub(
+            buildJsonPrompt(
+                task = "Troubleshoot printer issues using diagnostics and recent job outcomes.",
+                input = request.toJson()
+            ),
+            request.identity.redactLiterals
         )
     }
 
     fun chat(request: AiChatRequest): String {
-        return buildString {
+        return AiPromptRedaction.scrub(buildString {
             appendLine("You are the in-app TolbaPrint assistant.")
             appendLine("You must stay inside the scope of TolbaPrint: printers, discovery, setup, protocols, local web console, job flow, diagnostics, and safe print recommendations.")
             appendLine("Do not answer unrelated general knowledge questions.")
@@ -36,7 +45,7 @@ class AiPromptBuilder {
             appendLine(request.toJson().toString())
             appendLine()
             appendLine("Answer the user's latest message clearly in Arabic.")
-        }
+        }, request.printer?.redactLiterals.orEmpty())
     }
 
     private fun buildJsonPrompt(task: String, input: JSONObject): String {

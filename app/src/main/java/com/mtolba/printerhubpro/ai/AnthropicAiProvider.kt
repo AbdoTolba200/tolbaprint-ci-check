@@ -38,13 +38,14 @@ class AnthropicAiProvider(
                         out.flush()
                     }
                     val status = connection.responseCode
-                    val body = readBody(connection)
+                    // Drained, never shown: provider error bodies can echo request data.
+                    readBody(connection)
                     connection.disconnect()
                     AiProviderHealth(
                         ok = status in 200..299,
                         statusCode = status,
                         latencyMs = System.currentTimeMillis() - started,
-                        message = if (status in 200..299) "Provider reachable" else parseErrorMessage(body, status)
+                        message = if (status in 200..299) "Provider reachable" else AiProviderErrors.messageFor(status)
                     )
                 }.getOrElse { error ->
                     DiagnosticsEngine.log(traceId, "ai-provider", "Claude health check failed", mapOf("error" to (error.message ?: error.javaClass.simpleName), "model" to model))
@@ -91,7 +92,7 @@ class AnthropicAiProvider(
                     val body = readBody(connection)
                     connection.disconnect()
                     if (status !in 200..299) {
-                        AiProviderCompletion(false, status, System.currentTimeMillis() - started, "", parseErrorMessage(body, status))
+                        AiProviderCompletion(false, status, System.currentTimeMillis() - started, "", AiProviderErrors.messageFor(status))
                     } else {
                         val text = extractText(body)
                         AiProviderCompletion(text.isNotBlank(), status, System.currentTimeMillis() - started, text, if (text.isBlank()) "Provider returned empty content" else "")
@@ -124,16 +125,6 @@ class AnthropicAiProvider(
     private fun readBody(connection: HttpURLConnection): String {
         val stream = runCatching { connection.inputStream }.getOrElse { connection.errorStream ?: return "" }
         return BufferedInputStream(stream).use { it.readBytes().toString(Charsets.UTF_8) }
-    }
-
-    private fun parseErrorMessage(raw: String, status: Int): String {
-        val json = runCatching { JSONObject(raw) }.getOrNull()
-        if (json != null) {
-            val error = json.optJSONObject("error")
-            val message = error?.optString("message").orEmpty().ifBlank { json.optString("message") }
-            if (message.isNotBlank()) return message
-        }
-        return if (raw.isBlank()) "HTTP $status" else raw.take(280)
     }
 
     private fun extractText(raw: String): String {

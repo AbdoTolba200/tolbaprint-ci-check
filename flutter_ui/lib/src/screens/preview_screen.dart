@@ -15,6 +15,7 @@ import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/skeleton.dart';
 import 'print_flow_shared.dart';
+import '../widgets/bidi_text.dart';
 
 /// Step 2 of the print journey: preview the document.
 ///
@@ -235,7 +236,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         const Icon(Icons.description_rounded, color: TolbaColors.primary),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: Text(
+                          child: BidiText(
                             preview.fileName.isNotEmpty
                                 ? preview.fileName
                                 : l10n.previewNoFileSelected,
@@ -248,14 +249,14 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     ),
                     if (preview.totalPages > 0) ...[
                       const SizedBox(height: 8),
-                      Text(
+                      BidiText(
                         l10n.setupPagesCount('${preview.totalPages}'),
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ],
                     if (preview.userMessage.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      Text(
+                      BidiText(
                         preview.userMessage,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -403,7 +404,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
+                            BidiText(
                               pfsFmt(l10n.localeName, 'previewRotationLabel',
                                   values: {'deg': '${preview.rotationDegrees}'}),
                               key: const Key('preview_rotation_label'),

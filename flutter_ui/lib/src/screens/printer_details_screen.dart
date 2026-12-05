@@ -32,6 +32,7 @@ import 'print_setup_screen.dart';
 import 'print_source_screen.dart';
 import 'test_page_screen.dart';
 import '../widgets/empty_hints.dart';
+import '../widgets/bidi_text.dart';
 
 /// SCREEN 06/07 — Printer Details. The flagship console: identity hero with
 /// real actions (refresh / print / test page / favorite / default), then five
@@ -749,7 +750,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               const SizedBox(width: 4),
               // Expanded: the line wraps on a narrow screen instead of overflowing the row.
               Expanded(
-                child: Text(
+                child: BidiText(
                   '${printer.connectionKind} • ${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
@@ -1006,7 +1007,7 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
                   size: 18, color: TolbaColors.error),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
+                child: BidiText(
                   '${PviStrings.of(context, 'diagLikelyCause')}: $likelyCause',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
@@ -1052,7 +1053,7 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
             ),
           const SizedBox(height: 14),
         ],
-        Text(
+        BidiText(
           applyNumerals(
               '${PviStrings.of(context, 'diagDomains')} (${domains.length})',
               widget.numerals),
@@ -1206,7 +1207,7 @@ class _JobsTab extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            subtitle: Text(
+            subtitle: BidiText(
               '${job.pagesPrinted}/${job.totalPages} ${PviStrings.of(context, 'jobsPages')} • ${job.protocol.toUpperCase()}'
               '${job.createdAtText.isEmpty ? '' : ' • ${job.createdAtText}'}',
               maxLines: 1,

@@ -159,6 +159,17 @@ object CloudSchemas {
     /** Union of data classes over all cloud-eligible schemas: what the consent screen must list. */
     val consentClasses: Set<CloudDataClass> =
         all.values.filter { it.cloudEligible }.flatMap { it.dataClasses }.toSet()
+
+    /**
+     * Everything the in-app assistant may send: the structural classes above, plus the printer's
+     * own details, its recent print attempts and the question the user typed. The consent screen
+     * lists both sets and the assistant gate asks for all of them.
+     */
+    val assistantClasses: Set<CloudDataClass> = consentClasses + setOf(
+        CloudDataClass.PRINTER_DETAILS,
+        CloudDataClass.RECENT_JOBS,
+        CloudDataClass.ASSISTANT_QUESTION
+    )
 }
 
 object CloudAllowList {

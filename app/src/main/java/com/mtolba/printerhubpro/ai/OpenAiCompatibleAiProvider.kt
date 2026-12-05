@@ -17,7 +17,15 @@ abstract class OpenAiCompatibleAiProvider(
     private val authHeaderName: String = "Authorization",
     private val authHeaderValue: (String) -> String = { "Bearer $it" },
     private val extraHeaders: Map<String, String> = emptyMap(),
-    private val defaultSystemPrompt: String = "You are a bounded printer assistant inside TolbaPrint."
+    private val defaultSystemPrompt: String = listOf(
+        "You are a bounded printer assistant inside TolbaPrint.",
+        "Answer in the language the user wrote in.",
+        "When the answer is in Arabic, write Arabic prose and keep every Latin product name, IP address,",
+        "version string or JSON fragment separated from the sentence: put it on its own line, or after a",
+        "colon at the end of the line. Never paste raw JSON into the middle of an Arabic sentence;",
+        "present the values as short labelled lines instead.",
+        "Use the same digit style the user used, and never emit bidi control characters."
+    ).joinToString(" ")
 ) : AiProvider {
 
     override suspend fun healthCheck(apiKey: String, timeoutMs: Int, traceId: String): AiProviderHealth {
@@ -31,13 +39,15 @@ abstract class OpenAiCompatibleAiProvider(
                     timeoutMs = timeoutMs
                 )
                 val status = connection.responseCode
-                val body = readBody(connection)
+                // The body is drained so the connection can be closed cleanly, but it is never
+                // shown or logged: some providers echo part of the key in an error body.
+                readBody(connection)
                 connection.disconnect()
                 AiProviderHealth(
                     ok = status in 200..299,
                     statusCode = status,
                     latencyMs = System.currentTimeMillis() - started,
-                    message = if (status in 200..299) "Provider reachable" else parseErrorMessage(body, status)
+                    message = if (status in 200..299) "Provider reachable" else AiProviderErrors.messageFor(status)
                 )
             }.getOrElse { error ->
                 DiagnosticsEngine.log(
@@ -94,7 +104,7 @@ abstract class OpenAiCompatibleAiProvider(
                             statusCode = status,
                             latencyMs = System.currentTimeMillis() - started,
                             content = "",
-                            errorMessage = parseErrorMessage(body, status)
+                            errorMessage = AiProviderErrors.messageFor(status)
                         )
                     } else {
                         val text = extractText(body)
@@ -174,18 +184,6 @@ abstract class OpenAiCompatibleAiProvider(
         return BufferedInputStream(stream).use { input ->
             input.readBytes().toString(Charsets.UTF_8)
         }
-    }
-
-    protected fun parseErrorMessage(raw: String, status: Int): String {
-        val json = runCatching { JSONObject(raw) }.getOrNull()
-        if (json != null) {
-            val nested = json.optJSONObject("error")
-            val message = nested?.optString("message").orEmpty().ifBlank {
-                json.optString("message").ifBlank { json.optString("error") }
-            }
-            if (message.isNotBlank()) return message
-        }
-        return if (raw.isBlank()) "HTTP $status" else raw.take(280)
     }
 
     protected fun extractText(raw: String): String {

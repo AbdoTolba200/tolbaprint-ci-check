@@ -18,6 +18,7 @@ import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.mtolba.printerhubpro.ai.AiKeyState
 import com.mtolba.printerhubpro.core.PrintDecisionNames
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
@@ -852,12 +853,25 @@ class FlutterFrontendActivity : FlutterActivity() {
                 if (!quickPrintCardAvailable || first == null) {
                     com.mtolba.printerhubpro.flutter.SharedFilePayload.of(0, null, null, null, null, null, null)
                 } else {
-                    val meta = PrintDocumentHelper.readFileMeta(applicationContext, first)
-                    val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(meta.displayName, meta.mimeType)
-                    com.mtolba.printerhubpro.flutter.SharedFilePayload.of(
-                        uris.size, meta.displayName, meta.mimeType, meta.sizeBytes,
-                        verdict.status.name, verdict.label, verdict.note
-                    )
+                    // A content:// URI the app cannot read used to throw straight out of here. The
+                    // channel error made Flutter read it as "no file", so a share that cold-started
+                    // the app vanished with no card and no message. Report it as a share that is
+                    // waiting but unreadable instead, so the UI can say what happened.
+                    try {
+                        val meta = PrintDocumentHelper.readFileMeta(applicationContext, first)
+                        val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(meta.displayName, meta.mimeType)
+                        com.mtolba.printerhubpro.flutter.SharedFilePayload.of(
+                            uris.size, meta.displayName, meta.mimeType, meta.sizeBytes,
+                            verdict.status.name, verdict.label, verdict.note
+                        )
+                    } catch (error: Throwable) {
+                        mapOf(
+                            "hasFile" to false,
+                            "count" to uris.size,
+                            "fileName" to (first.lastPathSegment?.substringAfterLast('/') ?: ""),
+                            "note" to "SHARED_FILE_READ_FAILED: " + error.javaClass.simpleName
+                        )
+                    }
                 }
             }
 
@@ -1023,6 +1037,7 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_SAVE_APP_SETTINGS -> respondAsync(result) {
                 val aiProviderId = call.argument<String>("aiProviderId")
+                val aiEnabled = call.argument<Boolean>("aiEnabled")
                 val ippJobPollingEnabled = call.argument<Boolean>("ippJobPollingEnabled")
                 val ippAllowSelfSignedTls = call.argument<Boolean>("ippAllowSelfSignedTls")
                 val eventNotificationsEnabled = call.argument<Boolean>("eventNotificationsEnabled")
@@ -1047,6 +1062,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val current = repo.settings.first()
                 val updated = current.copy(
                     aiProviderId = aiProviderId ?: current.aiProviderId,
+                    aiEnabled = aiEnabled ?: current.aiEnabled,
                     ippJobPollingEnabled = ippJobPollingEnabled ?: current.ippJobPollingEnabled,
                     ippAllowSelfSignedTls = ippAllowSelfSignedTls ?: current.ippAllowSelfSignedTls,
                     eventNotificationsEnabled = eventNotificationsEnabled ?: current.eventNotificationsEnabled,
@@ -1179,18 +1195,21 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val port = call.argument<Int>(FlutterUiBridgeContract.ARG_PORT) ?: 0
                 val protocol = call.argument<String>(FlutterUiBridgeContract.ARG_PROTOCOL)?.trim().orEmpty()
                 val notes = call.argument<String>(FlutterUiBridgeContract.ARG_NOTES).orEmpty()
-                val validProtocols = PrinterProtocol.entries.map { it.name.uppercase(Locale.US) }
+                // IPPS is IPP over TLS: PrinterProtocol cannot carry it (safeProtocol maps
+                // anything outside AUTO/RAW/IPP/LPD to AUTO, which is how an IPPS entry used
+                // to be saved as AUTO and never attempt TLS). Keep the protocol as IPP and
+                // the TLS fact in endpointProtocolGuess, which resolvedIppUrl() reads for
+                // the https scheme and port 443.
+                val choice = com.mtolba.printerhubpro.model.ManualProtocolChoice.fromInput(protocol)
                 val printer = PrinterDevice(
                     name = name,
                     ip = host,
                     notes = notes,
                     connectionType = "يدوي",
                     endpointHost = host,
-                    endpointPort = port.coerceAtLeast(0),
-                    defaultProtocol = protocol
-                        .uppercase(Locale.US)
-                        .takeIf { it in validProtocols }
-                        ?: PrinterProtocol.AUTO.name
+                    endpointPort = port.coerceAtLeast(0).takeIf { it > 0 } ?: choice.endpointPort,
+                    defaultProtocol = choice.defaultProtocol,
+                    endpointProtocolGuess = choice.endpointProtocolGuess
                 )
                 // Reuses repo.saveDiscoveredPrinter so PrinterProfileEngine enrichment runs.
                 repo.saveDiscoveredPrinter(printer)
@@ -1330,9 +1349,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val settings = repo.settings.first()
                 val providerId = settings.aiProviderId.trim()
                 val hasKey = repo.hasAiApiKey(providerId)
+                // Present, Absent or Unreadable: "unreadable" is its own state, because the user
+                // can only fix that one by clearing and typing the key again.
+                val keyState = when (repo.cloudKeyState(providerId)) {
+                    is AiKeyState.Present -> "PRESENT"
+                    AiKeyState.Absent -> "ABSENT"
+                    AiKeyState.Unreadable -> "UNREADABLE"
+                }
                 val payload = mutableMapOf<String, Any?>(
                     "ok" to true,
                     "hasKey" to hasKey,
+                    "keyState" to keyState,
                     "providerId" to providerId
                 )
                 if (hasKey) {

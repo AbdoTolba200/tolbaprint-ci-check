@@ -135,7 +135,7 @@
   "hostRequired": "Please enter an IP address or hostname",
   "hostInvalid": "Enter a valid IP address or hostname",
   "protocolLabel": "Protocol",
-  "protocolHelper": "Leave empty for auto-detection (AUTO / IPP / RAW / LPD)",
+  "protocolHelper": "Leave empty for auto-detection (AUTO / IPP / IPPS / RAW / LPD). IPPS is IPP over TLS",
   "protocolInvalid": "Protocol must be AUTO, IPP, RAW, LPD or empty",
   "portLabel": "Port",
   "portHelper": "Optional — e.g. 631, 9100 or 515",

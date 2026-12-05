@@ -299,7 +299,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get protocolHelper =>
-      'اتركه فارغًا للتعرف التلقائي (AUTO / IPP / RAW / LPD)';
+      'اتركه فارغًا للتعرف التلقائي (AUTO / IPP / IPPS / RAW / LPD). IPPS هو IPP عبر TLS';
 
   @override
   String get protocolInvalid =>

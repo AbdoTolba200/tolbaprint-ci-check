@@ -217,12 +217,21 @@ const Map<String, Map<String, String>> _brainStrings = {
     'ar': 'تستخدم مفتاحك السحابي؟',
   },
   'consent.sent': {
-    'en': 'What is sent: technical facts only, such as printer model, print '
+    'en': 'What is sent: technical facts, such as printer model, print '
         'options, document type, page count and error codes. Never file '
         'contents, file names or document text.',
-    'ar': 'ما الذي يتم إرساله: معلومات تقنية فقط، مثل طراز الطابعة وخيارات '
+    'ar': 'ما الذي يتم إرساله: معلومات تقنية، مثل طراز الطابعة وخيارات '
         'الطباعة ونوع المستند وعدد الصفحات ورموز الأعطال. لا يتم إرسال '
         'محتوى الملفات ولا أسماءها ولا نص المستندات أبدًا.',
+  },
+  'consent.assistant': {
+    'en': 'When you ask the assistant a question, it also sends the printer\'s '
+        'name and model, its current status and diagnostics, the last few print '
+        'attempts, and the words you typed. The printer\'s network address is '
+        'removed before anything is sent.',
+    'ar': 'لما تسأل المساعد، بيتبعت كمان اسم الطابعة وطرازها وحالتها وتشخيصها، '
+        'وآخر محاولات الطباعة، والكلام اللي كتبته. عنوان الطابعة على الشبكة '
+        'بيتشال قبل ما أي حاجة تتبعت.',
   },
   'consent.to': {
     'en': 'Sent to: the provider you chose',

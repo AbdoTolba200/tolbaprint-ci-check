@@ -14,6 +14,7 @@ import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/bidi_text.dart';
 
 /// AI Assistant (S5) — health chip (real `aiHealthCheck`), honest explanation
 /// card (`aiExplainPrinter`: confirmed vs inferred vs unknown are rendered as
@@ -696,7 +697,7 @@ class _FactGroup extends StatelessWidget {
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                   Expanded(
-                    child: Text(
+                    child: BidiText(
                       f.source.isEmpty ? f.value : '${f.value} ${l10n.aiFactSource(f.source)}',
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -739,7 +740,7 @@ class _SimpleGroup extends StatelessWidget {
         const SizedBox(height: 6),
         ...items.map((item) => Padding(
               padding: const EdgeInsetsDirectional.only(top: 3, start: TolbaSpacing.xl),
-              child: Text(
+              child: BidiText(
                 '• $item',
                 style: const TextStyle(fontSize: 12, height: 1.35),
               ),
@@ -781,7 +782,7 @@ class _ChatBubble extends StatelessWidget {
               ? null
               : Border.all(color: context.tolbaEx.glassBorder),
         ),
-        child: Text(
+        child: BidiText(
           turn.text,
           style: TextStyle(
             fontSize: 13,

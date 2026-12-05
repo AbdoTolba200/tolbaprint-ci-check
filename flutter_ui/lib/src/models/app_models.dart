@@ -977,6 +977,7 @@ class AppSettingsVm {
     required this.discoveryProfile,
     required this.preferredProtocol,
     required this.aiProvider,
+    this.aiEnabled = false,
     this.webService,
     this.ippJobPollingEnabled = true,
     this.eventNotificationsEnabled = true,
@@ -1010,6 +1011,10 @@ class AppSettingsVm {
   final String discoveryProfile;
   final String preferredProtocol;
   final String aiProvider;
+
+  /// The user's AI on/off switch. Off by default: nothing leaves the device
+  /// until they turn it on, add a key and accept the consent screen.
+  final bool aiEnabled;
   /// Hydrated from `settings.webService` (BRIDGE_CONTRACT_V2.md §1 M6) in both
   /// native and bootstrap payloads. Null when the host predates the key.
   final WebServiceVm? webService;
@@ -1055,6 +1060,7 @@ class AppSettingsVm {
       discoveryProfile: 'balanced',
       preferredProtocol: 'auto',
       aiProvider: map['aiProviderId']?.toString() ?? '',
+      aiEnabled: map['aiEnabled'] == true,
       webService: webRaw is Map
           ? WebServiceVm.fromMap(webRaw)
           : previous?.webService,
@@ -1094,6 +1100,7 @@ class AppSettingsVm {
     String? discoveryProfile,
     String? preferredProtocol,
     String? aiProvider,
+    bool? aiEnabled,
     WebServiceVm? webService,
     bool? ippJobPollingEnabled,
     bool? eventNotificationsEnabled,
@@ -1127,6 +1134,7 @@ class AppSettingsVm {
       discoveryProfile: discoveryProfile ?? this.discoveryProfile,
       preferredProtocol: preferredProtocol ?? this.preferredProtocol,
       aiProvider: aiProvider ?? this.aiProvider,
+      aiEnabled: aiEnabled ?? this.aiEnabled,
       webService: webService ?? this.webService,
       ippJobPollingEnabled: ippJobPollingEnabled ?? this.ippJobPollingEnabled,
       eventNotificationsEnabled: eventNotificationsEnabled ?? this.eventNotificationsEnabled,
@@ -1582,6 +1590,7 @@ class AiKeyStatusResult {
     this.hasKey = false,
     this.maskedPreview = '',
     this.providerId = '',
+    this.keyState = '',
   });
 
   final bool available;
@@ -1592,6 +1601,14 @@ class AiKeyStatusResult {
   final String maskedPreview;
   final String providerId;
 
+  /// PRESENT, ABSENT or UNREADABLE as reported by the host; empty on an older
+  /// host that does not send it.
+  final String keyState;
+
+  /// The store exists but cannot be opened (restore, Keystore reset). The key
+  /// is not usable and the user can only fix it by clearing and typing it again.
+  bool get unreadable => keyState.toUpperCase() == 'UNREADABLE';
+
   factory AiKeyStatusResult.fromMap(Map<dynamic, dynamic>? map) =>
       AiKeyStatusResult(
         available: true,
@@ -1601,6 +1618,7 @@ class AiKeyStatusResult {
         hasKey: map?['hasKey'] == true,
         maskedPreview: map?['maskedPreview']?.toString() ?? '',
         providerId: map?['providerId']?.toString() ?? '',
+        keyState: map?['keyState']?.toString() ?? '',
       );
 }
 

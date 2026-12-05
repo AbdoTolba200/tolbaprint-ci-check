@@ -301,7 +301,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protocolHelper =>
-      'Leave empty for auto-detection (AUTO / IPP / RAW / LPD)';
+      'Leave empty for auto-detection (AUTO / IPP / IPPS / RAW / LPD). IPPS is IPP over TLS';
 
   @override
   String get protocolInvalid => 'Protocol must be AUTO, IPP, RAW, LPD or empty';
