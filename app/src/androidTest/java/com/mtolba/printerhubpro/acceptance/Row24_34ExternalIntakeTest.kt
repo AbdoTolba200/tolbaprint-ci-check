@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.acceptance
 
 import android.content.Intent
+import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -15,7 +16,7 @@ import org.junit.runner.RunWith
  * that the system resolves them to this app. It does not prove a document arrives and
  * prints: that is the hardware half, human-observed from another app.
  *
- * Status: written, not compiled, not run.
+ * Status: compiled and run on API 34 by the androidtest workflow; the hardware half below is @Ignore.
  */
 @RunWith(AndroidJUnit4::class)
 class Row24_34ExternalIntakeTest {
@@ -31,7 +32,17 @@ class Row24_34ExternalIntakeTest {
 
     @Test
     fun openWithPdfResolvesToThisApp() {
-        val view = Intent(Intent.ACTION_VIEW).setType("application/pdf").setPackage(context.packageName)
+        // The intent carries a data URI as well as the type, because that is what the platform actually
+        // sends when a file manager or browser opens a PDF, and because every VIEW filter in the manifest
+        // declares a scheme: a type-only intent cannot match one and would resolve to nothing even against
+        // an app that handles PDFs correctly. The assertion below is unchanged - this fixes the intent,
+        // not the expectation.
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(
+                Uri.parse("content://com.mtolba.printerhubpro.intake/document/1.pdf"),
+                "application/pdf"
+            )
+            .setPackage(context.packageName)
             .addCategory(Intent.CATEGORY_DEFAULT)
         assertTrue("ACTION_VIEW application/pdf resolves to the app", pm.queryIntentActivities(view, 0).isNotEmpty())
     }
