@@ -57,6 +57,13 @@ const Map<String, Map<String, String>> _lp = {
     'en': 'That address is not allowed (this device itself or a reserved internal address).',
   },
   'rHttp': {'ar': 'ردّ الخادم بخطأ HTTP', 'en': 'The server answered with an HTTP error'},
+  // 52.23: a page that asks for a login or a subscription is not a broken link and not a generic server error. It is a
+  // page this app will not take, and the sentence says which, so the user is not left retrying something that cannot work.
+  'rProtected': {
+    'ar': 'الصفحة محمية: تطلب تسجيل دخول أو اشتراكًا، ولا يمكن تنزيلها للطباعة. لم يُطبع شيء.',
+    'en': 'This page is protected - it asks for a sign-in or a subscription - so it cannot be downloaded for '
+        'printing. Nothing was printed.',
+  },
   'rTooLarge': {'ar': 'الملف أكبر من 25 ميجابايت.', 'en': 'The file is larger than 25 MB.'},
   'rType': {
     'ar': 'نوع الملف غير مدعوم. المسموح: PDF أو JPEG أو PNG.',
@@ -87,6 +94,9 @@ Iterable<String> get linkPrintStringKeys => _lp.keys;
 /// exception names) are never shown; HTTP_<n> gets [httpStatus] for the number.
 String linkReasonKey(String? reason) {
   final r = (reason ?? '').trim();
+  // 52.23: 401/403/407 are a protected page, not a server fault. PAGE_PROTECTED is the same answer when the host can
+  // tell from the body rather than the status.
+  if (r == 'HTTP_401' || r == 'HTTP_403' || r == 'HTTP_407' || r == 'PAGE_PROTECTED') return 'rProtected';
   if (r.startsWith('HTTP_')) return 'rHttp';
   return switch (r) {
     'URL_INVALID' => 'rInvalid',

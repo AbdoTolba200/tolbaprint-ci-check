@@ -128,6 +128,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   final bool _useMockData = false;
   bool _appInForeground = true;
+
+  /// Spec 8.48-8.52: the multi-document job as the core reports it (documents in order, job totals,
+  /// warnings). Empty until a document is added; nothing here is invented when the core says unknown.
+  Map<String, dynamic> _printJob = const <String, dynamic>{};
+  Map<String, dynamic> get printJob => _printJob;
   String _appVersion = '';
   String bootstrapMessage = 'Connecting to the core.';
   DiscoveryProgressVm _progress = const DiscoveryProgressVm(
@@ -865,6 +870,83 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       _scheduleNotify();
       return false;
     }
+  }
+
+  /// Spec 8.48: adds another document to the job. The single-source preview is left untouched.
+  Future<bool> pickPrintSourceAppend() async {
+    if (kIsWeb) return false;
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('pickPrintSourceAppend');
+      if (raw == null) return false;
+      _applyPrintJobState(raw);
+      return true;
+    } catch (e) {
+      bootstrapMessage = 'Could not add the file to the job: $e';
+      _scheduleNotify();
+      return false;
+    }
+  }
+
+  /// Spec 8.48-8.52: re-reads the job (documents in order, totals, warnings).
+  Future<void> refreshPrintJobState() async {
+    if (kIsWeb) return;
+    try {
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('getPrintJobState');
+      if (raw != null) _applyPrintJobState(raw);
+    } catch (e) {
+      bootstrapMessage = 'Could not load the print job: $e';
+      _scheduleNotify();
+    }
+  }
+
+  /// Spec 8.48: removes one document from the job; the core answers with the new job state.
+  Future<bool> removePrintSource(int index) async =>
+      _jobCommand('removePrintSource', <String, dynamic>{'index': index});
+
+  /// Spec 8.49: moves a document, keeping its own options with it.
+  Future<bool> movePrintSource(int fromIndex, int toIndex) async =>
+      _jobCommand('movePrintSource', <String, dynamic>{
+        'fromIndex': fromIndex,
+        'toIndex': toIndex,
+      });
+
+  /// Spec 8.52: this document's own options. A null argument keeps the job's value.
+  Future<bool> setDocumentOptions(
+    int index, {
+    int? copies,
+    bool? duplex,
+    String? colorMode,
+    String? paperSize,
+    int? pagesPerSheet,
+  }) async {
+    final args = <String, dynamic>{'index': index};
+    if (copies != null) args['copies'] = copies;
+    if (duplex != null) args['duplex'] = duplex;
+    if (colorMode != null) args['colorMode'] = colorMode;
+    if (paperSize != null) args['paperSize'] = paperSize;
+    if (pagesPerSheet != null) args['pagesPerSheet'] = pagesPerSheet;
+    return _jobCommand('setDocumentOptions', args);
+  }
+
+  Future<bool> _jobCommand(String method, Map<String, dynamic> args) async {
+    if (kIsWeb) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(method, args);
+      if (raw == null) return false;
+      _applyPrintJobState(raw);
+      return true;
+    } catch (e) {
+      bootstrapMessage = 'Could not change the print job: $e';
+      _scheduleNotify();
+      return false;
+    }
+  }
+
+  void _applyPrintJobState(Map<dynamic, dynamic> raw) {
+    _printJob = Map<String, dynamic>.from(raw);
+    _scheduleNotify();
   }
 
   Future<void> refreshPreviewState({bool silent = false}) async {

@@ -76,7 +76,10 @@ class TolbaPrintDocumentAdapter(
         }
         sourcePageCount = when {
             isPdfSource() -> detectPdfPageCount() ?: PrintDocumentInfo.PAGE_COUNT_UNKNOWN
-            isImageSource() || isTextSource() -> 1
+            isImageSource() -> 1
+            // Spec §8.2: a text file is not one page. Reporting 1 while the write produces N made the
+            // system print dialog show a page count and page ranges that were not what came out.
+            isTextSource() -> textPageCount()
             else -> extractedPageCount()
         }
         val info = PrintDocumentInfo.Builder(displayName)
@@ -280,6 +283,16 @@ class TolbaPrintDocumentAdapter(
         return DocumentTextExtractor.extract(sourcePlan.kind, bytes)
     }
 
+    /**
+     * Spec §8.2: the pages a plain-text file really makes, from the same layout the write uses at the
+     * same attributes. A file that cannot be read answers unknown, never a made-up count.
+     */
+    private fun textPageCount(): Int {
+        val text = runCatching { decodeTextFile(file) }.getOrNull()
+            ?: return PrintDocumentInfo.PAGE_COUNT_UNKNOWN
+        return layoutText(text, latestAttributes).pages.size
+    }
+
     /** Page count for the confirm sheet: how many pages this text makes, or unknown when unreadable. */
     private fun extractedPageCount(): Int {
         val extracted = extractSourceText()
@@ -299,15 +312,68 @@ class TolbaPrintDocumentAdapter(
     private fun layoutText(text: String, attributes: PrintAttributes?): TextLayout {
         val pageSize = resolvePageSize(attributes, 595, 842)
         val margins = resolveMargins(attributes, pageSize.first, pageSize.second)
-        val contentHeight = max(pageSize.second - margins.top - margins.bottom, 1)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 12f
-            color = Color.BLACK
+        val metrics = TextPageLayout.lineMetrics(
+            pageHeight = pageSize.second,
+            marginTop = margins.top,
+            marginBottom = margins.bottom,
+            fontSpacing = TextPagePreview.textPaint().fontSpacing
+        )
+        val pages = TextPageSplitter.split(text, metrics.linesPerPage)
+        return TextLayout(pageSize.first, pageSize.second, margins, metrics.lineHeight, pages)
+    }
+
+    /**
+     * Spec §8.2/§8.3: the pages this file will become on paper, for the preview.
+     *
+     * Same text (the file's own text, or the extractor's), same splitter, same line metrics as the
+     * print write. With no print attributes yet it uses the adapter's own fallback: 595 x 842 points,
+     * no margins. The print dialog's paper can change the count, so the caller marks it an estimate.
+     * A PDF or an image is not a text route and answers [PreviewLayout.ok] = false.
+     */
+    fun previewLayout(): PreviewLayout {
+        if (isPdfSource() || isImageSource()) return PreviewLayout.failed(PreviewLayout.NOT_A_TEXT_ROUTE)
+        val text = if (isTextSource()) {
+            runCatching { decodeTextFile(file) }.getOrElse {
+                return PreviewLayout.failed("تعذّرت قراءة الملف: ${it.message ?: it.javaClass.simpleName}")
+            }
+        } else {
+            val extracted = extractSourceText()
+            if (!extracted.ok) {
+                return PreviewLayout.failed(extracted.reason.ifBlank { "لا يوجد نص قابل للطباعة في هذا الملف." })
+            }
+            extracted.text
         }
-        val lineHeight = max((paint.fontSpacing * 1.15f).toInt(), 14)
-        val maxLinesPerPage = max(contentHeight / lineHeight, 1)
-        val pages = TextPageSplitter.split(text, maxLinesPerPage)
-        return TextLayout(pageSize.first, pageSize.second, margins, lineHeight, pages)
+        val layout = layoutText(text, null)
+        return PreviewLayout(
+            ok = true,
+            reason = "",
+            pageCount = layout.pages.size,
+            pageWidth = layout.pageWidth,
+            pageHeight = layout.pageHeight,
+            marginLeft = layout.margins.left,
+            marginTop = layout.margins.top,
+            lineHeight = layout.lineHeight,
+            pages = layout.pages
+        )
+    }
+
+    /** What [previewLayout] found. [ok] false means no pages, and [reason] says why. */
+    data class PreviewLayout(
+        val ok: Boolean,
+        val reason: String,
+        val pageCount: Int,
+        val pageWidth: Int,
+        val pageHeight: Int,
+        val marginLeft: Int,
+        val marginTop: Int,
+        val lineHeight: Int,
+        val pages: List<List<String>>
+    ) {
+        companion object {
+            const val NOT_A_TEXT_ROUTE = "NOT_A_TEXT_ROUTE"
+
+            fun failed(reason: String) = PreviewLayout(false, reason, 0, 0, 0, 0, 0, 0, emptyList())
+        }
     }
 
     private fun writeTextPages(
@@ -322,10 +388,7 @@ class TolbaPrintDocumentAdapter(
             destination.fileDescriptor.syncSafe()
             return emptyArray()
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 12f
-            color = Color.BLACK
-        }
+        val paint = TextPagePreview.textPaint()
         val document = PdfDocument()
         try {
             selectedPages.forEachIndexed { outputIndex, sourcePage ->

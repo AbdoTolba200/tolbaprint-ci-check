@@ -120,7 +120,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         val technicalMessage: String,
         val selectedAt: Long = System.currentTimeMillis(),
         /** Row 7.2: the document's own facts as DocumentFactsPayload builds them; null values mean "could not tell". */
-        var documentFacts: Map<String, Any?> = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null)
+        var documentFacts: Map<String, Any?> = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null),
+        /**
+         * Spec 8.2/8.3: the laid-out text pages of a text-only format, for the preview only. Null for a
+         * PDF, an image, or a file whose text could not be read. [totalPages] stays 0 for these sources,
+         * so the job, the cost estimate and the page-range tools never see an estimated count.
+         */
+        val textLayout: com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout? = null
     )
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -204,6 +210,10 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private var printSourceSession: PrintSourceSession? = null
     private var lastPreviewFailure: String? = null
+    /** Spec 8.48: true while the picker was opened to ADD a document to the job, not to replace the preview. */
+    private var appendPickPending = false
+    /** Spec 8.48-8.52: the multi-document job. The single-source session above is unchanged by it. */
+    private val printJob = com.mtolba.printerhubpro.printing.PrintJobSession()
     // URI(s) forwarded from another Android app. They are consumed during the
     // first bootstrap on an IO dispatcher so the external share path enters
     // the same canonical Flutter print flow as an in-app pick.
@@ -523,6 +533,45 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_PICK_PRINT_SOURCE -> pickPrintSource(result)
+
+            // Spec 8.48-8.52: the job over several documents. These never write printSourceSession,
+            // so the single-source preview keeps working exactly as it did.
+            FlutterUiBridgeContract.METHOD_PICK_PRINT_SOURCE_APPEND -> {
+                appendPickPending = true
+                pickPrintSource(result)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_PRINT_JOB_STATE -> result.success(printJob.state())
+
+            FlutterUiBridgeContract.METHOD_REMOVE_PRINT_SOURCE -> {
+                val index = com.mtolba.printerhubpro.printing.PrintJobArgs.index(jobArgs(call))
+                    ?: error("index is required")
+                if (!printJob.remove(index)) error("No document at index $index")
+                result.success(printJob.state())
+            }
+
+            FlutterUiBridgeContract.METHOD_MOVE_PRINT_SOURCE -> {
+                val args = jobArgs(call)
+                val from = com.mtolba.printerhubpro.printing.PrintJobArgs.index(
+                    args,
+                    com.mtolba.printerhubpro.printing.PrintJobArgs.FROM_INDEX
+                ) ?: error("fromIndex is required")
+                val to = com.mtolba.printerhubpro.printing.PrintJobArgs.index(
+                    args,
+                    com.mtolba.printerhubpro.printing.PrintJobArgs.TO_INDEX
+                ) ?: error("toIndex is required")
+                if (!printJob.move(from, to)) error("Cannot move document $from to $to")
+                result.success(printJob.state())
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_DOCUMENT_OPTIONS -> {
+                val index = com.mtolba.printerhubpro.printing.PrintJobArgs.index(jobArgs(call))
+                    ?: error("index is required")
+                if (!printJob.setDocumentOptions(index, com.mtolba.printerhubpro.printing.PrintJobArgs.documentOptions(jobArgs(call)))) {
+                    error("No document at index $index")
+                }
+                result.success(printJob.state())
+            }
 
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_STATE -> {
                 result.success(previewStateMap(printSourceSession))
@@ -3025,6 +3074,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /** The raw argument map a job method received; the parsing itself lives in PrintJobArgs. */
+    @Suppress("UNCHECKED_CAST")
+    private fun jobArgs(call: MethodCall): Map<String, *> =
+        call.arguments as? Map<String, *> ?: emptyMap<String, Any?>()
+
     private fun handlePickedDocument(uri: Uri?) {
         val result = pendingPickResult ?: return
         pendingPickResult = null
@@ -3032,11 +3086,30 @@ class FlutterFrontendActivity : FlutterActivity() {
             result.error("pick_cancelled", "Document selection was cancelled.", null)
             return
         }
+        // Read on the main thread, before the pick response is built, so a failed append pick cannot
+        // leave the next pick appending by accident.
+        val appendToJob = appendPickPending
+        appendPickPending = false
         // Metadata query + PdfRenderer page counting is disk I/O; keep it off
         // the main thread so the preview response never freezes the UI.
         respondAsync(result) {
             try {
                 val session = preparePrintSourceSession(uri)
+                // Spec 8.48: an append pick adds to the job and answers with the job state. The
+                // single-source session is deliberately left alone here.
+                if (appendToJob) {
+                    printJob.add(
+                        com.mtolba.printerhubpro.printing.PrintJobSession.Document(
+                            uri = session.sourceUri.toString(),
+                            displayName = session.displayName,
+                            mimeType = session.mimeType,
+                            sizeBytes = session.sizeBytes,
+                            pageCount = session.textLayout?.pageCount ?: session.totalPages,
+                            textOnly = !session.isPdf && !session.isImage
+                        )
+                    )
+                    return@respondAsync printJob.state()
+                }
                 printSourceSession = session
                 lastPreviewFailure = null
                 previewStateMap(session)
@@ -3134,6 +3207,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             }.getOrNull(),
             factsKind
         )
+        // Spec 8.2/8.3: a text-only format gets real laid-out pages for the preview, from the same
+        // text, splitter and line metrics as the print write. A failure keeps the file summary and
+        // records its reason in the technical message; it never invents a page count.
+        val textPreview = if (!isPdf && !isImage) buildTextPreviewLayout(uri, meta) else null
+        val textLayout = textPreview?.takeIf { it.ok }
         return PrintSourceSession(
             sourceUri = uri,
             displayName = meta.displayName,
@@ -3141,16 +3219,62 @@ class FlutterFrontendActivity : FlutterActivity() {
             sizeBytes = meta.sizeBytes,
             isPdf = isPdf,
             isImage = isImage,
-            previewKind = previewKind,
+            previewKind = if (textLayout != null) "text_pages" else previewKind,
             totalPages = totalPages,
             pageSelectionSupported = supportsSelection,
             selectedPages = selectedPages,
             pageRange = "All",
             formatNote = verdict.note,
-            userMessage = userMessage,
-            technicalMessage = technicalMessage,
-            documentFacts = documentFacts
+            userMessage = if (textLayout != null) {
+                "معاينة النص جاهزة: ${textLayout.pageCount} صفحة على ورق A4 بلا هوامش. " +
+                    "تُعرض نصوص المستند فقط، أما خطوط الملف الأصلي وجداوله وصوره فلا تظهر، " +
+                    "وقد يتغير عدد الصفحات حسب الورق المختار عند الطباعة."
+            } else {
+                userMessage
+            },
+            technicalMessage = if (textLayout != null) {
+                "Text pages: ${textLayout.pageCount} (TolbaPrintDocumentAdapter.previewLayout, 595x842 pt, no margins, estimate)"
+            } else if (textPreview != null && textPreview.reason != com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout.NOT_A_TEXT_ROUTE) {
+                "$technicalMessage; text preview unavailable: ${textPreview.reason}"
+            } else {
+                technicalMessage
+            },
+            documentFacts = documentFacts,
+            textLayout = textLayout
         )
+    }
+
+    /**
+     * Spec 8.2/8.3: copies the source into the cache (keeping its extension, which the router reads)
+     * and asks the print adapter how many text pages it makes. A file over the extraction cap, or one
+     * that cannot be copied, answers a failed layout with the reason.
+     */
+    private fun buildTextPreviewLayout(
+        uri: Uri,
+        meta: PrintDocumentHelper.FileMeta
+    ): com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout {
+        fun failed(reason: String) =
+            com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout.failed(reason)
+        if (meta.sizeBytes > TEXT_PREVIEW_MAX_BYTES) {
+            return failed("الملف أكبر من ${TEXT_PREVIEW_MAX_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.")
+        }
+        val extension = meta.displayName.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(12)
+        val dir = File(cacheDir, "preview_text").apply { mkdirs() }
+        val copy = File(dir, if (extension.isEmpty()) "source" else "source.$extension")
+        return try {
+            val copied = contentResolver.openInputStream(uri)?.use { input ->
+                copy.outputStream().use { output -> input.copyTo(output) }
+            } ?: return failed("تعذّرت قراءة الملف: لا يمكن فتح المصدر.")
+            if (copied > TEXT_PREVIEW_MAX_BYTES) {
+                failed("الملف أكبر من ${TEXT_PREVIEW_MAX_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.")
+            } else {
+                com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter(copy, meta.displayName).previewLayout()
+            }
+        } catch (error: Exception) {
+            failed("تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}")
+        } finally {
+            copy.delete()
+        }
     }
 
     /** Spec 52b: http(s) link from ACTION_SEND text, or ACTION_VIEW of an http(s) document URL. */
@@ -3260,6 +3384,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "sizeBytes" to -1L,
                 "pageSelectionSupported" to false,
                 "totalPages" to 0,
+                "pagesAreEstimate" to false,
                 "selectedPages" to emptyList<Int>(),
                 "selectedPagesCount" to 0,
                 "pageRange" to "All",
@@ -3280,12 +3405,14 @@ class FlutterFrontendActivity : FlutterActivity() {
             "mimeType" to session.mimeType,
             "sizeBytes" to session.sizeBytes,
             "pageSelectionSupported" to session.pageSelectionSupported,
-            "totalPages" to session.totalPages,
+            // A text source shows its laid-out page count here only; session.totalPages stays 0 for the job.
+            "totalPages" to (session.textLayout?.pageCount ?: session.totalPages),
+            "pagesAreEstimate" to (session.textLayout != null),
             "selectedPages" to selectedPages,
             "selectedPagesCount" to selectedPages.size,
             "pageRange" to session.pageRange,
             "canSubmit" to (!session.pageSelectionSupported || selectedPages.isNotEmpty()),
-            "previewAvailable" to (session.pageSelectionSupported || session.isImage),
+            "previewAvailable" to (session.pageSelectionSupported || session.isImage || session.textLayout != null),
             "rotationDegrees" to session.rotationDegrees,
             "rotationSupported" to rotationSupported(session),
             "error" to session.validationError,
@@ -4038,6 +4165,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
             return scaled
         }
+        session.textLayout?.let { layout ->
+            return com.mtolba.printerhubpro.printing.TextPagePreview.render(layout, page, maxWidthPx)
+        }
         error("Preview image is unavailable for this source type.")
     }
 
@@ -4083,7 +4213,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             "status" to when {
                 lastPreviewFailure?.isNotBlank() == true -> "error"
                 session == null -> "warning"
-                session.pageSelectionSupported || session.isImage -> "ok"
+                session.pageSelectionSupported || session.isImage || session.textLayout != null -> "ok"
                 else -> "warning"
             },
             "summary" to when {
@@ -4091,6 +4221,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 session == null -> "No print source selected."
                 session.pageSelectionSupported -> "Real PDF preview and page selection are active."
                 session.isImage -> "Real image preview is active."
+                session.textLayout != null -> "Text-page preview is active (the document's text only, estimated on A4)."
                 else -> "No render preview for this file type."
             },
             "technical" to (session?.technicalMessage ?: "No preview session")
@@ -4786,6 +4917,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020
         private const val REQUEST_DOCUMENT_SCAN = 42030
         private const val UI_PREFS_NAME = "flutter_ui_prefs"
+        /** Same cap as the print adapter's text extraction (64 MB). */
+        private const val TEXT_PREVIEW_MAX_BYTES = 64L * 1024 * 1024
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
         private const val KEY_SIMPLE_MODE = "simple_mode"
         private const val KEY_LANGUAGE_CODE = "language_code"

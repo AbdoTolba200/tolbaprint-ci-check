@@ -19,6 +19,13 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PREVIEW_PAGE_IMAGE = "getPreviewPageImage"
     const val METHOD_SET_PAGE_RANGE = "setPageRange"
     const val METHOD_TOGGLE_PAGE = "togglePage"
+    // Spec 8.48-8.52: the multi-document job. Additive: none of these replaces or mutates the
+    // single-source preview session, which the preview, page selection and submit still read.
+    const val METHOD_PICK_PRINT_SOURCE_APPEND = "pickPrintSourceAppend"
+    const val METHOD_GET_PRINT_JOB_STATE = "getPrintJobState"
+    const val METHOD_REMOVE_PRINT_SOURCE = "removePrintSource"
+    const val METHOD_MOVE_PRINT_SOURCE = "movePrintSource"
+    const val METHOD_SET_DOCUMENT_OPTIONS = "setDocumentOptions"
     // Spec 9.1: the preview's rotate control. The value lives on the print-source session and
     // travels with the plan, so the turn the user sees is the turn the job carries.
     const val METHOD_SET_PREVIEW_ROTATION = "setPreviewRotation"
@@ -220,6 +227,9 @@ object FlutterUiBridgeContract {
     const val ARG_JOB_ID = "jobId"
     const val ARG_FILE_URI = "fileUri"
     const val ARG_PAGE = "page"
+    const val ARG_INDEX = "index"
+    const val ARG_FROM_INDEX = "fromIndex"
+    const val ARG_TO_INDEX = "toIndex"
     const val ARG_PAGE_RANGE = "pageRange"
     const val ARG_ROTATION_DEGREES = "rotationDegrees"
     const val ARG_MAX_WIDTH = "maxWidth"
