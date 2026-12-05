@@ -4,8 +4,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.DeviceOverrides
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.model.PrinterDevice
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -41,9 +43,22 @@ class Row51_24CorrectionSurvivesReloadTest {
     private fun newRepo() =
         PrinterRepository(InstrumentationRegistry.getInstrumentation().targetContext)
 
-    private suspend fun rowAt(repo: PrinterRepository, ip: String): PrinterDevice =
-        repo.printers.first().firstOrNull { it.ip == ip }
-            ?: throw AssertionError("no row at $ip")
+    /**
+     * Reads the stored row through allDevices, the list with nothing left out. repo.printers deliberately
+     * drops a device the user marked "not a printer" (51.24), so reading through it made those rows look
+     * missing: that was this test's fixture, not the product. It waits for the row at [ip] instead of taking
+     * the first emission, and fails with the list it saw if the row really is not stored.
+     */
+    private suspend fun rowAt(repo: PrinterRepository, ip: String): PrinterDevice {
+        var last: List<PrinterDevice> = emptyList()
+        return try {
+            withTimeout(5_000) {
+                repo.allDevices.first { list -> last = list; list.any { it.ip == ip } }.first { it.ip == ip }
+            }
+        } catch (e: TimeoutCancellationException) {
+            throw AssertionError("no stored row at $ip; allDevices held ${last.map { it.ip }}")
+        }
+    }
 
     private val bandLabels = listOf("طابعة مؤكدة", "جهاز محتمل", "جهاز غير معروف")
 
@@ -94,6 +109,8 @@ class Row51_24CorrectionSurvivesReloadTest {
             if (label == DeviceOverrides.NOT_A_PRINTER_LABEL) {
                 assertTrue("not a printer stays not a printer", DeviceOverrides.isNotAPrinter(back))
                 assertTrue(DeviceOverrides.hiddenFromPrinterLists(back))
+                // The product behaviour that tripped the old fixture: the row is stored, and the printer list omits it.
+                assertTrue("the printer list omits it", newRepo().printers.first().none { it.ip == ip })
             } else {
                 assertEquals(
                     "the kind is the corrected band's label",

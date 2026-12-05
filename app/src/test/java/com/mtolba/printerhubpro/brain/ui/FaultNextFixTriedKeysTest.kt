@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.brain.ui
 import com.mtolba.printerhubpro.faults.flow.FaultNextFixPort
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -16,9 +17,25 @@ import org.junit.Test
  */
 class FaultNextFixTriedKeysTest {
 
+    // BrainUiBridge.port and faultNext are process-wide globals. handle() answers UNAVAILABLE without a port,
+    // so each test sets its own and both are cleared after, instead of relying on another test having run first.
+    private object NoopPort : BrainUiPort {
+        override suspend fun suggestSettings(printerId: String, fileFormat: String?, pageCount: Int?, kind: String?): SuggestionView? = null
+        override suspend fun explainFault(printerId: String): FaultView? = null
+        override suspend fun listSaved(): SavedListView = SavedListView(emptyList(), 0)
+        override suspend fun deleteSaved(id: String): Boolean = false
+        override suspend fun resetSaved(): Boolean = false
+    }
+
+    @Before
+    fun setUp() {
+        BrainUiBridge.port = NoopPort
+    }
+
     @After
     fun reset() {
         BrainUiBridge.faultNext = null
+        BrainUiBridge.port = null
     }
 
     private class RecordingPort : FaultNextFixPort {

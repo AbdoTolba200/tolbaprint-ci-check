@@ -242,12 +242,14 @@ class BrainTaskCodecTest {
 
     private val cur = suggestRequest().current   // A4 / AUTO / AUTO / NORMAL / AUTO, copies 1
 
-    private fun textAnswer(extra: String, copies: Int = cur.copies) =
-        FlatJson.parse(
-            "{\"paperSize\": \"${cur.paperSize.name}\", \"colorMode\": \"${cur.colorMode.name}\", " +
-                "\"duplexMode\": \"${cur.duplexMode.name}\", \"quality\": \"${cur.quality.name}\", " +
-                "\"paperSource\": \"${cur.paperSource.name}\", \"copies\": $copies$extra}"
-        )!!
+    private fun textPayload(extra: String, copies: Int = cur.copies) =
+        "{\"paperSize\": \"${cur.paperSize.name}\", \"colorMode\": \"${cur.colorMode.name}\", " +
+            "\"duplexMode\": \"${cur.duplexMode.name}\", \"quality\": \"${cur.quality.name}\", " +
+            "\"paperSource\": \"${cur.paperSource.name}\", \"copies\": $copies$extra}"
+
+    /** For payloads FlatJson must accept. A payload it rejects is asserted on directly (see textAskIsClosed). */
+    private fun textAnswer(extra: String, copies: Int = cur.copies): Map<String, Any> =
+        requireNotNull(FlatJson.parse(textPayload(extra, copies))) { "FlatJson rejected the payload: $extra" }
 
     private fun readText(m: Map<String, Any>) =
         BrainTaskCodec.decodeSettingsOrAsk(cur, m, ReasonKey.FROM_REQUEST, 0.75f, allowCopies = true)
@@ -268,7 +270,9 @@ class BrainTaskCodecTest {
     }
 
     @Test fun textAskIsClosed() {
-        assertNull(readText(textAnswer(",\"ask\":false")))
+        // FlatJson accepts only the literal true for a boolean. `false` is rejected at parse, so there is no map to decode:
+        // the ask is closed before the codec sees it.
+        assertNull(FlatJson.parse(textPayload(",\"ask\":false")))
         assertNull(readText(textAnswer(",\"ask\":\"true\"")))
         assertNull(readText(textAnswer(",\"ask\":true,\"why\":\"x\"")))
         // A duplicate ask cannot be a Map (and textAnswer parses with FlatJson, which rejects it), so the closure is at parse.

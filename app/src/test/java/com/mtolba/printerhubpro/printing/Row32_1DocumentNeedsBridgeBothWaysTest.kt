@@ -77,13 +77,17 @@ class Row32_1DocumentNeedsBridgeBothWaysTest {
 
     // ---- reverse: back the other way, with the losses named -----------------------------------
 
-    @Test fun `paper, duplex and the unknown page count survive the round trip`() {
+    @Test fun `a page count DocumentNeeds cannot carry comes back as unknown, not as known`() {
         val original = needs(paperSizes = listOf("iso_a4_210x297mm"), duplexRelevant = true)
         val back = DocumentNeedsBridge.toDocumentNeeds(DocumentNeedsBridge.toJobNeeds(original))
 
         assertEquals(original.paperSizes, back.needs.paperSizes)
         assertEquals(original.duplexRelevant, back.needs.duplexRelevant)
-        assertEquals(original.pagesUnknown, back.needs.pagesUnknown)
+        // DocumentNeeds has no page-count field, so a document whose pages are known but whose count
+        // was never carried reaches the reverse bridge as pages == null, and null there means unknown.
+        // Unknown is the honest answer: "pages known" would invent a count this direction never had.
+        // The forward direction is what keeps a count: pagesUnknown = false leaves base.pages alone.
+        assertTrue(back.needs.pagesUnknown)
         assertEquals(original.colourPages, back.needs.colourPages)
     }
 

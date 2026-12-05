@@ -227,10 +227,24 @@ class BrainRouterTest {
     }
 
     @Test fun textRouteWithoutAskIsUnchanged() {
+        // Copies come from the user's typed text and never from the model's guess (BrainRouter, copies guard), so a model
+        // answer that changes another setting is still applied, with copies left as the user's text says (here: not named).
+        val r = textRequest()
+        val change = BrainResult.Settings(
+            r.current.copy(quality = com.mtolba.printerhubpro.model.PrintQuality.DRAFT),
+            BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+        )
+        val out = runBlocking { textRouter(askProvider(change)).routeText(r) }
+        assertEquals(com.mtolba.printerhubpro.model.PrintQuality.DRAFT, out.suggestion.quality)
+        assertEquals(r.current.copies, out.suggestion.copies)
+    }
+
+    @Test fun aCopiesValueFromTheModelIsIgnored() {
         val r = textRequest()
         val change = BrainResult.Settings(r.current.copy(copies = 4), BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST))
         val out = runBlocking { textRouter(askProvider(change)).routeText(r) }
-        assertEquals(4, out.suggestion.copies)
+        assertEquals(r.current.copies, out.suggestion.copies)
+        assertTrue(out.suggestion.copies != 4)
     }
 
     @Test fun providerWithoutAskSupportNeverAsks() {
