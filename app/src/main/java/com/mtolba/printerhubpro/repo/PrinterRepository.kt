@@ -6340,10 +6340,18 @@ class PrinterRepository(
                     // close(), not complete()/fail(), for the same reason: onProceed's takeNext can
                     // find another entry RUNNING and leave this one QUEUED, and then neither
                     // complete() nor fail() would move it.
+                    // 33.2: how long this send held the printer, read before the entry closes. Only a send the queue saw
+                    // start (RUNNING, so startedAtMs is set) and that succeeded is a sample; see QueueRuntime.
+                    val sendStartedAtMs = printJobQueue.get(key)?.startedAtMs
                     printJobQueue.close(
                         key,
                         if (outcome.isSuccess) QueuedJobState.DONE else QueuedJobState.FAILED
                     )
+                    if (outcome.isSuccess && sendStartedAtMs != null) {
+                        com.mtolba.printerhubpro.printing.QueueRuntime.recordSendFinished(
+                            printerId, System.currentTimeMillis() - sendStartedAtMs
+                        )
+                    }
                     outcome
                 }
             } catch (t: Throwable) {

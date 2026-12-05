@@ -17,6 +17,14 @@ const Map<String, Map<String, String>> _qs = {
   'finishesIn': {'ar': 'تنتهي بعد', 'en': 'Finishes in'},
   'minutes': {'ar': 'دقيقة', 'en': 'min'},
   'waitUnknown': {'ar': 'لم يُقدَّر وقت الانتظار', 'en': 'Wait not estimated'},
+  'waitNoSends': {
+    'ar': 'لم يكتمل أي إرسال إلى هذه الطابعة منذ بدء التطبيق، فلا أساس للتقدير.',
+    'en': 'No send to this printer has finished since the app started, so there is nothing to estimate from.'
+  },
+  'waitBasis': {
+    'ar': 'التقدير من زمن آخر عمليات إرسال إلى هذه الطابعة (زمن الإرسال، لا زمن الطباعة):',
+    'en': 'Estimated from how long this printer\'s last sends took (sending time, not printing time):'
+  },
   'holdFrozen': {'ar': 'ينتظر: الطابعة مجمّدة', 'en': 'Waiting: the printer is frozen'},
   'holdPaused': {'ar': 'ينتظر: الطابعة متوقفة مؤقتًا', 'en': 'Waiting: the printer is paused'},
   'suggest': {'ar': 'اقتراح: طابعة أنسب لهذه المهمة', 'en': 'Suggestion: a better-fitting printer for this job'},
@@ -174,6 +182,11 @@ class _QueuePanelState extends State<QueuePanel> {
                   if (etaLine(lang, 'startsIn', r.startsInMs, r.confidence) != null) Text(etaLine(lang, 'startsIn', r.startsInMs, r.confidence)!),
                   if (etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence) != null) Text(etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence)!),
                 ],
+                // The reason a wait is not estimated, or what the estimate stands on, so neither reads as a missing feature.
+                if (r.state == 'QUEUED' && r.confidence == EstimateConfidence.unknown && r.estimateBasisSends == 0)
+                  Text(qsText(lang, 'waitNoSends'), key: ValueKey('queue-wait-nosends-${r.jobId}')),
+                if (r.state == 'QUEUED' && r.confidence == EstimateConfidence.estimated && (r.estimateBasisSends ?? 0) > 0)
+                  Text('${qsText(lang, 'waitBasis')} ${r.estimateBasisSends}', key: ValueKey('queue-wait-basis-${r.jobId}')),
                 // Why a queued job is not starting, in words, so a wait is never unexplained.
                 if (r.state == 'QUEUED' && r.holdKind == 'FROZEN')
                   Text(

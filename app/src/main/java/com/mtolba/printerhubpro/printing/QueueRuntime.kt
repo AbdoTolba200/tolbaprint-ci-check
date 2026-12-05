@@ -48,12 +48,66 @@ object QueueRuntime {
         durationsMs.remove(jobId)
     }
 
-    /** Wait estimates for every printer that has a job in [jobs], from the shared scheduler. */
-    fun waits(jobs: List<QueuedJob>, nowMs: Long): List<PrintQueueScheduler.WaitEstimate> =
-        jobs.map { it.printerId }.distinct().flatMap { printerId ->
-            val running = jobs.firstOrNull { it.printerId == printerId && it.state == QueuedJobState.RUNNING }
-            scheduler.estimateWaits(printerId, running, jobs, nowMs)
+    // ---- 33.2 where estimates come from -----------------------------------------------------------
+    //
+    // A job has no duration of its own before it has run, so a per-job ledger alone leaves every waiting job unknown.
+    // What the queue can measure is how long a send held a printer: from the moment the queue marked it RUNNING (after
+    // markSending) to the moment the submission returned. That is SEND time, not print time. The lane serialises sends
+    // per printer, so the average of a printer's recent successful sends is an honest estimate of when the next send to
+    // that printer can start. Failed sends are not sampled (their duration is a timeout, not a send). Nothing is
+    // persisted: a restart clears the samples and the rows go back to "wait not estimated".
+
+    private const val SAMPLE_WINDOW = 5
+    private val sendSamples = HashMap<String, ArrayDeque<Long>>()
+
+    /** A successful send to [printerId] held the printer for [durationMs]. Blank ids and non-positive times are ignored. */
+    fun recordSendFinished(printerId: String, durationMs: Long) {
+        if (printerId.isBlank() || durationMs <= 0L) return
+        synchronized(sendSamples) {
+            val q = sendSamples.getOrPut(printerId) { ArrayDeque() }
+            q.addLast(durationMs)
+            while (q.size > SAMPLE_WINDOW) q.removeFirst()
         }
+    }
+
+    /** How many recent sends the estimate for [printerId] stands on; 0 means none has finished since the app started. */
+    fun sendSampleCount(printerId: String): Int = synchronized(sendSamples) { sendSamples[printerId]?.size ?: 0 }
+
+    private fun averageSendMs(printerId: String): Long? = synchronized(sendSamples) {
+        val q = sendSamples[printerId]?.takeIf { it.isNotEmpty() } ?: return null
+        q.sum() / q.size
+    }
+
+    fun resetSendSamples() = synchronized(sendSamples) { sendSamples.clear() }
+
+    /**
+     * The duration to use per job id: a job's own recorded duration wins; a job without one gets its printer's recent
+     * average send time; a RUNNING job gets what is left of that average, and none once it has run past it (it is
+     * taking longer than usual, so the jobs behind it stay unknown instead of "starting now").
+     */
+    fun durationsFor(jobs: List<QueuedJob>, nowMs: Long): Map<String, Long> {
+        val out = HashMap<String, Long>(durationsMs)
+        jobs.forEach { job ->
+            if (out.containsKey(job.id)) return@forEach
+            val avg = averageSendMs(job.printerId) ?: return@forEach
+            if (job.state == QueuedJobState.RUNNING) {
+                val remaining = avg - (nowMs - (job.startedAtMs ?: return@forEach))
+                if (remaining > 0L) out[job.id] = remaining
+            } else if (job.state == QueuedJobState.QUEUED) {
+                out[job.id] = avg
+            }
+        }
+        return out
+    }
+
+    /** Wait estimates for every printer that has a job in [jobs]. Pure over [jobs], [durationsFor] and [nowMs]. */
+    fun waits(jobs: List<QueuedJob>, nowMs: Long): List<PrintQueueScheduler.WaitEstimate> {
+        val estimator = PrintQueueScheduler(estimatedDurationMs = durationsFor(jobs, nowMs))
+        return jobs.map { it.printerId }.distinct().flatMap { printerId ->
+            val running = jobs.firstOrNull { it.printerId == printerId && it.state == QueuedJobState.RUNNING }
+            estimator.estimateWaits(printerId, running, jobs, nowMs)
+        }
+    }
 
     fun rows(
         jobs: List<QueuedJob>,
@@ -80,7 +134,14 @@ object QueueRuntime {
         // Null means no hold is recorded, never "no reason".
         "rows" to QueueRowsBridge.toMaps(rows(jobs, printerNames, percents, nowMs)).map { row ->
             val hold = holds[row["printerId"]]
-            row + mapOf("holdKind" to hold?.kind, "holdReason" to hold?.reason)
+            // estimateBasisSends: how many recent sends to this printer the wait stands on. 0 says no send has finished
+            // since the app started, which is why the wait is not estimated. Null when the job has its own duration.
+            val own = (row["jobId"] as? String)?.let { durationsMs.containsKey(it) } == true
+            row + mapOf(
+                "holdKind" to hold?.kind,
+                "holdReason" to hold?.reason,
+                "estimateBasisSends" to if (own) null else sendSampleCount(row["printerId"] as String)
+            )
         },
         "unsupportedOperations" to PrintQueueScheduler.Operation.values().mapNotNull { op ->
             scheduler.canPerform(op, supportedOperations)?.let { reason ->

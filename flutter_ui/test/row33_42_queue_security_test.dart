@@ -17,7 +17,7 @@ Future<void> _pumpQueue(WidgetTester t, Map<String, Object?> answers) async {
   await t.pumpAndSettle();
 }
 
-Map<String, Object?> _row(String id, {String state = 'QUEUED', String conf = 'UNKNOWN', String printer = 'p1', Object? starts, Object? finishes, Object? holdKind, Object? holdReason}) => {
+Map<String, Object?> _row(String id, {String state = 'QUEUED', String conf = 'UNKNOWN', String printer = 'p1', Object? starts, Object? finishes, Object? holdKind, Object? holdReason, Object? basis}) => {
       'jobId': id,
       'printerId': printer,
       'printerName': 'Office',
@@ -27,6 +27,7 @@ Map<String, Object?> _row(String id, {String state = 'QUEUED', String conf = 'UN
       'finishesInMs': finishes,
       'holdKind': holdKind,
       'holdReason': holdReason,
+      'estimateBasisSends': basis,
     };
 
 void main() {
@@ -115,6 +116,30 @@ void main() {
     });
     expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
     expect(find.text('Finishes in 3 min (estimate)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsNothing);
+  });
+
+  testWidgets('Row33_2UnknownWaitWithNoFinishedSendsSaysWhyAndShowsNoNumber', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {'rows': [_row('j1', basis: 0)]},
+    });
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    expect(find.text('Wait not estimated'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-wait-nosends-j1')), findsOneWidget);
+    expect(find.textContaining('Starts in'), findsNothing);
+    expect(find.byKey(const ValueKey('queue-wait-basis-j1')), findsNothing);
+  });
+
+  testWidgets('Row33_2EstimatedWaitNamesWhatItStandsOnAndCallsItSendingTime', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {'rows': [_row('j1', conf: 'ESTIMATED', starts: 60000, finishes: 180000, basis: 3)]},
+    });
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    final basis = find.byKey(const ValueKey('queue-wait-basis-j1'));
+    expect(basis, findsOneWidget);
+    expect((t.widget(basis) as Text).data, contains('sending time, not printing time'));
+    expect((t.widget(basis) as Text).data, endsWith(' 3'));
+    expect(find.byKey(const ValueKey('queue-wait-nosends-j1')), findsNothing);
     expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsNothing);
   });
 

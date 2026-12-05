@@ -33,6 +33,7 @@ class QueueRowVm {
     this.holdKind = '',
     this.holdReason = '',
     this.refusals = const [],
+    this.estimateBasisSends,
   });
   final String jobId;
   final String printerId;
@@ -57,6 +58,10 @@ class QueueRowVm {
   /// The refusal for [operation] (PRIORITY, SCHEDULE, PAUSE), or null when the host refused nothing for it.
   QueueRefusalVm? refusalFor(String operation) => refusalForOperation(refusals, operation);
 
+  /// How many recent sends to this printer the wait estimate stands on. 0: none has finished since the app started.
+  /// null: the host did not say, or the job carries its own duration.
+  final int? estimateBasisSends;
+
   static int? _i(Object? v) => v is num ? v.toInt() : null;
 
   factory QueueRowVm.fromMap(Map<dynamic, dynamic> m) {
@@ -78,6 +83,7 @@ class QueueRowVm {
       holdKind: '${m['holdKind'] ?? ''}',
       holdReason: '${m['holdReason'] ?? ''}',
       refusals: queueRefusalsFrom(m['unsupportedOperations']),
+      estimateBasisSends: _i(m['estimateBasisSends']),
     );
   }
 }
