@@ -4371,7 +4371,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_POST_NOTIFICATIONS = 42022
         private const val REQUEST_CAMERA_SCAN = 42021
         private const val REQUEST_CAMERA_PERMISSION = 42040
-        private const val REQUEST_PICK_PRINTER_IMAGE = 42022
+        // A permission result and an activity result are separate namespaces,
+        // but sharing 42022 with REQUEST_POST_NOTIFICATIONS left the two flows
+        // indistinguishable to any reader, and one stray onActivityResult branch
+        // away from a real mix-up. Each flow gets its own code.
+        private const val REQUEST_PICK_PRINTER_IMAGE = 42023
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020
@@ -4390,6 +4394,13 @@ class FlutterFrontendActivity : FlutterActivity() {
      * dialog lands while it runs and the next scan picks the grants up.
      * Channels without grants keep producing their honest "requires
      * permissions" discovery notices (no fabricated results).
+     *
+     * Known gap, kept as designed: the grant result is never read, so a user who
+     * declines gets those channels saying "requires permissions" with nothing
+     * explaining what was asked or how to change it. The capabilities involved
+     * are location (ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION), Bluetooth
+     * (BLUETOOTH_SCAN, BLUETOOTH_CONNECT) and nearby Wi-Fi
+     * (NEARBY_WIFI_DEVICES).
      */
     private fun ensureDiscoveryRuntimePermissions() {
         val wanted = mutableListOf(
