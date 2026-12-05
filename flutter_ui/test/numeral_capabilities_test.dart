@@ -44,8 +44,8 @@ void main() {
     // The count renders through SectionCard's title, which is BidiText, so the line goes through
     // isolateBidiRuns. A parenthesis at the edge of a run stays outside the isolate so it keeps
     // mirroring, so the count is "(" + isolate + "2" + isolate + ")" and never a bare "(2)".
-    expect(find.textContaining('(${fsi}2${pdi})'), findsOneWidget);
-    expect(find.textContaining('(${fsi}1${pdi})'), findsOneWidget);
+    expect(find.textContaining('(${fsi}2$pdi)'), findsOneWidget);
+    expect(find.textContaining('(${fsi}1$pdi)'), findsOneWidget);
   });
 
   testWidgets('hindi digits convert the figure and the counts, not the engine text', (t) async {
