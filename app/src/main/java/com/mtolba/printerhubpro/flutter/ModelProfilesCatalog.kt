@@ -48,95 +48,84 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
         val profile: Profile?,
         val matchMethod: String,
         val matchConfidence: Double
-    )
+    ) {
+        /** A part number is read off the screen only when the app matched this exact model. */
+        val partNumbersAllowed: Boolean get() = profile != null && matchMethod in EXACT_METHODS
+
+        /** The ONLY way a profile's part number reaches the visual profile. Null unless the match is exact. */
+        fun partNumberFor(component: Component): String? =
+            component.partNumber.takeIf { partNumbersAllowed && it.isNotBlank() }
+    }
 
     fun allProfiles(): List<Profile> = profiles
 
     /**
-     * Match a printer to a model profile. Method resolution (contract §3):
-     *  - `alias`   — raw identity blob (names/hints/web title) directly matches a profile alias.
-     *  - `catalog` — the knowledge catalog already resolved an exact model whose canonical
-     *                name matches the profile (identity confirmed through printer_catalog.json).
-     *  - `family`  — only vendor + technology agree (weakest, low confidence).
-     * Returns matched=false (profile=null) when nothing above generic disagreement —
-     * never a near-model match.
+     * Match a printer to a model profile by NAME only. Each name field is matched on its own (never a joined blob),
+     * and only fields that carry a model name are used: modelHint, name, customName, webTitle. catalogModelName is an
+     * earlier catalog answer and is not evidence. The normalized field must equal the profile's canonical name (with
+     * or without the vendor) or one of its aliases, and the union of hits over all fields must be ONE profile;
+     * ambiguity gives no profile. There is no fallback to "same vendor and technology": that is not an identity.
+     *
+     * Methods:
+     *  - `exact`   a field equals the profile's canonical model name.
+     *  - `catalog` the knowledge catalog resolved one exact entry whose canonical name is this profile's.
+     *  - `alias`   a field equals a listed alias only. An alias can be a sibling SKU (M404dw under M404dn), so this
+     *              is the CLOSEST profile, not proof of the printer's own model. No part numbers.
+     *  - `none`    no profile (matched=false): generic layout, list-only components.
      */
     fun match(
         printer: PrinterDevice,
         knowledgeCatalog: com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog?
     ): MatchResult {
-        val identity = listOf(
-            printer.catalogModelName,
-            printer.modelHint,
-            printer.brandHint,
-            printer.name,
-            printer.customName,
-            printer.webTitle,
-            printer.vendorProfile,
-            printer.deviceKind
-        ).filter { it.isNotBlank() }.joinToString(" ").lowercase(Locale.US)
-        if (identity.isNotBlank()) {
-            var best: Pair<Profile, Int>? = null
-            for (profile in profiles) {
-                val score = profile.aliases.maxOfOrNull { alias ->
-                    aliasScore(identity, alias.lowercase(Locale.US))
-                } ?: 0
-                if (score > 0 && (best == null || score > best.second)) {
-                    best = profile to score
-                }
-            }
-            best?.let { (profile, score) ->
-                // Require a real identity hit (alias token or substring), not noise.
-                if (score >= 55) {
-                    return MatchResult(profile, "alias", 0.9)
-                }
+        val keys = listOf(printer.modelHint, printer.name, printer.customName, printer.webTitle)
+            .map { it.identityKey() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val hits = keys.map { key -> profiles.filter { it.matchKinds(key).isNotEmpty() } to key }
+            .filter { it.first.isNotEmpty() }
+        if (hits.isNotEmpty() && hits.none { it.first.size != 1 }) {
+            val profile = hits.map { it.first.single() }.distinctBy { it.id }.singleOrNull()
+            if (profile != null) {
+                val exact = hits.any { (_, key) -> EXACT_NAME in profile.matchKinds(key) }
+                return if (exact) MatchResult(profile, "exact", 0.96) else MatchResult(profile, "alias", 0.9)
             }
         }
-        val canonical = knowledgeCatalog?.bestModelMatch(printer)?.canonicalName
-            .orEmpty()
-            .trim()
-            .lowercase(Locale.US)
+        val canonical = knowledgeCatalog?.bestModelMatch(printer)?.canonicalName.orEmpty().identityKey()
         if (canonical.isNotBlank()) {
-            val viaCatalog = profiles.firstOrNull { profile ->
-                profile.canonicalName.lowercase(Locale.US) == canonical ||
-                    profile.aliases.any { alias -> canonical == alias.lowercase(Locale.US) || canonical.contains(alias.lowercase(Locale.US)) }
-            }
-            if (viaCatalog != null) {
-                return MatchResult(viaCatalog, "catalog", 0.96)
-            }
+            val viaCatalog = profiles.filter { it.canonicalName.identityKey() == canonical }
+            if (viaCatalog.size == 1) return MatchResult(viaCatalog.single(), "catalog", 0.96)
         }
-        // Family fallback: same vendor + same technology class only.
-        val vendor = printer.vendorProfile.ifBlank { printer.brandHint }.trim().lowercase(Locale.US)
-        val text = (identity + " " + printer.deviceKind.lowercase(Locale.US))
-        if (vendor.isNotBlank()) {
-            val familyCandidate = profiles.firstOrNull { profile ->
-                profile.vendor.lowercase(Locale.US) == vendor &&
-                    technologyMatches(profile.technology, text)
-            }
-            if (familyCandidate != null) {
-                return MatchResult(familyCandidate, "family", 0.6)
-            }
-        }
-        return MatchResult(profile = null, matchMethod = "family", matchConfidence = 0.0)
+        return MatchResult(profile = null, matchMethod = "none", matchConfidence = 0.0)
     }
 
-    private fun technologyMatches(technology: String, identityText: String): Boolean {
-        val tech = technology.lowercase(Locale.US)
-        return when {
-            tech.contains("inktank") -> identityText.contains("tank") || identityText.contains("ecotank") || identityText.contains("g")
-            tech == "laser" -> identityText.contains("laser")
-            tech.contains("inkjet") -> identityText.contains("ink") || identityText.contains("jet") || identityText.contains("pixma")
-            else -> false
-        }
+    private fun Profile.matchKinds(key: String): Set<String> = buildSet {
+        val canonical = canonicalName.identityKey()
+        val noVendor = canonical.removePrefix(vendor.identityKey()).trim()
+        if (key == canonical || (noVendor.isNotBlank() && key == noVendor)) add(EXACT_NAME)
+        if (aliases.any { it.identityKey() == key }) add(ALIAS_NAME)
     }
 
     companion object {
         private const val PROFILES_ASSET_PATH = "printer_models/model_profiles.json"
+        private const val EXACT_NAME = "exact"
+        private const val ALIAS_NAME = "alias"
+        val EXACT_METHODS: Set<String> = setOf("exact", "catalog")
+
+        private fun String.identityKey(): String =
+            lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]+"), " ")
+                .replace(Regex("""\b(series|printer|network|wireless|wifi|all in one|allinone)\b"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
 
         fun load(context: Context): ModelProfilesCatalog {
             val json = runCatching {
                 context.assets.open(PROFILES_ASSET_PATH).bufferedReader().use { it.readText() }
             }.getOrDefault("{}")
+            return fromJson(json)
+        }
+
+        fun fromJson(json: String): ModelProfilesCatalog {
             val root = runCatching { JSONObject(json) }.getOrElse { JSONObject() }
             val arr = root.optJSONArray("profiles") ?: JSONArray()
             val profiles = buildList {
@@ -210,18 +199,5 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
             }
         }
 
-        private fun aliasScore(identity: String, alias: String): Int {
-            if (identity.isBlank() || alias.isBlank()) return 0
-            if (identity == alias) return 100
-            val aliasTokens = alias.split(' ').filter { it.isNotBlank() }
-            val identityTokens = identity.split(' ').filter { it.isNotBlank() }.toSet()
-            var score = 0
-            aliasTokens.forEach { token ->
-                if (identityTokens.contains(token)) score += 14
-            }
-            if (identity.contains(alias)) score += 55
-            if (alias.contains(identity)) score += 20
-            return score
-        }
     }
 }

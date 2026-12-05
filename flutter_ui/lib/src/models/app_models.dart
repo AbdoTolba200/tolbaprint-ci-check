@@ -362,7 +362,7 @@ class PviModelProfileVm {
 
   final String id;
   final bool matched;
-  final String matchMethod; // alias|catalog|family
+  final String matchMethod; // exact|catalog|alias|none (alias = closest profile)
   final String layoutQuality; // approximate|none
   final String dataQuality; // documented|regional|generic
 

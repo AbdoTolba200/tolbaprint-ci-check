@@ -212,20 +212,24 @@ void main() {
   // sold as the exact model.
   // -------------------------------------------------------------------------
 
-  testWidgets('5.3: vendor and model sit under the picture, and a family match is labelled as such',
-      (tester) async {
-    // Exact model match: named under the image, no family badge.
-    await pumpPanel(tester, VisualProfileVm.fromMap(profile()));
+  testWidgets('5.3: vendor and model sit under the picture; no profile and a closest profile are labelled', (tester) async {
+    const noProfile = 'لا يوجد ملف تعريف لهذا الموديل — تخطيط عام';
+    const closest = 'أقرب ملف تعريف — غير مؤكد أنه موديل جهازك';
+    // Exact model match: named under the image, no badge about the profile.
+    await pumpPanel(tester, VisualProfileVm.fromMap(profile(matchMethod: 'exact')));
     expect(find.text('HP • LaserJet Pro M404dn'), findsOneWidget);
-    expect(find.text('صورة من عائلة الجهاز — ليست صورة الموديل الدقيق'), findsNothing);
+    expect(find.text(noProfile), findsNothing);
+    expect(find.text(closest), findsNothing);
 
-    // Family-level match: the picture is a close model's, so it says so.
-    await pumpPanel(
-      tester,
-      VisualProfileVm.fromMap(profile(matched: false, matchMethod: 'family')),
-    );
-    expect(find.text('HP • LaserJet Pro M404dn'), findsOneWidget);
-    expect(find.text('صورة من عائلة الجهاز — ليست صورة الموديل الدقيق'), findsOneWidget);
+    // No profile for this model: generic layout, and it says so.
+    await pumpPanel(tester, VisualProfileVm.fromMap(profile(matched: false, matchMethod: 'none')));
+    expect(find.text(noProfile), findsOneWidget);
+    expect(find.text(closest), findsNothing);
+
+    // Alias-only hit: the closest profile, never "your model".
+    await pumpPanel(tester, VisualProfileVm.fromMap(profile(matchMethod: 'alias')));
+    expect(find.text(closest), findsOneWidget);
+    expect(find.text(noProfile), findsNothing);
   });
 
   // -------------------------------------------------------------------------

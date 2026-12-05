@@ -143,9 +143,12 @@ class PviStrings {
       'groupTrays' => ar ? 'أدراج وتغذية' : 'Trays & feeds',
       'groupHardware' => ar ? 'وحدات الجهاز' : 'Hardware units',
       // §5.1-§5.3 image identity + §5.2 unit + §5.4/§5.5 tray facts.
-      'pviFamilyMatchImage' => ar
-          ? 'صورة من عائلة الجهاز — ليست صورة الموديل الدقيق'
-          : 'Family image — not the exact model',
+      'pviNoProfile' => ar
+          ? 'لا يوجد ملف تعريف لهذا الموديل — تخطيط عام'
+          : 'No profile for this model — generic layout',
+      'pviClosestProfile' => ar
+          ? 'أقرب ملف تعريف — غير مؤكد أنه موديل جهازك'
+          : 'Closest profile — not confirmed as your exact model',
       'pviUnit' => ar ? 'الوحدة' : 'Unit',
       'pviUnitPercent' => ar ? 'نسبة مئوية (%)' : 'Percent (%)',
       'trayPaperSize' => ar ? 'حجم الورق' : 'Paper size',
@@ -822,13 +825,18 @@ class _PviCanvas extends StatelessWidget {
                         color: TolbaColors.warning,
                         icon: Icons.adjust_rounded,
                       ),
-                    // §5.3: a family-level match is a close model's picture, so
-                    // it is never passed off as the exact model.
-                    if (profile.modelProfile != null &&
-                        (!profile.modelProfile!.matched ||
-                            profile.modelProfile!.matchMethod.toLowerCase() == 'family'))
+                    // §5.3: with no profile the layout is generic; with an alias-only hit the profile is the
+                    // closest one (it can be a sibling SKU). Neither is passed off as this exact model.
+                    if (profile.modelProfile != null && !profile.modelProfile!.matched)
                       PviBadge(
-                        label: PviStrings.of(context, 'pviFamilyMatchImage'),
+                        label: PviStrings.of(context, 'pviNoProfile'),
+                        color: TolbaColors.warning,
+                        icon: Icons.info_outline_rounded,
+                      )
+                    else if (profile.modelProfile != null &&
+                        profile.modelProfile!.matchMethod.toLowerCase() == 'alias')
+                      PviBadge(
+                        label: PviStrings.of(context, 'pviClosestProfile'),
                         color: TolbaColors.warning,
                         icon: Icons.image_search_rounded,
                       ),
@@ -1279,6 +1287,14 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
   PviComponentVm get component => widget.component;
   PviComponentLiveVm? get live => component.live;
 
+  /// A part number is shown only when the app matched this exact model. The core already sends none otherwise;
+  /// this is the second gate, so a closest-profile or no-profile card can never print one (also not in the raw view).
+  String get _partNumber {
+    final mp = widget.modelProfile;
+    final exact = mp != null && mp.matched && (mp.matchMethod == 'exact' || mp.matchMethod == 'catalog');
+    return exact ? component.partNumber : '';
+  }
+
   String get _rawJson {
     const encoder = JsonEncoder.withIndent('  ');
     final buffer = StringBuffer();
@@ -1288,7 +1304,7 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
       'name': component.name,
       'colorChannel': component.colorChannel,
       'colorHex': component.colorHex,
-      'partNumber': component.partNumber,
+      'partNumber': _partNumber,
       'hotspot': component.isPositioned
           ? {'x': component.hotspotX, 'y': component.hotspotY}
           : null,
@@ -1440,8 +1456,8 @@ class _PviComponentSheetState extends State<PviComponentSheet> {
           label: PviStrings.of(context, 'pviLastUpdatedLabel'),
           value: live == null ? PviStrings.of(context, 'stNotReported') : pviFormatLastUpdated(context, live!.lastUpdated),
         ),
-        if (component.partNumber.isNotEmpty)
-          _sheetMeta(context, label: PviStrings.of(context, 'pviPartNumber'), value: component.partNumber),
+        if (_partNumber.isNotEmpty)
+          _sheetMeta(context, label: PviStrings.of(context, 'pviPartNumber'), value: _partNumber),
         if (component.isPositioned)
           _sheetMeta(
             context,

@@ -105,7 +105,7 @@ object PrinterVisualProfileBuilder {
             "dataQuality" to (profile?.dataQuality ?: "generic")
         )
 
-        val components = fuseComponents(printer, profile)
+        val components = fuseComponents(printer, profile, match)
 
         return mapOf(
             "ok" to true,
@@ -459,7 +459,8 @@ object PrinterVisualProfileBuilder {
      */
     private fun fuseComponents(
         printer: PrinterDevice,
-        profile: ModelProfilesCatalog.Profile?
+        profile: ModelProfilesCatalog.Profile?,
+        match: ModelProfilesCatalog.MatchResult
     ): List<Map<String, Any?>> {
         val ink = parseInkChannels(printer)
         val otherConsumables = parseOtherConsumables(printer)
@@ -501,7 +502,7 @@ object PrinterVisualProfileBuilder {
                     name = component.name,
                     colorChannel = component.colorChannel,
                     colorHex = component.colorHex.takeIf { it.isNotBlank() },
-                    partNumber = component.partNumber.takeIf { it.isNotBlank() },
+                    partNumber = match.partNumberFor(component),
                     hotspot = component.hotspot?.let { mapOf("x" to it.x, "y" to it.y) },
                     dataQuality = component.dataQuality,
                     notes = component.notes.takeIf { it.isNotBlank() },
