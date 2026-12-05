@@ -247,6 +247,9 @@ class PrinterRepository(
     private val plaintextAllowAttached = com.mtolba.printerhubpro.security.PlaintextAllowStore.attach(context)
     private val trustedNetworksAttached = com.mtolba.printerhubpro.security.TrustedNetworks.attach(context)
     private val scanNoticeAttached = com.mtolba.printerhubpro.security.ScanNoticeStore.attach(context)
+    // 43.1: accounting defaults (account id, user id) per printer. Prefs, not the printer record, so a full backup
+    // restores printers without them.
+    private val printerAccountingAttached = com.mtolba.printerhubpro.printing.PrinterAccountingDefaults.attach(context)
     private val printerDao = db.printerDao()
     private val jobDao = db.printJobDao()
     private val historyDao = db.historyDao()

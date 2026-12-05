@@ -55,6 +55,11 @@ object FlutterUiBridgeContract {
     const val METHOD_TAKE_PENDING_SHARED_LINK = "takePendingSharedLink"
     // Spec 50 (50b): suggest blank pages in the current print source (never removes any).
     const val METHOD_DETECT_BLANK_PAGES = "detectBlankPages"
+    // Row 43.1: per-printer accounting defaults. The PIN is never here; spec 43 keeps it per job.
+    const val METHOD_GET_PRINTER_ACCOUNTING = "getPrinterAccountingDefaults"
+    const val METHOD_SET_PRINTER_ACCOUNTING = "setPrinterAccountingDefaults"
+    const val ARG_ACCOUNT_ID = "accountId"
+    const val ARG_ACCOUNTING_USER_ID = "accountingUserId"
     const val METHOD_GET_PREVIEW_SUMMARY = "getPreviewSummary"
     // Phase 62a: undo window. submitPrintPlan(holdSeconds>0) returns held=true + holdId.
     const val METHOD_UNDO_PRINT_HOLD = "undoPrintHold"

@@ -830,6 +830,26 @@ class FlutterFrontendActivity : FlutterActivity() {
                 blankPagesMap(printSourceSession)
             }
 
+            // Row 43.1: accounting defaults per printer. The PIN is never here: spec 43 keeps it per job.
+            FlutterUiBridgeContract.METHOD_GET_PRINTER_ACCOUNTING -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val d = com.mtolba.printerhubpro.printing.PrinterAccountingDefaults.forPrinter(id)
+                mapOf(
+                    "printerId" to id,
+                    "accountId" to (d?.accountId ?: ""),
+                    "accountingUserId" to (d?.accountingUserId ?: ""),
+                    "hasDefaults" to (d != null)
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_PRINTER_ACCOUNTING -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val account = call.argument<String>(FlutterUiBridgeContract.ARG_ACCOUNT_ID) ?: ""
+                val user = call.argument<String>(FlutterUiBridgeContract.ARG_ACCOUNTING_USER_ID) ?: ""
+                val err = com.mtolba.printerhubpro.printing.PrinterAccountingDefaults.put(id, account, user)
+                mapOf("ok" to (err == null), "error" to err)
+            }
+
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_SUMMARY -> respondAsync(result) {
                 val session = printSourceSession
                 val pages = session?.let { it.selectedPages.size.takeIf { n -> n > 0 } ?: it.totalPages.takeIf { n -> n > 0 } }
