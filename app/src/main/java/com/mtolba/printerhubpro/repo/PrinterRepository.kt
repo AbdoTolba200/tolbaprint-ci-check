@@ -151,6 +151,7 @@ import com.mtolba.printerhubpro.printing.TrayVerification
 import com.mtolba.printerhubpro.printing.Reason
 import com.mtolba.printerhubpro.model.PrintDecisionRecordEntity
 import com.mtolba.printerhubpro.printing.runJournaled
+import com.mtolba.printerhubpro.printing.recordSubmittedCopy
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
 import com.mtolba.printerhubpro.printing.TransportFallbackPolicy
@@ -2241,6 +2242,10 @@ class PrinterRepository(
         printerDao.toggleFavorite(id)
     }
 
+    /** Row 52.12: bind a user-confirmed model to one device, verified by read-back. */
+    suspend fun bindPrinterModel(id: String, modelName: String, modelProfileKey: String): ModelBindResult =
+        PrinterModelBinder(PrinterDaoModelStore(printerDao)).bind(id, modelName, modelProfileKey)
+
     suspend fun setDefaultPrinter(id: String) {
         val item = printerDao.getById(id) ?: return
         printerDao.clearDefault()
@@ -3620,6 +3625,25 @@ class PrinterRepository(
         }
     }
 
+    /**
+     * 34.2: records the pages of the copies a transport has actually written, as units submitted.
+     *
+     * Called after the write returns, per copy, so a cancel or a failure between copies leaves the
+     * copies that did go out recorded. [unitsAreWholeSubmission] is false for a submission that sends
+     * more than one document: the plan counts the whole submission, the transports send each file
+     * separately and in an order the plan's units do not follow, so nothing is recorded for those
+     * instead of naming pages the plan never saw.
+     */
+    private fun journalCopiesSubmitted(
+        unitsAreWholeSubmission: Boolean,
+        submissionKey: String,
+        firstCopy: Int,
+        lastCopy: Int = firstCopy
+    ) {
+        if (!unitsAreWholeSubmission || submissionKey.isBlank()) return
+        for (copy in firstCopy..lastCopy) recordSubmittedCopy(jobJournal, submissionKey, copy)
+    }
+
     private suspend fun syncedPrinterJobState(job: PrintJob, printer: PrinterDevice?, now: Long) {
         if (printer == null || job.traceId.isBlank()) return
         val lifecycle = job.lifecycleState.ifBlank { job.status }
@@ -4046,7 +4070,10 @@ class PrinterRepository(
                             submissionId,
                             "protocol selected attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                         )
-                        sendTextByProtocol(printer, candidate, text, trackedPayload, submissionId, submissionKey)
+                        sendTextByProtocol(
+                            printer, candidate, text, trackedPayload, submissionId, submissionKey,
+                            unitsAreWholeSubmission = true
+                        )
                         used = candidate
                         logPipeline(submissionId, "protocol completed protocol=${candidate.name} success=true")
                         break
@@ -4352,7 +4379,10 @@ class PrinterRepository(
                                 submissionId,
                                 "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                             )
-                            sendFileByProtocol(printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey)
+                            sendFileByProtocol(
+                                printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
+                                unitsAreWholeSubmission = files.size == 1
+                            )
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=${file.displayName} protocol=${candidate.name} success=true")
                             break
@@ -4513,7 +4543,10 @@ class PrinterRepository(
                                 submissionId,
                                 "protocol selected file=$name attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
                             )
-                            sendFileByProtocol(printer, candidate, bytes, trackedPayload, name, submissionId, submissionKey)
+                            sendFileByProtocol(
+                                printer, candidate, bytes, trackedPayload, name, submissionId, submissionKey,
+                                unitsAreWholeSubmission = uris.size == 1
+                            )
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=$name protocol=${candidate.name} success=true")
                             break
@@ -6340,7 +6373,14 @@ class PrinterRepository(
         text: String,
         payload: PrintPayload,
         submissionId: String,
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /**
+         * 34.2: true only when this document is the whole submission. A submission that sends several
+         * files sends each one separately and in an order the plan's units do not follow, so its units
+         * are left unrecorded rather than named wrongly. Required, not defaulted: a caller that forgets
+         * it fails to compile instead of silently recording nothing.
+         */
+        unitsAreWholeSubmission: Boolean
     ) {
         android.util.Log.d("PrinterRepository", "Sending text via $protocol to ${printer.ip}")
         JobTrackingEngine.markPreparing(submissionId, 10, message = "Preparing text payload for ${protocol.name}")
@@ -6406,6 +6446,7 @@ class PrinterRepository(
                         payload.copy(copies = 1)
                     )
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "USB transport accepted text job")
             stopServiceProgress()
@@ -6433,6 +6474,7 @@ class PrinterRepository(
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
                     PrinterNetworkTools.sendBluetoothBytes(address, textBytesForValidation, payload.copy(copies = 1))
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "Bluetooth transport accepted text job")
             stopServiceProgress()
@@ -6454,6 +6496,8 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع أي بيانات عبر RAW."
                 )
                 PrinterNetworkTools.sendRawText(printer.ip, printer.rawPort, text, payload)
+                // 34.2: the RAW framing repeated this document copies times, so every copy went out.
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, 1, copies)
                 JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "RAW transport delivered text job")
             }
             PrinterProtocol.LPD -> {
@@ -6479,6 +6523,7 @@ class PrinterRepository(
                         }
                         throw t
                     }
+                    journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
                 }
                 JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "LPD transport delivered text job")
             }
@@ -6521,6 +6566,9 @@ class PrinterRepository(
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
+                // 34.2: one document with a copies count is a job the printer holds all those copies of,
+                // so their pages may be on paper even though only one copy's bytes were written here.
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, 1, submittedCopies)
                 if (submittedCopies < copies) {
                     JobTrackingEngine.markPrinting(
                         submissionId,
@@ -6552,6 +6600,7 @@ class PrinterRepository(
                                 "IPP fallback copy $copyIndex failed: ${fallbackResult.reason} [class=${fallbackResult.classification}, http=${fallbackResult.httpStatus}, ipp=${fallbackResult.ippStatusCode}:${fallbackResult.ippStatusText}]"
                             )
                         }
+                        journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
                     }
                     JobTrackingEngine.markPrinting(
                         submissionId,
@@ -6573,7 +6622,9 @@ class PrinterRepository(
         payload: PrintPayload,
         name: String,
         submissionId: String,
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /** 34.2: see [sendTextByProtocol]; true only when this document is the whole submission. */
+        unitsAreWholeSubmission: Boolean
     ) {
         // Honest DOCX/.doc handling before any protocol dispatch: raw .docx bytes are not a
         // printable format for any transport (printers render them as garbage pages), and the
@@ -6596,7 +6647,10 @@ class PrinterRepository(
             )
             // Existing text path: builds (text + "\n\u000c") bytes, text/plain, job record
             // keeps the original document name.
-            sendTextByProtocol(printer, protocol, extraction.text, payload, submissionId, submissionKey)
+            sendTextByProtocol(
+                printer, protocol, extraction.text, payload, submissionId, submissionKey,
+                unitsAreWholeSubmission = unitsAreWholeSubmission
+            )
             return
         }
         if (name.trim().lowercase(Locale.US).endsWith(".doc")) {
@@ -6673,6 +6727,7 @@ class PrinterRepository(
                         progressCallback(i, curr, total)
                     }
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "USB transport delivered file payload")
             stopServiceProgress()
@@ -6693,6 +6748,7 @@ class PrinterRepository(
                         progressCallback(i, curr, total)
                     }
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
             JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "Bluetooth transport delivered file payload")
             stopServiceProgress()
@@ -6735,6 +6791,9 @@ class PrinterRepository(
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
+                // 34.2: one document with a copies count is a job the printer holds all those copies of,
+                // so their pages may be on paper even though only one copy's bytes were written here.
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, 1, submittedCopies)
                 if (submittedCopies < copies) {
                     JobTrackingEngine.markPrinting(
                         submissionId,
@@ -6767,6 +6826,7 @@ class PrinterRepository(
                                 "IPP fallback copy $copyIndex failed: ${fallbackResult.reason} [class=${fallbackResult.classification}, http=${fallbackResult.httpStatus}, ipp=${fallbackResult.ippStatusCode}:${fallbackResult.ippStatusText}]"
                             )
                         }
+                        journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
                     }
                     JobTrackingEngine.markPrinting(
                         submissionId,
@@ -6788,6 +6848,7 @@ class PrinterRepository(
                         progressCallback(i, curr, total)
                     }
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
             PrinterProtocol.LPD -> repeat(copies) { i ->
                 JobTrackingEngine.throwIfCancelRequested(
@@ -6808,6 +6869,7 @@ class PrinterRepository(
                     }
                     throw t
                 }
+                journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
         }
         if (protocol != PrinterProtocol.IPP) {

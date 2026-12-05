@@ -1,0 +1,11 @@
+{
+  "modelPhotoNotYetTitle": "NOT AVAILABLE YET: NOT A REAL IDENTIFICATION",
+  "modelPhotoNotYetBody": "There is no model image database yet, so this feature identifies nothing. No result on this screen is a real identification.",
+  "modelPhotoCapture": "Photograph the device",
+  "modelPhotoWorking": "Working...",
+  "modelPhotoNoCamera": "Camera capture is not connected in this build.",
+  "modelPhotoCaptured": "Photo captured ({bytes} bytes)",
+  "modelPhotoError": "Could not identify the device from the photo: {detail}",
+  "modelPhotoNoMatch": "No candidate models matched this photo.",
+  "modelPhotoNothingIdentified": "Nothing was identified. This screen does not determine the model."
+}

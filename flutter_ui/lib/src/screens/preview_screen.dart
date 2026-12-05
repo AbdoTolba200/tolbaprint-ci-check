@@ -115,8 +115,13 @@ class _PreviewScreenState extends State<PreviewScreen> {
     if (mounted) setState(() {});
   }
 
+  /// A fetch that failed throws, so the thumbnail shows "couldn't load". A host
+  /// answer of no image comes back as null, so it shows "no image for this
+  /// page". Before this, both were null and read as a failure.
   Future<Uint8List?> _loadThumb(int page) async {
-    return widget.bridge.previewPageImage(page, maxWidth: 280);
+    final r = await widget.bridge.previewPageImageResult(page, maxWidth: 280);
+    if (r.error != null) throw StateError(r.error!);
+    return r.bytes;
   }
 
   Future<void> _loadPageImage() async {
@@ -652,8 +657,27 @@ class _PageThumbnail extends StatelessWidget {
                     // Shimmer placeholder — never a fake thumbnail.
                     return const SkeletonBox(radius: 14);
                   }
+                  if (!snapshot.hasError && snapshot.data == null) {
+                    return Container(
+                      key: const Key('preview-thumb-no-image'),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        l10n.localeName == 'ar'
+                            ? 'لا توجد صورة لهذه الصفحة'
+                            : 'No image for this page',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 9, color: Colors.grey),
+                        maxLines: 2,
+                      ),
+                    );
+                  }
                   if (snapshot.data == null) {
                     return Container(
+                      key: const Key('preview-thumb-failed'),
                       decoration: BoxDecoration(
                         color: Theme.of(context).colorScheme.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(14),

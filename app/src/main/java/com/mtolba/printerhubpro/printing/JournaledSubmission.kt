@@ -58,7 +58,17 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
             )
         }
     }
-    if (needs != null) recordNeeds(key, needs)
+    if (needs != null) {
+        recordNeeds(key, needs)
+        // 34.2: the plan the unit watermarks are measured in, written while the numbers are still known.
+        // The pages one copy prints are the selection when the job has one, else the document's own count.
+        // A job with neither stays without a plan, and its units are never invented to fill the gap.
+        // Written once: a second attempt under the same key keeps the watermarks the first one recorded,
+        // and setPlan would replace them with a fresh zeroed plan.
+        val pagesPerCopy = needs.selectedPages ?: needs.pages
+        val copies = needs.copies
+        if (pagesPerCopy != null && copies != null && progressOf(key) == null) setPlan(key, copies, pagesPerCopy)
+    }
     markSending(key)
     onProceed?.invoke()
     val result = try {

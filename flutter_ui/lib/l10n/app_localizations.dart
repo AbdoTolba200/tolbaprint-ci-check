@@ -4105,6 +4105,120 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'هذا النطاق مأخوذ من شبكة الواي فاي الحالية.'**
   String get discoveryCovSrcDerived;
+
+  /// No description provided for @articleCardTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'طباعة مقال من رابط'**
+  String get articleCardTitle;
+
+  /// No description provided for @articleCardSub.
+  ///
+  /// In ar, this message translates to:
+  /// **'الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.'**
+  String get articleCardSub;
+
+  /// No description provided for @articleCardLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'رابط المقال'**
+  String get articleCardLabel;
+
+  /// No description provided for @articleCardButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'استخراج المقال ومتابعة'**
+  String get articleCardButton;
+
+  /// No description provided for @articleCardWorking.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ جلب المقال…'**
+  String get articleCardWorking;
+
+  /// No description provided for @articleCardRendering.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ تجهيز ملف PDF…'**
+  String get articleCardRendering;
+
+  /// No description provided for @articleErrInvalid.
+  ///
+  /// In ar, this message translates to:
+  /// **'الرابط غير صالح.'**
+  String get articleErrInvalid;
+
+  /// No description provided for @articleErrNotHttps.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُقبل روابط المقالات المشفّرة فقط (https).'**
+  String get articleErrNotHttps;
+
+  /// No description provided for @articleErrHost.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا العنوان غير مسموح به (عنوان الجهاز نفسه أو عنوان داخلي خاص).'**
+  String get articleErrHost;
+
+  /// No description provided for @articleErrAccess.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفض الموقع إرسال الصفحة. قد تحتاج إلى تسجيل دخول أو اشتراك، ولم تُطبع أي صفحة.'**
+  String get articleErrAccess;
+
+  /// No description provided for @articleErrHttp.
+  ///
+  /// In ar, this message translates to:
+  /// **'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.'**
+  String get articleErrHttp;
+
+  /// No description provided for @articleErrNotHtml.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا الرابط ليس صفحة ويب. إن كان ملف PDF أو صورة فاستخدم «الطباعة من رابط».'**
+  String get articleErrNotHtml;
+
+  /// No description provided for @articleErrTooLarge.
+  ///
+  /// In ar, this message translates to:
+  /// **'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.'**
+  String get articleErrTooLarge;
+
+  /// No description provided for @articleErrNetwork.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر الوصول إلى الموقع. تحقق من الاتصال ثم حاول مرة أخرى.'**
+  String get articleErrNetwork;
+
+  /// No description provided for @articleErrRedirects.
+  ///
+  /// In ar, this message translates to:
+  /// **'أعاد الرابط التوجيه مرات كثيرة جدًا، ولم تُطبع أي صفحة.'**
+  String get articleErrRedirects;
+
+  /// No description provided for @articleErrProtected.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذه الصفحة محمية باشتراك أو تسجيل دخول فلا يمكن طباعتها. افتحها في المتصفح بعد تسجيل الدخول واطبع من هناك.'**
+  String get articleErrProtected;
+
+  /// No description provided for @articleErrUnreadable.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُعثر على نص مقال مقروء في هذه الصفحة، فلم يُطبع شيء. قد تحمّل الصفحة نصها بالسكربتات أو قد لا تكون مقالًا.'**
+  String get articleErrUnreadable;
+
+  /// No description provided for @articleErrRender.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.'**
+  String get articleErrRender;
+
+  /// No description provided for @articleErrUse.
+  ///
+  /// In ar, this message translates to:
+  /// **'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.'**
+  String get articleErrUse;
 }
 
 class _AppLocalizationsDelegate

@@ -19,6 +19,8 @@ import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
+import '../models/screen_read.dart';
+import '../models/still_photo.dart';
 import '../models/recovery_plan.dart';
 import '../models/replacement_links.dart';
 import '../models/reprint.dart';
@@ -945,18 +947,30 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<Uint8List?> previewPageImage(int page, {int maxWidth = 1024}) async {
-    if (kIsWeb) return null;
+  /// Same call as [previewPageImage], but a failure keeps its reason: `error`
+  /// is set when the host refused or the call threw, and null `bytes` with a
+  /// null `error` means the host answered with no image. Callers that must tell
+  /// "nothing there" from "could not fetch" use this one.
+  Future<({Uint8List? bytes, String? error})> previewPageImageResult(int page,
+      {int maxWidth = 1024}) async {
+    if (kIsWeb) return (bytes: null, error: 'WEB_UNSUPPORTED');
     try {
       final bytes = await _channel.invokeMethod<Uint8List>(
         'getPreviewPageImage',
         {'page': page, 'maxWidth': maxWidth},
       );
-      return bytes;
-    } catch (_) {
-      return null;
+      return (bytes: bytes, error: null);
+    } on PlatformException catch (e) {
+      return (bytes: null, error: '${e.code}: ${e.message ?? ''}');
+    } catch (e) {
+      return (bytes: null, error: 'CHANNEL_FAILED: $e');
     }
   }
+
+  /// Callers that only need the image. Null still means "no image" for any
+  /// reason; use [previewPageImageResult] when the reason matters.
+  Future<Uint8List?> previewPageImage(int page, {int maxWidth = 1024}) async =>
+      (await previewPageImageResult(page, maxWidth: maxWidth)).bytes;
 
   Future<Map<String, dynamic>?> getPrinterCapabilities(String printerId) async {
     if (printerId.isEmpty || kIsWeb) return null;
@@ -1057,6 +1071,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
       return {'ok': false, 'reason': e.toString()};
+    }
+  }
+
+  /// Row 52.23: turns extracted article text into a PDF on the host (Android
+  /// text layout, so Arabic shapes correctly). Returns `{ok: true, outputPath,
+  /// pages}`. `pages` is the page count of the PDF the host laid out; it is not
+  /// a printed page count. A failure is `{ok: false, reason}`, never null.
+  Future<Map<String, dynamic>> renderArticlePdf(String title, List<String> paragraphs) async {
+    if (kIsWeb || paragraphs.isEmpty) return const {'ok': false, 'reason': 'NO_TEXT'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'renderArticleToPdf',
+        {'title': title, 'paragraphs': paragraphs},
+      );
+      return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
+    } catch (_) {
+      return const {'ok': false, 'reason': 'RENDER_FAILED'};
     }
   }
 
@@ -1582,6 +1613,50 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'errorCode': 'camera_failed',
         'errorMessage': '$e',
       };
+    }
+  }
+
+  /// THE capture path for camera features: asks the host for one photo and
+  /// answers [StillPhotoResult] (saved file, cancelled, or a failure code).
+  /// The host asks for the camera permission on this call, so a refusal comes
+  /// back as `camera_permission_denied[_permanently]`, never as silence.
+  /// Unlike [captureCameraScan] it does not start a print session.
+  Future<StillPhotoResult> captureStillPhoto() async {
+    if (kIsWeb) {
+      return const StillPhotoResult.failed(
+          'camera_unavailable', 'Camera capture is available only in Android host mode.');
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('captureStillPhoto');
+      return StillPhotoResult.fromHost(raw?.cast<String, dynamic>());
+    } on PlatformException catch (e) {
+      return StillPhotoResult.fromHost(<String, dynamic>{
+        'ok': false,
+        'errorCode': e.code,
+        'errorMessage': e.message,
+      });
+    } on MissingPluginException {
+      return const StillPhotoResult.failed(
+          'camera_unavailable', 'Camera capture is available only in Android host mode.');
+    } catch (e) {
+      return StillPhotoResult.failed('camera_failed', '$e');
+    }
+  }
+
+  /// Reads text from a saved screen crop (the `path` of a [CroppedStill]) with the
+  /// on-device reader. Answers [ScreenReadResult]: read, noText, notClear or
+  /// failed(code). A failure is never reported as noText.
+  Future<ScreenReadResult> readScreenText(String path) async {
+    if (kIsWeb) return const ScreenReadResult.failed('ocr_unavailable');
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('readScreenText', {'path': path});
+      return ScreenReadResult.fromHost(raw?.cast<String, dynamic>());
+    } on MissingPluginException {
+      return const ScreenReadResult.failed('ocr_unavailable');
+    } on PlatformException catch (e) {
+      return ScreenReadResult.failed(e.code.isEmpty ? 'ocr_failed' : e.code);
+    } catch (_) {
+      return const ScreenReadResult.failed('ocr_failed');
     }
   }
 
@@ -2644,6 +2719,42 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
     final result = ToggleFavoriteResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
+    return result;
+  }
+
+  /// `bindPrinterModel` (row 52.12) — binds a user-confirmed model to one
+  /// printer. ok:true only when the host read the row back and it matched;
+  /// this side re-checks the echoed model too.
+  Future<BridgeOpResult> bindPrinterModel(String printerId, String modelName,
+      {String modelProfileKey = ''}) async {
+    final outcome = await _invokeOp('bindPrinterModel', {
+      'printerId': printerId,
+      'modelName': modelName,
+      'modelProfileKey': modelProfileKey,
+    });
+    if (!outcome.available) {
+      return BridgeOpResult(
+          available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
+    }
+    final result = BridgeOpResult.fromMap(outcome.payload);
+    if (!result.ok) {
+      return BridgeOpResult(
+          available: true,
+          ok: false,
+          error: result.error.isNotEmpty ? result.error : outcome.error,
+          message: result.message.isNotEmpty ? result.message : outcome.message);
+    }
+    if (outcome.payload?['boundModel']?.toString() != modelName.trim()) {
+      return const BridgeOpResult(
+          available: true,
+          ok: false,
+          error: 'READBACK_MISMATCH',
+          message: 'The host did not confirm the chosen model.');
+    }
+    await _tick();
     return result;
   }
 

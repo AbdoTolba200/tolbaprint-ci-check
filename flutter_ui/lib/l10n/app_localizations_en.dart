@@ -14,6 +14,82 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get articleCardTitle =>
+      'Print an article from a link';
+
+  @override
+  String get articleCardSub =>
+      'Paste the link to an article page (https). Only the article text is kept, without ads or menus, then turned into a PDF for preview. Pages behind a subscription or login are not printed.';
+
+  @override
+  String get articleCardLabel =>
+      'Article link';
+
+  @override
+  String get articleCardButton =>
+      'Extract article and continue';
+
+  @override
+  String get articleCardWorking =>
+      'Fetching the article…';
+
+  @override
+  String get articleCardRendering =>
+      'Preparing the PDF…';
+
+  @override
+  String get articleErrInvalid =>
+      'That link is not valid.';
+
+  @override
+  String get articleErrNotHttps =>
+      'Only encrypted article links (https) are accepted.';
+
+  @override
+  String get articleErrHost =>
+      'That address is not allowed (this device itself or a reserved internal address).';
+
+  @override
+  String get articleErrAccess =>
+      'The site refused to send the page. It may need a login or subscription. Nothing was printed.';
+
+  @override
+  String get articleErrHttp =>
+      'The site answered with an error. Nothing was printed.';
+
+  @override
+  String get articleErrNotHtml =>
+      'That link is not a web page. If it is a PDF or an image, use “Print from a link”.';
+
+  @override
+  String get articleErrTooLarge =>
+      'The page is larger than 2 MB. Nothing was printed.';
+
+  @override
+  String get articleErrNetwork =>
+      'Could not reach the site. Check the connection and try again.';
+
+  @override
+  String get articleErrRedirects =>
+      'The link redirected too many times. Nothing was printed.';
+
+  @override
+  String get articleErrProtected =>
+      'This page is behind a paywall or login, so it cannot be printed. Open it in your browser while signed in and print from there.';
+
+  @override
+  String get articleErrUnreadable =>
+      'No readable article text was found on this page, so nothing was printed. The page may load its text with scripts or may not be an article.';
+
+  @override
+  String get articleErrRender =>
+      'The article could not be turned into a PDF. Nothing was printed.';
+
+  @override
+  String get articleErrUse =>
+      'The PDF was prepared but could not be opened in the print flow.';
+
+  @override
   String get navHome => 'Home';
 
   @override

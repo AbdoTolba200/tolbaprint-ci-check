@@ -14,6 +14,82 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get articleCardTitle =>
+      'طباعة مقال من رابط';
+
+  @override
+  String get articleCardSub =>
+      'الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.';
+
+  @override
+  String get articleCardLabel =>
+      'رابط المقال';
+
+  @override
+  String get articleCardButton =>
+      'استخراج المقال ومتابعة';
+
+  @override
+  String get articleCardWorking =>
+      'جارٍ جلب المقال…';
+
+  @override
+  String get articleCardRendering =>
+      'جارٍ تجهيز ملف PDF…';
+
+  @override
+  String get articleErrInvalid =>
+      'الرابط غير صالح.';
+
+  @override
+  String get articleErrNotHttps =>
+      'تُقبل روابط المقالات المشفّرة فقط (https).';
+
+  @override
+  String get articleErrHost =>
+      'هذا العنوان غير مسموح به (عنوان الجهاز نفسه أو عنوان داخلي خاص).';
+
+  @override
+  String get articleErrAccess =>
+      'رفض الموقع إرسال الصفحة. قد تحتاج إلى تسجيل دخول أو اشتراك، ولم تُطبع أي صفحة.';
+
+  @override
+  String get articleErrHttp =>
+      'ردّ الموقع بخطأ، ولم تُطبع أي صفحة.';
+
+  @override
+  String get articleErrNotHtml =>
+      'هذا الرابط ليس صفحة ويب. إن كان ملف PDF أو صورة فاستخدم «الطباعة من رابط».';
+
+  @override
+  String get articleErrTooLarge =>
+      'الصفحة أكبر من 2 ميجابايت، ولم تُطبع.';
+
+  @override
+  String get articleErrNetwork =>
+      'تعذّر الوصول إلى الموقع. تحقق من الاتصال ثم حاول مرة أخرى.';
+
+  @override
+  String get articleErrRedirects =>
+      'أعاد الرابط التوجيه مرات كثيرة جدًا، ولم تُطبع أي صفحة.';
+
+  @override
+  String get articleErrProtected =>
+      'هذه الصفحة محمية باشتراك أو تسجيل دخول فلا يمكن طباعتها. افتحها في المتصفح بعد تسجيل الدخول واطبع من هناك.';
+
+  @override
+  String get articleErrUnreadable =>
+      'لم يُعثر على نص مقال مقروء في هذه الصفحة، فلم يُطبع شيء. قد تحمّل الصفحة نصها بالسكربتات أو قد لا تكون مقالًا.';
+
+  @override
+  String get articleErrRender =>
+      'تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.';
+
+  @override
+  String get articleErrUse =>
+      'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.';
+
+  @override
   String get navHome => 'الرئيسية';
 
   @override

@@ -124,6 +124,11 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repo: PrinterRepository by lazy { PrinterRepository(applicationContext) }
+
+    /** 50.65: first-page images kept per job trace id, so they outlive the preview session. */
+    private val thumbnailStore: com.mtolba.printerhubpro.flutter.JobThumbnailStore by lazy {
+        com.mtolba.printerhubpro.flutter.JobThumbnailStore(File(filesDir, "job_thumbs"))
+    }
     // Same DataStore file as the repository's store (one process-wide instance per file), so a separate handle is safe.
     private val numeralStore: com.mtolba.printerhubpro.data.SettingsStore by lazy { com.mtolba.printerhubpro.data.SettingsStore(applicationContext) }
     private val uiPrefs by lazy {
@@ -186,6 +191,10 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
+    // captureStillPhoto shares the permission + camera-intent path with captureCameraScan.
+    // The call whose Result object is stored here wants a saved file, not a print session.
+    private var pendingStillResult: MethodChannel.Result? = null
+    private var pendingCameraFile: File? = null
 
     // V2 importData: SAF continuations keyed by requestCode (FlutterActivity is not a
     // ComponentActivity, so the legacy startActivityForResult/onActivityResult pair is used).
@@ -968,6 +977,22 @@ class FlutterFrontendActivity : FlutterActivity() {
                 result.success(link.orEmpty())
             }
 
+            // Row 52.23: extracted article text -> PDF in the link cache; the Flutter side then
+            // calls useScannedFile with the returned path. Literal name: not in FlutterUiBridgeContract.
+            "renderArticleToPdf" -> respondAsync(result) {
+                val title = call.argument<String>("title").orEmpty()
+                val paragraphs = call.argument<List<String>>("paragraphs").orEmpty()
+                if (paragraphs.isEmpty()) {
+                    return@respondAsync mapOf("ok" to false, "reason" to "NO_TEXT")
+                }
+                val rendered = com.mtolba.printerhubpro.printing.ArticlePdfRenderer.render(
+                    title,
+                    paragraphs,
+                    File(cacheDir, "scans/links")
+                )
+                mapOf("ok" to true, "outputPath" to rendered.file.absolutePath, "pages" to rendered.pages)
+            }
+
             FlutterUiBridgeContract.METHOD_CANCEL_URL_FETCH -> {
                 val token = call.argument<String>("token").orEmpty()
                 val flag = urlFetchCancel[token]
@@ -1049,6 +1074,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
+
+            FlutterUiBridgeContract.METHOD_CAPTURE_STILL_PHOTO -> captureStillPhoto(result)
+
+            FlutterUiBridgeContract.METHOD_READ_SCREEN_TEXT -> readScreenText(call, result)
 
             FlutterUiBridgeContract.METHOD_IS_DOCUMENT_SCANNER_AVAILABLE ->
                 result.success(isDocumentScannerAvailable())
@@ -1303,6 +1332,24 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("ok" to true, "isFavorite" to (updated?.isFavorite ?: false))
             }
 
+            FlutterUiBridgeContract.METHOD_BIND_PRINTER_MODEL -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val modelName = call.argument<String>("modelName").orEmpty()
+                val modelKey = call.argument<String>("modelProfileKey").orEmpty()
+                when (val r = repo.bindPrinterModel(printerId, modelName, modelKey)) {
+                    is com.mtolba.printerhubpro.repo.ModelBindResult.Bound -> mapOf(
+                        "ok" to true,
+                        "boundModel" to r.device.catalogModelName,
+                    )
+                    is com.mtolba.printerhubpro.repo.ModelBindResult.Failed -> mapOf(
+                        "ok" to false,
+                        "error" to r.code,
+                        "message" to r.message,
+                    )
+                }
+            }
+
             FlutterUiBridgeContract.METHOD_SET_DEFAULT_PRINTER -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
@@ -1356,15 +1403,29 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_DELETE_JOB -> respondAsync(result) {
                 val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID)
                     ?: error("jobId is required")
-                repo.jobs.first().firstOrNull { it.id == jobId } ?: error("JOB_NOT_FOUND")
+                val doomed = repo.jobs.first().firstOrNull { it.id == jobId } ?: error("JOB_NOT_FOUND")
                 repo.deleteJob(jobId)
-                mapOf("ok" to true)
+                // 50.65: the job's thumbnail goes with it. The job is already gone, so a file that will not
+                // delete does not fail the call; it is reported in the result instead of dropped.
+                val thumbRemoved = thumbnailStore.delete(doomed.traceId)
+                mapOf(
+                    "ok" to true,
+                    "thumbnailRemoved" to thumbRemoved.isSuccess,
+                    "thumbnailError" to thumbRemoved.exceptionOrNull()?.message
+                )
             }
 
             FlutterUiBridgeContract.METHOD_CLEAR_JOBS -> respondAsync(result) {
                 val deleted = repo.jobs.first().size
                 repo.clearJobs()
-                mapOf("ok" to true, "deleted" to deleted)
+                // 50.65: clear-all also clears the whole thumbnail folder, orphans included.
+                val thumbsRemoved = thumbnailStore.deleteAll()
+                mapOf(
+                    "ok" to true,
+                    "deleted" to deleted,
+                    "thumbnailsRemoved" to thumbsRemoved.isSuccess,
+                    "thumbnailError" to thumbsRemoved.exceptionOrNull()?.message
+                )
             }
 
             FlutterUiBridgeContract.METHOD_EXPORT_DATA -> respondAsync(result) {
@@ -2634,6 +2695,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         val uri = FileProvider.getUriForFile(applicationContext, authority, output)
         pendingCameraResult = result
         pendingCameraUri = uri
+        pendingCameraFile = output
         try {
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
                 putExtra(MediaStore.EXTRA_OUTPUT, uri)
@@ -2675,11 +2737,87 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * One photo as a file (spec 52.3). Same permission request and capture intent as
+     * captureCameraScan, but the answer is {ok, path, fileName, width, height, byteSize}
+     * and nothing is prepared for printing. Errors carry the same codes as captureCameraScan.
+     */
+    private fun captureStillPhoto(result: MethodChannel.Result) {
+        if (pendingCameraResult != null || pendingCameraPermissionResult != null) {
+            result.error("camera_in_progress", "A camera capture is already in progress.", null)
+            return
+        }
+        pendingStillResult = result
+        captureCameraScan(result)
+    }
+
+    private val screenTextReader by lazy { com.mtolba.printerhubpro.camera.ScreenTextReader() }
+
+    /**
+     * Reads text from a saved still (the screen crop). Only files directly under cache/scans are
+     * accepted. Answers {ok, outcome[, text, lines]} or {ok:false, errorCode}; a failure is never
+     * reported as "no text".
+     */
+    private fun readScreenText(call: MethodCall, result: MethodChannel.Result) {
+        val fail = com.mtolba.printerhubpro.camera.ScreenTextRules::failure
+        val file = runCatching { call.argument<String>("path")?.let { File(it).canonicalFile } }.getOrNull()
+        val scans = File(cacheDir, "scans").canonicalFile
+        if (file == null || !file.isFile || file.parentFile != scans) {
+            result.success(fail("ocr_bad_path")); return
+        }
+        activityScope.launch(Dispatchers.IO) {
+            val bitmap = runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (bitmap == null) {
+                    result.success(fail("ocr_bad_image"))
+                } else {
+                    screenTextReader.read(bitmap) { answer ->
+                        bitmap.recycle()
+                        result.success(answer)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun finishStillPhoto(result: MethodChannel.Result, file: File) {
+        activityScope.launch(Dispatchers.IO) {
+            val saved = runCatching { com.mtolba.printerhubpro.camera.StillPhoto.normalize(file) }
+            withContext(Dispatchers.Main) {
+                saved.onSuccess { s ->
+                    result.success(
+                        mapOf(
+                            "ok" to true,
+                            "path" to file.absolutePath,
+                            "fileName" to file.name,
+                            "width" to s.width,
+                            "height" to s.height,
+                            "byteSize" to s.byteSize
+                        )
+                    )
+                }.onFailure {
+                    android.util.Log.w("CameraCapture", "still photo unreadable: ${it.javaClass.simpleName}")
+                    file.delete()
+                    result.error("camera_failed", "The photo could not be read back.", null)
+                }
+            }
+        }
+    }
+
     private fun handleCameraResult(resultCode: Int) {
         val result = pendingCameraResult ?: return
         val uri = pendingCameraUri
+        val still = result === pendingStillResult
+        val stillFile = pendingCameraFile
         pendingCameraResult = null
         pendingCameraUri = null
+        pendingStillResult = null
+        pendingCameraFile = null
+        if (still && resultCode == Activity.RESULT_OK && stillFile != null) {
+            finishStillPhoto(result, stillFile)
+            return
+        }
+        if (still) stillFile?.delete()
         if (resultCode != Activity.RESULT_OK || uri == null) {
             android.util.Log.w(
                 "CameraCapture",
@@ -3523,6 +3661,32 @@ class FlutterFrontendActivity : FlutterActivity() {
                 }
             }
         }
+        // 50.65: render the first selected page now, while the session is certainly still this one, and keep
+        // it only once the send has gone through. A render or save failure never blocks the print, but it is
+        // recorded under the job's id, so history says "failed" and not "none".
+        // A source that is neither a PDF nor an image has no page to render, so renderSourcePreviewBitmap throws.
+        // That is recorded as a failure ("couldn't load preview"), not as "none": the job did have a first page
+        // we could not draw, and a row saying "no preview saved" would claim we never tried.
+        val thumbnailRender = runCatching {
+            bitmapToPng(renderSourcePreviewBitmap(session, selectedPages.minOrNull() ?: 1, 160))
+        }
+        fun persistThumbnail() {
+            val png = thumbnailRender.getOrNull()
+            if (png == null) {
+                thumbnailStore.recordFailure(
+                    plan.requestId,
+                    "RENDER_FAILED: " + (thumbnailRender.exceptionOrNull()?.message ?: "no image")
+                )
+                return
+            }
+            val saved = thumbnailStore.save(plan.requestId, png)
+            if (saved.isFailure) {
+                thumbnailStore.recordFailure(
+                    plan.requestId,
+                    "SAVE_FAILED: " + (saved.exceptionOrNull()?.message ?: "unknown")
+                )
+            }
+        }
         if (holdSeconds > 0) {
             val holdId = "HOLD_${plan.requestId}"
             // Set by the dispatch lambda when the send may have happened. The temp copy is then kept:
@@ -3539,6 +3703,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
+                        persistThumbnail()
                         // The file that was really submitted, so history records its kind (not the last suggestion's).
                         com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
                             printer.id,
@@ -3603,6 +3768,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         var sendMayHaveHappened = false
         try {
             repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
+            persistThumbnail()
             // The file that was really submitted, so history records its kind (not the last suggestion's).
             com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
                 printer.id,
@@ -4281,9 +4447,27 @@ class FlutterFrontendActivity : FlutterActivity() {
         // One small file read for the whole list. Every caller runs inside respondAsync / the
         // deliverEvent withContext(Dispatchers.IO) block, so this is already off the main thread.
         val gateOf = repo.retryGateResolver()
-        return visible.map { job ->
+        return visible.mapIndexed { index, job ->
             FlutterUiBridgeMapper.jobFullSummary(job).toMutableMap().apply {
                 this["canRetry"] = canRetryJob(job, settings, gateOf)
+                // 50.65: absent key = this job never had a thumbnail recorded; 'thumbnail' = the PNG bytes;
+                // 'thumbnailError' = we tried and could not keep or read it. Only the newest rows carry the
+                // bytes, so a full jobs_update event does not read every image file.
+                if (index < THUMBNAIL_ROWS) {
+                    when (val t = thumbnailStore.read(job.traceId)) {
+                        is com.mtolba.printerhubpro.flutter.JobThumbnailStore.Read.Saved -> this["thumbnail"] = t.bytes
+                        is com.mtolba.printerhubpro.flutter.JobThumbnailStore.Read.Failed -> this["thumbnailError"] = t.reason
+                        com.mtolba.printerhubpro.flutter.JobThumbnailStore.Read.None -> Unit
+                    }
+                } else if (thumbnailStore.hasImage(job.traceId)) {
+                    // An image exists but this row is past the window, so its bytes were not read. Say that,
+                    // never "none saved": 'thumbnailNotLoaded' is a true statement about this row.
+                    this["thumbnailNotLoaded"] = true
+                } else {
+                    // Small text file at most; no image bytes are read here.
+                    (thumbnailStore.read(job.traceId) as? com.mtolba.printerhubpro.flutter.JobThumbnailStore.Read.Failed)
+                        ?.let { this["thumbnailError"] = it.reason }
+                }
             }
         }
     }
@@ -4506,6 +4690,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     }
 
     companion object {
+        /** 50.65: how many of the newest job rows carry their thumbnail bytes in a jobs payload. */
+        private const val THUMBNAIL_ROWS = 30
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
         private const val REQUEST_POST_NOTIFICATIONS = 42022
         private const val REQUEST_CAMERA_SCAN = 42021

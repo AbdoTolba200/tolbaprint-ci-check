@@ -78,6 +78,10 @@ object FlutterUiBridgeContract {
     const val METHOD_CONFIRM_SHARED_FILE = "confirmSharedFile"
     const val METHOD_DISMISS_SHARED_FILE = "dismissSharedFile"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
+    /** Spec 52.3: one photo saved as a file, no print session. See StillPhoto / still_photo.dart. */
+    const val METHOD_CAPTURE_STILL_PHOTO = "captureStillPhoto"
+    /** Spec 52.3: read text from a saved crop (arg: path under cache/scans). See ScreenTextReader / screen_read.dart. */
+    const val METHOD_READ_SCREEN_TEXT = "readScreenText"
     /** Spec 7.1/7.2: validate-before-send. Args printerId, copies, pagesPerSheet, collate (all required: none is defaulted). */
     const val METHOD_VALIDATE_PRINT_SETTINGS = "validatePrintSettings"
     /** Spec 7.4: the six named presets for a printer, each checked against its current capabilities. Arg printerId. */
@@ -229,6 +233,7 @@ object FlutterUiBridgeContract {
     const val METHOD_DELETE_PRINTER = "deletePrinter"
     const val METHOD_TOGGLE_FAVORITE = "toggleFavorite"
     const val METHOD_SET_DEFAULT_PRINTER = "setDefaultPrinter"
+    const val METHOD_BIND_PRINTER_MODEL = "bindPrinterModel"
     const val METHOD_RESCAN_PRINTER = "rescanPrinter"
     const val METHOD_PRINT_TEST_PAGE = "printTestPage"
     const val METHOD_DELETE_JOB = "deleteJob"

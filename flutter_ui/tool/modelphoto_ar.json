@@ -1,0 +1,13 @@
+{
+  "modelPhotoNotYetTitle": "غير متاح بعد: ليس تعرّفاً حقيقياً",
+  "modelPhotoNotYetBody": "لا توجد قاعدة بيانات صور للموديلات بعد، لذلك لا تتعرّف هذه الميزة على أي جهاز. لا تُعدّ أي نتيجة في هذه الشاشة تعرّفاً حقيقياً.",
+  "modelPhotoCapture": "التقط صورة للجهاز",
+  "modelPhotoWorking": "جارٍ العمل...",
+  "modelPhotoNoCamera": "التقاط الصورة بالكاميرا غير متصل في هذا الإصدار.",
+  "modelPhotoCaptured": "تم التقاط الصورة ({bytes} بايت)",
+  "@modelPhotoCaptured": {"placeholders": {"bytes": {"type": "int"}}},
+  "modelPhotoError": "تعذّر التعرّف على الجهاز من الصورة: {detail}",
+  "@modelPhotoError": {"placeholders": {"detail": {"type": "String"}}},
+  "modelPhotoNoMatch": "لم يتطابق أي موديل مرشح مع هذه الصورة.",
+  "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل."
+}

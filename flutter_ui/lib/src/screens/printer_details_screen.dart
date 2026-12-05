@@ -17,6 +17,7 @@ import '../widgets/live_status_line.dart';
 import '../widgets/printer_card.dart' show PrinterVisual;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
+import 'camera_error_flow_screen.dart';
 import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
@@ -645,6 +646,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                             },
                           ),
                           _DiagnosticsTab(
+                            bridge: widget.bridge,
                             diagnostics: bundle.diagnostics,
                             details: bundle.details,
                             numerals: widget.bridge.numerals.value,
@@ -971,11 +973,13 @@ class _SuppliesTab extends StatelessWidget {
 /// cards + technical payload in advanced mode.
 class _DiagnosticsTab extends StatefulWidget {
   const _DiagnosticsTab({
+    required this.bridge,
     required this.diagnostics,
     required this.details,
     required this.numerals,
   });
 
+  final TolbaBridge bridge;
   final NumeralStyle numerals;
   final Map<String, dynamic>? diagnostics;
   final PrinterDetailsVm details;
@@ -1005,6 +1009,9 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        // Spec 52.3: photograph the printer's own display. Reachable from here.
+        ReadPrinterScreenEntry(bridge: widget.bridge),
+        const SizedBox(height: 14),
         if (userMessage.isNotEmpty) ...[
           InlineBanner(
             variant: InlineBannerVariant.warning,

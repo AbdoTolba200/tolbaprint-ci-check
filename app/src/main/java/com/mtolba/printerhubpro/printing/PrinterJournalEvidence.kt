@@ -33,7 +33,52 @@ internal fun applyPrinterJournalEvidence(
         changed = journal.markPrinting(submissionKey) || changed
     }
     if (confirmedComplete) {
+        // 34.7: the printer reporting the job completed is evidence for every unit of the plan, not for a
+        // page count read off a partial answer. Recorded before the stage so the checkpoint that says
+        // COMPLETED is never one that still reads zero confirmed.
+        recordJobConfirmed(journal, submissionKey)
         changed = journal.markCompletedConfirmed(submissionKey, evidence) || changed
     }
     return changed
+}
+
+/**
+ * 34.2: records the pages of one copy as submitted, once a transport has written that copy.
+ *
+ * The plan decides what a unit is, so this reads it back from the checkpoint rather than taking a page
+ * count from the transport: the two would drift, and a transport that guessed a different page count
+ * would name pages the plan never had. No plan means no units, which is the honest answer for a job
+ * whose page count nobody counted.
+ *
+ * Returns how many pages it recorded. Zero for a copy outside the plan, or for a job with no plan.
+ */
+internal fun recordSubmittedCopy(journal: JobCheckpointJournal, key: String, copyIndex: Int): Int {
+    val plan = journal.progressOf(key) ?: return 0
+    if (plan.pagesPerCopy <= 0 || copyIndex !in 1..plan.copies) return 0
+    var recorded = 0
+    for (page in 1..plan.pagesPerCopy) {
+        if (journal.recordUnitSubmitted(key, copyIndex, page)) recorded++
+    }
+    return recorded
+}
+
+/**
+ * 34.7: every unit of the plan is confirmed when the printer reports the job completed.
+ *
+ * The source is the printer's own terminal answer, so this claims no page the printer did not report
+ * as done, and a job that only reached processing confirms nothing. The watermark is set by recording
+ * the plan's last unit: the journal keeps the maximum, so one call moves it to the whole plan.
+ *
+ * A submission that sends several documents sends them in sequence, and a document whose send fails on
+ * every protocol throws before the next one is attempted (printPreparedFiles and printFiles: the
+ * `used ?: throw` after the protocol loop), so the submission aborts instead of skipping ahead. A later
+ * document therefore cannot complete while an earlier one did not go out, and the last document's
+ * completed answer is evidence for the whole submission's plan.
+ *
+ * Returns false, recording nothing, for a job with no plan.
+ */
+internal fun recordJobConfirmed(journal: JobCheckpointJournal, key: String): Boolean {
+    val plan = journal.progressOf(key) ?: return false
+    if (plan.copies <= 0 || plan.pagesPerCopy <= 0) return false
+    return journal.recordUnitConfirmed(key, plan.copies, plan.pagesPerCopy)
 }

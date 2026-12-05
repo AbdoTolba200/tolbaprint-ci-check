@@ -44,6 +44,23 @@ data class JobProgress(
     val copies: Int = 0,
     val pagesPerCopy: Int = 0,
     val lastSubmittedUnit: Int = 0,
+    /**
+     * 34.2: the last unit the printer acknowledged page by page. Zero means nothing was ever reported
+     * that way, which is every job this app sends today: IPP reports job state for the job, not a
+     * per-page acknowledgement, and no other transport reports one either.
+     *
+     * Why a zero is safe, in the code that reads it. PrintRecoveryPlanner.kt:394, in fromJournalUnits,
+     * computes inFlight = maxOf(lastSubmittedUnit, lastAcceptedUnit).coerceIn(confirmed, total), and the
+     * classification at :399-:403 makes a unit CONFIRMED up to confirmed, UNKNOWN up to inFlight, and
+     * NOT_STARTED after it. Accepted is only ever the other operand of that max, never a fact on its
+     * own, so a permanent zero changes nothing while submitted advances: a written page lands in
+     * UNKNOWN, which the planner keeps in its ask-the-user bucket (:144-:150), not in the NOT_STARTED
+     * set a reprint offers.
+     *
+     * If a per-page acknowledgement source ever appears, this zero stops meaning "nothing accepted": it
+     * then means "nothing accepted yet", accepted units start separating from submitted ones, and the
+     * planner's UNKNOWN bucket at :144-:150 is the thing to re-check before anything relies on it.
+     */
     val lastAcceptedUnit: Int = 0,
     val lastConfirmedUnit: Int = 0
 ) {

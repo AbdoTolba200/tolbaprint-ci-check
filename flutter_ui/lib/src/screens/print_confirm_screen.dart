@@ -14,6 +14,7 @@ import '../models/tls_pin_status.dart';
 import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/a11y_labels.dart';
 import '../widgets/banner.dart';
 import '../widgets/printer_state_alert.dart';
 import '../widgets/interrupted_send_dialog.dart';
@@ -47,6 +48,12 @@ import 'print_readiness.dart';
 ///    retry-safe.
 /// Spec 50.9: the job is held locally for ten seconds unless the user changes it.
 const int kDefaultUndoHoldSeconds = 10;
+
+/// Row 52.28: the band the confirm step's copy count moves in. The setup
+/// step allows 1..999 because a saved preset may carry a big run; this
+/// control is the "three copies at the printer" case and stops at 99.
+const int kConfirmCopiesMin = 1;
+const int kConfirmCopiesMax = 99;
 
 /// Lets a card that sits above this screen press Print for it (spec 50.3).
 /// The press runs the screen's own submit, so every check on this screen
@@ -89,6 +96,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // rebuilds (e.g. the submitting flag) never re-query the core.
   Future<PrintSetupVm>? _setupFuture;
   Future<Map<String, dynamic>>? _costFuture;
+  // The copy count _costFuture was computed for. A changed count is a
+  // different estimate, and reusing the old one would price a job that is
+  // not the one about to be sent.
+  int? _costCopies;
   String _setupSignature = '';
 
   bool _submitting = false;
@@ -178,7 +189,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   String _printIdentity(String printerId, PrintSetupVm setup,
       Map<String, dynamic> draft, String? rangeOverride) {
     final range = rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange);
-    final copies = _draftInt(draft, 'copies', 1);
+    final copies = _copiesFor(setup, draft);
     return '$printerId|${setup.fileName}|${setup.pageCount}|$range|$copies';
   }
 
@@ -203,7 +214,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final id = await widget.bridge.recordPrintDecision(
       pages: _printPages(setup),
       selectedPages: widget.bridge.preview.pageSelectionSupported ? widget.bridge.preview.selectedPages.length : null,
-      copies: _draftInt(draft, 'copies', 1).clamp(1, 999),
+      copies: _copiesFor(setup, draft),
       // Colour content of the document is not known here, so it is not claimed.
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
       mediaSize: _payloadValue(draft, 'paperSize'),
@@ -250,12 +261,15 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       _setupSignature = signature;
       _setupFuture = widget.bridge.currentPrintSetup();
       _costFuture = null;
+      _costCopies = null;
     }
     return _setupFuture!;
   }
 
   Future<Map<String, dynamic>> _ensureCostFuture(PrintSetupVm setup, int copies) {
-    if (_costFuture == null) {
+    if (_costFuture == null || _costCopies != copies) {
+      _costCopies = copies;
+      _costFuture = null;
       final pages = setup.supportsPageSelection && setup.selectedPages.isNotEmpty
           ? setup.selectedPages.length
           : setup.pageCount;
@@ -371,13 +385,45 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return fallback;
   }
 
+  /// Row 52.28: whether this printer reported copies as something it can do.
+  ///
+  /// The host sends one of `available`, `limited`, `unknown`, `unsupported`
+  /// (OptionAvailability, lowercased on the bridge). Only the first two are
+  /// selectable - the same rule the setup step uses, and the same rule the
+  /// engine applies in enforceCanonicalPayload, which rewrites copies to 1 on
+  /// every other path before it builds the payload. `unknown` is deliberately
+  /// not a yes: nothing reported is not support, and a count set on it would be
+  /// normalised away rather than printed.
+  ///
+  /// Where this can disagree: the host computes `support` for the printer's
+  /// resolved default protocol, while the engine re-resolves it for the protocol
+  /// actually submitted. A user who changed protocol on the setup step can make
+  /// the two differ, and this screen can only speak for the support it was
+  /// given; the engine's own normalisation still decides what is printed.
+  bool _copiesSelectable(PrintSetupVm setup) {
+    final state = (setup.support['copies'] ?? '').trim().toLowerCase();
+    return state == 'available' || state == 'limited';
+  }
+
+  /// The copy count this print will really use: the only number this screen
+  /// shows, estimates with, records or submits.
+  ///
+  /// A printer that did not report copies gets 1, because that is what the
+  /// engine will send. The draft may still hold a count a preset wrote; showing
+  /// it while one copy prints is the lie this row removes.
+  int _copiesFor(PrintSetupVm setup, Map<String, dynamic> draft) {
+    if (!_copiesSelectable(setup)) return kConfirmCopiesMin;
+    return _draftInt(draft, 'copies', kConfirmCopiesMin)
+        .clamp(kConfirmCopiesMin, kConfirmCopiesMax);
+  }
+
   /// Read-only plan for this job. Missing inputs stay missing: colour content
   /// of the document is not known here, so it is not claimed.
   Future<PrintDecisionVm?> _loadDecision(PrintSetupVm setup, Map<String, dynamic> draft) {
     final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
     return widget.bridge.explainPrintDecision(
       pages: _draftValue(draft, 'pageRange', setup.pageRange),
-      copies: _draftInt(draft, 'copies', 1),
+      copies: _copiesFor(setup, draft),
       wantsDuplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
       mediaSize: _payloadValue(draft, 'paperSize'),
       mediaType: _draftValue(draft, 'mediaType', 'Auto'),
@@ -414,7 +460,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         duplex: shown.duplexRaw,
         color: shown.colorRaw,
         pages: _draftValue(draft, 'pageRange', setup.pageRange),
-        copies: _draftInt(draft, 'copies', 1),
+        copies: _copiesFor(setup, draft),
         mediaSize: _payloadValue(draft, 'paperSize'),
         mediaType: _draftValue(draft, 'mediaType', 'Auto'),
         quality: _payloadValue(draft, 'quality'),
@@ -726,7 +772,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       final response = await widget.bridge
           .submitPrintPlan(
         printerId: printerId,
-        copies: _draftInt(draft, 'copies', 1),
+        copies: _copiesFor(setup, draft),
         protocol: _draftValue(draft, 'protocol', 'AUTO'),
         orientation: _draftValue(draft, 'orientation', 'PORTRAIT'),
         paperSize: _payloadValue(draft, 'paperSize'),
@@ -980,7 +1026,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
             });
           }
           final draft = widget.bridge.printDraft;
-          final copies = _draftInt(draft, 'copies', 1);
+          final copies = _copiesFor(setup, draft);
           final sheets = estimateSheets(setup, copies);
           // A held job still belongs to the app: sending another one behind it
           // is how a duplicate page comes out of the printer.
@@ -1097,7 +1143,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     selectedPages: wcPreview.selectedPages,
                     pageRange: wcPreview.pageRange,
                     pageSelectionSupported: wcPreview.pageSelectionSupported,
-                    copies: _draftInt(wcDraft, 'copies', 1),
+                    copies: _copiesFor(setup, wcDraft),
                     duplex: wcDuplex.contains('DUPLEX') || wcDuplex.contains('TWO'),
                     detect: widget.bridge.detectBlankPages,
                     applyRange: (r) async {
@@ -1116,7 +1162,23 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       children: [
                         InfoTile(label: l10n.confirmLabelFile, value: setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified),
                         InfoTile(label: l10n.confirmLabelPrinter, value: printer?.displayName ?? l10n.setupPrinterUnspecified),
-                        InfoTile(label: l10n.confirmLabelCopies, value: widget.bridge.numeralText('$copies')),
+                        _ConfirmCopiesRow(
+                          label: l10n.confirmLabelCopies,
+                          copies: copies,
+                          selectable: _copiesSelectable(setup),
+                          availability: (setup.support['copies'] ?? '').trim().toLowerCase(),
+                          localeName: l10n.localeName,
+                          numeralText: widget.bridge.numeralText,
+                          onChanged: (next) {
+                            // The same draft key the setup step and the presets
+                            // write, and the key submitPrintPlan reads: the
+                            // engine's per-copy loop (repeat(copies) in the RAW,
+                            // LPD and USB paths, the `copies` attribute on IPP)
+                            // is what turns this number into three pages.
+                            widget.bridge.updatePrintDraftValue('copies', next);
+                            setState(() {});
+                          },
+                        ),
                         InfoTile(label: l10n.confirmLabelPages, value: _draftValue(draft, 'pageRange', setup.pageRange)),
                         InfoTile(label: l10n.setupColorMode, value: _reportedLabel(setup.colorModes, draft, 'colorMode')),
                         InfoTile(label: l10n.setupOrientation, value: _reportedLabel(setup.orientations, draft, 'orientation')),
@@ -1450,6 +1512,131 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Row 52.28: the copy count on the confirm step, and the two shapes it has.
+///
+///  - the printer reported copies as something it can do: a 1..99 stepper whose
+///    value is written into the print draft, which the submit sends and the
+///    engine's per-copy loop consumes;
+///  - it did not (unsupported, or nothing reported at all): NO control. The
+///    count that will really print, and one line saying why it cannot be
+///    changed here. A stepper on that path would set a number the engine
+///    normalises back to one copy - the offered-and-silently-ignored defect this
+///    row exists to remove.
+class _ConfirmCopiesRow extends StatelessWidget {
+  const _ConfirmCopiesRow({
+    required this.label,
+    required this.copies,
+    required this.selectable,
+    required this.availability,
+    required this.localeName,
+    required this.numeralText,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int copies;
+  final bool selectable;
+
+  /// The host's own word: `available`, `limited`, `unknown`, `unsupported`, or
+  /// empty when the host said nothing at all.
+  final String availability;
+  final String localeName;
+  final String Function(String) numeralText;
+  final ValueChanged<int> onChanged;
+
+  bool get _isArabic => localeName == 'ar';
+
+  /// Why the count cannot be set here. Two different reasons, because they are
+  /// different facts: the printer said it cannot, or the printer said nothing.
+  String get _reason {
+    if (availability == 'unsupported') {
+      return _isArabic
+          ? 'عدد النسخ غير متاح على هذه الطابعة في هذا المسار، لذلك ستُطبع نسخة واحدة.'
+          : "Copies aren't available on this printer over this connection, so one copy will print.";
+    }
+    return _isArabic
+        ? 'لم تُبلّغ الطابعة عن دعم عدد النسخ، لذلك ستُطبع نسخة واحدة ولا يمكن ضبط العدد من هنا.'
+        : "The printer didn't report whether it can print copies, so one copy will print and the count can't be set here.";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          height: 1.35,
+        ) ??
+        const TextStyle(fontSize: 14);
+
+    if (!selectable) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: TolbaSpacing.xs + 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                ),
+                Text(
+                  numeralText('$copies'),
+                  key: const ValueKey('confirm-copies-value'),
+                  style: valueStyle,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _reason,
+              key: const ValueKey('confirm-copies-unavailable'),
+              style: theme.textTheme.labelSmall?.copyWith(color: muted, height: 1.35),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: TolbaSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: valueStyle)),
+          IconButton(
+            key: const ValueKey('confirm-copies-decrement'),
+            tooltip: a11yLabel(context, 'fewer'),
+            onPressed: copies > kConfirmCopiesMin ? () => onChanged(copies - 1) : null,
+            icon: const Icon(Icons.remove_rounded),
+          ),
+          // One labelled node with its value, the same contract the setup step's
+          // counter carries (50.76).
+          Semantics(
+            label: label,
+            value: numeralText('$copies'),
+            excludeSemantics: true,
+            child: Text(
+              numeralText('$copies'),
+              key: const ValueKey('confirm-copies-value'),
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('confirm-copies-increment'),
+            tooltip: a11yLabel(context, 'more'),
+            onPressed: copies < kConfirmCopiesMax ? () => onChanged(copies + 1) : null,
+            icon: const Icon(Icons.add_rounded),
+          ),
+        ],
       ),
     );
   }

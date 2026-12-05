@@ -1,5 +1,6 @@
 import '../widgets/bidi_text.dart';
 import '../widgets/history_tiles.dart';
+import '../widgets/job_thumbnail.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
 import '../widgets/a11y_labels.dart';
@@ -665,13 +666,12 @@ class _HistoryJobCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.print_rounded, color: statusColor, size: TolbaSizes.iconLg),
+                JobThumbnail(
+                  key: Key('history-thumb-${job.id}'),
+                  thumbnail: job.thumbnail,
+                  unreadable: job.thumbnailUnreadable,
+                  notLoaded: job.thumbnailNotLoaded,
+                  localeName: l10n.localeName,
                 ),
                 const SizedBox(width: 16),
                 Expanded(

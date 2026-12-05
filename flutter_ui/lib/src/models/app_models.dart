@@ -667,6 +667,9 @@ class JobVm {
     this.canCancel = false,
     this.truthfulEstimate = false,
     this.statusSource = '',
+    this.thumbnail,
+    this.thumbnailUnreadable = false,
+    this.thumbnailNotLoaded = false,
   });
 
   final String id;
@@ -695,6 +698,38 @@ class JobVm {
   final bool truthfulEstimate;
   final String statusSource;
 
+  /// 50.65: the first-page image the host saved for this job, when it saved
+  /// one. Null means none was saved. Nothing is generated here and no
+  /// placeholder is substituted: the history row says so.
+  final Uint8List? thumbnail;
+
+  /// The host sent a thumbnail value that could not be read as image bytes.
+  /// Kept apart from "none saved" so the row can say the preview failed.
+  final bool thumbnailUnreadable;
+
+  /// The host has an image for this job but did not send its bytes (the row
+  /// is past the window the host reads). Not "none saved", not "failed".
+  final bool thumbnailNotLoaded;
+
+  static (Uint8List?, bool) _thumbnailFromMap(Map<dynamic, dynamic> map) {
+    final raw = map['thumbnail'];
+    // The host sets 'thumbnailError' when it tried to keep or read this job's
+    // image and could not. That is "failed", never "none saved".
+    final hostError = map['thumbnailError']?.toString().trim() ?? '';
+    if (raw == null) return (null, hostError.isNotEmpty);
+    if (raw is Uint8List) return raw.isEmpty ? (null, true) : (raw, false);
+    if (raw is String) {
+      if (raw.trim().isEmpty) return (null, false);
+      try {
+        final bytes = base64Decode(raw.trim());
+        return bytes.isEmpty ? (null, true) : (bytes, false);
+      } catch (_) {
+        return (null, true);
+      }
+    }
+    return (null, true);
+  }
+
   factory JobVm.fromMap(Map<dynamic, dynamic> map) => JobVm(
         id: map['id']?.toString() ?? '',
         traceId: map['traceId']?.toString() ?? '',
@@ -716,6 +751,9 @@ class JobVm {
         canCancel: map['canCancel'] == true,
         truthfulEstimate: map['truthfulEstimate'] == true,
         statusSource: map['statusSource']?.toString() ?? '',
+        thumbnail: _thumbnailFromMap(map).$1,
+        thumbnailUnreadable: _thumbnailFromMap(map).$2,
+        thumbnailNotLoaded: map['thumbnailNotLoaded'] == true,
       );
 
   /// 34.1: what carried this job, for a row that has room for one label.

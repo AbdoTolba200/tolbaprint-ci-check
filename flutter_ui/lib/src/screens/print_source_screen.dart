@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/article_print_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/link_print_card.dart';
 import '../widgets/motion.dart';
@@ -362,6 +363,18 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
             index: 2,
             child: LinkPrintCard(
               fetch: widget.bridge.fetchUrlForPrint,
+              useFile: widget.bridge.useScannedFile,
+              onReady: () {
+                if (mounted) widget.setSection(AppSection.preview);
+              },
+            ),
+          ),
+          const SizedBox(height: 24),
+          // Row 52.23: print an article page from a link (ads stripped, protected pages refused).
+          StaggeredEntrance(
+            index: 3,
+            child: ArticlePrintCard(
+              render: widget.bridge.renderArticlePdf,
               useFile: widget.bridge.useScannedFile,
               onReady: () {
                 if (mounted) widget.setSection(AppSection.preview);
