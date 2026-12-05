@@ -1,5 +1,7 @@
 {
   "@@locale": "ar",
+  "catalogIdentityOnly": "مطابقة الكتالوج: {name}. لم يُنزَّل ملف الموديل بعد.",
+  "@catalogIdentityOnly": {"placeholders": {"name": {"type": "String"}}},
   "navHome": "الرئيسية",
   "navPrinters": "الطابعات",
   "navJobs": "الوظائف",

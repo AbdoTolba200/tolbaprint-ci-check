@@ -6,6 +6,13 @@
 /// values at all: the printer then works from what it reports live.
 enum CatalogBadge { generic, modelProfile, verified }
 
+/// A model name the bundled index matched, with nothing behind it: no capability, no count, no image.
+class CatalogIdentityVm {
+  const CatalogIdentityVm(this.make, this.model);
+  final String make;
+  final String model;
+}
+
 class CatalogFieldVm {
   const CatalogFieldVm(this.key, this.value);
   final String key;
@@ -19,6 +26,7 @@ class CatalogProfileVm {
     this.licenceNote = '',
     this.fields = const [],
     this.trayMapAllowed = false,
+    this.identity,
   });
 
   final CatalogBadge badge;
@@ -26,8 +34,21 @@ class CatalogProfileVm {
   final String licenceNote;
   final List<CatalogFieldVm> fields;
 
+  /// Non-null only when the bundled index named the model and no profile was available for it. The badge is
+  /// [CatalogBadge.generic] in that case: the index named the model, it did not vouch for the machine.
+  final CatalogIdentityVm? identity;
+
   /// True only when the host's post-probe check compared the profile with the printer and found no disagreement.
   final bool trayMapAllowed;
+
+  /// A name from the index, kept only when the host labelled it catalog data that did not come from the device.
+  static CatalogIdentityVm? _identity(Object? raw) {
+    if (raw is! Map) return null;
+    final model = '${raw['model'] ?? ''}'.trim();
+    if (model.isEmpty) return null;
+    if (raw['origin'] != 'catalog' || raw['fromDevice'] != false) return null;
+    return CatalogIdentityVm('${raw['make'] ?? ''}'.trim(), model);
+  }
 
   static const knownKeys = {
     'technology', 'colour', 'duplex', 'paperSizes', 'trays', 'mediaTypes', 'resolutions', 'speed', 'drivers',
@@ -37,6 +58,15 @@ class CatalogProfileVm {
 
   factory CatalogProfileVm.fromMap(Map<dynamic, dynamic> m) {
     if (m['fromDevice'] != false) return generic;
+    if ('${m['state']}' == 'identity_only') {
+      final identity = _identity(m['identity']);
+      if (identity == null) return generic;
+      return CatalogProfileVm(
+        badge: CatalogBadge.generic,
+        identity: identity,
+        source: '${m['source'] ?? ''}',
+      );
+    }
     final badge = switch ('${m['state']}') {
       'model_profile' => CatalogBadge.modelProfile,
       'verified' => CatalogBadge.verified,

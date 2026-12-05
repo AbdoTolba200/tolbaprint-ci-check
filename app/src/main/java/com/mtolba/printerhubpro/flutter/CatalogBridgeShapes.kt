@@ -61,17 +61,23 @@ object CatalogBridgeShapes {
 
     fun payload(lookup: CatalogLookup): Map<String, Any?> {
         val profile = lookup.profile
+        val identity = lookup.identity
         val state = when (lookup.state) {
             CatalogState.MODEL_PROFILE -> "model_profile"
             CatalogState.VERIFIED_PROFILE -> "verified"
+            CatalogState.IDENTITY_ONLY -> "identity_only"
             else -> "generic"
         }
         return mapOf(
             "state" to state,
             "fromDevice" to false,
-            "source" to if (profile != null) SOURCE_LABEL else null,
+            "source" to if (profile != null || identity != null) SOURCE_LABEL else null,
             "licenceNote" to profile?.licenceNote,
             "profileId" to profile?.id,
+            // The bundled index named the model; no profile behind it, so no fields and no tray map.
+            "identity" to identity?.let {
+                mapOf("make" to it.make, "model" to it.model, "origin" to "catalog", "fromDevice" to false)
+            },
             "trayMapAllowed" to lookup.trayMapAllowed,
             "fields" to (profile?.let { fields(it) } ?: emptyList())
         )

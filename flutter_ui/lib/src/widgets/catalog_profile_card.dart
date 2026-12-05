@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/app_localizations_ar.dart';
+import '../../l10n/app_localizations_en.dart';
 import '../models/catalog_profile_vm.dart';
 
 const Map<String, Map<String, String>> _cp = {
@@ -33,6 +36,9 @@ String catalogBadgeText(String lang, CatalogBadge b) => catalogText(
       },
     );
 
+/// The arb files are the one place the two languages of this line live; the widget's lang decides which is read.
+AppLocalizations _l10n(String lang) => lang == 'en' ? AppLocalizationsEn() : AppLocalizationsAr();
+
 /// Catalog data for one printer, always labelled as catalog data. Never merged into DerivedIdentityCard, which is
 /// the only place that says what the device itself proved.
 class CatalogProfileCard extends StatefulWidget {
@@ -62,7 +68,19 @@ class _CatalogProfileCardState extends State<CatalogProfileCard> {
     final badge = catalogBadgeText(lang, vm.badge);
     final theme = Theme.of(context).textTheme;
     if (vm.badge == CatalogBadge.generic) {
-      return Semantics(label: badge, child: Text(badge, style: theme.bodySmall));
+      final identity = vm.identity;
+      if (identity == null) {
+        return Semantics(label: badge, child: Text(badge, style: theme.bodySmall));
+      }
+      // The index named the model and has no profile for it: say exactly that, and show no value of any kind.
+      final name = identity.make.isEmpty ? identity.model : '${identity.make} ${identity.model}';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(label: badge, child: Text(badge, style: theme.bodySmall)),
+          Text(_l10n(lang).catalogIdentityOnly(name), style: theme.bodySmall),
+        ],
+      );
     }
     String shown(CatalogFieldVm f) =>
         (f.key == 'colour' || f.key == 'duplex') && (f.value == 'yes' || f.value == 'no') ? catalogText(lang, f.value) : f.value;

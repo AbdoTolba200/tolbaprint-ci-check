@@ -107,4 +107,46 @@ void main() {
     expect(find.text('ملف الموديل: لم يُختبر على جهازك'), findsOneWidget);
     expect(find.textContaining('من الكتالوج'), findsWidgets);
   });
+
+  testWidgets('AnIdentityOnlyAnswerNamesTheModelAndShowsNoValues', (t) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async => {
+          'state': 'identity_only',
+          'fromDevice': false,
+          'source': 'OpenPrinting foomatic-db',
+          'identity': {'make': 'Epson', 'model': 'XP-4100 Series', 'origin': 'catalog', 'fromDevice': false},
+          'fields': [],
+        });
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: CatalogProfileCard(bridge: TolbaBridge(), printerId: 'p', lang: 'en'))));
+    await t.pumpAndSettle();
+    expect(find.text('Generic: from your printer'), findsOneWidget);
+    expect(find.text('Catalog match: Epson XP-4100 Series. The model profile has not been downloaded yet.'), findsOneWidget);
+    // Identity only: no capability row of any kind.
+    expect(find.byType(ListTile), findsNothing);
+    expect(find.textContaining('from catalog'), findsNothing);
+  });
+
+  testWidgets('AnIdentityThatClaimsTheDeviceSaidItIsIsDropped', (t) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async => {
+          'state': 'identity_only',
+          'fromDevice': false,
+          'identity': {'make': 'Epson', 'model': 'XP-4100 Series', 'origin': 'catalog', 'fromDevice': true},
+          'fields': [],
+        });
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: CatalogProfileCard(bridge: TolbaBridge(), printerId: 'p', lang: 'en'))));
+    await t.pumpAndSettle();
+    expect(find.textContaining('XP-4100'), findsNothing);
+    expect(find.text('Generic: from your printer'), findsOneWidget);
+  });
+
+  testWidgets('ArabicIdentityLineRenders', (t) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async => {
+          'state': 'identity_only',
+          'fromDevice': false,
+          'identity': {'make': 'Epson', 'model': 'XP-4100 Series', 'origin': 'catalog', 'fromDevice': false},
+          'fields': [],
+        });
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: CatalogProfileCard(bridge: TolbaBridge(), printerId: 'p', lang: 'ar'))));
+    await t.pumpAndSettle();
+    expect(find.text('مطابقة الكتالوج: Epson XP-4100 Series. لم يُنزَّل ملف الموديل بعد.'), findsOneWidget);
+  });
 }

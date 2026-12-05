@@ -1,5 +1,7 @@
 {
   "@@locale": "en",
+  "catalogIdentityOnly": "Catalog match: {name}. The model profile has not been downloaded yet.",
+  "@catalogIdentityOnly": {"placeholders": {"name": {"type": "String"}}},
   "navHome": "Home",
   "navPrinters": "Printers",
   "navJobs": "Jobs",
