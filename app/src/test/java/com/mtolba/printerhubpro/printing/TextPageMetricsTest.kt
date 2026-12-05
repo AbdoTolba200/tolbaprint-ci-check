@@ -12,9 +12,21 @@ import org.junit.Test
 class TextPageMetricsTest {
 
     @Test
-    fun `the default 12 point layout puts 55 lines on an A4 page`() {
+    fun `the default 12 point model says 55 lines and the print write's own layout says 52`() {
         assertEquals(55, TextPageMetrics().linesPerPage)
-        assertEquals(55, TextDocumentFacts.LINES_PER_PAGE)
+        // Row 8.43: the print write does not read this model yet. It measures the font at 12 pt, and the
+        // 16 pt line that gives is not the 13.8 pt line computed above, so the same paper holds 52 lines
+        // with no margins and 48 with 36 pt margins. The spacing below is an explicit input, so these are
+        // the function's arithmetic and not a device measurement. The day the drawing reads this model,
+        // both numbers change and this test says so instead of passing on a stale constant.
+        assertEquals(
+            52,
+            TextPageLayout.lineMetrics(pageHeight = 842, marginTop = 0, marginBottom = 0, fontSpacing = 14f).linesPerPage
+        )
+        assertEquals(
+            48,
+            TextPageLayout.lineMetrics(pageHeight = 842, marginTop = 36, marginBottom = 36, fontSpacing = 14f).linesPerPage
+        )
     }
 
     @Test

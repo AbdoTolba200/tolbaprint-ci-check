@@ -193,17 +193,19 @@ object ImageDownsampler {
  */
 object TextDocumentFacts {
 
-    /** The layout the text pages are really drawn with: 12 pt, 1.15 spacing, A4, 36 pt margins. */
-    val DEFAULT_LAYOUT: TextPageMetrics = TextPageMetrics()
-
-    /** Lines that fit on one A4 page at [DEFAULT_LAYOUT]; the page count and the drawing agree on it. */
-    val LINES_PER_PAGE: Int get() = DEFAULT_LAYOUT.linesPerPage
-
     /** The paper this text will actually be laid out on. */
     const val PAGE_SIZE = "A4"
 
-    fun factsFor(text: String): DocumentFacts {
-        val pages = TextPageSplitter.split(text, LINES_PER_PAGE)
+    /**
+     * Spec §8.2/§8.43: facts for a document that will print as laid-out text.
+     *
+     * [metrics] is the layout the print write really uses (TolbaPrintDocumentAdapter.previewLayout), so
+     * the page count here is the count the paper receives. This object keeps no second opinion: the
+     * 36 pt margins and 12/115% spacing of TextPageMetrics are the print *options* model, and using
+     * them here produced a page count the adapter did not agree with.
+     */
+    fun factsFor(text: String, metrics: TextPageLayout.LineMetrics): DocumentFacts {
+        val pages = TextPageSplitter.split(text, metrics.linesPerPage)
         return DocumentFacts(
             totalPages = pages.size,
             selectedPages = null,
@@ -218,6 +220,26 @@ object TextDocumentFacts {
         )
     }
 }
+
+/**
+ * Spec §8.2: the text a plain-text source will really print.
+ *
+ * The adapter decodes a plain-text file and the facts reader counts its pages, and the two must read
+ * the same characters or the count belongs to a document nobody prints. One decoder, used by both.
+ */
+object TextSourceText {
+    /**
+     * Spec §8.41: the charset is decided by [TextDecoder], not assumed. A .txt written on an Arabic
+     * Windows machine is Windows-1256, and reading it as UTF-8 prints question marks where the letters
+     * were. The reader already decoded that way through DocumentTextExtractor; this keeps that reading
+     * now that the text is decoded here, so the printed page carries the characters the screen named.
+     */
+    fun decoded(bytes: ByteArray): TextDecoder.Decoded = TextDecoder.decode(bytes)
+
+    /** The characters the paper will carry. */
+    fun decode(bytes: ByteArray): String = decoded(bytes).text
+}
+
 /**
  * Spec §8.2/§8.3/§8.51: how laid-out text becomes pages.
  *

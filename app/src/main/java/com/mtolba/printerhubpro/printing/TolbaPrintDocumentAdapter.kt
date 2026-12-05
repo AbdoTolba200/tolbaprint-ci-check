@@ -485,13 +485,8 @@ class TolbaPrintDocumentAdapter(
         return result.toTypedArray()
     }
 
-    private fun decodeTextFile(source: File): String {
-        val utf8 = runCatching {
-            BufferedReader(InputStreamReader(FileInputStream(source), Charsets.UTF_8)).use { it.readText() }
-        }.getOrNull()
-        if (utf8 != null) return utf8
-        return BufferedReader(InputStreamReader(FileInputStream(source), Charset.forName("ISO-8859-1"))).use { it.readText() }
-    }
+    /** Spec §8.2: one decoder for plain text, shared with the facts reader so both count the same text. */
+    private fun decodeTextFile(source: File): String = TextSourceText.decode(source.readBytes())
 
     private fun isPdfSource(): Boolean {
         if (file.extension.equals("pdf", true)) return true

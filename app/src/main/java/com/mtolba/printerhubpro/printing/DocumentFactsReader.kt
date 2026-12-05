@@ -165,13 +165,34 @@ object DocumentFactsReader {
             )
         }
         if (bytes.isEmpty()) return unknown("الملف فارغ.", notes)
-        val extracted = DocumentTextExtractor.extract(plan.kind, bytes)
-        if (!extracted.ok) return unknown(extracted.reason, notes)
-        if (extracted.note.isNotBlank()) notes += extracted.note
+        // Spec §8.2: plain text is decoded by the one decoder the write path uses; every other
+        // container is read by the extractor the write path calls for the same kind.
+        val text = if (plan.kind == DocumentTypeRouter.Kind.TEXT) {
+            // Spec §8.41: a guess about the charset is repeated here. The page is printed in
+            // whatever charset this chose, so the screen says so, as the extractor path below does.
+            val decoded = TextSourceText.decoded(bytes)
+            if (decoded.note.isNotBlank()) notes += decoded.note
+            decoded.text
+        } else {
+            val extracted = DocumentTextExtractor.extract(plan.kind, bytes)
+            if (!extracted.ok) return unknown(extracted.reason, notes)
+            if (extracted.note.isNotBlank()) notes += extracted.note
+            extracted.text
+        }
         notes += com.mtolba.printerhubpro.document.OfficeReadNotes.forKind(plan.kind, bytes)
-        notes += "يُطبع النص على ورق A4 بهوامش افتراضية؛ التنسيق الأصلي غير محفوظ."
+        notes += "يُطبع النص على ورق A4، وقد تضيف الطابعة هوامشها؛ التنسيق الأصلي غير محفوظ."
         return DocumentReadResult(
-            facts = TextDocumentFacts.factsFor(extracted.text),
+            // The page count comes from the layout the print write uses, so it is the count the paper
+            // receives instead of a second estimate that could disagree with it.
+            facts = TextDocumentFacts.factsFor(
+                text,
+                TextPageLayout.lineMetrics(
+                    pageHeight = 842,
+                    marginTop = 0,
+                    marginBottom = 0,
+                    fontSpacing = TextPagePreview.textPaint().fontSpacing
+                )
+            ),
             notes = notes,
             label = plan.kind.label
         )
