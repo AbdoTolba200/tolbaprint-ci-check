@@ -22,6 +22,8 @@ internal object VendorDocs {
     private const val BROTHER_SECTION = "Error and Maintenance Messages"
     private const val ZEBRA_SECTION = "Resolve Alerts and Errors"
     private const val CANON_SECTION = "An Error Occurs"
+    private const val CANON_LASER_SECTION = "Countermeasures for Each Error Code"
+    private const val EPSON_SECTION = "Product Light Status"
 
     val sources: List<DocSource> = listOf(
         DocSource(
@@ -44,6 +46,16 @@ internal object VendorDocs {
             )
         ),
         DocSource(
+            vendor = "epson",
+            parser = EpsonLightPatternParser,
+            supportUrl = "https://support.epson.net/",
+            section = EPSON_SECTION,
+            byFamily = mapOf(
+                "epson-ecotank-l3250" to "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+                "epson-l3110" to "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html"
+            )
+        ),
+        DocSource(
             vendor = "canon",
             parser = CanonInkjetDocParser,
             supportUrl = "https://ij.manual.canon/",
@@ -52,8 +64,18 @@ internal object VendorDocs {
             byFamily = mapOf(
                 "canon-pixma-g3410" to "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html"
             )
+        ),
+        DocSource(
+            vendor = "canon",
+            parser = CanonLaserDocParser,
+            supportUrl = "https://oip.manual.canon/",
+            section = CANON_LASER_SECTION,
+            byFamily = mapOf(
+                "canon-ir-2425" to "https://oip.manual.canon/USRMA-4816-zz-CSL-2425-enUV/contents/devu-trb-msg-error-error_code.html"
+            )
         )
     )
 
-    fun sourceFor(vendor: String): DocSource? = sources.firstOrNull { it.vendor == vendor.lowercase() }
+    /** Every source registered for a vendor, in registration order. */
+    fun sourcesFor(vendor: String): List<DocSource> = sources.filter { it.vendor == vendor.lowercase() }
 }

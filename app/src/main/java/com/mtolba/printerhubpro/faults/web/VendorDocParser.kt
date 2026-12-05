@@ -24,4 +24,13 @@ internal data class DocCause(
 internal interface VendorDocParser {
     val vendor: String
     fun parse(html: String): List<DocEntry>?
+
+    /**
+     * The source's own way of matching, for sources whose entries are not identified by their prose label.
+     *
+     * It returns one canonical string for a page row and the same string for the database's key for that fault, or
+     * null when the text is not something this parser can canonicalise. Null also means "use the normal label match":
+     * every parser that does not override this keeps [DocMatcher] behaviour.
+     */
+    fun canonicalKey(text: String): String? = null
 }

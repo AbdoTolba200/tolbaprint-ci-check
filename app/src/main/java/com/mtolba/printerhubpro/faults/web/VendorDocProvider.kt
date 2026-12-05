@@ -19,19 +19,35 @@ class VendorDocProvider(
     private val maxFollowUps = 2
 
     override suspend fun find(query: FaultQuery): WebFixResult {
-        val source = VendorDocs.sourceFor(query.vendor)
-            ?: return WebFixResult(
+        val candidates = VendorDocs.sourcesFor(query.vendor)
+        if (candidates.isEmpty()) {
+            return WebFixResult(
                 WebFixStatus.VENDOR_UNSUPPORTED, emptyList(), SupportHandoff(query.vendor, null),
                 "no documentation parser for this vendor"
             )
+        }
+        // A vendor can have more than one kind of source: Canon's inkjet table and its laser error-code list are
+        // different documents with different parsers. The model family picks the source, and a family nobody has a
+        // page for is unsupported rather than answered from a different machine's manual.
+        val source = candidates.firstOrNull { query.modelFamily.lowercase() in it.byFamily }
+        if (source == null) {
+            return WebFixResult(
+                WebFixStatus.VENDOR_UNSUPPORTED, emptyList(), SupportHandoff(candidates.first().vendor, candidates.first().supportUrl),
+                "no documentation page is known for ${query.modelFamily}"
+            )
+        }
         val handoff = SupportHandoff(source.vendor, source.supportUrl)
-        val url = source.byFamily[query.modelFamily.lowercase()]
-            ?: return WebFixResult(WebFixStatus.VENDOR_UNSUPPORTED, emptyList(), handoff, "no documentation page is known for ${query.modelFamily}")
+        val url = source.byFamily.getValue(query.modelFamily.lowercase())
         val html = fetcher.fetch(url)
             ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page could not be fetched")
         val entries = source.parser.parse(html)
             ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page is not the table this parser reads")
-        val matched = DocMatcher.match(entries, query.matchValue)
+        val canonical = source.parser.canonicalKey(query.matchValue)
+        val matched = if (canonical != null) {
+            entries.filter { source.parser.canonicalKey(it.label) == canonical }
+        } else {
+            DocMatcher.match(entries, query.matchValue)
+        }
         if (matched.isEmpty()) {
             return WebFixResult(WebFixStatus.DOC_FOUND_CODE_ABSENT, emptyList(), handoff, "the page does not list this fault")
         }
