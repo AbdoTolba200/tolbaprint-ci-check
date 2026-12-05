@@ -125,6 +125,14 @@ object PrintRecoveryPlanner {
      * hand a resent page a new key and weaken the duplicate protection 34.20 exists to provide.
      * The row this attempt belongs to stays in the checkpoint as `appJobId`, for logs and support.
      */
+    /**
+     * [preferredPrinterId] is the printer the user picked for the continuation (50.45). It does not remove any
+     * candidate: the original stays in [candidates] so that its own failure is still evaluated and recorded, since
+     * why the first printer stopped is half of what he is deciding on. What the preference does is limit which
+     * printer may be chosen: the original may only be targeted when it is the pick, and the alternatives are
+     * narrowed to the pick, so an unusable pick ends as NO_ALTERNATIVE rather than a substitution. null means he
+     * expressed no preference and the plan behaves exactly as before.
+     */
     fun plan(
         jobId: String,
         needs: JobNeeds,
@@ -133,7 +141,8 @@ object PrintRecoveryPlanner {
         originalMayStillBeRunning: Boolean,
         candidates: List<PrinterSnapshot>,
         policy: Policy = Policy(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        preferredPrinterId: String? = null
     ): Plan {
         // Foreign records cannot establish either completion or work safe to resend for this job.
         val foreignRecords = progress.any { it.originJobId != null && it.originJobId != jobId }
@@ -184,7 +193,13 @@ object PrintRecoveryPlanner {
 
         val reasons = mutableListOf<Reason>()
         val original = candidates.firstOrNull { it.printerId == originalPrinterId }
-        val others = candidates.filter { it.printerId != originalPrinterId }
+        // 50.45: when he picked a printer, only that printer may be targeted. The original is still evaluated below
+        // (its failure belongs in the reasons), it just cannot be chosen, and the alternatives are narrowed to the
+        // pick so the planner has no other printer to substitute.
+        val others = RecoveryTargetPreference.narrow(
+            candidates.filter { it.printerId != originalPrinterId },
+            preferredPrinterId
+        ) { it.printerId }
         val remainderNeeds = needs.copy(pages = null, selectedPages = null)
 
         var target: PrinterSnapshot? = null
@@ -198,9 +213,15 @@ object PrintRecoveryPlanner {
         } else if (original != null) {
             val decision = PrintDecisionEngine.decide(remainderNeeds, listOf(original), DecisionPolicy())
             if (decision.chosenPrinterId != null) {
-                target = original
-                targetNeedsConfirmation = decision.needsUserConfirmation
+                // 50.45: the original can print, but he picked a different printer, so it is not targeted. Nothing
+                // goes into the reasons for this case: nothing about the original failed.
+                if (RecoveryTargetPreference.allows(original.printerId, preferredPrinterId)) {
+                    target = original
+                    targetNeedsConfirmation = decision.needsUserConfirmation
+                }
             } else {
+                // Stays in the reasons even when he picked another printer: why the original stopped is not less
+                // true for that, and the card would otherwise leave him half the story while he decides.
                 reasons += Reason(
                     "ORIGINAL_UNAVAILABLE",
                     "الطابعة الأصلية لا تستطيع الاستكمال الآن: " +

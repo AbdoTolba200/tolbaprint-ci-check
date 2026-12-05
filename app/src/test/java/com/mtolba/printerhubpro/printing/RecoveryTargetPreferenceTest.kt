@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.printing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 50.45: a named printer narrows the recovery plan's candidates to that printer and nothing else. */
@@ -50,5 +51,24 @@ class RecoveryTargetPreferenceTest {
     @Test
     fun preferenceIsMatchedAfterTrimming() {
         assertEquals(listOf(other), RecoveryTargetPreference.narrow(candidates, " prn-other ") { it.printerId })
+    }
+
+    // ---- allows: the same rule as a question, for the original printer that is never filtered out ----
+
+    @Test
+    fun withoutAPickAnyPrinterMayBeTargeted() {
+        assertTrue(RecoveryTargetPreference.allows("prn-original", null))
+        assertTrue(RecoveryTargetPreference.allows("prn-original", "  "))
+    }
+
+    @Test
+    fun thePickedPrinterMayBeTargeted() {
+        assertTrue(RecoveryTargetPreference.allows("prn-other", "prn-other"))
+        assertTrue(RecoveryTargetPreference.allows("prn-other", " prn-other "))
+    }
+
+    @Test
+    fun anotherPrinterMayNotBeTargetedWhenHePickedOne() {
+        assertFalse(RecoveryTargetPreference.allows("prn-original", "prn-other"))
     }
 }

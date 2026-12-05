@@ -606,9 +606,10 @@ class PrinterRepository(
      * "journal only" and a submitted-but-unconfirmed unit stays UNKNOWN, never resent. Candidates are the saved,
      * visible printers the app currently believes reachable, plus the original (always present so the planner can
      * check it). The default policy asks the user; automatic continuation and splitting across printers stay off.
-     * [preferredTargetPrinterId] is the printer the user picked on the reroute card, when he picked one: it narrows
-     * the candidate list to that printer alone (see RecoveryTargetPreference), so an unmet preference yields a plan
-     * with no target and its reasons rather than a continuation on a machine he did not choose.
+     * [preferredTargetPrinterId] is the printer the user picked on the reroute card, when he picked one: the planner
+     * may then target only that printer, so an unmet preference yields a plan with no target and its reasons rather
+     * than a continuation on a machine he did not choose. The original stays a candidate on purpose, so its own
+     * failure is still evaluated and recorded beside the refusal.
      * Written, not compiled, not run.
      */
     fun recoveryPlanFor(
@@ -636,23 +637,19 @@ class PrinterRepository(
             .filter { it.id == cp.printerId || !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
             .map { PrintDecisionInputs.snapshot(it, nowMs) }
             .filter { it.printerId == cp.printerId || it.reachable == true }
-        // 50.45: a printer the user named on the reroute card narrows the plan to that printer alone. The list is
-        // filtered, not reordered, and nothing is added to it - the original drops out when he chose another
-        // printer - so the planner has no other candidate to fall back to. An unmet preference therefore ends as a
-        // plan with no target and the planner's own NO_ALTERNATIVE reason, which is what the card shows.
-        val narrowed = com.mtolba.printerhubpro.printing.RecoveryTargetPreference.narrow(
-            candidates,
-            preferredTargetPrinterId
-        ) { it.printerId }
+        // 50.45: the printer he picked goes to the planner, which may then target only that printer. Every candidate
+        // is still passed in, the original included: its own failure belongs in the reasons beside the refusal, so
+        // the card can tell him both why the first printer stopped and what happened to the one he picked.
         return com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
             jobId = originalKey,
             needs = needs,
             progress = intake.units,
             originalPrinterId = cp.printerId,
             originalMayStillBeRunning = intake.originalMayStillBeRunning,
-            candidates = narrowed,
+            candidates = candidates,
             policy = policy,
-            nowMs = nowMs
+            nowMs = nowMs,
+            preferredPrinterId = preferredTargetPrinterId
         )
     }
 
