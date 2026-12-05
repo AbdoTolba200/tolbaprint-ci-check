@@ -416,7 +416,14 @@ class AppDatabaseMigrationTest {
                 val index = indices.getJSONObject(j)
                 val createSql = index.optString("createSql")
                 if (createSql.isNotBlank()) {
-                    statements += createSql
+                    // Room's exported index createSql keeps the ${TABLE_NAME} placeholder, which it
+                    // substitutes at runtime. Executed as-is the statement targets a table literally
+                    // named ${TABLE_NAME}, and SQLite reports the missing table as "no such column"
+                    // on the first indexed column. Substitute the entity's own table name.
+                    statements += createSql.replace(
+                        "\${TABLE_NAME}",
+                        "`${entity.getString("tableName")}`",
+                    )
                 } else {
                     val unique = if (index.optBoolean("unique")) "UNIQUE " else ""
                     val columnNames = index.getJSONArray("columnNames")
