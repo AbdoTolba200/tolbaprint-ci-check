@@ -1262,7 +1262,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                     tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent
                 )
                 repo.saveSettings(updated)
-                // A newly chosen retention takes effect now, after the user confirmed it on screen.
                 // If the prune refuses, the choice is put back so the screen reports it was not kept.
                 val kept = if (updated.jobRetentionDays != current.jobRetentionDays && repo.pruneJobsByRetention() < 0) {
                     repo.saveSettings(updated.copy(jobRetentionDays = current.jobRetentionDays))
@@ -2329,6 +2328,31 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // 46.2 / model from photo: the models this app's bundled catalog carries, so the label
+            // matcher can look a photographed label up without a network call. A read that fails is
+            // ok=false with catalog_read_failed, never an empty list: Dart has to tell "the catalog
+            // would not load" apart from "the catalog has nothing that matches".
+            "getCatalogModels" -> respondAsync(result) {
+                runCatching {
+                    knowledgeCatalog.allModels().map { model ->
+                        mapOf(
+                            "vendor" to model.vendor,
+                            "model" to model.canonicalName,
+                            "aliases" to model.aliases
+                        )
+                    }
+                }.fold(
+                    onSuccess = { models -> mapOf("ok" to true, "models" to models) },
+                    onFailure = { error ->
+                        android.util.Log.w(
+                            "FlutterFrontendActivity",
+                            "getCatalogModels failed: ${error.message ?: error.javaClass.simpleName}"
+                        )
+                        mapOf("ok" to false, "errorCode" to "catalog_read_failed")
+                    }
+                )
+            }
+
             "getDerivedIdentity", "getDerivedIdentityExplanation" -> respondAsync(result) {
                 val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 val row = repo.getPrinter(id) ?: error("Printer not found")
@@ -2338,8 +2362,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             // B4 batch 9a. Needs B4 batch 9a applied: exportTlsDecisions() is in that patch.
             "exportTlsDecisions" -> respondAsync(result) { repo.exportTlsDecisions() }
 
-            // B4's CredentialVault is private inside PrinterRepository. This calls a repo accessor that does not
-            // exist yet (credentialPlaintextFallbackCount); B4 must add it. Until then this will not compile.
+            // B4's CredentialVault is private inside PrinterRepository; the repository exposes the count
+            // through credentialPlaintextFallbackCount (PrinterRepository.kt:2118).
             "getSecuritySummary" -> respondAsync(result) {
                 mapOf("ok" to true, "plaintextFallbackCount" to repo.credentialPlaintextFallbackCount())
             }

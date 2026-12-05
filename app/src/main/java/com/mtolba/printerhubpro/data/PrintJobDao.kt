@@ -50,19 +50,14 @@ interface PrintJobDao {
     @Query("DELETE FROM print_jobs")
     suspend fun clearAll()
 
-    /**
-     * 20.2 retention. Only jobs that have finished are ever counted or deleted: a queued, spooling,
-     * printing, submitted or pending job is never pruned however old it is.
-     */
-    @Query(
-        "SELECT COUNT(*) FROM print_jobs WHERE createdAt < :cutoff " +
-            "AND status IN ('COMPLETED', 'SUCCESS', 'FAILED', 'CANCELED', 'UNKNOWN')"
-    )
-    suspend fun countFinishedOlderThan(cutoff: Long): Int
+    /** 20.2 retention: just the columns the prune decision needs (JobRetentionRules.expiredIds decides). */
+    @Query("SELECT id, status, createdAt FROM print_jobs")
+    suspend fun getJobAges(): List<JobAgeRow>
 
-    @Query(
-        "DELETE FROM print_jobs WHERE createdAt < :cutoff " +
-            "AND status IN ('COMPLETED', 'SUCCESS', 'FAILED', 'CANCELED', 'UNKNOWN')"
-    )
-    suspend fun deleteFinishedOlderThan(cutoff: Long): Int
+    /** 20.2 retention: deletes exactly the ids it is handed. No predicate of its own. */
+    @Query("DELETE FROM print_jobs WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>): Int
 }
+
+/** Result row of [PrintJobDao.getJobAges]. */
+data class JobAgeRow(val id: String, val status: String, val createdAt: Long)

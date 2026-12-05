@@ -1227,15 +1227,23 @@ class PrinterRepository(
     /**
      * 20.2: deletes finished jobs older than the user's retention choice. Returns how many rows went,
      * 0 when retention is "keep everything" (nothing is touched), and -1 when it refused: the delete
-     * reported a count that the count taken just before cannot account for, so nothing further is
+     * reported a count that the list of ids it was handed cannot account for, so nothing further is
      * pruned and the caller must not treat it as success.
      */
     suspend fun pruneJobsByRetention(now: Long = System.currentTimeMillis()): Int {
         val days = settingsStore.settings.first().jobRetentionDays
         val cutoff = JobRetentionRules.cutoffMillis(now, days) ?: return 0
-        val before = jobDao.countFinishedOlderThan(cutoff)
-        val deleted = jobDao.deleteFinishedOlderThan(cutoff)
-        return if (JobRetentionRules.accounted(before, deleted)) deleted else -1
+        val ids = JobRetentionRules.expiredIds(
+            jobDao.getJobAges().map { JobRetentionRules.JobAge(it.id, it.status, it.createdAt) },
+            cutoff
+        )
+        var deleted = 0
+        for (slice in ids.chunked(JobRetentionRules.DELETE_SLICE)) {
+            val n = jobDao.deleteByIds(slice)
+            if (!JobRetentionRules.accounted(slice.size, n)) return -1
+            deleted += n
+        }
+        return deleted
     }
 
     private fun hasConfirmedCapabilityTruth(printer: PrinterDevice?): Boolean {

@@ -44,4 +44,38 @@ class JobRetentionRulesTest {
         assertFalse(JobRetentionRules.accounted(5, -1))
         assertFalse(JobRetentionRules.accounted(-1, 0))
     }
+
+    private fun job(id: String, status: String, createdAt: Long) = JobRetentionRules.JobAge(id, status, createdAt)
+
+    @Test
+    fun onlyFinishedJobsOlderThanTheCutoffQualify() {
+        val jobs = listOf(
+            job("old-done", "SUCCESS", 100),
+            job("old-failed", "FAILED", 100),
+            job("old-queued", "QUEUED", 100),
+            job("old-printing", "PRINTING", 100),
+            job("old-pending", "PENDING", 100),
+            job("old-submitted", "SUBMITTED", 100),
+            job("new-done", "SUCCESS", 900)
+        )
+        assertEquals(listOf("old-done", "old-failed"), JobRetentionRules.expiredIds(jobs, 500))
+    }
+
+    @Test
+    fun aJobExactlyAtTheCutoffIsKept() {
+        assertEquals(emptyList<String>(), JobRetentionRules.expiredIds(listOf(job("a", "SUCCESS", 500)), 500))
+        assertEquals(listOf("a"), JobRetentionRules.expiredIds(listOf(job("a", "SUCCESS", 499)), 500))
+    }
+
+    @Test
+    fun anUnknownTimestampOrStatusIsNeverReturned() {
+        val jobs = listOf(job("zero", "SUCCESS", 0), job("neg", "SUCCESS", -5), job("odd", "WEIRD", 100), job("blank", "", 100))
+        assertEquals(emptyList<String>(), JobRetentionRules.expiredIds(jobs, 500))
+    }
+
+    @Test
+    fun keepEverythingReturnsNothing() {
+        assertEquals(emptyList<String>(), JobRetentionRules.expiredIds(listOf(job("a", "SUCCESS", 1)), null))
+        assertEquals(emptyList<String>(), JobRetentionRules.expiredIds(emptyList(), 500))
+    }
 }

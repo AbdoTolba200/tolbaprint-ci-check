@@ -85,6 +85,7 @@ void main() {
     addTearDown(t.view.reset);
     final saves = <Map<dynamic, dynamic>>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('com.mtolba.printerhubpro/events'), (c) async => null); // listen/cancel answer null: the bridge stays on polling
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
       Map<String, dynamic> settings() => {'darkMode': false, 'languageCode': 'en', 'jobRetentionDays': 0};
       if (call.method == 'getBootstrap') {
@@ -123,6 +124,7 @@ void main() {
       bridge.dispose();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('com.mtolba.printerhubpro/events'), null);
     }
   });
 }

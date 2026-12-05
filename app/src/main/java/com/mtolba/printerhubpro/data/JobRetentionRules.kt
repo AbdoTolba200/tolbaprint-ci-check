@@ -19,6 +19,25 @@ internal object JobRetentionRules {
     /** Null when nothing may be pruned (keep everything). */
     fun cutoffMillis(now: Long, days: Int): Long? = if (days > 0) now - days * DAY_MS else null
 
-    /** The delete cannot have removed more rows than the count taken just before it. */
-    fun accounted(countedBefore: Int, deleted: Int): Boolean = countedBefore >= 0 && deleted in 0..countedBefore
+    /** Job states that are finished. Any other state (queued, spooling, printing, submitted, pending) is never pruned. */
+    val FINISHED_STATUSES: Set<String> = setOf("COMPLETED", "SUCCESS", "FAILED", "CANCELED", "UNKNOWN")
+
+    /** Rows the prune looks at: only what the decision needs. */
+    data class JobAge(val id: String, val status: String, val createdAt: Long)
+
+    /**
+     * The whole prune decision, in plain Kotlin. A job qualifies only if it is finished, has a real
+     * timestamp (createdAt above 0; 0 or negative means the age is unknown and it is kept), and was
+     * created strictly before the cutoff (a job exactly at the cutoff is kept). Null cutoff means keep everything.
+     */
+    fun expiredIds(jobs: List<JobAge>, cutoff: Long?): List<String> {
+        if (cutoff == null) return emptyList()
+        return jobs.filter { it.status in FINISHED_STATUSES && it.createdAt > 0L && it.createdAt < cutoff }.map { it.id }
+    }
+
+    /** SQLite caps bound variables per statement, so the id list is deleted in slices of this size. */
+    const val DELETE_SLICE = 500
+
+    /** The delete cannot have removed more rows than the ids it was handed. */
+    fun accounted(idsHanded: Int, deleted: Int): Boolean = idsHanded >= 0 && deleted in 0..idsHanded
 }
