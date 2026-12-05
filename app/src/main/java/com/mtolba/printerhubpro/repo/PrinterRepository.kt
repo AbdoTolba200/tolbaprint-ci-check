@@ -1880,7 +1880,11 @@ class PrinterRepository(
             "port" to endpoint.port,
             "state" to st.state.name,
             "pinnedFingerprint" to st.pinned,
-            "presentedFingerprint" to st.presented
+            "presentedFingerprint" to st.presented,
+            // Tier 2: why the engine could not be asked for the handshake record, in the engine's own
+            // words. Blank means it was asked. Dropping it here is the defect the trust screen was
+            // reporting as "no certificate seen": the field existed and never reached the screen.
+            "engineFailure" to st.engineFailure
         )
     }
 
