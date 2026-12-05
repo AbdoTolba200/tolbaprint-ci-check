@@ -15,6 +15,7 @@ pub mod network_trust;
 pub mod port_prober;
 pub mod protocol_detector;
 pub mod scan_policy;
+pub mod subnet_choice;
 
 // Doc 08: the probe's decoded answer content, re-exported here so the
 // verification path reads the evidence from one place instead of the protocol
@@ -48,7 +49,11 @@ pub struct DiscoveryConfig {
 impl Default for DiscoveryConfig {
     fn default() -> Self {
         Self {
-            subnet: "192.168.1".to_string(),
+            // Blank, not "192.168.1": an unset subnet means derive it from the
+            // interface the phone is on (`subnet_choice`). A hardcoded default
+            // here is indistinguishable from a stored value, and a sweep of a
+            // guessed range finds nothing on a network that is not 192.168.1/24.
+            subnet: String::new(),
             start_host: 1,
             end_host: 254,
             timeout_ms: 350,

@@ -1,0 +1,546 @@
+//! Where the sweep range comes from: the user, the settings, or the network the
+//! phone is actually on.
+//!
+//! The defect this module exists for. The stored subnet shipped as `192.168.1`
+//! and nothing derived the subnet from the live network, so on any network that
+//! is not 192.168.1/24 the sweep ran over a range with nothing on it. "The LAN is
+//! empty" and "we looked somewhere else" were the same answer on screen.
+//!
+//! The decision is a pure function of data: no sockets, no platform calls, no
+//! clock. Android owns the interface list (`NetworkInterface.getNetworkInterfaces`,
+//! `isUp`, the addresses and their prefix lengths, and which interface carries the
+//! active network) and passes it in; the rule that turns that list into a range
+//! lives here, where it can be tested on its own.
+//!
+//! The rule, in order, and there is nothing after it:
+//!   1. an override for this sweep wins over everything;
+//!   2. a stored prefix wins over derivation;
+//!   3. blank or absent means derive from the interfaces, and derivation only ever
+//!      uses the interface the platform named as the active one.
+//!
+//! There is no fallback to 192.168.1 and no fallback to interface order. When no
+//! interface may be swept the answer is "no range", with the reason, which the
+//! caller has to show as such.
+
+use serde::Deserialize;
+
+use super::network_scanner::{is_private_subnet_prefix, normalize_subnet_prefix, parse_octet};
+
+/// One address as the platform reported it, with the prefix length that goes
+/// with it. `prefix_len` is the netmask's, so a /24 arrives as 24.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceAddress {
+    pub address: String,
+    pub prefix_len: u8,
+}
+
+/// One network interface as Android described it.
+///
+/// `is_up` and `is_default` are the platform's facts (`NetworkInterface.isUp`, and
+/// the active network's interface name from `LinkProperties`), not judgements.
+/// Whether an address may be swept is decided here from the address itself, so a
+/// caller that forgets a flag cannot cause a loopback or link-local sweep.
+///
+/// `is_default` is required in the wire JSON, not defaulted: an omitted flag would
+/// read as "no interface carries the active network", which is a different answer
+/// and would turn a caller's mistake into a refusal that looks like a network
+/// problem.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkInterface {
+    pub name: String,
+    pub is_up: bool,
+    pub is_default: bool,
+    pub addresses: Vec<InterfaceAddress>,
+}
+
+/// Where the range came from. The three are the tri-state the settings have: a
+/// per-sweep override, a value the user saved, or nothing saved at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubnetSource {
+    /// The user typed a range for this sweep. It wins over everything.
+    Override,
+    /// The user saved a range in settings. It is used as given, even when the
+    /// interface disagrees: a stored value the app silently ignored would be a
+    /// setting that does not work.
+    Stored,
+    /// Nothing was stored (blank or absent), so the range came from the interface
+    /// list.
+    Derived,
+}
+
+impl SubnetSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            SubnetSource::Override => "override",
+            SubnetSource::Stored => "stored",
+            SubnetSource::Derived => "derived",
+        }
+    }
+}
+
+/// The interface a derived range came from, kept so a wrong choice is visible in
+/// the log instead of looking like an empty network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenInterface {
+    pub name: String,
+    pub address: String,
+    pub prefix_len: u8,
+    pub is_default: bool,
+}
+
+/// A range to sweep, with where it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SweepRange {
+    /// Three dotted octets, the same shape `authorize_sweep` judges.
+    pub prefix: String,
+    pub start_host: u8,
+    pub end_host: u8,
+    pub source: SubnetSource,
+    /// `None` for an override or a stored range: the user's range is not tied to
+    /// an interface, and claiming it came from one would hide that.
+    pub interface: Option<ChosenInterface>,
+}
+
+impl SweepRange {
+    /// True when the interface was not a /24, so the sweep is the /24 that
+    /// contains its address rather than the whole of the interface's own subnet
+    /// (a /16, a /8) or exactly it (a /25). The caller must be able to say so
+    /// instead of letting a partial sweep read as a full one.
+    pub fn interface_prefix_is_not_a_24(&self) -> bool {
+        matches!(&self.interface, Some(chosen) if chosen.prefix_len != 24)
+    }
+}
+
+/// Why there is no range. Each is a different thing to fix, so they are different
+/// answers rather than one "nothing found".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoUsableInterfaceReason {
+    /// The platform did not name the interface carrying the active network, so
+    /// nothing was chosen. Never resolved by falling back to interface order.
+    NoActiveInterfaceNamed,
+    /// The active interface was named and is in the list, but none of its
+    /// addresses may be swept: down, loopback, link-local, public, or IPv6 only.
+    ActiveInterfaceHasNoSweepableAddress { name: String },
+}
+
+impl NoUsableInterfaceReason {
+    pub fn label(&self) -> &'static str {
+        match self {
+            NoUsableInterfaceReason::NoActiveInterfaceNamed => "noActiveInterfaceNamed",
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { .. } => {
+                "activeInterfaceHasNoSweepableAddress"
+            }
+        }
+    }
+}
+
+/// The answer: a range to sweep, or the honest reason there is none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubnetChoice {
+    Sweep(SweepRange),
+    /// No interface the app may sweep. Not a fallback to 192.168.1: a sweep of a
+    /// guessed range finds nothing and reads as an empty LAN.
+    NoUsableInterface {
+        reason: NoUsableInterfaceReason,
+        interfaces_seen: usize,
+        addresses_seen: usize,
+    },
+}
+
+/// The decision, as one pure function.
+///
+/// `override_prefix` is what the user typed for this sweep, `stored_prefix` is
+/// what settings hold; either may be absent or blank, and blank counts as absent
+/// (that is what "unset" is, once the default is blank instead of 192.168.1).
+/// `start_host`/`end_host` are the user's configured host range and are used only
+/// for a range the user set: a derived range is the /24's own 1..254.
+pub fn choose_sweep_range(
+    override_prefix: Option<&str>,
+    stored_prefix: Option<&str>,
+    start_host: u8,
+    end_host: u8,
+    interfaces: &[NetworkInterface],
+) -> SubnetChoice {
+    if let Some(prefix) = override_prefix.filter(|value| !is_blank(value)) {
+        return SubnetChoice::Sweep(user_range(prefix, start_host, end_host, SubnetSource::Override));
+    }
+    if let Some(prefix) = stored_prefix.filter(|value| !is_blank(value)) {
+        return SubnetChoice::Sweep(user_range(prefix, start_host, end_host, SubnetSource::Stored));
+    }
+    derive(interfaces)
+}
+
+fn is_blank(value: &str) -> bool {
+    value.trim().is_empty()
+}
+
+fn user_range(prefix: &str, start_host: u8, end_host: u8, source: SubnetSource) -> SweepRange {
+    SweepRange {
+        // The same normalisation the sweep gate uses: "192.168.1." is what the
+        // old settings hint told users to type.
+        prefix: normalize_subnet_prefix(prefix),
+        start_host,
+        end_host,
+        source,
+        interface: None,
+    }
+}
+
+/// Derive the range from the active interface, or say why there is none.
+///
+/// Only the interface the platform flagged as the active one is used. There is no
+/// name-order fall-through: with no active interface fact, picking `eth0` because
+/// it sorts first would sweep an interface the phone is not using (a VPN's tun0
+/// sorts before wlan0) and call the result a scan. Among that one interface's
+/// addresses, a /24 is preferred because nothing then has to be narrowed, and the
+/// address string breaks any remaining tie so the same list always gives the same
+/// answer.
+fn derive(interfaces: &[NetworkInterface]) -> SubnetChoice {
+    let mut addresses_seen = 0usize;
+    let active: Vec<&NetworkInterface> = interfaces
+        .iter()
+        .inspect(|interface| addresses_seen += interface.addresses.len())
+        .filter(|interface| interface.is_default)
+        .collect();
+
+    if active.is_empty() {
+        return SubnetChoice::NoUsableInterface {
+            reason: NoUsableInterfaceReason::NoActiveInterfaceNamed,
+            interfaces_seen: interfaces.len(),
+            addresses_seen,
+        };
+    }
+
+    let mut candidates: Vec<(ChosenInterface, [u8; 4])> = Vec::new();
+    for interface in &active {
+        if !interface.is_up {
+            continue;
+        }
+        for address in &interface.addresses {
+            let Some(octets) = parse_ipv4(&address.address) else {
+                continue;
+            };
+            if is_loopback(octets) || is_link_local(octets) || is_unspecified(octets) {
+                continue;
+            }
+            // Reuses the sweep gate's own definition of "private", so the derived
+            // range can never be one the gate would refuse.
+            if !is_private_subnet_prefix(&prefix_of(octets)) {
+                continue;
+            }
+            candidates.push((
+                ChosenInterface {
+                    name: interface.name.clone(),
+                    address: address.address.clone(),
+                    prefix_len: address.prefix_len,
+                    is_default: interface.is_default,
+                },
+                octets,
+            ));
+        }
+    }
+
+    candidates.sort_by(|(a, _), (b, _)| {
+        (b.prefix_len == 24)
+            .cmp(&(a.prefix_len == 24))
+            .then_with(|| a.address.cmp(&b.address))
+    });
+
+    match candidates.into_iter().next() {
+        Some((chosen, octets)) => SubnetChoice::Sweep(SweepRange {
+            prefix: prefix_of(octets),
+            start_host: 1,
+            end_host: 254,
+            source: SubnetSource::Derived,
+            interface: Some(chosen),
+        }),
+        None => SubnetChoice::NoUsableInterface {
+            reason: NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: active[0].name.clone(),
+            },
+            interfaces_seen: interfaces.len(),
+            addresses_seen,
+        },
+    }
+}
+
+/// Dotted quad, using the same octet rule as the sweep gate: one to three ASCII
+/// digits, no signs, no spaces inside. Anything else (an IPv6 address, a
+/// hostname) is not an address this sweep model can use.
+fn parse_ipv4(text: &str) -> Option<[u8; 4]> {
+    let mut octets = [0u8; 4];
+    let mut parts = text.trim().split('.');
+    for slot in octets.iter_mut() {
+        *slot = parse_octet(parts.next()?)?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(octets)
+}
+
+fn prefix_of(octets: [u8; 4]) -> String {
+    format!("{}.{}.{}", octets[0], octets[1], octets[2])
+}
+
+fn is_loopback(octets: [u8; 4]) -> bool {
+    octets[0] == 127
+}
+
+fn is_link_local(octets: [u8; 4]) -> bool {
+    octets[0] == 169 && octets[1] == 254
+}
+
+fn is_unspecified(octets: [u8; 4]) -> bool {
+    octets == [0, 0, 0, 0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interface(
+        name: &str,
+        is_up: bool,
+        is_default: bool,
+        address: &str,
+        prefix_len: u8,
+    ) -> NetworkInterface {
+        NetworkInterface {
+            name: name.to_string(),
+            is_up,
+            is_default,
+            addresses: vec![InterfaceAddress {
+                address: address.to_string(),
+                prefix_len,
+            }],
+        }
+    }
+
+    fn no_range(choice: SubnetChoice) -> (NoUsableInterfaceReason, usize, usize) {
+        match choice {
+            SubnetChoice::NoUsableInterface {
+                reason,
+                interfaces_seen,
+                addresses_seen,
+            } => (reason, interfaces_seen, addresses_seen),
+            other => panic!("expected no range, got {other:?}"),
+        }
+    }
+
+    /// The emulator the discovery scenarios run on: guest 10.0.2.15/24, host at
+    /// 10.0.2.2. This is the test that fails on the old behaviour, where a blank
+    /// stored value did not exist and the sweep went to 192.168.1.0/24.
+    #[test]
+    fn a_blank_stored_subnet_on_an_emulator_interface_sweeps_10_0_2_not_192_168_1() {
+        let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];
+        let choice = choose_sweep_range(None, Some(""), 1, 254, &interfaces);
+        let SubnetChoice::Sweep(range) = choice else {
+            panic!("a blank stored subnet with a usable interface must derive a range, got {choice:?}");
+        };
+        assert_eq!(range.prefix, "10.0.2");
+        assert_ne!(
+            range.prefix, "192.168.1",
+            "the old default must not survive as a fallback"
+        );
+        assert_eq!((range.start_host, range.end_host), (1, 254));
+        assert_eq!(range.source, SubnetSource::Derived);
+        let chosen = range
+            .interface
+            .as_ref()
+            .expect("a derived range names its interface");
+        assert_eq!(chosen.name, "wlan0");
+        assert_eq!(chosen.address, "10.0.2.15");
+        assert!(!range.interface_prefix_is_not_a_24());
+    }
+
+    #[test]
+    fn an_absent_stored_subnet_derives_the_range_from_the_interface() {
+        let interfaces = vec![interface("wlan0", true, true, "192.168.4.31", 24)];
+        let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &interfaces) else {
+            panic!("an absent stored subnet must derive");
+        };
+        assert_eq!(range.prefix, "192.168.4");
+        assert_eq!(range.source, SubnetSource::Derived);
+    }
+
+    #[test]
+    fn a_whitespace_only_stored_subnet_counts_as_unset() {
+        let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];
+        let SubnetChoice::Sweep(range) = choose_sweep_range(None, Some("   "), 1, 254, &interfaces)
+        else {
+            panic!("a whitespace-only stored subnet is unset, not a prefix");
+        };
+        assert_eq!(range.source, SubnetSource::Derived);
+        assert_eq!(range.prefix, "10.0.2");
+    }
+
+    #[test]
+    fn a_stored_prefix_is_used_even_when_the_interface_disagrees() {
+        let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];
+        let SubnetChoice::Sweep(range) =
+            choose_sweep_range(None, Some("192.168.1."), 10, 50, &interfaces)
+        else {
+            panic!("a stored prefix must be used");
+        };
+        assert_eq!(
+            range.prefix, "192.168.1",
+            "the stored prefix is swept as stored, trailing dot removed"
+        );
+        assert_eq!(
+            (range.start_host, range.end_host),
+            (10, 50),
+            "the user's host range is theirs"
+        );
+        assert_eq!(range.source, SubnetSource::Stored);
+        assert_eq!(
+            range.interface, None,
+            "a stored range is not claimed to come from an interface"
+        );
+    }
+
+    #[test]
+    fn a_user_override_wins_over_both_a_stored_prefix_and_the_interface() {
+        let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];
+        let SubnetChoice::Sweep(range) =
+            choose_sweep_range(Some("10.0.9"), Some("192.168.1"), 2, 100, &interfaces)
+        else {
+            panic!("an override must produce a range");
+        };
+        assert_eq!(range.prefix, "10.0.9");
+        assert_eq!((range.start_host, range.end_host), (2, 100));
+        assert_eq!(range.source, SubnetSource::Override);
+    }
+
+    #[test]
+    fn a_loopback_interface_is_never_swept() {
+        let interfaces = vec![interface("lo", true, true, "127.0.0.1", 8)];
+        let (reason, interfaces_seen, addresses_seen) =
+            no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "lo".to_string()
+            }
+        );
+        assert_eq!((interfaces_seen, addresses_seen), (1, 1));
+    }
+
+    #[test]
+    fn a_link_local_interface_is_never_swept() {
+        let interfaces = vec![interface("wlan0", true, true, "169.254.10.20", 16)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "wlan0".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn an_interface_that_is_not_a_24_sweeps_the_slash_24_that_contains_it() {
+        let wider = vec![interface("wlan0", true, true, "10.7.3.9", 16)];
+        let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &wider) else {
+            panic!("a /16 with a private address is still sweepable");
+        };
+        assert_eq!(range.prefix, "10.7.3");
+        assert_eq!((range.start_host, range.end_host), (1, 254));
+        assert!(
+            range.interface_prefix_is_not_a_24(),
+            "a /16 interface must be reported as not a /24: the sweep is one /24 of it, not the network"
+        );
+
+        let narrower = vec![interface("wlan0", true, true, "10.0.2.200", 25)];
+        let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &narrower) else {
+            panic!("a /25 with a private address is still sweepable");
+        };
+        assert_eq!(range.prefix, "10.0.2");
+        assert!(range.interface_prefix_is_not_a_24());
+    }
+
+    #[test]
+    fn no_usable_interface_is_its_own_answer_and_never_falls_back_to_192_168_1() {
+        let (reason, interfaces_seen, addresses_seen) =
+            no_range(choose_sweep_range(None, None, 1, 254, &[]));
+        assert_eq!(reason, NoUsableInterfaceReason::NoActiveInterfaceNamed);
+        assert_eq!((interfaces_seen, addresses_seen), (0, 0));
+
+        // A cellular interface with a public address is not a LAN to sweep.
+        let public = vec![interface("rmnet0", true, true, "203.0.113.5", 24)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &public));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "rmnet0".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_down_interface_is_not_used() {
+        let interfaces = vec![interface("wlan0", false, true, "10.0.2.15", 24)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "wlan0".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn the_active_network_interface_wins_over_an_alphabetically_earlier_one() {
+        let interfaces = vec![
+            interface("tun0", true, false, "10.8.0.6", 24),
+            interface("wlan0", true, true, "10.0.2.15", 24),
+        ];
+        let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &interfaces) else {
+            panic!("the active interface must produce a range");
+        };
+        assert_eq!(range.prefix, "10.0.2");
+        assert_eq!(range.interface.expect("named").name, "wlan0");
+    }
+
+    /// The rule that replaced a name-order tie-break: with no active-interface fact
+    /// the answer is "no range", not "the interface that sorts first". Two usable
+    /// /24s and neither flagged is the VPN case.
+    #[test]
+    fn without_an_active_interface_fact_the_answer_is_no_range_not_name_order() {
+        let interfaces = vec![
+            interface("eth0", true, false, "10.4.0.9", 24),
+            interface("wlan0", true, false, "10.0.2.15", 24),
+        ];
+        let (reason, interfaces_seen, addresses_seen) =
+            no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::NoActiveInterfaceNamed,
+            "a missing active-interface fact must not be resolved by interface order"
+        );
+        assert_eq!((interfaces_seen, addresses_seen), (2, 2));
+    }
+
+    /// A named active interface that is not in the list reaches here as "no
+    /// interface is flagged", which is the same answer: no range.
+    #[test]
+    fn an_active_interface_that_is_not_in_the_list_is_no_range() {
+        let interfaces = vec![interface("eth0", true, false, "10.4.0.9", 24)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(reason, NoUsableInterfaceReason::NoActiveInterfaceNamed);
+    }
+
+    #[test]
+    fn an_ipv6_address_is_not_a_range_this_sweep_model_can_use() {
+        let interfaces = vec![interface("wlan0", true, true, "fe80::1", 64)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &interfaces));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "wlan0".to_string()
+            }
+        );
+    }
+}

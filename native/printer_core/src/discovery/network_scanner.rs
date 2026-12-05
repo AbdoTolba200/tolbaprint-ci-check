@@ -72,7 +72,7 @@ fn normalized_borrow(prefix: &str) -> &str {
 
 /// Exactly one to three ASCII digits, like the Kotlin it replaces. `u8::from_str` would also
 /// accept "+192", which nobody typed as a prefix on purpose.
-fn parse_octet(part: &str) -> Option<u8> {
+pub(crate) fn parse_octet(part: &str) -> Option<u8> {
     if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
