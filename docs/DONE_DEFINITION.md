@@ -16,7 +16,8 @@ How this repository applies it:
 | Gate | Where it is enforced |
 |---|---|
 | Rust tests | .github/workflows/ci.yml `rust-tests` |
-| Flutter analyze and tests | ci.yml `flutter-analyze-test` |
+| Flutter analyze (counts ratcheted against .github/analyze-baseline.json) | ci.yml `flutter-analyze` |
+| Flutter tests | ci.yml `flutter-test` |
 | Kotlin unit tests and debug build | ci.yml `android-unit-tests` |
 | APK size | .github/workflows/apk-size.yml |
 | Printer simulator wire and emulator steps | .github/workflows/printer-sim.yml |

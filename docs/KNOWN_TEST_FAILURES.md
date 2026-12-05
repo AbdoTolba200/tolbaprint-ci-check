@@ -38,8 +38,11 @@ user. Neither has been ruled on yet.
 Recorded, so a later run cannot quietly redefine what "met" means:
 
 - **47510716617** (mirror `21392c4`), 2026-12-05 10:42Z: rust-tests **2542 passed**;
-  flutter-analyze-test **1183 passed, 0 failed, 3 skipped**; android-unit-tests **3054 tests
-  completed, 2 failed, 15 skipped** - the two above and nothing else.
+  flutter **1183 passed, 0 failed, 3 skipped**; android-unit-tests **3054 tests
+  completed, 2 failed, 15 skipped** - the two above and nothing else. That Flutter figure
+  came from the single job then called `flutter-analyze-test`, which ran the analyzer and the
+  tests in one place; since 8f5fdb3 they are `flutter-analyze` and `flutter-test`, so the
+  number here is the test job's and the name is history rather than a job you can look for.
 - Confirmed by the two runs before it on the same test tree: 47509770792 (`f83c786`) and
   47509844775 (`484ca30`), both 3054 / 2 / 15 with the same two names, and both Flutter
   green.

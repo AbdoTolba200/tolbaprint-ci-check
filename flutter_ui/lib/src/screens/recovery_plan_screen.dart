@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/recovery_plan.dart';
 import '../theme/app_theme.dart';
+import '../widgets/recovery_pages_view.dart';
 
 /// Spec 34 / 34.25: the recovery plan for one job, and the two answers to it.
 ///
@@ -285,7 +286,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
           ),
         ),
         const SizedBox(height: TolbaSpacing.md),
-        _counts(plan, arabic, textSecondary),
+        RecoveryPagesView(plan: plan, arabic: arabic),
         if (plan.hasTarget) ...[
           const SizedBox(height: TolbaSpacing.md),
           _line(
@@ -336,15 +337,6 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _counts(RecoveryPlanVm plan, bool arabic, Color textSecondary) {
-    return Text(
-      arabic
-          ? 'مؤكد: ${plan.confirmed.length} · قد يكون خرج: ${plan.unknown.length} · آمن للإرسال: ${plan.toResend.length}'
-          : 'Confirmed: ${plan.confirmed.length} · may have printed: ${plan.unknown.length} · safe to send: ${plan.toResend.length}',
-      style: TextStyle(fontSize: 12, color: textSecondary),
     );
   }
 
