@@ -30,11 +30,32 @@ class PrintJobSession(
         val facts: DocumentFacts = DocumentFacts(totalPages = pageCount.takeIf { it > 0 })
     )
 
+    /** What happened to one document when the job was sent. */
+    enum class Outcome { PENDING, PRINTED, HELD, UNCERTAIN, FAILED, NOT_ATTEMPTED }
+
     private val documents = mutableListOf<Document>()
+    private val outcomes = mutableMapOf<Int, Pair<Outcome, String>>()
     private var jobWideOptions = jobWide
     private val overrides = linkedMapOf<Int, DocOptions>()
 
     fun size(): Int = documents.size
+
+    /** Records what happened to one document. The submit run is the only caller. */
+    fun record(index: Int, outcome: Outcome, message: String = "") {
+        if (index in documents.indices) outcomes[index] = outcome to message
+    }
+
+    fun outcomeOf(index: Int): Outcome = outcomes[index]?.first ?: Outcome.PENDING
+
+    fun resetOutcomes() = outcomes.clear()
+
+    /** Pages this run really printed: a document whose count is unknown adds nothing it cannot prove. */
+    fun printedPages(): Int =
+        documents.indices.sumOf { index ->
+            if (outcomeOf(index) == Outcome.PRINTED) documents[index].pageCount else 0
+        }
+
+    fun printedDocuments(): Int = documents.indices.count { outcomeOf(it) == Outcome.PRINTED }
 
     fun documents(): List<Document> = documents.toList()
 
@@ -107,6 +128,8 @@ class PrintJobSession(
                     "pages" to document.pageCount,
                     "pagesKnown" to (document.facts.totalPages != null),
                     "textOnly" to document.textOnly,
+                    "outcome" to outcomeOf(index).name,
+                    "message" to (outcomes[index]?.second ?: ""),
                     "options" to mapOf(
                         "copies" to options.copies,
                         "duplex" to options.duplex,
@@ -115,6 +138,16 @@ class PrintJobSession(
                         "pagesPerSheet" to options.pagesPerSheet
                     )
                 )
+            },
+            // Spec 8.51: what was planned against what was really printed, so the sheet cannot claim
+            // ten pages when four went out. totalsMatch is null while the planned count is unknown.
+            "printedPages" to printedPages(),
+            "printedDocuments" to printedDocuments(),
+            "plannedTotalPages" to estimate.totalImpressions,
+            "totalsMatch" to when {
+                estimate.totalImpressions == null -> null
+                else -> printedDocuments() == documents.size &&
+                    printedPages() == estimate.totalImpressions
             },
             "totalPages" to estimate.totalImpressions,
             "totalSheets" to estimate.totalSheets,

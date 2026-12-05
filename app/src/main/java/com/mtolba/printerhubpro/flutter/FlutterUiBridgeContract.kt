@@ -26,6 +26,8 @@ object FlutterUiBridgeContract {
     const val METHOD_REMOVE_PRINT_SOURCE = "removePrintSource"
     const val METHOD_MOVE_PRINT_SOURCE = "movePrintSource"
     const val METHOD_SET_DOCUMENT_OPTIONS = "setDocumentOptions"
+    // Spec 8.48/8.51: sends the job's documents in order and answers with what printed and what did not.
+    const val METHOD_SUBMIT_PRINT_JOB = "submitPrintJob"
     // Spec 9.1: the preview's rotate control. The value lives on the print-source session and
     // travels with the plan, so the turn the user sees is the turn the job carries.
     const val METHOD_SET_PREVIEW_ROTATION = "setPreviewRotation"

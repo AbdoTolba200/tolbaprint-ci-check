@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../models/model_match.dart';
+import '../screens/camera_strings.dart';
 
 /// Row 52.11 - photograph the device, show the top three models with
 /// confidence.
@@ -142,8 +143,58 @@ class _ModelFromPhotoPanelState extends State<ModelFromPhotoPanel> {
           ),
         if (result != null && result.status == ModelMatchStatus.matched)
           _candidates(result, l10n),
+        if (result != null && result.status != ModelMatchStatus.notYet) _labelOutcome(result),
       ],
     );
+  }
+
+  /// What the label reader and the catalog said, in words that keep "read
+  /// nothing", "could not read", "could not load the list" and "read it, not in
+  /// the catalog" apart.
+  Widget _labelOutcome(ModelMatchResult r) {
+    final lang = Localizations.localeOf(context).languageCode == 'ar' ? 'ar' : 'en';
+    String t(String k) => cameraText(lang, k);
+    final lines = <Widget>[];
+    switch (r.status) {
+      case ModelMatchStatus.notInCatalog:
+        lines.add(Text(t('mfpNotInCatalog'), key: const Key('mfp-not-in-catalog')));
+      case ModelMatchStatus.noTextRead:
+        lines.add(Text(t('mfpNoText'), key: const Key('mfp-no-text')));
+      case ModelMatchStatus.readNotClear:
+        lines.add(Text(t('mfpNotClear'), key: const Key('mfp-not-clear')));
+      case ModelMatchStatus.readFailed:
+        lines.add(Text('${t('mfpReadFailed')} ${r.code}', key: const Key('mfp-read-failed')));
+      case ModelMatchStatus.catalogUnavailable:
+        lines.add(Text('${t('mfpCatalogUnavailable')} ${r.code}', key: const Key('mfp-catalog-unavailable')));
+      case ModelMatchStatus.matched:
+      case ModelMatchStatus.notYet:
+        break;
+    }
+    if (r.readText.isNotEmpty) {
+      lines.add(Text(t('mfpReadLabel'), style: const TextStyle(fontWeight: FontWeight.w700)));
+      lines.add(Text(r.readText, key: const Key('mfp-read-text')));
+    }
+    if (r.ignoredSerials.isNotEmpty) {
+      lines.add(Text('${t('mfpSerialIgnored')} ${r.ignoredSerials.join(', ')}', key: const Key('mfp-serial-ignored')));
+    }
+    for (var i = 0; i < r.conflicts.length; i++) {
+      lines.add(Text('${t('mfpConflict')} ${r.conflicts[i]}', key: Key('mfp-conflict-$i')));
+    }
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: lines),
+    );
+  }
+
+  String _evidenceLabel(MatchEvidence e) {
+    final lang = Localizations.localeOf(context).languageCode == 'ar' ? 'ar' : 'en';
+    final k = switch (e.kind) {
+      MatchEvidenceKind.modelNumber => 'mfpEvModelNumber',
+      MatchEvidenceKind.modelName => 'mfpEvModelName',
+      MatchEvidenceKind.vendorName => 'mfpEvVendor',
+    };
+    return '${cameraText(lang, k)} ${e.value}';
   }
 
   Widget _candidates(ModelMatchResult result, AppLocalizations l10n) {
@@ -161,6 +212,12 @@ class _ModelFromPhotoPanelState extends State<ModelFromPhotoPanel> {
           ListTile(
             key: Key('mfp-candidate-$i'),
             title: Text(top[i].modelName),
+            subtitle: top[i].evidence.isEmpty
+                ? null
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (var j = 0; j < top[i].evidence.length; j++)
+                      Text(_evidenceLabel(top[i].evidence[j]), key: Key('mfp-evidence-$i-$j')),
+                  ]),
             trailing: Text('${(top[i].confidence * 100).round()}%'),
             onTap: widget.onPickCandidate == null ? null : () => widget.onPickCandidate!(top[i]),
           ),

@@ -33,9 +33,16 @@ const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 Future<PumpedPrinterDetails> pumpPrinterDetails(
   WidgetTester tester, {
   Map<String, Object? Function(MethodCall)> answers = const {},
-  ModelMatcher modelMatcher = const NotYetModelMatcher(),
+  ModelMatcher? modelMatcher,
 }) async {
   final calls = <String>[];
+  // The real bridge subscribes to the host's event stream during bootstrap. With no host behind it
+  // the platform reports MissingPluginException while activating that stream, and flutter_test counts
+  // it as an uncaught exception and fails the test. Answering listen/cancel with null keeps the
+  // subscription silent and leaves the bridge on its polling fallback, which is what a test wants.
+  const MethodChannel eventsChannel = MethodChannel('com.mtolba.printerhubpro/events');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(eventsChannel, (MethodCall call) async => null);
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (c) async {
     calls.add(c.method);
     final custom = answers[c.method];

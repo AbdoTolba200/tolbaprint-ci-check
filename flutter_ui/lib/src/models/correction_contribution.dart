@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 /// Spec 51.25: «يمكن مشاركة التصحيح مع قاعدة بيانات الموديلات بعد مراجعة، مع إخفاء أي بيانات تخص شبكة المستخدم» - a
 /// correction can be shared with the model database after a review, with any data about the user's network hidden.
 ///
@@ -13,6 +11,8 @@ import 'dart:convert';
 ///
 /// There is no upload here and no server to upload to. The contribution is prepared, shown, and handed off by the user.
 library;
+
+import 'dart:convert';
 
 /// The only fields that may leave the device. Everything else is withheld, including anything added later.
 const Set<String> kContributionKeptFields = <String>{
@@ -47,7 +47,7 @@ class CorrectionContribution {
 /// The result is deterministic: same facts in, same payload out, keys sorted, so the review cannot show one thing and
 /// hand off another.
 CorrectionContribution buildCorrectionContribution(Map<String, Object?> facts) {
-  final List<String> keys = facts.keys.map((k) => '$k').toList()..sort();
+  final List<String> keys = facts.keys.toList()..sort();
   final Map<String, Object?> kept = <String, Object?>{};
   final List<String> withheld = <String>[];
   for (final String key in keys) {

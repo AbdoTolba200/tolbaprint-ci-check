@@ -99,17 +99,97 @@ void main() {
     expect(find.byKey(const Key('mfp-bound')), findsNothing);
   });
 
-  testWidgets('the shipped matcher identifies nothing: banner, no candidates, no sheet', (tester) async {
+  // Shipped path: no matcher injected. The screen reads the saved photo with the
+  // host's text reader and matches it against the host's catalog list.
+  Map<String, Object? Function(MethodCall)> _shipped(String path, {Object? read, Object? catalog, List<Object?>? readArgs, List<Object?>? bound}) => {
+        'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
+        'readScreenText': (c) {
+          readArgs?.add(c.arguments);
+          return read;
+        },
+        if (catalog != null) 'getCatalogModels': (_) => catalog,
+        'bindPrinterModel': (c) {
+          bound?.add(c.arguments);
+          return {'ok': true, 'boundModel': (c.arguments as Map)['modelName']};
+        },
+      };
+
+  const catalogAnswer = {
+    'ok': true,
+    'models': [
+      {'vendor': 'Epson', 'model': 'Epson EcoTank L3250', 'aliases': ['epson ecotank l3250', 'epson l3250', 'ecotank l3250']},
+      {'vendor': 'Epson', 'model': 'Epson L3110', 'aliases': ['epson l3110', 'ecotank l3110']},
+      {'vendor': 'Canon', 'model': 'Canon PIXMA G3410', 'aliases': ['canon pixma g3410', 'pixma g3410', 'canon g3410']},
+    ],
+  };
+
+  testWidgets('REMOVAL PROOF (pumped, shipped matcher): label text read from the saved photo gives a candidate with its evidence, confirm binds',
+      (tester) async {
     final path = await _photoFile(tester);
-    await pumpPrinterDetails(tester, answers: {
-      'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
-    });
+    final readArgs = <Object?>[];
+    final bound = <Object?>[];
+    await pumpPrinterDetails(tester,
+        answers: _shipped(path,
+            read: {'ok': true, 'outcome': 'read', 'text': 'EPSON\nModel: L3250\nS/N: X5L3250ABC'},
+            catalog: catalogAnswer,
+            readArgs: readArgs,
+            bound: bound));
     await _openEntry(tester);
     await _takePhoto(tester);
-    expect(find.byKey(const Key('mfp-not-yet')), findsOneWidget);
-    expect(find.byKey(const Key('mfp-nothing-identified')), findsOneWidget);
+    expect((readArgs.single as Map)['path'], path);
+    expect(find.byKey(const Key('mfp-not-yet')), findsNothing);
+    expect(find.byKey(const Key('mfp-candidate-0')), findsOneWidget);
+    expect(find.text('Epson EcoTank L3250'), findsOneWidget);
+    expect(find.byKey(const Key('mfp-candidate-1')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const Key('mfp-evidence-0-0'))).data, contains('L3250'));
+    expect(find.byKey(const Key('mfp-serial-ignored')), findsOneWidget);
+    expect(find.byKey(const Key('mfp-read-text')), findsOneWidget);
+    expect(bound, isEmpty);
+    await tester.tap(find.byKey(const Key('mfp-candidate-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-model-confirm')));
+    await tester.pumpAndSettle();
+    expect((bound.single as Map)['modelName'], 'Epson EcoTank L3250');
+    expect(find.byKey(const Key('mfp-bound')), findsOneWidget);
+  });
+
+  testWidgets('shipped matcher: a label that is not in the catalog says so, shows what was read, offers nothing', (tester) async {
+    final path = await _photoFile(tester);
+    final bound = <Object?>[];
+    await pumpPrinterDetails(tester,
+        answers: _shipped(path,
+            read: {'ok': true, 'outcome': 'read', 'text': 'Made in China\nInput 12V 2A'}, catalog: catalogAnswer, bound: bound));
+    await _openEntry(tester);
+    await _takePhoto(tester);
+    expect(find.byKey(const Key('mfp-not-in-catalog')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('mfp-read-text'))).data, contains('Made in China'));
     expect(find.byKey(const Key('mfp-candidate-0')), findsNothing);
     expect(find.byKey(const Key('confirm-model-title')), findsNothing);
+    expect(bound, isEmpty);
+  });
+
+  testWidgets('shipped matcher: a reader failure is not shown as "not in the catalog"', (tester) async {
+    final path = await _photoFile(tester);
+    await pumpPrinterDetails(tester,
+        answers: _shipped(path, read: {'ok': false, 'errorCode': 'ocr_model_unavailable'}, catalog: catalogAnswer));
+    await _openEntry(tester);
+    await _takePhoto(tester);
+    expect(find.byKey(const Key('mfp-read-failed')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('mfp-read-failed'))).data, contains('ocr_model_unavailable'));
+    expect(find.byKey(const Key('mfp-not-in-catalog')), findsNothing);
+    expect(find.byKey(const Key('mfp-no-text')), findsNothing);
+    expect(find.byKey(const Key('mfp-candidate-0')), findsNothing);
+  });
+
+  testWidgets('shipped matcher: a host with no catalog list says the list is missing, not "not in the catalog"', (tester) async {
+    final path = await _photoFile(tester);
+    await pumpPrinterDetails(tester,
+        answers: _shipped(path, read: {'ok': true, 'outcome': 'read', 'text': 'Model: L3250'}));
+    await _openEntry(tester);
+    await _takePhoto(tester);
+    expect(find.byKey(const Key('mfp-catalog-unavailable')), findsOneWidget);
+    expect(find.byKey(const Key('mfp-not-in-catalog')), findsNothing);
+    expect(find.byKey(const Key('mfp-candidate-0')), findsNothing);
   });
 
   testWidgets('a refused camera permission is shown, not swallowed', (tester) async {

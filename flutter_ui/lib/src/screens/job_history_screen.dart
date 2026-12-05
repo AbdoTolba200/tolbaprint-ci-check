@@ -5,6 +5,8 @@ import '../widgets/history_tiles.dart';
 import '../widgets/job_thumbnail.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
+import '../models/job_history_filter.dart';
+import '../models/job_result_presentation.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
@@ -50,6 +52,9 @@ class JobHistoryScreen extends StatefulWidget {
 
 class _JobHistoryScreenState extends State<JobHistoryScreen> {
   _JobFilter _filter = _JobFilter.all;
+
+  /// 50.65: printer, document type and date, beside the status filter that was already here.
+  JobHistoryFilter _historyFilter = const JobHistoryFilter();
   _JobSort _sort = _JobSort.recent;
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
@@ -361,6 +366,10 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
         return l10n.statusFailed;
       case 'cancelled':
         return l10n.statusCancelled;
+      // 50.65: the host's UNKNOWN is «النتيجة غير مؤكدة». It used to fall through to the raw token, which is English
+      // in an Arabic list and says nothing about what happened.
+      case 'unknown':
+        return jobUncertainLabel(l10n.localeName);
       default:
         return status;
     }
@@ -374,6 +383,9 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
         return StatusBadgeVariant.offline;
       case 'cancelled':
         return StatusBadgeVariant.unknown;
+      // 50.65: an unconfirmed job is not work in progress; it is over, with an unproven result.
+      case 'unknown':
+        return StatusBadgeVariant.unknown;
       default:
         return StatusBadgeVariant.warning; // active work in progress
     }
@@ -386,6 +398,9 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
       case 'failed':
       case 'cancelled':
         return TolbaColors.error;
+      case 'unknown':
+        // Not red (nothing is known to have failed) and not the active accent either.
+        return TolbaColors.warning;
       case 'printing':
       case 'processing':
         return TolbaColors.primary;
@@ -398,11 +413,32 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final locale = l10n.localeName;
+    // 50.65: the printer, document-type and date filters narrow the same list the status filter and the search do.
     final jobs = _applySort(
-      widget.bridge.jobs
-          .where((job) => _matchesFilter(job, _filter) && _matchesSearch(job))
-          .toList(growable: false),
+      applyHistoryFilter<JobVm>(
+        jobs: widget.bridge.jobs
+            .where((job) => _matchesFilter(job, _filter) && _matchesSearch(job))
+            .toList(growable: false),
+        printerName: (job) => job.printerName,
+        fileType: (job) => job.fileType,
+        createdAtText: (job) => job.createdAtText,
+        filter: _historyFilter,
+        now: DateTime.now(),
+      ),
     );
+    // The choices come from the jobs that exist, so a filter can never name a printer the history does not hold.
+    final List<String> printerChoices = widget.bridge.jobs
+        .map((job) => job.printerName)
+        .where((name) => name.trim().isNotEmpty)
+        .toSet()
+        .toList(growable: false)
+      ..sort();
+    final List<String> typeChoices = widget.bridge.jobs
+        .map((job) => job.fileType)
+        .where((type) => type.trim().isNotEmpty)
+        .toSet()
+        .toList(growable: false)
+      ..sort();
     final hasAnyJobs = widget.bridge.jobs.isNotEmpty;
 
     Widget buildCard(JobVm job) => _HistoryJobCard(
@@ -502,6 +538,66 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   PillSelectorItem(value: _JobFilter.completed, label: pfs(locale, 'historyFilterCompleted')),
                   PillSelectorItem(value: _JobFilter.failed, label: pfs(locale, 'historyFilterFailed')),
                   PillSelectorItem(value: _JobFilter.cancelled, label: pfs(locale, 'historyFilterCancelled')),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // 50.65: filter by printer and by document type, using only the values the history actually holds.
+              PillSelector<String>(
+                key: const Key('history-filter-printer'),
+                value: _historyFilter.printer,
+                onSelected: (printer) => setState(
+                  () => _historyFilter = _historyFilter.copyWith(printer: printer),
+                ),
+                items: [
+                  PillSelectorItem(
+                    value: '',
+                    label: locale == 'ar' ? 'كل الطابعات' : 'All printers',
+                  ),
+                  for (final String name in printerChoices)
+                    PillSelectorItem(value: name, label: name),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PillSelector<String>(
+                key: const Key('history-filter-doctype'),
+                value: _historyFilter.fileType,
+                onSelected: (type) => setState(
+                  () => _historyFilter = _historyFilter.copyWith(fileType: type),
+                ),
+                items: [
+                  PillSelectorItem(
+                    value: '',
+                    label: locale == 'ar' ? 'كل الأنواع' : 'All types',
+                  ),
+                  for (final String type in typeChoices)
+                    PillSelectorItem(value: type, label: type),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // 50.65: the date filter. An unknown date is not counted as recent; see job_history_filter.dart.
+              PillSelector<JobDateRange>(
+                key: const Key('history-filter-date'),
+                value: _historyFilter.dateRange,
+                onSelected: (range) => setState(
+                  () => _historyFilter = _historyFilter.copyWith(dateRange: range),
+                ),
+                items: [
+                  PillSelectorItem(
+                    value: JobDateRange.any,
+                    label: locale == 'ar' ? 'كل التواريخ' : 'Any date',
+                  ),
+                  PillSelectorItem(
+                    value: JobDateRange.today,
+                    label: locale == 'ar' ? 'اليوم' : 'Today',
+                  ),
+                  PillSelectorItem(
+                    value: JobDateRange.last7Days,
+                    label: locale == 'ar' ? 'آخر ٧ أيام' : 'Last 7 days',
+                  ),
+                  PillSelectorItem(
+                    value: JobDateRange.last30Days,
+                    label: locale == 'ar' ? 'آخر ٣٠ يومًا' : 'Last 30 days',
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -638,8 +734,9 @@ class _HistoryJobCard extends StatelessWidget {
   /// second tap can never fire a second core call.
   final bool busy;
 
-  bool get _isActive =>
-      !const ['completed', 'failed', 'cancelled'].contains(job.status.toLowerCase());
+  // 50.65: an unconfirmed job is finished, so it is not active. jobStatusIsTerminal owns that list, including
+  // 'unknown', in one place.
+  bool get _isActive => !jobStatusIsTerminal(job.status);
 
   String? _truthfulChipLabel(AppLocalizations l10n, JobVm job) {
     if (job.statusSource.toUpperCase() == 'PRINTER') return l10n.jobConfirmedFromPrinter;
@@ -724,6 +821,23 @@ class _HistoryJobCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                    // 50.65: the short explanation, only for the unconfirmed state. It says why this is neither a
+                    // success nor a failure, and what to do before printing again.
+                    if (jobStatusIsUncertain(job.status)) ...[
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: 180,
+                        child: Text(
+                          jobUncertainExplanation(l10n.localeName),
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.4,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ),
+                    ],
                         if (_truthfulChipLabel(l10n, job) != null) ...[
                           const SizedBox(height: 6),
                           Builder(

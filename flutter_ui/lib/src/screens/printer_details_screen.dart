@@ -55,13 +55,13 @@ class PrinterDetailsScreen extends StatefulWidget {
       {super.key,
       required this.bridge,
       this.setSection,
-      this.modelMatcher = const NotYetModelMatcher()});
+      this.modelMatcher});
 
   final TolbaBridge bridge;
 
-  /// Matcher behind "Identify the model from a photo" (rows 52.11/52.12). The
-  /// shipped one identifies nothing; a real one is injected here.
-  final ModelMatcher modelMatcher;
+  /// Matcher behind "Identify the model from a photo" (rows 52.11/52.12). Null
+  /// uses the label matcher (text reader + catalog); tests inject another.
+  final ModelMatcher? modelMatcher;
 
   /// Shell section navigation (print flow / live job). Optional so existing
   /// call sites keep compiling; when absent the flow is pushed as routes.
@@ -903,7 +903,7 @@ class _DetailsBundle {
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.bridge, required this.printer, required this.profile, required this.modelMatcher});
 
-  final ModelMatcher modelMatcher;
+  final ModelMatcher? modelMatcher;
   final TolbaBridge bridge;
   final PrinterSummaryVm printer;
   final VisualProfileVm profile;

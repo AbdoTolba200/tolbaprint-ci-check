@@ -126,7 +126,11 @@ class FlutterFrontendActivity : FlutterActivity() {
          * PDF, an image, or a file whose text could not be read. [totalPages] stays 0 for these sources,
          * so the job, the cost estimate and the page-range tools never see an estimated count.
          */
-        val textLayout: com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout? = null
+        val textLayout: com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout? = null,
+        /** Spec 8.47: what this format needs from the system, named before the job starts. */
+        val formatRequirements: List<String> = emptyList(),
+        /** Spec 8.47: the requirements this phone does not meet, ready to show; empty when all are met. */
+        val unmetRequirements: List<String> = emptyList()
     )
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -571,6 +575,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                     error("No document at index $index")
                 }
                 result.success(printJob.state())
+            }
+
+            FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_JOB -> respondAsync(result) {
+                submitPrintJob(call)
             }
 
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_STATE -> {
@@ -2349,17 +2357,28 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.printThermalFile(printerId, call.argument<String>("filePath") ?: error("filePath is required"))
             }
 
+            // 43.1/43.4: the description has to come from the printer's own Get-Printer-Attributes
+            // answer, so the screen cannot claim a held release or accounting fields the printer
+            // never declared. The booleans the caller used to send were the screen describing itself.
             FlutterUiBridgeContract.METHOD_DESCRIBE_RELEASE -> respondAsync(result) {
-                val o = com.mtolba.printerhubpro.network.ReleaseModel.describe(
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val o = repo.describeRelease(
+                    printerId = printerId,
                     holdForRelease = call.argument<Boolean>("holdForRelease") ?: false,
-                    printerDeclaresRelease = call.argument<Boolean>("printerDeclaresRelease") ?: false,
-                    printerDeclaresAccounting = call.argument<Boolean>("printerDeclaresAccounting") ?: false,
                     accountingRequired = call.argument<Boolean>("accountingRequired") ?: false,
-                    hasPin = call.argument<Boolean>("hasPin") ?: false,
-                    hasAccountId = call.argument<Boolean>("hasAccountId") ?: false,
-                    hasAccountingUserId = call.argument<Boolean>("hasAccountingUserId") ?: false
+                    pin = call.argument<String>("pin") ?: "",
+                    accountId = call.argument<String>("accountId") ?: "",
+                    accountingUserId = call.argument<String>("accountingUserId") ?: ""
                 )
-                mapOf("ok" to true, "waitsForRelease" to o.waitsForRelease, "missing" to o.missing.map { it.name }, "message" to o.message)
+                if (o == null) mapOf("ok" to false, "error" to "PRINTER_NOT_SAVED")
+                else mapOf(
+                    "ok" to true,
+                    "waitsForRelease" to o.waitsForRelease,
+                    "missing" to o.missing.map { it.name },
+                    "message" to o.message,
+                    "declaredByPrinter" to true
+                )
             }
 
             // Row 52.23: the article reader's fetch. Network stays below the Dart layer (row2.7),
@@ -3074,6 +3093,43 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Spec 8.48/8.51: sends the job's documents one after another, in the order the user arranged them.
+     *
+     * Sequential, never merged: merging would change what comes out of the printer, and a failed merge
+     * is one wrong document instead of three right ones. The first document that does not print stops
+     * the run, the ones after it are recorded as not attempted, and the answer says what printed and
+     * what did not. The single-document submit path above is unchanged.
+     */
+    private suspend fun submitPrintJob(call: MethodCall): Map<String, Any?> {
+        if (printJob.size() == 0) error("EMPTY_JOB: no document in the job")
+        val summary = com.mtolba.printerhubpro.printing.PrintJobRunner.run(printJob) { _, document ->
+            val session = preparePrintSourceSession(Uri.parse(document.uri))
+            outcomeOf(submitPrintPlan(call, session, pageRangeOverride = "All"))
+        }
+        return printJob.state() + mapOf(
+            "stoppedAtIndex" to summary.stoppedAtIndex,
+            "stoppedAtFileName" to summary.stoppedAtFileName,
+            "stoppedReason" to summary.reason,
+            "complete" to summary.complete
+        )
+    }
+
+    /**
+     * What one document's submit answer means. Anything that came back without `submitted = true` and
+     * without `held = true` is uncertain, never "not printed": the paper may already be out.
+     */
+    private fun outcomeOf(
+        result: Map<String, Any?>
+    ): Pair<com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome, String> = when {
+        result["submitted"] == true -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.PRINTED to ""
+        result["held"] == true -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.HELD to
+            result["holdId"]?.toString().orEmpty()
+        else -> com.mtolba.printerhubpro.printing.PrintJobRunner.Outcome.UNCERTAIN to
+            (result["error"]?.toString() ?: result["failureCode"]?.toString().orEmpty())
+                .ifBlank { "NOT_CONFIRMED" }
+    }
+
     /** The raw argument map a job method received; the parsing itself lives in PrintJobArgs. */
     @Suppress("UNCHECKED_CAST")
     private fun jobArgs(call: MethodCall): Map<String, *> =
@@ -3200,7 +3256,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                 if (read > 0) buffer.copyOf(read) else ByteArray(0)
             }
         }.getOrNull() ?: ByteArray(0)
-        val factsKind = com.mtolba.printerhubpro.printing.DocumentTypeRouter.plan(meta.displayName, meta.mimeType, factsHead).kind.name
+        val factsPlan = com.mtolba.printerhubpro.printing.DocumentTypeRouter.plan(meta.displayName, meta.mimeType, factsHead)
+        val factsKind = factsPlan.kind.name
+        // Spec 8.47: a requirement this phone does not meet is named now, when the file is picked,
+        // instead of surfacing later as a failed print.
+        val formatRequirements = com.mtolba.printerhubpro.printing.FormatRequirements.requirementsFor(factsPlan.kind)
+        val unmetRequirements = com.mtolba.printerhubpro.printing.FormatRequirements.unmetOn(
+            factsPlan.kind,
+            android.os.Build.VERSION.SDK_INT
+        )
+        val unmetSuffix = if (unmetRequirements.isEmpty()) "" else " " + unmetRequirements.joinToString(" ")
         val documentFacts = com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(
             runCatching {
                 com.mtolba.printerhubpro.printing.DocumentFactsReader.read(applicationContext, uri, meta.displayName, meta.mimeType)
@@ -3225,13 +3290,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             selectedPages = selectedPages,
             pageRange = "All",
             formatNote = verdict.note,
-            userMessage = if (textLayout != null) {
+            userMessage = (if (textLayout != null) {
                 "معاينة النص جاهزة: ${textLayout.pageCount} صفحة على ورق A4 بلا هوامش. " +
                     "تُعرض نصوص المستند فقط، أما خطوط الملف الأصلي وجداوله وصوره فلا تظهر، " +
                     "وقد يتغير عدد الصفحات حسب الورق المختار عند الطباعة."
             } else {
                 userMessage
-            },
+            }) + unmetSuffix,
             technicalMessage = if (textLayout != null) {
                 "Text pages: ${textLayout.pageCount} (TolbaPrintDocumentAdapter.previewLayout, 595x842 pt, no margins, estimate)"
             } else if (textPreview != null && textPreview.reason != com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout.NOT_A_TEXT_ROUTE) {
@@ -3240,7 +3305,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 technicalMessage
             },
             documentFacts = documentFacts,
-            textLayout = textLayout
+            textLayout = textLayout,
+            formatRequirements = formatRequirements,
+            unmetRequirements = unmetRequirements
         )
     }
 
@@ -3418,6 +3485,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             "error" to session.validationError,
             // Honest limitation for text-only formats (TXT, DOCX); "" when none.
             "formatNote" to session.formatNote,
+            // Spec 8.47: the system requirement per format, and the ones this phone fails.
+            "formatRequirements" to session.formatRequirements,
+            "unmetRequirements" to session.unmetRequirements,
             "sourceId" to sourceIdOf(session),
             "userMessage" to session.userMessage,
             "technicalMessage" to session.technicalMessage,
@@ -3742,7 +3812,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.presets(support, stamp, stored = stored)
     }
 
-    private suspend fun submitPrintPlan(call: MethodCall): Map<String, Any?> {
+    private suspend fun submitPrintPlan(
+        call: MethodCall,
+        source: PrintSourceSession? = printSourceSession,
+        pageRangeOverride: String? = null
+    ): Map<String, Any?> {
         val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
             ?: error("printerId is required")
         val printer = repo.printers.first().firstOrNull { it.id == printerId }
@@ -3751,20 +3825,25 @@ class FlutterFrontendActivity : FlutterActivity() {
         val submitCapabilityState = resolveCapabilityState(
             printer = printer,
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
-            hasPdfPageSelection = printSourceSession?.pageSelectionSupported == true
+            hasPdfPageSelection = source?.pageSelectionSupported == true
         )
         if (!submitCapabilityState.hasConfirmedOptions) {
             error("CAPABILITIES_UNKNOWN: printer capabilities must be confirmed before printing")
         }
-        val session = printSourceSession ?: error("No source selected")
+        // Spec 8.48: a job sends each of its documents through this same path. The session is the
+        // document being sent, which is the single-source session unless a job supplied its own.
+        val session = source ?: error("No source selected")
 
-        val requestedRange =
-            call.argument<String>(FlutterUiBridgeContract.ARG_PAGE_RANGE).orEmpty()
+        // A job prints whole documents: it must never inherit the single-source preview's range and
+        // apply it to every document. Per-document ranges are a separate row.
+        val requestedRange = pageRangeOverride
+            ?: call.argument<String>(FlutterUiBridgeContract.ARG_PAGE_RANGE).orEmpty()
         val (selectedPages, normalizedRange) = resolveSelectionForSubmit(session, requestedRange)
         session.selectedPages = selectedPages
         session.pageRange = normalizedRange
         session.validationError = null
-        printSourceSession = session
+        // Only the single-source path writes the session back; a job document must not replace it.
+        if (printSourceSession === session) printSourceSession = session
 
         val selectedProtocol = safeProtocol(call.argument<String>("protocol"))
         val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)

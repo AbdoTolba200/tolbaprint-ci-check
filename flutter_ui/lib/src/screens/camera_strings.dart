@@ -82,6 +82,35 @@ const Map<String, Map<String, String>> _camera = {
   'modelFromPhoto': {'ar': 'تحديد الموديل من صورة', 'en': 'Identify the model from a photo'},
   'modelFromPhotoTitle': {'ar': 'الموديل من صورة', 'en': 'Model from a photo'},
   'modelSavedAs': {'ar': 'تم حفظ الموديل بعد تأكيدك:', 'en': 'Model saved after your confirmation:'},
+  'mfpReadLabel': {'ar': 'ما قرأه الهاتف على الملصق:', 'en': 'What the phone read on the label:'},
+  'mfpNotInCatalog': {
+    'ar': 'قرأت الملصق، والموديل غير موجود في الكتالوج. لم يُختر أي موديل ولا يوجد تخمين.',
+    'en': 'I read the label, and the model is not in the catalog. No model was chosen and none is guessed.',
+  },
+  'mfpNoText': {
+    'ar': 'عمل القارئ ولم يجد نصًا في الصورة. صوّر الملصق من مسافة أقرب وبدون انعكاس، ثم حاول مرة أخرى.',
+    'en': 'The reader ran and found no text in the photo. Take the label closer and without glare, then try again.',
+  },
+  'mfpNotClear': {
+    'ar': 'وُجد نص لكن القارئ غير متأكد منه، فلم يُستخدم. ثبّت الهاتف وحاول مرة أخرى.',
+    'en': 'Text was found but the reader was not sure of it, so none was used. Hold the phone steady and try again.',
+  },
+  'mfpReadFailed': {
+    'ar': 'فشلت القراءة، فلم يُقرأ شيء. هذا لا يعني أن الصورة بلا نص. الرمز:',
+    'en': 'Reading failed, so nothing was read. This does not mean the photo has no text. Code:',
+  },
+  'mfpCatalogUnavailable': {
+    'ar': 'قُرئ النص لكن قائمة الموديلات لم تُحمَّل، فلم تتم أي مطابقة. الرمز:',
+    'en': 'The text was read but the model list could not be loaded, so nothing was matched. Code:',
+  },
+  'mfpSerialIgnored': {'ar': 'رقم تسلسلي تم تجاهله:', 'en': 'Serial number ignored:'},
+  'mfpConflict': {
+    'ar': 'رقم موديل على الملصق لكن العلامة التجارية المكتوبة تختلف، فلم يُقترح:',
+    'en': 'Model number is on the label but the brand written there differs, so not suggested:',
+  },
+  'mfpEvModelNumber': {'ar': 'رقم الموديل على الملصق:', 'en': 'Model number on the label:'},
+  'mfpEvModelName': {'ar': 'نص الموديل على الملصق:', 'en': 'Model text on the label:'},
+  'mfpEvVendor': {'ar': 'العلامة التجارية على الملصق:', 'en': 'Brand on the label:'},
   'candTitle': {'ar': 'ما موديل هذه الطابعة؟', 'en': 'Which model is this printer?'},
   'candHint': {
     'ar': 'هذه اقتراحات فقط. اختر الصحيح لتأكيده.',

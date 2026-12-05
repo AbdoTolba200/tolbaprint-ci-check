@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/label_model_matcher.dart';
+import '../models/screen_read.dart';
 import '../models/model_match.dart';
 import '../models/still_photo.dart';
 import '../widgets/model_from_photo_panel.dart';
@@ -18,12 +20,14 @@ class ModelFromPhotoEntry extends StatelessWidget {
     super.key,
     required this.bridge,
     required this.printer,
-    this.matcher = const NotYetModelMatcher(),
+    this.matcher,
   });
 
   final TolbaBridge bridge;
   final PrinterSummaryVm printer;
-  final ModelMatcher matcher;
+
+  /// Null = the label matcher (on-device text reader + the app's catalog).
+  final ModelMatcher? matcher;
 
   @override
   Widget build(BuildContext context) {
@@ -68,14 +72,14 @@ class ModelFromPhotoScreen extends StatefulWidget {
     required this.bridge,
     required this.printerId,
     required this.printerName,
-    required this.matcher,
+    this.matcher,
     required this.lang,
   });
 
   final TolbaBridge bridge;
   final String printerId;
   final String printerName;
-  final ModelMatcher matcher;
+  final ModelMatcher? matcher;
   final String lang;
 
   @override
@@ -84,6 +88,20 @@ class ModelFromPhotoScreen extends StatefulWidget {
 
 class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
   String? _boundModel;
+  String? _lastPhotoPath;
+
+  /// Shipped matcher: the label text read by the shared on-device reader from the
+  /// photo the capture path just saved, matched against the catalog list the host
+  /// carries. A test can inject another through the widget's `matcher`.
+  late final ModelMatcher _matcher = widget.matcher ??
+      LabelModelMatcher(
+        readLabel: (_) async {
+          final path = _lastPhotoPath;
+          if (path == null) return const ScreenReadResult.failed('ocr_bad_path');
+          return widget.bridge.readScreenText(path);
+        },
+        loadCatalog: () async => CatalogLoad.fromHost(await widget.bridge.getCatalogModels()),
+      );
 
   String _t(String k) => cameraText(widget.lang, k);
 
@@ -97,6 +115,7 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
       case StillPhotoStatus.failed:
         throw _CaptureFailure(r.code);
       case StillPhotoStatus.saved:
+        _lastPhotoPath = r.path;
         return File(r.path).readAsBytes();
     }
   }
@@ -136,7 +155,7 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
                 child: Text('${_t('modelSavedAs')} $_boundModel', key: const Key('mfp-bound')),
               ),
             ModelFromPhotoPanel(
-              matcher: widget.matcher,
+              matcher: _matcher,
               onCapture: _capture,
               onPickCandidate: _pick,
             ),

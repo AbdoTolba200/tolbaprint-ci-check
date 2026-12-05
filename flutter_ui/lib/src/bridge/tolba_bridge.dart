@@ -930,6 +930,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return _jobCommand('setDocumentOptions', args);
   }
 
+  /// Spec 8.48/8.51: sends the job's documents one after another, in order. The core stops at the
+  /// first document that does not print and answers with what was printed and what was not; the
+  /// failure is rethrown so the caller can say which document it was.
+  Future<Map<String, dynamic>?> submitPrintJob(Map<String, dynamic> args) async {
+    if (kIsWeb) return null;
+    try {
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('submitPrintJob', args);
+      if (raw == null) return null;
+      _applyPrintJobState(raw);
+      return Map<String, dynamic>.from(raw);
+    } catch (e) {
+      bootstrapMessage = 'Could not send the print job: $e';
+      _scheduleNotify();
+      rethrow;
+    }
+  }
+
   Future<bool> _jobCommand(String method, Map<String, dynamic> args) async {
     if (kIsWeb) return false;
     try {
@@ -1613,6 +1631,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return raw == null ? null : Map<String, dynamic>.from(raw);
     } catch (_) {
       return null;
+    }
+  }
+
+  /// The models of the catalog this app carries (the host's bundled printer
+  /// catalog), as {ok, models:[{vendor, model, aliases}]}, or {ok:false,
+  /// errorCode}. A host without the method answers catalog_unavailable: the
+  /// caller must say the list is missing, never treat it as an empty catalog.
+  Future<Map<String, dynamic>> getCatalogModels() async {
+    if (kIsWeb) return const {'ok': false, 'errorCode': 'catalog_unavailable'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getCatalogModels');
+      return raw == null ? const {'ok': false, 'errorCode': 'catalog_unavailable'} : Map<String, dynamic>.from(raw);
+    } on MissingPluginException {
+      return const {'ok': false, 'errorCode': 'catalog_unavailable'};
+    } on PlatformException catch (e) {
+      return {'ok': false, 'errorCode': e.code.isEmpty ? 'catalog_unavailable' : e.code};
+    } catch (_) {
+      return const {'ok': false, 'errorCode': 'catalog_unavailable'};
     }
   }
 

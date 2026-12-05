@@ -1,0 +1,76 @@
+package com.mtolba.printerhubpro.printing
+
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Spec 8.48/8.51: sending a job means sending its documents one after another, in the user's order.
+ *
+ * Sequential on purpose: a job that merged its documents would change what comes out of the printer,
+ * and a failed merge is one wrong document instead of three right ones. The first document that does
+ * not print stops the run, and everything after it is recorded as not attempted rather than assumed.
+ * Pure Kotlin: the bridge supplies the send.
+ */
+object PrintJobRunner {
+
+    typealias Outcome = PrintJobSession.Outcome
+
+    data class Summary(
+        /** Documents the run tried to send. */
+        val attempted: Int,
+        /** Documents the printer accepted. */
+        val printed: Int,
+        /** Index of the document the run stopped at, or null when every document printed. */
+        val stoppedAtIndex: Int?,
+        val stoppedAtFileName: String?,
+        /** Why it stopped, in the caller's words; null when it did not. */
+        val reason: String?
+    ) {
+        val complete: Boolean get() = stoppedAtIndex == null && attempted == printed
+    }
+
+    /**
+     * Sends [job]'s documents in order. [submit] answers what happened to one document; anything it
+     * throws counts as that document failing, and a cancellation still propagates.
+     */
+    suspend fun run(
+        job: PrintJobSession,
+        submit: suspend (Int, PrintJobSession.Document) -> Pair<Outcome, String>
+    ): Summary {
+        job.resetOutcomes()
+        val documents = job.documents()
+        var attempted = 0
+        var printed = 0
+        var stoppedAt: Int? = null
+        var reason: String? = null
+
+        for (index in documents.indices) {
+            if (stoppedAt != null) {
+                job.record(index, Outcome.NOT_ATTEMPTED)
+                continue
+            }
+            attempted++
+            val outcome = try {
+                submit(index, documents[index])
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Outcome.FAILED to (error.message ?: error.javaClass.simpleName)
+            }
+            job.record(index, outcome.first, outcome.second)
+            if (outcome.first == Outcome.PRINTED) {
+                printed++
+            } else {
+                stoppedAt = index
+                reason = if (outcome.second.isBlank()) outcome.first.name else "${outcome.first.name}: ${outcome.second}"
+            }
+        }
+
+        return Summary(
+            attempted = attempted,
+            printed = printed,
+            stoppedAtIndex = stoppedAt,
+            stoppedAtFileName = stoppedAt?.let { documents[it].displayName },
+            reason = reason
+        )
+    }
+}
