@@ -9,8 +9,14 @@
 # device profile (pixel_5, 1080x2340, 440dpi).
 #
 # Available: step, shot, record, blocked, adb (already pointed at this run's
-# device), ui (the accessibility-tree helper), tap_text, tap_desc, tap_id,
+# device), adb_long (same, for a command that legitimately takes minutes),
+# ui (the accessibility-tree helper), tap_text, tap_desc, tap_id,
 # wait_text, has_text, tap_xy, PACKAGE, ACTIVITY, ARTIFACTS, SIM_HOST, SIM_PORT.
+#
+# Every adb call is bounded. A wedged device must not be able to hang a screenshot, a tap
+# or a capture inside this library, because that hangs every scenario, not one - and it
+# hangs it silently, after the scenario's own checks have already reported. `timeout`
+# returns 124 on a hang, which every caller here already treats as a failure.
 
 record() {
   # record <name> <PASS|FAIL|BLOCKED> <detail>
@@ -24,9 +30,6 @@ record() {
   printf '{"name": "%s", "status": "%s", "detail": "%s"}\n' \
       "$(_json_escape "$1")" "$(_json_escape "$2")" "$(_json_escape "$3")" \
       >> "$STEP_RESULTS"
-  # Temp CI diagnostic: mirror every record to the step log so a runner kill
-  # still shows how far the scenario got. Not for upstream.
-  echo "[record] $1 $2"
 }
 
 _json_escape() {
@@ -42,13 +45,25 @@ _json_escape() {
   printf '%s' "$text"
 }
 
+: "${ADB_TIMEOUT:=20}"
+: "${ADB_LONG_TIMEOUT:=120}"
+
 shot() {
-  # shot <label>: a full screenshot in the artifact directory.
-  command "$ADB" -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true
+  # shot <label>: a full screenshot in the artifact directory. Bounded like every other adb
+  # call: a wedged device leaves a missing file and a 124, not a scenario that never ends.
+  timeout "$ADB_TIMEOUT" "$ADB" -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$1.png" 2>/dev/null || true
 }
 
 adb() {
-  command "$ADB" -s "$SERIAL" "$@"
+  # Bounded. A tap or a dump that does not answer in $ADB_TIMEOUT seconds is a wedged
+  # device, not a slow one.
+  timeout "$ADB_TIMEOUT" "$ADB" -s "$SERIAL" "$@"
+}
+
+adb_long() {
+  # For a command that legitimately takes longer than a tap: a full logcat dump, an
+  # install, a pull. Still bounded - "long" is 120 seconds, not forever.
+  timeout "$ADB_LONG_TIMEOUT" "$ADB" -s "$SERIAL" "$@"
 }
 
 ui() {

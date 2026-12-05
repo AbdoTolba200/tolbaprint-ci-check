@@ -121,10 +121,32 @@ class LocalWebServiceHardeningTest {
         startBackend()
         val code = backend!!.state().pairingCode
         val reply = http("POST", "/api/pair/start")
-        assertEquals(200, reply.status)
-        assertEquals(false, reply.json?.getBoolean("rotated"))
-        assertFalse(reply.body.contains(code))
-        assertEquals(code, backend!!.state().pairingCode)
+        assertEquals("the call must be answered, body: ${reply.body}", 200, reply.status)
+        // S-4: while a code is pending, the answer carries rotation metadata and nothing else.
+        // The key set is asserted exactly, because an extra key is how the code would actually
+        // leak - not by a run of digits that happens to sit inside expiresAt or ttlMs, which is
+        // what a raw contains() on a 13-digit epoch-millis and a 6-digit code can match. A check
+        // that can pass or fail by digit collision is not evidence either way.
+        val json = JSONObject(reply.body)
+        assertEquals(
+            "the pending answer must carry exactly these keys, body: ${reply.body}",
+            setOf("rotated", "expiresAt", "ttlMs"),
+            json.keys().asSequence().toSet()
+        )
+        assertEquals("rotated must be false while a code is pending, body: ${reply.body}", false, json.getBoolean("rotated"))
+        // No field value may be the pending code.
+        json.keys().asSequence().forEach { key ->
+            assertNotEquals(
+                "field '$key' must not carry the pending code, body: ${reply.body}",
+                code,
+                json.get(key).toString()
+            )
+        }
+        // And it must not appear as a delimited token anywhere in the raw body, so the check
+        // cannot be satisfied or broken by a substring of another number.
+        val asToken = Regex("(?<![0-9])" + Regex.escape(code) + "(?![0-9])").find(reply.body)
+        assertTrue("the pending code appears as a token in the body: ${reply.body}", asToken == null)
+        assertEquals("the user's code must still be the one the backend holds", code, backend!!.state().pairingCode)
         assertEquals("the user's code must still pair", 200, session(code).status)
     }
 

@@ -10,7 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # How long the app is given to finish a sweep. The Kotlin sweep is bounded at 20s of probes
 # (spec 42 limits), so 90s covers the sweep plus the app's own settle.
 : "${DISCOVERY_WAIT:=90}"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${ADB_TIMEOUT:=20}"
+: "${SERIAL:=$(timeout "$ADB_TIMEOUT" "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
 mkdir -p "$ARTIFACTS"
@@ -49,7 +50,10 @@ clear_permission_dialog() {
   # missing row is read as "not discovered". Exact labels only: "Allow" sits inside "Don't
   # allow", and "السماح" inside "عدم السماح".
   local focus
-  focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 -E "mCurrentFocus|mFocusedApp" || true)
+  # Bounded like every other adb call here: `dumpsys` is the command that blocks forever on a
+  # wedged device, and `|| true` swallows a failure, not a hang. A missing focus line is noted
+  # by the caller, never read as "no dialog".
+  focus=$(timeout "$ADB_TIMEOUT" "$ADB" shell dumpsys window 2>/dev/null | grep -m1 -E "mCurrentFocus|mFocusedApp" || true)
   case "$focus" in
     *permissioncontroller*|*PermissionController*|*grantpermissions*)
       note "discovery: a system permission dialog is on top ($(printf '%s' "$focus" | tr -s ' ' | cut -c1-120))"
@@ -165,7 +169,10 @@ done
 # The evidence is taken either way: a run that found nothing is as much a result as one that did.
 shot "discovery-sweep"
 dump_screen "discovery-final" > /dev/null
-adb logcat -d -v threadtime > "$LOGCAT" 2>&1 || true
+if ! timeout 90 "$ADB" logcat -d -v threadtime > "$LOGCAT" 2>&1; then
+  note "discovery: the logcat capture failed or timed out (rc=$?); the evidence below says so rather than reading as 'no sweep line'"
+  printf 'logcat capture failed or timed out\n' >> "$LOGCAT"
+fi
 sweep_line=$(grep -m1 -F -- "$SWEEP_START" "$LOGCAT" 2>/dev/null || true)
 refused_line=$(grep -m1 -F -- "$SWEEP_REFUSED" "$LOGCAT" 2>/dev/null || true)
 truncated_line=$(grep -m1 -F -- "$SWEEP_TRUNCATED" "$LOGCAT" 2>/dev/null || true)
