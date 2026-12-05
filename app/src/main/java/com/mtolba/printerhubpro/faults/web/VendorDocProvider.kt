@@ -153,4 +153,14 @@ class VendorDocProvider(
         }
         return WebFixResult(WebFixStatus.FOUND, steps, handoff, null)
     }
+
+    companion object {
+        /**
+         * The provider the app runs: the real fetcher, and the real clock. Nothing else constructs a
+         * fetcher, so this is the one place a page can be reached from, and it goes through
+         * [HttpDocFetcher]'s https-only, public-address-only, capped and timed rules.
+         */
+        fun live(clock: () -> Long = System::currentTimeMillis): VendorDocProvider =
+            VendorDocProvider(HttpDocFetcher(), clock)
+    }
 }

@@ -63,9 +63,32 @@ internal fun applyLocalCatalogEntry(printer: PrinterDevice, entry: PrinterKnowle
     )
 }
 
+/**
+ * Which catalog claim a stored row carries.
+ *
+ * The app writes the source note in two places, and therefore in two spellings. applyLocalCatalogEntry writes
+ * [LOCAL_CATALOG_SOURCE_NOTE] for a catalog match made on the device; the online path writes
+ * "Catalog source: ${entry.source}" (OnlinePrinterIdentityResolver), whose only value built today is "ONLINE". Both
+ * are code constants, so no note wording comes from the catalog asset. This is the one place that reads the
+ * vocabulary, so a row's provenance does not decide by accident whether it can ever be corrected.
+ */
+internal enum class CatalogClaimKind { LOCAL, ONLINE, NONE }
+
+private val CATALOG_SOURCE_NOTE_SEGMENT = Regex("""^Catalog source: (\S+)$""")
+
+internal fun catalogClaimKind(printer: PrinterDevice): CatalogClaimKind {
+    if (printer.catalogSource != "EXACT_MODEL") return CatalogClaimKind.NONE
+    if (printer.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE)) return CatalogClaimKind.LOCAL
+    val onlineSource = printer.compatibilityNotes.split(" | ").any { segment ->
+        val source = CATALOG_SOURCE_NOTE_SEGMENT.find(segment.trim())?.groupValues?.get(1) ?: return@any false
+        source != "LOCAL_CATALOG"
+    }
+    return if (onlineSource) CatalogClaimKind.ONLINE else CatalogClaimKind.NONE
+}
+
 /** True only for a row whose catalog claims were written by applyLocalCatalogEntry (label AND the local-source note). */
 internal fun hasLocalCatalogClaims(printer: PrinterDevice): Boolean =
-    printer.catalogSource == "EXACT_MODEL" && printer.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE)
+    catalogClaimKind(printer) == CatalogClaimKind.LOCAL
 
 /**
  * Called by enrich when the exact matcher found NO local model. If the stored row carries a local-catalog claim,
@@ -84,6 +107,16 @@ internal fun hasLocalCatalogClaims(printer: PrinterDevice): Boolean =
  * never actually written deviceKind. Resetting it here would erase the kind discovery put there, which is the printer's
  * own evidence, not the catalog's claim. If that guard is ever revived, the catalog may only write deviceKind on an
  * EXACT_MODEL match.
+ *
+ * An ONLINE claim is not withdrawn here, and that is a decision rather than an oversight (see [catalogClaimKind]). The
+ * local matcher runs on every enrich against a catalog that sits on disk, so "the exact matcher no longer matches this
+ * device" is a stable answer that costs nothing to re-check, which is what makes withdrawing a LOCAL claim safe. An
+ * ONLINE claim can only be re-checked over the network, and this pass runs before that lookup, so clearing here would
+ * withdraw a good claim every time the printer is seen while the network is down and put it back on the next
+ * successful lookup. An ONLINE claim is therefore replaced by a later online resolution and left alone by this pass.
+ * What that leaves open, deliberately: an ONLINE claim on a printer that never gets online again stays on the row
+ * until something else replaces it. Withdrawing that one needs the online lookup to run and answer "not this model",
+ * which is a different change.
  */
 internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: PrinterKnowledgeCatalog.ModelEntry?): PrinterDevice {
     if (!hasLocalCatalogClaims(printer)) return printer

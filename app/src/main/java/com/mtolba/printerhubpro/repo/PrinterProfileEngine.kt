@@ -66,19 +66,21 @@ object PrinterProfileEngine {
             vendorProfile = profile.vendorProfile,
             deviceImageHint = profile.deviceImageHint,
             brandHint = vendor,
-            smartRecommendation = listOf(printer.smartRecommendation, profile.recommendation, "Confidence: $confidence%")
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString(" | "),
-            compatibilityNotes = listOf(
+            // mergeNoteSegments, not listOf(...).distinct(): distinct() compares the whole joined string, so a
+            // second pass appended the same segment again and the notes grew "a | b | b" on every save. These two
+            // fields are rebuilt from the stored row on each enrich, so the growth repeated for the life of the
+            // printer. The segment-wise merge is the same rule the clear already uses.
+            smartRecommendation = mergeNoteSegments(
+                printer.smartRecommendation,
+                profile.recommendation,
+                "Confidence: $confidence%"
+            ),
+            compatibilityNotes = mergeNoteSegments(
                 printer.compatibilityNotes,
                 profile.notes,
                 capabilityHintNote,
                 "Identity backend: ${analysis.backend.name}${analysis.error?.let { " ($it)" } ?: ""}"
-            )
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString(" | "),
+            ),
             trayStatusJson = trayJson,
             inkLevelsJson = inkJson
         )

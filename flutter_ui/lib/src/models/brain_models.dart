@@ -280,6 +280,7 @@ class FaultExplanationVm {
     this.dbMeaningAr = '',
     this.dbStepsEn = '',
     this.dbStepsAr = '',
+    this.dbAppAction = '',
   });
 
   const FaultExplanationVm.none() : this(ok: false);
@@ -299,6 +300,11 @@ class FaultExplanationVm {
   /// The maker's own steps, newline separated as the host sends them.
   final String dbStepsEn;
   final String dbStepsAr;
+
+  /// The database's own action for this fault: guide_fix, order_supplies, replace_supplies, wait,
+  /// service, refuse. Empty when the answer did not come from the table. The fix animation is chosen
+  /// from this and from nothing else.
+  final String dbAppAction;
 
   bool get hasDbAnswer => dbRecordRef.isNotEmpty;
 
@@ -330,6 +336,7 @@ class FaultExplanationVm {
       dbMeaningAr: map?['dbMeaningAr']?.toString() ?? '',
       dbStepsEn: map?['dbStepsEn']?.toString() ?? '',
       dbStepsAr: map?['dbStepsAr']?.toString() ?? '',
+      dbAppAction: map?['dbAppAction']?.toString() ?? '',
     );
   }
 }

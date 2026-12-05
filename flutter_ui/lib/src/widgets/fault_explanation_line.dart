@@ -9,6 +9,7 @@ import '../guides/guide_strings.dart';
 import '../screens/brain_strings.dart';
 import '../dialect/dialect_rebuild.dart';
 import 'fault_escalation_block.dart';
+import 'fault_fix_animation.dart';
 
 /// The two words that mark the vendor's error-code table as the source. Kept here rather than in the
 /// shared string table so this change adds no key to it and touches no parity test or dialect map.
@@ -125,6 +126,9 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+              // The animation of this fix, chosen from the record's own app_action and from nothing else.
+              // A record without one draws nothing here; the steps below stay complete on their own.
+              FaultFixAnimation(appAction: _result.dbAppAction),
               if (_result.dbMeaning(lang).isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(_result.dbMeaning(lang), key: const Key('fault-db-meaning')),

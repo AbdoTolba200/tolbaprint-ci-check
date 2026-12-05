@@ -1,9 +1,13 @@
 package com.mtolba.printerhubpro.faults.text
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.mtolba.printerhubpro.brain.ui.BrainUiBridge
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.data.FaultEventDao
+import com.mtolba.printerhubpro.faults.flow.FaultNextFixAnswers
+import com.mtolba.printerhubpro.faults.web.VendorDocProvider
 import com.mtolba.printerhubpro.model.FaultEventEntity
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.repo.PrinterRepository
@@ -154,6 +158,29 @@ class FaultDbAnswers private constructor(
                 else FaultDbAnswers(repo, AppDatabase.get(context).faultEventDao(), records) {
                     System.currentTimeMillis()
                 }
+            // What to offer after "that did not work". Same records, so the second answer cannot be about a
+            // different fault than the first, and the same repo, so the printer row is read the same way.
+            BrainUiBridge.faultNext =
+                if (records.isEmpty()) null
+                else FaultNextFixAnswers(
+                    repo = repo,
+                    records = records,
+                    online = { phoneHasInternet(context) },
+                    web = VendorDocProvider.live()
+                )
+        }
+
+        /**
+         * The phone's own connection, and nothing else. It is deliberately not the printer's reachability: a
+         * printer on a dead LAN with working mobile data is still online for the web fallback, and a printer
+         * answering on the LAN with no data is still offline. App glue written to spec; uncompiled until CI.
+         */
+        private fun phoneHasInternet(context: Context): Boolean = try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val caps = cm?.let { it.getNetworkCapabilities(it.activeNetwork) }
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        } catch (_: RuntimeException) {
+            false
         }
 
         /**
