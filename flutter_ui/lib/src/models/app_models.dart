@@ -890,6 +890,7 @@ class DocumentFactsVm {
     this.pageSizesIncludeUnknown,
     this.colourNeed,
     this.duplexRelevant,
+    this.blankPages,
     this.notes = const <String>[],
   });
 
@@ -912,6 +913,10 @@ class DocumentFactsVm {
   /// page count is unknown.
   final bool? duplexRelevant;
 
+  /// How many pages carry no ink, when the reader looked at every page and every render succeeded.
+  /// Null otherwise: a count from a partial scan would understate the document. 0 is a real answer.
+  final int? blankPages;
+
   /// The reader's own notes about what it could not do; empty when it had nothing to say.
   final List<String> notes;
 
@@ -926,6 +931,7 @@ class DocumentFactsVm {
             map['pageSizesIncludeUnknown'] is bool ? map['pageSizesIncludeUnknown'] as bool : null,
         colourNeed: map['colourNeed'] is bool ? map['colourNeed'] as bool : null,
         duplexRelevant: map['duplexRelevant'] is bool ? map['duplexRelevant'] as bool : null,
+        blankPages: (map['blankPages'] as num?)?.toInt(),
         notes: map['notes'] is List
             ? (map['notes'] as List).map((e) => e.toString()).toList(growable: false)
             : const <String>[],

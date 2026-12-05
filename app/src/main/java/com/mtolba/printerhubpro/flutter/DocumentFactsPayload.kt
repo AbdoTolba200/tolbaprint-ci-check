@@ -20,6 +20,9 @@ import com.mtolba.printerhubpro.printing.UNKNOWN_PAGE_SIZE
  *  - duplexRelevant: true when the document has more than one page, false when it has exactly one,
  *    null when the page count is unknown. (The reader's own flag is false for unknown; this keeps that
  *    from reading as "duplex changes nothing".)
+ *  - blankPages: how many pages carry no ink, when the reader looked at every page and every render
+ *    succeeded. null otherwise, because a count from a partial scan would understate the document.
+ *    This is the number the setup screen offers for saving paper; 0 is a real answer, null is not.
  *  - notes: human-readable limits from the reader; empty list when none.
  */
 object DocumentFactsPayload {
@@ -37,6 +40,7 @@ object DocumentFactsPayload {
             "pageSizesIncludeUnknown" to if (named.isEmpty()) null else named.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) },
             "colourNeed" to result.colourNeed,
             "duplexRelevant" to pages?.let { it > 1 },
+            "blankPages" to facts.blankPages,
             "notes" to result.notes
         )
     }
@@ -49,6 +53,7 @@ object DocumentFactsPayload {
         "pageSizesIncludeUnknown" to null,
         "colourNeed" to null,
         "duplexRelevant" to null,
+        "blankPages" to null,
         "notes" to emptyList<String>()
     )
 }

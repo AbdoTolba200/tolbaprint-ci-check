@@ -32,6 +32,7 @@ class QueueRowVm {
     required this.confidence,
     this.holdKind = '',
     this.holdReason = '',
+    this.refusals = const [],
   });
   final String jobId;
   final String printerId;
@@ -49,6 +50,12 @@ class QueueRowVm {
   /// Why a queued job is not starting: FROZEN or PAUSED (the printer), or empty when the host recorded no hold.
   final String holdKind;
   final String holdReason;
+
+  /// Operations the host refused for this row (33.3), each with the code and reason it sent. Empty when the host sent none.
+  final List<QueueRefusalVm> refusals;
+
+  /// The refusal for [operation] (PRIORITY, SCHEDULE, PAUSE), or null when the host refused nothing for it.
+  QueueRefusalVm? refusalFor(String operation) => refusalForOperation(refusals, operation);
 
   static int? _i(Object? v) => v is num ? v.toInt() : null;
 
@@ -70,6 +77,7 @@ class QueueRowVm {
       confidence: estimateConfidenceFrom(m['estimateConfidence']),
       holdKind: '${m['holdKind'] ?? ''}',
       holdReason: '${m['holdReason'] ?? ''}',
+      refusals: queueRefusalsFrom(m['unsupportedOperations']),
     );
   }
 }
@@ -81,6 +89,61 @@ class JobDetailLineVm {
   final bool recorded;
 }
 
+
+/// Row 33.3: one operation the queue refused as unsupported. [operation] is PRIORITY, SCHEDULE or PAUSE as the host
+/// spelled it; [code] and [reason] are the host's own words and are never filled in here. A blank reason stays blank.
+class QueueRefusalVm {
+  const QueueRefusalVm({required this.operation, this.code = '', this.reason = ''});
+  final String operation;
+  final String code;
+  final String reason;
+
+  bool get hasReason => reason.trim().isNotEmpty;
+}
+
+/// Reads the refusals out of a payload: the list itself, or a map carrying it under `unsupportedOperations`.
+/// A non-list, a non-map entry and an entry with no operation name are dropped: there is nothing to attach them to.
+List<QueueRefusalVm> queueRefusalsFrom(Object? raw) {
+  final list = raw is Map ? raw['unsupportedOperations'] : raw;
+  if (list is! List) return const [];
+  final out = <QueueRefusalVm>[];
+  for (final e in list) {
+    if (e is! Map) continue;
+    final op = '${e['operation'] ?? ''}'.trim().toUpperCase();
+    if (op.isEmpty) continue;
+    out.add(QueueRefusalVm(
+      operation: op,
+      code: '${e['code'] ?? ''}'.trim(),
+      reason: e['reason'] is String ? (e['reason'] as String).trim() : '',
+    ));
+  }
+  return out;
+}
+
+/// The first refusal for [operation]; a refusal that carries a reason wins over one that does not.
+QueueRefusalVm? refusalForOperation(List<QueueRefusalVm> refusals, String operation) {
+  final op = operation.trim().toUpperCase();
+  final matches = refusals.where((r) => r.operation == op).toList();
+  if (matches.isEmpty) return null;
+  return matches.firstWhere((r) => r.hasReason, orElse: () => matches.first);
+}
+
+const Map<String, Map<String, String>> _qr = {
+  'PRIORITY': {'ar': 'الأولوية', 'en': 'Priority'},
+  'SCHEDULE': {'ar': 'الجدولة', 'en': 'Schedule'},
+  'PAUSE': {'ar': 'الإيقاف المؤقت', 'en': 'Pause'},
+  'notSupported': {'ar': 'غير مدعوم', 'en': 'not supported'},
+};
+
+/// What to show for a refused operation. The host's reason when it sent one; otherwise only "not supported" (the
+/// refusal itself) plus the host's code. It is never a generic failure text and never a reason the host did not send.
+String queueRefusalText(QueueRefusalVm r, String lang) {
+  final l = lang == 'en' ? 'en' : 'ar';
+  final label = _qr[r.operation]?[l] ?? r.operation;
+  if (r.hasReason) return '$label: ${r.reason}';
+  final code = r.code.isEmpty ? '' : ' (${r.code})';
+  return '$label: ${_qr['notSupported']![l]}$code';
+}
 List<JobDetailLineVm> jobDetailLinesFrom(Object? raw) {
   final list = raw is Map ? raw['lines'] : raw;
   if (list is! List) return const [];

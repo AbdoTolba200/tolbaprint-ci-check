@@ -32,6 +32,7 @@ class DocFactsLine extends StatelessWidget {
     'twoSided': {'ar': 'وجهان', 'en': 'two-sided'},
     'onePage': {'ar': 'صفحة واحدة', 'en': 'single page'},
     'duplexUnknown': {'ar': 'الوجهان غير معروف', 'en': 'two-sided not read'},
+    'noBlanks': {'ar': 'لا صفحات فارغة', 'en': 'no blank pages'},
   };
 
   String _t(String key) => _strings[key]![locale == 'ar' ? 'ar' : 'en']!;
@@ -44,6 +45,14 @@ class DocFactsLine extends StatelessWidget {
   String _sides(bool? value) {
     if (value == null) return _t('duplexUnknown');
     return value ? _t('twoSided') : _t('onePage');
+  }
+
+  /// A blank-page count is only ever shown when the reader looked at every page; null says nothing
+  /// here, because "I did not finish looking" is not "no blank pages".
+  String _blanks(int count) {
+    if (count == 0) return _t('noBlanks');
+    if (locale == 'ar') return '$count صفحة فارغة';
+    return count == 1 ? '1 blank page' : '$count blank pages';
   }
 
   @override
@@ -63,6 +72,7 @@ class DocFactsLine extends StatelessWidget {
       ],
       _colour(f.colourNeed),
       _sides(f.duplexRelevant),
+      if (f.blankPages != null) _blanks(f.blankPages!),
     ];
     return Text(
       parts.join(' · '),
