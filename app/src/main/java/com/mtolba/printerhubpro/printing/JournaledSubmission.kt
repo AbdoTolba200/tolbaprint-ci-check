@@ -67,7 +67,9 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
         // and setPlan would replace them with a fresh zeroed plan.
         val pagesPerCopy = needs.selectedPages ?: needs.pages
         val copies = needs.copies
-        if (pagesPerCopy != null && copies != null && progressOf(key) == null) setPlan(key, copies, pagesPerCopy)
+        // hasPlan, not progressOf(key) == null: progress is non-nullable with a default, so that
+        // check could never be true and the plan was never written from here at all.
+        if (pagesPerCopy != null && copies != null && !hasPlan(key)) setPlan(key, copies, pagesPerCopy)
     }
     markSending(key)
     onProceed?.invoke()

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../widgets/bidi_text.dart';
 import '../widgets/history_tiles.dart';
 import '../widgets/job_thumbnail.dart';
@@ -663,88 +665,98 @@ class _HistoryJobCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                JobThumbnail(
-                  key: Key('history-thumb-${job.id}'),
-                  thumbnail: job.thumbnail,
-                  unreadable: job.thumbnailUnreadable,
-                  notLoaded: job.thumbnailNotLoaded,
-                  localeName: l10n.localeName,
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      BidiText(
-                        job.documentName,
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      BidiText(
-                        job.printerName,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                          fontWeight: FontWeight.bold,
+            // The badge column is sized by its chip, so it has to be told what the row has
+            // left after the thumbnail and the gap. A flat cap was wrong at both ends: 170
+            // overflowed a 230-wide card by 20, and 140 would clip the badge on the 411dp
+            // phone he actually holds. The constraint is the row's own width, so the column
+            // sizes to its content when there is room and wraps when there is not. Flexible
+            // was tried too and made it worse (38 and 78 over): the text column is Expanded,
+            // and two flex children split the free space instead of handing this column the
+            // remainder.
+            LayoutBuilder(builder: (context, row) {
+              final badgeMax = math.max(0.0, row.maxWidth - JobThumbnail.width - 16);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  JobThumbnail(
+                    key: Key('history-thumb-${job.id}'),
+                    thumbnail: job.thumbnail,
+                    unreadable: job.thumbnailUnreadable,
+                    notLoaded: job.thumbnailNotLoaded,
+                    localeName: l10n.localeName,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        BidiText(
+                          job.documentName,
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      if (job.createdAtText.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          applyNumerals(job.createdAtText, numerals),
+                        const SizedBox(height: 4),
+                        BidiText(
+                          job.printerName,
                           style: TextStyle(
-                            fontSize: 11,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                            fontSize: 13,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
+                        if (job.createdAtText.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            applyNumerals(job.createdAtText, numerals),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
-                    if (_truthfulChipLabel(l10n, job) != null) ...[
-                      const SizedBox(height: 6),
-                      Builder(
-                        builder: (context) {
-                          final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
-                          final chipColor = confirmed
-                              ? TolbaColors.primary
-                              : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
-                          return Container(
-                            key: const Key('job-chip'),
-                            // The card row is the thumbnail (64), a 16 gap, and this column. At the
-                            // narrowest card the layout tests exercise (230 wide) a 170 chip made the row
-                            // ask for 250 and overflow by 20, so the chip is capped at what fits there:
-                            // 230 - 64 - 16 - 10 = 140. Flexible was tried first and made it worse (38 and
-                            // 78 over): the text column is Expanded, and two flex children split the free
-                            // space instead of handing this column what is left.
-                            constraints: const BoxConstraints(maxWidth: 140),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: chipColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(100),
-                            ),
-                            child: Text(
-                              _truthfulChipLabel(l10n, job)!,
-                              style: TextStyle(
-                                  color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: badgeMax),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                        if (_truthfulChipLabel(l10n, job) != null) ...[
+                          const SizedBox(height: 6),
+                          Builder(
+                            builder: (context) {
+                              final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
+                              final chipColor = confirmed
+                                  ? TolbaColors.primary
+                                  : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+                              return Container(
+                                key: const Key('job-chip'),
+                                // One source of truth for how wide this may be: what the
+                                // row has left after the thumbnail and the gap.
+                                constraints: BoxConstraints(maxWidth: badgeMax),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: chipColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                child: Text(
+                                  _truthfulChipLabel(l10n, job)!,
+                                  style: TextStyle(
+                                      color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }),
             // Progress only for genuinely active jobs.
             if (_isActive) ...[
               const SizedBox(height: 20),

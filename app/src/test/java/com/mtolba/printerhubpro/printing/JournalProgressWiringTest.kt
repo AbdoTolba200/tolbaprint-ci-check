@@ -52,10 +52,13 @@ class JournalProgressWiringTest {
     @Test fun `a submission without needs records no plan`() = runBlocking {
         val journal = journal()
         journal.runJournaled("k", "p") { Result.success(Unit) }
-        assertNull(journal.progressOf("k"))
+        // progressOf is never null by type: JobCheckpoint.progress is non-nullable with a default.
+        // "No plan" is a zeroed plan, and the journal's own hasPlan() is what tells the two apart.
+        assertEquals(0, journal.progressOf("k")!!.totalUnits)
+        assertFalse(journal.hasPlan("k"))
     }
 
-    @Test fun `a second attempt keeps the progress the first one recorded`() = runBlocking {
+    @Test fun `an unknown key is asked about, not resent, and keeps its watermarks`() = runBlocking {
         val journal = journal()
         journal.begin("k", "p")
         journal.setPlan("k", 2, 3)
@@ -65,7 +68,15 @@ class JournalProgressWiringTest {
         val result = journal.runJournaled("k", "p", needs = RecordedJobNeeds(pages = 3, copies = 2)) {
             Result.success(Unit)
         }
-        assertTrue(result.isSuccess)
+        // The flow never resends an UNKNOWN key on its own: the press fails with the question, and
+        // secondPressConfirms only re-arms the key for the user's answer. Asserting success here was
+        // asserting behaviour this flow deliberately does not have.
+        assertTrue(result.exceptionOrNull() is InterruptedSendException)
+        val rearmed = journal.get("k")!!
+        assertEquals(CheckpointStage.PREPARED, rearmed.stage)
+        assertEquals(2, rearmed.attempt)
+        // The plan and its watermarks survive the re-arm: a second attempt measures from where the
+        // first one got to.
         assertEquals(3, journal.progressOf("k")!!.lastSubmittedUnit)
         assertEquals(2, journal.progressOf("k")!!.copies)
     }
@@ -86,7 +97,10 @@ class JournalProgressWiringTest {
         val journal = journal()
         journal.begin("k", "p")
         assertEquals(0, recordSubmittedCopy(journal, "k", 1))
-        assertNull(journal.progressOf("k"))
+        // Same reason as the test above: the plan is never null, so the absence is a zero plan and
+        // hasPlan() is the flag that says nothing was written.
+        assertEquals(0, journal.progressOf("k")!!.totalUnits)
+        assertFalse(journal.hasPlan("k"))
     }
 
     @Test fun `the printer completing the job confirms every unit of the plan`() {

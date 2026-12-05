@@ -121,7 +121,16 @@ data class JobCheckpoint(
      * 34.25: what the user answered to a recovery plan, oldest first. Append-only: a later answer
      * never replaces an earlier one, because the audit has to show both. Empty means never asked.
      */
-    val approvals: List<RecordedApproval> = emptyList()
+    val approvals: List<RecordedApproval> = emptyList(),
+    /**
+     * 34.2: whether a plan was actually written for this key.
+     *
+     * [progress] is non-nullable with a default, so a plan that was never written and a plan of zero
+     * copies look the same in it. This flag is the journal's own answer to "has a plan been written",
+     * and it is the only thing [runJournaled] may guard the write on. Records written before the flag
+     * existed fall back to the plan's own copy count on load, so an old file keeps its protection.
+     */
+    val hasPlan: Boolean = false
 )
 
 enum class ApprovalAnswer { APPROVED, DECLINED }
@@ -244,7 +253,9 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                             readNeeds(o.optJSONObject("needs")),
                             o.optString("groupKey").ifBlank { null },
                             if (o.has("partIndex")) o.optInt("partIndex") else null,
-                            readApprovals(o.optJSONArray("approvals"))
+                            readApprovals(o.optJSONArray("approvals")),
+                            hasPlan = if (o.has("hasPlan")) o.optBoolean("hasPlan")
+                            else readProgress(o.optJSONObject("progress")).copies > 0
                         )
                     )
                 }
@@ -273,6 +284,7 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             it.groupKey?.let { g -> entry.put("groupKey", g) }
             it.partIndex?.let { n -> entry.put("partIndex", n) }
             if (it.approvals.isNotEmpty()) entry.put("approvals", writeApprovals(it.approvals))
+            entry.put("hasPlan", it.hasPlan)
             arr.put(entry)
         }
         file.parentFile?.mkdirs()
@@ -555,7 +567,7 @@ class JobCheckpointJournal(
         val cur = items[key] ?: return false
         if (cur.stage.terminal) return false
         val plan = JobProgress.plan(copies, pagesPerCopy) ?: return false
-        items[key] = cur.copy(progress = plan, updatedAtMs = clock())
+        items[key] = cur.copy(progress = plan, hasPlan = true, updatedAtMs = clock())
         persist()
         true
     }
@@ -579,6 +591,14 @@ class JobCheckpointJournal(
         }
 
     fun progressOf(key: String): JobProgress? = synchronized(lock) { items[key]?.progress }
+
+    /**
+     * 34.2: whether a plan has been written for this key. The answer [runJournaled] guards on.
+     *
+     * [progressOf] cannot answer it: it returns the non-nullable default for a key that has no plan, so
+     * "no plan" and "a plan of zero" are the same value there.
+     */
+    fun hasPlan(key: String): Boolean = synchronized(lock) { items[key]?.hasPlan == true }
 
     /**
      * Spec 32/34: records what the job needs, so a recovery can plan from it instead of answering
