@@ -456,6 +456,31 @@ object PrintRecoveryPlanner {
             .sortedBy { it.key.sequenceIndex }
 
     /**
+     * A reported unit count as Arabic writes it, for the evidence gaps.
+     *
+     * These gaps are what he reads when something has already gone wrong and he is looking for a reason, so
+     * the number is the fact and every form keeps it explicit: only the counted noun and its adjective
+     * change. Zero is worded rather than dropped - "the printer reported 0 completed units" and "the printer
+     * reported no count" are different facts, and the gap that says the second already exists on its own.
+     */
+    internal fun completedUnitsPhraseAr(count: Int): String = when {
+        count == 0 -> "صفر وحدة مكتملة"
+        count == 1 -> "وحدة واحدة مكتملة"
+        count == 2 -> "وحدتين مكتملتين"
+        count in 3..10 -> "$count وحدات مكتملة"
+        else -> "$count وحدة مكتملة"
+    }
+
+    /** The same for the app's own confirmed count, in the gap that compares it with the printer's. */
+    internal fun confirmedUnitsPhraseAr(count: Int): String = when {
+        count == 0 -> "صفر وحدة مؤكدة"
+        count == 1 -> "وحدة واحدة مؤكدة"
+        count == 2 -> "وحدتين مؤكدتين"
+        count in 3..10 -> "$count وحدات مؤكدة"
+        else -> "$count وحدة مؤكدة"
+    }
+
+    /**
      * True when the remaining units form one unbroken run. A hole in the sequence means a unit's fate
      * was never recorded, and sending the units after it would print out of order while pretending
      * the record is complete.
@@ -595,11 +620,13 @@ object PrintRecoveryPlanner {
         // A count the plan cannot hold is reported, never distributed over invented units.
         val capped: Int? = printer.completedUnits?.let { count ->
             if (total <= 0) {
-                gaps += "أبلغت الطابعة عن $count وحدة مكتملة، لكن عدد وحدات المهمة غير معروف؛ لم أوزّعها على وحدات."
+                gaps += "أبلغت الطابعة عن ${completedUnitsPhraseAr(count)}، لكن عدد وحدات المهمة " +
+                    "غير معروف؛ لم أوزّعها على وحدات."
                 null
             } else {
                 if (count > total) {
-                    gaps += "أبلغت الطابعة عن $count وحدة مكتملة، وهو أكثر من وحدات المهمة ($total)؛ لا أعتمد الزيادة."
+                    gaps += "أبلغت الطابعة عن ${completedUnitsPhraseAr(count)}، وهو أكثر من وحدات " +
+                        "المهمة ($total)؛ لا أعتمد الزيادة."
                 }
                 count.coerceIn(0, total)
             }
@@ -629,7 +656,8 @@ object PrintRecoveryPlanner {
         }
 
         if (capped != null && total > 0 && capped < lastConfirmedUnit) {
-            gaps += "الطابعة أبلغت عن $capped وحدة بينما سجّل التطبيق $lastConfirmedUnit مؤكدة؛ أبقي المؤكد كما هو."
+            gaps += "الطابعة أبلغت عن ${completedUnitsPhraseAr(capped)} بينما سجّل التطبيق " +
+                "${confirmedUnitsPhraseAr(lastConfirmedUnit)}؛ أبقي المؤكد كما هو."
         }
 
         if (printer.state == ReportedJobState.COMPLETED && total <= 0) {
