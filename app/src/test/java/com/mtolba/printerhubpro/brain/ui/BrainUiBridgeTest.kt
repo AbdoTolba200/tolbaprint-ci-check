@@ -266,6 +266,70 @@ class BrainUiBridgeTest {
         assertEquals("UNAVAILABLE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
     }
 
+    private fun check(status: String, fault: String = "none", source: String = "live") =
+        mapOf("status" to status, "fault" to fault, "source" to source)
+
+    @Test fun diagnosticsAnswersWithWhatTheRunMeans() {
+        BrainUiBridge.port = FakePort()
+        val r = call(
+            BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS,
+            "tests" to listOf(
+                check("critical", "network_unreachable"),
+                check("critical", "network_unreachable"),
+                check("healthy"),
+                check("unknown", "not_determined", "stored"),
+            ),
+        )
+        assertEquals(true, r["ok"])
+        assertEquals("networkUnreachable", r["headline"])
+        assertEquals(4, r["total"])
+        assertEquals(2, r["failed"])
+        assertEquals(1, r["unknown"])
+        assertEquals(false, r["stale"])
+        @Suppress("UNCHECKED_CAST")
+        val causes = r["causes"] as List<Map<String, Any?>>
+        assertEquals("network_unreachable", causes[0]["fault"])
+        assertEquals(2, causes[0]["count"])
+    }
+
+    @Test fun diagnosticsFromTheLastDiscoverySaySo() {
+        BrainUiBridge.port = FakePort()
+        val r = call(
+            BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS,
+            "tests" to listOf(check("healthy", "none", "stored"), check("healthy", "none", "stored")),
+        )
+        assertEquals(true, r["stale"])
+        assertEquals("ready", r["headline"])
+    }
+
+    /** A check the app could not classify is dropped, never guessed into a status. */
+    @Test fun diagnosticsDropUnclassifiableChecks() {
+        BrainUiBridge.port = FakePort()
+        val r = call(
+            BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS,
+            "tests" to listOf(
+                check("broken"),
+                check("critical", "because the printer said so"),
+                check("critical", "port_closed", "maybe"),
+                check("healthy"),
+            ),
+        )
+        assertEquals(true, r["ok"])
+        assertEquals(1, r["total"])
+        assertEquals("ready", r["headline"])
+    }
+
+    @Test fun diagnosticsNeedSomethingToRead() {
+        BrainUiBridge.port = FakePort()
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS)["error"])
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS, "tests" to "seven")["error"])
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS, "tests" to emptyList<Any>())["error"])
+        assertEquals(
+            "NONE",
+            call(BrainUiBridge.METHOD_EXPLAIN_DIAGNOSTICS, "tests" to listOf(check("broken")))["error"]
+        )
+    }
+
     @Test fun methodSetDoesNotCoverConsentOrPrinting() {
         assertFalse("getCloudConsentStatus" in BrainUiBridge.METHODS)
         assertFalse("grantCloudConsent" in BrainUiBridge.METHODS)

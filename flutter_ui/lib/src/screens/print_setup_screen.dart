@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/setup_validation.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -82,6 +83,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   int _presetEpoch = 0;
 
   int _copies = 1;
+  // Row 7.3: pages per sheet and collation have no option list of their own.
+  // Null means nothing set them (no preset, no draft), and the host is asked
+  // about them only when they are set.
+  int? _pagesPerSheet;
+  bool? _collate;
   // Empty means "this printer did not report it". These fields must never
   // hold a default: absence is shown as not reported and is omitted from the
   // payload, never replaced with A4 / NORMAL / AUTO.
@@ -203,17 +209,34 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   Future<void> _confirmIfValid(AppLocalizations l10n) async {
     final printerId = widget.bridge.selectedPrinterId ?? '';
     setState(() => _validating = true);
-    final v = await widget.bridge.validatePrintSettings(printerId, copies: _copies);
+    // Row 7.3: the 15 settings the host validator does not cover are checked
+    // here, against the lists this printer reported. A setup payload that never
+    // arrived leaves every one of them "not checked", not "valid".
+    PrintSetupVm? setup;
+    try {
+      setup = await _ensureSetupFuture();
+    } catch (_) {
+      setup = null;
+    }
+    final local = validateSetupDraft(setup: setup, draft: widget.bridge.printDraft);
+    final v = await widget.bridge.validatePrintSettings(
+      printerId,
+      copies: _copies,
+      pagesPerSheet: _pagesPerSheet,
+      collate: _collate,
+    );
     if (!mounted) return;
     setState(() => _validating = false);
-    if (v != null && v.allowsSend) {
+    if (local.allowsSend && v != null && v.allowsSend) {
       widget.setSection(AppSection.printConfirm);
       return;
     }
-    final reasons = (v?.violations ?? const [])
-        .map((x) => x.reason.isEmpty ? x.field : '${x.field}: ${x.reason}')
-        .join('; ');
-    final text = v == null || v.violations.isEmpty
+    final reasons = <String>[
+      ...local.blocked,
+      ...(v?.violations ?? const [])
+          .map((x) => x.reason.isEmpty ? x.field : '${x.field}: ${x.reason}'),
+    ].where((s) => s.isNotEmpty).join('; ');
+    final text = reasons.isEmpty
         ? l10n.setupValidationNotChecked
         : '${l10n.setupValidationBlocked} $reasons';
     ScaffoldMessenger.of(context)
@@ -321,6 +344,19 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
         _copies = copies.clamp(1, 999);
         widget.bridge.updatePrintDraftValue('copies', _copies);
       }
+      // Row 7.3: a preset carries pages per sheet and collation too, and the
+      // host checks those two itself. They are passed on only when the preset
+      // names them - never filled in from a default.
+      final presetPagesPerSheet = (preset['pagesPerSheet'] as num?)?.toInt();
+      if (presetPagesPerSheet != null && presetPagesPerSheet > 0) {
+        _pagesPerSheet = presetPagesPerSheet;
+        widget.bridge.updatePrintDraftValue('pagesPerSheet', presetPagesPerSheet);
+      }
+      final presetCollate = preset['collate'];
+      if (presetCollate is bool) {
+        _collate = presetCollate;
+        widget.bridge.updatePrintDraftValue('collate', presetCollate);
+      }
       _activePreset = null;
       _presetEpoch++;
     });
@@ -408,6 +444,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final draft = widget.bridge.printDraft;
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
+    _pagesPerSheet = (draft['pagesPerSheet'] as num?)?.toInt();
+    final draftCollate = draft['collate'];
+    _collate = draftCollate is bool ? draftCollate : null;
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
@@ -1009,6 +1048,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                       ),
                   ],
                   const SizedBox(height: 32),
+                  // Row 7.3: what this send will have checked, said before the
+                  // tap rather than only after a refusal.
+                  _SetupValidationCaption(setup: setup, draft: widget.bridge.printDraft),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -1040,6 +1083,58 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Row 7.3: the honest line above the confirm button - what was checked
+/// against this printer, and what could not be. A field with no reported list
+/// is named as not checked, never left out and never called valid.
+class _SetupValidationCaption extends StatelessWidget {
+  const _SetupValidationCaption({required this.setup, required this.draft});
+
+  final PrintSetupVm? setup;
+  final Map<String, dynamic> draft;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final report = validateSetupDraft(setup: setup, draft: draft);
+    final scheme = Theme.of(context).colorScheme;
+    final lines = <String>[
+      if (report.checkedFields.isEmpty)
+        l10n.setupCheckedNone
+      else
+        '${l10n.setupCheckedCaption} ${report.checkedFields.join(', ')}',
+      if (report.notCheckedFields.isNotEmpty)
+        '${l10n.setupNotCheckedCaption} ${report.notCheckedFields.join(', ')}',
+    ];
+    return Padding(
+      key: const ValueKey('setup-validation-caption'),
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (report.blocked.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '${l10n.setupValidationBlocked} ${report.blocked.join('; ')}',
+                key: const ValueKey('setup-validation-local-blocked'),
+                style: TextStyle(
+                  color: scheme.error,
+                  fontSize: TolbaType.caption,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          for (final line in lines)
+            Text(
+              line,
+              style: TextStyle(color: scheme.outline, fontSize: TolbaType.caption),
+            ),
+        ],
+      ),
     );
   }
 }

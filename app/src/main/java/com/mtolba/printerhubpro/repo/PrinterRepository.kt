@@ -2207,6 +2207,96 @@ class PrinterRepository(
     /** The firmware version to give analyzeIdentity(raw, allowJavaFallback, firmwareVersion): the stored one, or null when none was ever reported. */
     suspend fun savedFirmwareVersion(printerId: String): String? = printerDao.getById(printerId)?.firmwareVersion
 
+    /**
+     * One explicit, user-asked capability refresh of one printer. Builds the four strings the native query reads
+     * (ip, hostname, model, vendor, from what the row already holds, blank when it holds nothing), runs the query
+     * off the main thread and stores the firmware version it reports through applyCapabilityQueryReply. Only the
+     * firmware version is stored here; nothing else in the reply is trusted into the row by this function.
+     *
+     * Call it only from a user action. The native call takes no timeout, so it must not be put in any path with a
+     * time bound (verifyDevice, the sweep). A reply of any other shape (ok false, a panic fallback, no capabilities,
+     * not JSON) stores nothing and is reported as it is; it is never turned into success.
+     * Returns ok, printerId, firmwareVersion (the value now stored, or null), reported (true when the reply carried
+     * a version) and error ("" when none). Written, not compiled, not run.
+     */
+    suspend fun refreshCapabilities(printerId: String): Map<String, Any?> {
+        val printer = printerDao.getById(printerId)
+            ?: return mapOf("ok" to false, "printerId" to printerId, "error" to "PRINTER_NOT_FOUND", "reported" to false, "firmwareVersion" to null)
+        if (printer.ip.isBlank() || printer.ip == "0.0.0.0") {
+            return mapOf("ok" to false, "printerId" to printerId, "error" to "NO_ADDRESS", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
+        }
+        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+            return mapOf("ok" to false, "printerId" to printerId, "error" to "NOT_ON_PRIVATE_LAN", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
+        }
+        val trust = getNetworkTrust()
+        if (trust["evaluated"] == true && trust["decision"] != "ALLOW") {
+            return mapOf("ok" to false, "printerId" to printerId, "error" to "NETWORK_NOT_CONFIRMED", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
+        }
+        val request = JSONObject()
+            .put("ip", printer.ip)
+            .put("hostname", printer.endpointHost)
+            .put("model", printer.modelHint)
+            .put("vendor", printer.brandHint)
+            .toString()
+        val reply = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching { com.mtolba.printerhubpro.nativecore.RustNetBridge.queryCapabilities(request) }.getOrNull()
+        } ?: return mapOf("ok" to false, "printerId" to printerId, "error" to "QUERY_FAILED", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
+        val parsed = runCatching { JSONObject(reply) }.getOrNull()
+        val replyOk = parsed?.optBoolean("ok", false) == true
+        val reportedVersion = if (replyOk) com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(reply) else null
+        val stored = if (reportedVersion.isNullOrBlank()) savedFirmwareVersion(printerId) else applyCapabilityQueryReply(printerId, reply)
+        return mapOf(
+            "ok" to replyOk,
+            "printerId" to printerId,
+            "reported" to !reportedVersion.isNullOrBlank(),
+            "firmwareVersion" to stored,
+            "error" to when {
+                parsed == null -> "REPLY_NOT_JSON"
+                !replyOk -> parsed.optString("error", "QUERY_REFUSED").ifBlank { "QUERY_REFUSED" }
+                else -> ""
+            }
+        )
+    }
+
+    /**
+     * 34.25 / 36.4: the repository half of the recovery chain. The user has seen a plan from recoveryPlanFor and
+     * answered it; [approved] is that answer and [expectedTargetPrinterId] is the printer the dialog showed (null when
+     * it showed the original). The plan is rebuilt here, with the default policy, at the moment of the answer, so a
+     * plan the screen held is never trusted. If the rebuilt plan's target is not the printer the user was shown, or the
+     * plan is gone, nothing is recorded and nothing is sent (PLAN_CHANGED, NO_PLAN): the user is asked again.
+     * Otherwise the answer is recorded on the checkpoint with jobJournal.recordApproval (original key, answer, the
+     * target printer when it differs from the original, the plan's audit). A decline stops there. An approval goes on
+     * to partPlanFor and startRecoveryPart. Result.failure carries RecoveryPartRefused with a stable code, or the
+     * journal write failure JOURNAL_WRITE_FAILED. Written, not compiled, not run.
+     */
+    suspend fun answerRecoveryPlan(
+        originalKey: String,
+        approved: Boolean,
+        expectedTargetPrinterId: String? = null,
+        currentSettings: AppSettings? = null
+    ): Result<Unit> {
+        val plan = recoveryPlanFor(originalKey)
+            ?: return Result.failure(RecoveryPartRefused("NO_PLAN", "There is no recovery plan for this job: the journal does not hold what it needed."))
+        val originalPrinterId = jobJournal.get(originalKey)?.printerId
+        val target = plan.targetPrinterId
+        if (!expectedTargetPrinterId.isNullOrBlank() && expectedTargetPrinterId != target) {
+            return Result.failure(RecoveryPartRefused("PLAN_CHANGED", "The plan now points to a different printer than the one you were shown. Please check it again."))
+        }
+        val alternative = target?.takeIf { it.isNotBlank() && it != originalPrinterId }
+        val answer = if (approved) com.mtolba.printerhubpro.printing.ApprovalAnswer.APPROVED else com.mtolba.printerhubpro.printing.ApprovalAnswer.DECLINED
+        val recorded = jobJournal.recordApproval(originalKey, answer, alternative, plan.audit)
+        if (!recorded) return Result.failure(RecoveryPartRefused("JOURNAL_WRITE_FAILED", "The answer could not be recorded on the job."))
+        if (!approved) return Result.success(Unit)
+        val partPlan = partPlanFor(originalKey, plan).getOrElse { return Result.failure(it) }
+        return startRecoveryPart(
+            originalKey = originalKey,
+            plan = plan,
+            approval = com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval.GRANTED,
+            partPlan = partPlan,
+            currentSettings = currentSettings
+        )
+    }
+
     /** Replaces the printer's user groups (the printers.groupKeys column). Any invalid name refuses the whole call. */
     suspend fun setPrinterGroups(id: String, groupsRaw: List<String>): Result<List<String>> {
         val printer = printerDao.getById(id) ?: return Result.failure(IllegalArgumentException("PRINTER_NOT_FOUND"))
@@ -7057,8 +7147,12 @@ class PrinterRepository(
             val obj = runCatching {
                 if (latest.capabilitiesJson.isBlank()) JSONObject() else JSONObject(latest.capabilitiesJson)
             }.getOrElse { JSONObject() }
-            layout.scalings?.let { obj.put("ippScalingsSupported", JSONArray(it)) }
-            rawScalingKeywords?.let { obj.put("ippScalingKeywordsReported", JSONArray(it)) }
+            // One stored form: the printer's keywords. The engine-name set is derived from them on read
+            // (IppLayoutCapabilities.storedScalings), and the older mapped list is removed when they are written.
+            rawScalingKeywords?.let {
+                obj.put("ippScalingKeywordsReported", JSONArray(it))
+                obj.remove("ippScalingsSupported")
+            }
             layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
             obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
             obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())

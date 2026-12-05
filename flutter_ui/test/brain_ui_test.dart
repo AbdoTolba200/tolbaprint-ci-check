@@ -10,6 +10,7 @@ import 'package:tolbaprint_flutter_ui/src/dialect/brain_dialects.dart';
 import 'package:tolbaprint_flutter_ui/src/guides/guide_strings.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/brain_models.dart';
+import 'package:tolbaprint_flutter_ui/src/models/diagnostic_test.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/brain_strings.dart';
@@ -315,6 +316,117 @@ void main() {
           expect(bs('ar', 'status.state.$state'), isNotEmpty, reason: state);
           expect(bs('en', 'status.state.$state'), isNotEmpty, reason: state);
         }
+      }
+    });
+  });
+
+  group('diagnostics reading', () {
+    Map<String, Object?> readingMap({
+      String headline = 'ready',
+      List<Object?>? causes,
+      int total = 4,
+      int failed = 0,
+      int warned = 0,
+      int unknown = 0,
+      bool stale = false,
+    }) =>
+        {
+          'ok': true,
+          'headline': headline,
+          'causes': causes ?? <Object>[],
+          'total': total,
+          'failed': failed,
+          'warned': warned,
+          'unknown': unknown,
+          'stale': stale,
+        };
+
+    test('reads the verdict and how much failed', () {
+      final r = DiagnosticsReadingVm.fromMap(readingMap(
+        headline: 'networkUnreachable',
+        failed: 2,
+        unknown: 1,
+        causes: [
+          {'fault': 'network_unreachable', 'count': 2},
+          {'fault': 'invented_cause', 'count': 1},
+          {'fault': 'auth_failure', 'count': 0},
+        ],
+      ));
+      expect(r.hasContent, isTrue);
+      expect(r.headline, 'networkUnreachable');
+      expect(r.failed, 2);
+      expect(r.total, 4);
+      // An unknown cause and a zero count are dropped, never shown as a guess.
+      expect(r.causes.map((c) => c.fault).toList(), <String>['network_unreachable']);
+    });
+
+    test('an unknown headline is not content', () {
+      expect(DiagnosticsReadingVm.fromMap(readingMap(headline: 'allGood')).hasContent, isFalse);
+      expect(DiagnosticsReadingVm.fromMap({'ok': false}).hasContent, isFalse);
+      expect(DiagnosticsReadingVm.fromMap(null).hasContent, isFalse);
+      expect(const DiagnosticsReadingVm.none().hasContent, isFalse);
+    });
+
+    test('results from the last discovery are marked stale', () {
+      final r = DiagnosticsReadingVm.fromMap(readingMap(stale: true));
+      expect(r.stale, isTrue);
+      expect(r.hasContent, isTrue);
+    });
+
+    test('explainDiagnostics sends codes, never the check name or its text', () async {
+      final (bridge, calls) = boot((m, a) =>
+          m == 'explainDiagnostics' ? readingMap(headline: 'portClosed', failed: 1) : null);
+      await bridge.bootstrap();
+      final tests = [
+        DiagnosticTestVm.fromMap({
+          'id': 't1',
+          'name': 'Port 9100 reachable',
+          'status': 'critical',
+          'failureReason': 'connection refused on 192.168.1.9',
+          'fault': 'port_closed',
+          'source': 'live',
+        }),
+        DiagnosticTestVm.fromMap({
+          'id': 't2',
+          'name': 'Status reported',
+          'status': 'unknown',
+          'fault': 'not_determined',
+          'source': 'stored',
+        }),
+      ];
+      final reading = await bridge.explainDiagnostics(tests);
+      final sent = calls['explainDiagnostics']!;
+      expect(sent.keys.toSet(), {'tests'});
+      final sentTests = (sent['tests']! as List).cast<Map>();
+      expect(sentTests.first, {'status': 'critical', 'fault': 'port_closed', 'source': 'live'});
+      expect(sentTests.last, {'status': 'unknown', 'fault': 'not_determined', 'source': 'stored'});
+      // The name and the failure text stay on the device.
+      expect(sent.toString().contains('192.168.1.9'), isFalse);
+      expect(sent.toString().contains('Port 9100'), isFalse);
+      expect(reading.headline, 'portClosed');
+      bridge.dispose();
+    });
+
+    test('an empty run asks the host nothing', () async {
+      final (bridge, calls) = boot((m, a) => readingMap());
+      await bridge.bootstrap();
+      expect((await bridge.explainDiagnostics(const [])).hasContent, isFalse);
+      expect(calls.containsKey('explainDiagnostics'), isFalse);
+      bridge.dispose();
+    });
+
+    test('every headline and cause has wording in both languages', () {
+      for (final headline in kDiagnosticsHeadlines) {
+        expect(bs('ar', 'diagnostics.headline.$headline'), isNotEmpty, reason: headline);
+        expect(bs('en', 'diagnostics.headline.$headline'), isNotEmpty, reason: headline);
+      }
+      for (final cause in kDiagnosticsCauses) {
+        expect(bs('ar', 'diagnostics.cause.$cause'), isNotEmpty, reason: cause);
+        expect(bs('en', 'diagnostics.cause.$cause'), isNotEmpty, reason: cause);
+      }
+      for (final key in ['diagnostics.stale', 'diagnostics.failed', 'diagnostics.warned']) {
+        expect(bs('ar', key), isNotEmpty, reason: key);
+        expect(bs('en', key), isNotEmpty, reason: key);
       }
     });
   });

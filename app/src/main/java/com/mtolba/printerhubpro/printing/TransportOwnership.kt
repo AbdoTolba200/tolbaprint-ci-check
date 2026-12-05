@@ -107,8 +107,82 @@ data class IppJobAttributePlan(
      * the user chose. Empty means nothing was substituted. Travels with the plan so the
      * substitution can be recorded on the job instead of happening silently.
      */
-    val scalingNote: String = ""
+    val scalingNote: String = "",
+    /**
+     * One entry per attribute this plan was about to send, saying whether the printer reported the
+     * keyword it carries. Empty only when the plan was built without a report at all.
+     */
+    val attributeChecks: List<AttributeCheck> = emptyList()
 )
+
+/** What the printer reported about one attribute, in the device's own words. Empty is silence. */
+data class ReportedPrintKeywords(
+    val mediaSizes: Set<String> = emptySet(),
+    val mediaSources: Set<String> = emptySet(),
+    val sides: Set<String> = emptySet(),
+    val colorModes: Set<String> = emptySet(),
+    val qualities: Set<String> = emptySet(),
+    val mediaTypes: Set<String> = emptySet()
+)
+
+/** Whether the keyword the plan carries is one the printer actually reported. */
+enum class AttributeCheckStatus {
+    /** The printer reported this keyword for this attribute. */
+    MATCHED,
+
+    /** The printer reported nothing for this attribute: nothing is claimed either way, and the keyword is sent as before. */
+    SILENCE,
+
+    /** The printer reported a list for this attribute and this keyword is not in it: no attribute is sent. */
+    NOT_IN_REPORT,
+
+    /** Nothing was chosen, so nothing is sent. */
+    NOT_CHOSEN,
+
+    /** The engine stores no list for this attribute, so the keyword cannot be checked at all. */
+    NOT_CHECKABLE
+}
+
+data class AttributeCheck(
+    val field: String,
+    val keyword: String,
+    val status: AttributeCheckStatus
+)
+
+/**
+ * Spec 6.3 / 6.20: the same rule for every attribute the plan sends, in one place.
+ *
+ * A printer that reported nothing about an attribute has said neither yes nor no, so the keyword
+ * goes out as it always did and the table records SILENCE. A printer that reported a list and does
+ * not list the keyword has said no, so the attribute is omitted and the printer's own default
+ * applies - never a keyword the device never claimed. Orientation is recorded NOT_CHECKABLE
+ * because no orientation list exists anywhere in the engine.
+ */
+private fun resolveKeyword(
+    field: String,
+    keyword: String,
+    reported: Set<String>?,
+    checks: MutableList<AttributeCheck>
+): String {
+    if (keyword.isBlank()) {
+        checks += AttributeCheck(field, "", AttributeCheckStatus.NOT_CHOSEN)
+        return ""
+    }
+    val words = reported
+        ?.map { it.trim().lowercase(java.util.Locale.US) }
+        ?.filter { it.isNotEmpty() }
+        ?.toSet()
+    if (words.isNullOrEmpty()) {
+        checks += AttributeCheck(field, keyword, AttributeCheckStatus.SILENCE)
+        return keyword
+    }
+    if (keyword.trim().lowercase(java.util.Locale.US) in words) {
+        checks += AttributeCheck(field, keyword, AttributeCheckStatus.MATCHED)
+        return keyword
+    }
+    checks += AttributeCheck(field, keyword, AttributeCheckStatus.NOT_IN_REPORT)
+    return ""
+}
 
 /** Copies is encoded exactly once per IPP job; the value is sanitized here. */
 fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
@@ -126,7 +200,13 @@ fun buildIppJobAttributePlan(
      * device is unknown and the plan behaves exactly as it did before this parameter existed. An
      * empty set is silence, not a denial, and is treated the same as null.
      */
-    reportedScalings: Set<String>? = null
+    reportedScalings: Set<String>? = null,
+    /**
+     * What the printer reported about the other attributes the plan sends, in its own words. Null
+     * means nothing is known and every attribute behaves exactly as it did before this parameter
+     * existed.
+     */
+    reportedKeywords: ReportedPrintKeywords? = null
 ): IppJobAttributePlan {
     val mediaKeyword = when (payload.paperSize) {
         PaperSize.A4 -> "iso_a4_210x297mm"
@@ -239,19 +319,38 @@ fun buildIppJobAttributePlan(
     val pageRangeToken = payload.pageRange.trim().let {
         if (it.equals("all", ignoreCase = true) || it.equals("الكل", true) || it == "*") "" else it
     }
+    // One table for every keyword about to be sent, checked against what the printer reported.
+    val checks = mutableListOf<AttributeCheck>()
+    val finalMedia = resolveKeyword("media", mediaKeyword, reportedKeywords?.mediaSizes, checks)
+    val finalMediaSource = resolveKeyword("mediaSource", mediaSourceKeyword, reportedKeywords?.mediaSources, checks)
+    val finalSides = resolveKeyword("sides", sidesKeyword, reportedKeywords?.sides, checks)
+    val finalColor = resolveKeyword("printColorMode", colorKeyword, reportedKeywords?.colorModes, checks)
+    val finalQuality = resolveKeyword(
+        "printQuality",
+        if (qualityEnum == 0) "" else qualityEnum.toString(),
+        reportedKeywords?.qualities,
+        checks
+    ).toIntOrNull() ?: 0
+    val finalMediaType = resolveKeyword("mediaType", mediaTypeToken, reportedKeywords?.mediaTypes, checks)
+    if (orientationToken.isNotEmpty()) {
+        // No orientation list exists in the engine, so this cannot be checked. It is recorded as
+        // uncheckable and sent as it always was, rather than being called fine or refused.
+        checks += AttributeCheck("orientation", orientationToken, AttributeCheckStatus.NOT_CHECKABLE)
+    }
     return IppJobAttributePlan(
         copies = ippAttributeCopies(copiesOverride ?: payload.copies),
         pageRange = pageRangeToken,
-        media = mediaKeyword,
-        mediaSource = mediaSourceKeyword,
-        sides = sidesKeyword,
-        printColorMode = colorKeyword,
-        printQuality = qualityEnum,
+        media = finalMedia,
+        mediaSource = finalMediaSource,
+        sides = finalSides,
+        printColorMode = finalColor,
+        printQuality = finalQuality,
         printScaling = scalingKeyword,
         scalingNote = scalingNote,
         marginsPreset = payload.margins.trim(),
         orientation = orientationToken,
-        mediaType = mediaTypeToken
+        mediaType = finalMediaType,
+        attributeChecks = checks.toList()
     )
 }
 

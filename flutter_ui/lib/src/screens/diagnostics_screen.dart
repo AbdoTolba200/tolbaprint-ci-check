@@ -12,6 +12,7 @@ import '../widgets/diagnostic_tests_section.dart';
 import '../widgets/queue_and_security.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/fault_explanation_line.dart';
+import '../widgets/diagnostics_reading_line.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
@@ -281,6 +282,18 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   bridge: widget.bridge,
                   printerId: effectiveId,
                 ),
+                // Row 13.3: what this run means, from the statuses the app already
+                // assigned. Local only; the line changes nothing.
+                if (DiagnosticTestVm.listFrom(diag?['tests']).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: DiagnosticsReadingLine(
+                      key: ValueKey('reading-$effectiveId-${_lastRun?.millisecondsSinceEpoch}'),
+                      bridge: widget.bridge,
+                      tests: DiagnosticTestVm.listFrom(diag?['tests']),
+                      lang: Localizations.localeOf(context).languageCode,
+                    ),
+                  ),
                 if (_stepsOf(diag).isNotEmpty)
                   StaggeredEntrance(
                     index: 2,

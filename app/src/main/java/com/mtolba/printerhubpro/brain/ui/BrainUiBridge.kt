@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.brain.ui
 
 import com.mtolba.printerhubpro.brain.AmbiguousDuplex
+import com.mtolba.printerhubpro.brain.DiagnosticsReading
 import com.mtolba.printerhubpro.brain.LocalText
 import com.mtolba.printerhubpro.brain.UnsupportedFinishing
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,6 +34,7 @@ object BrainUiBridge {
     const val METHOD_RESET_SAVED = "resetSavedSuggestions"
     const val METHOD_EXPLAIN_OPTIONS = "explainOptions"
     const val METHOD_EXPLAIN_STATUS = "explainStatus"
+    const val METHOD_EXPLAIN_DIAGNOSTICS = "explainDiagnostics"
 
     val METHODS: Set<String> = setOf(
         METHOD_SUGGEST_SETTINGS,
@@ -44,6 +46,7 @@ object BrainUiBridge {
         METHOD_RESET_SAVED,
         METHOD_EXPLAIN_OPTIONS,
         METHOD_EXPLAIN_STATUS,
+        METHOD_EXPLAIN_DIAGNOSTICS,
     )
 
     /** Keys a settings suggestion may carry. Anything else is dropped. */
@@ -84,6 +87,7 @@ object BrainUiBridge {
                 METHOD_RESET_SAVED -> reset(p)
                 METHOD_EXPLAIN_OPTIONS -> options(p, args)
                 METHOD_EXPLAIN_STATUS -> status(p, args)
+                METHOD_EXPLAIN_DIAGNOSTICS -> diagnostics(p, args)
                 else -> fail("UNKNOWN_METHOD")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -222,6 +226,40 @@ object BrainUiBridge {
         )
     }
 
+    /**
+     * What a diagnostics run means. The app sends only what it already decided about each check:
+     * its status, the cause it assigned, and whether the check was live or from the last discovery.
+     * A check's name and its failure text are free text and are not accepted here at all, so nothing
+     * a printer or a network said can come back as an instruction or leave as a description.
+     *
+     * The reading itself is [DiagnosticsReading], a pure function: no model, no network, no port.
+     */
+    private fun diagnostics(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
+        val raw = args["tests"] as? List<*> ?: return fail("BAD_ARGUMENT")
+        if (raw.isEmpty()) return fail("NONE")
+        if (raw.size > MAX_DIAGNOSTIC_CHECKS) return fail("BAD_ARGUMENT")
+        val findings = raw.mapNotNull { item ->
+            val map = item as? Map<*, *> ?: return@mapNotNull null
+            val status = DIAGNOSTIC_STATUSES[map["status"]?.toString() ?: ""] ?: return@mapNotNull null
+            val fault = DIAGNOSTIC_FAULTS[map["fault"]?.toString() ?: ""] ?: return@mapNotNull null
+            val source = DIAGNOSTIC_SOURCES[map["source"]?.toString() ?: ""] ?: return@mapNotNull null
+            DiagnosticsReading.Finding(status, fault, source)
+        }
+        // A check the app could not classify is dropped, not guessed at; if none survive, nothing.
+        if (findings.isEmpty()) return fail("NONE")
+        val reading = DiagnosticsReading.read(findings)
+        return mapOf(
+            "ok" to true,
+            "headline" to reading.headline,
+            "causes" to reading.causes.map { mapOf("fault" to it.fault, "count" to it.count) },
+            "total" to reading.total,
+            "failed" to reading.failed,
+            "warned" to reading.warned,
+            "unknown" to reading.unknown,
+            "stale" to reading.stale,
+        )
+    }
+
     private fun faultReply(view: FaultView): Map<String, Any?> {
         if (!KEY_REGEX.matches(view.faultKey)) return fail("NONE")
         val actions = view.actionKeys.filter { KEY_REGEX.matches(it) }.take(5)
@@ -282,6 +320,21 @@ object BrainUiBridge {
         "error" to setOf("NONE", "WARNING", "ERROR", "UNKNOWN", "NOT_REPORTED", "UNSUPPORTED"),
     )
 
+    /** Per check, the three codes the app may send. Anything else is dropped, never guessed. */
+    val DIAGNOSTIC_STATUSES: Map<String, DiagnosticsReading.Status> = mapOf(
+        "healthy" to DiagnosticsReading.Status.HEALTHY,
+        "warning" to DiagnosticsReading.Status.WARNING,
+        "critical" to DiagnosticsReading.Status.CRITICAL,
+        "unknown" to DiagnosticsReading.Status.UNKNOWN,
+    )
+    val DIAGNOSTIC_FAULTS: Map<String, DiagnosticsReading.Fault> =
+        DiagnosticsReading.Fault.values().associateBy { it.code }
+    val DIAGNOSTIC_SOURCES: Map<String, DiagnosticsReading.Source> = mapOf(
+        "live" to DiagnosticsReading.Source.LIVE,
+        "stored" to DiagnosticsReading.Source.STORED,
+    )
+
+    const val MAX_DIAGNOSTIC_CHECKS = 200
     const val MAX_OPTION_VALUES = 12
     private val KINDS = setOf("choice", "term", "habit")
 

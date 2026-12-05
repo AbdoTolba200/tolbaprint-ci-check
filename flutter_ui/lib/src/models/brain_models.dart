@@ -739,6 +739,117 @@ class PrinterStatusLineVm {
   }
 }
 
+/// The one thing worth saying about a diagnostics run. Keys only; the wording
+/// lives in `brain_strings`.
+const List<String> kDiagnosticsHeadlines = <String>[
+  'noTests',
+  'printerOffline',
+  'networkUnreachable',
+  'portClosed',
+  'protocolUnsupported',
+  'authFailure',
+  'printerError',
+  'statusNotReported',
+  'failedUnexplained',
+  'warningOnly',
+  'nothingConcluded',
+  'ready',
+];
+
+/// What a run means, and how much of it failed. The reading is made on the
+/// device from the statuses the app already assigned; no model, no network.
+class DiagnosticsReadingVm {
+  const DiagnosticsReadingVm({
+    required this.ok,
+    this.headline = '',
+    this.causes = const <DiagnosticsCauseVm>[],
+    this.total = 0,
+    this.failed = 0,
+    this.warned = 0,
+    this.unknown = 0,
+    this.stale = false,
+  });
+
+  const DiagnosticsReadingVm.none() : this(ok: false);
+
+  final bool ok;
+
+  /// One of [kDiagnosticsHeadlines], or empty when the host sent something else.
+  final String headline;
+  final List<DiagnosticsCauseVm> causes;
+  final int total;
+  final int failed;
+  final int warned;
+  final int unknown;
+
+  /// Every result came from the last discovery: it says what was true then.
+  final bool stale;
+
+  bool get hasContent => ok && headline.isNotEmpty && total > 0;
+
+  factory DiagnosticsReadingVm.fromMap(Map<dynamic, dynamic>? map) {
+    final ok = map?['ok'] == true;
+    final headline = map?['headline']?.toString() ?? '';
+    if (!ok || !kDiagnosticsHeadlines.contains(headline)) {
+      return const DiagnosticsReadingVm.none();
+    }
+    final raw = map?['causes'];
+    final causes = <DiagnosticsCauseVm>[];
+    if (raw is List) {
+      for (final item in raw) {
+        final cause = DiagnosticsCauseVm.fromMap(item);
+        if (cause.fault.isNotEmpty) causes.add(cause);
+      }
+    }
+    int count(String key) {
+      final v = map?[key];
+      return v is num && v >= 0 ? v.toInt() : 0;
+    }
+
+    return DiagnosticsReadingVm(
+      ok: true,
+      headline: headline,
+      causes: causes,
+      total: count('total'),
+      failed: count('failed'),
+      warned: count('warned'),
+      unknown: count('unknown'),
+      stale: map?['stale'] == true,
+    );
+  }
+}
+
+class DiagnosticsCauseVm {
+  const DiagnosticsCauseVm({required this.fault, required this.count});
+
+  /// A cause code the app already separates, or empty when this build does not
+  /// know it: an unknown cause shows no line rather than a guess.
+  final String fault;
+  final int count;
+
+  factory DiagnosticsCauseVm.fromMap(Object? raw) {
+    if (raw is! Map) return const DiagnosticsCauseVm(fault: '', count: 0);
+    final fault = raw['fault']?.toString() ?? '';
+    final n = raw['count'];
+    if (!kDiagnosticsCauses.contains(fault) || n is! num || n <= 0) {
+      return const DiagnosticsCauseVm(fault: '', count: 0);
+    }
+    return DiagnosticsCauseVm(fault: fault, count: n.toInt());
+  }
+}
+
+/// The causes the app already separates (rows 12.4 and 12.5). Never mixed.
+const List<String> kDiagnosticsCauses = <String>[
+  'printer_offline',
+  'network_unreachable',
+  'port_closed',
+  'protocol_unsupported',
+  'auth_failure',
+  'printer_error',
+  'status_not_reported',
+  'not_determined',
+];
+
 class MemoryListVm {
   const MemoryListVm({required this.ok, this.items = const <MemoryItemVm>[]});
 

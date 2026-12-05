@@ -1162,6 +1162,65 @@ object DiscoveryFingerprint {
         return carryForwardJson(storedJson, json)
     }
 
+    /**
+     * §51.15 + §51.3: what a profile stores when a fresh scan replaces the stored evidence.
+     *
+     * [carryForwardJson] alone returns the fresh text, so an "Active verification" line written by
+     * [applyVerification] was dropped at the next scan and the device read as unproven again.
+     * This keeps those lines, with their original source and time, and re-evaluates the band over
+     * the combined evidence.
+     *
+     * - No verification line stored, or no fresh verdict: exactly [carryForwardJson].
+     * - A fresh scan that itself got a protocol answer (IPP or LPD) already proves the device, so
+     *   the old verification line is not added on top: that would count one protocol twice.
+     * - The fresh "connection only" port line is dropped when a verification line is kept, as in
+     *   [applyVerification]: the answer is what that port prior was waiting for.
+     * - The fresh scan's contradictions and probe records are used; each contradiction still costs
+     *   [CONTRADICTION_PENALTY]. The single-layer cap applies.
+     *
+     * Stopgap: this classification rule moves to Rust with the rest of this file.
+     */
+    fun mergeScanKeepingVerification(previousJson: String, freshJson: String): String {
+        val carried = carryForwardJson(previousJson, freshJson)
+        if (freshJson.isBlank() || previousJson.isBlank()) return carried
+        val previous = storedVerdict(previousJson) ?: return carried
+        val fresh = storedVerdict(freshJson) ?: return carried
+        val verified = previous.evidence.filter { it.source.startsWith(VERIFICATION_SOURCE_PREFIX) }
+        if (verified.isEmpty()) return carried
+        val freshProvedProtocol = fresh.evidence.any {
+            it.layer == FingerprintLayer.PROTOCOL && it.source != "" &&
+                !it.source.startsWith("TCP connect") && !it.source.startsWith(VERIFICATION_SOURCE_PREFIX)
+        }
+        if (freshProvedProtocol) return carried
+        val evidence = fresh.evidence.filterNot {
+            it.layer == FingerprintLayer.PROTOCOL && it.claim.startsWith(PORT_ONLY_CLAIM_PREFIX)
+        } + verified
+        var score = evidence.sumOf { it.weight } - CONTRADICTION_PENALTY * fresh.contradictions.size
+        if (evidence.map { it.layer }.distinct().size < 2 && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
+            score = MAX_SCORE_WITHOUT_CROSS_LAYER
+        }
+        score = score.coerceIn(0, 100)
+        val verdict = FingerprintVerdict(
+            confidence = score,
+            band = when {
+                score >= CONFIRMED_THRESHOLD -> DeviceBand.CONFIRMED_PRINTER
+                score >= CANDIDATE_THRESHOLD -> DeviceBand.PRINTER_CANDIDATE
+                else -> DeviceBand.UNKNOWN_DEVICE
+            },
+            evidence = evidence,
+            contradictions = fresh.contradictions,
+            looksLikeNonPrinter = false
+        )
+        var json = evidenceJson(verdict)
+        val probesAt = freshJson.lastIndexOf("\"probes\":[")
+        if (probesAt >= 0 && freshJson.endsWith("}") && json.endsWith("}")) {
+            json = json.dropLast(1) + "," + freshJson.substring(probesAt)
+        }
+        return carryForwardJson(previousJson, json)
+    }
+
+    private const val VERIFICATION_SOURCE_PREFIX = "Active verification"
+
     private const val PORT_ONLY_CLAIM_PREFIX = "Print-range ports accept a connection only"
 
     private val STORED_CONFIDENCE = Regex("\"confidence\":(\\d+)")

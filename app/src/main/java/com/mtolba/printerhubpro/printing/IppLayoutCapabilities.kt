@@ -23,13 +23,7 @@ object IppLayoutCapabilities {
     fun from(attributes: List<Pair<String, String>>): Layout {
         fun tokens(name: String) = attributes.filter { it.first.equals(name, true) }
             .flatMap { it.second.split(',', ';', '\n', '[', ']', ' ') }.map { it.trim() }.filter { it.isNotEmpty() }
-        val mapped = tokens("print-scaling-supported").mapNotNull {
-            when (it.lowercase()) {
-                "fit", "auto-fit" -> "fit"
-                "none" -> "actual"
-                else -> null
-            }
-        }.distinct()
+        val mapped = mapScalings(tokens("print-scaling-supported")) ?: emptyList()
         val perSide = sides.map { side ->
             tokens(side).mapNotNull { it.toIntOrNull() }.filter { it >= 0 }.minOrNull()
         }
@@ -40,10 +34,39 @@ object IppLayoutCapabilities {
         return Layout(mapped.takeIf { it.isNotEmpty() }, margin)
     }
 
+    /**
+     * The one place the printer's own keywords become the engine's names ("fit", "actual"). Keywords with no name
+     * there ("fill", "auto") are not in the result, so the result is never used to say what the printer reported.
+     * Null when nothing maps.
+     */
+    fun mapScalings(keywords: List<String>): List<String>? =
+        keywords.mapNotNull {
+            when (it.trim().lowercase()) {
+                "fit", "auto-fit" -> "fit"
+                "none" -> "actual"
+                else -> null
+            }
+        }.distinct().takeIf { it.isNotEmpty() }
+
+    /**
+     * The scaling modes in the engine's names, derived from the printer's reported keywords
+     * (ippScalingKeywordsReported, stored verbatim). A row written before that key existed still carries the older
+     * mapped list (ippScalingsSupported) and is read from it until the next capability read replaces it.
+     */
     fun storedScalings(capabilitiesJson: String): Set<String>? {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        val raw = storedScalingKeywords(capabilitiesJson)
+        if (raw != null) return mapScalings(raw)?.toSet()
         val arr = obj.optJSONArray("ippScalingsSupported") ?: return null
         val out = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    /** The keywords exactly as the printer reported them, or null when this row never stored them. */
+    fun storedScalingKeywords(capabilitiesJson: String): List<String>? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        val arr = obj.optJSONArray("ippScalingKeywordsReported") ?: return null
+        val out = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
         return out.takeIf { it.isNotEmpty() }
     }
 

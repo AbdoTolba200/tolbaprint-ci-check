@@ -535,6 +535,77 @@ const Map<String, Map<String, String>> _brainStrings = {
   'status.state.WARNING': {'en': 'warning', 'ar': 'تحذير'},
   'status.state.ERROR': {'en': 'error', 'ar': 'خطأ'},
 
+  // ---- diagnostics reading (row 13.3) ----
+  'diagnostics.title': {'en': 'What the checks mean', 'ar': 'معنى نتائج الفحوصات'},
+  'diagnostics.stale': {
+    'en': 'These results are from the last discovery, not a fresh check.',
+    'ar': 'النتايج دي من آخر استكشاف، مش فحص جديد.',
+  },
+  'diagnostics.failed': {
+    'en': '{failed} of {total} checks failed.',
+    'ar': '{failed} من {total} فحص فشل.',
+  },
+  'diagnostics.warned': {
+    'en': '{warned} of {total} checks came back with a warning.',
+    'ar': '{warned} من {total} فحص رجع بتحذير.',
+  },
+  'diagnostics.headline.noTests': {
+    'en': 'The run did not produce any checks to read.',
+    'ar': 'الفحص ما طلّعش أي اختبارات تتقرأ.',
+  },
+  'diagnostics.headline.printerOffline': {
+    'en': 'The printer did not answer. Nothing past that point could be checked.',
+    'ar': 'الطابعة ما ردّتش. اللي بعد النقطة دي ما اتفحصش.',
+  },
+  'diagnostics.headline.networkUnreachable': {
+    'en': 'The app could not reach the printer over the network. Check the network before the printer.',
+    'ar': 'التطبيق مش قادر يوصل للطابعة عن طريق الشبكة. اتأكد من الشبكة قبل الطابعة.',
+  },
+  'diagnostics.headline.portClosed': {
+    'en': 'The printer answered, but the printing port is closed. Check that printing is turned on for it.',
+    'ar': 'الطابعة ردّت، بس منفذ الطباعة مقفول. اتأكد إن الطباعة مفعّلة عليها.',
+  },
+  'diagnostics.headline.protocolUnsupported': {
+    'en': 'The printer speaks a printing language the app cannot use for this job.',
+    'ar': 'الطابعة بتتكلم لغة طباعة التطبيق مش قادر يستخدمها للمهمة دي.',
+  },
+  'diagnostics.headline.authFailure': {
+    'en': 'The printer refused the login. Check the password saved for it.',
+    'ar': 'الطابعة رفضت تسجيل الدخول. راجع كلمة السر المحفوظة لها.',
+  },
+  'diagnostics.headline.printerError': {
+    'en': 'The printer reported an error of its own. Clear it before printing.',
+    'ar': 'الطابعة بلّغت عن خطأ عندها. لازم يتشال قبل الطباعة.',
+  },
+  'diagnostics.headline.statusNotReported': {
+    'en': 'The printer did not report its status, so the app could not check it.',
+    'ar': 'الطابعة ما بلّغتش عن حالتها، فالتطبيق ما قدرش يفحصها.',
+  },
+  'diagnostics.headline.failedUnexplained': {
+    'en': 'A check failed and the app could not tell why.',
+    'ar': 'في فحص فشل والتطبيق مش عارف السبب.',
+  },
+  'diagnostics.headline.warningOnly': {
+    'en': 'Nothing failed, but at least one check came back with a warning.',
+    'ar': 'مفيش حاجة فشلت، بس فحص واحد على الأقل رجع بتحذير.',
+  },
+  'diagnostics.headline.nothingConcluded': {
+    'en': 'The checks came back unknown, so this run concluded nothing either way.',
+    'ar': 'الفحوصات رجعت غير معروفة، فالفحص ده ما استنتجش حاجة في أي اتجاه.',
+  },
+  'diagnostics.headline.ready': {
+    'en': 'Every check passed.',
+    'ar': 'كل الفحوصات نجحت.',
+  },
+  'diagnostics.cause.printer_offline': {'en': 'Printer not answering', 'ar': 'الطابعة مش بترد'},
+  'diagnostics.cause.network_unreachable': {'en': 'Network unreachable', 'ar': 'الشبكة مش متاحة'},
+  'diagnostics.cause.port_closed': {'en': 'Printing port closed', 'ar': 'منفذ الطباعة مقفول'},
+  'diagnostics.cause.protocol_unsupported': {'en': 'Printing language not supported', 'ar': 'لغة الطباعة غير مدعومة'},
+  'diagnostics.cause.auth_failure': {'en': 'Login refused', 'ar': 'تسجيل الدخول مرفوض'},
+  'diagnostics.cause.printer_error': {'en': 'Printer error', 'ar': 'خطأ في الطابعة'},
+  'diagnostics.cause.status_not_reported': {'en': 'Status not reported', 'ar': 'الحالة غير مُبلّغة'},
+  'diagnostics.cause.not_determined': {'en': 'Cause not determined', 'ar': 'السبب غير محدد'},
+
   // Paper sizes.
   'opt.paperSize.A4': {'en': 'A4', 'ar': 'A4'},
   'opt.paperSize.A4.why': {

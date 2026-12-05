@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
 import '../models/brain_models.dart';
+import '../models/diagnostic_test.dart';
 import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
@@ -3382,6 +3383,46 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         ? const PrinterStatusVm.none()
         : PrinterStatusVm.fromMap(raw);
   }
+
+  /// `explainDiagnostics`: what a run means, from the statuses the app already
+  /// assigned to each check. Only codes leave the device; a check's name and its
+  /// failure text are never sent, so nothing a printer said becomes an
+  /// instruction. Local only: no model, no network.
+  Future<DiagnosticsReadingVm> explainDiagnostics(List<DiagnosticTestVm> tests) async {
+    if (tests.isEmpty) return const DiagnosticsReadingVm.none();
+    final raw = await _brainCall('explainDiagnostics', {
+      'tests': [
+        for (final t in tests)
+          {
+            'status': _diagnosticStatusCode(t.status),
+            'fault': _diagnosticFaultCode(t.fault),
+            'source': t.isStored ? 'stored' : 'live',
+          },
+      ],
+    }, 4);
+    return raw == null
+        ? const DiagnosticsReadingVm.none()
+        : DiagnosticsReadingVm.fromMap(raw);
+  }
+
+  static String _diagnosticStatusCode(DiagnosticTestStatus s) => switch (s) {
+        DiagnosticTestStatus.healthy => 'healthy',
+        DiagnosticTestStatus.warning => 'warning',
+        DiagnosticTestStatus.critical => 'critical',
+        DiagnosticTestStatus.unknown => 'unknown',
+      };
+
+  static String _diagnosticFaultCode(DiagnosticFault f) => switch (f) {
+        DiagnosticFault.none => 'none',
+        DiagnosticFault.printerOffline => 'printer_offline',
+        DiagnosticFault.networkUnreachable => 'network_unreachable',
+        DiagnosticFault.portClosed => 'port_closed',
+        DiagnosticFault.protocolUnsupported => 'protocol_unsupported',
+        DiagnosticFault.authFailure => 'auth_failure',
+        DiagnosticFault.printerError => 'printer_error',
+        DiagnosticFault.statusNotReported => 'status_not_reported',
+        DiagnosticFault.notDetermined => 'not_determined',
+      };
 
   /// `getCloudConsentStatus` — fails closed when the host cannot answer.
   Future<BrainConsentVm> getCloudConsent() async {

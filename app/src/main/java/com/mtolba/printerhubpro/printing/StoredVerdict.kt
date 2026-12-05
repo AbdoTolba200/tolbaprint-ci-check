@@ -43,7 +43,10 @@ fun PrinterDevice.storedVerdict(): FingerprintVerdict? {
         snmpModel = modelHint,
         snmpPrinterName = "",
         macAddress = "",
-        macVendor = brandHint,
+        // A brand hint can come from IPP, a device name or the user's own edit. It is not a MAC
+        // address read from the host, so it is never given to the MAC OUI layer: that would credit the
+        // device with evidence nobody observed. The hint stays on the row itself.
+        macVendor = "",
         mdnsServiceType = serviceType,
         mdnsTxtRecords = endpointTxtRecords.lines().filter { it.isNotBlank() },
         reverseDnsName = hostName

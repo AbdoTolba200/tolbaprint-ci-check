@@ -632,4 +632,110 @@ class DiscoveryFingerprintSignalsTest {
         assertTrue(out.endsWith("}"))
         assertTrue(DiscoveryFingerprint.storedVerdict(out) != null)
     }
+
+    private fun macOnly(vendor: String = "HP", at0: Long = at) = DiscoveryFingerprint.evidenceJson(
+        DiscoveryFingerprint.evaluate(
+            FingerprintSignals(ip = "192.168.1.60", observedAtMs = at0, macVendor = vendor, macAddress = "3C:52:82:11:22:33")
+        )
+    )
+
+    private fun verifiedOnce(json: String, protocol: String = "IPP", port: Int = 631) =
+        DiscoveryFingerprint.applyVerification(
+            json,
+            DiscoveryFingerprint.VerificationAnswer(port = port, answered = true, proven = true, protocol = protocol),
+            at + 5_000
+        )
+
+    @Test
+    fun aVerifiedDeviceStaysVerifiedAfterTheNextScan() {
+        val stored = verifiedOnce(macOnly())
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, DiscoveryFingerprint.storedVerdict(stored)!!.band)
+        val fresh = macOnly(at0 = at + 60_000)
+        // Before the fix this was the whole behaviour: the fresh text wins and the proof is gone.
+        assertEquals(
+            DeviceBand.UNKNOWN_DEVICE,
+            DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.carryForwardJson(stored, fresh))!!.band
+        )
+        val merged = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh))!!
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, merged.band)
+        assertEquals(85, merged.confidence)
+        val line = merged.evidence.single { it.source.startsWith("Active verification") }
+        assertEquals("the verification keeps the time it was made", at + 5_000, line.observedAtMs)
+    }
+
+    @Test
+    fun withoutAVerificationTheMergeIsTheOldCarryForward() {
+        val previous = macOnly()
+        val fresh = macOnly(at0 = at + 60_000)
+        assertEquals(
+            DiscoveryFingerprint.carryForwardJson(previous, fresh),
+            DiscoveryFingerprint.mergeScanKeepingVerification(previous, fresh)
+        )
+        assertEquals(fresh, DiscoveryFingerprint.mergeScanKeepingVerification("", fresh))
+        assertEquals(previous, DiscoveryFingerprint.mergeScanKeepingVerification(previous, ""))
+    }
+
+    @Test
+    fun aFreshScanThatProvedTheProtocolItselfIsNotCountedTwice() {
+        val stored = verifiedOnce(macOnly())
+        val fresh = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(
+                    ip = "192.168.1.60", observedAtMs = at + 60_000, macVendor = "HP", macAddress = "3C:52:82:11:22:33",
+                    openPorts = listOf(631), respondingPorts = listOf(631), ippAttributesAnswered = true
+                )
+            )
+        )
+        val merged = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh))!!
+        assertFalse(merged.evidence.any { it.source.startsWith("Active verification") })
+        assertEquals(DiscoveryFingerprint.storedVerdict(fresh)!!.confidence, merged.confidence)
+    }
+
+    @Test
+    fun aFreshPortPriorDoesNotStackOnAKeptVerification() {
+        // 51.27: HP MAC + 9100 only. Verified as RAW earlier: 30 (MAC) + 30 (answer) = 60.
+        // Keeping the fresh "connection only" line too would make 85 and confirm it.
+        val first = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(ip = "192.168.1.61", observedAtMs = at, macVendor = "HP", openPorts = listOf(9100))
+            )
+        )
+        val stored = verifiedOnce(first, protocol = "RAW", port = 9100)
+        val fresh = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(ip = "192.168.1.61", observedAtMs = at + 60_000, macVendor = "HP", openPorts = listOf(9100))
+            )
+        )
+        val merged = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh))!!
+        assertEquals(60, merged.confidence)
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, merged.band)
+        assertFalse(merged.evidence.any { it.claim.startsWith("Print-range ports accept a connection only") })
+    }
+
+    @Test
+    fun aContradictionInTheFreshScanStillCountsAgainstAKeptVerification() {
+        val stored = verifiedOnce(macOnly())
+        val fresh = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(
+                    ip = "192.168.1.60", observedAtMs = at + 60_000, macVendor = "HP", macAddress = "3C:52:82:11:22:33",
+                    openPorts = listOf(80), respondingPorts = listOf(80), httpTitle = "Router Admin Console"
+                )
+            )
+        )
+        val merged = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh))!!
+        assertTrue(merged.contradictions.isNotEmpty())
+        assertEquals(DiscoveryFingerprint.storedVerdict(fresh)!!.contradictions, merged.contradictions)
+        assertFalse(merged.band == DeviceBand.CONFIRMED_PRINTER)
+    }
+
+    @Test
+    fun recordedProbesOfTheFreshScanSurviveTheMerge() {
+        val stored = verifiedOnce(macOnly())
+        val fresh = macOnly(at0 = at + 60_000).dropLast(1) +
+            ",\"probes\":[{\"kind\":\"HTTP_READ\",\"attempt\":1,\"result\":\"ok\",\"durationMs\":9}]}"
+        val out = DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh)
+        assertTrue(out.contains("\"probes\":[{\"kind\":\"HTTP_READ\""))
+        assertTrue(out.endsWith("}"))
+    }
 }

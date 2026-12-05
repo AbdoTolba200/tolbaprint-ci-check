@@ -80,4 +80,33 @@ class StoredVerdictTest {
         assertNull(row.storedVerdict())
         assertEquals("{}", row.withStoredVerdictIfMissing().diagnosticsJson)
     }
+
+    @Test
+    fun aBrandHintAloneIsNeverCountedAsMacEvidence() {
+        // brandHint can come from IPP, a device name or a user edit. No MAC was read here.
+        val row = PrinterDevice(id = "p7", name = "Named HP", ip = "192.168.1.96", lastSeen = at, brandHint = "HP")
+        assertNull(row.storedVerdict())
+        assertEquals("{}", row.withStoredVerdictIfMissing().diagnosticsJson)
+    }
+
+    @Test
+    fun aBrandHintNextToRealEvidenceAddsNoMacLayer() {
+        val row = PrinterDevice(
+            id = "p8",
+            name = "Announced",
+            ip = "192.168.1.97",
+            lastSeen = at,
+            brandHint = "HP",
+            endpointServiceType = "_ipp._tcp.",
+            endpointTxtRecords = "ty=OfficeJet",
+            discoveryChannels = "MDNS"
+        )
+        val verdict = row.storedVerdict()!!
+        assertTrue(verdict.evidence.isNotEmpty())
+        assertTrue(
+            "no MAC OUI line without a MAC that was read",
+            verdict.evidence.none { it.layer == com.mtolba.printerhubpro.core.FingerprintLayer.MAC_OUI }
+        )
+        assertTrue(verdict.evidence.none { it.source.contains("MAC") })
+    }
 }
