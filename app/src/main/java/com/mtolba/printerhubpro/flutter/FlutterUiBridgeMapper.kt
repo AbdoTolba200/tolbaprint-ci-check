@@ -404,6 +404,12 @@ object FlutterUiBridgeMapper {
             online == "ONLINE" -> "Online and reachable.$latency$consumableHint"
             online == "NOT_REPORTED" || online == "UNSUPPORTED" ->
                 "Status not reported yet.$staleness"
+            // Nothing has probed this printer yet, so say that. "No confirmed
+            // connection" is a reachability verdict, and a verdict needs a
+            // probe that failed; the list used to state it before any probe
+            // ran, while the details screen showed the same printer Online.
+            printer.lastSeen <= 0L ->
+                "Not checked yet — open the printer to confirm it is reachable."
             else -> "Status unknown — no confirmed connection.$staleness"
         }
     }

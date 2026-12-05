@@ -576,15 +576,8 @@ class PrinterCard extends StatelessWidget {
     return _PressScale(child: card);
   }
 
-  String _friendlyReadiness(AppLocalizations l10n, String raw) {
-    final value = raw.toLowerCase();
-    if (value.contains('ready') || value.contains('online') || value.contains('جاه')) return l10n.pcStatusReady;
-    if (value.contains('busy') || value.contains('printing')) return l10n.pcStatusBusy;
-    // Spec 50.59: error and unavailable are different states.
-    if (value.contains('error') || value.contains('fault')) return l10n.pcStatusNeedsAttention;
-    if (value.contains('offline')) return l10n.pcStatusUnavailable;
-    return l10n.pcStatusNeedsAttention;
-  }
+  String _friendlyReadiness(AppLocalizations l10n, String raw) =>
+      printerReadinessLabel(l10n, raw);
 
 }
 
@@ -687,6 +680,25 @@ class _PressScaleState extends State<_PressScale> {
   }
 }
 
+
+/// The list card's label for a printer state. An empty or unmapped state is
+/// not a fault: nothing has been confirmed yet, so it reads as unknown instead
+/// of claiming the printer needs attention. The details header words the same
+/// state through [printerOnlineLabelFor]; printer_state_agreement_test.dart
+/// pins the two to the same string.
+String printerReadinessLabel(AppLocalizations l10n, String raw) {
+  final value = raw.toLowerCase();
+  if (value.contains('ready') || value.contains('online') || value.contains('جاه')) {
+    return l10n.pcStatusReady;
+  }
+  if (value.contains('busy') || value.contains('printing')) return l10n.pcStatusBusy;
+  // Spec 50.59: error and unavailable are different states.
+  if (value.contains('error') || value.contains('fault')) {
+    return l10n.pcStatusNeedsAttention;
+  }
+  if (value.contains('offline')) return l10n.pcStatusUnavailable;
+  return l10n.liveStatusUnknown;
+}
 /// Printer image with the shared catalog icon fallback (used by the printer
 /// card and the dashboard hero card — single source, never duplicated).
 /// Network images ride Flutter's default image cache and fade in on the first

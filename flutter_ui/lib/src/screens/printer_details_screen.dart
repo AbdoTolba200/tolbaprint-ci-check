@@ -844,16 +844,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
         : lastSeenText;
   }
 
-  String _onlineLabel(String onlineState) {
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
-    return switch (onlineState.toUpperCase()) {
-      'ONLINE' || 'READY' => ar ? 'متصل' : 'Online',
-      'OFFLINE' => ar ? 'غير متصل' : 'Offline',
-      'BUSY' => ar ? 'مشغولة' : 'Busy',
-      'DEGRADED' => ar ? 'محدودة' : 'Limited',
-      _ => ar ? 'الحالة غير مؤكدة' : 'Status unconfirmed',
-    };
-  }
+  String _onlineLabel(String onlineState) => printerOnlineLabelFor(
+        Localizations.localeOf(context).languageCode == 'ar',
+        onlineState,
+      );
 
   StatusBadgeVariant _onlineVariant(String onlineState) {
     final state = onlineState.toUpperCase();
@@ -1366,6 +1360,19 @@ class _RenamePrinterDialog extends StatefulWidget {
   State<_RenamePrinterDialog> createState() => _RenamePrinterDialogState();
 }
 
+
+/// The details header's status word. Its unknown case is the same word the
+/// list card uses (app_en.arb liveStatusUnknown / app_ar.arb), so one printer
+/// never reads "Unknown status" in the list and something else here.
+String printerOnlineLabelFor(bool arabic, String onlineState) {
+  return switch (onlineState.toUpperCase()) {
+    'ONLINE' || 'READY' => arabic ? 'متصل' : 'Online',
+    'OFFLINE' => arabic ? 'غير متصل' : 'Offline',
+    'BUSY' => arabic ? 'مشغولة' : 'Busy',
+    'DEGRADED' => arabic ? 'محدودة' : 'Limited',
+    _ => arabic ? 'حالة غير معروفة' : 'Unknown status',
+  };
+}
 class _RenamePrinterDialogState extends State<_RenamePrinterDialog> {
   late final TextEditingController _controller =
       TextEditingController(text: widget.initial);
