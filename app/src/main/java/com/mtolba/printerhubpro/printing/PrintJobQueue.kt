@@ -82,6 +82,8 @@ class PrintJobQueue(
     private val pausedPrinters = mutableSetOf<String>()
     /** 34.13: printers that stopped working, with the reason the caller gave. A frozen printer gets no new units. */
     private val frozenPrinters = LinkedHashMap<String, String>()
+    /** When a freeze lapses on its own. A printer absent from this map is frozen until someone lifts it. */
+    private val frozenUntilMs = HashMap<String, Long>()
     private var seq = 0L
 
     /** Returns false when [id] already exists (idempotent enqueue). */
@@ -98,6 +100,7 @@ class PrintJobQueue(
 
     /** Next runnable job for [printerId], marked RUNNING; null if busy, paused, or nothing due. */
     fun takeNext(printerId: String): QueuedJob? = synchronized(lock) {
+        pruneExpiredFreezes()
         if (printerId in pausedPrinters || printerId in frozenPrinters) return null
         if (jobs.values.any { it.printerId == printerId && it.state == QueuedJobState.RUNNING }) return null
         val now = clock()
@@ -227,19 +230,38 @@ class PrintJobQueue(
      * nothing is failed, canceled or requeued here, because what the printer already received may
      * still print. Returns false for a blank id or reason. Freezing twice keeps the first reason.
      */
-    fun freezePrinter(printerId: String, reason: String): Boolean = synchronized(lock) {
+    fun freezePrinter(printerId: String, reason: String, ttlMs: Long? = null): Boolean = synchronized(lock) {
         if (printerId.isBlank() || reason.isBlank()) return false
-        if (printerId !in frozenPrinters) frozenPrinters[printerId] = reason
+        pruneExpiredFreezes()
+        if (printerId !in frozenPrinters) {
+            frozenPrinters[printerId] = reason
+            // 34.13: a freeze the caller can only lift by seeing the fault clear must also lapse on its own, or a
+            // probe that stops running leaves the printer stopped with nobody to explain it. null keeps the old
+            // meaning (no expiry) for a caller that really wants one.
+            if (ttlMs != null) frozenUntilMs[printerId] = clock() + ttlMs.coerceAtLeast(1L) else frozenUntilMs.remove(printerId)
+        }
         true
     }
 
     /** Lifts a freeze. Returns false when the printer was not frozen. Only the caller that saw the fault clear should call it. */
-    fun unfreezePrinter(printerId: String): Boolean = synchronized(lock) { frozenPrinters.remove(printerId) != null }
+    fun unfreezePrinter(printerId: String): Boolean = synchronized(lock) {
+        pruneExpiredFreezes()
+        frozenUntilMs.remove(printerId)
+        frozenPrinters.remove(printerId) != null
+    }
 
-    fun isPrinterFrozen(printerId: String) = synchronized(lock) { printerId in frozenPrinters }
+    fun isPrinterFrozen(printerId: String) = synchronized(lock) { pruneExpiredFreezes(); printerId in frozenPrinters }
 
     /** Why [printerId] is frozen, or null when it is not. */
-    fun freezeReason(printerId: String): String? = synchronized(lock) { frozenPrinters[printerId] }
+    fun freezeReason(printerId: String): String? = synchronized(lock) { pruneExpiredFreezes(); frozenPrinters[printerId] }
+
+    /** Drops every freeze whose time has passed. Called under [lock] before any read of the freeze maps. */
+    private fun pruneExpiredFreezes() {
+        if (frozenUntilMs.isEmpty()) return
+        val now = clock()
+        val expired = frozenUntilMs.filterValues { now >= it }.keys.toList()
+        expired.forEach { frozenUntilMs.remove(it); frozenPrinters.remove(it) }
+    }
 
     fun get(id: String): QueuedJob? = synchronized(lock) { jobs[id] }
     fun snapshot(printerId: String? = null): List<QueuedJob> = synchronized(lock) {

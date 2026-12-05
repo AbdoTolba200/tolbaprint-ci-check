@@ -397,6 +397,9 @@ class PrinterRepository(
      * jobs the print path enqueued.
      */
     private val printJobQueue = PrintJobQueueHolder.queue
+
+    /** 34.13: the one writer of printer freezes; see [com.mtolba.printerhubpro.printing.SendFreezes]. */
+    private val sendFreezes = com.mtolba.printerhubpro.printing.SendFreezes(printJobQueue)
     // Spec 33.5: the queue's health and audit, taken over the snapshot this process holds. The
     // controller keeps nothing between calls, so the previous snapshot lives with the queue.
     // 33.6 / spec 29: the audit trail survives a restart (B5 hook).
@@ -2128,15 +2131,13 @@ class PrinterRepository(
     fun freezePrinterSends(printerId: String, reason: String): Map<String, Any?> {
         if (printerId.isBlank()) return mapOf("ok" to false, "error" to "PRINTER_REQUIRED")
         val why = reason.ifBlank { "stopped answering" }
-        com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printerId, why)
-        // 34.13: the queue holds the printer's waiting jobs too; nothing already sent is failed or re-queued.
-        printJobQueue.freezePrinter(printerId, why)
+        // 34.13: both registries, one expiry; nothing already sent is failed or re-queued.
+        sendFreezes.freeze(printerId, why)
         return getFrozenPrinters()
     }
 
     fun unfreezePrinterSends(printerId: String): Map<String, Any?> {
-        com.mtolba.printerhubpro.network.PrinterSendFreeze.unfreeze(printerId)
-        printJobQueue.unfreezePrinter(printerId)
+        sendFreezes.unfreeze(printerId)
         return getFrozenPrinters()
     }
 
@@ -3320,12 +3321,12 @@ class PrinterRepository(
         val action = ProbeFreezeRules.decide(pingOk, printJobQueue.freezeReason(printerId))
         val entry = when (action) {
             ProbeFreezeRules.Action.FREEZE ->
-                if (printJobQueue.freezePrinter(printerId, ProbeFreezeRules.REASON))
+                if (sendFreezes.freeze(printerId, ProbeFreezeRules.REASON))
                     com.mtolba.printerhubpro.printing.PrintQueueHealth.automaticDecision(
                         nowMs, "printer:$printerId", "froze new sends", listOf(ProbeFreezeRules.CODE_UNREACHABLE)
                     ) else null
             ProbeFreezeRules.Action.UNFREEZE ->
-                if (printJobQueue.unfreezePrinter(printerId))
+                if (sendFreezes.unfreeze(printerId))
                     com.mtolba.printerhubpro.printing.PrintQueueHealth.automaticDecision(
                         nowMs, "printer:$printerId", "released new sends", listOf(ProbeFreezeRules.CODE_ANSWERED_AGAIN)
                     ) else null
@@ -7221,8 +7222,7 @@ class PrinterRepository(
         }
         rememberTransport(submissionId, finalResult)
         if (finalResult.outcome == "uncertain" && !resendConfirmed) {
-            com.mtolba.printerhubpro.network.PrinterSendFreeze.freeze(printer.id, "the last job's outcome is unknown")
-            printJobQueue.freezePrinter(printer.id, "the last job's outcome is unknown")
+            sendFreezes.freeze(printer.id, "the last job's outcome is unknown")
         }
         if (finalResult.ok && finalResult.jobId > 0) {
             rememberIppJobTracking(
