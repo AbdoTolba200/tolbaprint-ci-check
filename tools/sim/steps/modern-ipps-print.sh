@@ -1082,38 +1082,89 @@ print("reason=%s" % reason)
 PY2
 }
 
-set_default_printer() {
-  # set_default_printer: Printers -> the printer's card overflow menu -> "Set as default
-  # printer", then back to the share card.
-  # [source] printer_card.dart:643-645 is the card's PopupMenuButton (more_vert, tooltip
-  # printerMenuDetails), :174 the item printerMenuSetDefault; app_en.arb:590
-  # "Set as default printer", app_ar.arb:761 "تعيين كطابعة افتراضية". The action is
-  # confirm-free by design (printer_card.dart:256).
-  local ok=1
-  if ! tap_nav 2; then
-    note "set default: the Printers destination could not be opened; the top window and any dialog on it are named on the nav line above"
+picker_row() {
+  # picker_row <raw xml>: the row to tap after "Choose a printer", as "<how><TAB><value>"
+  # where how is text, desc or none. The row is picked by what it says - the printer's name,
+  # then its address - and only then by the app's own row key, and only when exactly one row
+  # carries it. Never by position: picking the first row in a list of printers is a guess.
+  python3 - "$1" "$FRIENDLY_NAME" "$SIM_HOST" <<'PY3'
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception as exc:
+    print("none\tcould not read the dump: %s" % exc)
+    sys.exit(0)
+name, host = sys.argv[2], sys.argv[3]
+nodes = [((n.get("text") or "").strip(), (n.get("content-desc") or "").strip())
+         for n in root.iter("node")]
+for wanted in (name, host):
+    if not wanted:
+        continue
+    for text, desc in nodes:
+        if wanted in text:
+            print("text\t%s" % text)
+            sys.exit(0)
+    for text, desc in nodes:
+        if wanted in desc:
+            print("desc\t%s" % desc)
+            sys.exit(0)
+keyed = [desc for _text, desc in nodes if desc.startswith("share-pick")]
+if len(keyed) == 1:
+    print("desc\t%s" % keyed[0])
+    sys.exit(0)
+if keyed:
+    print("none\t%d rows carry a share-pick key and none of them names %s, so picking one would be a guess: %s"
+          % (len(keyed), name, ", ".join(keyed[:5])))
+    sys.exit(0)
+print("none\tno row on this screen names %s or %s and no row carries a share-pick key"
+      % (name, host))
+PY3
+}
+
+share_pick_printer() {
+  # share_pick_printer: the card's own route to a default printer. "Choose a printer" opens
+  # a sheet of saved printers over the card; picking this printer sets it as the default and
+  # re-selects it on the card, and the card's Print turns enabled.
+  # [source] confirmSelectPrinterCta is "Choose a printer" / "اختيار طابعة"
+  #   (flutter_ui/lib/src/screens/print_flow_shared.dart:126-129).
+  # [evidence] the 07:0x run's raw card dump carries desc='Choose a printer' beside
+  #   desc='Print' (disabled), desc='Edit' and desc='Cancel'.
+  # Nothing here leaves the card: the picker is a sheet over it. If the app instead
+  # navigates away, that is reported by the caller, which re-reads the card.
+  local f choice how value
+  if ! tap_label "اختيار طابعة" "Choose a printer"; then
+    note "share route: the card shows no 'Choose a printer' control"
     return 1
   fi
   sleep 2
-  if ! row_visible "$FRIENDLY_NAME" "$SIM_HOST" "$MODEL_HINT"; then
-    note "set default: no printer row on the Printers screen (looked in the $ROW_WHERE)"
-    return 1
-  fi
-  if tap_label "التفاصيل" "Details"; then
-    sleep 1
-    if tap_label "تعيين كطابعة افتراضية" "Set as default printer"; then
-      sleep 2
-      ok=0
-    else
-      note "set default: the card's overflow menu opened but offers no 'Set as default printer' entry"
-    fi
-  else
-    note "set default: the printer card has no overflow control to open (its tooltip is printerMenuDetails, 'Details')"
-  fi
-  # back to the share card: it lives in the Jobs section (AppSection.shareConfirm)
-  tap_nav 3 > /dev/null 2>&1 || true
-  sleep 2
-  return "$ok"
+  f=$(dump_tree print-share-picker)
+  choice=$(picker_row "$f")
+  how=${choice%%$'\t'*}
+  value=${choice#*$'\t'}
+  case "$how" in
+    text)
+      if ui tap-text "$value" --exact > /dev/null 2>&1 || ui tap-text "$value" > /dev/null 2>&1; then
+        note "share route: chose the printer row by its text '$value' in the picker"
+        sleep 2
+        return 0
+      fi
+      note "share route: the picker lists a row reading '$value' but it did not respond to a tap"
+      return 1
+      ;;
+    desc)
+      if ui tap-desc "$value" --exact > /dev/null 2>&1 || ui tap-desc "$value" > /dev/null 2>&1; then
+        note "share route: chose the printer row by its description '$value' in the picker"
+        sleep 2
+        return 0
+      fi
+      note "share route: the picker lists a row with description '$value' but it did not respond to a tap"
+      return 1
+      ;;
+    *)
+      note "share route: 'Choose a printer' opened a screen where no printer row can be identified: $value"
+      return 1
+      ;;
+  esac
 }
 
 stop_blocked() {
@@ -1170,38 +1221,49 @@ elif share_card; then
     fi
   else
     # Print is disabled and the card says why. Spec row 50.3: the share lands on one confirm
-    # screen with the default printer on it, and Edit opens the full path. So the two routes
-    # the app itself offers are: make a printer the default, or take Edit.
+    # screen with the default printer on it, and Edit opens the full path. Both routes that
+    # exist ON THE CARD are tried here, in that order, and nothing navigates away from it: a
+    # nav tap loses the shared document, and the 07:0x run proved it - set_default_printer
+    # ended with a Jobs tap, the card was gone, and the step still wrote that it had fallen
+    # back to Edit without ever trying it. That line is gone; every route below is either
+    # attempted and reported, or reported as not attempted with the reason.
     note "share landing: Print is $print_state on the card; the app's own reason is '${reason:-none}'. 'Page count not known yet' is not treated as a defect: no spec row says what to show when the count is unknown"
-    if set_default_printer; then
-      note "share route: set the printer as default from its card menu, then came back to the share card"
+    if share_pick_printer; then
       if share_card; then
-        facts=$(share_card_facts "$(dump_tree print-share-card-again)")
+        facts=$(share_card_facts "$(dump_tree print-share-card-picked)")
         print_state=$(printf '%s\n' "$facts" | sed -n 's/^print=//p')
+        reason=$(printf '%s\n' "$facts" | sed -n 's/^reason=//p')
+        note "share route: picked the printer from the card's own picker; the card is back and its Print control is now $print_state (card says: ${reason:-nothing})"
         if [ "$print_state" = enabled ]; then
-          tap_label "طباعة" "Print" || true
-          if wait_any "معاينة المستند" "Document preview" 20 preview; then
-            PREVIEW_REACHED=yes
-            pass modern-ipps-print "after setting the printer as default, the share card's Print opened the preview screen"
-            summary "preview: opened from the share card after setting a default printer"
+          if tap_label "طباعة" "Print"; then
+            if wait_any "معاينة المستند" "Document preview" 20 preview; then
+              PREVIEW_REACHED=yes
+              pass modern-ipps-print "the card's own printer picker set a default and its Print opened the preview screen"
+              summary "preview: opened from the card after choosing the printer there"
+            else
+              note "share route: Print on the card was tapped and neither the preview nor the settings screen appeared within 20s"
+            fi
+          else
+            note "share route: Print is enabled on the card but did not respond to a tap"
           fi
-        else
-          note "share route: the card still shows Print $print_state after a default printer was set"
         fi
       else
-        note "share route: after setting the default printer the share card was no longer on screen"
+        note "share route: 'Choose a printer' did not leave the card on screen, so its Print cannot be used from here"
       fi
-    else
-      note "share route: no default printer could be set from the Printers screen; falling back to the card's Edit"
     fi
+    # Route 2, still on the card: Edit opens the full path (spec row 50.3).
     if [ "$PREVIEW_REACHED" = no ]; then
-      if share_card && tap_label "تحرير" "Edit" && wait_any "معاينة المستند" "Document preview" 15 preview; then
+      if ! share_card; then
+        shot "modern-ipps-print-card-gone"
+        stop_blocked "the share-confirm card is no longer on screen, so its Edit cannot be tried. The screen now shows: $(top_labels "$(dump_screen print-after-picker)"). Nothing was attempted from here, because every route below needs the card."
+      fi
+      if tap_label "تحرير" "Edit" && wait_any "معاينة المستند" "Document preview" 15 preview; then
         PREVIEW_REACHED=yes
         pass modern-ipps-print "the share-confirm card's Edit opened the preview screen"
         summary "preview: opened from the share-confirm card's Edit"
       else
         shot "modern-ipps-print-share-card-blocked"
-        stop_blocked "the app landed on its share-confirm card and blocks printing with its own reason: '${reason:-no reason given}'. Print is $print_state on that card; setting a default printer and the card's Edit route both failed to reach the preview, so no job can be sent from this build. Screen: $ARTIFACTS/screen-print-share-card.txt"
+        stop_blocked "the app landed on its share-confirm card and blocks printing with its own reason: '${reason:-no reason given}'. Print is $print_state; the card's own printer picker and its Edit route were both tried and neither reached the preview, so no job can be sent from this build. Screen: $ARTIFACTS/screen-print-share-card.txt"
       fi
     fi
   fi
