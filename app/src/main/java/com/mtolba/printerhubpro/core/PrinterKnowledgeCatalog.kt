@@ -118,38 +118,40 @@ class PrinterKnowledgeCatalog private constructor(
             ?.first
     }
 
+    /**
+     * Exact lookup by model name. The normalized text must equal a normalized alias of exactly one model; a partial or
+     * shared-token overlap is NOT a match, and two models that share the alias give null. Null means "not in this
+     * catalog", never a guess. A shown model that is only similar to the real one (a laser layout on an ink tank) is
+     * worse than showing none. [preferredVendor], when set, limits the search to that vendor.
+     */
     fun bestModelMatch(identityText: String, preferredVendor: String = ""): ModelEntry? {
         val key = identityText.normalizeIdentityKey()
         if (key.isBlank()) return null
-        val preferred = preferredVendor.trim().lowercase(Locale.US)
-        return allModels()
-            .asSequence()
-            .filter { preferred.isBlank() || it.vendor.equals(preferredVendor, true) }
-            .map { model ->
-                val score = model.aliases.maxOfOrNull { alias -> aliasScore(key, alias.normalizeIdentityKey()) } ?: 0
-                model to score
-            }
-            .filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<ModelEntry, Int>> { it.second }.thenByDescending { it.first.canonicalName.length })
-            .map { it.first }
-            .firstOrNull()
+        return exactModels(key, preferredVendor).singleOrNull()
     }
 
+    /**
+     * Each field is matched on its own, never joined into one blob. Only fields that carry a model name are used:
+     * what the printer reported (modelHint) and the names the user, the web page title and the device name give.
+     * catalogModelName is an earlier catalog answer and brandHint, webServer, vendorProfile, deviceKind and
+     * lastStatusDetails are not model names, so none of them is evidence. If the fields name different models, or one
+     * field is ambiguous, the result is null.
+     */
     fun bestModelMatch(printer: PrinterDevice): ModelEntry? {
-        val identityBlob = listOf(
-            printer.catalogModelName,
-            printer.modelHint,
-            printer.brandHint,
-            printer.name,
-            printer.customName,
-            printer.webTitle,
-            printer.webServer,
-            printer.vendorProfile,
-            printer.deviceKind,
-            printer.lastStatusDetails
-        ).filter { it.isNotBlank() }.joinToString(" ")
-        return bestModelMatch(identityBlob, printer.brandHint)
+        val hits = listOf(printer.modelHint, printer.name, printer.customName, printer.webTitle)
+            .map { it.normalizeIdentityKey() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .map { exactModels(it, printer.brandHint) }
+            .filter { it.isNotEmpty() }
+        if (hits.isEmpty() || hits.any { it.size != 1 }) return null
+        return hits.map { it.single().canonicalName to it.single() }.distinctBy { it.first }.singleOrNull()?.second
     }
+
+    private fun exactModels(key: String, preferredVendor: String): List<ModelEntry> =
+        allModels()
+            .filter { preferredVendor.isBlank() || it.vendor.equals(preferredVendor.trim(), true) }
+            .filter { model -> model.aliases.any { alias -> alias.normalizeIdentityKey() == key } }
 
     /**
      * 46.2: the catalog is keyed by company, model and Device ID. This looks a model up by the Device ID the printer
@@ -282,17 +284,3 @@ private fun String.normalizeIdentityKey(): String =
         .replace(Regex("""\b(series|printer|network|wireless|wifi|all in one|allinone)\b"""), " ")
         .replace(Regex("""\s+"""), " ")
         .trim()
-
-private fun aliasScore(identity: String, alias: String): Int {
-    if (identity.isBlank() || alias.isBlank()) return 0
-    if (identity == alias) return 100
-    val aliasTokens = alias.split(' ').filter { it.isNotBlank() }
-    val identityTokens = identity.split(' ').filter { it.isNotBlank() }.toSet()
-    var score = 0
-    aliasTokens.forEach { token ->
-        if (identityTokens.contains(token)) score += 14
-    }
-    if (identity.contains(alias)) score += 55
-    if (alias.contains(identity)) score += 20
-    return score
-}
