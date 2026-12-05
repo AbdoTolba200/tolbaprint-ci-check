@@ -4062,7 +4062,6 @@ class PrinterRepository(
                 }
                 val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                 registerSuccess(
-                    submissionKey = submissionKey,
                     printer,
                     "Text",
                     finalProtocol,
@@ -4074,7 +4073,8 @@ class PrinterRepository(
                     text.lineSequence().count().coerceAtLeast(1),
                     trackedPayload,
                     retried,
-                    "Queue state: immediate"
+                    "Queue state: immediate",
+                    submissionKey = submissionKey,
                 )
                 rememberLastTextJob(printer.id, finalProtocol, text, submissionKey, documentHash, trackedPayload)
                 logPipeline(submissionId, "submission finished status=SUCCESS protocol=$finalProtocol durationMs=${System.currentTimeMillis() - started}")
@@ -4114,7 +4114,6 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
-                            submissionKey = submissionKey,
                             printer,
                             "Text",
                             protocols.firstOrNull(),
@@ -4126,7 +4125,8 @@ class PrinterRepository(
                             text.lineSequence().count().coerceAtLeast(1),
                             trackedPayload,
                             protocols.size > 1,
-                            cause.stackTraceToString().take(1200)
+                            cause.stackTraceToString().take(1200),
+                            submissionKey = submissionKey,
                         )
                     }
                 }
@@ -4417,7 +4417,6 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
-                            submissionKey = submissionKey,
                             printer,
                             "Prepared files",
                             protocols.firstOrNull(),
@@ -4429,7 +4428,8 @@ class PrinterRepository(
                             0,
                             trackedPayload,
                             protocols.size > 1,
-                            cause.stackTraceToString().take(1200)
+                            cause.stackTraceToString().take(1200),
+                            submissionKey = submissionKey,
                         )
                     }
                 }
@@ -4529,7 +4529,6 @@ class PrinterRepository(
                     }
                     val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                     registerSuccess(
-                        submissionKey = submissionKey,
                         printer,
                         name,
                         finalProtocol,
@@ -4541,7 +4540,8 @@ class PrinterRepository(
                         guessPageCount(name, bytes),
                         trackedPayload,
                         retried,
-                        "Queue state: immediate"
+                        "Queue state: immediate",
+                        submissionKey = submissionKey,
                     )
                     rememberLastFileJob(printer.id, finalProtocol, name, bytes, submissionKey, documentHash, trackedPayload)
                 }
@@ -4578,7 +4578,6 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
-                            submissionKey = submissionKey,
                             printer,
                             "Files",
                             protocols.firstOrNull(),
@@ -4590,7 +4589,8 @@ class PrinterRepository(
                             0,
                             trackedPayload,
                             protocols.size > 1,
-                            cause.stackTraceToString().take(1200)
+                            cause.stackTraceToString().take(1200),
+                            submissionKey = submissionKey,
                         )
                     }
                 }
