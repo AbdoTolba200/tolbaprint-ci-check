@@ -16,6 +16,15 @@ pub mod port_prober;
 pub mod protocol_detector;
 pub mod scan_policy;
 
+// Doc 08: the probe's decoded answer content, re-exported here so the
+// verification path reads the evidence from one place instead of the protocol
+// label. Defined in adaptive_probe.rs because that file is compiled verbatim
+// by the wire tests and must stay free of crate-internal imports.
+pub use adaptive_probe::{
+    identifies_as_printer, is_printer_signal, AnswerContent, LpdQueueState, PjlInfoId,
+    PrinterAttributes,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

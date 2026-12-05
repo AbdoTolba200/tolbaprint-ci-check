@@ -89,6 +89,153 @@ const MAX_CONCURRENCY: usize = 8;
 const MAX_TIMEOUT_MS: i32 = 30_000;
 
 // ---------------------------------------------------------------------------
+// What a reply contained
+// ---------------------------------------------------------------------------
+
+/// Doc 08 section 1: what a probe answer actually contained.
+///
+/// `ProbeReport::protocol` is a label, and a label is not evidence. This is the
+/// evidence: every variant is produced by a parser that read bytes off the
+/// wire, and the variant names the one conclusion that parser was allowed to
+/// draw from them. An open port produces exactly one variant, `ConnectOnly`,
+/// and neither predicate below accepts it.
+///
+/// Two identifying variants can only be built through their constructors
+/// ([`AnswerContent::printer_attributes`], [`AnswerContent::pjl_info_id`])
+/// because their conditions are load-bearing: an identifying answer is the
+/// only thing that may clear a not-a-printer label. `LpdQueueState`'s
+/// condition is the shape of a multi-line RFC 1179 6.2 reply, which only the
+/// parser that read it can witness, so that condition is stated where the
+/// parser builds the value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnswerContent {
+    /// An IPP/IPPS Get-Printer-Attributes reply: status 0x0000-0x00FF,
+    /// attribute groups decoded, and at least one of `printer-name` or
+    /// `printer-make-and-model` decoded non-empty. Those two are the only
+    /// attributes the request asks for (`build_ipp_get_printer_attributes_request`).
+    PrinterAttributes(PrinterAttributes),
+    /// A parseable IPP header (0x01 0x01 or 0x01 0x02, at least 8 bytes) with
+    /// no printer-description attribute decoded, or a non-success status.
+    /// Answering as IPP is not describing a printer.
+    IppStatusOnly(u16),
+    /// An HTTP response that mentions IPP (content-type `application/ipp`,
+    /// status 426, or an IPP-magic body) with no POST confirmation. Nothing was
+    /// asked of the IPP layer, so nothing about a printer was answered.
+    IppGetMarkers,
+    /// A reply that parses as `@PJL INFO ID`, carrying the model string the
+    /// device stated.
+    PjlInfoReply(PjlInfoId),
+    /// A well-formed RFC 1179 6.2 reply to op 03 or 04: a 0x00 status byte,
+    /// then the queue-name line and zero or more job lines, each LF-terminated,
+    /// ending with an empty line; or 0x01 followed by a diagnostic line.
+    LpdQueueState(LpdQueueState),
+    /// A bare status byte with no message - the whole of what the probe gets
+    /// from an LPD-style service that will not say more. That is what op 01
+    /// produced, and it identified nothing.
+    LpdAck(u8),
+    /// HTTP body text naming a printer model.
+    WebPageModelText(String),
+    /// Bytes the server sent unasked.
+    Banner,
+    /// TCP connect succeeded, with or without our probe bytes tolerated, and
+    /// nothing decoded. An open port is not an answer.
+    ConnectOnly,
+    /// Bytes came back and nothing decoded.
+    Unparsed,
+}
+
+/// A decoded IPP Get-Printer-Attributes answer. At least one of the two fields
+/// is non-empty, and [`AnswerContent::printer_attributes`] is the only way to
+/// build one: an empty attribute is an absent attribute, and a header with no
+/// attribute groups is `IppStatusOnly`, never this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrinterAttributes {
+    pub printer_name: Option<String>,
+    pub make_and_model: Option<String>,
+}
+
+/// A decoded `@PJL INFO ID` answer: the model string the device stated,
+/// non-empty and trimmed by construction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PjlInfoId(pub String);
+
+/// A decoded RFC 1179 6.2 queue-state reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LpdQueueState {
+    /// The queue the reply describes, when the reply names one.
+    pub queue: Option<String>,
+    /// How many job lines the reply carried (zero is a valid, empty queue).
+    pub job_lines: usize,
+}
+
+impl AnswerContent {
+    /// The only way to build [`AnswerContent::PrinterAttributes`].
+    ///
+    /// Returns `None` unless at least one of the two attributes the request
+    /// asked for came back non-empty. Values are trimmed, and a blank value is
+    /// treated as absent, so a reply that echoes whitespace cannot become an
+    /// identifying answer.
+    pub fn printer_attributes(
+        printer_name: Option<String>,
+        make_and_model: Option<String>,
+    ) -> Option<Self> {
+        fn clean(value: Option<String>) -> Option<String> {
+            value
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        }
+        let name = clean(printer_name);
+        let model = clean(make_and_model);
+        if name.is_none() && model.is_none() {
+            return None;
+        }
+        Some(AnswerContent::PrinterAttributes(PrinterAttributes {
+            printer_name: name,
+            make_and_model: model,
+        }))
+    }
+
+    /// The only way to build [`AnswerContent::PjlInfoReply`]. An empty or blank
+    /// model string is not a reply, and an echo of our own bytes is not a reply
+    /// at all - that decision belongs to the parser that read them.
+    pub fn pjl_info_id(model: String) -> Option<Self> {
+        let model = model.trim().to_string();
+        if model.is_empty() {
+            None
+        } else {
+            Some(AnswerContent::PjlInfoReply(PjlInfoId(model)))
+        }
+    }
+}
+
+/// Doc 08 section 0: the only thing that may clear a not-a-printer label, and
+/// the only thing that may lift a device on the strength of one answer.
+/// True for exactly the three variants a device produces by describing itself.
+pub fn identifies_as_printer(content: &AnswerContent) -> bool {
+    matches!(
+        content,
+        AnswerContent::PrinterAttributes(_)
+            | AnswerContent::PjlInfoReply(_)
+            | AnswerContent::LpdQueueState(_)
+    )
+}
+
+/// Doc 08 section 0: may add evidence weight, and may make a host
+/// printer-related when nothing contradicts it, and can never clear a verdict.
+/// Every variant that identifies is also a signal; `ConnectOnly` and `Unparsed`
+/// add nothing at all.
+pub fn is_printer_signal(content: &AnswerContent) -> bool {
+    identifies_as_printer(content)
+        || matches!(
+            content,
+            AnswerContent::WebPageModelText(_)
+                | AnswerContent::Banner
+                | AnswerContent::IppStatusOnly(_)
+                | AnswerContent::LpdAck(_)
+        )
+}
+
+// ---------------------------------------------------------------------------
 // Public report
 // ---------------------------------------------------------------------------
 
@@ -1771,6 +1918,74 @@ fn clamp_conf(value: u32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Doc 08 section 0: the two predicates ARE the rule, so they are asserted
+    /// over every variant rather than over the ones a probe happens to produce
+    /// today. A variant that moves from signal to identifying changes what the
+    /// system is willing to believe about a device, and this is the test that
+    /// fails when it moves.
+    #[test]
+    fn answer_content_predicates_are_the_rule_for_every_variant() {
+        let attributes =
+            AnswerContent::printer_attributes(Some("HP LaserJet 400".to_string()), None)
+                .expect("one non-empty attribute must build PrinterAttributes");
+        let pjl = AnswerContent::pjl_info_id("HP LaserJet 400".to_string())
+            .expect("a non-empty model must build PjlInfoReply");
+
+        // (content, identifies as a printer, counts as a printer signal)
+        let table = vec![
+            (attributes, true, true),
+            (AnswerContent::IppStatusOnly(0x0000), false, true),
+            (AnswerContent::IppGetMarkers, false, false),
+            (pjl, true, true),
+            (
+                AnswerContent::LpdQueueState(LpdQueueState {
+                    queue: Some("lp".to_string()),
+                    job_lines: 0,
+                }),
+                true,
+                true,
+            ),
+            (AnswerContent::LpdAck(0x00), false, true),
+            (
+                AnswerContent::WebPageModelText("HP LaserJet 400".to_string()),
+                false,
+                true,
+            ),
+            (AnswerContent::Banner, false, true),
+            (AnswerContent::ConnectOnly, false, false),
+            (AnswerContent::Unparsed, false, false),
+        ];
+
+        for (content, identifies, signal) in table {
+            assert_eq!(
+                identifies_as_printer(&content),
+                identifies,
+                "identifies_as_printer is wrong for {content:?}"
+            );
+            assert_eq!(
+                is_printer_signal(&content),
+                signal,
+                "is_printer_signal is wrong for {content:?}"
+            );
+            if identifies {
+                assert!(signal, "an identifying answer is always a signal: {content:?}");
+            }
+        }
+
+        // An open port is not an answer: the one variant a bare connection
+        // produces satisfies neither predicate.
+        assert!(!identifies_as_printer(&AnswerContent::ConnectOnly));
+        assert!(!is_printer_signal(&AnswerContent::ConnectOnly));
+
+        // An empty value is an absent value, so it cannot build an identifying
+        // answer at all - not even a value that is only whitespace.
+        assert!(AnswerContent::printer_attributes(None, None).is_none());
+        assert!(AnswerContent::printer_attributes(Some("   ".to_string()), None).is_none());
+        assert!(AnswerContent::printer_attributes(None, Some("\t\n ".to_string())).is_none());
+        assert!(AnswerContent::pjl_info_id(String::new()).is_none());
+        assert!(AnswerContent::pjl_info_id(" \r\n ".to_string()).is_none());
+    }
 
     #[test]
     fn vendor_tokens_use_word_boundaries_for_short_tokens() {
