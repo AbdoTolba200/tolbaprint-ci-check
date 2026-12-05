@@ -132,7 +132,9 @@ void main() {
   });
 
   testWidgets('a pick rebuilds the plan for that printer and the button sends it', (tester) async {
-    plan = {'ok': true, 'plan': planMap(targetPrinterId: 'prn-2')};
+    // Open on a plan that continues on prn-1. The picker offers where else the job could continue, so prn-2 is only
+    // offered when the plan does not already target it - the setup has to match the rule the test is testing.
+    plan = {'ok': true, 'plan': planMap(targetPrinterId: 'prn-1')};
     await openSheet(tester, TolbaBridge());
     await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
     await tester.pump();
