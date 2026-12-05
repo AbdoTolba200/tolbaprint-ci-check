@@ -732,5 +732,70 @@
   "jobDetailsNoJobBody": "Open a job from the jobs list to see its details.",
   "jobDetailsOpenLive": "Open live monitor",
   "settingsModeSimpleNote": "Simple mode shows the main options and fills in the printer's defaults for you.",
-  "settingsModeAdvancedNote": "Advanced mode adds protocol, media type, scaling and technical details. It uses the same data as Simple mode."
+  "settingsModeAdvancedNote": "Advanced mode adds protocol, media type, scaling and technical details. It uses the same data as Simple mode.",
+  "discoveryCovJoin": ", ",
+  "discoveryCovHosts": "{hosts} addresses",
+  "@discoveryCovHosts": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovRange": "range {range}",
+  "@discoveryCovRange": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovSweptTitle": "No printer was found in the range that was searched",
+  "discoveryCovSweptBody": "Searched: {covered}. No printer answered.",
+  "@discoveryCovSweptBody": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovSweptBodyBare": "The search finished and no printer answered.",
+  "discoveryCovPartialTitle": "Partial search: this does not mean there are no printers",
+  "discoveryCovPartialOnly": "Only searched: {covered}.",
+  "@discoveryCovPartialOnly": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovPartialOnlyOf": "Only searched: {covered} of a /{length} network.",
+  "@discoveryCovPartialOnlyOf": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovPartialUnreported": "How much was searched was not reported.",
+  "discoveryCovPartialTimeout": "The search stopped before it finished because its time ran out.",
+  "discoveryCovPartialRest": "The rest of the network was not searched.",
+  "discoveryCovUnavailTitle": "No search was started",
+  "discoveryCovUnavailBody": "No attempt was made, so there is no result. Check that the device is on a network, then try again.",
+  "discoveryCovRefusedTitle": "The search did not start because the range was refused",
+  "discoveryCovRefusedBody": "No address was searched because the range {range} was not accepted. Correct the range, then try again.",
+  "@discoveryCovRefusedBody": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovRefusedBodyBare": "No address was searched because the range supplied was not accepted. Correct the range, then try again.",
+  "discoveryCovSrcOverride": "This range is one you set.",
+  "discoveryCovSrcStored": "This range was saved earlier.",
+  "discoveryCovSrcDerived": "This range was taken from the current Wi-Fi network."
 }

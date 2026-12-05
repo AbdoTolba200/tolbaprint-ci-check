@@ -1,3 +1,4 @@
+import '../models/discovery_coverage.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
 
@@ -434,16 +435,52 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
       if (index >= tailStart && index < tailStart + tailCount) {
         if (printersEmpty) {
           // Nothing found (yet): said plainly, with the two ways forward, search again or add it by hand.
+          // When the host reported what the sweep covered, the wording says that; without it, the old line stays.
+          final coverage = widget.bridge.discovery.coverage;
+          final coverageText = coverage == null
+              ? null
+              : DiscoveryCoverageText.of(l10n, coverage);
           return Column(
             key: const Key('discovery-empty'),
             children: [
               EmptyState(
-                icon: Icons.print_disabled_rounded,
-                title: l10n.discoveryNoneYetTitle,
-                message: l10n.emptyDiscoveryHint,
+                icon: coverage == null
+                    ? Icons.print_disabled_rounded
+                    : discoveryTreatmentIcon(coverage.treatment),
+                title: coverageText == null
+                    ? l10n.discoveryNoneYetTitle
+                    : widget.bridge.numeralText(coverageText.title),
+                // A partial, unavailable or refused result carries its sentence in the
+                // coloured banner below, so the plain line is only for the other two.
+                message: coverageText == null
+                    ? l10n.emptyDiscoveryHint
+                    : (coverage!.treatment == DiscoveryEmptyTreatment.swept
+                        ? widget.bridge.numeralText(coverageText.message)
+                        : null),
                 actionLabel: l10n.refreshSearch,
                 onAction: _scanStarting ? null : _startScan,
               ),
+              if (coverage != null && coverageText != null) ...[
+                if (coverageText.source != null) ...[
+                  Text(
+                    key: const Key('discovery-coverage-source'),
+                    coverageText.source!,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (coverage.treatment != DiscoveryEmptyTreatment.swept)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InlineBanner(
+                      key: Key('discovery-coverage-${coverage.treatment.name}'),
+                      variant: discoveryTreatmentVariant(coverage.treatment),
+                      message: widget.bridge.numeralText(coverageText.message),
+                      dense: true,
+                    ),
+                  ),
+              ],
               const SizedBox(height: 8),
               // A Row with a Flexible label (not TextButton.icon): a long label wraps instead of overflowing.
               TextButton(

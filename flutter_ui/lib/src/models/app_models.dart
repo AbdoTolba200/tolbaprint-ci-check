@@ -1,4 +1,5 @@
-﻿import 'dart:convert';
+﻿import 'discovery_coverage.dart';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -511,8 +512,12 @@ class DiscoveryProgressVm {
     this.stages,
     this.messageKey,
     this.messageDetail,
+    this.coverage,
   });
 
+  /// What the last sweep covered (host `coverage`). Null when no sweep has run
+  /// this session: that is not the same as a sweep that found nothing.
+  final DiscoveryCoverageVm? coverage;
   final String phase;
   final int scannedCount;
   final int candidateCount;
@@ -544,6 +549,7 @@ class DiscoveryProgressVm {
         message: map['message']?.toString() ?? '',
         messageKey: _nonEmpty(map['messageKey']),
         messageDetail: _nonEmpty(map['messageDetail']),
+        coverage: DiscoveryCoverageVm.fromMap(map['coverage']),
         timeline: ((map['timeline'] as List?) ?? const []).map((e) => e.toString()).toList(),
         stages: DiscoveryStageVm.listFrom(map['stages']),
       );

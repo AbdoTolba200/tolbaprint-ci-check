@@ -980,5 +980,70 @@
   "jobDetailsNoJobBody": "افتح مهمة من قائمة المهام لعرض تفاصيلها.",
   "jobDetailsOpenLive": "فتح المراقبة المباشرة",
   "settingsModeSimpleNote": "الوضع المبسط يعرض الخيارات الأساسية ويملأ إعدادات الطابعة الافتراضية تلقائيًا.",
-  "settingsModeAdvancedNote": "الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط."
+  "settingsModeAdvancedNote": "الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط.",
+  "discoveryCovJoin": "، ",
+  "discoveryCovHosts": "{hosts} عنواناً",
+  "@discoveryCovHosts": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovRange": "النطاق {range}",
+  "@discoveryCovRange": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovSweptTitle": "لم تُوجد طابعات في النطاق الذي فُحص",
+  "discoveryCovSweptBody": "فُحص: {covered}. لم يردّ أي جهاز طباعة.",
+  "@discoveryCovSweptBody": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovSweptBodyBare": "اكتمل الفحص ولم يردّ أي جهاز طباعة.",
+  "discoveryCovPartialTitle": "فحص جزئي، وهذا لا يعني أنه لا توجد طابعات",
+  "discoveryCovPartialOnly": "فُحص فقط: {covered}.",
+  "@discoveryCovPartialOnly": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovPartialOnlyOf": "فُحص فقط: {covered} من شبكة بطول بادئة /{length}.",
+  "@discoveryCovPartialOnlyOf": {
+    "placeholders": {
+      "covered": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovPartialUnreported": "لم يُبلَّغ مقدار ما فُحص.",
+  "discoveryCovPartialTimeout": "توقف الفحص قبل أن ينتهي لأن مهلته انتهت.",
+  "discoveryCovPartialRest": "لم تُفحص بقية الشبكة.",
+  "discoveryCovUnavailTitle": "لم يبدأ أي فحص",
+  "discoveryCovUnavailBody": "لم تتم أي محاولة فحص، فلا توجد نتيجة. تأكد من اتصال الجهاز بشبكة ثم أعد المحاولة.",
+  "discoveryCovRefusedTitle": "لم يبدأ الفحص لأن النطاق مرفوض",
+  "discoveryCovRefusedBody": "لم يُفحص أي عنوان لأن النطاق {range} غير مقبول. صحّح النطاق ثم أعد المحاولة.",
+  "@discoveryCovRefusedBody": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryCovRefusedBodyBare": "لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.",
+  "discoveryCovSrcOverride": "هذا النطاق من إعداد وضعته أنت.",
+  "discoveryCovSrcStored": "هذا النطاق محفوظ من قبل.",
+  "discoveryCovSrcDerived": "هذا النطاق مأخوذ من شبكة الواي فاي الحالية."
 }
