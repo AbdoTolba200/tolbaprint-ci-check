@@ -181,12 +181,38 @@ class CloudGatewayTest {
     }
 
     // ---- consent policy ----
+    /**
+     * Consent is about the wording the user actually agreed to, so the record has to be written at
+     * the version the policy is on now. When the policy moved to 2, the classes it can send grew to
+     * include the printer's own details, its recent attempts and the typed question, and every
+     * record from version 1 stopped covering anything: the user is asked again rather than having
+     * older agreement stretched over data they were never shown. That is the rule these cases pin,
+     * rather than a record loosened until it passes.
+     */
     @Test fun consent_requiresVersionProviderAndClasses() {
-        val rec = ConsentRecord(1, 5L, "gemini", setOf(CloudDataClass.FAULT_CODE))
+        val rec = ConsentRecord(
+            ConsentPolicy.CURRENT_VERSION, 5L, "gemini", setOf(CloudDataClass.FAULT_CODE)
+        )
         assertTrue(ConsentPolicy.covers(rec, "gemini", setOf(CloudDataClass.FAULT_CODE)))
         assertFalse(ConsentPolicy.covers(rec, "openai", setOf(CloudDataClass.FAULT_CODE)))
         assertFalse(ConsentPolicy.covers(rec, "gemini", setOf(CloudDataClass.PRINT_SETTINGS)))
-        assertFalse(ConsentPolicy.covers(rec, "gemini", setOf(CloudDataClass.FAULT_CODE), currentVersion = 2))
+
+        // A record from the version before this one covers nothing, even for a class it names.
+        val stale = rec.copy(version = ConsentPolicy.CURRENT_VERSION - 1)
+        assertFalse(
+            "a record from an older policy version must not cover the current one",
+            ConsentPolicy.covers(stale, "gemini", setOf(CloudDataClass.FAULT_CODE))
+        )
+        // The same record does cover the policy it was written for: it is the version that stops it,
+        // not the classes it carries.
+        assertTrue(
+            "the same record covers the version it was granted under",
+            ConsentPolicy.covers(
+                stale, "gemini", setOf(CloudDataClass.FAULT_CODE),
+                currentVersion = ConsentPolicy.CURRENT_VERSION - 1
+            )
+        )
+
         assertFalse(ConsentPolicy.covers(null, "gemini", emptySet()))
         assertFalse(ConsentPolicy.covers(rec.copy(grantedAtMs = 0), "gemini", emptySet()))
         assertFalse(ConsentPolicy.covers(rec, "", emptySet()))
@@ -194,10 +220,11 @@ class CloudGatewayTest {
 
     @Test fun consent_isAllowedFalseWhenStoredVersionBelowCurrent() {
         val all = CloudSchemas.consentClasses
-        val rec = ConsentRecord(1, 5L, "gemini", all)
-        assertTrue(ConsentPolicy.isAllowed(rec, all, currentVersion = 1))
-        assertFalse(ConsentPolicy.isAllowed(rec, all, currentVersion = 2))
-        assertFalse(ConsentPolicy.isAllowed(rec.copy(version = 0), all, currentVersion = 1))
+        val older = ConsentPolicy.CURRENT_VERSION - 1
+        val rec = ConsentRecord(older, 5L, "gemini", all)
+        assertTrue(ConsentPolicy.isAllowed(rec, all, currentVersion = older))
+        assertFalse(ConsentPolicy.isAllowed(rec, all))
+        assertFalse(ConsentPolicy.isAllowed(rec.copy(version = 0), all, currentVersion = older))
         assertFalse(ConsentPolicy.isAllowed(null, all))
     }
 
