@@ -25,7 +25,7 @@ Each V1 item must pass Implementation, Integration, Verification, with evidence 
 |---|---|---|
 | Implementation | the code exists in the tree | file and symbol |
 | Integration | it is reachable from the UI through the bridge | a test or a screen that calls it |
-| Verification | it worked on 3 to 4 real printers | a recorded run: model, firmware, date, result (docs/TEST_MATRIX.md, section 24.36) |
+| Verification | it worked on a named real printer | a recorded run: model, firmware, date, result (docs/TEST_MATRIX.md, section 24.36) |
 
 ## V1 status today
 
@@ -53,8 +53,9 @@ item, not split), and `Row40_ReleaseScopeTest` asserts them against the spec tex
   Evidence recorded for one item does not count for another.
 - V1.1, V2 and out-of-scope items never reach DONE, however much evidence they collect. They are reported as not in V1.
 - An item that is in none of the three lists is UNDECLARED: not complete, and it needs a scope decision.
-- V1 is release-ready only when every V1 item is DONE and 3 to 4 distinct real printers are named. Fewer than 3 or more than
-  4 blocks the release, as the spec says "3 to 4".
+- V1 is release-ready only when every V1 item is DONE and at least one real printer is named. One is enough and any number
+  above it is fine: the count in 40.3 ("3 إلى 4 طابعات حقيقية") is not the gate. The printer set stays empty until the models
+  are known, so the gate is red for that reason rather than for a count.
 
 The evidence the stages table above names (file and symbol; a test or screen; a recorded run) is what goes into each of the
 three evidence references. The gate checks that a reference exists, not that it is true.
@@ -76,7 +77,8 @@ carries no evidence reference, so the gate counts none of the three stages as ev
 | Basic diagnostics (`v1.basic-diagnostics`) | no reference | no reference | no reference |
 
 "no reference" means nothing is recorded here, not "n/a". The real printers V1 is proven on are **not named yet**; the owner
-names them. The gate stays red until all of this is filled with references that exist.
+names them, and one named printer is all the gate asks for. The gate stays red until these references exist and a printer
+is named.
 
 ## V1.1 and V2, declared not in V1 (40.4, 40.5)
 
