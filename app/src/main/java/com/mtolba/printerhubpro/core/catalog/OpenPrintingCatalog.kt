@@ -80,6 +80,7 @@ class OpenPrintingCatalog(
     private val diskLock = ReentrantReadWriteLock()
     private val refreshLock = Any()
     @Volatile private var cachedIndex: CatalogIndex? = null
+    private val recoveryAttempted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Parsed on the first lookup that needs it. A missing, unreadable or malformed asset counts as no bundle. */
     private val bundledIndex: CatalogIndex? by lazy {
@@ -104,14 +105,39 @@ class OpenPrintingCatalog(
         }
     }
 
-    fun isInstalled(): Boolean = File(live, "index.json").isFile
+    fun isInstalled(): Boolean {
+        recoverInterruptedSwap()
+        return File(live, "index.json").isFile
+    }
 
+    /**
+     * One repair, run before anything reads the catalog folder.
+     *
+     * swap() moves live/ to work/previous and then the staged folder into live/. A process death between those two
+     * renames leaves live/ absent with the previous copy still on disk. Waiting for the next successful download to
+     * repair that is not good enough: the refresh is asked for on every printer contact but holds for 30 days after a
+     * good check, so the repair could be a month away and the app would answer from the bundled index until then. So
+     * the repair happens here, on the first touch: if live/ is gone and work/previous is a usable catalog folder, it
+     * is moved back, which is the same operation swap's own failure path performs.
+     *
+     * Attempted once per process. If previous is missing or unusable nothing is restored and the bundled index
+     * answers, exactly as it would have without this - but only after trying.
+     */
+    private fun recoverInterruptedSwap() {
+        if (!recoveryAttempted.compareAndSet(false, true)) return
+        runCatching {
+            if (File(live, "index.json").isFile) return
+            val previous = File(work, "previous")
+            if (!File(previous, "index.json").isFile) return
+            val restored = diskLock.write { CatalogArchive.restore(previous, live) }
+            if (restored) { cachedIndex = null; log("catalog: restored the previous copy after an interrupted swap") }
+        }
+    }
+
+    /** The decision itself lives in [CatalogRefreshPolicy], which takes no files and no clock of its own. */
     fun isDue(): Boolean {
         val s = readState()
-        val t = now()
-        val backoff = if (s.failures <= 0) 0L else minOf(MAX_BACKOFF_MS, DAY_MS shl (s.failures - 1).coerceAtMost(3))
-        if (t - s.lastAttemptAt < backoff) return false
-        return !isInstalled() || t - s.fetchedAt >= REFRESH_AFTER_MS
+        return CatalogRefreshPolicy.isDue(isInstalled(), s.fetchedAt, s.lastAttemptAt, s.failures, now())
     }
 
     fun refreshIfDue(): RefreshOutcome = synchronized(refreshLock) {
@@ -157,6 +183,7 @@ class OpenPrintingCatalog(
 
     /** Disk and memory only. Safe to call on any thread, never touches the network, never throws. */
     fun lookup(inputs: List<CatalogIdentityInput>, observed: LiveObservation): CatalogLookup = runCatching<CatalogLookup> {
+        recoverInterruptedSwap()
         val installed = index()
         if (installed != null) return lookupInstalled(installed, inputs, observed)
         val bundled = bundledIndex ?: return CatalogLookup.NO_CATALOG
@@ -209,9 +236,9 @@ class OpenPrintingCatalog(
         }
 
     companion object {
-        const val DAY_MS = 24L * 60 * 60 * 1000
-        const val REFRESH_AFTER_MS = 30 * DAY_MS
-        const val MAX_BACKOFF_MS = 7 * DAY_MS
+        const val DAY_MS = CatalogRefreshPolicy.DAY_MS
+        const val REFRESH_AFTER_MS = CatalogRefreshPolicy.REFRESH_AFTER_MS
+        const val MAX_BACKOFF_MS = CatalogRefreshPolicy.MAX_BACKOFF_MS
         val DEFAULT_BASES = listOf(
             "https://raw.githubusercontent.com/AbdoTolba200/tolbaprint-catalog/main/",
             "https://cdn.jsdelivr.net/gh/AbdoTolba200/tolbaprint-catalog@main/"

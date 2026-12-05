@@ -175,13 +175,11 @@ class FaultDbAnswers private constructor(
          * printer on a dead LAN with working mobile data is still online for the web fallback, and a printer
          * answering on the LAN with no data is still offline. App glue written to spec; uncompiled until CI.
          */
-        private fun phoneHasInternet(context: Context): Boolean = try {
+        private fun phoneHasInternet(context: Context): Boolean = runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val caps = cm?.let { it.getNetworkCapabilities(it.activeNetwork) }
             caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        } catch (_: RuntimeException) {
-            false
-        }
+        }.getOrDefault(false)
 
         /**
          * The database JSON into records. `recordIndex` is the record's position in the array, which is the

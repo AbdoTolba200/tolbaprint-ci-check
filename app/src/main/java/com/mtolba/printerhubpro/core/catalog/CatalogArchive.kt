@@ -118,6 +118,17 @@ internal object CatalogArchive {
         }
     }
 
+    /**
+     * Puts a folder back as the live catalog after an interrupted swap: [from] must look like a catalog folder and
+     * [live] must be absent. Both folders are left alone when either check fails or the move does not work, so a
+     * caller never loses the only remaining copy while trying to restore it. Returns whether the restore happened.
+     */
+    fun restore(from: File, live: File): Boolean {
+        if (!File(from, "index.json").isFile) return false
+        if (live.exists()) return false
+        return runCatching { move(from, live); true }.getOrDefault(false)
+    }
+
     private fun move(from: File, to: File) {
         to.parentFile?.mkdirs()
         try {
