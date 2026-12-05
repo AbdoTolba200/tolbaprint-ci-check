@@ -31,6 +31,7 @@ import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
 import com.mtolba.printerhubpro.model.AppSettings
+import com.mtolba.printerhubpro.model.endpointPortResolved
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PageOrientation
@@ -2171,6 +2172,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 val label = call.argument<String>("kindLabel").orEmpty()
                 repo.setDeviceCorrection(id, label)
+            }
+
+            // 51.15: the verify button. Dart sends only the printer id, so the port comes from the stored row (its own
+            // endpoint port, else 631) and the timeout is one bounded attempt; the repository clamps it again. Without this
+            // branch the call fell through to "not implemented", the Dart read null, and the panel always said
+            // verification is unavailable. The repository's reply is returned as it is: only `proven` says a printer answered.
+            com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.METHOD_VERIFY_DEVICE -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val row = repo.getPrinter(id) ?: error("Printer not found")
+                val port = row.endpointPortResolved().takeIf { it > 0 } ?: 631
+                repo.verifyDevice(id, port, 1500)
             }
 
             // Reply {printerId, accepted, model, error} comes from the repository. Needs D27's repo.setDeviceManualModel.

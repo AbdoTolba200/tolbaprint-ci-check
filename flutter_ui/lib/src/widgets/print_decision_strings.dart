@@ -23,6 +23,16 @@ const Map<String, Map<String, String>> _pd = {
     'ar': 'يقترح المحرّك طابعة مختلفة عن التي اخترتها. لم يتغيّر شيء.',
     'en': 'The engine suggests a different printer from the one you selected. Nothing was changed.',
   },
+  // Row 30.6: a manual choice that is still valid is kept, and the difference is said.
+  'choiceKept': {
+    'ar': 'اخترتَ طابعة أخرى وما زالت صالحة لهذه المهمة، فبقيت كما اخترت. يفضّل المحرّك:',
+    'en': 'Your selected printer is still valid for this job, so it was kept. The engine preferred:',
+  },
+  // Row 30.6: a manual choice that cannot take the job is never swapped silently.
+  'choiceInvalid': {
+    'ar': 'الطابعة التي اخترتها لا تصلح لهذه المهمة الآن. لم تُستبدل تلقائياً، والقرار لك.',
+    'en': 'The printer you selected cannot take this job right now. It was not replaced automatically. The decision is yours.',
+  },
   'useSuggested': {'ar': 'استخدام هذه الطابعة', 'en': 'Use this printer'},
   'engineText': {
     'ar': 'شرح من محرّك الطباعة',

@@ -111,8 +111,14 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
             else if (d == null)
               Text(t('unavailable'), key: const ValueKey('decision-unavailable'), style: TextStyle(color: cs.outline))
             else ...[
-              if (!d.hasChoice)
-                Text(t('noChoice'), key: const ValueKey('decision-nochoice'))
+              if (!d.hasChoice) ...[
+                Text(t('noChoice'), key: const ValueKey('decision-nochoice')),
+                if (_selectedRejected(d) != null) ...[
+                  const SizedBox(height: 8),
+                  Text(t('choiceInvalid'), key: const ValueKey('decision-choice-invalid'), style: TextStyle(fontWeight: FontWeight.w700, color: cs.error)),
+                  for (final r in _selectedRejected(d)!.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+                ],
+              ]
               else ...[
                 _row(context, t('printer'), d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName),
                 if (d.trayName.isNotEmpty) _row(context, t('tray'), d.trayName),
@@ -120,7 +126,17 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                 if (colourLabel(lang, d.colorRaw) != null) _row(context, t('colour'), colourLabel(lang, d.colorRaw)!),
                 if (d.chosenPrinterId != widget.selectedPrinterId) ...[
                   const SizedBox(height: 8),
-                  Text(t('differs'), key: const ValueKey('decision-differs'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (_selectedRejected(d) != null) ...[
+                    Text(t('choiceInvalid'), key: const ValueKey('decision-choice-invalid'), style: TextStyle(fontWeight: FontWeight.w700, color: cs.error)),
+                    for (final r in _selectedRejected(d)!.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+                  ] else if (_selectedEligible(d)) ...[
+                    Text(
+                      '${t('choiceKept')} ${d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName}',
+                      key: const ValueKey('decision-choice-kept'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ] else
+                    Text(t('differs'), key: const ValueKey('decision-differs'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   OutlinedButton(
                     key: const ValueKey('decision-use-chosen'),
@@ -189,6 +205,18 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
       ),
     );
   }
+
+  /// The candidate the user selected, when the engine ruled it out for this job.
+  DecisionCandidate? _selectedRejected(PrintDecisionVm d) {
+    if (widget.selectedPrinterId.isEmpty) return null;
+    for (final c in d.rejected) {
+      if (c.printerId == widget.selectedPrinterId) return c;
+    }
+    return null;
+  }
+
+  bool _selectedEligible(PrintDecisionVm d) =>
+      widget.selectedPrinterId.isNotEmpty && d.eligible.any((c) => c.printerId == widget.selectedPrinterId);
 
   Widget _row(BuildContext context, String label, String value) => Padding(
         padding: const EdgeInsets.only(top: 6),

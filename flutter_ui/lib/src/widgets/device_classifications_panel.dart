@@ -182,6 +182,13 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
             Text(d.name.isEmpty ? d.ip : d.name, style: const TextStyle(fontWeight: FontWeight.w800)),
             Text(d.band == null ? dcText(lang, 'notClassified') : d.bandLabel),
             if (d.band != null) Text('${dcText(lang, 'confidence')}: ${d.confidence}'),
+            // 51.15: the evidence behind the band is visible on the card, not only inside "Why". Counts come from the
+            // stored verdict; a card with none stores none and shows no line.
+            if (d.band != null && (d.evidenceCount > 0 || d.contradictionCount > 0))
+              Text(
+                '${dcText(lang, 'evidence')}: ${d.evidenceCount}  |  ${dcText(lang, 'against')}: ${d.contradictionCount}',
+                key: ValueKey('dc-evidence-${d.printerId}'),
+              ),
             if (d.corrected) Text(dcText(lang, 'corrected')),
             Wrap(
               spacing: 8,
