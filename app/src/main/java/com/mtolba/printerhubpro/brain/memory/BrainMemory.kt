@@ -200,6 +200,8 @@ object BrainCodec {
             com.mtolba.printerhubpro.brain.TaskType.CLASSIFY_DOCUMENT ->
                 BrainResult.Classification(DocKind.valueOf(m.getValue("kind")), meta)
             com.mtolba.printerhubpro.brain.TaskType.NAME_SCAN -> null
+            // Chat is prose, not a BrainResult. It is stored nowhere, so there is nothing to decode.
+            com.mtolba.printerhubpro.brain.TaskType.CHAT -> null
         }
     } catch (e: IllegalArgumentException) {
         null

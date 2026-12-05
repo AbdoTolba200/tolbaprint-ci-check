@@ -15,7 +15,7 @@ import com.mtolba.printerhubpro.model.PrinterProtocol
  */
 enum class BrainSource { RULES, LOCAL_MODEL, CLOUD }
 
-enum class TaskType { SUGGEST_SETTINGS, EXPLAIN_FAULT, CLASSIFY_DOCUMENT, NAME_SCAN }
+enum class TaskType { SUGGEST_SETTINGS, EXPLAIN_FAULT, CLASSIFY_DOCUMENT, NAME_SCAN, CHAT }
 
 enum class DocKind { PHOTO, TEXT_DOCUMENT, SPREADSHEET, SLIDES, FORM, RECEIPT, ID_CARD, OTHER }
 

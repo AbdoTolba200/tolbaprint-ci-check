@@ -45,6 +45,8 @@ class BrainRouter(
     private val examplesToCloud: Boolean = false,
     /** On-device reader for [LocalTextRequest]. There is deliberately no cloud counterpart. */
     private val localText: LocalTextProvider? = null,
+    /** On-device chat. Like [localText], there is deliberately no cloud counterpart on this path. */
+    private val localChat: LocalChatProvider? = null,
     /** An on-device answer at or above this ends the route, so the cloud is not asked after it. */
     private val localSufficientConfidence: Float = RouterDefaults.LOCAL_SUFFICIENT
 ) {
@@ -116,6 +118,37 @@ class BrainRouter(
         } ?: return best
         if (gated.meta.confidence > best.meta.confidence) best = gated
         return best
+    }
+
+    /**
+     * Answers one chat turn on the device.
+     *
+     * There is deliberately no cloud parameter here: a [ChatRequest] is not a [BrainRequest], and
+     * nothing on this path can reach a provider. The cloud side of the assistant is a later loop in
+     * which the on-device model asks it as a tool; until that exists, this is the only chat path.
+     *
+     * The answer is treated as untrusted text. It is capped by [ChatAnswer] and nothing here assumes
+     * it is well formed, in the right language, or that it followed any prompt rule: the renderer is
+     * what makes a badly formatted answer readable, and it runs whatever this returns.
+     *
+     * A missing model is the one case the app can describe truthfully ([ChatReply.Reason.LOCAL_NOT_READY]).
+     * A model that exists and produces nothing, throws, or runs out of time leaves the turn empty, so
+     * the surface says nothing rather than claiming the phone cannot answer.
+     */
+    suspend fun routeChat(request: ChatRequest, timeoutMs: Long = budgets.localMs): ChatTurn {
+        if (request.question.isBlank) return ChatTurn(null, null)
+        val model = localChat ?: return ChatTurn(null, ChatReply.Reason.LOCAL_NOT_READY)
+        if (!runCatchingFlag { env.localModelReady() }) return ChatTurn(null, ChatReply.Reason.LOCAL_NOT_READY)
+        if (timeoutMs <= 0L) return ChatTurn(null, null)
+        val answer = try {
+            withTimeoutOrNull(timeoutMs) { model.answer(request) }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: Exception) {
+            null
+        }
+        return if (answer == null) ChatTurn(null, null) else ChatTurn(answer, null)
     }
 
     /** Call when the user accepts a suggestion. Only a gated cloud answer is stored. */
