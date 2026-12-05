@@ -117,7 +117,8 @@ jobs:
           python3 - <<'PYEOF'
           import glob, os, sys, xml.etree.ElementTree as ET
           files = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
-          lines, total_t = total_f, total_e, total_s = [], 0, 0, 0, 0
+          lines = []
+          total_t = total_f = total_e = total_s = 0
           for f in files:
               try:
                   r = ET.parse(f).getroot()
