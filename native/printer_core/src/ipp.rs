@@ -760,13 +760,23 @@ pub fn get_printer_attributes(
             trace_request_id,
         );
         UNFILTERED_PRINTER_ATTRIBUTES.with(|flag| flag.set(false));
-        if second.ok {
+        if second.ok && second.attributes.iter().any(|a| a.group == "printer-attributes") {
             second.reason = format!(
-                "{} (the printer refused the requested-attributes list, so the full attribute set was asked for instead)",
+                "{} (the printer refused the requested-attributes list with 0x040B, so the full attribute set was asked for instead)",
                 second.reason
             );
+            return second;
         }
-        return second;
+        // The retry is only a success when it actually brought attributes back. An empty
+        // answer is a printer that refused the filtered request and gave nothing unfiltered:
+        // that stays a failure (an empty success would read as a printer with no capabilities).
+        let mut failed = first;
+        failed.reason = format!(
+            "{} The printer refused the filtered attribute request and returned no attributes when asked unfiltered.",
+            failed.reason
+        );
+        failed.error = failed.reason.clone();
+        return failed;
     }
     first
 }

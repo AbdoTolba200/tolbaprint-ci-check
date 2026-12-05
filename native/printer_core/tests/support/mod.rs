@@ -308,6 +308,30 @@ pub fn spawn_fake_http_server(capacity: usize, behavior: HttpBehavior) -> FakeSe
     FakeServer { port, log, handle: Some(handle) }
 }
 
+/// Like `spawn_fake_http_server`, but connection N gets `responses[N]` (each a full HTTP
+/// response). Accepts exactly `responses.len()` connections.
+pub fn spawn_fake_http_server_sequence(responses: Vec<Vec<u8>>) -> FakeServer {
+    let listener = bind_reusable_listener("127.0.0.1:0".parse().expect("addr"));
+    let port = listener.local_addr().expect("local_addr").port();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let log_for_thread = Arc::clone(&log);
+    let handle = std::thread::spawn(move || {
+        for response in responses {
+            let (mut stream, _peer) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(_) => break,
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+            let record = read_http_request(&mut stream);
+            log_for_thread.lock().unwrap().push(record);
+            let _ = stream.write_all(&response);
+            let _ = stream.flush();
+        }
+    });
+    FakeServer { port, log, handle: Some(handle) }
+}
+
 fn read_http_request(stream: &mut TcpStream) -> RequestRecord {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];

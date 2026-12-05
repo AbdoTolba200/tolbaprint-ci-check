@@ -11,7 +11,7 @@ import '../theme/app_theme.dart';
 /// current [PrintSetupVm] and the capability `support` map, and only returns
 /// values the printer can do. Anything it cannot honour is reported in
 /// [PresetResult.skipped] so the UI can say so instead of silently lying.
-enum PrintPreset { standard, economy, photo, twoSided }
+enum PrintPreset { standard, economy, highQuality, photo, twoSided }
 
 class PresetResult {
   const PresetResult({required this.values, required this.skipped});
@@ -40,6 +40,12 @@ class PrintPresets {
           'quality': ['DRAFT', 'NORMAL'],
           'colorMode': ['MONO'],
           'duplexMode': ['DUPLEX_LONG', 'SIMPLEX'],
+        };
+      case PrintPreset.highQuality:
+        return const {
+          'quality': ['HIGH'],
+          'colorMode': ['AUTO', 'COLOR', 'MONO'],
+          'duplexMode': ['SIMPLEX'],
         };
       case PrintPreset.photo:
         return const {
@@ -115,6 +121,8 @@ class PrintPresets {
         return ar ? 'عادي' : 'Standard';
       case PrintPreset.economy:
         return ar ? 'اقتصادي' : 'Economy';
+      case PrintPreset.highQuality:
+        return ar ? 'جودة عالية' : 'High Quality';
       case PrintPreset.photo:
         return ar ? 'صور' : 'Photo';
       case PrintPreset.twoSided:
@@ -129,6 +137,10 @@ class PrintPresets {
         return ar ? 'جودة عادية وتلقائي اللون' : 'Normal quality, auto color';
       case PrintPreset.economy:
         return ar ? 'مسودة وأبيض وأسود لتوفير الحبر' : 'Draft, black and white to save ink';
+      case PrintPreset.highQuality:
+        return ar
+            ? 'أعلى جودة يقدّمها هذا الجهاز، مع الحفاظ على اللون الذي يدعمه'
+            : 'The highest quality this printer offers, keeping the colour it supports';
       case PrintPreset.photo:
         return ar ? 'جودة عالية بالألوان' : 'High quality in color';
       case PrintPreset.twoSided:
@@ -142,6 +154,8 @@ class PrintPresets {
         return Icons.description_rounded;
       case PrintPreset.economy:
         return Icons.eco_rounded;
+      case PrintPreset.highQuality:
+        return Icons.high_quality_rounded;
       case PrintPreset.photo:
         return Icons.photo_rounded;
       case PrintPreset.twoSided:

@@ -688,3 +688,39 @@ fn a_printer_that_refuses_the_attribute_list_is_asked_again_without_one() {
     assert!(server.request(2).is_none(), "exactly one retry, never a loop");
     let _ = full;
 }
+
+/// Row 4.5 both ways. The retry is a success only when the unfiltered reply carries attributes.
+#[test]
+fn a_refusal_followed_by_a_populated_unfiltered_reply_succeeds_and_notes_the_refusal() {
+    let refusal = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1));
+    let full = http_ipp_ok(&printer_attributes_body(2));
+    let mut server = support::spawn_fake_http_server_sequence(vec![refusal, full]);
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(result.ok, "reason={}", result.reason);
+    assert!(!result.attributes.is_empty());
+    assert!(result.reason.contains("0x040B"), "the refusal is recorded: {}", result.reason);
+    let second = server.request(1).expect("retry request");
+    assert!(!contains_bytes(&second.body, b"requested-attributes"));
+}
+
+#[test]
+fn a_refusal_followed_by_an_attribute_less_reply_stays_a_failure() {
+    let refusal = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1));
+    // successful-ok with no printer attributes at all
+    let empty = http_ipp_ok(&support::build_ipp_body(0, 2, &support::standard_operation_attrs()));
+    let mut server = support::spawn_fake_http_server_sequence(vec![refusal, empty]);
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(!result.ok, "an empty unfiltered answer must not become an empty success");
+    assert_eq!(result.ipp_status_code, 0x040B, "the original refusal stays the status");
+    assert!(
+        result.reason.contains("refused the filtered attribute request"),
+        "reason: {}",
+        result.reason
+    );
+    assert!(
+        !result.attributes.iter().any(|a| a.group == "printer-attributes"),
+        "no printer attribute is invented"
+    );
+}
