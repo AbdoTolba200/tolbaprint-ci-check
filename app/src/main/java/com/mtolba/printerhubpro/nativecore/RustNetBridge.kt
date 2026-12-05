@@ -46,7 +46,13 @@ object RustNetBridge {
         val macAddress: String? = null,
         val ipAddress: String? = null,
         val hostname: String? = null,
-        val connectionType: String? = null
+        val connectionType: String? = null,
+        /**
+         * 46.2: the IEEE 1284 device id exactly as the printer reported it, or null when no source read
+         * one. It is not one of the thirteen identity fields: it is the string the bundled catalog's
+         * device-id key is matched against.
+         */
+        val reportedDeviceId: String? = null
     )
 
     /**
@@ -621,7 +627,8 @@ object RustNetBridge {
             firmwareVersion = str("firmwareVersion"), deviceDescription = str("deviceDescription"),
             deviceType = str("deviceType"), printerTechnology = str("printerTechnology"),
             color = bool("color"), multifunction = bool("multifunction"), macAddress = str("macAddress"),
-            ipAddress = str("ipAddress"), hostname = str("hostname"), connectionType = str("connectionType")
+            ipAddress = str("ipAddress"), hostname = str("hostname"), connectionType = str("connectionType"),
+            reportedDeviceId = str("reportedDeviceId")
         )
     }
 

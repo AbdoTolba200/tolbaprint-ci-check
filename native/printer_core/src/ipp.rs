@@ -18,6 +18,8 @@ const OP_PRINT_JOB: u16 = 0x0002;
 const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 const OP_GET_JOB_ATTRIBUTES: u16 = 0x0009;
 const OP_CANCEL_JOB: u16 = 0x0008;
+const OP_GET_JOBS: u16 = 0x000A;
+const OP_RELEASE_JOB: u16 = 0x0011;
 
 const TAG_OPERATION_ATTRIBUTES: u8 = 0x01;
 const TAG_JOB_ATTRIBUTES: u8 = 0x02;
@@ -739,6 +741,7 @@ pub fn get_printer_attributes(
         None,
         None,
         None,
+        None,
         trace_request_id,
     );
     // RFC 8011 says a printer ignores requested-attributes names it does not know, but some
@@ -750,6 +753,7 @@ pub fn get_printer_attributes(
         let mut second = execute_ipp_operation(
             input,
             operation,
+            None,
             None,
             None,
             None,
@@ -813,6 +817,7 @@ pub fn get_job_attributes(
         None,
         None,
         None,
+        None,
         Some(target_job_id),
         trace_request_id,
     )
@@ -834,9 +839,203 @@ pub fn cancel_job(
         None,
         None,
         Some(message),
+        None,
         Some(target_job_id),
         trace_request_id,
     )
+}
+
+/// Spec 43.3: release one held job with its PIN. The PIN only travels where the connection is
+/// encrypted and the certificate is trusted: execute_ipp_operation treats a non-empty release
+/// password the same way it treats a document and refuses to send it otherwise, so a refusal comes
+/// back as a reason rather than the PIN going out in the clear.
+pub fn release_job(
+    input: IppEndpointInput,
+    job_id: i32,
+    job_password: &str,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let operation = "Release-Job";
+    execute_ipp_operation(
+        input,
+        operation,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(job_password),
+        Some(job_id),
+        trace_request_id,
+    )
+}
+
+/// Spec 43.3: the jobs this printer is holding, from its own Get-Jobs answer. The JSON is the shape
+/// the Kotlin side reads: one entry per job group, and `ok` false with a reason when the question
+/// itself failed, so an empty list is never used to mean "could not ask".
+pub fn get_held_jobs(input: IppEndpointInput, trace_request_id: &str) -> serde_json::Value {
+    let result = execute_ipp_operation(
+        input,
+        "Get-Jobs",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        trace_request_id,
+    );
+    let jobs = parse_held_jobs(&result.attributes);
+    serde_json::json!({
+        "ok": result.ok,
+        "operation": "Get-Jobs",
+        "classification": result.classification,
+        "reason": result.reason,
+        "error": result.error,
+        "endpointUrl": result.endpoint_url,
+        "printerUri": result.printer_uri,
+        "ippStatusCode": result.ipp_status_code,
+        "ippStatusText": result.ipp_status_text,
+        "outcome": result.outcome,
+        "jobs": jobs,
+    })
+}
+
+/// One entry per job group in a Get-Jobs reply. Each group starts at its `job-id`, which is how the
+/// groups are told apart after parsing: the reply repeats the group tag for every job, so the id is
+/// the boundary. A field the printer did not send keeps its "not reported" value (-1 or empty),
+/// never a guess.
+fn parse_held_jobs(attributes: &[IppAttributeEntry]) -> Vec<serde_json::Value> {
+    let mut jobs: Vec<serde_json::Value> = Vec::new();
+    let mut current: Option<serde_json::Map<String, serde_json::Value>> = None;
+    let mut reasons: Vec<String> = Vec::new();
+
+    fn finish(
+        job: Option<serde_json::Map<String, serde_json::Value>>,
+        reasons: &mut Vec<String>,
+        jobs: &mut Vec<serde_json::Value>,
+    ) {
+        if let Some(mut done) = job {
+            done.insert(
+                "jobStateReasons".to_string(),
+                serde_json::json!(std::mem::take(reasons)),
+            );
+            jobs.push(serde_json::Value::Object(done));
+        }
+    }
+
+    for attribute in attributes {
+        if attribute.group != "job-attributes" {
+            continue;
+        }
+        if attribute.name == "job-id" {
+            finish(current.take(), &mut reasons, &mut jobs);
+            let mut fresh = serde_json::Map::new();
+            fresh.insert(
+                "jobId".to_string(),
+                serde_json::json!(attribute.value.parse::<i32>().unwrap_or(-1)),
+            );
+            fresh.insert("jobName".to_string(), serde_json::json!(""));
+            fresh.insert("jobState".to_string(), serde_json::json!(""));
+            fresh.insert("jobHoldUntil".to_string(), serde_json::json!(""));
+            fresh.insert("user".to_string(), serde_json::json!(""));
+            fresh.insert("sizeKOctets".to_string(), serde_json::json!(-1));
+            current = Some(fresh);
+            continue;
+        }
+        if let Some(job) = current.as_mut() {
+            match attribute.name.as_str() {
+                "job-name" => {
+                    job.insert("jobName".to_string(), serde_json::json!(attribute.value));
+                }
+                "job-state" => {
+                    let state = attribute.value.parse::<i32>().unwrap_or(-1);
+                    job.insert(
+                        "jobState".to_string(),
+                        serde_json::json!(job_state_name(state)),
+                    );
+                }
+                "job-state-reasons" => {
+                    for part in attribute.value.split(',') {
+                        let trimmed = part.trim();
+                        if !trimmed.is_empty() {
+                            reasons.push(trimmed.to_string());
+                        }
+                    }
+                }
+                "job-hold-until" => {
+                    job.insert(
+                        "jobHoldUntil".to_string(),
+                        serde_json::json!(attribute.value),
+                    );
+                }
+                "job-originating-user-name" => {
+                    job.insert("user".to_string(), serde_json::json!(attribute.value));
+                }
+                "job-k-octets" => {
+                    job.insert(
+                        "sizeKOctets".to_string(),
+                        serde_json::json!(attribute.value.parse::<i32>().unwrap_or(-1)),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    finish(current.take(), &mut reasons, &mut jobs);
+    jobs
+}
+
+/// Spec 43.3: does this printer announce held release and PIN release, read from the attributes array
+/// of a Get-Printer-Attributes answer. Absent attributes are false, never assumed; "no-hold-never"
+/// means the printer prints immediately, so it is not a holding value.
+pub fn pull_print_support(attributes_json: &str) -> String {
+    let parsed: serde_json::Value =
+        serde_json::from_str(attributes_json).unwrap_or(serde_json::Value::Null);
+    let entries = parsed.as_array().cloned().unwrap_or_default();
+    let mut hold_values: Vec<String> = Vec::new();
+    let mut password_supported = false;
+    for entry in entries {
+        let name = entry
+            .get("name")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let value = entry
+            .get("value")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        match name.as_str() {
+            "job-hold-until-supported" => hold_values.extend(
+                value
+                    .split(|c: char| c == ',' || c == ';' || c == '\n')
+                    .map(|part| part.trim().to_ascii_lowercase())
+                    .filter(|part| !part.is_empty()),
+            ),
+            "job-password-supported" => {
+                password_supported |= value.eq_ignore_ascii_case("true")
+                    || value.parse::<i32>().unwrap_or(0) > 0;
+            }
+            "job-password-length-supported" => {
+                password_supported |= value
+                    .split(|c: char| !c.is_ascii_digit())
+                    .any(|digits| digits.parse::<i32>().unwrap_or(0) > 0);
+            }
+            _ => {}
+        }
+    }
+    let holds = hold_values
+        .iter()
+        .any(|value| matches!(value.as_str(), "indefinite" | "night" | "second-shift" | "third-shift" | "weekend"));
+    serde_json::json!({
+        "pullPrintSupported": holds,
+        "pinReleaseSupported": password_supported,
+    })
+    .to_string()
 }
 
 pub fn print_job(
@@ -880,6 +1079,7 @@ pub fn print_job(
         Some(job_options),
         None,
         None,
+        None,
         trace_request_id,
     );
     result.idempotency_key = key.clone();
@@ -902,6 +1102,7 @@ fn execute_ipp_operation(
     copies: Option<i32>,
     job_options: Option<IppJobOptions>,
     cancel_message: Option<&str>,
+    release_password: Option<&str>,
     target_job_id: Option<i32>,
     trace_request_id: &str,
 ) -> IppOperationResult {
@@ -998,6 +1199,28 @@ fn execute_ipp_operation(
             ),
             IppRequestDiagnostics::default(),
         )
+    } else if operation == "Get-Jobs" {
+        (
+            build_get_jobs_request(&normalized.printer_uri, request_id),
+            IppRequestDiagnostics::default(),
+        )
+    } else if operation == "Release-Job" {
+        let job_id = target_job_id.unwrap_or(-1);
+        if job_id <= 0 {
+            result.classification = "Unsupported".to_string();
+            result.reason = "Release-Job requires a positive job-id.".to_string();
+            result.error = result.reason.clone();
+            return result;
+        }
+        (
+            build_release_job_request(
+                &normalized.printer_uri,
+                job_id,
+                release_password.unwrap_or(""),
+                request_id,
+            ),
+            IppRequestDiagnostics::default(),
+        )
     } else {
         let default_options = IppJobOptions::default();
         let options_ref = job_options.as_ref().unwrap_or(&default_options);
@@ -1052,7 +1275,9 @@ fn execute_ipp_operation(
         // Only a job carries the document. Everything else here is a probe, a status read or a
         // cancel, and those must keep working on an untrusted certificate or the app could never
         // learn the fingerprint it is asking the user to trust.
-        operation == "Print-Job",
+        operation == "Print-Job"
+            || (operation == "Release-Job"
+                && release_password.map(|pin| !pin.is_empty()).unwrap_or(false)),
         trace_request_id,
     ) {
         Ok(http) => http,
@@ -1544,6 +1769,90 @@ fn build_get_job_attributes_request(printer_uri: &str, job_id: i32, request_id: 
     append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
     for value in requested.iter().skip(1) {
         append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out
+}
+
+/// RFC 8011 Get-Jobs: the operation attributes plus `which-jobs=not-completed`, so the answer is the
+/// jobs the printer is still holding rather than its whole history, and the per-job attributes this
+/// app shows. No job-id: this asks about every job on the printer.
+fn build_get_jobs_request(printer_uri: &str, request_id: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_GET_JOBS);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "requesting-user-name",
+        "tolbaprint",
+    );
+    append_attr_string(&mut out, TAG_KEYWORD, "which-jobs", "not-completed");
+
+    let requested = [
+        "job-id",
+        "job-name",
+        "job-state",
+        "job-state-reasons",
+        "job-hold-until",
+        "job-originating-user-name",
+        "job-k-octets",
+    ];
+    append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
+    for value in requested.iter().skip(1) {
+        append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+    }
+
+    out.push(TAG_END_OF_ATTRIBUTES);
+    out
+}
+
+/// RFC 8011 Release-Job: operation attributes, the job-id and, only when the user set one, the
+/// job-password as an octet string. A blank password adds no attribute at all, so a printer that
+/// wants no PIN is not sent an empty one.
+fn build_release_job_request(
+    printer_uri: &str,
+    job_id: i32,
+    job_password: &str,
+    request_id: u32,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(IPP_VERSION_MAJOR);
+    out.push(IPP_VERSION_MINOR);
+    write_u16(&mut out, OP_RELEASE_JOB);
+    write_u32(&mut out, request_id);
+
+    out.push(TAG_OPERATION_ATTRIBUTES);
+    append_attr_string(&mut out, TAG_CHARSET, "attributes-charset", "utf-8");
+    append_attr_string(
+        &mut out,
+        TAG_NATURAL_LANGUAGE,
+        "attributes-natural-language",
+        "en",
+    );
+    append_attr_string(&mut out, TAG_URI, "printer-uri", printer_uri);
+    append_attr_integer(&mut out, "job-id", job_id);
+    append_attr_string(
+        &mut out,
+        TAG_NAME_WITHOUT_LANGUAGE,
+        "requesting-user-name",
+        "tolbaprint",
+    );
+    if !job_password.is_empty() {
+        append_attr_octets(&mut out, "job-password", job_password.as_bytes());
     }
 
     out.push(TAG_END_OF_ATTRIBUTES);
@@ -4178,6 +4487,98 @@ mod tls_refusal_fingerprint_tests {
             timeout_ms: 3000,
             allow_self_signed_tls: true,
         }
+    }
+
+    #[test]
+    fn a_get_jobs_request_asks_only_for_the_unfinished_jobs() {
+        let request = build_get_jobs_request("ipp://192.168.1.50:631/ipp/print", 11);
+        assert_eq!(&request[2..4], &OP_GET_JOBS.to_be_bytes());
+        let text = String::from_utf8_lossy(&request);
+        assert!(text.contains("which-jobs"));
+        assert!(text.contains("not-completed"));
+        assert!(text.contains("job-id"));
+        assert!(!text.contains("job-password"));
+    }
+
+    #[test]
+    fn a_release_job_request_carries_the_job_and_only_a_password_the_user_set() {
+        let with_pin = build_release_job_request("ipp://192.168.1.50:631/ipp/print", 77, "1234", 5);
+        assert_eq!(&with_pin[2..4], &OP_RELEASE_JOB.to_be_bytes());
+        let text = String::from_utf8_lossy(&with_pin);
+        assert!(text.contains("job-id"));
+        assert!(text.contains("job-password"));
+        assert!(text.contains("1234"));
+
+        let without_pin = build_release_job_request("ipp://192.168.1.50:631/ipp/print", 77, "", 6);
+        assert!(!String::from_utf8_lossy(&without_pin).contains("job-password"));
+    }
+
+    #[test]
+    fn a_release_without_a_job_id_is_refused_before_anything_is_sent() {
+        let result = release_job(input(631), 0, "1234", "trace-release");
+        assert!(!result.ok);
+        assert_eq!(result.classification, "Unsupported");
+        assert!(result.reason.contains("job-id"), "{}", result.reason);
+        assert_eq!(result.http_post_count, 0);
+    }
+
+    #[test]
+    fn held_jobs_are_split_per_job_and_named_by_their_state() {
+        let entry = |group: &str, name: &str, value: &str| IppAttributeEntry {
+            group: group.to_string(),
+            name: name.to_string(),
+            value: value.to_string(),
+            value_tag: "keyword".to_string(),
+        };
+        let attributes = vec![
+            entry("operation-attributes", "status-message", "successful-ok"),
+            entry("job-attributes", "job-id", "12"),
+            entry("job-attributes", "job-name", "report.pdf"),
+            entry("job-attributes", "job-state", "4"),
+            entry("job-attributes", "job-state-reasons", "job-hold-until-specified"),
+            entry("job-attributes", "job-hold-until", "indefinite"),
+            entry("job-attributes", "job-originating-user-name", "abd"),
+            entry("job-attributes", "job-k-octets", "40"),
+            entry("job-attributes", "job-id", "13"),
+            entry("job-attributes", "job-name", "photo.pdf"),
+            entry("job-attributes", "job-state", "3"),
+        ];
+        let jobs = parse_held_jobs(&attributes);
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0]["jobId"], 12);
+        assert_eq!(jobs[0]["jobName"], "report.pdf");
+        assert_eq!(jobs[0]["jobState"], "pending-held");
+        assert_eq!(jobs[0]["jobHoldUntil"], "indefinite");
+        assert_eq!(jobs[0]["user"], "abd");
+        assert_eq!(jobs[0]["sizeKOctets"], 40);
+        assert_eq!(jobs[0]["jobStateReasons"], serde_json::json!(["job-hold-until-specified"]));
+        assert_eq!(jobs[1]["jobId"], 13);
+        assert_eq!(jobs[1]["jobState"], "pending");
+        assert_eq!(jobs[1]["sizeKOctets"], -1);
+    }
+
+    #[test]
+    fn pull_print_support_reads_the_printer_and_never_assumes() {
+        let declared = r#"[{"name":"job-hold-until-supported","value":"indefinite,no-hold"},{"name":"job-password-length-supported","value":"4-8"}]"#;
+        let support: serde_json::Value =
+            serde_json::from_str(&pull_print_support(declared)).expect("valid json");
+        assert_eq!(support["pullPrintSupported"], true);
+        assert_eq!(support["pinReleaseSupported"], true);
+
+        let prints_immediately = r#"[{"name":"job-hold-until-supported","value":"no-hold-never"}]"#;
+        let support: serde_json::Value =
+            serde_json::from_str(&pull_print_support(prints_immediately)).expect("valid json");
+        assert_eq!(support["pullPrintSupported"], false);
+        assert_eq!(support["pinReleaseSupported"], false);
+
+        let nothing = pull_print_support("[]");
+        let nothing: serde_json::Value = serde_json::from_str(&nothing).expect("valid json");
+        assert_eq!(nothing["pullPrintSupported"], false);
+        assert_eq!(nothing["pinReleaseSupported"], false);
+
+        let garbage = pull_print_support("not json");
+        let garbage: serde_json::Value = serde_json::from_str(&garbage).expect("valid json");
+        assert_eq!(garbage["pullPrintSupported"], false);
     }
 
     #[test]

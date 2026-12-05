@@ -80,6 +80,13 @@ class Row52_15ConfirmedImageForComponentViewTest {
     }
 }
 
+/**
+ * ROW ID CONFLICT, id kept until the spec row is known. The spec sentence for 52.16 is that a photo of a
+ * supported device gives the right model within the top three and that confirming links it to the right
+ * device without changing another device's identity (the acceptance class in Row52AcceptanceTests.kt).
+ * This test is about something else: a near-model image is never stored or shown as the exact model's.
+ * That is image honesty and belongs to a different row. Which row is not known from the code.
+ */
 class Row52_16NearModelImageNeverPassedOffTest {
     @Test
     fun nearModelImageIsNotStoredOrShownAsTheExactModels() {
@@ -90,6 +97,13 @@ class Row52_16NearModelImageNeverPassedOffTest {
     }
 }
 
+/**
+ * ROW ID CONFLICT, id kept until the spec row is known. The spec sentence for 52.24 is the copy-shop
+ * problem: photocopying needs a multifunction device and a phone cannot do the whole job, so the user
+ * goes to a copy shop for one page. These tests are about auto crop, perspective correction and
+ * lighting cleanup of a scanned page. That is not 52.24's sentence, and no test in this class covers
+ * 52.24's own sentence. Which row is about crop, perspective and lighting is not known from the code.
+ */
 class Row52_24AutoCropPerspectiveLightingTest {
     @Test
     fun cornersAreOrderedWhateverTheInputOrder() {

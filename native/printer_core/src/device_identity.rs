@@ -76,6 +76,12 @@ pub struct DeviceIdentity {
     pub ip_address: Option<String>,
     pub hostname: Option<String>,
     pub connection_type: Option<String>,
+    /// The IEEE 1284 device id exactly as the printer reported it, when a source read one. This
+    /// is not one of the thirteen spec-4.2 identity fields: it is the raw string the catalog's
+    /// device-id key is matched against, so it travels beside them on the wire as
+    /// `reportedDeviceId` and never inside the thirteen or their unknown list.
+    #[serde(skip)]
+    pub reported_device_id: Option<String>,
 }
 
 pub const IDENTITY_FIELD_NAMES: [&str; 13] = [
@@ -166,6 +172,7 @@ impl DeviceIdentity {
             ip_address: non_empty(inputs.ip),
             hostname: non_empty(inputs.hostname),
             connection_type: non_empty(inputs.connection_type),
+            reported_device_id: non_empty_opt(inputs.device_id),
         }
     }
 
@@ -573,6 +580,8 @@ fn device_identity_json(identity: &DeviceIdentity) -> serde_json::Value {
         "ipAddress": identity.ip_address,
         "hostname": identity.hostname,
         "connectionType": identity.connection_type,
+        // Additive: the raw string the catalog device-id key matches, null when no source read one.
+        "reportedDeviceId": identity.reported_device_id,
     })
 }
 
@@ -582,6 +591,7 @@ fn device_identity_json(identity: &DeviceIdentity) -> serde_json::Value {
 /// the network facts need sources this call does not have, so they stay unknown.
 pub fn from_identity_text(raw: &str, pjl_config: Option<&str>) -> DeviceIdentity {
     let parsed = DeviceId::parse(raw);
+    let carries_device_id = parsed != DeviceId::default();
     let resolved = resolve_model(raw, &parsed);
     DeviceIdentity {
         manufacturer: resolved.vendor,
@@ -598,6 +608,13 @@ pub fn from_identity_text(raw: &str, pjl_config: Option<&str>) -> DeviceIdentity
         ip_address: None,
         hostname: None,
         connection_type: None,
+        // Only a string that actually carries device-id keys is a device id. A bare printer name
+        // is a name, and matching it against the catalog's device-id key would be a guess.
+        reported_device_id: if carries_device_id {
+            non_empty(raw)
+        } else {
+            None
+        },
     }
 }
 
@@ -1435,5 +1452,35 @@ mod tests {
             identity_wire_json_optional(id, Some("@PJL INFO CONFIG\r\nFWVER=20240115\r\n"));
         assert_eq!(stated["deviceIdentity"]["firmwareVersion"], serde_json::json!("20240115"));
         assert_ne!(absent, stated);
+    }
+
+    /// 46.2: the catalog is keyed by the device id the printer itself reported, so that exact string
+    /// has to reach the app. It travels beside the thirteen identity fields, not inside them, and it
+    /// is the string the printer sent, not a model name derived from it.
+    #[test]
+    fn row_46_2_the_reported_device_id_reaches_the_wire_verbatim() {
+        let id = "MFG:HP;MDL:LaserJet 4000;SN:ABC123;";
+        let json = identity_wire_json(id, None);
+        assert_eq!(json["deviceIdentity"]["reportedDeviceId"], serde_json::json!(id));
+        assert_eq!(json["deviceIdentity"]["model"], serde_json::json!("LaserJet 4000"));
+    }
+
+    /// 46.2: a printer that reported no device id says so with null, never with an empty string that
+    /// a lookup could match, and the thirteen fields and their unknown list are untouched by the
+    /// extra key.
+    #[test]
+    fn row_46_2_a_printer_with_no_device_id_reports_null_and_keeps_the_thirteen_fields() {
+        let json = identity_wire_json("Office Printer", None);
+        assert_eq!(json["deviceIdentity"]["reportedDeviceId"], serde_json::Value::Null);
+        assert_eq!(IDENTITY_FIELD_NAMES.len(), 13);
+        let unknown = json["unknownIdentityFields"]
+            .as_array()
+            .expect("unknown list")
+            .iter()
+            .filter_map(|value| value.as_str())
+            .collect::<Vec<_>>();
+        assert!(unknown.len() <= 13);
+        assert!(!unknown.contains(&"reported_device_id"));
+        assert!(!unknown.contains(&"reportedDeviceId"));
     }
 }

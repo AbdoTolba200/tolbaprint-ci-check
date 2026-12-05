@@ -361,6 +361,10 @@ data class PrinterDevice(
     val locationHint: String = "",
     val serialHint: String = "",
     val macHint: String = "",
+    // 46.2: the IEEE 1284 device id exactly as the printer reported it (IPP printer-device-id, PJL INFO ID
+    // or the discovery record), or "" when no source read one. Empty means "never reported", never a value.
+    // It is the key the bundled catalog is matched on, and it is not one of the identity's thirteen fields.
+    @ColumnInfo(defaultValue = "''") val reportedDeviceId: String = "",
     val webTitle: String = "",
     val webServer: String = "",
     val presetName: String = "مخصص",

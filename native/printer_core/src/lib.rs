@@ -36,7 +36,8 @@ use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
-    cancel_job, get_job_attributes, get_printer_attributes, last_seen_tls_fingerprint, print_job,
+    cancel_job, get_held_jobs, get_job_attributes, get_printer_attributes, last_seen_tls_fingerprint,
+    print_job, pull_print_support, release_job,
     set_ipp_credentials, set_tls_pin, IppEndpointInput, IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
@@ -580,6 +581,98 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 "reason": "Rust JSON serialization failed for Cancel-Job."
             }))
         });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppGetHeldJobs(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    path: JString,
+    service_type: JString,
+    protocol_hint: JString,
+    request_trace_id: JString,
+    allow_self_signed_tls: jboolean,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let trace_id = to_rust_string(env, request_trace_id);
+        let result = get_held_jobs(input, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Get-Jobs",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Get-Jobs.",
+                "outcome": "failed",
+                "jobs": []
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppReleaseJob(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    path: JString,
+    service_type: JString,
+    protocol_hint: JString,
+    request_trace_id: JString,
+    job_id: jint,
+    job_password: JString,
+    allow_self_signed_tls: jboolean,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let input = ipp_input(
+            to_rust_string(env, host),
+            port,
+            to_rust_string(env, path),
+            to_rust_string(env, service_type),
+            to_rust_string(env, protocol_hint),
+            timeout_ms,
+            allow_self_signed_tls != 0,
+        );
+        let trace_id = to_rust_string(env, request_trace_id);
+        let password = to_rust_string(env, job_password);
+        let result = release_job(input, job_id, &password, &trace_id);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "operation": "Release-Job",
+                "classification": "Unsupported",
+                "reason": "Rust JSON serialization failed for Release-Job."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppPullPrintSupport(
+    mut env: JNIEnv,
+    _class: JClass,
+    attributes_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, attributes_json);
+        let json = pull_print_support(&raw);
         env.new_string(json).unwrap().into_raw()
     })
 }

@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 23
+const val DATABASE_VERSION = 24
 
 @Database(
     entities = [
@@ -328,6 +328,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v23 -> v24: printers gains reportedDeviceId, the IEEE 1284 device id the printer itself reported.
+         *
+         * Additive and defaulted, and it only creates: no backfill, because the stored rows cannot say what a
+         * printer reported before this column existed, and inventing one would let the catalog match on a value
+         * the printer never sent. '' means "never reported", which is what every existing row is.
+         */
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE printers ADD COLUMN reportedDeviceId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -361,7 +374,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_19_20,
             MIGRATION_20_21,
             MIGRATION_21_22,
-            MIGRATION_22_23
+            MIGRATION_22_23,
+            MIGRATION_23_24
         )
 
         @Volatile
