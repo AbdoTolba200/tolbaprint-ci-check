@@ -71,6 +71,7 @@ jobs:
         run: |
           mkdir -p tools/printer-sim/tolbaprint_sim/certs
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
             -keyout tools/printer-sim/tolbaprint_sim/certs/printer-key.pem \
             -out tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
 
@@ -127,31 +128,37 @@ jobs:
         working-directory: flutter_ui
         run: flutter pub get
 
-      - name: Install Rust targets and cargo-ndk
+      - name: Start memory sampler (temp CI diagnostic)
         run: |
-          if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-            export PATH="$HOME/.cargo/bin:$PATH"
-            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
-          fi
-          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
-          cargo install cargo-ndk --locked
-          if [ -d "$ANDROID_HOME/ndk" ]; then
-            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)" >> $GITHUB_ENV
-          fi
+          mkdir -p artifacts
+          nohup bash tools/sim/memlog.sh "$GITHUB_WORKSPACE/artifacts/memlog-stream.txt" > /dev/null 2>&1 &
+          echo $! > "$GITHUB_WORKSPACE/artifacts/memlog.pid"
+          sleep 2
+          head -20 "$GITHUB_WORKSPACE/artifacts/memlog-stream.txt"
 
-      - name: Build debug APK
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Upload APK
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Download the debug APK built by emulator-smoke
+        # Rebuilding here cost ~7 min of Gradle on the same runner that then hosts the
+        # emulator, and the runner died twice with a shutdown signal at drive start.
+        # The APK is identical (same ref), so reuse it.
+        uses: actions/download-artifact@v4
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
+          path: app/build/outputs/apk/debug
+
+      - name: Free memory before the emulator boots
+        run: |
+          rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/daemon" 2>/dev/null || true
+          sync
+          echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null || true
+          free -h
+
+      - name: Generate simulator TLS material (temp repo only, real repo commits the pair)
+        run: |
+          mkdir -p tools/printer-sim/tolbaprint_sim/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+            -keyout tools/printer-sim/tolbaprint_sim/certs/printer-key.pem \
+            -out tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
 
       - name: Prepare evidence dir
         run: mkdir -p artifacts
