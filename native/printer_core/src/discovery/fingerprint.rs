@@ -55,16 +55,16 @@
 //! the rule doc 12 states: if Kotlin receives a number and compares it to a threshold,
 //! the rule is on the wrong side.
 //!
-//! # One rule is ported exactly as it is, and changed in the next patch
+//! # The printer side is what answered, not what a page said
 //!
-//! §51.17 contradicts a non-printer identity with "the printer side", and the Kotlin
-//! builds that side partly from `vendorTokens` (DiscoveryFingerprint.kt:527): vendor
-//! words found in any identity text, the page body included. A page that says "HP"
-//! therefore clears a non-printer label. Doc 12 step 3 requires the conclusion "a vendor
-//! token in a page cannot clear a label", which is a change to that rule and not a port
-//! of it. This patch keeps line 527 exactly as the Kotlin has it, so the two
-//! implementations of the same rule can be compared rather than guessed at, and the
-//! change lands as its own patch with its own test.
+//! §51.17 contradicts a non-printer identity with "the printer side". The Kotlin builds
+//! that side partly from `vendorTokens` (DiscoveryFingerprint.kt:527), vendor words found
+//! in any identity text, the page body included, so a page that says "HP" cleared a
+//! non-printer label - the same false positive doc 08 section 0 exists to stop. Doc 12
+//! step 3 requires the conclusion "a vendor token in a page cannot clear a label", so the
+//! tokens are not on the printer side here: the printer side is what answered. The tokens
+//! are still collected and still reported, so the word that was matched stays visible in
+//! the evidence; they just cannot outvote an identity the device stated about itself.
 
 use crate::discovery::adaptive_probe::AnswerContent;
 
@@ -931,13 +931,10 @@ pub fn evaluate(signals: &Signals) -> Verdict {
     if ssdp_type.contains("printer") {
         printer_side.push(format!("SSDP device type {}", take_chars(&ssdp_type, 40)));
     }
-    // DiscoveryFingerprint.kt:527, ported verbatim: vendor words found in identity text
-    // stand on the printer side here, so a page that says "HP" clears a non-printer
-    // label. That is the rule this patch reproduces; removing it is the next patch, and
-    // keeping it until then is what makes the two implementations comparable.
-    if let Some(first) = signals.vendor_tokens.first() {
-        printer_side.push(format!("vendor token \"{}\"", first));
-    }
+    // DiscoveryFingerprint.kt:527 put every vendor word found in identity text on this
+    // side, the page body included, so a page that said "HP" cleared a non-printer label.
+    // A word in a page is not the device saying anything about itself: the printer side is
+    // what answered, and the tokens stay in the evidence list as tokens.
     let strong_printer_evidence = !printer_side.is_empty();
 
     let mut contradictions: Vec<String> = Vec::new();
@@ -1417,15 +1414,10 @@ mod tests {
     }
 
     #[test]
-    fn s51_17_a_vendor_token_in_a_page_stands_on_the_printer_side() {
-        // DiscoveryFingerprint.kt:527, as the Kotlin has it, so the port can be compared
-        // with the original. The page says HP LaserJet and the device states it is a
-        // router: the contradiction is listed, and the vendor word found in the page
-        // still clears the non-printer label. The band does not move, because the score
-        // is the page evidence minus the contradiction penalty.
-        //
-        // This is the rule doc 12 step 3 changes. The next patch removes the vendor
-        // tokens from the printer side and this test becomes its opposite.
+    fn s51_28_a_vendor_word_in_a_page_cannot_clear_a_label() {
+        // Doc 12 step 3, conclusion 4. The page says HP LaserJet and the device states it
+        // is a router: the word is recorded, and the label stands. The same fixture passed
+        // with the opposite outcome before this commit, which is the change.
         let mut observation = probe(Some(AnswerContent::WebPageModelText(
             "HP LaserJet Pro".to_string(),
         )));
@@ -1434,16 +1426,18 @@ mod tests {
         let built = signals_from_probe(&observation);
         assert!(
             built.vendor_tokens.iter().any(|token| token == "laserjet"),
-            "the vendor word was read"
+            "the vendor word was read, and is still reported"
         );
         let verdict = evaluate(&built);
         assert!(!verdict.contradictions.is_empty());
         assert!(
-            !verdict.looks_like_non_printer,
-            "the Kotlin clears the label here, and this patch is the port of that rule"
+            verdict.looks_like_non_printer,
+            "a word in a page cannot clear a label"
         );
         assert_eq!(verdict.band, Band::UnknownDevice);
         assert!(!verdict.may_be_offered_for_printing());
+        assert_eq!(verdict.primary_action(), DeviceAction::Ignore);
+        assert_eq!(listing_for(&verdict, true), DeviceListing::ListedUnknown);
     }
 
     #[test]
