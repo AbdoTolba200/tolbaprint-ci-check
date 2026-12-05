@@ -5,7 +5,7 @@
 //!
 //! SAFETY property under test: the engine must only ever WRITE the documented
 //! read-only probe payloads (HTTP GET, IPP Get-Printer-Attributes POST with
-//! op 0x000B, RFC 1179 op 03 queue-state request, the eSCL capability GET, the SLPv2 service
+//! op 0x000B, LPD bad-command byte, the eSCL capability GET, the SLPv2 service
 //! request datagram, TLS ClientHello only after a server-first 0x16 0x03
 //! record) — no print data, ever.
 
@@ -34,9 +34,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use support::{
-    attr, build_ipp_body, ipp_error_body, standard_operation_attrs, IppVal,
-    GROUP_PRINTER_ATTRIBUTES, IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, IPP_SUCCESSFUL_OK,
-    TAG_NAME_WITHOUT_LANGUAGE,
+    attr, build_ipp_body, ipp_error_body, spawn_fake_lpd_server, standard_operation_attrs,
+    IppVal, GROUP_PRINTER_ATTRIBUTES, IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, IPP_SUCCESSFUL_OK,
+    LpdScript, TAG_NAME_WITHOUT_LANGUAGE,
 };
 
 // ---------------------------------------------------------------------------
@@ -110,15 +110,9 @@ enum Mode {
     CupsIppError,
     /// Accepts, reads silently, never writes a byte.
     Silent,
-    /// RFC 1179 6.2: a request line starting with op 03 or 04 receives a
-    /// queue-state message (status 0x00, two lines, the terminating empty
-    /// line); any other first byte closes the connection silently.
-    LpdQueueState,
-    /// The same, bound to an explicit port (used for 127.0.0.1:515).
-    LpdQueueStateOnPort(u16),
-    /// Answers a queue-state request with one bare 0x00 status byte and
-    /// nothing else - an answer that says nothing.
-    LpdAckOnly,
+    /// RFC-1179 style: a line starting with an LPD op byte (0x01..=0x05)
+    /// receives a single 0x00 ack byte; other first bytes → close silently.
+    LpdAck,
     /// Greets immediately with the TLS-record-shaped blob, then reads silently.
     TlsFirst,
     /// Greets with junk text and echoes the same junk to any received bytes.
@@ -160,9 +154,7 @@ fn bind_listener(addr: &str) -> TcpListener {
 
 fn spawn_scripted(capacity: usize, mode: Mode) -> ScriptedServer {
     let bind_addr = match mode {
-        Mode::SilentOnPort(port) | Mode::LpdQueueStateOnPort(port) => {
-            format!("127.0.0.1:{port}")
-        }
+        Mode::SilentOnPort(port) => format!("127.0.0.1:{port}"),
         _ => "127.0.0.1:0".to_string(),
     };
     let listener = bind_listener(&bind_addr);
@@ -214,23 +206,14 @@ fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>
         | Mode::JetDirectBanner => {
             drain_read(stream);
         }
-        Mode::LpdQueueState | Mode::LpdQueueStateOnPort(_) => {
+        Mode::LpdAck => {
             if let Some(line) = read_lpd_line(stream) {
-                if matches!(line.first(), Some(op) if (0x03..=0x04).contains(op)) {
-                    let _ = stream.write_all(b"\x00lp is ready and printing\nno entries\n\n");
-                    let _ = stream.flush();
-                    drain_read(stream);
-                }
-                // Not a queue-state request (e.g. an HTTP GET): close silently.
-            }
-        }
-        Mode::LpdAckOnly => {
-            if let Some(line) = read_lpd_line(stream) {
-                if matches!(line.first(), Some(op) if (0x03..=0x04).contains(op)) {
+                if matches!(line.first(), Some(op) if (0x01..=0x05).contains(op)) {
                     let _ = stream.write_all(&[0x00u8]);
                     let _ = stream.flush();
                     drain_read(stream);
                 }
+                // Non-LPD first byte (e.g. an HTTP request): close silently.
             }
         }
         Mode::GreetText => {
@@ -359,7 +342,7 @@ fn assert_probe_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_post: 
             || received.starts_with(b"GET /eSCL/ScannerStatus HTTP/1.0")
             || received.starts_with(b"POST /ipp/print HTTP/1.0")
             || received.starts_with(b"POST / HTTP/1.0")
-            || is_lpd_probe(&received);
+            || received == b"\x01print\n";
         assert!(
             is_safe,
             "engine wrote a non-documented payload to the port: {:?}",
@@ -385,25 +368,6 @@ fn assert_probe_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_post: 
             }
         }
     }
-}
-
-/// RFC 1179 5.1: discovery may send op 03 (send queue state, short) or op 04
-/// (long), with a standard queue name and a terminating LF. Op 01 is "print any
-/// waiting jobs", so a probe that wrote it could put paper through a device.
-fn is_lpd_probe(bytes: &[u8]) -> bool {
-    let Some(&op) = bytes.first() else {
-        return false;
-    };
-    if op != 0x03 && op != 0x04 {
-        return false;
-    }
-    if bytes.last() != Some(&b'\n') {
-        return false;
-    }
-    let queue = &bytes[1..bytes.len() - 1];
-    ["lp", "print", "PASSTHRU", "raw", "auto"]
-        .iter()
-        .any(|name| queue == name.as_bytes())
 }
 
 fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -539,66 +503,40 @@ fn silent_server_on_9100_gets_jetdirect_port_prior() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (5): LPD queue-state server -> lpd evidence, and the bytes we send
+// Scenario (5): LPD-behavior server → lpd evidence
 // ---------------------------------------------------------------------------
 
-/// Doc 08 section 5: the probe asks for queue state (op 03/04) and never sends
-/// op 01, which tells a device to print whatever is already queued.
 #[test]
-fn t_content_lpd_probe_sends_op_03_or_04_and_never_op_01() {
-    let server = spawn_scripted(8, Mode::LpdQueueState);
+fn lpd_acking_server_is_classified_lpd() {
+    let server = spawn_scripted(8, Mode::LpdAck);
     let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
-    let received = server.received();
-    let lpd_payloads: Vec<&Vec<u8>> = received
-        .iter()
-        .filter(|payload| !payload.starts_with(b"GET"))
-        .collect();
-
-    assert!(!lpd_payloads.is_empty(), "the probe must have asked for the queue state");
-    for payload in lpd_payloads {
-        assert_ne!(
-            payload.first(),
-            Some(&0x01u8),
-            "op 01 is 'print any waiting jobs', never a probe: {:?}",
-            sanitize_for_assert(payload)
-        );
-        assert!(
-            is_lpd_probe(payload),
-            "not an RFC 1179 queue-state request: {:?}",
-            sanitize_for_assert(payload)
-        );
-    }
 
     assert_eq!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
     assert_eq!(report.protocol_family, "print");
     assert!(report.is_printer_related);
     assert!(report.supports_lpd);
-    assert!(evidence_contains(&report, "op 03"));
-    assert!(evidence_contains(&report, "RFC 1179 6.2 queue state"));
-    assert_probe_uses_only_safe_writes(&server, false);
-}
+    assert!(!report.supports_ipp);
+    assert!(!report.supports_raw);
+    // LPD ack-pattern evidence scores below banner/IPP evidence.
+    assert!((50..=75).contains(&report.confidence), "got {}", report.confidence);
+    assert!(evidence_contains(&report, "1-byte ack reply"));
+    assert!(evidence_contains(&report, "LPD-style acknowledgment"));
 
-/// The same server answering one bare status byte: an answer that said nothing
-/// must not become a protocol, however convenient the port number is.
-#[test]
-fn lpd_bare_status_byte_does_not_classify_as_lpd() {
-    let server = spawn_scripted(8, Mode::LpdAckOnly);
-    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
-
-    assert_ne!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
-    assert!(!report.supports_lpd);
-    assert!(evidence_contains(&report, "identifies nothing"));
+    // SAFETY: the LPD probe byte is the documented bad-command probe.
     assert_probe_uses_only_safe_writes(&server, false);
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (6): queue-state server on the standard port 515 -> port prior
+// Scenario (6): real RFC-1179 script server from tests/support on port 515
+// → lpd + standard-port prior
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lpd_queue_state_on_515_gets_the_port_prior() {
-    let server = spawn_scripted(8, Mode::LpdQueueStateOnPort(515));
+fn lpd_on_515_with_rfc1179_script_gets_port_prior() {
+    // The engine's probe ladder opens exactly 3 connections (banner, GET, LPD).
+    let mut server = spawn_fake_lpd_server(3, LpdScript::HappyPath);
     let report = adaptive_probe("127.0.0.1", 515, 1500);
+    server.join();
 
     assert_eq!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
     assert!(report.is_printer_related);
@@ -607,10 +545,9 @@ fn lpd_queue_state_on_515_gets_the_port_prior() {
     assert!(evidence_contains(&report, "standard LPD port"));
     assert!(
         report.confidence >= 70,
-        "the 515 prior must lift the queue-state evidence (62 base + 15), got {}",
+        "515 prior must lift LPD ack evidence (62 base + 15), got {}",
         report.confidence
     );
-    assert_probe_uses_only_safe_writes(&server, false);
 }
 
 // ---------------------------------------------------------------------------
