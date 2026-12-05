@@ -23,17 +23,19 @@ internal data class CatalogClaims(
  * there, blank means the claim is gone, and the blank-means-unknown rule would put the stale name, links and image hint
  * back on the row being saved, so the clear would never reach the database.
  *
- * PrinterDevice.catalogClaimsCleared is set only by clearStaleLocalCatalogClaims, on the in-memory row the resolver
- * hands back, so it cannot be confused with a discovery row that never carried a claim. For a marked row the incoming
- * values win; every other row keeps the old merge.
+ * [cleared] comes from PrinterDevice.catalogClaimsCleared, which only clearStaleLocalCatalogClaims sets, on the
+ * in-memory row the resolver hands back, so it cannot be confused with a discovery row that never carried a claim. It
+ * is a parameter rather than a read of [incoming] because a data class copy() does not carry that property, and the
+ * merge has to be told, not guess. For a cleared row the incoming values win; every other row keeps the old merge.
  */
 internal fun mergeCatalogClaims(
     incoming: PrinterDevice,
     stored: PrinterDevice?,
+    cleared: Boolean,
     defaultNotes: () -> String,
     defaultRecommendation: () -> String
 ): CatalogClaims {
-    if (incoming.catalogClaimsCleared) {
+    if (cleared) {
         return CatalogClaims(
             catalogModelName = incoming.catalogModelName,
             catalogImageUrl = incoming.catalogImageUrl,

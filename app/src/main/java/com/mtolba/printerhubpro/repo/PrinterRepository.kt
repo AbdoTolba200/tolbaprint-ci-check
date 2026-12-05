@@ -1447,7 +1447,12 @@ class PrinterRepository(
         }
     }
 
-    suspend fun savePrinter(printer: PrinterDevice) {
+    /**
+     * [claimsCleared] says the incoming row's blank catalog fields are deliberate, because its stale claims were just
+     * withdrawn (StaleCatalogClaims.kt). It defaults to the row's own in-memory mark, and a caller that copies the row
+     * first has to pass it on, since copy() does not carry that mark.
+     */
+    suspend fun savePrinter(printer: PrinterDevice, claimsCleared: Boolean = printer.catalogClaimsCleared) {
         val incoming = normalizeCapabilitiesFromJson(printer).clearCapabilityOptionSnapshotIfUnconfirmed()
         val currentByIp = printerDao.getByIp(printer.ip)?.clearCapabilityOptionSnapshotIfUnconfirmed()
         val canReuseCurrentCapabilities = hasTrustedCapabilitySnapshot(currentByIp)
@@ -1535,6 +1540,7 @@ class PrinterRepository(
         val claims = mergeCatalogClaims(
             incoming = printer,
             stored = currentByIp,
+            cleared = claimsCleared,
             defaultNotes = { buildCompatibilityNotes(printer) },
             defaultRecommendation = { buildSmartRecommendation(printer) }
         )
@@ -2685,7 +2691,9 @@ class PrinterRepository(
                 authUser = existing.authUser,
                 authPassword = existing.authPassword,
                 sensitiveLocked = existing.sensitiveLocked
-            )
+            ),
+            // The copy above drops the in-memory mark, so hand it on explicitly.
+            claimsCleared = printer.catalogClaimsCleared
         )
         return true
     }

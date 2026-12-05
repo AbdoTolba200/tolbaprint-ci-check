@@ -44,6 +44,10 @@ class OnlinePrinterIdentityResolver internal constructor(
 
         // No exact local model. A row saved by the old fuzzy matcher still carries its model name, links and the
         // EXACT_MODEL label; the online path below reads catalogModelName, so clear them first.
+        // Whether this pass withdraws a claim, decided with the same predicate the clear itself uses. It is read here
+        // because the copy() in applyResolved does not carry PrinterDevice.catalogClaimsCleared, and every exit below
+        // has to hand the mark on to the save that follows.
+        val staleClaims = hasLocalCatalogClaims(matched)
         val base = clearStaleLocalCatalogClaims(
             matched,
             catalog.allModels().firstOrNull { it.canonicalName == matched.catalogModelName }
@@ -51,7 +55,7 @@ class OnlinePrinterIdentityResolver internal constructor(
 
         val cacheKey = identityKey(base)
         cache?.get(cacheKey)?.let { cached ->
-            return@withContext applyResolved(base, cached)
+            return@withContext applyResolved(base, cached, staleClaims)
         }
 
         val resolved = if (onlineLookup != null) {
@@ -61,7 +65,7 @@ class OnlinePrinterIdentityResolver internal constructor(
         }
         if (resolved != null) {
             cache?.put(cacheKey, resolved)
-            return@withContext applyResolved(base, resolved)
+            return@withContext applyResolved(base, resolved, staleClaims)
         }
 
         // Nothing matched and nothing was fetched. The row keeps only what its own evidence supports. There is no
@@ -119,7 +123,7 @@ class OnlinePrinterIdentityResolver internal constructor(
     private fun applyCatalogEntry(printer: PrinterDevice, entry: PrinterKnowledgeCatalog.ModelEntry): PrinterDevice =
         applyLocalCatalogEntry(printer, entry, System.currentTimeMillis())
 
-    private fun applyResolved(printer: PrinterDevice, entry: ResolvedCatalogEntry): PrinterDevice {
+    private fun applyResolved(printer: PrinterDevice, entry: ResolvedCatalogEntry, claimsCleared: Boolean): PrinterDevice {
         val canonicalName = entry.canonicalModel.ifBlank { printer.catalogModelName.ifBlank { printer.modelHint } }
         val imageHint = entry.imageHint.ifBlank { deriveImageHint(canonicalName, printer) }
         val matchType = when {
@@ -150,7 +154,7 @@ class OnlinePrinterIdentityResolver internal constructor(
                 "Catalog source: ${entry.source}",
                 "Catalog match type: $matchType"
             ).filter { it.isNotBlank() }.distinct().joinToString(" | ")
-        )
+        ).also { it.catalogClaimsCleared = claimsCleared }
     }
     private fun searchOfficial(query: String, domains: Set<String>): String? {
         if (query.isBlank()) return null

@@ -95,7 +95,7 @@ internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: Pr
         .joinToString(" | ")
     val vendorCameFromEntry = staleEntry != null && printer.vendorProfile == staleEntry.vendor &&
         !printer.vendorProfile.equals(printer.brandHint, ignoreCase = true)
-    return printer.copy(
+    val cleared = printer.copy(
         catalogModelName = "",
         modelHintInferred = if (printer.modelHintInferred == staleName) "" else printer.modelHintInferred,
         catalogImageUrl = "",
@@ -109,10 +109,12 @@ internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: Pr
         // score is unknown, and 0 is the entity's own "not scored" value. The pass that clears also drops a keyword
         // profile score, because PrinterProfileEngine runs before enrich; the next probe scores the row again.
         compatibilityScore = 0,
-        // savePrinter keeps the stored value whenever the incoming one is blank, which would put the cleared name,
-        // links and hint straight back. This flag is how the save knows the blanks are deliberate. Not a column.
-        catalogClaimsCleared = true,
         smartRecommendation = scrub(printer.smartRecommendation),
         compatibilityNotes = scrub(printer.compatibilityNotes)
     )
+    // savePrinter keeps the stored value whenever the incoming one is blank, which would put the cleared name, links
+    // and hint straight back. This marks the row in memory so the save knows the blanks are deliberate. Not a column,
+    // and copy() does not carry it, so every copy between here and the save has to hand it on.
+    cleared.catalogClaimsCleared = true
+    return cleared
 }

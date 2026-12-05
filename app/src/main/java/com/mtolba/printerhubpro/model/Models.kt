@@ -415,13 +415,6 @@ data class PrinterDevice(
     @ColumnInfo(defaultValue = "''") val kindOverride: String = "",
     @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0,
     /**
-     * Not a column and never read from the database. Set only on the in-memory row the identity resolver returns when
-     * it has just removed stale catalog claims (StaleCatalogClaims.kt), so savePrinter can tell "the claim was
-     * withdrawn" from "the caller never knew" and does not put the stored name, links and image hint back on the row
-     * it is replacing.
-     */
-    @Ignore val catalogClaimsCleared: Boolean = false,
-    /**
      * 31.7: storage for the consumables the printer reported, as JSON, for the per-device supply
      * view.
      *
@@ -443,7 +436,25 @@ data class PrinterDevice(
      * reported one. Written only through FirmwareVersionRules.merge, so a later query that returns nothing never erases it.
      */
     val firmwareVersion: String? = null
-)
+) {
+    /**
+     * Not a column, never read from the database, and deliberately outside the primary constructor: Room rejects an
+     * ignored property in it, because the constructor then has one parameter more than the entity has fields and kapt
+     * fails the whole build (every "Cannot find setter for field" in that log follows from it).
+     *
+     * Set only on the in-memory row the identity resolver hands back after it has removed stale catalog claims
+     * (StaleCatalogClaims.kt), so savePrinter can tell "the claim was withdrawn" from "the caller never knew" and
+     * does not put the stored name, links and image hint back on the row it is replacing. Nothing persists it: a row
+     * read from the database always starts false, which is right, because the question it answers is about the one
+     * save that follows the one clear.
+     *
+     * A data class copy() does not carry it. Every copy between the clear and the save has to hand it on, which is why
+     * savePrinter takes it as a parameter (defaulting to this property) and why the resolver re-applies it on the rows
+     * it returns from its cache and online paths.
+     */
+    @Ignore
+    var catalogClaimsCleared: Boolean = false
+}
 
 @Entity(
     tableName = "print_jobs",

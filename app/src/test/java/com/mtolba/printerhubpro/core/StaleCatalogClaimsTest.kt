@@ -113,7 +113,7 @@ class StaleCatalogClaimsTest {
         val stored = wrongRow()
         val cleared = enrich(stored)
 
-        val merged = mergeCatalogClaims(cleared, stored, { "notes" }, { "recommendation" })
+        val merged = mergeCatalogClaims(cleared, stored, cleared.catalogClaimsCleared, { "notes" }, { "recommendation" })
         assertEquals("", merged.catalogModelName)
         assertEquals("", merged.catalogImageUrl)
         assertEquals("", merged.catalogProductUrl)
@@ -125,7 +125,7 @@ class StaleCatalogClaimsTest {
 
         // A discovery row is not marked: the stored catalog values still fill it in, as they always did.
         val discovered = PrinterDevice(name = "HP Smart Tank 7301", ip = "10.0.0.7")
-        val inherited = mergeCatalogClaims(discovered, stored, { "notes" }, { "recommendation" })
+        val inherited = mergeCatalogClaims(discovered, stored, discovered.catalogClaimsCleared, { "notes" }, { "recommendation" })
         assertEquals("HP LaserJet Pro M404dn", inherited.catalogModelName)
         assertEquals(entry("HP LaserJet Pro M404dn").imageHint, inherited.deviceImageHint)
         assertEquals(1000L, inherited.catalogResolvedAt)
@@ -190,5 +190,32 @@ class StaleCatalogClaimsTest {
         assertEquals("\u0639\u0627\u0645", fromEntry.vendorProfile)
         val own = enrich(wrongRow())
         assertEquals("HP", own.vendorProfile)
+    }
+
+    /**
+     * The cache and online exits hand back a copy of the cleared row, and a data class copy() does not carry
+     * catalogClaimsCleared. The resolver re-applies the mark, so the save that follows still knows the blanks are
+     * deliberate instead of inheriting the stored name and hint back.
+     */
+    @Test fun theOnlineExitStillHandsTheClearToTheSave() {
+        val stored = wrongRow()
+        val online = ResolvedCatalogEntry(
+            canonicalModel = "HP Smart Tank 7301",
+            imageHint = "",
+            imageUrl = "",
+            productUrl = "",
+            driverUrl = "",
+            source = "ONLINE",
+            confidence = 95,
+            vendorProfile = "HP",
+            notes = ""
+        )
+        val after = runBlocking { OnlinePrinterIdentityResolver(cat, null, { online }).enrich(stored) }
+        assertEquals("the online name wins", "HP Smart Tank 7301", after.catalogModelName)
+        assertTrue("the row still marks the withdrawn claim", after.catalogClaimsCleared)
+        val merged = mergeCatalogClaims(after, stored, after.catalogClaimsCleared, { "notes" }, { "recommendation" })
+        assertEquals("the save does not inherit the stored name", after.catalogModelName, merged.catalogModelName)
+        assertEquals("nor the stored image hint", after.deviceImageHint, merged.deviceImageHint)
+        assertFalse("nor the local-catalog note", merged.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE))
     }
 }
