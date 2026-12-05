@@ -109,7 +109,9 @@ class TextPagePreviewTest {
         val layout = TolbaPrintDocumentAdapter(file).previewLayout()
         val bitmap = TextPagePreview.render(layout, 1, 400)
         assertEquals(400, bitmap.width)
-        assertEquals(565, bitmap.height)
+        // The render allocates through the same sizeFor arithmetic, so the bitmap is 566 tall too:
+        // 400 * 842 / 595 = 566.05, truncated. 565 was the old value here as well.
+        assertEquals(566, bitmap.height)
         for (bad in listOf(0, layout.pageCount + 1)) {
             try {
                 TextPagePreview.render(layout, bad, 400)

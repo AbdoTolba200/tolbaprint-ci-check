@@ -51,7 +51,12 @@ void main() {
         case 'getDiscoveryState':
           return <String, Object?>{};
         case 'getReprintDecision':
+          // The host's reply carries ok, per FlutterUiBridgeContract and the FlutterFrontendActivity
+          // branch: {ok: true, allowed, needsConfirmation, reasonAr}. ReprintDecision.fromMap reads any
+          // reply without ok == true as "no usable answer", so a fixture that leaves it out can never
+          // reach the reprint path and would quietly stop testing it.
           return <String, Object?>{
+            'ok': true,
             'allowed': true,
             'needsConfirmation': needsConfirmation,
             'reasonAr': '',

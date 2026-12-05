@@ -249,7 +249,7 @@ void main() {
     pendingSharedFile.value = shared();
     final went = <AppSection>[];
     await pumpShare(t, b, went);
-    expect(t.widget<Text>(find.byKey(const Key('share-file'))).data, 'shared.pdf');
+    expect(t.widget<BidiText>(find.byKey(const Key('share-file'))).text, 'shared.pdf');
     expect(printBtn(t).onPressed, isNotNull, reason: 'file and default printer are known');
     expect(calls.contains('confirmSharedFile'), isFalse, reason: 'showing the card opens nothing');
     await t.tap(find.byKey(const Key('share-print')));

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/models/numeral_style.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/capabilities_screen.dart';
@@ -9,6 +8,9 @@ import 'package:tolbaprint_flutter_ui/src/screens/capabilities_screen.dart';
 /// panel follow the saved numeral style. Attribute values the engine sent
 /// (names, ISO times) are left as the engine wrote them.
 void main() {
+  const String fsi = '\u2068';
+  const String pdi = '\u2069';
+
   Widget host(NumeralStyle style) => MaterialApp(
         locale: const Locale('ar'),
         supportedLocales: AppLocalizations.supportedLocales,
@@ -39,8 +41,11 @@ void main() {
     tall(t);
     await t.pumpWidget(host(NumeralStyle.western));
     expect(find.text('82%'), findsOneWidget);
-    expect(find.textContaining(isolateBidiRuns('(2)')), findsOneWidget);
-    expect(find.textContaining(isolateBidiRuns('(1)')), findsOneWidget);
+    // The count renders through SectionCard's title, which is BidiText, so the line goes through
+    // isolateBidiRuns. A parenthesis at the edge of a run stays outside the isolate so it keeps
+    // mirroring, so the count is "(" + isolate + "2" + isolate + ")" and never a bare "(2)".
+    expect(find.textContaining('(${fsi}2${pdi})'), findsOneWidget);
+    expect(find.textContaining('(${fsi}1${pdi})'), findsOneWidget);
   });
 
   testWidgets('hindi digits convert the figure and the counts, not the engine text', (t) async {
