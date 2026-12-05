@@ -12,6 +12,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # How long a discovery scan is given before the flow falls back to manual add. A device
 # run keeps the default; a rig that serves a scan finding nothing lowers it.
 : "${DISCOVERY_WAIT:=60}"
+# How long the app is watched after Save printer is tapped. The confirmation can be a
+# snackbar that is gone in a second, so the window is generous and the watch is not the
+# only evidence: the row and the traffic are read either way.
+: "${SAVE_WAIT:=30}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
@@ -469,25 +473,97 @@ tap_and_type() {
   return 1
 }
 
-prove_saved_row() {
-  # prove_saved_row: 0 only when a printer row carrying $FRIENDLY_NAME is on the Printers
-  # screen. A confirmation line is not proof: it can be shown over a list that never got
-  # the row. This is the check the 03:46 run was missing.
+form_cleared() {
+  # form_cleared <dump xml>: 0 when the form is on screen and every slot it publishes is
+  # empty. That is what a save that worked leaves behind: the 2026-12-05 04:49 device run
+  # shows all five slots empty after Save and all five filled before it.
+  local count filled
+  count=$(editable_rows "$1" | grep -c .)
+  [ "$count" -ge 4 ] || return 1
+  filled=$(editable_rows "$1" | awk -F'\t' '$4 != ""' | grep -c .)
+  [ "$filled" -eq 0 ]
+}
+
+window_size() {
+  # window_size: what the window is right now, so a screen read can say which layout it
+  # looked at. The Manual add form exists only in the widened window's rail, and the phone
+  # layout draws different screens, so "not on screen" means nothing without this.
+  local size density
+  size=$(adb shell wm size 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+  density=$(adb shell wm density 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+  printf '%s%s' "${size:-wm size unavailable }" "${density:-wm density unavailable}"
+}
+
+watch_save() {
+  # watch_save: tap Save printer, then watch what the app says and does for SAVE_WAIT
+  # seconds. Sets SAVE_CONFIRM to one of
+  #   text         the saved confirmation is on screen
+  #   left-screen  the Manual add screen is gone
+  #   cleared      the form is still there and every slot is empty
+  #   none         none of the above within the window
+  #   no-button    there is no Save printer button to tap
+  # It never decides that the add failed. The row and the traffic decide that: a snackbar
+  # can come and go between two dumps, and the 04:49 run lost the confirmation that way.
   local i f
-  for i in 1 2 3; do
-    soft_open_printers || true
-    sleep 2
-    f=$(dump_screen "print-printers-row")
-    if screen_has "$f" "$FRIENDLY_NAME"; then
-      pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME"
+  SAVE_CONFIRM=none
+  if ! tap_label "حفظ الطابعة" "Save printer"; then
+    SAVE_CONFIRM=no-button
+    return 1
+  fi
+  # The first read is taken with no sleep at all: a snackbar or a toast is gone in seconds.
+  shot "print-save-tap"
+  for i in $(seq 1 "${SAVE_WAIT:-30}"); do
+    f=$(dump_screen "print-save-watch-$i")
+    if screen_has "$f" "تم حفظ الطابعة" || screen_has "$f" "Printer saved"; then
+      SAVE_CONFIRM=text
       return 0
     fi
-    sleep 2
+    if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
+      SAVE_CONFIRM=left-screen
+      return 0
+    fi
+    if form_cleared "$f"; then
+      SAVE_CONFIRM=cleared
+      return 0
+    fi
+    sleep 1
   done
+  return 0
+}
+
+prove_saved_row() {
+  # prove_saved_row: 0 only when a printer row carrying $FRIENDLY_NAME is on the Printers
+  # screen. A confirmation line is not proof - it can be shown over a list that never got
+  # the row - and neither is the form clearing.
+  #
+  # It looks twice, and says which window each look used: first the widened window (the
+  # layout the printer was added in, where the rail exists), then the device's own. The
+  # window is always put back to the device's own size on the way out.
+  local f layout
+  widen_display || true
+  soft_open_printers || true
+  sleep 2
+  layout=$(window_size)
+  f=$(dump_screen "print-printers-row-wide")
+  if screen_has "$f" "$FRIENDLY_NAME"; then
+    pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME (widened window: $layout)"
+    restore_display
+    return 0
+  fi
+  note "no row named $FRIENDLY_NAME on the Printers screen in the widened window ($layout); looking again at the device's own size. Screen: $ARTIFACTS/screen-print-printers-row-wide.txt"
+  restore_display
+  soft_open_printers || true
+  sleep 2
+  layout=$(window_size)
+  f=$(dump_screen "print-printers-row-device")
+  if screen_has "$f" "$FRIENDLY_NAME"; then
+    pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME (device window: $layout)"
+    return 0
+  fi
   if screen_has "$f" "$SIM_HOST"; then
-    note "the save left no row named $FRIENDLY_NAME on the Printers screen: a row carrying $SIM_HOST is there, so the printer was kept but the friendly name typed into it was not. Screen: $ARTIFACTS/screen-print-printers-row.txt"
+    note "the Printers screen at the device's own size ($layout) carries $SIM_HOST but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not. Screen: $ARTIFACTS/screen-print-printers-row-device.txt"
   else
-    note "the save left no row named $FRIENDLY_NAME on the Printers screen: neither that name nor $SIM_HOST is on it. Screen: $ARTIFACTS/screen-print-printers-row.txt"
+    note "the Printers screen carries neither $FRIENDLY_NAME nor $SIM_HOST at either window size ($layout). Screen: $ARTIFACTS/screen-print-printers-row-device.txt"
   fi
   return 1
 }
@@ -516,15 +592,26 @@ sim_traffic() {
   # for it, so the device's address never appears in the log and the log cannot be used to
   # prove WHICH address was dialled - only that a client reached this port.
   local mode="$1" mark="${2:-0}" log
+  # A mark that is not a number is a mark taken when there was no log yet: the window then
+  # starts at the beginning of whatever appears later, which is the honest reading.
+  case "$mark" in ''|*[!0-9]*) mark=0 ;; esac
   log=$(sim_log)
   if [ -z "$log" ]; then
-    printf 'the simulator wire log was not reachable from this step (looked in %s/sim-logs, %s/sim-logs and %s/sim-logs), so what the device sent cannot be said from here' \
+    if [ "$mode" = mark ]; then
+      printf '0'
+      return 0
+    fi
+    printf 'no simulator wire log file is readable from this step (looked for one in %s/sim-logs, %s/sim-logs and %s/sim-logs; the simulator writes it when it starts), so what the device sent cannot be said from here' \
       "$(dirname "$ARTIFACTS")" "$PWD" "$ARTIFACTS"
     return 1
   fi
   python3 - "$log" "$mode" "$mark" <<'PY'
 import json, sys
-path, mode, mark = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path, mode = sys.argv[1], sys.argv[2]
+try:
+    mark = int(sys.argv[3])
+except (IndexError, ValueError):
+    mark = 0
 entries = []
 with open(path, encoding="utf-8", errors="replace") as handle:
     for line in handle:
@@ -571,9 +658,14 @@ PY
 }
 
 try_add_and_save() {
-  # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer AND the
-  # row it left carries the name that was typed.
-  local label="$1" port="$2" proto="$3" f coords count pitch mark
+  # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer AND the row
+  # it left carries the name that was typed.
+  #
+  # The save is judged on three pieces of evidence, and the transport records all three
+  # whether it succeeds or not: what the app said (SAVE_CONFIRM), what the simulator saw
+  # (the traffic line), and whether the row is on the Printers screen. Only a run with no
+  # row is an add failure; a row with no traffic is a save the app did not have to probe.
+  local label="$1" port="$2" proto="$3" f coords count pitch mark traffic
   if ! soft_open_printers; then
     note "$label: the Printers destination is not selectable"
     return 1
@@ -623,18 +715,29 @@ ROWS
   adb shell input keyevent 111 > /dev/null 2>&1 || true
   sleep 1
   note_slots "$(dump_tree "print-manual-filled-$label")"
+  # The mark is taken before the tap, so the traffic line covers the save and nothing else.
   mark=$(sim_traffic mark)
-  if soft_save; then
-    pass modern-ipps-print "the app saved the printer over $proto on port $port"
-    prove_saved_row || return 1
-    note "traffic at save: $(sim_traffic since "$mark")"
+  watch_save || true
+  traffic=$(sim_traffic since "$mark")
+  # This line is written before anything below can return: a run that fails here still says
+  # what the device saw, which is what makes the next run decidable.
+  note "traffic at save: $traffic"
+  note "$label: the save watch ended as '$SAVE_CONFIRM' after ${SAVE_WAIT:-30}s (text | left-screen | cleared | none | no-button)"
+  note_slots "$(dump_tree "print-manual-after-save-$label")"
+  if prove_saved_row; then
+    pass modern-ipps-print "the app saved the printer over $proto on port $port (save watch: $SAVE_CONFIRM)"
     return 0
   fi
-  # The app's own validators say which field did not take its value, which is better
-  # evidence than a coordinate guess. [source] hostRequired, portInvalid, protocolInvalid
-  # in app_ar.arb and app_en.arb; nameRequired is the friendly-name one.
+  # No row. The other two pieces of evidence say which kind of failure this is.
+  case "$traffic" in
+    *request*)
+      note "$label: the device was contacted at save ($traffic) and the form ended as '$SAVE_CONFIRM', but no row carries $FRIENDLY_NAME on the Printers screen: the printer was not kept where a user can see it"
+      ;;
+    *)
+      note "$label: nothing was kept and the simulator saw no request at save ($traffic); the form ended as '$SAVE_CONFIRM'"
+      ;;
+  esac
   f=$(dump_screen "print-manual-save-$label")
-  note_slots "$(dump_tree "print-manual-refused-$label")"
   if screen_has "$f" "يرجى إدخال اسم الطابعة" || screen_has "$f" "Please enter a printer name"; then
     note "$label: the app refused the save because the friendly name is empty, so $FRIENDLY_NAME did not land in slot $SLOT_NAME"
   elif screen_has "$f" "يرجى إدخال عنوان IP" || screen_has "$f" "Please enter an IP address"; then
@@ -643,24 +746,8 @@ ROWS
     note "$label: the app refused the save because the port is not a valid port, so $port did not land in slot $SLOT_PORT"
   elif screen_has "$f" "البروتوكول يجب أن يكون" || screen_has "$f" "Protocol must be"; then
     note "$label: the app refused the save because the protocol value is not AUTO/IPP/RAW/LPD, so the values landed in the wrong slots"
-  else
-    note "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
   fi
   return 1
-}
-
-soft_save() {
-  # soft_save: tap Save printer and wait for the app to actually keep it. The window is put
-  # back to the device's own size on the way out, whatever happened.
-  local i rc=1
-  if tap_label "حفظ الطابعة" "Save printer"; then
-    for i in $(seq 1 15); do
-      if saved_check; then rc=0; break; fi
-      sleep 1
-    done
-  fi
-  restore_display
-  return "$rc"
 }
 
 ensure_printer() {
@@ -804,6 +891,9 @@ pass modern-ipps-print "the confirmation screen opened"
 shot "modern-ipps-print-confirm"
 # The mark is taken before the tap: everything the simulator sees from here is this job.
 jobmark=$(sim_traffic mark)
+if [ "${jobmark:-0}" = 0 ]; then
+  note "job traffic: no wire-log line existed before Start printing, so the window below is the whole log"
+fi
 tap_label "ابدأ الطباعة" "Start printing" \
   || fail modern-ipps-print "the Start printing button could not be tapped"
 
