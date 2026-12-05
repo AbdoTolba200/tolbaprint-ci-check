@@ -27,6 +27,7 @@ import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
+import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.ColorMode
@@ -1265,12 +1266,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("PRINTER_NOT_FOUND")
                 val settings = repo.settings.first()
                 repo.rescanPrinter(printer, settings)
+                // The user asked about this printer, so ask the printer itself as well. It is skipped while a job for
+                // this printer is in flight, and a failed query is reported in the reply instead of failing the rescan.
+                val capabilityRefresh = RescanCapabilityRefresh.run(repo, printerId)
                 val updated = repo.printers.first().firstOrNull { it.id == printerId } ?: printer
                 mapOf(
                     "ok" to true,
                     "printer" to FlutterUiBridgeMapper.printerSummary(updated).toMutableMap().apply {
                         put("hotspots", repo.visualHotspots(updated))
-                    }
+                    },
+                    "capabilityRefresh" to capabilityRefresh.toBridgeMap()
                 )
             }
 
