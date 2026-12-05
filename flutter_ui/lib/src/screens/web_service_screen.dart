@@ -73,9 +73,12 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
       );
     }
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _refreshing = false;
       _lastResult = result;
+      // A failed refresh is not a failed start: it gets its own sentence.
+      _lastFailedText = result.available && !result.ok ? l10n.webRefreshFailed : null;
     });
   }
 
@@ -223,11 +226,11 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
               variant: InlineBannerVariant.warning,
               message: l10n.bridgeFeatureUnavailable,
             ),
-          ] else if (_lastResult != null && !_lastResult!.ok) ...[
+          ] else if (_lastFailedText != null) ...[
             const SizedBox(height: 12),
             InlineBanner(
               variant: InlineBannerVariant.critical,
-              message: _lastFailedText ?? l10n.webStartFailed,
+              message: _lastFailedText!,
             ),
           ],
           const SizedBox(height: 16),

@@ -633,6 +633,7 @@
   "webUrlLabel": "URL",
   "webPortLabel": "Port",
   "webPairingHint": "Open the URL on any device on the same Wi-Fi network to print files from its browser.",
+  "webRefreshFailed": "Couldn't refresh the service state.",
   "webStartFailed": "Couldn't start the service.",
   "webStopFailed": "Couldn't stop the service.",
   "pviApproximatePosition": "Approximate position",

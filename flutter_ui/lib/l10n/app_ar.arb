@@ -818,6 +818,7 @@
   "webUrlLabel": "الرابط",
   "webPortLabel": "المنفذ",
   "webPairingHint": "افتح الرابط على أي جهاز في نفس شبكة الواي فاي لطباعة الملفات من متصفحه.",
+  "webRefreshFailed": "تعذر تحديث حالة الخدمة.",
   "webStartFailed": "تعذر تشغيل الخدمة.",
   "webStopFailed": "تعذر إيقاف الخدمة.",
   "pviApproximatePosition": "موضع تقريبي",

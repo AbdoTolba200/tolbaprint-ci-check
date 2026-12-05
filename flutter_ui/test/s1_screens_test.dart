@@ -472,8 +472,9 @@ void main() {
       await tester.pump();
       final refreshAfter = tester.widget<IconButton>(find.byKey(const Key('web-refresh')));
       expect(refreshAfter.onPressed, isNotNull);
-      // The banner carries the translated sentence, not the timeout text.
-      expect(find.textContaining('تعذر'), findsOneWidget);
+      // The banner carries the refresh sentence, exactly, and no timeout text. A refresh that fails is not a start
+      // that fails, so this is its own sentence rather than the start/stop one.
+      expect(find.text('تعذر تحديث حالة الخدمة.'), findsOneWidget);
       // Drain late-mounted entrance timers so no timer lingers.
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
