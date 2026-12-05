@@ -8596,8 +8596,8 @@ data class SecurePrintOffer(
  * cannot be an instance field because the repository is constructed in four places and the health
  * report has to see the jobs the print path enqueued.
  */
-private object PrintJobQueueHolder {
-    val queue = PrintJobQueue()
+internal object PrintJobQueueHolder {
+    val queue = PrintJobQueue(scheduler = com.mtolba.printerhubpro.printing.QueueRuntime.scheduler)
 
     /**
      * The snapshot the last health report was taken over. It lives here, with the queue, because a

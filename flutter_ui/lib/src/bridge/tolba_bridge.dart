@@ -20,6 +20,7 @@ import '../models/network_trust.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
 import '../models/recovery_plan.dart';
+import '../models/replacement_links.dart';
 import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
 import '../models/waste_check.dart';
@@ -1367,6 +1368,55 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
     return RecoveryAnswerOutcome.fromMap(payload);
+  }
+
+  /// Row 34 send half: the replacement jobs linked to [originalJobId], a job row id (not a submission key).
+  ///
+  /// An answer with ok=false is "could not be read", never an empty list.
+  Future<ReplacementLinksOutcome> replacementJobsFor(String originalJobId) async {
+    if (kIsWeb || originalJobId.isEmpty) {
+      return const ReplacementLinksOutcome(ok: false, code: 'UNAVAILABLE');
+    }
+    final outcome = await _invokeOp('replacementJobsFor', <String, dynamic>{
+      'originalJobId': originalJobId,
+    });
+    return _linksFrom(outcome);
+  }
+
+  /// Row 34 send half: record that [replacementJobId] stands in for [originalJobId], moving from one printer
+  /// to another. The host records it and answers with the links it now holds; ok=false means not recorded.
+  Future<ReplacementLinksOutcome> linkReplacementJob({
+    required String originalJobId,
+    required String replacementJobId,
+    required String fromPrinterId,
+    required String toPrinterId,
+  }) async {
+    if (kIsWeb ||
+        originalJobId.isEmpty ||
+        replacementJobId.isEmpty ||
+        fromPrinterId.isEmpty ||
+        toPrinterId.isEmpty) {
+      return const ReplacementLinksOutcome(ok: false, code: 'UNAVAILABLE');
+    }
+    final outcome = await _invokeOp('linkReplacementJob', <String, dynamic>{
+      'originalJobId': originalJobId,
+      'replacementJobId': replacementJobId,
+      'fromPrinterId': fromPrinterId,
+      'toPrinterId': toPrinterId,
+    });
+    return _linksFrom(outcome);
+  }
+
+  ReplacementLinksOutcome _linksFrom(_OpOutcome outcome) {
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null) {
+      return ReplacementLinksOutcome(
+        ok: false,
+        code: outcome.error.isEmpty ? 'UNAVAILABLE' : outcome.error,
+        message: outcome.message,
+      );
+    }
+    return ReplacementLinksOutcome.fromMap(payload);
   }
 
   /// Row 11.2: every detail line of one job, with a flag for the lines the host never recorded.

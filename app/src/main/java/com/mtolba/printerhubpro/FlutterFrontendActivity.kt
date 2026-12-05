@@ -2007,8 +2007,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // 33.1/33.2/33.3: the rows come from the process-wide queue and its one scheduler (QueueRuntime), so the
+            // estimates are the scheduler's and the operations this path cannot honour are named. The percentage
+            // still comes from the repository's own rows, the one place that computes it.
             FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
-                com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(repo.queueRows())
+                val names = repo.printers.first().associate { it.id to it.name }
+                com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
+                    jobs = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue.snapshot(),
+                    printerNames = names,
+                    percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
+                    nowMs = System.currentTimeMillis()
+                )
             }
 
             FlutterUiBridgeContract.METHOD_GET_PROFESSIONAL_PRINT_OPTIONS -> respondAsync(result) {

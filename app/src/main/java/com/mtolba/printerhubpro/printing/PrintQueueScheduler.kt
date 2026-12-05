@@ -17,7 +17,7 @@ class PrintQueueScheduler(
     private val estimatedDurationMs: Map<String, Long> = emptyMap(),
     /** When false, the shortest job wins regardless of priority. Default keeps the user's priority. */
     private val respectPriority: Boolean = true
-) {
+) : QueueScheduler {
 
     /**
      * 33.3 / 35.3: the next job for this printer.
@@ -27,7 +27,7 @@ class PrintQueueScheduler(
      * actually shortens the queue for everyone behind it. A job with no estimate is not assumed to be
      * fast or slow: it goes after the jobs that do have one, in the queue's own order.
      */
-    fun nextJobId(printerId: String, waiting: List<QueuedJob>, nowMs: Long): String? {
+    override fun nextJobId(printerId: String, waiting: List<QueuedJob>, nowMs: Long): String? {
         val due = waiting.filter {
             it.printerId == printerId && it.state == QueuedJobState.QUEUED && it.notBeforeMs <= nowMs
         }

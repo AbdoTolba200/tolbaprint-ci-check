@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/recovery_plan.dart';
+import '../models/replacement_links.dart';
 import '../theme/app_theme.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/recovery_pages_view.dart';
 import '../widgets/recovery_printer_picker.dart';
+import '../widgets/replacement_job_links.dart';
 
 /// Spec 34 / 34.25: the recovery plan for one job, and the two answers to it.
 ///
@@ -354,6 +356,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
     Color textPrimary,
     Color textSecondary,
   ) {
+    final originalJobId = originalJobIdFor(widget.bridge.jobs, widget.submissionKey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -382,6 +385,22 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
           enabled: !_busy,
           onPicked: _pick,
         ),
+        // Send half: the replacement jobs for this job. The sheet holds the submission key; the link calls take the
+        // job row id, so it is looked up, and a key that matches no row shows nothing instead of a guessed link.
+        if (originalJobId != null)
+          ReplacementJobLinks(
+            bridge: widget.bridge,
+            originalJobId: originalJobId,
+            originalPrinterId: plan.originalPrinterId,
+            candidates: replacementCandidates(
+              jobs: widget.bridge.jobs,
+              printerNamesById: {
+                for (final printer in widget.bridge.printers) printer.id: printer.displayName,
+              },
+              originalJobId: originalJobId,
+            ),
+            arabic: arabic,
+          ),
         if (plan.hasTarget) ...[
           const SizedBox(height: TolbaSpacing.md),
           _line(
