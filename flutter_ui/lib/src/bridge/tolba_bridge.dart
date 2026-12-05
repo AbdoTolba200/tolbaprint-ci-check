@@ -18,6 +18,7 @@ import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
+import '../models/still_photo.dart';
 import '../models/recovery_plan.dart';
 import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
@@ -1518,6 +1519,33 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'errorCode': 'camera_failed',
         'errorMessage': '$e',
       };
+    }
+  }
+
+  /// THE capture path for camera features: asks the host for one photo and
+  /// answers [StillPhotoResult] (saved file, cancelled, or a failure code).
+  /// The host asks for the camera permission on this call, so a refusal comes
+  /// back as `camera_permission_denied[_permanently]`, never as silence.
+  /// Unlike [captureCameraScan] it does not start a print session.
+  Future<StillPhotoResult> captureStillPhoto() async {
+    if (kIsWeb) {
+      return const StillPhotoResult.failed(
+          'camera_unavailable', 'Camera capture is available only in Android host mode.');
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('captureStillPhoto');
+      return StillPhotoResult.fromHost(raw?.cast<String, dynamic>());
+    } on PlatformException catch (e) {
+      return StillPhotoResult.fromHost(<String, dynamic>{
+        'ok': false,
+        'errorCode': e.code,
+        'errorMessage': e.message,
+      });
+    } on MissingPluginException {
+      return const StillPhotoResult.failed(
+          'camera_unavailable', 'Camera capture is available only in Android host mode.');
+    } catch (e) {
+      return StillPhotoResult.failed('camera_failed', '$e');
     }
   }
 

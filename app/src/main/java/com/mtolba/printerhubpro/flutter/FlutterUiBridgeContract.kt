@@ -72,6 +72,8 @@ object FlutterUiBridgeContract {
     const val METHOD_CONFIRM_SHARED_FILE = "confirmSharedFile"
     const val METHOD_DISMISS_SHARED_FILE = "dismissSharedFile"
     const val METHOD_CAPTURE_CAMERA_SCAN = "captureCameraScan"
+    /** Spec 52.3: one photo saved as a file, no print session. See StillPhoto / still_photo.dart. */
+    const val METHOD_CAPTURE_STILL_PHOTO = "captureStillPhoto"
     /** Spec 7.1/7.2: validate-before-send. Args printerId, copies, pagesPerSheet, collate (all required: none is defaulted). */
     const val METHOD_VALIDATE_PRINT_SETTINGS = "validatePrintSettings"
     /** Spec 7.4: the six named presets for a printer, each checked against its current capabilities. Arg printerId. */

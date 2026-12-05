@@ -186,6 +186,10 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
+    // captureStillPhoto shares the permission + camera-intent path with captureCameraScan.
+    // The call whose Result object is stored here wants a saved file, not a print session.
+    private var pendingStillResult: MethodChannel.Result? = null
+    private var pendingCameraFile: File? = null
 
     // V2 importData: SAF continuations keyed by requestCode (FlutterActivity is not a
     // ComponentActivity, so the legacy startActivityForResult/onActivityResult pair is used).
@@ -1009,6 +1013,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
+
+            FlutterUiBridgeContract.METHOD_CAPTURE_STILL_PHOTO -> captureStillPhoto(result)
 
             FlutterUiBridgeContract.METHOD_IS_DOCUMENT_SCANNER_AVAILABLE ->
                 result.success(isDocumentScannerAvailable())
@@ -2585,6 +2591,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         val uri = FileProvider.getUriForFile(applicationContext, authority, output)
         pendingCameraResult = result
         pendingCameraUri = uri
+        pendingCameraFile = output
         try {
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
                 putExtra(MediaStore.EXTRA_OUTPUT, uri)
@@ -2626,11 +2633,58 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * One photo as a file (spec 52.3). Same permission request and capture intent as
+     * captureCameraScan, but the answer is {ok, path, fileName, width, height, byteSize}
+     * and nothing is prepared for printing. Errors carry the same codes as captureCameraScan.
+     */
+    private fun captureStillPhoto(result: MethodChannel.Result) {
+        if (pendingCameraResult != null || pendingCameraPermissionResult != null) {
+            result.error("camera_in_progress", "A camera capture is already in progress.", null)
+            return
+        }
+        pendingStillResult = result
+        captureCameraScan(result)
+    }
+
+    private fun finishStillPhoto(result: MethodChannel.Result, file: File) {
+        activityScope.launch(Dispatchers.IO) {
+            val saved = runCatching { com.mtolba.printerhubpro.camera.StillPhoto.normalize(file) }
+            withContext(Dispatchers.Main) {
+                saved.onSuccess { s ->
+                    result.success(
+                        mapOf(
+                            "ok" to true,
+                            "path" to file.absolutePath,
+                            "fileName" to file.name,
+                            "width" to s.width,
+                            "height" to s.height,
+                            "byteSize" to s.byteSize
+                        )
+                    )
+                }.onFailure {
+                    android.util.Log.w("CameraCapture", "still photo unreadable: ${it.javaClass.simpleName}")
+                    file.delete()
+                    result.error("camera_failed", "The photo could not be read back.", null)
+                }
+            }
+        }
+    }
+
     private fun handleCameraResult(resultCode: Int) {
         val result = pendingCameraResult ?: return
         val uri = pendingCameraUri
+        val still = result === pendingStillResult
+        val stillFile = pendingCameraFile
         pendingCameraResult = null
         pendingCameraUri = null
+        pendingStillResult = null
+        pendingCameraFile = null
+        if (still && resultCode == Activity.RESULT_OK && stillFile != null) {
+            finishStillPhoto(result, stillFile)
+            return
+        }
+        if (still) stillFile?.delete()
         if (resultCode != Activity.RESULT_OK || uri == null) {
             android.util.Log.w(
                 "CameraCapture",
