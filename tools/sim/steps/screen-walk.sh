@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# screen-walk: open every destination the app has, one at a time, and say for each
+# whether it rendered and stayed up.
+#
+# What this proves, and what it does not. It proves a screen opened and settled: the
+# process was still alive, the accessibility tree stopped changing, and (where the app
+# has a title string for the screen) the screen's own title was on it. It does NOT
+# prove the screen does its job - a screen that renders an empty state because no
+# printer is saved is a pass here and says nothing about that screen with a printer.
+# The summary line says so.
+#
+# The spinner rule: a screen that opens and never settles is a FAIL, not a pass, and
+# its detail says it was still changing at the deadline. A screen that settles with
+# text but never shows its own title is recorded as OPENED-UNVERIFIED, counted
+# separately, so it can never be read as "this screen works".
+#
+# Selectors are text only (ui-selectors.txt: Flutter keys are not in the
+# accessibility tree on this build). Titles are the app's own Arabic strings from
+# app_ar.arb; English alternates are given where they exist.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${LIB:=$HERE/../lib.sh}"
+: "${UI:=$HERE/../ui.py}"
+: "${ARTIFACTS:=$PWD}"
+: "${ADB:=adb}"
+: "${ADB_TIMEOUT:=20}"
+: "${SERIAL:=$(timeout "$ADB_TIMEOUT" "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
+: "${SETTLE_TIMEOUT:=20}"
+export ARTIFACTS UI ADB SERIAL STEP_RESULTS
+mkdir -p "$ARTIFACTS"
+. "$LIB"
+. "$HERE/_common.sh"
+
+# clear_permission_dialog: neither lib.sh nor steps/_common.sh defines this today, and
+# both this step and discovery-sweep.sh call it. Without a definition the shell prints
+# "command not found" and carries on, so a permission dialog would simply stay on screen
+# and every wait below would read the dialog instead of the app. Defined here when the
+# shared files do not have it, so the call is never a no-op by accident.
+if ! declare -F clear_permission_dialog > /dev/null 2>&1; then
+  clear_permission_dialog() {
+    local i
+    for i in 1 2 3; do
+      if has_text "While using the app" > /dev/null 2>&1; then tap_any "While using the app"; sleep 1; continue; fi
+      if has_text "أثناء استخدام التطبيق" > /dev/null 2>&1; then tap_any "أثناء استخدام التطبيق"; sleep 1; continue; fi
+      if has_text "Only this time" > /dev/null 2>&1; then tap_any "Only this time"; sleep 1; continue; fi
+      if has_text "Allow all" > /dev/null 2>&1; then tap_any "Allow all"; sleep 1; continue; fi
+      if has_text "السماح للكل" > /dev/null 2>&1; then tap_any "السماح للكل"; sleep 1; continue; fi
+      return 0
+    done
+  }
+fi
+
+SUMMARY="$ARTIFACTS/screen-walk.txt"
+LOGCAT="$ARTIFACTS/logcat-screen-walk.txt"
+: > "$SUMMARY"
+opened=0; rendered=0; unverified=0; failed=0; unreached=0
+fail_list=""
+
+note() { printf '%s\n' "$1" | tee -a "$SUMMARY" >&2; }
+has() { grep -qF -- "$2" "$1" 2>/dev/null; }
+sig() { screen_selectors "$1" 2>/dev/null | cksum | awk '{print $1}'; }
+texts() { text_counts "$1" 2>/dev/null | tr -dc '0-9' || true; }
+
+go_home() {
+  # Every screen is opened from a fresh launch of the dashboard. Slower than walking
+  # the drawer, and far more deterministic: one failed tap cannot leave the walk on a
+  # screen it thinks is another.
+  adb shell am start -W -n "$PACKAGE/$FRONTEND" > /dev/null 2>&1
+  sleep 2
+  clear_permission_dialog
+  dismiss_onboarding
+}
+
+open_drawer() {
+  ui tap-desc "Open navigation menu" > /dev/null 2>&1 && return 0
+  ui tap-desc "فتح القائمة" > /dev/null 2>&1 && return 0
+  ui tap-desc "Menu" > /dev/null 2>&1 && return 0
+  adb shell input swipe 5 700 700 700 250 > /dev/null 2>&1
+  sleep 1
+  return 0
+}
+
+navigate_to() {
+  # navigate_to <ar label> <en label>: tap the destination, opening the drawer once
+  # if the label is not on screen. Returns non-zero only when it truly is not there.
+  local ar="$1" en="$2"
+  if [ -n "$ar" ] && tap_any "$ar"; then return 0; fi
+  if [ -n "$en" ] && tap_any "$en"; then return 0; fi
+  open_drawer
+  if [ -n "$ar" ] && tap_any "$ar"; then return 0; fi
+  if [ -n "$en" ] && tap_any "$en"; then return 0; fi
+  return 1
+}
+
+walk_one() {
+  # walk_one <section> <nav ar> <nav en> <title ar> <title en>
+  local section="$1" nav_ar="$2" nav_en="$3" title_ar="$4" title_en="$5"
+  opened=$((opened + 1))
+  go_home
+  local f i=0 prev="" s t status="" last="" pid=""
+  f=$(dump_screen "walk-$section-home")
+  if { [ -n "$title_ar" ] && has "$f" "$title_ar"; } || { [ -n "$title_en" ] && has "$f" "$title_en"; }; then
+    # The dashboard is already the destination.
+    :
+  elif ! navigate_to "$nav_ar" "$nav_en"; then
+    unreached=$((unreached + 1))
+    shot "screen-$section-unreached" || true
+    fail_list="$fail_list $section(unreached)"
+    record "screen-$section" FAIL "the destination could not be reached from the navigation: neither \"$nav_ar\" nor \"$nav_en\" could be tapped, with the drawer opened and a second attempt. Last screen: $f"
+    return 0
+  fi
+  while [ "$i" -lt "$SETTLE_TIMEOUT" ]; do
+    sleep 1; i=$((i + 1))
+    pid=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r\n')
+    if [ -z "$pid" ]; then status=crash; last="the app process was gone ${i}s after opening it"; break; fi
+    clear_permission_dialog
+    f=$(dump_screen "walk-$section-$i")
+    last="$f"
+    if { [ -n "$title_ar" ] && has "$f" "$title_ar"; } || { [ -n "$title_en" ] && has "$f" "$title_en"; }; then
+      status=title; break
+    fi
+    s=$(sig "$f"); t=$(texts "$f")
+    if [ "$s" = "$prev" ] && [ "${t:-0}" -gt 0 ]; then status=stable; break; fi
+    prev="$s"
+  done
+  shot "screen-$section" || true
+  case "$status" in
+    title)
+      rendered=$((rendered + 1))
+      record "screen-$section" PASS "opened and showed its own title within ${i}s; screenshot screen-$section.png; tree: $last"
+      ;;
+    stable)
+      unverified=$((unverified + 1))
+      record "screen-$section" PASS "OPENED-UNVERIFIED: settled to a stable screen in ${i}s with text on it, but none of its own title strings appeared, so what rendered is not identified as this screen. Tree: $last"
+      ;;
+    crash)
+      failed=$((failed + 1)); fail_list="$fail_list $section(crash)"
+      adb logcat -d -v brief > "$LOGCAT" 2>&1 || true
+      record "screen-$section" FAIL "$last. Logcat: $LOGCAT"
+      ;;
+    *)
+      failed=$((failed + 1)); fail_list="$fail_list $section(never-settled)"
+      record "screen-$section" FAIL "opened but never settled within ${SETTLE_TIMEOUT}s and never showed its own title: the screen was still changing at the deadline, or still empty. That is the spinner case and it is a failure here, not a pass. Tree: $last"
+      ;;
+  esac
+}
+
+preflight
+go_home
+
+# Every AppSection destination, in the app's own order (app_destinations.dart).
+# title_ar is the screen's own string from app_ar.arb; empty means the app has no
+# title this walk can assert, so that screen can only reach OPENED-UNVERIFIED.
+walk_one dashboard        "الرئيسية"        "Home"           "لا توجد طابعات محفوظة بعد" "No printers yet"
+walk_one discoveryResults "الطابعات"        "Printers"       "اكتشاف الطابعات"           "Discover printers"
+walk_one jobHistory       "الوظائف"         "Jobs"           "سجل العمليات"              ""
+walk_one printSource      "الملفات"         "Files"          "الخطوة 1: اختيار الملف"    "Step 1"
+walk_one settings         "الإعدادات"       "Settings"       "الإعدادات"                 "Settings"
+walk_one discovery        "اكتشاف متقدم"    "Advanced"       "اكتشاف الطابعات"           "Discover printers"
+walk_one printerDetails   "تفاصيل الطابعة"  "Printer details" "خيارات الطباعة المدعومة"  "Capabilities"
+walk_one printSetup       "إعدادات الطباعة" "Print settings"  "إعدادات الطباعة"           "Print settings"
+walk_one presets          "الإعدادات الجاهزة" "Presets"      "الإعدادات الجاهزة"         "Presets"
+walk_one preview          "المعاينة"        "Preview"        "معاينة المستند"            "Document preview"
+walk_one printConfirm     "تأكيد الطباعة"   "Confirm"        "الخطوة 5: تأكيد الطباعة"   ""
+walk_one alerts           "التنبيهات"       "Alerts"         "التنبيهات والأخطاء الذكية" ""
+walk_one diagnostics      "التشخيص"         "Diagnostics"    "التشخيص"                   ""
+walk_one scanCenter       "مركز المسح"      "Scan center"    ""                          ""
+walk_one savedPrinters    "الطابعات المحفوظة" "Saved printers" "إدارة الطابعات المحفوظة" ""
+walk_one manualAdd        "إضافة يدويًا"    "Manual add"     "إضافة طابعة يدويًا"        "Add a printer manually"
+walk_one webService       "خدمة الويب"      "Web service"    "خدمة الويب المحلية"        ""
+walk_one help             "المساعدة"        "Help"           "المساعدة الذكية والدعم"    ""
+walk_one about            "عن التطبيق"      "About"          "عن التطبيق والنظام"        ""
+
+summary_line="screens opened: $opened, rendered with their own title: $rendered, opened but unverified: $unverified, failed: $failed, unreachable: $unreached"
+note "screen walk: $summary_line"
+note "screen walk: not walked by this step, because they need a flow to reach them: shareConfirm (share intake), liveJob and jobDetails (need a job), aiAssistant (needs a saved cloud key). Panels inside printerDetails - capabilities, supplies, trays, network, diagnostics - are covered only as far as the panel the details screen opens on."
+note "screen walk: an empty state that rendered counts as opened; it says nothing about that screen with a printer saved or a file chosen."
+
+if [ "$failed" -gt 0 ]; then
+  record screen-walk FAIL "$summary_line. Failures:$fail_list"
+  echo "FAIL screen-walk"
+  exit 1
+fi
+record screen-walk PASS "$summary_line"
+echo "PASS screen-walk"
+exit 0

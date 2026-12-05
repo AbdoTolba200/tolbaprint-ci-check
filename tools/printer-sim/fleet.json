@@ -1,0 +1,36 @@
+{
+  "_about": [
+    "Two printers, two identities, distinct ports, one command: fleet.py run --config fleet.json.",
+    "Addresses: on the Android emulator only 10.0.2.2 reaches the host, and the app builds one",
+    "candidate per IP, so this fleet shows the app ONE printer from that address however many",
+    "ports answer. That is a protocol-coverage run. Several printers the app must DISCOVER need",
+    "several reachable addresses in 10.0.2.0/24; fleet.py prints this warning instead of hiding it.",
+    "Ports: the app probes 631, 9100, 515, 161 and the adaptive ports 8631/10631/18631 and",
+    "9101-9103 on every host it sweeps. The HP holds those on the shared address; the Epson is",
+    "on alternate ports so it does not answer into the same candidate.",
+    "LPD: neither model's LPD support is confirmed, so neither binds 515 here (5150/5151 are not",
+    "probed by the app). Move the Epson to 515 on its own address when an LPD-on-the-wire run is",
+    "wanted; do not read a 5150 listener as 'this printer has LPD'."
+  ],
+  "host": "0.0.0.0",
+  "printers": [
+    {
+      "id": "hp580",
+      "scenario": "healthy",
+      "profile": "model-profiles/hp-smart-tank-580.json",
+      "device": {"serial": "SIM-HP580-0001"},
+      "ports": {"ipp": 631, "ipps": 6631, "raw": 9100, "lpd": 5150, "snmp": 161},
+      "protocols": ["ipp", "raw", "snmp"],
+      "note": "HP Smart Tank 580, identity from the model profile. Manual duplex only, 12/5 ppm ISO, GT53/GT52 supplies."
+    },
+    {
+      "id": "l3251",
+      "scenario": "healthy",
+      "profile": "model-profiles/epson-ecotank-l3251.json",
+      "device": {"serial": "SIM-L3251-0001"},
+      "ports": {"ipp": 6311, "ipps": 16631, "raw": 9101, "lpd": 5151, "snmp": 1611},
+      "protocols": ["ipp", "raw", "snmp"],
+      "note": "Epson EcoTank L3251. Its printer-make-and-model string is a product name standing in for a device string, marked UNCONFIRMED in the profile."
+    }
+  ]
+}

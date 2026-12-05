@@ -1,0 +1,74 @@
+{
+  "id": "hp-smart-tank-580",
+  "manufacturer": "HP",
+  "modelName": "Smart Tank 580",
+  "modelCode": "1F3Y2A",
+  "sources": [
+    "https://pcb.inc.hp.com/dc/api/spec-sheet/sa-en/2100426104/pdf/1F3Y2A.pdf (HP's own spec sheet for 1F3Y2A)"
+  ],
+  "device": {
+    "name": "HP Smart Tank 580",
+    "make_model": "HP Smart Tank 580",
+    "color_supported": true,
+    "sides_supported": [
+      "one-sided"
+    ],
+    "media_supported": [
+      "iso_a4_210x297mm"
+    ],
+    "media_ready": [
+      "iso_a4_210x297mm"
+    ],
+    "media_source_supported": [
+      "auto",
+      "tray-1"
+    ],
+    "formats_supported": [
+      "application/pdf",
+      "image/jpeg",
+      "image/urf",
+      "image/pwg-raster"
+    ],
+    "supplies": [
+      {
+        "description": "Black ink tank (GT53, 1VV22AA)",
+        "type_name": "ink"
+      },
+      {
+        "description": "Cyan ink tank (GT52, M0H54AA)",
+        "type_name": "ink"
+      },
+      {
+        "description": "Magenta ink tank (GT52, M0H55AA)",
+        "type_name": "ink"
+      },
+      {
+        "description": "Yellow ink tank (GT52, M0H56AA)",
+        "type_name": "ink"
+      }
+    ],
+    "trays": [
+      {
+        "index": 1,
+        "name": "Main tray",
+        "media_name": "iso_a4_210x297mm"
+      }
+    ]
+  },
+  "confirmed": {
+    "functions": "print, copy, scan",
+    "duplex": "manual only - the spec sheet says 'Duplex printing: Manual (driver support provided)', so a real unit does not report two-sided as an automatic capability",
+    "speed_iso": "up to 12 ppm black, up to 5 ppm colour",
+    "resolution": "up to 1200x1200 rendered dpi black, up to 4800x1200 optimised colour",
+    "connectivity": "USB 2.0 device, Wi-Fi 802.11b/g/n 2.4 GHz, Wi-Fi Direct",
+    "mobile_printing": "HP app, Apple AirPrint, Mopria, HP Print Service Plugin - so IPP is a real path on this model",
+    "duty_cycle": "up to 3000 pages/month A4",
+    "supplies": "GT53 black 90/135 ml, GT52 cyan/magenta/yellow bottles"
+  },
+  "unconfirmed": [
+    "media sizes beyond A4 - the sheet's media table was not retrievable in this window, so only A4 is asserted",
+    "input/output tray capacities",
+    "the exact IPP attribute set a 580 reports (resolution pairs, media types, printer-info string)",
+    "whether the unit listens on 9100 and 515 (AirPrint implies 631; RAW and LPD are typical for this family but not stated by HP)"
+  ]
+}

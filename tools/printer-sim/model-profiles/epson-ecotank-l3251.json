@@ -1,0 +1,37 @@
+{
+  "id": "epson-ecotank-l3251",
+  "manufacturer": "Epson",
+  "modelName": "EcoTank L3251",
+  "modelCode": "L3251",
+  "sources": [
+    "https://files.support.epson.com/docid/cpd6/cpd60185.pdf (Epson's own User's Guide, L3250/L3251 - covers both, so the paper table and the Wi-Fi-only path carry over unchanged)",
+    "https://www.epson.eu/en_EU/products/printers/inkjet/consumer/ecotank-l3250-multifunction-wi-fi-ink-tank-a4-printer%2C-with-up-to-3-years-of-ink-included/p/30226 (Epson Europe product page: L3250 discontinued, L3251 named as the newer model)"
+  ],
+  "device": {
+    "name": "Epson EcoTank L3251",
+    "make_model": "Epson EcoTank L3251",
+    "color_supported": true,
+    "sides_supported": ["one-sided"],
+    "media_supported": ["iso_a4_210x297mm", "na_letter_8.5x11in", "na_legal_8.5x14in",
+                        "na_executive_7.25x10.5in", "na_half-letter_5.5x8.5in", "iso_a6_105x148mm"],
+    "media_ready": ["iso_a4_210x297mm"],
+    "media_source_supported": ["auto", "tray-1"],
+    "formats_supported": ["application/pdf", "image/jpeg"],
+    "trays": [{"index": 1, "name": "Paper cassette", "media_name": "iso_a4_210x297mm", "max_capacity": 100}]
+  },
+  "confirmed": {
+    "print_head": "Epson Micro Piezo",
+    "paper": "A4, Letter, Executive, Half Letter, A6 at 100 sheets; Legal, 8.5x13in, Mexico-Oficio, Oficio 9 at 1 sheet (User's Guide, Paper Loading Capacity)",
+    "connectivity": "Wi-Fi and Wi-Fi Direct (the guide's Wi-Fi Direct section has the unit acting as an access point for up to 8 devices); no Ethernet port documented for this model",
+    "product_status": "current model: Epson Europe names the L3251 as the newer model where the L3250 is listed discontinued",
+    "supplies": "none asserted, on purpose - no vendor-sourced part numbers were confirmed, and an unnamed tank is a value the app would render as a real supply"
+  },
+  "identity_note": "printer-make-and-model is UNCONFIRMED. The value shipped here is Epson's published product name ('Epson EcoTank L3251'), not a string read from a real unit's IPP response. A real unit may answer 'EPSON L3251 Series' or another form; until someone reads one off a device, this is a product name standing in for a device string, and it must not be quoted as evidence of what the hardware sends.",
+  "unconfirmed": [
+    "printer-make-and-model and printer-info as a real unit reports them (see identity_note)",
+    "print speed and resolution - not confirmed from a vendor page in this window, so the model keeps the simulator's defaults",
+    "duplex: nothing documents automatic duplex on this model; sides_supported is one-sided, which is what a unit without it reports",
+    "whether the unit answers 9100 and 515, and what it says on them",
+    "whether it advertises AirPrint/Mopria, and therefore IPP on 631"
+  ]
+}
