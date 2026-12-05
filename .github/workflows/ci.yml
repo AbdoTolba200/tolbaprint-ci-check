@@ -4,7 +4,7 @@ name: TolbaPrint CI
 
 on:
   push:
-    branches: [ main, master, ci-scratch ]
+    branches: [ main, master ]
   pull_request:
   workflow_dispatch:
 
@@ -23,7 +23,7 @@ jobs:
         working-directory: native/printer_core
         run: cargo test --locked
 
-  flutter-analyze-test:
+  flutter-analyze:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +96,23 @@ jobs:
             fail=1
           fi
           exit $fail
+
+  # Tests run in their own job so that a lint failure and a broken test can never hide each other.
+  # This job does not depend on flutter-analyze: a rise in the analyzer's counts must not stop the
+  # suite from reporting, and a failing suite must not be mistaken for a lint problem. The cost is one
+  # more runner doing pub get and the flutter toolchain, which is why the two jobs share nothing else.
+  flutter-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Pub get
+        working-directory: flutter_ui
+        run: flutter pub get
       - name: Flutter tests
         working-directory: flutter_ui
         run: flutter test --no-pub
@@ -125,14 +142,8 @@ jobs:
       # The runner has no Gradle cache, so every run re-downloads the Kotlin/AGP toolchain
       # and a Maven Central 429 turns the whole job into zero tests. Cache the dependency
       # cache and the wrapper, keyed on the build files and the pinned toolchain versions.
-      # Restored here, saved at the end of the job by a step that runs even when the tests fail.
-      # actions/cache@v4 saves only when the job succeeds, and every android job that failed today -
-      # on a compile error, on four test failures, on a 429 - therefore saved nothing, so the next job
-      # found no cache and re-downloaded kotlin-stdlib from Maven Central. That is the whole 429 loop:
-      # the cache was configured and never once populated. Restore and save are split for that reason.
-      - name: Restore Gradle dependencies
-        id: gradle-cache
-        uses: actions/cache/restore@v4
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
@@ -203,16 +214,6 @@ jobs:
           if-no-files-found: warn
       - name: Assemble debug APK (verify integrations build)
         run: ./gradlew :app:assembleDebug --console=plain --no-daemon
-      # Runs even when a step above failed, so a red test suite still leaves the dependencies cached
-      # and the next job does not go back to Maven Central for them.
-      - name: Save Gradle dependencies
-        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:
