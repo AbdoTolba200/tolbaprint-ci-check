@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/model_match.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/printer_details_screen.dart';
 
 /// Harness: pump the REAL PrinterDetailsScreen with a real TolbaBridge.
@@ -32,6 +33,7 @@ const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 Future<PumpedPrinterDetails> pumpPrinterDetails(
   WidgetTester tester, {
   Map<String, Object? Function(MethodCall)> answers = const {},
+  ModelMatcher modelMatcher = const NotYetModelMatcher(),
 }) async {
   final calls = <String>[];
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (c) async {
@@ -53,7 +55,7 @@ Future<PumpedPrinterDetails> pumpPrinterDetails(
   await tester.pumpWidget(MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: PrinterDetailsScreen(bridge: bridge),
+    home: PrinterDetailsScreen(bridge: bridge, modelMatcher: modelMatcher),
   ));
   await tester.pump(const Duration(milliseconds: 100));
   await tester.pump(const Duration(milliseconds: 100));

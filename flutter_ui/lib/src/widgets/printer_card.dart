@@ -700,6 +700,10 @@ String printerReadinessLabel(AppLocalizations l10n, String raw) {
   if (value.contains('offline')) return l10n.pcStatusUnavailable;
   return l10n.liveStatusUnknown;
 }
+/// Width over height of the printer picture on every surface that shows it: the printer card and
+/// the printer screen's panel. The placeholder uses the same box.
+const double kPrinterImageAspect = 4 / 3;
+
 /// Printer image with the shared catalog icon fallback (used by the printer
 /// card and the dashboard hero card — single source, never duplicated).
 /// Network images ride Flutter's default image cache and fade in on the first
@@ -712,14 +716,7 @@ class PrinterVisual extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseColor = switch (printer.imageAssetKey) {
-      'inktank' => Colors.teal,
-      'laser-office' => Colors.indigo,
-      'photo-pixma' => Colors.deepOrange,
-      'mfp-enterprise' => Colors.blueGrey,
-      'label-thermal' => Colors.brown,
-      _ => Theme.of(context).colorScheme.primary,
-    };
+    final scheme = Theme.of(context).colorScheme;
 
     final icon = switch (printer.imageAssetKey) {
       'label-thermal' => Icons.receipt_long_rounded,
@@ -728,45 +725,50 @@ class PrinterVisual extends StatelessWidget {
       _ => Icons.local_printshop_rounded,
     };
 
-    final fallbackIcon = Icon(icon, size: size * 0.47, color: Colors.white);
+    final fallbackIcon = Icon(icon, size: size * 0.47, color: scheme.onSurfaceVariant);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
-    return Container(
+    // One frame for the image and its placeholder: [size] wide, [kPrinterImageAspect] ratio, one
+    // neutral background. The whole picture shows (contain), never cropped.
+    return SizedBox(
       width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [baseColor.withValues(alpha: 0.9), baseColor.withValues(alpha: 0.45)],
+      child: AspectRatio(
+        aspectRatio: kPrinterImageAspect,
+        child: DecoratedBox(
+          key: const Key('printer-image-frame'),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: scheme.surfaceContainerHighest,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: printer.imageUrl.isNotEmpty
+                ? Image.network(
+                    printer.imageUrl,
+                    fit: BoxFit.contain,
+                    // Decode at display size — full-res catalog rasters would
+                    // otherwise be decoded on every card build (memory + jank).
+                    cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+                        .round()
+                        .clamp(96, 256),
+                    // Hero fade-in on the first delivered frame (skipped when
+                    // animations are off).
+                    frameBuilder: disableAnimations
+                        ? null
+                        : (context, child, frame, wasSyncLoaded) {
+                            if (wasSyncLoaded) return child;
+                            return AnimatedOpacity(
+                              opacity: frame == null ? 0 : 1,
+                              duration: TolbaMotion.of(context, TolbaMotion.medium),
+                              curve: TolbaMotion.decelerate,
+                              child: child,
+                            );
+                          },
+                    errorBuilder: (_, __, ___) => Center(child: fallbackIcon),
+                  )
+                : Center(child: fallbackIcon),
+          ),
         ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-          child: printer.imageUrl.isNotEmpty
-            ? Image.network(
-                printer.imageUrl,
-                fit: BoxFit.cover,
-                // Decode at display size — full-res catalog rasters would
-                // otherwise be decoded on every card build (memory + jank).
-                cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
-                    .round()
-                    .clamp(96, 256),
-                // Hero fade-in on the first delivered frame (skipped when
-                // animations are off).
-                frameBuilder: disableAnimations
-                    ? null
-                    : (context, child, frame, wasSyncLoaded) {
-                        if (wasSyncLoaded) return child;
-                        return AnimatedOpacity(
-                          opacity: frame == null ? 0 : 1,
-                          duration: TolbaMotion.of(context, TolbaMotion.medium),
-                          curve: TolbaMotion.decelerate,
-                          child: child,
-                        );
-                      },
-                errorBuilder: (_, __, ___) => fallbackIcon,
-              )
-            : fallbackIcon,
       ),
     );
   }

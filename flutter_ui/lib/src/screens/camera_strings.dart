@@ -79,6 +79,9 @@ const Map<String, Map<String, String>> _camera = {
     'ar': 'قراءة النص من الصورة غير متاحة بعد، لذلك لا نعرض رسالة ولا تشخيصًا. الصورة محفوظة فقط.',
     'en': 'Reading text from the photo is not available yet, so no message and no diagnosis is shown. The photo is only saved.',
   },
+  'modelFromPhoto': {'ar': 'تحديد الموديل من صورة', 'en': 'Identify the model from a photo'},
+  'modelFromPhotoTitle': {'ar': 'الموديل من صورة', 'en': 'Model from a photo'},
+  'modelSavedAs': {'ar': 'تم حفظ الموديل بعد تأكيدك:', 'en': 'Model saved after your confirmation:'},
   'candTitle': {'ar': 'ما موديل هذه الطابعة؟', 'en': 'Which model is this printer?'},
   'candHint': {
     'ar': 'هذه اقتراحات فقط. اختر الصحيح لتأكيده.',

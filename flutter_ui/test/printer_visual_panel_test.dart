@@ -186,7 +186,10 @@ void main() {
       ],
     );
     await _pumpPanel(tester, printer);
-    // Open via the list tile (fallback path is a list when no image).
+    // Open via the list tile (fallback path is a list when no image). The 4:3 picture is taller
+    // than the old 16:10 one, so the tile can sit below the test screen's fold.
+    await tester.ensureVisible(find.text('درج الإخراج'));
+    await tester.pump();
     await tester.tap(find.text('درج الإخراج'));
     await tester.pumpAndSettle();
 

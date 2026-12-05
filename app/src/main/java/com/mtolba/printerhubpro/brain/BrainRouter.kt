@@ -98,6 +98,14 @@ class BrainRouter(
      * overwritten without the user being asked. It skips [SuggestionGate] (nothing to apply); instead it
      * must be on-device and carry the request's own current settings as its baseline.
      * Rules with confidence at or above [sufficientConfidence] still return before the model is read.
+     *
+     * Precedence between the pre-model routing rule and this ask path: for the question family the rule
+     * wins outright and the ask path is never entered. The question check below runs before the rules
+     * reader and before any model read, so a model that would also ask for the same text cannot produce
+     * a second question - not because the confidence bar happens to hold, but because the model is never
+     * consulted. "Wins" therefore means the ask path is not reached, never that both run and one result
+     * is discarded. RoutingPrecedenceTest pins both sides: zero model calls for a question, and the same
+     * provider still asked for a command so the zero is real.
      */
     suspend fun routeTextOrAsk(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult {
         val structured = request.structuredRequest()

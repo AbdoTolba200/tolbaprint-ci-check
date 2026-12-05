@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import 'banner.dart';
+import 'printer_card.dart' show kPrinterImageAspect;
 import 'ink_bar.dart';
 import 'section_card.dart';
 import 'status_badge.dart';
@@ -560,17 +561,12 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
         Stack(
           children: [
             AspectRatio(
-              aspectRatio: 16 / 10,
+              key: const Key('printer-image-frame'),
+              aspectRatio: kPrinterImageAspect,
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(TolbaRadius.xl),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: dark
-                        ? [TolbaColors.darkSurface, TolbaColors.darkBg]
-                        : [const Color(0xFFEAF3FF), const Color(0xFFF4EFFF)],
-                  ),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   border: Border.all(
                     color: dark ? TolbaColors.darkBorder : TolbaColors.border,
                   ),
@@ -741,13 +737,7 @@ class _PviCanvas extends StatelessWidget {
         Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(TolbaRadius.xl),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark
-                  ? [TolbaColors.darkSurface, TolbaColors.darkBg]
-                  : [const Color(0xFFEAF3FF), const Color(0xFFF4EFFF)],
-            ),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
             border: Border.all(color: dark ? TolbaColors.darkBorder : TolbaColors.border),
           ),
           child: ClipRRect(
@@ -757,7 +747,8 @@ class _PviCanvas extends StatelessWidget {
               minScale: 1,
               maxScale: 4,
               child: AspectRatio(
-                aspectRatio: 16 / 10,
+                key: const Key('printer-image-frame'),
+                aspectRatio: kPrinterImageAspect,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [

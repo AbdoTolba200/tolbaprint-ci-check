@@ -376,7 +376,7 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(TolbaRadius.lg),
           border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
         ),
-        child: PrinterVisual(printer: printer, size: 60),
+        child: Center(child: PrinterVisual(printer: printer, size: 60)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

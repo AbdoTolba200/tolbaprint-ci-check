@@ -14,10 +14,12 @@ import '../widgets/diagnostic_row.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/photo_source_label.dart';
 import '../widgets/live_status_line.dart';
-import '../widgets/printer_card.dart' show PrinterVisual;
+import '../widgets/printer_card.dart' show PrinterVisual, kPrinterImageAspect;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
 import 'camera_error_flow_screen.dart';
+import 'model_from_photo_screen.dart';
+import '../models/model_match.dart';
 import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
@@ -50,9 +52,16 @@ import '../widgets/bidi_text.dart';
 /// invalidates the memo.
 class PrinterDetailsScreen extends StatefulWidget {
   const PrinterDetailsScreen(
-      {super.key, required this.bridge, this.setSection});
+      {super.key,
+      required this.bridge,
+      this.setSection,
+      this.modelMatcher = const NotYetModelMatcher()});
 
   final TolbaBridge bridge;
+
+  /// Matcher behind "Identify the model from a photo" (rows 52.11/52.12). The
+  /// shipped one identifies nothing; a real one is injected here.
+  final ModelMatcher modelMatcher;
 
   /// Shell section navigation (print flow / live job). Optional so existing
   /// call sites keep compiling; when absent the flow is pushed as routes.
@@ -629,7 +638,8 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                           _OverviewTab(
                               bridge: widget.bridge,
                               printer: printer,
-                              profile: bundle.profile),
+                              profile: bundle.profile,
+                              modelMatcher: widget.modelMatcher),
                           _SuppliesTab(
                               printer: printer, profile: bundle.profile),
                           CapabilitiesPanel(
@@ -891,8 +901,9 @@ class _DetailsBundle {
 /// Overview = the visual intelligence canvas + component list + channel/tray
 /// sections (all rendered by [PrinterVisualPanel]).
 class _OverviewTab extends StatelessWidget {
-  const _OverviewTab({required this.bridge, required this.printer, required this.profile});
+  const _OverviewTab({required this.bridge, required this.printer, required this.profile, required this.modelMatcher});
 
+  final ModelMatcher modelMatcher;
   final TolbaBridge bridge;
   final PrinterSummaryVm printer;
   final VisualProfileVm profile;
@@ -925,6 +936,9 @@ class _OverviewTab extends StatelessWidget {
           printerId: printer.id,
           lang: Localizations.localeOf(context).languageCode,
         ),
+        const SizedBox(height: 8),
+        // Rows 52.11/52.12: identify the model from a photo, confirm, bind.
+        ModelFromPhotoEntry(bridge: bridge, printer: printer, matcher: modelMatcher),
         const SizedBox(height: 8),
         // The catalog's provenance, app-wide rather than per printer: one catalog is installed for the
         // whole app, so this is not keyed by printer.id and a per-printer key would rebuild the fetch
@@ -1279,41 +1293,54 @@ class _HeroThumb extends StatelessWidget {
     // image (DPR-aware, capped so huge-DPR devices stay bounded).
     final decodePx =
         (64 * MediaQuery.devicePixelRatioOf(context)).round().clamp(96, 256);
+    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       image: true,
       label: printer.catalogDisplayLabel.isNotEmpty
           ? printer.catalogDisplayLabel
           : printer.displayName,
       child: ExcludeSemantics(
+        // Same frame as the card and the panel: 64 wide, 4:3, the whole picture, one neutral
+        // background. A tight box around PrinterVisual keeps its placeholder in this same box.
         child: SizedBox(
-      width: 64,
-      height: 64,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: FutureBuilder<PviImageVm?>(
-          future: imageFuture,
-          builder: (context, snapshot) {
-            final image = snapshot.data;
-            if (image == null) return PrinterVisual(printer: printer, size: 64);
-            final hasFile = !kIsWeb && (image.localPath?.isNotEmpty ?? false);
-            final hasUrl = image.remoteUrl?.isNotEmpty ?? false;
-            if (!hasFile && !hasUrl)
-              return PrinterVisual(printer: printer, size: 64);
-            final fallback = PrinterVisual(printer: printer, size: 64);
-            if (hasFile) {
-              return Image.file(
-                File(image.localPath!),
-                fit: BoxFit.cover,
-                cacheWidth: decodePx,
-                errorBuilder: (_, __, ___) => hasUrl
-                    ? _network(image.remoteUrl!, fallback, decodePx)
-                    : fallback,
-              );
-            }
-            return _network(image.remoteUrl!, fallback, decodePx);
-          },
-        ),
-      ),
+          width: 64,
+          child: AspectRatio(
+            aspectRatio: kPrinterImageAspect,
+            child: DecoratedBox(
+              key: const Key('printer-thumb-frame'),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                color: scheme.surfaceContainerHighest,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: FutureBuilder<PviImageVm?>(
+                  future: imageFuture,
+                  builder: (context, snapshot) {
+                    final image = snapshot.data;
+                    if (image == null) return PrinterVisual(printer: printer, size: 64);
+                    final hasFile = !kIsWeb && (image.localPath?.isNotEmpty ?? false);
+                    final hasUrl = image.remoteUrl?.isNotEmpty ?? false;
+                    if (!hasFile && !hasUrl) {
+                      return PrinterVisual(printer: printer, size: 64);
+                    }
+                    final fallback = PrinterVisual(printer: printer, size: 64);
+                    if (hasFile) {
+                      return Image.file(
+                        File(image.localPath!),
+                        fit: BoxFit.contain,
+                        cacheWidth: decodePx,
+                        errorBuilder: (_, __, ___) => hasUrl
+                            ? _network(image.remoteUrl!, fallback, decodePx)
+                            : fallback,
+                      );
+                    }
+                    return _network(image.remoteUrl!, fallback, decodePx);
+                  },
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1322,7 +1349,7 @@ class _HeroThumb extends StatelessWidget {
   Widget _network(String url, Widget fallback, int decodePx) {
     return Image.network(
       url,
-      fit: BoxFit.cover,
+      fit: BoxFit.contain,
       cacheWidth: decodePx,
       errorBuilder: (_, __, ___) => fallback,
     );

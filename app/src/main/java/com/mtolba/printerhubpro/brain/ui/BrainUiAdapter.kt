@@ -16,6 +16,7 @@ import com.mtolba.printerhubpro.brain.PrintOptionsGuide
 import com.mtolba.printerhubpro.brain.PrinterAnswer
 import com.mtolba.printerhubpro.brain.PrintRequestRouter
 import com.mtolba.printerhubpro.brain.PrinterStatusSummary
+import com.mtolba.printerhubpro.brain.QuestionShape
 import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
 import com.mtolba.printerhubpro.brain.RequestFamily
@@ -327,10 +328,14 @@ class BrainUiAdapter private constructor(
             // A question gets a rule-authored reply from the printer's own states: no values, no model, and
             // no learned-phrase overlay either.
             if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) {
-                val reply = if (PrintRequestRouter.isAboutJob(text)) {
-                    PrinterAnswer.forJob(text)
-                } else {
-                    PrinterAnswer.compose(
+                val reply = when (PrintRequestRouter.questionShape(request)) {
+                    // A question that carries a command is answered as that command: the printer
+                    // overview and the capability listing answer a different question. The
+                    // job-in-hand shape asks for the missing detail. None of these claims a
+                    // setting was applied.
+                    QuestionShape.COMMAND -> PrinterAnswer.forCommand(request)
+                    QuestionShape.JOB -> PrinterAnswer.forJob(text)
+                    else -> PrinterAnswer.compose(
                         raw = text,
                         status = PrinterStatusSummary.StatusFacts(
                             online = printer.onlineState(),

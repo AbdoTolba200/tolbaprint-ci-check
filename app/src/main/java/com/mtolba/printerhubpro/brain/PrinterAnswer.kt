@@ -30,6 +30,49 @@ object PrinterAnswer {
     fun forJob(raw: String): String =
         if (isArabic(raw)) "قولّي عدد النسخ اللي عايزها." else "Tell me how many copies you want."
 
+    /**
+     * A question that carries a print command ("اطبعها ألوان، صح؟"): one line that answers that
+     * command from the app's own reading of the user's words. Not the printer-state overview and not
+     * the capability listing: those answer a different question, and the user asked about this command.
+     *
+     * Only field names appear here, never a value and never a number. A command that asks for what is
+     * already set says so. A command that names nothing the app can read asks the one question the
+     * routing rule allows, instead of describing the printer.
+     *
+     * The rule for every sentence here: the app never says it changed something it did not change. A
+     * question changes nothing on this path, so no line claims a setting was applied; the most it does
+     * is say how to send the command. Wording can be rewritten freely as long as that holds.
+     */
+    fun forCommand(request: LocalTextRequest): String {
+        val ar = isArabic(request.text.read())
+        val read = RulesTextInterpreter.interpret(request)
+        val fields = namedFields(read.suggestion, request.current, ar)
+        if (fields.isNotEmpty()) {
+            val list = fields.joinToString(if (ar) " و" else ", ")
+            return if (ar) "ده أمر مش سؤال: بيطلب $list. الأسئلة مش بتغيّر الإعدادات، فلو عايزني أظبطه ابعته كأمر."
+            else "That is a command, not a question: it asks for $list. Questions do not change settings, so send it as a command to set it."
+        }
+        return if (read.meta.reason == ReasonKey.FROM_REQUEST) {
+            if (ar) "ده أمر مش سؤال، والإعدادات اللي بيطلبها متظبطة بالفعل، فمش هيتغير حاجة."
+            else "That is a command, not a question, and the settings it asks for are already set, so nothing would change."
+        } else {
+            if (ar) "ده أمر، بس مش شايف فيه إعداد أقدر أقراه. قولّي عايز تغيّر إيه؟"
+            else "That is a command, but it names no setting the app can read. Tell me which setting you want."
+        }
+    }
+
+    /** The fields the command would change, by name only. Empty when it asks for what is already set. */
+    private fun namedFields(asked: SettingsChoice, now: SettingsChoice, ar: Boolean): List<String> {
+        val out = ArrayList<String>()
+        if (asked.colorMode != now.colorMode) out += if (ar) "الألوان" else "color"
+        if (asked.duplexMode != now.duplexMode) out += if (ar) "الطباعة على وجهين" else "duplex"
+        if (asked.quality != now.quality) out += if (ar) "الجودة" else "quality"
+        if (asked.paperSize != now.paperSize) out += if (ar) "مقاس الورق" else "paper size"
+        if (asked.paperSource != now.paperSource) out += if (ar) "الدرج" else "tray"
+        if (asked.copies != now.copies) out += if (ar) "عدد النسخ" else "copies"
+        return out
+    }
+
     fun compose(
         raw: String,
         status: PrinterStatusSummary.StatusFacts,

@@ -17,10 +17,15 @@ class ModelFromPhotoPanel extends StatefulWidget {
     super.key,
     required this.matcher,
     this.onCapture,
+    this.onPickCandidate,
   });
 
   final ModelMatcher matcher;
   final Future<Uint8List?> Function()? onCapture;
+
+  /// Called when the user taps a candidate. Null = candidates are not tappable.
+  /// Tapping only asks to confirm; it never adopts the model by itself.
+  final void Function(ModelCandidate candidate)? onPickCandidate;
 
   @override
   State<ModelFromPhotoPanel> createState() => _ModelFromPhotoPanelState();
@@ -157,6 +162,7 @@ class _ModelFromPhotoPanelState extends State<ModelFromPhotoPanel> {
             key: Key('mfp-candidate-$i'),
             title: Text(top[i].modelName),
             trailing: Text('${(top[i].confidence * 100).round()}%'),
+            onTap: widget.onPickCandidate == null ? null : () => widget.onPickCandidate!(top[i]),
           ),
       ],
     );

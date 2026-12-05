@@ -14,6 +14,12 @@ package com.mtolba.printerhubpro.brain
  */
 enum class RequestFamily { QUESTION, COMMAND_CHANGE, COMMAND_NO_CHANGE, NEITHER }
 
+/**
+ * The three answer shapes a question can need. [JOB] and [COMMAND] are questions that carry a print
+ * request in their own words; [OTHER] is a question about the printer. None of them is a proposal.
+ */
+enum class QuestionShape { JOB, COMMAND, OTHER }
+
 sealed interface RoutedOutcome {
     val family: RequestFamily
 
@@ -51,6 +57,16 @@ object PrintRequestRouter {
     private val PRINT_VERBS = listOf(
         "اطبع", "اطبعها", "اطبعه", "اطبعلي", "طبع", "طبعها", "طبعه", "اعمل", "اعملها", "اعمله",
         "خليها", "خليه", "عايز", "عاوز", "محتاج", "print", "make it", "set"
+    ).map { RulesTextInterpreter.normalize(it) }.toSet()
+
+    /**
+     * The part of [PRINT_VERBS] that asks for a print action, without the desire words (عايز، محتاج).
+     * A question built on one of these is about printing something; a question built on a desire word
+     * alone ("عايز أعرف إيه أفضل جودة؟") is still a question about the printer.
+     */
+    private val ACTION_VERBS = setOf(
+        "اطبع", "اطبعها", "اطبعه", "اطبعلي", "طبع", "طبعها", "طبعه", "اعمل", "اعملها", "اعمله",
+        "خليها", "خليه", "print", "make it", "set"
     ).map { RulesTextInterpreter.normalize(it) }.toSet()
 
     /** Verbs that start a question about the job in hand ("أطبع كام نسخة؟"). */
@@ -108,6 +124,38 @@ object PrintRequestRouter {
         val first = RulesTextInterpreter.normalize(raw).substringBefore(' ')
         return first in JOB_VERBS
     }
+
+    /**
+     * True when a question also carries a print command ("اطبعها ألوان، صح؟"), wherever the verb sits
+     * in the sentence. [isAboutJob] only covers the shape where the verb is the first word and the
+     * subject is the job in hand. The family is unchanged either way: this is still a question, never
+     * a proposal.
+     */
+    fun carriesCommand(request: LocalTextRequest): Boolean {
+        if (classify(request) != RequestFamily.QUESTION) return false
+        return containsAny(RulesTextInterpreter.normalize(request.text.read()), ACTION_VERBS)
+    }
+
+    /**
+     * Which answer shape this question needs.
+     *
+     * Order matters and is load-bearing. A command that names a setting the rules reader can read is
+     * answered as that command, and that check runs BEFORE [isAboutJob]. Reversing the two would
+     * answer "print it in color, ok?" with the copies question, because the sentence starts with a
+     * print verb and [isAboutJob] only looks at the first word. A command that names no readable
+     * setting falls through the job check and still gets a command-shaped reply; a question that
+     * carries no print action keeps the printer answer.
+     */
+    fun questionShape(request: LocalTextRequest): QuestionShape {
+        if (classify(request) != RequestFamily.QUESTION) return QuestionShape.OTHER
+        val command = carriesCommand(request)
+        if (command && namesSetting(request)) return QuestionShape.COMMAND
+        if (isAboutJob(request.text.read())) return QuestionShape.JOB
+        return if (command) QuestionShape.COMMAND else QuestionShape.OTHER
+    }
+
+    private fun namesSetting(request: LocalTextRequest): Boolean =
+        RulesTextInterpreter.interpret(request).meta.reason == ReasonKey.FROM_REQUEST
 
     private fun containsAny(text: String, cues: Set<String>): Boolean {
         val padded = " $text "
