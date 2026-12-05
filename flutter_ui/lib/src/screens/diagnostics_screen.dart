@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -112,7 +113,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         ..showSnackBar(SnackBar(
           content: Text(
             result.message.isNotEmpty
-                ? '${l10n.printerTestPageSent} (${result.message})'
+                ? applyNumerals('${l10n.printerTestPageSent} (${result.message})',
+                    widget.bridge.numerals.value)
                 : l10n.printerTestPageSent,
           ),
         ));
@@ -214,7 +216,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                       ? selected!.ipAddress
                       : null,
                   trailing: _lastRun != null
-                      ? _LastRunChip(label: dc(Localizations.localeOf(context).languageCode, 'diagLastRun'), at: _lastRun!)
+                      ? _LastRunChip(
+                          label: dc(Localizations.localeOf(context).languageCode, 'diagLastRun'),
+                          at: _lastRun!,
+                          numerals: widget.bridge.numerals.value)
                       : null,
                   child: printers.length > 1
                       ? DropdownButtonFormField<String>(
@@ -473,7 +478,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                       shape: BoxShape.circle,
                     ),
                     child: Text(
-                      '${i + 1}',
+                      applyNumerals('${i + 1}', widget.bridge.numerals.value),
                       style: const TextStyle(
                         color: TolbaColors.primary,
                         fontWeight: FontWeight.w800,
@@ -782,8 +787,9 @@ class _DomainCard extends StatelessWidget {
 }
 
 class _LastRunChip extends StatelessWidget {
-  const _LastRunChip({required this.label, required this.at});
+  const _LastRunChip({required this.label, required this.at, required this.numerals});
 
+  final NumeralStyle numerals;
   final String label;
   final DateTime at;
 
@@ -798,7 +804,7 @@ class _LastRunChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(TolbaRadius.sm),
       ),
       child: Text(
-        '$label $hh:$mm',
+        applyNumerals('$label $hh:$mm', numerals),
         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
       ),
     );

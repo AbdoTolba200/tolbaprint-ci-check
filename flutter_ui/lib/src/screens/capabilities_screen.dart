@@ -1,3 +1,4 @@
+import '../models/numeral_style.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -99,6 +100,7 @@ class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
               }
             },
             child: CapabilitiesPanel(
+              numerals: widget.bridge.numerals.value,
               capabilities: snap.data,
               legacyRows: const [],
             ),
@@ -118,7 +120,11 @@ class CapabilitiesPanel extends StatefulWidget {
       {super.key,
       required this.capabilities,
       required this.legacyRows,
+      this.numerals = NumeralStyle.western,
       this.onOpenStandalone});
+
+  /// Digit style (50.72) for the counts and the confidence figure.
+  final NumeralStyle numerals;
 
   /// When set (printer details tab), shows an affordance that opens the
   /// standalone Capabilities page (spec 7).
@@ -293,7 +299,7 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
         children: [
           if (score != null)
             Text(
-              '${(score <= 1 ? score * 100 : score).round()}%',
+              applyNumerals('${(score <= 1 ? score * 100 : score).round()}%', widget.numerals),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
             ),
           if (score != null && label.isNotEmpty) const SizedBox(width: 10),
@@ -343,7 +349,7 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: SectionCard(
-        title: '$title (${attrs.length})',
+        title: applyNumerals('$title (${attrs.length})', widget.numerals),
         child: Column(
           children: [
             for (final attr in attrs)
