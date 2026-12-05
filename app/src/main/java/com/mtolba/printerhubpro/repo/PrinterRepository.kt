@@ -1106,6 +1106,12 @@ class PrinterRepository(
     // reach a terminal state or polling is exhausted. Not persisted across process death.
     private data class IppJobTrackingInfo(
         val jobId: Int,
+        /**
+         * 34.1: the submission key this job was journaled under (buildSubmissionKey), carried here because the
+         * poll runs from the live-status service with only the job row, and the journal is keyed by the submission
+         * key. Empty for a record built before this field existed; a blank key writes no journal state.
+         */
+        val submissionKey: String = "",
         val fallbackJobIds: List<Int> = emptyList(),
         val host: String,
         val resolvedIp: String,
@@ -3449,9 +3455,58 @@ class PrinterRepository(
             ?.value?.trim()?.toIntOrNull()
         val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
             (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
+        recordJournalFromPrinter(job, tracking, mapped, result.jobState, printerConfirmedComplete)
         return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
             applied.copy(confirmedPages = sheets)
         } else applied
+    }
+
+    /**
+     * 34.1 / 34.7: the two journal states that had no writer, written from the printer's own status answer.
+     *
+     * Where the evidence comes from, and why these points are live:
+     *  * PRINTING - IppJobStateMapper maps IPP job-state 5 (processing) and 6 (processing-stopped) to
+     *    JobStatus.PRINTING, and this poll is the only place that mapping is consumed. pollIppJobState is called
+     *    from reconcileLiveJobs (PrinterRepository), which LiveStatusMonitorService calls on its running loop and
+     *    which the repository's own status refresh also calls - not a test-only or dead path.
+     *  * COMPLETED - the same poll, only when the answer is terminal, is a direct printer report
+     *    (truthfulEstimate false) and says completed or success. That is the same condition the row already used
+     *    to store confirmedPages, so the journal and the job row cannot disagree about what "confirmed" means.
+     *
+     * PRINTING is written when the PRINTER says it is executing the job, not when the transport starts sending
+     * bytes. CheckpointStage.PRINTING means exactly the former, and writing it at submit time would say the
+     * printer is printing for a job it has only accepted - the same guess the stage table exists to prevent.
+     *
+     * Only IPP has a status channel, so no RAW, LPD, USB or Bluetooth job can reach these states from here; those
+     * jobs stay ACCEPTED, which is all the app actually knows about them. A blank key (a record built before this
+     * field existed) writes nothing. Failures are logged and never break the poll.
+     */
+    private suspend fun recordJournalFromPrinter(
+        job: PrintJob,
+        tracking: IppJobTrackingInfo,
+        mapped: com.mtolba.printerhubpro.core.IppJobStateMapper.MappedJobState,
+        ippJobState: Int,
+        confirmedComplete: Boolean
+    ) {
+        val key = tracking.submissionKey
+        if (key.isBlank()) return
+        runCatching {
+            // The journal writes a file; the poll runs inside a service loop, so this stays off the caller's
+            // dispatcher for the same reason the send path's journal write does.
+            withContext(Dispatchers.IO) {
+                if (mapped.state == JobStatus.PRINTING) {
+                    jobJournal.markPrinting(key)
+                }
+                if (confirmedComplete) {
+                    jobJournal.markCompletedConfirmed(
+                        key,
+                        "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}"
+                    )
+                }
+            }
+        }.onFailure { error ->
+            logPipeline(job.traceId, "journal update from printer failed: ${error.message ?: error.javaClass.simpleName}")
+        }
     }
 
     private suspend fun syncedPrinterJobState(job: PrintJob, printer: PrinterDevice?, now: Long) {
@@ -6859,7 +6914,9 @@ class PrinterRepository(
                 endpoint = endpoint,
                 allowSelfSignedTls = allowSelfSignedTls,
                 pageCount = guessPageCount(documentName, bytes).coerceAtLeast(1),
-                copies = effectiveCopies
+                copies = effectiveCopies,
+                // 34.1: the same key runJournaled wrote this submission under, so the poll can move it on.
+                submissionKey = idempotencyKey
             )
         }
         logPipeline(
@@ -6875,13 +6932,16 @@ class PrinterRepository(
         endpoint: IppEndpointConfig,
         allowSelfSignedTls: Boolean,
         pageCount: Int,
-        copies: Int
+        copies: Int,
+        /** 34.1: the journal's key for this submission, so the poll can move the checkpoint on printer evidence. */
+        submissionKey: String = ""
     ) {
         if (jobId <= 0 || submissionId.isBlank()) return
         synchronized(ippJobTrackingLock) {
             pruneIppJobTrackingLocked(System.currentTimeMillis())
             ippJobTrackingByTrace[submissionId] = IppJobTrackingInfo(
                 jobId = jobId,
+                submissionKey = submissionKey,
                 host = endpoint.host,
                 resolvedIp = endpoint.resolvedIp,
                 port = endpoint.port,
