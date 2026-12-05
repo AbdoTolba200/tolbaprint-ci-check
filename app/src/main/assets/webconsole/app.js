@@ -241,7 +241,7 @@ async function loadJobs() {
         <strong>${safe(job.documentName)}</strong>
         <span class="badge ${String(job.lifecycleState || job.status).toLowerCase().includes("fail") ? "danger" : "good"}">${safe(job.lifecycleState || job.status)}</span>
       </div>
-      <div class="small muted">${safe(job.printerName)} • ${safe(job.protocol)} • ${safe(job.fileType)}</div>
+      <div class="small muted">${safe(job.printerName)} • ${safe(job.protocol || job.transport)} • ${safe(job.fileType)}</div>
       <div class="small mono">${safe(job.id)} • ${safe(job.traceId)}</div>
       <div class="small">${safe(job.message)}</div>
     `;
