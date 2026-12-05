@@ -283,6 +283,13 @@ jobs:
       # separate from the screen. Without this it returns BLOCKED rather than passing, so a missing wire
       # check can never read as a success.
       FLEET_LOG_DIR: /tmp/sim-fleet
+      # The runner reported no hardware acceleration and this emulator build refuses -accel off
+      # outright, so the rig died before the device existed. TCG forces software CPU emulation: slow,
+      # but it boots. The boot timeout and the walk's waits are raised to match, because a slow
+      # emulator must not be mistaken for a broken screen.
+      ANDROID_I_WANT_MY_TCG: 'yes'
+      SETTLE_TIMEOUT: '90'
+      ADB_TIMEOUT: '90'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -331,12 +338,34 @@ jobs:
           done
           echo "::error title=The fleet did not come up::fleet.py status never exited 0 within 30s; see the uploaded /tmp/sim-fleet/fleet.log"
           exit 1
+      - name: Probe the runner for a CPU accelerator
+        run: |
+          set -uo pipefail
+          echo "--- /dev/kvm"
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            echo "kvm_present=yes"
+          else
+            echo "/dev/kvm does not exist on this runner"
+            echo "kvm_present=no"
+          fi
+          echo "--- cpu virtualization flags"
+          vmx=$(grep -c -E 'vmx' /proc/cpuinfo || true)
+          svm=$(grep -c -E 'svm' /proc/cpuinfo || true)
+          echo "vmx_lines=$vmx svm_lines=$svm"
+          echo "--- who am I"
+          id
+          echo "A runner with /dev/kvm and a vmx/svm flag can run the emulator with acceleration;"
+          echo "one without both needs TCG, and TCG is what this job is now configured for."
       - name: Boot the emulator, install the APK and run the sweep
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           target: google_apis
           arch: x86_64
+          # 25 minutes under software emulation, so a TCG boot that is merely slow is not cut off, and a
+          # boot that will never finish is still bounded.
+          emulator-boot-timeout: 1500
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
@@ -361,6 +390,10 @@ jobs:
             # something we cannot identify is not a screen we have proven.
             bash tools/sim/steps/screen-walk.sh || rc=$?
             exit $rc
+      - name: Name a rig that never got an emulator
+        if: failure()
+        run: |
+          echo "::error title=TCG_TIMEOUT::the emulator rig did not finish. Under TCG the most likely cause is a boot that never reached boot_completed inside the 1500s bound; the step above says which. If it reached the device and failed later, this marker is wrong and the step name is the truth."
       - name: Upload what the rig saw, pass or fail
         if: always()
         uses: actions/upload-artifact@v4
