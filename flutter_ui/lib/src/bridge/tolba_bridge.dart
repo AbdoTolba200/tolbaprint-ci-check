@@ -1272,13 +1272,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// Row 34: the recovery plan the host builds for a job that stopped. [originalKey] is the
   /// submission key `getInterruptedSends` reports, not a job row id.
   ///
+  /// Row 50.45: [preferredTargetPrinterId] is the printer the user picked on the reroute card. It is
+  /// sent only when he picked one, so a request he did not narrow is exactly the request it was
+  /// before. The host narrows the plan to that printer and to nothing else, and its answer carries
+  /// `preferredTargetUsed` or `preferredTargetRefused`, so the card can say which happened instead of
+  /// naming a printer he did not choose.
+  ///
   /// Null means the host could not be asked at all. A host that answers "no plan" returns an
   /// outcome with ok=false and its reason, which is a different answer and must not be shown as an
   /// empty plan.
-  Future<RecoveryPlanOutcome?> getRecoveryPlan(String originalKey) async {
+  Future<RecoveryPlanOutcome?> getRecoveryPlan(
+    String originalKey, {
+    String? preferredTargetPrinterId,
+  }) async {
     if (kIsWeb || originalKey.isEmpty) return null;
+    final preferred = preferredTargetPrinterId?.trim() ?? '';
     final outcome = await _invokeOp('getRecoveryPlan', <String, dynamic>{
       'originalKey': originalKey,
+      if (preferred.isNotEmpty) 'preferredTargetPrinterId': preferred,
     });
     final payload = outcome.payload;
     if (!outcome.available || payload == null) return null;
