@@ -20,7 +20,7 @@ sealed class ConfirmResult {
 }
 
 /**
- * Spec 52.2: the best three visual matches with a confidence each. Nothing here is a confirmed model
+ * Row 52.11 (section 52, group 2: model from photo): the best three candidates with a confidence each. Nothing here is a confirmed model
  * until [confirm] is called with the user's choice, however high the confidence is.
  */
 class ModelIdentificationSession(

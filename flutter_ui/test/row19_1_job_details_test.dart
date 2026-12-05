@@ -104,6 +104,15 @@ void main() {
     await pump(t, b, (b) => JobHistoryScreen(bridge: b, setSection: opened.add), 'en');
     final button = find.byKey(const Key('history-details-j1'));
     await t.scrollUntilVisible(button, 200, scrollable: find.byType(Scrollable).first);
+    // A disabled affordance and a tap that misses are two different defects,
+    // and both end as "selectedJobId is null". Settle the scroll, then say
+    // which one this is before the id is read.
+    await t.pump(const Duration(milliseconds: 200));
+    final detailsButton = t.widget<IconButton>(button);
+    expect(detailsButton.onPressed, isNotNull,
+        reason: 'the job-details affordance is disabled in this tree: its handler is null');
+    await t.ensureVisible(button);
+    await t.pump();
     await t.tap(button);
     await t.pump();
     expect(b.selectedJobId, 'j1');

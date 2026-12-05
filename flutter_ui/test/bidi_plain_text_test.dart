@@ -7,6 +7,7 @@ import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/failure_reroute.dart';
 import 'package:tolbaprint_flutter_ui/src/models/history_query.dart';
 import 'package:tolbaprint_flutter_ui/src/models/quick_print.dart';
+import 'package:tolbaprint_flutter_ui/src/models/print_plan_record.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/job_details_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/job_history_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
@@ -15,7 +16,9 @@ import 'package:tolbaprint_flutter_ui/src/screens/share_confirm_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/failure_reroute_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/history_tiles.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/interrupted_send_dialog.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/job_adjustments_block.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/print_plan_section.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_card.dart';
 
 /// The screens that still drew a host value with a plain Text. A plain Text inherits the ambient direction, so in an
@@ -302,4 +305,57 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is BidiText && w.text.contains('paperSize')), findsOneWidget);
     await finish(t, b);
   });
+  /// The labels the printer filter's pills paint, keyed to that row. The filter sits above the job cards in the
+  /// tree, so [lineShowing] returns whichever line comes first, which is the pill: that is where this failure hid.
+  /// Reading the row by key is what keeps the assertion from going green on the card's line instead.
+  List<Text> printerPillLines(WidgetTester t, String needle) => t
+      .widgetList<Text>(find.descendant(
+        of: find.byKey(const Key('history-filter-printer')),
+        matching: find.byType(Text),
+      ))
+      .where((w) => (w.data ?? '').contains(needle))
+      .toList();
+
+  testWidgets('job history printer filter: the pill label reads in its own direction', (t) async {
+    tall(t);
+    final b = await boot();
+    await t.pumpWidget(english(JobHistoryScreen(bridge: b, setSection: (_) {})));
+    await t.pumpAndSettle();
+    final pills = printerPillLines(t, 'طابعة المكتب');
+    expect(pills, isNotEmpty, reason: 'the printer filter shows a pill for the printer name');
+    for (final w in pills) {
+      expect(w.data, contains('\u2068'), reason: 'the pill label isolates the Latin run inside the name');
+      expect(w.textDirection, TextDirection.rtl,
+          reason: 'the pill label reads in its own direction, not the interface direction');
+    }
+    await finish(t, b);
+  });
+
+  testWidgets('interrupted send: the printer line isolates the name from the label before it', (t) async {
+    tall(t);
+    await t.pumpWidget(english(Builder(
+      builder: (ctx) => TextButton(
+        onPressed: () => showInterruptedSendDialog(ctx, canContinue: true, printerName: printer),
+        child: const Text('open'),
+      ),
+    )));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    final line = t.widget<Text>(find.byKey(const ValueKey('interrupted-printer-name')));
+    expect(line.data, contains('\u2068'), reason: 'the printer name is isolated from the Arabic label before it');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('print plan section: the plan line isolates the printer name', (t) async {
+    tall(t);
+    await t.pumpWidget(englishScroll(PrintPlanSection(
+      plans: const [
+        PrintPlanRecordVm(id: 'p1', printerName: printer, createdAt: 0, totalPages: 10, keptPages: 7),
+      ],
+      localeName: 'en',
+    )));
+    final line = t.widget<Text>(find.byKey(const ValueKey('plan-p1')));
+    expect(line.data, contains('\u2068'), reason: 'the printer name is isolated from the plan line after it');
+  });
+
 }

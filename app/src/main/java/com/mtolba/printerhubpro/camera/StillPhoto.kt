@@ -7,7 +7,8 @@ import android.media.ExifInterface
 import java.io.File
 
 /**
- * Makes a camera-app photo safe for the rest of the app (spec 52.3): rotated upright
+ * Makes a camera-app photo safe for the rest of the app (row 52.3 first, the photo the screen
+ * reader starts from; the model-from-photo rows use the same file): rotated upright
  * the way the camera recorded it, and no larger than [MAX_SIDE] px on the long side.
  * The file is rewritten in place as a JPEG, so the path the host returns is the path
  * a later text reader opens, with no EXIF dependency left.

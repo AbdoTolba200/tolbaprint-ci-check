@@ -554,7 +554,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                     label: locale == 'ar' ? 'كل الطابعات' : 'All printers',
                   ),
                   for (final String name in printerChoices)
-                    PillSelectorItem(value: name, label: name),
+                    PillSelectorItem(value: name, label: name, bidi: true),
                 ],
               ),
               const SizedBox(height: 12),

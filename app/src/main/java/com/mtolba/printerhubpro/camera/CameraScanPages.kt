@@ -38,7 +38,7 @@ sealed class CopySubmit {
     data class Rejected(val code: String) : CopySubmit()
 }
 
-/** Spec 52.4: several pages in one document, reorder and delete before printing. */
+/** Row 52.26 (section 52, group 4: copy): several pages in one document, reorder and delete before printing. */
 class ScanPageSet(initial: List<ScanPage> = emptyList()) {
     private val items = initial.toMutableList()
     val pages: List<ScanPage> get() = items.toList()

@@ -26,7 +26,12 @@ class Row52_11VisualMatchTest {
     fun visualMatchFindsTheModel() {}
 }
 
-class Row52_12TopThreeCandidatesTest {
+/**
+ * Row 52.11 (model from photo): photograph the device, then match it and show the best three candidates
+ * with a confidence for each. These tests cover the top three and the confidence range. Filed before
+ * as 52.12. 52.12 is the user's confirmation.
+ */
+class Row52_11TopThreeCandidatesTest {
     @Test
     fun onlyTheBestThreeInConfidenceOrder() {
         val s = ModelIdentificationSession("dev", listOf(cand("a", 0.2f), cand("b", 0.9f), cand("c", 0.5f), cand("d", 0.7f)))
@@ -42,7 +47,11 @@ class Row52_12TopThreeCandidatesTest {
     }
 }
 
-class Row52_13NoCandidateIsConfirmedBeforeUserTest {
+/**
+ * Row 52.14 (group 2, model from photo): no candidate is shown as a confirmed model before the user
+ * confirms, even at high confidence. Filed before as 52.13, which is the later use of the confirmed image.
+ */
+class Row52_14NoCandidateIsConfirmedBeforeUserTest {
     @Test
     fun highConfidenceStillLeavesNothingConfirmedAndNothingStored() {
         val store = FakeStore()
@@ -60,7 +69,11 @@ class Row52_13NoCandidateIsConfirmedBeforeUserTest {
     }
 }
 
-class Row52_14ConfirmLinksOnlyThatDeviceTest {
+/**
+ * Row 52.12 (model from photo): the user confirms the right candidate, and after confirmation the model
+ * is linked to the device on the network and stored in its file. Filed before as 52.14.
+ */
+class Row52_12ConfirmLinksOnlyThatDeviceTest {
     @Test
     fun confirmationStoresModelAgainstTheSessionDeviceOnly() {
         val store = FakeStore()
@@ -72,7 +85,11 @@ class Row52_14ConfirmLinksOnlyThatDeviceTest {
     }
 }
 
-class Row52_15ConfirmedImageForComponentViewTest {
+/**
+ * Row 52.13 (model from photo): the confirmed image is used later to show interactive components and
+ * consumable levels. Filed before as 52.15, which is the near-model image rule.
+ */
+class Row52_13ConfirmedImageForComponentViewTest {
     @Test
     fun exactImageIsHandedToTheComponentView() {
         val r = ModelIdentificationSession("d", listOf(cand("a", 0.9f))).confirm("a", FakeStore()) as ConfirmResult.Linked
@@ -81,13 +98,11 @@ class Row52_15ConfirmedImageForComponentViewTest {
 }
 
 /**
- * ROW ID CONFLICT, id kept until the spec row is known. The spec sentence for 52.16 is that a photo of a
- * supported device gives the right model within the top three and that confirming links it to the right
- * device without changing another device's identity (the acceptance class in Row52AcceptanceTests.kt).
- * This test is about something else: a near-model image is never stored or shown as the exact model's.
- * That is image honesty and belongs to a different row. Which row is not known from the code.
+ * Row 52.15 (group 2, model from photo): a near-model image is not used and shown as the exact
+ * model's image. Row 52.16 is the acceptance sentence (right model in the top three, confirming
+ * links the right device) and is tested in Row52AcceptanceTests.kt.
  */
-class Row52_16NearModelImageNeverPassedOffTest {
+class Row52_15NearModelImageNeverPassedOffTest {
     @Test
     fun nearModelImageIsNotStoredOrShownAsTheExactModels() {
         val store = FakeStore()
@@ -98,13 +113,12 @@ class Row52_16NearModelImageNeverPassedOffTest {
 }
 
 /**
- * ROW ID CONFLICT, id kept until the spec row is known. The spec sentence for 52.24 is the copy-shop
- * problem: photocopying needs a multifunction device and a phone cannot do the whole job, so the user
- * goes to a copy shop for one page. These tests are about auto crop, perspective correction and
- * lighting cleanup of a scanned page. That is not 52.24's sentence, and no test in this class covers
- * 52.24's own sentence. Which row is about crop, perspective and lighting is not known from the code.
+ * Row 52.25 (group 4, copy): camera scan with automatic crop, perspective correction and lighting
+ * improvement, then a simple copy screen. Row 52.24 is a different sentence: the copy-shop problem
+ * (photocopying needs a multifunction device and the phone does not do the whole job).
+ * Only the geometry and tone helpers are tested here; finding the edges on a live frame needs a device.
  */
-class Row52_24AutoCropPerspectiveLightingTest {
+class Row52_25AutoCropPerspectiveLightingTest {
     @Test
     fun cornersAreOrderedWhateverTheInputOrder() {
         val tl = Pt(10f, 10f); val tr = Pt(110f, 14f); val br = Pt(108f, 160f); val bl = Pt(8f, 150f)
@@ -162,7 +176,12 @@ class Row52_26ReorderPagesTest {
     }
 }
 
-class Row52_27DeletePageTest {
+/**
+ * Row 52.26 (group 4, copy): several pages in a row in one document, with the ability to reorder them
+ * and delete a page before printing. Delete is one half of 52.26; reorder is Row52_26ReorderPagesTest.
+ * Filed before as 52.27, which is the same-engine print job.
+ */
+class Row52_26DeletePageTest {
     @Test
     fun deleteRemovesOnlyThatPage() {
         val s = ScanPageSet(listOf(ScanPage("1", "a"), ScanPage("2", "b")))
@@ -172,7 +191,12 @@ class Row52_27DeletePageTest {
     }
 }
 
-class Row52_28OrdinaryPrintJobTest {
+/**
+ * Row 52.27 (copy): the final output is a normal print job through the same submission engine, not a
+ * special path that bypasses capability checks. Filed before as 52.28, which is the scan-and-print
+ * acceptance sentence (Row52_28CameraCopyAcceptanceTest).
+ */
+class Row52_27OrdinaryPrintJobTest {
     private val caps = ReportedCopyCapabilities(listOf("A4"), listOf("mono"), false, 10)
     private fun set() = ScanPageSet(listOf(ScanPage("1", "a")))
 

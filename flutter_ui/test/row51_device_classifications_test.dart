@@ -158,6 +158,14 @@ void main() {
       final w = _calls.where((c) => c.method == 'setDeviceCorrection').toList();
       expect(w.length, 1, reason: label);
       expect(w.single.arguments, {'printerId': 'k', 'kindLabel': label});
+      // 51.25: a successful correction opens the share review sheet, and that modal route outlives the
+      // next _pump because pumpWidget updates the same MaterialApp and its Navigator element in place.
+      // Left open, its barrier swallowed the next iteration's tap on "Correct the classification", so
+      // the label dialog never opened and the following find.text(label) matched nothing. The sheet is
+      // meant to be there; the loop has to close it before it starts the next case.
+      expect(find.byKey(const Key('contribution-cancel')), findsOneWidget, reason: label);
+      await t.tap(find.byKey(const Key('contribution-cancel')));
+      await t.pumpAndSettle();
     }
   });
 

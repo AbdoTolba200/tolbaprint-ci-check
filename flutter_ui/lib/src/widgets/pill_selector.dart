@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'bidi_text.dart';
 
 /// One selectable pill in [PillSelector].
 class PillSelectorItem<T> {
@@ -8,11 +9,18 @@ class PillSelectorItem<T> {
     required this.value,
     required this.label,
     this.icon,
+    this.bidi = false,
   });
 
   final T value;
   final String label;
   final IconData? icon;
+
+  /// Render [label] through [BidiText] so a value with its own direction
+  /// (an Arabic-first printer name) reads in that direction instead of
+  /// taking the surrounding paragraph's. Off by default: most pill labels
+  /// are interface words, not data.
+  final bool bidi;
 }
 
 /// Animated single-select pill row for filters and tab-like switches.
@@ -90,7 +98,7 @@ class PillSelector<T> extends StatelessWidget {
                         fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                         color: selected ? Colors.white : scheme.onSurfaceVariant,
                       ),
-                      child: Text(item.label),
+                      child: item.bidi ? BidiText(item.label) : Text(item.label),
                     ),
                   ),
                 ],

@@ -2,6 +2,9 @@ package com.mtolba.printerhubpro.printing
 
 import kotlinx.coroutines.CancellationException
 
+// Kotlin does not allow a typealias inside an object; file scope keeps every use below legal.
+typealias Outcome = PrintJobSession.Outcome
+
 /**
  * Spec 8.48/8.51: sending a job means sending its documents one after another, in the user's order.
  *
@@ -11,8 +14,6 @@ import kotlinx.coroutines.CancellationException
  * Pure Kotlin: the bridge supplies the send.
  */
 object PrintJobRunner {
-
-    typealias Outcome = PrintJobSession.Outcome
 
     data class Summary(
         /** Documents the run tried to send. */

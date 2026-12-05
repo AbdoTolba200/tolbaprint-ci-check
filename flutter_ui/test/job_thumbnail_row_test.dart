@@ -77,7 +77,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: JobHistoryScreen(bridge: bridge, setSection: (AppSection _) {}),
+      home: Scaffold(body: JobHistoryScreen(bridge: bridge, setSection: (AppSection _) {})),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));

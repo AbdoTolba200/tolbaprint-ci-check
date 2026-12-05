@@ -1,4 +1,6 @@
 # TolbaPrint CI — analyze, unit-test all layers, assemble debug APK.
+# kotlin-compile compiles the app's Kotlin in its own job so a Kotlin error is never masked by a
+# Dart compile error in android-unit-tests.
 # Release/AAB jobs require signing secrets (see docs/RELEASE_SIGNING.md) and are intentionally not run here.
 name: TolbaPrint CI
 
@@ -132,6 +134,61 @@ jobs:
         with:
           name: l10n-output
           path: /tmp/l10n-out
+
+  # Compiles the app's Kotlin on its own, in parallel with the Dart jobs, so a Kotlin error cannot
+  # hide behind a Dart one. Before this job existed, android-unit-tests failed first at
+  # :flutter:compileFlutterBuildDebug, so a Dart break meant the Kotlin compiler never ran and every
+  # Kotlin error was invisible for a whole night of runs.
+  #
+  # It is not a two-minute isolated check: :app:compileDebugKotlin still pulls the Flutter module build
+  # and buildRustCore through preBuild, because the app module depends on the Flutter module and
+  # verifyRustCoreLibs needs the .so files. What it gives is a separate job whose failure names Kotlin,
+  # running beside the test job instead of queued behind it.
+  kotlin-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
+      # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
+      # `flutter pub get` (the folder is gitignored).
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
+      - name: Compile the app's Kotlin (no tests, no APK)
+        run: ./gradlew :app:compileDebugKotlin --console=plain --no-daemon
 
   android-unit-tests:
     runs-on: ubuntu-latest

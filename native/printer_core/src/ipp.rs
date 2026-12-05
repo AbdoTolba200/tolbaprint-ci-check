@@ -846,9 +846,12 @@ pub fn cancel_job(
 }
 
 /// Spec 43.3: release one held job with its PIN. The PIN only travels where the connection is
-/// encrypted and the certificate is trusted: execute_ipp_operation treats a non-empty release
-/// password the same way it treats a document and refuses to send it otherwise, so a refusal comes
-/// back as a reason rather than the PIN going out in the clear.
+/// encrypted and the certificate is trusted. Two gates, both in execute_ipp_operation: a non-empty
+/// release password sets the same document-trust flag a Print-Job sets, so a self-signed
+/// certificate with no stored pin refuses before the request is written; and the plaintext policy
+/// runs for a release with a PIN exactly as it runs for a document, so plain ipp:// is refused with
+/// PLAINTEXT_DOCUMENT_BLOCKED and there is no per-printer opt-in for a PIN. Either way the refusal
+/// comes back as a reason rather than the PIN going out in the clear.
 pub fn release_job(
     input: IppEndpointInput,
     job_id: i32,
@@ -1144,6 +1147,22 @@ fn execute_ipp_operation(
             Ok(note) => result.transport_note = note,
             Err((code, message)) => {
                 // Nothing was sent: the document stays on the device.
+                result.classification = "Unsupported".to_string();
+                result.reason = message;
+                result.error = code.to_string();
+                result.outcome = "failed".to_string();
+                return result;
+            }
+        }
+    }
+    // Spec 43.3: a release PIN is a secret on the wire, so it gets the same plaintext policy a
+    // document gets. There is no per-printer opt-in for it: a held job is released over TLS or not
+    // at all, because a PIN read off the network releases the job for whoever read it.
+    if operation == "Release-Job" && release_password.map(|pin| !pin.is_empty()).unwrap_or(false) {
+        match plaintext_document_policy(&normalized.scheme, &normalized.host, true, false) {
+            Ok(note) => result.transport_note = note,
+            Err((code, message)) => {
+                // Nothing was sent: the PIN stays on the device.
                 result.classification = "Unsupported".to_string();
                 result.reason = message;
                 result.error = code.to_string();
@@ -4520,6 +4539,19 @@ mod tls_refusal_fingerprint_tests {
         assert_eq!(result.classification, "Unsupported");
         assert!(result.reason.contains("job-id"), "{}", result.reason);
         assert_eq!(result.http_post_count, 0);
+    }
+
+    #[test]
+    fn a_release_pin_is_never_sent_over_plain_ipp() {
+        let mut plain = input(631);
+        plain.host = "192.168.1.50".to_string();
+        plain.protocol_hint = "ipp".to_string();
+        plain.allow_self_signed_tls = false;
+        let result = release_job(plain, 77, "1234", "trace-release-plain");
+        assert!(!result.ok);
+        assert_eq!(result.classification, "Unsupported");
+        assert_eq!(result.error, "PLAINTEXT_DOCUMENT_BLOCKED");
+        assert_eq!(result.http_post_count, 0, "the request must never be written");
     }
 
     #[test]

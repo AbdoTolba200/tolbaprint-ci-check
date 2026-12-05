@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/interrupted_send.dart';
+import 'bidi_text.dart';
 import 'interrupted_send_strings.dart';
 
 /// What the user picked. [page] is set only for [InterruptedChoiceKind.continueFromPage];
@@ -205,7 +206,11 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
             if (widget.printerName.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
-                '${lang == 'ar' ? 'الطابعة' : 'Printer'}: ${widget.printerName.trim()}',
+                // A printer name is often Arabic with a Latin model after it, and the label before it is
+                // Arabic: without an isolate the Latin run reorders against the label. isolateValue, at
+                // composition, as bidi_text.dart says: the value is a placeholder in this sentence, so it is
+                // wrapped where it is passed in, not at paint time.
+                '${lang == 'ar' ? 'الطابعة' : 'Printer'}: ${isolateValue(widget.printerName.trim())}',
                 key: const ValueKey('interrupted-printer-name'),
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),

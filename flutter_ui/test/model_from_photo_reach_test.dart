@@ -44,8 +44,13 @@ Future<String> _photoFile(WidgetTester tester) async => (await tester.runAsync((
 
 Future<void> _takePhoto(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('mfp-capture')));
-  // The photo file is read with real IO.
-  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+  // The photo file is read with real IO, and that read only starts after the
+  // channel answer has been delivered on the fake clock. So alternate: pump the
+  // fake clock, give real IO a moment, repeat until the panel is no longer busy.
+  for (var i = 0; i < 5; i++) {
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+  }
   await tester.pumpAndSettle();
 }
 

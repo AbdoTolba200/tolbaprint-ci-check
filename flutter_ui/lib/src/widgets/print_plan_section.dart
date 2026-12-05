@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/print_plan_record.dart';
+import 'bidi_text.dart';
 
 /// 50.25: the saved print plans with the final page decision. Shows only
 /// plans that recorded a real exclusion; nothing renders otherwise.
@@ -50,7 +51,9 @@ class PrintPlanSection extends StatelessWidget {
                   child: Text(
                     p.printerName.isEmpty
                         ? line(p, localeName)
-                        : '${p.printerName}: ${line(p, localeName)}',
+                        // Same defect as the interrupted-send line: an Arabic-first name with a Latin
+                        // model next to it reorders against the colon and the Arabic line after it.
+                        : '${isolateValue(p.printerName)}: ${line(p, localeName)}',
                     key: ValueKey('plan-${p.id}'),
                   ),
                 ),

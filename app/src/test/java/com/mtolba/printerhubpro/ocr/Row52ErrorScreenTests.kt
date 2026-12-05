@@ -54,7 +54,13 @@ class Row52_4VendorErrorCodeTableTest {
     }
 }
 
-class Row52_5ExplanationAndNextStepTest {
+/**
+ * Row 52.4: match the extracted text against the vendor error-code table, then show an Arabic
+ * explanation and one practical next step. This is the explanation and next step half of 52.4; the
+ * vendor table half is Row52_4VendorErrorCodeTableTest. Filed before as 52.5, which is the link to the
+ * automatic diagnosis.
+ */
+class Row52_4ExplanationAndNextStepTest {
     @Test
     fun matchCarriesRawTextExplanationAndOneStep() {
         val m = ErrorScreenReader.interpret(clear("13.20.00 Paper jam"), "HP") as ErrorScreenOutcome.Match
@@ -64,7 +70,11 @@ class Row52_5ExplanationAndNextStepTest {
     }
 }
 
-class Row52_6DiagnosticLinkTest {
+/**
+ * Row 52.5: link the message to the automatic diagnosis result when there is one (paper jam, low
+ * consumable, connection error). Filed before as 52.6, which is showing the extracted text.
+ */
+class Row52_5DiagnosticLinkTest {
     @Test
     fun linksWhenTheAutomaticDiagnosticReportsTheSameKind() {
         val m = ErrorScreenReader.interpret(clear("13.20.00 Paper jam"), "HP", activeDiagnostics = setOf("PAPER_JAM")) as ErrorScreenOutcome.Match
@@ -99,7 +109,11 @@ class Row52_8UnclearPhotoTest {
     }
 }
 
-class Row52_9RawTextShownTest {
+/**
+ * Row 52.6: show the extracted text as it is, beside the interpretation, so the user can check the
+ * reading. Filed before as 52.9, which is the acceptance sentence (Row52_9ErrorScreenAcceptanceTest).
+ */
+class Row52_6RawTextShownTest {
     @Test
     fun rawTextIsKeptApartFromTheExplanationAndOnlyWhitespaceIsNormalised() {
         val m = ErrorScreenReader.interpret(clear("  13.20.00 \n Paper   jam "), "HP") as ErrorScreenOutcome.Match
