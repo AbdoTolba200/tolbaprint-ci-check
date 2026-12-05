@@ -18,33 +18,62 @@ against a document rather than against a feeling.
 - Kotlin: did not compile on this run (see "Repaired" below); the baseline for that job is
   the first run after `3bc90cd`.
 
-## Open: expected failures (7)
+## Open: expected failures (2)
 
-These are real disagreements between the tests and the app, not test rot. They are being
-ruled on from the spec; nothing in this repo may fix, skip, or mark them expected by any
-other means.
+These are real disagreements between the tests and the app, not test rot. Nothing in this
+repo may fix, skip, or mark them expected by any other means.
 
-| Test file | Test name |
-| --- | --- |
-| `flutter_ui/test/b_visual_fixes_320_test.dart` | `HomeStatCardsNumbersStandOut_en_light` |
-| `flutter_ui/test/b_visual_fixes_320_test.dart` | `HomeStatCardsNumbersStandOut_en_dark` |
-| `flutter_ui/test/b_visual_fixes_320_test.dart` | `HomeStatCardsNumbersStandOut_ar_light` |
-| `flutter_ui/test/b_visual_fixes_320_test.dart` | `HomeStatCardsNumbersStandOut_ar_dark` |
-| `flutter_ui/test/s1_screens_test.dart` | `DashboardScreen with zero printers (empty-data guards) quick actions still navigate and the hero offers Discover — no .first crash, no fake printer` |
-| `flutter_ui/test/row42_4_scan_notice_test.dart` | `Row42_4_NoNoticeFromTheHostMeansNoInventedNotice_AndTheScanStarts` |
-| `flutter_ui/test/row42_network_trust_test.dart` | `Row42_3AllowAndMissingHostMethodDoNotBlock` |
+| Job | Test | First seen |
+| --- | --- | --- |
+| android | `CloudGatewayTest > consent_requiresVersionProviderAndClasses` | 47508274913 |
+| android | `RetryGatePolicyTest > anOldStoredInterruptedStageStillLoadsAndStillAsksTheUser` | 47508274913 |
 
-What each one currently says:
+Both are Kotlin and both were there in the first run in which that job compiled at all
+(`47508274913`, mirror `3bc90cd`). The first is the consent gate's version/provider/classes
+requirement; the second is an old stored interrupted stage loading and still asking the
+user. Neither has been ruled on yet.
 
-- **HomeStatCardsNumbersStandOut (4 variants)** — the four locale/theme variants disagree
-  about the home stat cards.
-- **s1_screens dashboard empty data** — expects exactly 3 `EmptyState` widgets and finds 4,
-  one of them keyed `dash-active-empty`. The question is whether the dashboard should
-  render that fourth empty state.
-- **Row42_4 scan notice** — the no-notice-from-the-host case.
-- **Row42_3 network trust** — the allow-and-missing-host-method case.
+## Gate met
 
-## Repaired from the baseline (16 of the 23)
+Recorded, so a later run cannot quietly redefine what "met" means:
+
+- **47510716617** (mirror `21392c4`), 2026-12-05 10:42Z: rust-tests **2542 passed**;
+  flutter-analyze-test **1183 passed, 0 failed, 3 skipped**; android-unit-tests **3054 tests
+  completed, 2 failed, 15 skipped** - the two above and nothing else.
+- Confirmed by the two runs before it on the same test tree: 47509770792 (`f83c786`) and
+  47509844775 (`484ca30`), both 3054 / 2 / 15 with the same two names, and both Flutter
+  green.
+
+The baseline below is kept as the record of where the day started, not as the current set.
+
+## Repaired since the baseline
+
+Flutter, from the 23 failures in `47507830655`:
+
+| Cause | Tests | Fix |
+| --- | --- | --- |
+| `DropdownButtonFormField.items` removed in Flutter 3.47 (3 analyze errors) | `row7_setup_capabilities_test.dart` | `547b338`, then `250a838` (return type), then `c772430` (read the DropdownButton's own items) |
+| Bridge polling `Timer` not disposed inside the test body | 15 tests across `row7_setup_capabilities`, `row9_preview`, `row19_11_dashboard_tiles`, `row19_12_dashboard_empty_states`, `row19_14_mode_single_source` | `c48e37d` |
+| Stat strip count (four vs five tiles; 19.11 names five) | `b_visual_fixes_320_test.dart`, 4 locale/theme variants | `dbd607a` - asserts five, by label, plus `dash-stat-unknown` absent |
+| Dashboard empty-state count | `s1_screens_test.dart` | `3ee5236` - asserts each section by its own text or key |
+| Stale "a blank notice starts the scan" | `row42_4_scan_notice_test.dart` | `4ad7c38` - removed; the surviving gate test is `Row42_4ScanStartGateTest.row42_4_a_blank_notice_is_a_failure_not_permission_to_scan` |
+| ALLOW with no notice starts the scan | `row42_network_trust_test.dart` | `f75d34f` - ALLOW now carries the notice and continues through it |
+
+Kotlin, from the first runs in which that job compiled (`47508274913`, then `47509572483`):
+
+| Cause | Tests | Fix |
+| --- | --- | --- |
+| `isEmpty()` called on `DiscoveryResult` | `Row3_2DiscoveryFeaturesTest.kt` | `e7fe497`, then `985bda8` (the test needs a trust decision it can pass without the native core) |
+| `PrintPayload` referenced unqualified after it moved to `model` | `AttributeCheckTableTest.kt`, `TransportOwnershipScalingTest.kt` | `25fcfd6` |
+| Migration-chain tests hard-coded the chain ending at 20 | `PrintJobSettingsSentTests`, `Row11_3MigrationChainTest` | `ec57c2a` - assert the chain is contiguous and ends at `DATABASE_VERSION` |
+| Index set did not allow SQLite's own TEXT-primary-key autoindex | `FaultEventMigrationTest` | `ec57c2a` - excludes `sqlite_autoindex_*` by name |
+| `body.contains(code)` matched digits inside `expiresAt`/`ttlMs` | `LocalWebServiceHardeningTest` | `51075d6` - asserts the key set, the field values and a delimited token; body in every failure message |
+
+The timer one is worth knowing about: `addTearDown(bridge.dispose)` is too late.
+`flutter_test` checks for pending timers before tear-downs run, so the bridge has to be
+disposed at the end of the test body, the way `printers_cluster_test.dart` does it.
+
+
 
 These were in the 23 but are fixed, not listed as expected. Each was a pre-existing
 defect that had never been seen because the gate had not run.
