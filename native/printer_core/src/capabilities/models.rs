@@ -163,7 +163,31 @@ pub enum PrintScaling {
     Fit,
     /// "none": place the document at its own size.
     NoScaling,
+    /// A `print-scaling-supported` keyword the engine does not map (6.20). This is the DEVICE's
+    /// own word, kept so nothing the device reported is lost; it is not, and must never be read
+    /// as, a scale percentage entered by the user. A user's percentage has no IPP attribute at
+    /// all - see [`custom_percent_scaling`].
     Custom(String),
+}
+
+/// 6.24: why a user's own scale percentage cannot travel to the printer.
+pub const CUSTOM_PERCENT_UNSUPPORTED_REASON: &str =
+    "custom scaling is a percentage of the page, and print-scaling carries only the device's own keywords (auto, auto-fit, fill, fit, none), so a custom scale cannot be sent to the printer. Choose fit, fill or actual size.";
+
+/// 6.24, shape (b): resolve the user's own scale percentage instead of dressing it as a device
+/// keyword.
+///
+/// `print-scaling-supported` holds keywords only, so no attribute carries "80%". Sending `fit`
+/// to someone who asked for 80% would print something they did not ask for, and applying the
+/// percentage ourselves is a document-geometry transform this engine does not do. Exactly one
+/// percentage does map honestly: 100% is the document at its own size, which is the device's
+/// `none`. Every other value is refused with a reason the caller can show as it is.
+pub fn custom_percent_scaling(percent: u16) -> Result<PrintScaling, String> {
+    if percent == 100 {
+        Ok(PrintScaling::NoScaling)
+    } else {
+        Err(CUSTOM_PERCENT_UNSUPPORTED_REASON.to_string())
+    }
 }
 
 /// Represents maintenance kit status
@@ -990,5 +1014,39 @@ mod tests {
         assert!(caps.attribute_age(attribute::MEDIA_SIZES).is_some());
         assert!(caps.attribute_claim(attribute::MEDIA_SIZES).is_some());
         assert!(caps.attribute_claim(attribute::FINISHING_OPTIONS).is_none());
+    }
+}
+
+/// 6.24 shape (b): a user's percentage either maps to a keyword that means it, or is refused with
+/// a reason. It is never dressed up as a device keyword.
+#[cfg(test)]
+mod row6_24_custom_scaling_tests {
+    use super::*;
+
+    #[test]
+    fn row6_24_a_hundred_percent_is_actual_size() {
+        assert_eq!(custom_percent_scaling(100), Ok(PrintScaling::NoScaling));
+    }
+
+    #[test]
+    fn row6_24_every_other_percentage_is_refused_with_a_reason() {
+        for percent in [0u16, 1, 50, 80, 99, 101, 200, 1000] {
+            let refused = custom_percent_scaling(percent).expect_err("a percentage has no keyword");
+            assert_eq!(refused, CUSTOM_PERCENT_UNSUPPORTED_REASON);
+            assert!(refused.contains("print-scaling"), "{refused}");
+        }
+    }
+
+    /// The row's complaint was that `Custom` stood for both the device's unknown word and a
+    /// user-entered scale. Nothing a user can enter may reach that variant.
+    #[test]
+    fn row6_24_no_percentage_ever_becomes_a_device_keyword_string() {
+        for percent in 0u16..=1000 {
+            match custom_percent_scaling(percent) {
+                Ok(PrintScaling::NoScaling) => assert_eq!(percent, 100),
+                Ok(other) => panic!("{percent}% mapped to {other:?}"),
+                Err(_) => {}
+            }
+        }
     }
 }

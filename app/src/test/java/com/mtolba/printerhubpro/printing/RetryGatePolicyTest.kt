@@ -23,14 +23,14 @@ class RetryGatePolicyTest {
 
     private fun cp(stage: CheckpointStage) = JobCheckpoint("k1", "p1", stage, 1, 0L)
 
-    // ---- gate stage matrix (all six journal stages, plus no entry and no remembered key) ----
+    // ---- gate stage matrix (all seven journal stages, plus no entry and no remembered key) ----
 
     @Test fun uncertainOriginalNeedsTheUsersDecision() {
-        assertEquals(RetryGate.DecisionRequired("k1"), RetryGatePolicy.gateFor("k1", cp(CheckpointStage.INTERRUPTED_UNCERTAIN)))
+        assertEquals(RetryGate.DecisionRequired("k1"), RetryGatePolicy.gateFor("k1", cp(CheckpointStage.UNKNOWN)))
     }
 
-    @Test fun sendingAcceptedAndCompletedOriginalsAreBlocked() {
-        listOf(CheckpointStage.SENDING, CheckpointStage.ACCEPTED, CheckpointStage.COMPLETED).forEach {
+    @Test fun sendingAcceptedPrintingAndCompletedOriginalsAreBlocked() {
+        listOf(CheckpointStage.SENDING, CheckpointStage.ACCEPTED, CheckpointStage.PRINTING, CheckpointStage.COMPLETED).forEach {
             assertEquals(it.name, RetryGate.Blocked(it), RetryGatePolicy.gateFor("k1", cp(it)))
         }
     }
@@ -42,7 +42,23 @@ class RetryGatePolicyTest {
 
     @Test fun noJournalEntryOrNoRememberedKeyMeansAllow() {
         assertEquals(RetryGate.Clear, RetryGatePolicy.gateFor("k1", null))
-        assertEquals(RetryGate.Clear, RetryGatePolicy.gateFor(null, cp(CheckpointStage.INTERRUPTED_UNCERTAIN)))
+        assertEquals(RetryGate.Clear, RetryGatePolicy.gateFor(null, cp(CheckpointStage.UNKNOWN)))
+    }
+
+    @Test fun aCompletionWithoutEvidenceIsRefusedSoItCannotBlockALaterAskByMistake() {
+        val journal = JobCheckpointJournal(InMemoryCheckpointStore())
+        journal.begin("k1", "p1"); journal.markSending("k1"); journal.markAccepted("k1")
+        assertFalse(journal.markCompletedConfirmed("k1", "  "))
+        assertEquals(CheckpointStage.ACCEPTED, journal.get("k1")!!.stage)
+    }
+
+    @Test fun anOldStoredInterruptedStageStillLoadsAndStillAsksTheUser() {
+        val f = java.io.File.createTempFile("cp", ".json"); f.deleteOnExit()
+        f.writeText("""[{"key":"k1","printerId":"p1","stage":"INTERRUPTED_UNCERTAIN","attempt":1,"updatedAtMs":0}]""")
+        val loaded = FileCheckpointStore(f).load()
+        assertEquals(1, loaded.size)
+        assertEquals(CheckpointStage.UNKNOWN, loaded[0].stage)
+        assertEquals(RetryGate.DecisionRequired("k1"), RetryGatePolicy.gateFor("k1", loaded[0]))
     }
 
     @Test fun everyStageIsCovered() {
@@ -108,7 +124,7 @@ class RetryGatePolicyTest {
 
     @Test fun uncertainFailedAttemptStillAsksEvenWhenTheSuccessKeyIsCompleted() {
         val journal = JobCheckpointJournal(InMemoryCheckpointStore())
-        journal.begin("kOld", "p1"); journal.markSending("kOld"); journal.markAccepted("kOld"); journal.markCompleted("kOld")
+        journal.begin("kOld", "p1"); journal.markSending("kOld"); journal.markAccepted("kOld"); journal.markCompletedConfirmed("kOld", "printer reported job completed")
         journal.begin("kNew", "p1"); journal.markSending("kNew"); journal.markUncertain("kNew", "dropped")
         val basis = RetryGatePolicy.basis(cache(rec("kOld")), rec("kNew", p = payload(copies = 3)), "p1")
         assertEquals(RetryGate.DecisionRequired("kNew"), RetryGatePolicy.gateFor(basis.gateKey, basis.gateKey?.let { journal.get(it) }))
