@@ -1090,6 +1090,80 @@ object DiscoveryFingerprint {
         )
     }
 
+    /**
+     * §51.15/§51.23: what one active verification found. [answered] says something replied;
+     * [proven] says the reply was a printer protocol (the adaptive probe's own verdict), which is
+     * the only thing that may change a classification. An open port that never answered is not proof.
+     */
+    data class VerificationAnswer(
+        val port: Int,
+        val answered: Boolean,
+        val proven: Boolean,
+        val protocol: String = ""
+    )
+
+    /**
+     * §51.15: the evidence text a profile should store after a verification, with the band
+     * re-evaluated from the whole evidence list, never from the probe's own confidence number.
+     *
+     * - Not proven: the stored text comes back unchanged. A check that answered nothing never
+     *   promotes a device, and never demotes it either.
+     * - Proven: one protocol line is added with this attempt's source and time. It replaces the
+     *   "connection only" port line, because the answer is what that port prior was waiting for;
+     *   keeping both would count the same port twice.
+     * - Contradictions already stored stay listed and keep their penalty (§51.17). A proven
+     *   printer answer is strong printer-side evidence, so it lifts the "not a printer" reading
+     *   the way an IPP answer does in [evaluate], but the contradiction is still shown.
+     * - The §51.2 single-layer cap applies as in [evaluate].
+     * - Earlier read times and recorded probes are carried over (§51.3, §51.20).
+     */
+    fun applyVerification(storedJson: String, answer: VerificationAnswer, observedAtMs: Long): String {
+        if (!answer.proven) return storedJson
+        val base = storedVerdict(storedJson)
+        val kept = base?.evidence.orEmpty().filterNot {
+            it.layer == FingerprintLayer.PROTOCOL && it.claim.startsWith(PORT_ONLY_CLAIM_PREFIX)
+        }
+        val protocol = answer.protocol.trim().ifBlank { "printer protocol" }
+        val line = FingerprintEvidence(
+            layer = FingerprintLayer.PROTOCOL,
+            source = "Active verification: read-only adaptive probe on port ${answer.port}",
+            claim = "Device answered the verification probe as $protocol",
+            weight = when (protocol.uppercase(Locale.US)) {
+                "IPP", "IPPS" -> 55
+                "LPD" -> 25
+                else -> 30
+            },
+            observedAtMs = observedAtMs
+        )
+        val evidence = kept + line
+        val contradictions = base?.contradictions.orEmpty()
+        var score = evidence.sumOf { it.weight } - CONTRADICTION_PENALTY * contradictions.size
+        if (evidence.map { it.layer }.distinct().size < 2 && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
+            score = MAX_SCORE_WITHOUT_CROSS_LAYER
+        }
+        score = score.coerceIn(0, 100)
+        val band = when {
+            score >= CONFIRMED_THRESHOLD -> DeviceBand.CONFIRMED_PRINTER
+            score >= CANDIDATE_THRESHOLD -> DeviceBand.PRINTER_CANDIDATE
+            else -> DeviceBand.UNKNOWN_DEVICE
+        }
+        val verdict = FingerprintVerdict(
+            confidence = score,
+            band = band,
+            evidence = evidence,
+            contradictions = contradictions,
+            looksLikeNonPrinter = false
+        )
+        var json = evidenceJson(verdict)
+        val probesAt = storedJson.lastIndexOf("\"probes\":[")
+        if (probesAt >= 0 && storedJson.endsWith("}") && json.endsWith("}")) {
+            json = json.dropLast(1) + "," + storedJson.substring(probesAt)
+        }
+        return carryForwardJson(storedJson, json)
+    }
+
+    private const val PORT_ONLY_CLAIM_PREFIX = "Print-range ports accept a connection only"
+
     private val STORED_CONFIDENCE = Regex("\"confidence\":(\\d+)")
     private val STORED_CONTRADICTIONS = Regex("\"contradictions\":\\[((?:\"(?:[^\"\\\\]|\\\\.)*\",?)*)\\]")
     private val STORED_STRING = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")

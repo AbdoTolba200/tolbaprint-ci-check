@@ -551,4 +551,85 @@ class DiscoveryFingerprintSignalsTest {
         assertEquals(DeviceAction.IGNORE, verdict.primaryAction)
         assertEquals(DeviceListing.LISTED_UNKNOWN, DiscoveryFingerprint.listingFor(verdict, true))
     }
+
+    private fun verified(stored: String, protocol: String, port: Int, proven: Boolean = true, atMs: Long = at + 5_000) =
+        DiscoveryFingerprint.applyVerification(
+            stored,
+            DiscoveryFingerprint.VerificationAnswer(port = port, answered = proven, proven = proven, protocol = protocol),
+            atMs
+        )
+
+    @Test
+    fun aProvenVerificationCanPromoteACandidateAndTheBandComesFromTheEvidence() {
+        // 51.15: MAC of a printer vendor alone is unknown; a proven IPP answer is a second layer.
+        val stored = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(ip = "192.168.1.50", observedAtMs = at, macVendor = "HP", macAddress = "3C:52:82:11:22:33")
+            )
+        )
+        val after = DiscoveryFingerprint.storedVerdict(verified(stored, "IPP", 631))!!
+        assertEquals(85, after.confidence)
+        assertEquals(DeviceBand.CONFIRMED_PRINTER, after.band)
+        val added = after.evidence.single { it.source.startsWith("Active verification") }
+        assertEquals(at + 5_000, added.observedAtMs)
+        assertTrue(added.source.contains("631"))
+        val mac = after.evidence.single { it.layer == FingerprintLayer.MAC_OUI }
+        assertEquals("the MAC line keeps the time it was first read", at, mac.observedAtMs)
+    }
+
+    @Test
+    fun aVerificationThatProvedNothingLeavesTheStoredEvidenceUntouched() {
+        val stored = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(ip = "192.168.1.51", observedAtMs = at, macVendor = "HP", openPorts = listOf(9100))
+            )
+        )
+        assertEquals(stored, verified(stored, "", 9100, proven = false))
+    }
+
+    @Test
+    fun aRawAnswerReplacesThePortPriorInsteadOfCountingThePortTwice() {
+        // 51.27: HP MAC + 9100 is a candidate. A proven raw answer must not push it to confirmed
+        // by adding to the "connection only" line for the same port.
+        val stored = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(
+                FingerprintSignals(
+                    ip = "192.168.1.52", observedAtMs = at, macVendor = "HP",
+                    macAddress = "3C:52:82:11:22:33", openPorts = listOf(9100)
+                )
+            )
+        )
+        val after = DiscoveryFingerprint.storedVerdict(verified(stored, "RAW", 9100))!!
+        assertFalse(after.evidence.any { it.claim.startsWith("Print-range ports accept a connection only") })
+        assertEquals(60, after.confidence)
+        assertEquals(DeviceBand.PRINTER_CANDIDATE, after.band)
+    }
+
+    @Test
+    fun aContradictionStaysListedAndStillCostsScoreAfterAProvenAnswer() {
+        val before = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.1", observedAtMs = at, macVendor = "HP", macAddress = "3C:52:82:AA:BB:CC",
+                openPorts = listOf(80), respondingPorts = listOf(80), httpTitle = "Router Admin Console"
+            )
+        )
+        assertTrue(before.contradictions.isNotEmpty())
+        val after = DiscoveryFingerprint.storedVerdict(verified(DiscoveryFingerprint.evidenceJson(before), "IPP", 631))!!
+        assertEquals(before.contradictions, after.contradictions)
+        assertFalse("a contradicted device is not promoted to confirmed", after.band == DeviceBand.CONFIRMED_PRINTER)
+        assertFalse(after.looksLikeNonPrinter)
+    }
+
+    @Test
+    fun recordedProbesSurviveAVerification() {
+        val base = DiscoveryFingerprint.evidenceJson(
+            DiscoveryFingerprint.evaluate(FingerprintSignals(ip = "192.168.1.53", observedAtMs = at, macVendor = "HP"))
+        )
+        val stored = base.dropLast(1) +
+            ",\"probes\":[{\"kind\":\"HTTP_READ\",\"attempt\":1,\"result\":\"ok\",\"durationMs\":12}]}"
+        val out = verified(stored, "IPP", 631)
+        assertTrue(out.contains("\"probes\":[{\"kind\":\"HTTP_READ\""))
+        assertTrue(out.endsWith("}"))
+        assertTrue(DiscoveryFingerprint.storedVerdict(out) != null)
+    }
 }

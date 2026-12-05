@@ -1195,7 +1195,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (kIsWeb || printerId.isEmpty) return null;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('verifyDevice', {'printerId': printerId});
-      return raw == null ? null : raw['ok'] == true;
+      if (raw == null) return null;
+      // `ok` only says the check ran. Only `proven` says something answered as a printer.
+      return raw['ok'] == true && raw['proven'] == true;
     } catch (_) {
       return null;
     }

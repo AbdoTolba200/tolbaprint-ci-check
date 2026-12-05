@@ -21,6 +21,7 @@ pub mod ipp_extractor;
 pub mod models;
 pub mod pjl_extractor;
 pub mod ppd_extractor;
+pub mod profile_db;
 pub mod provenance;
 pub mod snmp_extractor;
 
