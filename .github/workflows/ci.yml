@@ -69,6 +69,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # The runner has no Gradle cache, so every run re-downloads the Kotlin/AGP toolchain
+      # and a Maven Central 429 turns the whole job into zero tests. Cache the dependency
+      # cache and the wrapper, keyed on the build files and the pinned toolchain versions.
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only
       # exists after `flutter pub get` (the folder is gitignored).
       - uses: subosito/flutter-action@v2
@@ -93,6 +106,32 @@ jobs:
         run: chmod +x ./gradlew native/printer_core/build-android.sh
       - name: Kotlin unit tests
         run: ./gradlew :app:testDebugUnitTest --console=plain --no-daemon
+      # A dependency download failure runs no tests at all. Zero executed tests must say so
+      # in words: it is neither a pass nor a red suite, and it must never read as either.
+      - name: Fail loudly when no Kotlin test executed
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import glob, sys, xml.etree.ElementTree as ET
+          files = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+          tests = failures = errors = skipped = 0
+          for f in files:
+              try:
+                  r = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              if r.tag != 'testsuite':
+                  continue
+              tests += int(r.get('tests', 0)); failures += int(r.get('failures', 0))
+              errors += int(r.get('errors', 0)); skipped += int(r.get('skipped', 0))
+          print(f'Kotlin test XML files: {len(files)}')
+          print(f'tests={tests} failures={failures} errors={errors} skipped={skipped}')
+          if tests == 0:
+              print('::error title=No Kotlin test executed::0 tests executed - the Kotlin unit-test run '
+                    'produced no results, so this job proves nothing about the app. This is NOT a pass '
+                    'and NOT a test failure. Check the Gradle step for a build/dependency failure.')
+              sys.exit(1)
+          PYEOF
       - name: Upload Kotlin test reports
         if: always()
         uses: actions/upload-artifact@v4
