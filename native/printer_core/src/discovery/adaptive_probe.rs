@@ -22,11 +22,12 @@
 //!      and yields printer-name / printer-make-and-model identity hints.
 //!      The POST is withheld unless the GET stage proved an HTTP-layer service,
 //!      so binary IPP bytes are never fed to a raw print channel.
-//!   5. LPD differential probe (RFC 1179 op 0x01 + bogus queue): a single-byte
-//!      ack reply is LPD-style evidence, scored BELOW banner/IPP evidence
-//!      because the pattern is inherently weaker.
+//!   5. LPD queue state: RFC 1179 op 03 (send queue state, short) with a
+//!      standard queue name - NEVER op 01, which is "print any waiting jobs" -
+//!      and the reply parsed as a 6.2 message. A decoded queue state is LPD
+//!      evidence; a bare status byte is an answer that identifies nothing.
 //!   6. RAW/JetDirect candidate: port accepts TCP, stays open, no banner, no
-//!      HTTP response, no LPD ack, tolerates probe bytes silently → weak
+//!      HTTP response, no LPD queue state, tolerates probe bytes silently → weak
 //!      "raw-jetdirect-candidate" with honest caveat evidence; the 9100-9107
 //!      port prior boosts it.
 //!   7. Unknown: probes tried but nothing matched → honest "unknown" with the
@@ -80,9 +81,22 @@ const ESCL_PATHS: [&str; 2] = ["/eSCL/ScannerCapabilities", "/eSCL/ScannerStatus
 /// recorded, and 427 answers datagrams, not TCP connections.
 const SLP_PORT: i32 = 427;
 
-/// LPD differential probe: RFC 1179 op 0x01 (start-print) + bogus queue name.
-/// A real LPD answers with a single 1-byte ack; raw channels stay silent.
-const LPD_PROBE: &[u8] = b"\x01print\n";
+/// RFC 1179 5.1: op 01 is "print any waiting jobs ... This command starts the
+/// printing process if it not already running", so a discovery scan that sent
+/// it could put paper through a device that has a queue of that name. Discovery
+/// sends only the read-only form: op 03, send queue state (short). No other LPD
+/// operator byte may be written from this file.
+const LPD_OP_SEND_QUEUE_STATE_SHORT: u8 = 0x03;
+/// RFC 1179 6.2: 0x00 then the queue state, or 0x01 then a diagnostic line.
+const LPD_STATUS_OK: u8 = 0x00;
+const LPD_STATUS_DIAGNOSTIC: u8 = 0x01;
+/// Standard RFC 1179 queue names, asked in this order. The app cannot know a
+/// printer's queue name before the printer has spoken, so these are a
+/// documented guess and not knowledge of this device: the reply decides, and
+/// every evidence line names the queue that was asked. `lp` is RFC 1179's own
+/// example. Asking again is bounded by the reply - see
+/// `probe_lpd_queue_state`.
+const LPD_QUEUE_NAMES: [&str; 5] = ["lp", "print", "PASSTHRU", "raw", "auto"];
 /// Max ports probed concurrently by `adaptive_probe_many`.
 const MAX_CONCURRENCY: usize = 8;
 /// Hard sanity clamp on caller-provided timeouts.
@@ -129,9 +143,9 @@ pub enum AnswerContent {
     /// then the queue-name line and zero or more job lines, each LF-terminated,
     /// ending with an empty line; or 0x01 followed by a diagnostic line.
     LpdQueueState(LpdQueueState),
-    /// A bare status byte with no message - the whole of what the probe gets
-    /// from an LPD-style service that will not say more. That is what op 01
-    /// produced, and it identified nothing.
+    /// A bare status byte with no message: the whole of what the probe gets
+    /// from an LPD-style service that will not say more. An answer that said
+    /// nothing identifies nothing.
     LpdAck(u8),
     /// HTTP body text naming a printer model.
     WebPageModelText(String),
@@ -310,8 +324,8 @@ impl ProbeReport {
 
 /// Behaviorally classifies one host:port. Never panics, never hangs: the whole
 /// ladder runs under `timeout_ms + grace` and every write is a documented
-/// read-only probe (HTTP GET, IPP Get-Printer-Attributes POST, LPD bad-command
-/// byte, TLS ClientHello only after a server-first 0x16 0x03 record).
+/// read-only probe (HTTP GET, IPP Get-Printer-Attributes POST, RFC 1179 op 03
+/// queue state, TLS ClientHello only after a server-first 0x16 0x03 record).
 pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     let started = Instant::now();
     let timeout = timeout_ms.clamp(100, MAX_TIMEOUT_MS) as u32;
@@ -602,70 +616,10 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
         );
     }
 
-    // ---- stage 5: LPD differential probe ----------------------------------
-    let mut lpd_reply: Option<(Vec<u8>, ReadEnd)> = None;
-    if Instant::now() + Duration::from_millis(100) < budget_end {
-        match connect_bounded(&addr, budget_end, timeout) {
-            Ok(mut s) => {
-                match write_all_bounded(&mut s, LPD_PROBE, budget_end) {
-                    Ok(()) => {
-                        let window = budget_end
-                            .saturating_duration_since(Instant::now())
-                            .min(Duration::from_millis(400));
-                        let (reply, end) = read_settled(&mut s, window, SETTLE_WINDOW, 64);
-                        lpd_reply = Some((reply, end));
-                    }
-                    Err(e) => report
-                        .evidence
-                        .push(format!("lpd: probe write failed ({e})")),
-                }
-            }
-            Err(fail) => report
-                .evidence
-                .push(format!("lpd: probe {}", fail.describe())),
-        }
-    } else {
-        report
-            .evidence
-            .push("lpd: probe skipped (time budget exhausted)".to_string());
-    }
-    let lpd_ack_pattern = match &lpd_reply {
-        Some((reply, end)) => {
-            if reply.len() == 1 && *end != ReadEnd::Error {
-                report.evidence.push(format!(
-                    "lpd: bad-command probe → 1-byte ack reply (value 0x{:02X}) — LPD-style acknowledgment",
-                    reply[0]
-                ));
-                true
-            } else if !reply.is_empty() {
-                report.evidence.push(format!(
-                    "lpd: probe → multi-byte non-ack reply ({} bytes) — not LPD",
-                    reply.len()
-                ));
-                report
-                    .raw_snippets
-                    .push(format!("lpd: {}", sanitize_snippet(reply, 120)));
-                false
-            } else {
-                match end {
-                    ReadEnd::Silence => report
-                        .evidence
-                        .push("lpd: probe → no ack within window (silent)".to_string()),
-                    ReadEnd::Eof => report
-                        .evidence
-                        .push("lpd: probe → connection closed without ack".to_string()),
-                    ReadEnd::Reset => report
-                        .evidence
-                        .push("lpd: probe → connection reset".to_string()),
-                    _ => report
-                        .evidence
-                        .push("lpd: probe → read error".to_string()),
-                }
-                false
-            }
-        }
-        None => false,
-    };
+    // ---- stage 5: LPD queue-state probe (read-only) ------------------------
+    // RFC 1179 op 03 only: op 01 is "print any waiting jobs", so discovery may
+    // never send it, on any port, for any reason.
+    let lpd_content = probe_lpd_queue_state(&addr, budget_end, timeout, &mut report);
 
     // ---- stage 5b: eSCL / AirScan (read-only GET) -------------------------
     // §51.12: only a port that already proved it speaks HTTP is asked for a scanner
@@ -721,7 +675,7 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
         &get_end,
         get_ipp_signals,
         post_confirm.as_ref(),
-        lpd_ack_pattern,
+        lpd_content.as_ref(),
         !hints.is_empty(),
     );
 
@@ -968,6 +922,183 @@ fn read_settled(
 
 fn build_get_request(host: &str) -> String {
     format!("GET / HTTP/1.0\r\nHost: {host}\r\nUser-Agent: TolbaPrintProbe/1.0\r\n\r\n")
+}
+
+// ---------------------------------------------------------------------------
+// Stage 5: RFC 1179 queue state, read-only
+// ---------------------------------------------------------------------------
+
+/// The bytes of an RFC 1179 5.1 op 03 request: the operator byte, the queue
+/// name, an LF. This and nothing else is what discovery may write to an LPD
+/// port; op 01 is an instruction to print, not a query.
+fn lpd_queue_state_request(queue: &str) -> Vec<u8> {
+    let mut request = Vec::with_capacity(queue.len() + 2);
+    request.push(LPD_OP_SEND_QUEUE_STATE_SHORT);
+    request.extend_from_slice(queue.as_bytes());
+    request.push(b'\n');
+    request
+}
+
+/// Doc 08 section 1: what an RFC 1179 6.2 reply contained.
+///
+/// `None` means these bytes are not a 6.2 reply at all: a status byte other
+/// than 0x00 or 0x01, or lines that never reach the terminating empty line.
+/// `LpdAck` means a status byte with no message, which is an answer that said
+/// nothing and therefore identifies nothing.
+fn parse_lpd_queue_state(reply: &[u8]) -> Option<AnswerContent> {
+    let (&status, rest) = reply.split_first()?;
+    if status != LPD_STATUS_OK && status != LPD_STATUS_DIAGNOSTIC {
+        return None;
+    }
+    if rest.is_empty() {
+        return Some(AnswerContent::LpdAck(status));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut terminated = false;
+    let mut remaining = rest;
+    while let Some(end) = remaining.iter().position(|byte| *byte == b'\n') {
+        let line = &remaining[..end];
+        remaining = &remaining[end + 1..];
+        if line.is_empty() {
+            terminated = true;
+            break;
+        }
+        lines.push(sanitize_snippet(line, 120));
+    }
+    if !terminated {
+        // A 0x01 diagnostic is one LF-terminated line. A 0x00 queue state is a
+        // listing that only ends with an empty line, so without that terminator
+        // the message is incomplete and is not a reply we may act on.
+        if status == LPD_STATUS_DIAGNOSTIC && !lines.is_empty() {
+            return Some(AnswerContent::LpdQueueState(LpdQueueState {
+                queue: None,
+                // A diagnostic is one line about our queue, not a listing.
+                job_lines: 0,
+            }));
+        }
+        return None;
+    }
+    if lines.is_empty() {
+        // A status byte and the terminator, with nothing in between.
+        return Some(AnswerContent::LpdAck(status));
+    }
+    let queue = if status == LPD_STATUS_OK {
+        lines[0]
+            .split_whitespace()
+            .next()
+            .map(|name| name.to_string())
+    } else {
+        None
+    };
+    // `LpdQueueState` counts job lines rather than carrying them, so the count
+    // is what the reply's listing held after the queue-name line. Zero is a
+    // real answer (an empty queue), which is why this is a count and not a bool.
+    let job_lines = if status == LPD_STATUS_OK {
+        lines.len().saturating_sub(1)
+    } else {
+        0
+    };
+    Some(AnswerContent::LpdQueueState(LpdQueueState {
+        queue,
+        job_lines,
+    }))
+}
+
+/// Stage 5: ask for the queue state and read the answer.
+///
+/// The app cannot know a printer's queue name before the printer has spoken,
+/// so the names asked are the standard RFC 1179 names in `LPD_QUEUE_NAMES`, in
+/// order, and every evidence line names the queue that was asked. The next
+/// name is tried only when the port answered and the answer was not a queue
+/// state: silence ends the stage, because a channel that says nothing to op 03
+/// will say nothing to a different name and asking again only spends the
+/// sweep's budget; a decoded queue state ends it because the reply decided.
+fn probe_lpd_queue_state(
+    addr: &SocketAddr,
+    budget_end: Instant,
+    timeout_ms: u32,
+    report: &mut ProbeReport,
+) -> Option<AnswerContent> {
+    let mut content: Option<AnswerContent> = None;
+    for queue in LPD_QUEUE_NAMES {
+        if Instant::now() + Duration::from_millis(100) >= budget_end {
+            report
+                .evidence
+                .push("lpd: probe skipped (time budget exhausted)".to_string());
+            return content;
+        }
+        let request = lpd_queue_state_request(queue);
+        let mut stream = match connect_bounded(addr, budget_end, timeout_ms) {
+            Ok(stream) => stream,
+            Err(fail) => {
+                report.evidence.push(format!(
+                    "lpd: op 03 probe for queue \"{queue}\" {}",
+                    fail.describe()
+                ));
+                return content;
+            }
+        };
+        if let Err(e) = write_all_bounded(&mut stream, &request, budget_end) {
+            report.evidence.push(format!(
+                "lpd: op 03 write for queue \"{queue}\" failed ({e})"
+            ));
+            return content;
+        }
+        let window = budget_end
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(400));
+        let (reply, end) = read_settled(&mut stream, window, SETTLE_WINDOW, 256);
+        match parse_lpd_queue_state(&reply) {
+            Some(AnswerContent::LpdQueueState(state)) => {
+                // The count is lines of listing, not jobs: a device reports an
+                // empty queue as a line of text ("no entries"), so calling this
+                // a job count would tell the user work is waiting when it is
+                // not. The field is named job_lines and the line says what it
+                // actually counted.
+                report.evidence.push(format!(
+                    "lpd: op 03 for queue \"{queue}\" → RFC 1179 6.2 queue state ({} line(s) of listing after the queue name)",
+                    state.job_lines
+                ));
+                // The listing text itself is not carried in the type, so what
+                // the device actually said is kept where raw answers are kept.
+                report
+                    .raw_snippets
+                    .push(format!("lpd: {}", sanitize_snippet(&reply, 120)));
+                return Some(AnswerContent::LpdQueueState(state));
+            }
+            Some(AnswerContent::LpdAck(status)) => {
+                report.evidence.push(format!(
+                    "lpd: op 03 for queue \"{queue}\" → status 0x{status:02X} with no message — an answer that identifies nothing"
+                ));
+                content = Some(AnswerContent::LpdAck(status));
+            }
+            _ if reply.is_empty() => {
+                report.evidence.push(match end {
+                    ReadEnd::Silence => format!(
+                        "lpd: op 03 for queue \"{queue}\" → no reply within the window (silent)"
+                    ),
+                    ReadEnd::Eof => format!(
+                        "lpd: op 03 for queue \"{queue}\" → connection closed without a reply"
+                    ),
+                    ReadEnd::Reset => {
+                        format!("lpd: op 03 for queue \"{queue}\" → connection reset")
+                    }
+                    _ => format!("lpd: op 03 for queue \"{queue}\" → read error"),
+                });
+                return content;
+            }
+            _ => {
+                report.evidence.push(format!(
+                    "lpd: op 03 for queue \"{queue}\" → {} bytes that are not an RFC 1179 6.2 message — not LPD",
+                    reply.len()
+                ));
+                report
+                    .raw_snippets
+                    .push(format!("lpd: {}", sanitize_snippet(&reply, 120)));
+            }
+        }
+    }
+    content
 }
 
 // ---------------------------------------------------------------------------
@@ -1726,7 +1857,7 @@ fn classify_findings(
     get_end: &ReadEnd,
     get_ipp_signals: bool,
     post_confirm: Option<&PostConfirm>,
-    lpd_ack_pattern: bool,
+    lpd_content: Option<&AnswerContent>,
     has_hints: bool,
 ) -> (String, String, bool, u32, Flags, Option<String>) {
     let mut flags = Flags { ipp: false, raw: false, lpd: false, tls: false };
@@ -1782,17 +1913,21 @@ fn classify_findings(
         );
     }
 
-    // 4) LPD single-byte ack pattern (weaker than banner/IPP evidence).
-    if lpd_ack_pattern {
-        flags.lpd = true;
-        return (
-            "lpd".to_string(),
-            "print".to_string(),
-            true,
-            62,
-            flags,
-            None,
-        );
+    // 4) LPD queue state (weaker than banner/IPP evidence). Only a decoded
+    // RFC 1179 6.2 reply is LPD evidence: a bare status byte is an answer that
+    // said nothing, so it falls through instead of naming a protocol.
+    if let Some(content) = lpd_content {
+        if identifies_as_printer(content) {
+            flags.lpd = true;
+            return (
+                "lpd".to_string(),
+                "print".to_string(),
+                true,
+                62,
+                flags,
+                None,
+            );
+        }
     }
 
     // 5) RAW/JetDirect candidate: open + silent + tolerated probe bytes.
@@ -1918,6 +2053,51 @@ fn clamp_conf(value: u32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Doc 08 section 5: a decoded RFC 1179 6.2 queue state identifies a
+    /// printer, a bare status byte does not, and neither does a message that
+    /// never reached its terminator.
+    #[test]
+    fn t_content_lpd_queue_state_identifies_and_a_single_byte_ack_does_not() {
+        // SAFETY: RFC 1179 5.1 op 03 is "send queue state (short)". Op 01 is
+        // "print any waiting jobs", so the request must never start with 0x01.
+        assert_eq!(lpd_queue_state_request("lp"), b"\x03lp\n");
+        for queue in LPD_QUEUE_NAMES {
+            assert_eq!(lpd_queue_state_request(queue).first(), Some(&0x03u8));
+        }
+
+        let queue_state = parse_lpd_queue_state(b"\x00lp is ready and printing\nno entries\n\n")
+            .expect("a 6.2 queue-state reply must parse");
+        assert!(identifies_as_printer(&queue_state), "{queue_state:?}");
+        assert!(is_printer_signal(&queue_state));
+        match &queue_state {
+            AnswerContent::LpdQueueState(state) => {
+                assert_eq!(state.queue.as_deref(), Some("lp"));
+                // The reply names the queue on the first line and lists one
+                // line after it. The type counts the listing; the text itself
+                // travels in raw_snippets.
+                assert_eq!(state.job_lines, 1);
+            }
+            other => panic!("expected LpdQueueState, got {other:?}"),
+        }
+
+        // A diagnostic is the device answering in 6.2 form about our queue.
+        let diagnostic = parse_lpd_queue_state(b"\x01queue lp is not accepting jobs\n")
+            .expect("a 0x01 diagnostic must parse");
+        assert!(identifies_as_printer(&diagnostic), "{diagnostic:?}");
+
+        // A bare status byte is an answer that says nothing.
+        let ack = parse_lpd_queue_state(b"\x00").expect("a bare status byte is an ack");
+        assert_eq!(ack, AnswerContent::LpdAck(0x00));
+        assert!(!identifies_as_printer(&ack), "a bare status byte identifies nothing");
+        assert!(is_printer_signal(&ack));
+
+        // Not a 6.2 reply at all: an unterminated listing, an unknown status
+        // byte, or nothing back. None of these may become evidence of LPD.
+        assert!(parse_lpd_queue_state(b"\x00lp is ready").is_none());
+        assert!(parse_lpd_queue_state(b"\x07anything\n\n").is_none());
+        assert!(parse_lpd_queue_state(b"").is_none());
+    }
 
     /// Doc 08 section 0: the two predicates ARE the rule, so they are asserted
     /// over every variant rather than over the ones a probe happens to produce
