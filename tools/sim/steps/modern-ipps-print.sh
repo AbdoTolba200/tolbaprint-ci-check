@@ -1208,16 +1208,20 @@ share_pdf_via_mediastore() {
   #   unavailable for this source". A share from a real app never arrives that way, so that
   #   screen said nothing about the app.
   #
-  # Three attempts, in order, each checked by querying the provider afterwards:
+  # Four attempts, in order, each checked by querying the provider afterwards:
   #   1. a row that is already there;
-  #   2. an insert (relative_path + display_name is the form newer providers accept, _data is
-  #      sent too because older ones index by it);
-  #   3. a scan, by the media shell command and by the MEDIA_SCANNER broadcast.
-  # No extra tooling is needed for any of them: they are all `adb shell content` / `cmd media`
-  # calls against the image's own MediaProvider. Whether this image's provider lets the shell
-  # user write a row is the one thing that cannot be settled without running it, so the run
-  # says which of the three worked, or that none did.
-  local step="$1" remote="$PDF_REMOTE" mime="application/pdf" uri="" id="" how=""
+  #   2. an insert with _data and mime_type only;
+  #   3. the same insert with display_name and relative_path added, only if (2) failed;
+  #   4. the MEDIA_SCANNER broadcast.
+  # Run 47486662858 settled the shape: this image's provider answers `content insert` with
+  # java.lang.IllegalArgumentException: Invalid column display_name, so the minimal form goes
+  # first and the extra columns are a second try, never the first. The same run settled that
+  # `cmd media scan` is dead here ("cmd: Can't find service: media"), so it is not attempted
+  # at all and the broadcast is the last resort, labelled as such.
+  # No extra tooling is needed: these are `adb shell content` and `adb shell am broadcast`
+  # calls against the image's own MediaProvider, and the run says which attempt worked, or
+  # that none did.
+  local step="$1" remote="$PDF_REMOTE" mime="application/pdf" uri="" id="" how="" why=""
   if [ ! -f "$FIXTURE_PDF" ]; then
     fail "$step" "fixture missing at $FIXTURE_PDF"
   fi
@@ -1228,27 +1232,39 @@ share_pdf_via_mediastore() {
   if [ -z "$id" ]; then
     adb shell content insert --uri content://media/external/file \
         --bind _data:s:"$remote" --bind mime_type:s:"$mime" \
-        --bind display_name:s:"$(basename "$remote")" \
-        --bind relative_path:s:"Download/" \
         > "$ARTIFACTS/media-insert.log" 2>&1 || true
     sleep 2
     id=$(media_row_id "$remote")
-    how="a row this step inserted"
+    how="a row this step inserted with _data and mime_type"
   fi
   if [ -z "$id" ]; then
-    adb shell cmd media scan "$remote" > "$ARTIFACTS/media-scan.log" 2>&1 || true
+    # Only now the wider form: display_name and relative_path are what newer providers want,
+    # and this one rejects display_name outright, so it is a second attempt and not the first.
+    adb shell content insert --uri content://media/external/file \
+        --bind _data:s:"$remote" --bind mime_type:s:"$mime" \
+        --bind display_name:s:"$(basename "$remote")" \
+        --bind relative_path:s:"Download/" \
+        >> "$ARTIFACTS/media-insert.log" 2>&1 || true
+    sleep 2
+    id=$(media_row_id "$remote")
+    how="a row this step inserted with display_name and relative_path as well"
+  fi
+  if [ -z "$id" ]; then
+    # Last resort, and known to be dead on this image: `cmd media scan` has no service here
+    # ("cmd: Can't find service: media", run 47486662858), so only the broadcast is left.
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-        -d "file://$remote" >> "$ARTIFACTS/media-scan.log" 2>&1 || true
+        -d "file://$remote" > "$ARTIFACTS/media-scan.log" 2>&1 || true
     sleep 3
     id=$(media_row_id "$remote")
-    how="a row the provider made after a scan"
+    how="a row the provider made after the scan broadcast (the media shell command has no service on this image)"
   fi
   if [ -n "$id" ]; then
     uri="content://media/external/file/$id"
     note "share: the PDF is in MediaStore as $uri ($how) and is shared with a read grant, the way another app's share arrives"
   else
     uri="file://$remote"
-    note "share: no MediaStore row could be made for $remote - the query, the insert and the scan all came back empty ($ARTIFACTS/media-insert.log, $ARTIFACTS/media-scan.log) - so the share went in as $uri. A real share never arrives as file://, so a preview failure from this run says nothing about the app."
+    why=$(head -1 "$ARTIFACTS/media-insert.log" 2>/dev/null | tr -d '\r' | cut -c1-200)
+    note "share: no MediaStore row could be made for $remote - the queries, both inserts and the scan broadcast all left the provider without a row${why:+ (its own words: $why)} - so the share went in as $uri. A real share never arrives as file://, so a preview failure from this run says nothing about the app."
   fi
   adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
   sleep 1
