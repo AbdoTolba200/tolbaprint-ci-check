@@ -109,6 +109,16 @@ const SCAN_PORTS: [u16; 17] = [
     8080,
 ];
 
+/// The next global connection-start slot, and how long the caller must wait for it.
+///
+/// Pure on purpose: the pacing is a computation (slot, gap) -> (next slot, wait), so the spacing
+/// can be asserted exactly instead of measured with a clock. A slot already in the past restarts
+/// from `now`, so a stall in one worker cannot let the next one burst to catch up.
+fn next_connection_slot(now: Instant, slot: Instant, gap: Duration) -> (Instant, Duration) {
+    let at = if slot > now { slot } else { now };
+    (at + gap, at.saturating_duration_since(now))
+}
+
 /// Spec 42.4 / H9: what one sweep actually did. A sweep cut short by the deadline must
 /// never read as an empty network, so the outcome carries how many hosts it never reached.
 #[derive(Debug, Clone)]
@@ -260,10 +270,9 @@ impl NetworkScanner {
             // Reserve the next global connection slot, then wait for it.
             let wait = {
                 let mut slot = next_slot.lock().unwrap();
-                let now = Instant::now();
-                let at = if *slot > now { *slot } else { now };
-                *slot = at + gap;
-                at.saturating_duration_since(now)
+                let (next, wait) = next_connection_slot(Instant::now(), *slot, gap);
+                *slot = next;
+                wait
             };
             if !wait.is_zero() {
                 std::thread::sleep(wait);
@@ -359,6 +368,33 @@ mod tests {
         assert_eq!(ScanLimits::from_profile_name("FAST").max_workers, 16);
         assert_eq!(ScanLimits::from_profile_name("deep").max_workers, 4);
         assert_eq!(ScanLimits::from_profile_name("anything").max_workers, 8);
+    }
+
+    #[test]
+    fn row42_4_connection_starts_are_spaced_by_exactly_the_profile_gap() {
+        // The SweepPlan assertion this replaces (startOffsetMs(253) == 2530) pinned a per-index
+        // offset. The mechanism is now one global slot, so the spacing is asserted on the pure
+        // computation instead of measured with a clock.
+        let gap = Duration::from_millis(5);
+        let now = Instant::now();
+        let (first, first_wait) = next_connection_slot(now, now, gap);
+        assert_eq!(first, now + gap, "the first slot is one gap after now");
+        assert!(first_wait.is_zero(), "the first slot is free");
+        let (second, second_wait) = next_connection_slot(now, first, gap);
+        assert_eq!(second - first, gap, "consecutive starts are exactly one gap apart");
+        assert_eq!(second_wait, gap);
+        let (third, third_wait) = next_connection_slot(now, second, gap);
+        assert_eq!(third - second, gap);
+        assert_eq!(third_wait, gap * 2);
+    }
+
+    #[test]
+    fn row42_4_a_slot_in_the_past_restarts_from_now_instead_of_bursting() {
+        let gap = Duration::from_millis(10);
+        let now = Instant::now();
+        let (next, wait) = next_connection_slot(now, now - Duration::from_secs(30), gap);
+        assert_eq!(next, now + gap, "a stalled worker must not let the next one burst to catch up");
+        assert!(wait.is_zero());
     }
 
     #[test]
