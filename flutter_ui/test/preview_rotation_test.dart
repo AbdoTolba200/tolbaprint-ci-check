@@ -8,6 +8,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/preview_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 
 /// Spec 9.1: the turn the preview shows is the turn the job carries.
 ///
@@ -71,8 +72,13 @@ void main() {
       .widget<RotatedBox>(find.byKey(const Key('preview_page_image_rotated')))
       .quarterTurns;
 
-  String rotationLabel(WidgetTester tester) =>
-      tester.widget<Text>(find.byKey(const Key('preview_rotation_label'))).data ?? '';
+  // The label is a BidiText (it can carry a degree figure inside Arabic text), not a plain Text. The
+  // isolation marks are removed so the assertion reads the words and figures a person sees.
+  String rotationLabel(WidgetTester tester) => tester
+      .widget<BidiText>(find.byKey(const Key('preview_rotation_label')))
+      .text
+      .replaceAll('\u2068', '')
+      .replaceAll('\u2069', '');
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

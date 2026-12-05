@@ -729,8 +729,8 @@ pub fn get_printer_attributes(
     trace_request_id: &str,
 ) -> IppOperationResult {
     let operation = "Get-Printer-Attributes";
-    execute_ipp_operation(
-        input,
+    let first = execute_ipp_operation(
+        input.clone(),
         operation,
         None,
         None,
@@ -740,7 +740,44 @@ pub fn get_printer_attributes(
         None,
         None,
         trace_request_id,
-    )
+    );
+    // RFC 8011 says a printer ignores requested-attributes names it does not know, but some
+    // firmware answers client-error-attributes-or-values-not-supported (0x040B) for them. The
+    // request is read-only, so ask once more with no requested-attributes (the printer then
+    // returns everything it has) instead of reporting a working printer as unsupported.
+    if !first.ok && first.ipp_status_code == IPP_STATUS_ATTRIBUTES_NOT_SUPPORTED {
+        UNFILTERED_PRINTER_ATTRIBUTES.with(|flag| flag.set(true));
+        let mut second = execute_ipp_operation(
+            input,
+            operation,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            trace_request_id,
+        );
+        UNFILTERED_PRINTER_ATTRIBUTES.with(|flag| flag.set(false));
+        if second.ok {
+            second.reason = format!(
+                "{} (the printer refused the requested-attributes list, so the full attribute set was asked for instead)",
+                second.reason
+            );
+        }
+        return second;
+    }
+    first
+}
+
+/// client-error-attributes-or-values-not-supported.
+const IPP_STATUS_ATTRIBUTES_NOT_SUPPORTED: i32 = 0x040B;
+
+thread_local! {
+    /// Set only by `get_printer_attributes` for its one retry: build the request with no
+    /// requested-attributes group.
+    static UNFILTERED_PRINTER_ATTRIBUTES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn get_job_attributes(
@@ -907,7 +944,11 @@ fn execute_ipp_operation(
     let request_id = next_request_id();
     let (request_body, request_diag) = if operation == "Get-Printer-Attributes" {
         (
-            build_get_printer_attributes_request(&normalized.printer_uri, request_id),
+            build_get_printer_attributes_request_with(
+                &normalized.printer_uri,
+                request_id,
+                !UNFILTERED_PRINTER_ATTRIBUTES.with(|flag| flag.get()),
+            ),
             IppRequestDiagnostics::default(),
         )
     } else if operation == "Get-Job-Attributes" {
@@ -1357,6 +1398,15 @@ fn next_request_id() -> u32 {
 }
 
 fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> Vec<u8> {
+    build_get_printer_attributes_request_with(printer_uri, request_id, true)
+}
+
+/// `filtered = false` omits requested-attributes entirely (the printer returns everything).
+fn build_get_printer_attributes_request_with(
+    printer_uri: &str,
+    request_id: u32,
+    filtered: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(IPP_VERSION_MAJOR);
     out.push(IPP_VERSION_MINOR);
@@ -1429,9 +1479,11 @@ fn build_get_printer_attributes_request(printer_uri: &str, request_id: u32) -> V
         "printer-icons",
         "printer-more-info",
     ];
-    append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
-    for value in requested.iter().skip(1) {
-        append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+    if filtered {
+        append_attr_string(&mut out, TAG_KEYWORD, "requested-attributes", requested[0]);
+        for value in requested.iter().skip(1) {
+            append_additional_attr_value(&mut out, TAG_KEYWORD, value);
+        }
     }
 
     out.push(TAG_END_OF_ATTRIBUTES);
@@ -3179,6 +3231,17 @@ mod tests {
                 "requested-attributes should include {expected}"
             );
         }
+    }
+
+    #[test]
+    fn the_unfiltered_retry_request_has_no_requested_attributes_and_the_normal_one_does() {
+        let uri = "ipp://192.168.1.50:631/ipp/print";
+        let filtered = build_get_printer_attributes_request_with(uri, 9, true);
+        let unfiltered = build_get_printer_attributes_request_with(uri, 9, false);
+        assert!(contains(&filtered, b"requested-attributes"));
+        assert!(!contains(&unfiltered, b"requested-attributes"));
+        assert!(contains(&unfiltered, b"printer-uri"), "it is still a valid Get-Printer-Attributes");
+        assert_eq!(filtered, build_get_printer_attributes_request(uri, 9));
     }
 
     #[test]

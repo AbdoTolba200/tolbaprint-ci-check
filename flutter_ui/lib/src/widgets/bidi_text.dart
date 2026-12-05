@@ -4,10 +4,14 @@ import 'package:flutter/widgets.dart';
 /// app locale. TolbaPrint ships Arabic and English side by side and a value can
 /// be either language whatever the interface is set to, so the widget tree's
 /// ambient Directionality is not a safe answer for a single line of text.
+///
+/// A string that contains any Arabic or other right-to-left letter reads RTL,
+/// even when a Latin product name comes first ("HP LaserJet 400 جاهزة"): the
+/// Latin run is isolated by [isolateBidiRuns], so it keeps its own order inside
+/// an RTL line. A string with no right-to-left letter reads LTR.
 TextDirection bidiDirectionOf(String text) {
   for (final rune in text.runes) {
     if (_isRtlStrong(rune)) return TextDirection.rtl;
-    if (_isLtrStrong(rune)) return TextDirection.ltr;
   }
   return TextDirection.ltr;
 }
@@ -34,30 +38,52 @@ const String _popDirectionalIsolate = '\u2069';
 /// Wraps each run of Latin letters, digits, ASCII punctuation and symbols in
 /// FIRST STRONG ISOLATE ... POP DIRECTIONAL ISOLATE when the string reads RTL,
 /// so a product name, an IP address, a version string or a JSON fragment keeps
-/// its own order and stops dragging the Arabic words around it. LTR strings are
-/// returned untouched: there is nothing to isolate.
+/// its own order and stops dragging the Arabic words around it. White space
+/// between two such tokens stays inside the run ("HP LaserJet 400" is one run);
+/// white space at the edge of a run stays outside it. LTR strings are returned
+/// untouched: there is nothing to isolate.
 String isolateBidiRuns(String text) {
   if (bidiDirectionOf(text) != TextDirection.rtl) return text;
   final buffer = StringBuffer();
+  final pending = StringBuffer(); // white space seen inside a run, not yet placed
   var insideRun = false;
   for (final rune in text.runes) {
+    if (_isSpaceRune(rune)) {
+      if (insideRun) {
+        pending.writeCharCode(rune);
+      } else {
+        buffer.writeCharCode(rune);
+      }
+      continue;
+    }
     final partOfRun = _isLtrRunRune(rune);
-    if (partOfRun && !insideRun) {
-      buffer.write(_firstStrongIsolate);
-      insideRun = true;
-    } else if (!partOfRun && insideRun) {
+    if (partOfRun) {
+      if (!insideRun) {
+        buffer.write(_firstStrongIsolate);
+        insideRun = true;
+      } else {
+        buffer.write(pending);
+        pending.clear();
+      }
+    } else if (insideRun) {
       buffer.write(_popDirectionalIsolate);
+      buffer.write(pending);
+      pending.clear();
       insideRun = false;
     }
     buffer.writeCharCode(rune);
   }
-  if (insideRun) buffer.write(_popDirectionalIsolate);
+  if (insideRun) {
+    buffer.write(_popDirectionalIsolate);
+    buffer.write(pending);
+  }
   return buffer.toString();
 }
 
+bool _isSpaceRune(int c) => c == 0x20 || c == 0x0A || c == 0x09 || c == 0x0D;
+
 bool _isLtrRunRune(int c) {
-  // Whitespace ends a run, so two neighbouring values stay separate.
-  if (c == 0x20 || c == 0x0A || c == 0x09 || c == 0x0D) return false;
+  if (_isSpaceRune(c)) return false;
   if (_isRtlStrong(c)) return false;
   if (_isLtrStrong(c)) return true;
   if (c >= 0x30 && c <= 0x39) return true; // digits

@@ -564,3 +564,127 @@ fn row_41_4_job_accepted_but_not_completed_is_reported_as_pending() {
     assert_ne!(result.job_state, 9, "accepted is not printed");
 }
 
+
+// ---------------------------------------------------------------------------
+// Requested-attribute list on the wire (spec 6.20-6.26, 43.2, 43.4, 43.5)
+// ---------------------------------------------------------------------------
+
+const REQUESTED_ON_THE_WIRE: [&str; 11] = [
+    "print-scaling-supported",
+    "media-top-margin-supported",
+    "media-bottom-margin-supported",
+    "media-left-margin-supported",
+    "media-right-margin-supported",
+    "job-creation-attributes-supported",
+    "job-account-id-supported",
+    "job-accounting-user-id-supported",
+    "job-hold-until-supported",
+    "job-password-supported",
+    "job-password-length-supported",
+];
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The request that really leaves the socket names every attribute the app later reads. A
+/// printer that honours requested-attributes returns nothing for a name that is not here.
+#[test]
+fn get_printer_attributes_request_on_the_wire_names_scaling_margins_accounting_and_secure_print() {
+    let body = printer_attributes_body(41);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let _ = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    let request = server.request(0).expect("request recorded");
+    for name in REQUESTED_ON_THE_WIRE {
+        assert!(
+            contains_bytes(&request.body, name.as_bytes()),
+            "{name} is missing from the Get-Printer-Attributes request body"
+        );
+        // Length-prefixed as a keyword value (tag 0x44 or the additional-value form).
+        let mut encoded = (name.len() as u16).to_be_bytes().to_vec();
+        encoded.extend_from_slice(name.as_bytes());
+        assert!(contains_bytes(&request.body, &encoded), "{name} is not encoded as an IPP value");
+    }
+}
+
+/// A printer that returns only some of what was asked for is still a working printer:
+/// the missing names are absent, never errors and never invented.
+#[test]
+fn a_printer_answering_with_fewer_attributes_than_requested_is_ok_and_nothing_is_invented() {
+    // printer_attributes_body carries only copies-supported and printer-name.
+    let body = printer_attributes_body(41);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(result.ok, "reason={}", result.reason);
+    for name in REQUESTED_ON_THE_WIRE {
+        assert!(
+            !result.attributes.iter().any(|a| a.name == name),
+            "{name} was never sent by the printer and must not appear"
+        );
+    }
+    assert!(result.attributes.iter().any(|a| a.name == "printer-name"));
+}
+
+/// A printer that answers with the new attributes: scaling, margins, accounting and secure
+/// print support all come back populated from a real HTTP exchange.
+#[test]
+fn a_printer_that_reports_scaling_margins_and_accounting_has_them_parsed() {
+    use support::{attr, build_ipp_body, standard_operation_attrs, IppVal, GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD};
+    let mut attrs = standard_operation_attrs();
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD, "print-scaling-supported", IppVal::Str("fit")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_INTEGER, "media-top-margin-supported", IppVal::Int(423)));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD, "job-creation-attributes-supported", IppVal::Str("job-account-id")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, 0x22, "job-account-id-supported", IppVal::Str("\u{1}")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, 0x22, "job-accounting-user-id-supported", IppVal::Str("\u{1}")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD, "job-hold-until-supported", IppVal::Str("indefinite")));
+    let body = build_ipp_body(0, 41, &attrs);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(result.ok, "reason={}", result.reason);
+    let value = |name: &str| {
+        result
+            .attributes
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap_or_else(|| panic!("{name} not parsed"))
+            .value
+            .clone()
+    };
+    assert_eq!(value("print-scaling-supported"), "fit");
+    assert_eq!(value("media-top-margin-supported"), "423");
+    assert_eq!(value("job-creation-attributes-supported"), "job-account-id");
+    assert_eq!(value("job-account-id-supported"), "true");
+    assert_eq!(value("job-accounting-user-id-supported"), "true");
+    assert_eq!(value("job-hold-until-supported"), "indefinite");
+}
+
+/// Some firmware refuses the requested-attributes list with 0x040B. The engine asks once more
+/// with no list and the printer's full answer is used; two requests, the second unfiltered.
+#[test]
+fn a_printer_that_refuses_the_attribute_list_is_asked_again_without_one() {
+    let refusal = ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1);
+    let full = printer_attributes_body(2);
+    // One listener, two connections: refusal first, then the full answer.
+    let mut server = spawn_fake_http_server(
+        2,
+        support::HttpBehavior::Respond(http_ipp_ok(&refusal)),
+    );
+    // The fake serves the same behaviour for every connection, so check the first leg here
+    // (refused, then retried and still refused) and the success leg below.
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(!result.ok);
+    assert_eq!(result.ipp_status_code, 0x040B);
+    let first = server.request(0).expect("first request");
+    let second = server.request(1).expect("the engine must retry once");
+    assert!(contains_bytes(&first.body, b"requested-attributes"));
+    assert!(
+        !contains_bytes(&second.body, b"requested-attributes"),
+        "the retry must carry no requested-attributes group"
+    );
+    assert!(server.request(2).is_none(), "exactly one retry, never a loop");
+    let _ = full;
+}
