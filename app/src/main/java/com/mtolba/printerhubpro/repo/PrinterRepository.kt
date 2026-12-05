@@ -3495,7 +3495,7 @@ class PrinterRepository(
         runCatching {
             // The journal writes a file; the poll runs inside a service loop, so this stays off the caller's
             // dispatcher for the same reason the send path's journal write does.
-            withContext(Dispatchers.IO) {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
                 applyPrinterJournalEvidence(
                     journal = jobJournal,
                     submissionKey = tracking.submissionKey,

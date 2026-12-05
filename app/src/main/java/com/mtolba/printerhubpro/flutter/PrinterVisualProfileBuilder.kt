@@ -29,9 +29,10 @@ import org.json.JSONObject
  *    SharedPreferences `pvi_image_registry`; offline always shows the cached copy.
  *  - Image acquisition is automatic-first: a cached automatic image wins, then
  *    the printer's OWN icon (IPP `printer-icons` / web-UI favicon, source
- *    "device"), then the model-matched catalog/online image, then the user's
- *    own photo as the fallback, then "none". A device icon is never presented
- *    as the verified model image.
+ *    "device"), then the catalog image the catalog itself vouches for (46.1),
+ *    then the user's own photo as the fallback, then the generic placeholder.
+ *    A device icon is never presented as the verified model image, and an image
+ *    the catalog cannot vouch for is never shown at all.
  *
  * The response uses plain Kotlin maps with explicit nulls (StandardMessageCodec
  * encodes null safely); org.json is used only for parsing inputs — JSONObject.NULL
@@ -85,17 +86,32 @@ object PrinterVisualProfileBuilder {
     ): Map<String, Any?> {
         val match = profilesCatalog.match(printer, knowledgeCatalog)
         val profile = match.profile
-        val image = resolveImage(context, printer, match, deviceIconCandidates)
+        // 46.1 (owner decision, 2026-12-05): the only model photo this profile may show is the one the catalog
+        // itself vouches for. A catalog candidate URL is not enough - the entry has to carry a named source, a
+        // licence, a verification date and a confidence above "unverified".
+        val verifiedCatalogImage = PrinterImagePlaceholder.verifiedCatalogImage(printer, knowledgeCatalog)
+        val image = resolveImage(context, printer, match, deviceIconCandidates, verifiedCatalogImage)
+        val showable = PrinterImagePlaceholder.mayShow(
+            source = image.source,
+            localPath = image.localPath,
+            catalogVouches = verifiedCatalogImage != null
+        )
 
-        val imageMap = mapOf(
-            "localPath" to image.localPath,
-            "remoteUrl" to image.remoteUrl,
+        // Nothing showable is handed over as a path or a URL: the UI gets the placeholder slot instead, so an
+        // image the app cannot vouch for cannot be rendered by a client that ignores a flag.
+        val imageMap = mutableMapOf<String, Any?>(
+            "localPath" to image.localPath.takeIf { showable },
+            // A remote URL travels only for the catalog image the catalog vouches for. Anything else may be fetched
+            // and rendered by a client that ignores showImage, which is the one way an unvouched photo could still
+            // reach the screen.
+            "remoteUrl" to image.remoteUrl.takeIf { showable && image.source == "official" },
             "source" to image.source,
             "matchConfidence" to match.matchConfidence.takeIf { match.profile != null },
-            "isVerifiedModel" to image.isVerifiedModel,
-            "isRepresentative" to image.isRepresentative,
+            "isVerifiedModel" to (image.isVerifiedModel && showable),
+            "isRepresentative" to (image.isRepresentative && showable),
             "label" to buildImageLabel(printer)
         )
+        imageMap.putAll(PrinterImagePlaceholder.slot(showable))
 
         val modelProfileMap = mapOf(
             "id" to (profile?.id ?: ""),
@@ -144,7 +160,8 @@ object PrinterVisualProfileBuilder {
         context: Context,
         printer: PrinterDevice,
         match: ModelProfilesCatalog.MatchResult,
-        deviceIconCandidates: List<String>
+        deviceIconCandidates: List<String>,
+        verifiedCatalogImage: String?
     ): ImageResolution {
         val registry = loadRegistryEntry(context, printer.id)
         val candidateUrl = printer.catalogImageUrl.trim().takeIf { it.isNotBlank() }
@@ -190,26 +207,28 @@ object PrinterVisualProfileBuilder {
                 )
             }
 
-            // 3) Download once from the catalog-resolved URL.
-            if (candidateUrl != null) {
-                val downloaded = runCatching { downloadImage(context, printer.id, candidateUrl) }.getOrNull()
+            // 3) Download once, and only the image the catalog itself vouches for. A candidate URL the catalog
+            //    cannot vouch for is never downloaded: 46.1 keeps an unlicensed or unconfirmed model photo off
+            //    the screen, so the chain falls through to the placeholder instead of trying the next URL.
+            if (verifiedCatalogImage != null) {
+                val downloaded = runCatching {
+                    downloadImage(context, printer.id, verifiedCatalogImage)
+                }.getOrNull()
                 if (downloaded != null) {
-                    val source = imageSourceForCatalog(printer.catalogSource)
-                    val verified = source == "official"
                     saveRegistryEntry(
                         context,
                         printer.id,
                         downloaded.absolutePath,
-                        source,
+                        "official",
                         match.matchConfidence,
-                        verified
+                        true
                     )
                     return ImageResolution(
                         localPath = downloaded.absolutePath,
-                        remoteUrl = candidateUrl,
-                        source = source,
-                        isVerifiedModel = verified,
-                        isRepresentative = source == "representative"
+                        remoteUrl = verifiedCatalogImage,
+                        source = "official",
+                        isVerifiedModel = true,
+                        isRepresentative = false
                     )
                 }
             }
