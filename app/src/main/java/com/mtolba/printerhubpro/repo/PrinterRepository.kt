@@ -5293,7 +5293,8 @@ class PrinterRepository(
                 retried = retried,
                 diagnosticLog = listOf(
                     diagnosticLog,
-                    DiagnosticsEngine.asText(traceId)
+                    DiagnosticsEngine.asText(traceId),
+                    printerLastReportedStateLine(printer)
                 ).filter { it.isNotBlank() }.joinToString("\n"),
                 pageRange = payload.pageRange,
                 scalingMode = payload.scalingMode,
@@ -5310,6 +5311,42 @@ class PrinterRepository(
                 errorCode = failedEvent?.errorCode ?: errorCode
             )
         )
+    }
+
+    /**
+     * The printer's last reported state, as one labelled line for a failed job's diagnosticLog.
+     *
+     * The failure row's own fields carry protocol text ("IPP Print-Job failed: ...") and app prose,
+     * never the printer's words, so no record in the vendor database can be resolved from them. The
+     * printer row is the only place the printer's own report survives, and this copies it onto the job
+     * at the moment of failure so the fault text extractor has real text to match.
+     *
+     * The label says exactly what the line is: the printer's last reported state at failure. It is not
+     * a cause and not a reason, and it claims nothing the row did not report. A field still holding the
+     * model's "not reported" default is left out; when every field is, this returns "" and the caller's
+     * filter drops it, so no line is written and nothing is implied.
+     *
+     * lastStatusDetails also carries app-appended evidence lines on some paths, so this line can hold
+     * app prose beside the printer's words. That cannot produce a wrong fix: the extractor matches only
+     * a whole vendor key of the printer's own family, so app text can make a match miss, never invent
+     * one.
+     */
+    private fun printerLastReportedStateLine(printer: PrinterDevice): String {
+        val notReported = "غير معروف"
+        val reported = listOf(
+            "status" to printer.status,
+            "toner" to printer.tonerStatus,
+            "paper" to printer.paperStatus,
+            "tray" to printer.trayStatusJson,
+            "details" to printer.lastStatusDetails
+        ).filter { (_, value) ->
+            val v = value.trim()
+            v.isNotEmpty() && v != notReported && v != "UNKNOWN" && v != "[]"
+        }.map { (field, value) ->
+            field + "=" + value.trim().replace('\n', ' ')
+        }
+        if (reported.isEmpty()) return ""
+        return "printer's last reported state at failure: " + reported.joinToString(" | ").take(600)
     }
 
     /**
