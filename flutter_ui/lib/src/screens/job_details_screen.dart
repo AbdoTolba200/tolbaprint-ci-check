@@ -5,6 +5,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/queue_rows.dart';
 import '../navigation/app_destinations.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/job_adjustments_block.dart';
 import '../widgets/section_header.dart';
@@ -64,7 +65,9 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
         children: [
           SectionHeader(
             title: l10n.jobDetailsTitle,
-            subtitle: job.documentName.isEmpty ? job.printerName : '${job.documentName} \u2022 ${job.printerName}',
+            subtitleWidget: BidiText(job.documentName.isEmpty
+                ? job.printerName
+                : '${job.documentName} \u2022 ${job.printerName}'),
           ),
           const SizedBox(height: 16),
           FutureBuilder<List<JobDetailLineVm>>(

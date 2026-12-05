@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'bidi_text.dart';
 import '../models/history_query.dart';
 
 const Map<String, Map<String, String>> _hs = {
@@ -110,9 +111,9 @@ class _HistoryGroupTileState extends State<HistoryGroupTile> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(e.documentName,
+                  BidiText(e.documentName,
                       style: Theme.of(context).textTheme.titleMedium),
-                  Text([e.printerName, ...extra].join(' • ')),
+                  BidiText([e.printerName, ...extra].join(' • ')),
                   Text(resultLabel(l, e.result),
                       key: const Key('history-result')),
                 ],

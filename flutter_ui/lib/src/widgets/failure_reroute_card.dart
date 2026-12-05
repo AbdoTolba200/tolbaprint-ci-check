@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'bidi_text.dart';
 import '../models/failure_reroute.dart';
 
 const Map<String, Map<String, String>> _fs = {
@@ -110,7 +111,7 @@ class _FailureRerouteCardState extends State<FailureRerouteCard> {
             Text(failureText(l, 'title'),
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 6),
-            Text(widget.reason, key: const Key('failure-reason')),
+            BidiText(widget.reason, key: const Key('failure-reason')),
             if (widget.onOpenDiagnostics != null)
               TextButton(
                 key: const Key('failure-diagnostics'),

@@ -676,14 +676,14 @@ class _HistoryJobCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      BidiText(
                         job.documentName,
                         style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
-                      Text(
+                      BidiText(
                         job.printerName,
                         style: TextStyle(
                           fontSize: 13,

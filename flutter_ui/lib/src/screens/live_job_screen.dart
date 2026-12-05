@@ -8,6 +8,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
@@ -340,14 +341,14 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            BidiText(
                               active.documentName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
                             ),
                             const SizedBox(height: 2),
-                            Text(
+                            BidiText(
                               active.printerName,
                               style: TextStyle(
                                 color: Theme.of(context)

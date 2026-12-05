@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'bidi_text.dart';
 import '../models/undo_hold.dart';
 import 'undo_hold_strings.dart';
 
@@ -321,7 +322,7 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
                 ),
             ]),
             if (vm.printerName.isNotEmpty)
-              Text(vm.printerName, style: TextStyle(fontSize: 12, color: cs.outline)),
+              BidiText(vm.printerName, style: TextStyle(fontSize: 12, color: cs.outline)),
             const SizedBox(height: 8),
             Semantics(
               liveRegion: announce,

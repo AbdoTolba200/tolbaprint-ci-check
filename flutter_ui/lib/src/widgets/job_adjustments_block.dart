@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'bidi_text.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/print_presets.dart';
@@ -67,8 +68,8 @@ class _JobAdjustmentsBlockState extends State<JobAdjustmentsBlock> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${r.field}: ${r.from} \u2192 ${r.to}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (r.reason.isNotEmpty) Text(r.reason),
+                    BidiText('${r.field}: ${r.from} \u2192 ${r.to}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (r.reason.isNotEmpty) BidiText(r.reason),
                   ],
                 ),
               ),

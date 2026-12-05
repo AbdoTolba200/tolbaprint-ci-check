@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/bidi_text.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/quick_print.dart';
@@ -96,7 +97,7 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
                       key: Key('share-pick-${p.id}'),
                       leading: const Icon(Icons.print_outlined),
                       title: Text(p.displayName),
-                      subtitle: p.ipAddress.isEmpty ? null : Text(p.ipAddress),
+                      subtitle: p.ipAddress.isEmpty ? null : BidiText(p.ipAddress),
                       trailing: p.isDefault ? const Icon(Icons.push_pin_rounded) : null,
                       onTap: () => Navigator.of(sheetContext).pop(p),
                     ),

@@ -165,7 +165,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     });
     if (!result.available) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message.isEmpty ? l10n.probeUnavailable : result.message)),
+        SnackBar(content: BidiText(result.message.isEmpty ? l10n.probeUnavailable : result.message)),
       );
     }
   }
@@ -421,7 +421,7 @@ class _ProbeResultCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
+                child: BidiText(
                   result.message.isEmpty
                       ? (result.reachable ? l10n.probeReachable : l10n.probeUnreachable)
                       : result.message,
