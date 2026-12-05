@@ -9,6 +9,7 @@ import 'bidi_text.dart';
 const Map<String, Map<String, String>> _qs = {
   'queueTitle': {'ar': 'الطابور', 'en': 'Queue'},
   'queueEmpty': {'ar': 'لا توجد مهام في الطابور.', 'en': 'No jobs in the queue.'},
+  'refusedTitle': {'ar': 'غير متاح للمهام المنتظرة', 'en': 'Not available for queued jobs'},
   'progressUnknown': {'ar': 'التقدم غير معروف', 'en': 'Progress unknown'},
   'confConfirmed': {'ar': 'مؤكد', 'en': 'confirmed'},
   'confReported': {'ar': 'من الطابعة', 'en': 'reported by the printer'},
@@ -90,11 +91,18 @@ class _QueuePanelState extends State<QueuePanel> {
   QueueHealthVm? _health;
   bool _healthAsked = false;
   QueueDistributionVm? _distribution;
+  // 33.3: what the queue refuses to do, as the host sent it. Empty until the host answers, and empty when it sent none.
+  List<QueueRefusalVm> _refusals = const [];
   @override
   void initState() {
     super.initState();
-    widget.bridge.getQueueRows().then((r) {
-      if (mounted) setState(() => _rows = r);
+    widget.bridge.getQueueSnapshot().then((s) {
+      if (mounted) {
+        setState(() {
+          _rows = s?.rows;
+          _refusals = s?.refusals ?? const [];
+        });
+      }
     });
     widget.bridge.getQueueHealth().then((h) {
       if (mounted) {
@@ -164,6 +172,13 @@ class _QueuePanelState extends State<QueuePanel> {
       children: [
         Semantics(header: true, child: Text(qsText(lang, 'queueTitle'), style: Theme.of(context).textTheme.titleMedium)),
         if (rows.isEmpty) Text(qsText(lang, 'queueEmpty')),
+        // The operations the host says it cannot do for a queued job, each with the host's own reason. Nothing is
+        // offered for them and nothing is said that the host did not send.
+        if (_refusals.isNotEmpty) ...[
+          Text(qsText(lang, 'refusedTitle'), key: const ValueKey('queue-refusals-title'), style: Theme.of(context).textTheme.titleSmall),
+          for (final r in _refusals)
+            Text(queueRefusalText(r, lang), key: ValueKey('queue-refusal-${r.operation}')),
+        ],
         _healthSection(lang),
         for (final r in rows)
           ListTile(

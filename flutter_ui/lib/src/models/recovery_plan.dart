@@ -89,7 +89,12 @@ class RecoveryPlanVm {
     required this.reasons,
     required this.audit,
     required this.idempotencyKeys,
+    this.evidenceSources = const [],
   });
+
+  /// 34.14: which sources answered when the evidence was collected ("journal", "printer"). Empty means the host
+  /// recorded none, which is not the same as "no source answered": the screen then says nothing about sources.
+  final List<String> evidenceSources;
 
   final String jobId;
 
@@ -187,6 +192,7 @@ class RecoveryPlanVm {
         reasons: _maps(map['reasons']).map(RecoveryReasonVm.fromMap).toList(growable: false),
         audit: _strings(map['audit']),
         idempotencyKeys: _strings(map['idempotencyKeys']),
+        evidenceSources: _strings(map['evidenceSources']),
       );
 }
 

@@ -43,7 +43,10 @@ object RecoveryPlanPayload {
         },
         "reasons" to p.reasons.map { mapOf("code" to it.code, "textAr" to it.textAr, "source" to it.source) },
         "audit" to p.audit,
-        "idempotencyKeys" to p.idempotencyKeys
+        "idempotencyKeys" to p.idempotencyKeys,
+        // 34.14: which sources answered when the evidence was collected. Empty means the plan was built from units
+        // handed in directly. The gaps travel beside the plan (evidenceGaps), not inside it.
+        "evidenceSources" to p.evidenceSources
     )
 
     fun of(

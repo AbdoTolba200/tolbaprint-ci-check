@@ -252,7 +252,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                         else if (!outcome.ok || plan == null)
                           _emptyPlan(outcome, arabic, textPrimary, textSecondary)
                         else
-                          _planBody(plan, arabic, textPrimary, textSecondary),
+                          _planBody(plan, outcome!.evidenceGaps, arabic, textPrimary, textSecondary),
                         if (_notice != null) ...[
                           const SizedBox(height: TolbaSpacing.md),
                           Container(
@@ -350,8 +350,21 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
     );
   }
 
+  /// What an evidence source name means to the user. A name the screen does not know is shown as the host sent it.
+  String _sourceLabel(String source, bool arabic) {
+    switch (source) {
+      case 'journal':
+        return arabic ? 'سجل المهمة' : "the job's record";
+      case 'printer':
+        return arabic ? 'تقرير الطابعة' : "the printer's own report";
+      default:
+        return source;
+    }
+  }
+
   Widget _planBody(
     RecoveryPlanVm plan,
+    List<String> evidenceGaps,
     bool arabic,
     Color textPrimary,
     Color textSecondary,
@@ -449,6 +462,30 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                 : 'The printer reported no page-level progress; the classification rests on the job state alone.',
             textSecondary,
           ),
+        ],
+        // 34.14: where the evidence came from and what could not be read. Shown only when the host sent them; nothing
+        // is said about sources the host did not name.
+        if (plan.evidenceSources.isNotEmpty) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          Text(
+            '${arabic ? 'مصادر الدليل: ' : 'Evidence read from: '}'
+            '${plan.evidenceSources.map((s) => _sourceLabel(s, arabic)).join(arabic ? '، ' : ', ')}',
+            key: const Key('recovery-evidence-sources'),
+            style: TextStyle(fontSize: 12.5, height: 1.5, color: textSecondary),
+          ),
+        ],
+        if (evidenceGaps.isNotEmpty) ...[
+          const SizedBox(height: TolbaSpacing.md),
+          _line(arabic ? 'ما لم يستطع السجل قراءته:' : 'What the record could not read:', textPrimary),
+          for (final gap in evidenceGaps)
+            Padding(
+              padding: const EdgeInsets.only(top: TolbaSpacing.xs),
+              child: Text(
+                '• $gap',
+                key: const Key('recovery-evidence-gap'),
+                style: TextStyle(fontSize: 12.5, height: 1.5, color: textSecondary),
+              ),
+            ),
         ],
       ],
     );

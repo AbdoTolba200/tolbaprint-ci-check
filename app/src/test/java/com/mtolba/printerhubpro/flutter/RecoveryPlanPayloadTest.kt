@@ -16,7 +16,8 @@ class RecoveryPlanPayloadTest {
         copiesCompleted = 0, copiesUntouched = listOf(2), duplicateRisk = true, needsUserApproval = true,
         autoContinueAllowed = false, orderPreserved = true, evidenceLevel = EvidenceLevel.JOB, evidenceStale = false,
         mismatches = listOf(Mismatch("duplex", "on", "off", true)),
-        reasons = listOf(Reason("R", "نص", null)), audit = listOf("a"), idempotencyKeys = listOf("K:0:1:1")
+        reasons = listOf(Reason("R", "نص", null)), audit = listOf("a"), idempotencyKeys = listOf("K:0:1:1"),
+        evidenceSources = listOf("journal", "printer")
     )
 
     @Test fun everyPlanFieldIsPassedThrough() {
@@ -27,7 +28,7 @@ class RecoveryPlanPayloadTest {
         assertEquals(
             setOf("jobId", "originalPrinterId", "targetPrinterId", "targetPrinterName", "toResend", "confirmed", "unknown", "copiesCompleted",
                 "copiesUntouched", "duplicateRisk", "needsUserApproval", "autoContinueAllowed", "orderPreserved",
-                "evidenceLevel", "evidenceStale", "mismatches", "reasons", "audit", "idempotencyKeys"), m.keys
+                "evidenceLevel", "evidenceStale", "mismatches", "reasons", "audit", "idempotencyKeys", "evidenceSources"), m.keys
         )
         assertEquals(null, m["targetPrinterId"])
         assertEquals("JOB", m["evidenceLevel"])
@@ -36,6 +37,7 @@ class RecoveryPlanPayloadTest {
         assertEquals(listOf(mapOf("setting" to "duplex", "original" to "on", "replacement" to "off", "material" to true)), m["mismatches"])
         assertEquals(listOf(mapOf("code" to "R", "textAr" to "نص", "source" to null)), m["reasons"])
         assertEquals(true, m["duplicateRisk"]); assertEquals(true, m["needsUserApproval"])
+        assertEquals("the sources the planner recorded reach the bridge", listOf("journal", "printer"), m["evidenceSources"])
     }
 
     @Test fun noPlanIsNotOkAndHasNoPlanKeyButKeepsGaps() {
