@@ -283,7 +283,14 @@ object UrlPrintFetcher {
      * followed by hand so a hop cannot leave https or reach a private host, and the body is capped.
      * Reasons are stable codes; the exception class never reaches the UI.
      */
-    fun fetchHtml(rawUrl: String, timeoutMs: Int = 20_000): HtmlResult {
+    fun fetchHtml(
+        rawUrl: String,
+        timeoutMs: Int = 20_000,
+        // Test seams (row 52.23). Defaults are the real behaviour. They exist so a unit test can
+        // drive the hop loop without a socket; production callers pass neither.
+        openConnection: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection },
+        resolveReject: (String) -> String? = { resolvedHostRejectReason(it) }
+    ): HtmlResult {
         var current = rawUrl.trim()
         val timeout = timeoutMs.coerceIn(1_000, 60_000)
         repeat(ARTICLE_MAX_REDIRECTS + 1) { hop ->
@@ -291,15 +298,16 @@ object UrlPrintFetcher {
             // The resolved-address check the print path makes, on this hop too: a public name that
             // resolves to loopback, link-local, any-local or multicast is refused before connecting.
             runCatching { URI(current).host }.getOrNull()?.let { h ->
-                when (resolvedHostRejectReason(h)) {
+                when (resolveReject(h)) {
                     null -> Unit
                     "URL_HOST_NOT_ALLOWED" -> return HtmlResult(false, ARTICLE_HOST_NOT_ALLOWED)
                     else -> return HtmlResult(false, ARTICLE_NETWORK)
                 }
             }
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val conn = openConnection(current).apply {
                 connectTimeout = timeout
                 readTimeout = timeout
+                // Redirects are followed by hand above so every hop is re-checked. Never true.
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "TolbaPrint/1.0 (article print)")

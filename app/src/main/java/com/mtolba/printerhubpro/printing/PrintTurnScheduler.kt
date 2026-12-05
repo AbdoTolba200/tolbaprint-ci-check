@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the queue persists about a waiting job. Metadata only. */
 data class WaitingJobInfo(val submissionKey: String, val printerId: String, val kind: String)
@@ -24,11 +25,34 @@ interface WaitingJobObserver {
  * persistence of its own beyond the crash note the observer writes.
  */
 class PrintTurnScheduler(
-    private val queue: PrintJobQueue = PrintJobQueue(),
-    private val observer: WaitingJobObserver? = null
+    private val queue: PrintJobQueue,
+    private val observer: WaitingJobObserver? = null,
+    /**
+     * Whether [printerId] is held back right now. Asked before a turn is completed, so a freeze set while a job waits
+     * for its turn holds the lane. It reads the process-wide queue's freeze state, which this lane's own queue never
+     * carries. A failure here counts as not held: persistence or lookup trouble must never stop a print.
+     */
+    private val isHeld: (printerId: String) -> Boolean = { false },
+    /**
+     * True for a submission the user has explicitly confirmed to resend. Such a job was let in past a freeze at the send
+     * entry on purpose, so while one waits on a lane the freeze does not hold that lane.
+     */
+    private val bypassHold: (submissionKey: String) -> Boolean = { false },
+    /** How often a waiting job re-asks whether its turn can start; this is how an unfreeze or a lapsed freeze is noticed. */
+    private val pollMs: Long = 250L
 ) {
     private val lock = Any()
     private val turns = HashMap<String, CompletableDeferred<Unit>>()
+    private val bypassing = HashMap<String, String>()
+
+    companion object {
+        /**
+         * The lane's own queue, named so the split is visible at the one place it is built. It is a fairness lock for
+         * the turn order, NOT the process-wide queue (PrintJobQueueHolder.queue): it carries no scheduler, no pause and
+         * no freeze state. Freezes reach the lane only through [isHeld].
+         */
+        fun newLaneQueue(): PrintJobQueue = PrintJobQueue()
+    }
 
     suspend fun <T> run(
         printerId: String,
@@ -45,6 +69,7 @@ class PrintTurnScheduler(
         synchronized(lock) {
             check(queue.enqueue(jobId, lane, priority)) { "could not enqueue print job" }
             turns[jobId] = turn
+            if (info != null && safelyBool { bypassHold(info.submissionKey) }) bypassing[jobId] = lane
         }
         pump(lane)
         var recorded = false
@@ -52,6 +77,12 @@ class PrintTurnScheduler(
             recorded = safely { observer?.onWaiting(jobId, info) } && observer != null
         }
         try {
+            // Re-ask on a short beat: a held lane completes no turn, and nothing else calls pump when a freeze is
+            // lifted or lapses on its own.
+            while (!turn.isCompleted) {
+                withTimeoutOrNull(pollMs) { turn.await() }
+                if (!turn.isCompleted) pump(lane)
+            }
             turn.await()
         } catch (c: CancellationException) {
             release(jobId, lane)
@@ -86,9 +117,12 @@ class PrintTurnScheduler(
         false // persistence trouble must never stop a print
     }
 
+    private fun safelyBool(check: () -> Boolean): Boolean = try { check() } catch (_: Throwable) { false }
+
     private fun release(jobId: String, lane: String) {
         synchronized(lock) {
             turns.remove(jobId)
+            bypassing.remove(jobId)
             if (queue.get(jobId)?.state == QueuedJobState.RUNNING) queue.complete(jobId) else queue.cancel(jobId)
             queue.purgeFinished()
         }
@@ -97,6 +131,7 @@ class PrintTurnScheduler(
 
     private fun pump(lane: String) {
         synchronized(lock) {
+            if (safelyBool { isHeld(lane) } && bypassing.values.none { it == lane }) return
             val next = queue.takeNext(lane) ?: return
             turns[next.id]?.complete(Unit)
         }

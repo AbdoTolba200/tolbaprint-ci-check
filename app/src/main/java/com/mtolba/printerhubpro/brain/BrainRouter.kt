@@ -53,7 +53,11 @@ class BrainRouter(
     /** [callGate] overrides the constructor gate for this call (the print flow passes one built from the live printer state). */
     suspend fun route(request: BrainRequest, callGate: SuggestionGate = gate): BrainResult {
         val start = env.nowMs()
-        var best = rulesAnswer(request, callGate)
+        val rulesOut = rulesAnswer(request, callGate)
+        var best = rulesOut.result
+        // The rules answered and the gated suggestion is the request's own current settings: nothing to
+        // change, so no model and no cloud. A rules throw or a gate rejection is not this: it falls through.
+        if (rulesOut.settled) return best
         if (best.meta.confidence >= sufficientConfidence) return best
 
         fun remaining(): Long = budgets.totalMs - (env.nowMs() - start)
@@ -193,7 +197,10 @@ class BrainRouter(
         }
     }
 
-    private suspend fun rulesAnswer(request: BrainRequest, callGate: SuggestionGate): BrainResult {
+    /** [settled] is true only when the rules answered and the gated settings suggestion equals the request's current. */
+    private class RulesOutcome(val result: BrainResult, val settled: Boolean)
+
+    private suspend fun rulesAnswer(request: BrainRequest, callGate: SuggestionGate): RulesOutcome {
         val answered = try {
             rules.decide(request)?.takeIf { it.meta.source == BrainSource.RULES && it.task == request.task }
                 ?.let { callGate.validate(request, it) }
@@ -203,7 +210,10 @@ class BrainRouter(
         } catch (e: Exception) {
             null
         }
-        return answered ?: fallback(request)
+        if (answered == null) return RulesOutcome(fallback(request), settled = false)
+        val settled = request is BrainRequest.SuggestSettings && answered is BrainResult.Settings &&
+            answered.suggestion == request.current
+        return RulesOutcome(answered, settled)
     }
 
     private suspend fun attempt(

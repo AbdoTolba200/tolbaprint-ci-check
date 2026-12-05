@@ -28,12 +28,12 @@ class WaitingJobObserverTest {
 
     @Test fun immediateJobIsNeverRecorded() = runBlocking {
         val rec = Recorder()
-        PrintTurnScheduler(observer = rec).run("p1", info = info) { 1 }
+        PrintTurnScheduler(PrintTurnScheduler.newLaneQueue(), observer = rec).run("p1", info = info) { 1 }
         assertTrue(rec.events.isEmpty())
     }
 
     @Test fun waitingJobIsRecordedThenRemovedWhenItsTurnComes() = runBlocking {
-        val rec = Recorder(); val s = PrintTurnScheduler(observer = rec)
+        val rec = Recorder(); val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue(), observer = rec)
         val gate = CompletableDeferred<Unit>(); val started = CompletableDeferred<Unit>()
         val a = async(Dispatchers.Default) { s.run("p1") { started.complete(Unit); gate.await() } }
         withTimeout(5_000) { started.await() }
@@ -45,7 +45,7 @@ class WaitingJobObserverTest {
     }
 
     @Test fun canceledWaiterIsRemovedFromStorage() = runBlocking {
-        val rec = Recorder(); val s = PrintTurnScheduler(observer = rec)
+        val rec = Recorder(); val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue(), observer = rec)
         val gate = CompletableDeferred<Unit>(); val started = CompletableDeferred<Unit>()
         val a = async(Dispatchers.Default) { s.run("p1") { started.complete(Unit); gate.await() } }
         withTimeout(5_000) { started.await() }
@@ -57,7 +57,7 @@ class WaitingJobObserverTest {
     }
 
     @Test fun storageFailureNeverBlocksPrinting() = runBlocking {
-        val rec = Recorder().apply { failOnWaiting = true }; val s = PrintTurnScheduler(observer = rec)
+        val rec = Recorder().apply { failOnWaiting = true }; val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue(), observer = rec)
         val gate = CompletableDeferred<Unit>(); val started = CompletableDeferred<Unit>()
         val a = async(Dispatchers.Default) { s.run("p1") { started.complete(Unit); gate.await() } }
         withTimeout(5_000) { started.await() }

@@ -380,6 +380,9 @@ class PrinterRepository(
     private val processStartMs = System.currentTimeMillis()
     private val queuedJobDao = db.queuedJobDao()
     private val printScheduler = PrintTurnScheduler(
+        queue = PrintTurnScheduler.newLaneQueue(),
+        isHeld = { printerId -> PrintJobQueueHolder.queue.isPrinterFrozen(printerId) },
+        bypassHold = { submissionKey -> hasConfirmedResend(submissionKey) },
         observer = object : WaitingJobObserver {
             override suspend fun onWaiting(jobId: String, info: WaitingJobInfo) {
                 queuedJobDao.insert(

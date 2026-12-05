@@ -17,7 +17,7 @@ class PrintTurnSchedulerTest {
     private suspend fun waitUntil(cond: () -> Boolean) = withTimeout(5_000) { while (!cond()) delay(5) }
 
     @Test fun secondJobOnSamePrinterWaitsForFirst() = runBlocking {
-        val s = PrintTurnScheduler()
+        val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue())
         val gate = CompletableDeferred<Unit>()
         val order = Collections.synchronizedList(mutableListOf<String>())
         val a = async(Dispatchers.Default) { s.run("p1") { order += "a-start"; gate.await(); order += "a-end" } }
@@ -31,7 +31,7 @@ class PrintTurnSchedulerTest {
     }
 
     @Test fun differentPrintersRunInParallel() = runBlocking {
-        val s = PrintTurnScheduler()
+        val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue())
         val gate = CompletableDeferred<Unit>()
         val started = Collections.synchronizedList(mutableListOf<String>())
         val a = async(Dispatchers.Default) { s.run("p1") { started += "p1"; gate.await() } }
@@ -41,7 +41,7 @@ class PrintTurnSchedulerTest {
     }
 
     @Test fun highPriorityWaiterRunsBeforeEarlierNormalWaiter() = runBlocking {
-        val s = PrintTurnScheduler()
+        val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue())
         val gate = CompletableDeferred<Unit>()
         val order = Collections.synchronizedList(mutableListOf<String>())
         val first = async(Dispatchers.Default) { s.run("p") { order += "first"; gate.await() } }
@@ -56,13 +56,13 @@ class PrintTurnSchedulerTest {
     }
 
     @Test fun failureReleasesTheLane() = runBlocking {
-        val s = PrintTurnScheduler()
+        val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue())
         try { s.run("p") { error("boom") } } catch (_: IllegalStateException) {}
         assertEquals("ok", withTimeout(5_000) { s.run("p") { "ok" } })
     }
 
     @Test fun canceledWaiterDoesNotBlockOthers() = runBlocking {
-        val s = PrintTurnScheduler()
+        val s = PrintTurnScheduler(PrintTurnScheduler.newLaneQueue())
         val gate = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
         val running = async(Dispatchers.Default) { s.run("p") { started.complete(Unit); gate.await() } }

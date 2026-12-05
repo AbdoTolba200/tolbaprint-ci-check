@@ -11,7 +11,10 @@ class BrainRouterTest {
     private val env = FakeEnv()
     private val consent = FakeConsent()
     private val memory = FakeMemory()
-    private val req = suggest(format = FileFormat.PDF)  // rules default: confidence 0.55 (below the 0.8 bar)
+    // Rules propose MONO (the TEXT_DOCUMENT default, confidence 0.55, below the 0.8 bar) against a COLOR current,
+    // so the rules answer is a real change and the route goes on to the model. If current were already
+    // MONO the rules would say "nothing to change" and the route would stop there (see the tests below).
+    private val req = suggest(format = FileFormat.PDF, current = BASE.copy(colorMode = ColorMode.COLOR))
 
     private fun router(
         local: DecisionProvider? = null,
@@ -257,5 +260,57 @@ class BrainRouterTest {
     @Test fun structuredRouteDropsAnAsk() {
         val local = FakeProvider(BrainSource.LOCAL_MODEL) { BrainResult.Ask(req.current, null, BrainMeta(0.7f, BrainSource.LOCAL_MODEL, ReasonKey.DOC_TYPE_DEFAULT)) }
         assertTrue(route(router(local = local)) is BrainResult.Settings)
+    }
+
+    // ---- a no-change settings answer stops the route ----------------------------------------------
+
+    private fun threeProviders(rulesBlock: suspend (BrainRequest) -> BrainResult?): Triple<FakeProvider, FakeProvider, FakeProvider> =
+        Triple(
+            FakeProvider(BrainSource.RULES, rulesBlock),
+            FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.9f) },
+            FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.9f) },
+        )
+
+    @Test fun rulesThatSayNothingChangesNeverCallTheModelOrCloud() {
+        val (rules, local, cloud) = threeProviders { r -> settings(BrainSource.RULES, 0.5f, (r as BrainRequest.SuggestSettings).current) }
+        val out = route(router(local = local, cloud = cloud, rules = rules)) as BrainResult.Settings
+        assertEquals(1, rules.calls)
+        assertEquals(0, local.calls)
+        assertEquals(0, cloud.calls)
+        assertEquals(req.current, out.suggestion)
+    }
+
+    @Test fun theRealRulesProviderStopsWhenItsDefaultEqualsCurrent() {
+        val same = suggest(format = FileFormat.PDF)   // BASE is already the TEXT_DOCUMENT default
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { settings(BrainSource.LOCAL_MODEL, 0.9f) }
+        val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 0.9f) }
+        val out = route(router(local = local, cloud = cloud), same) as BrainResult.Settings
+        assertEquals(same.current, out.suggestion)
+        assertEquals(0, local.calls + cloud.calls)
+    }
+
+    @Test fun rulesThatProposeAChangeStillReachTheModel() {
+        val (rules, local, _) = threeProviders { settings(BrainSource.RULES, 0.5f, req.current.copy(colorMode = ColorMode.MONO)) }
+        route(router(local = local, rules = rules))
+        assertEquals(1, local.calls)
+    }
+
+    @Test fun rulesThrowingStillReachesTheModel() {
+        val (rules, local, _) = threeProviders { error("bug") }
+        route(router(local = local, rules = rules))
+        assertEquals(1, local.calls)
+    }
+
+    @Test fun aGateRejectionOfTheRulesAnswerStillReachesTheModel() {
+        val (rules, local, _) = threeProviders { r -> settings(BrainSource.RULES, 0.5f, (r as BrainRequest.SuggestSettings).current) }
+        val gate = SuggestionGate { _, r -> if (r.meta.source == BrainSource.RULES) null else r }
+        route(router(local = local, rules = rules, gate = gate))
+        assertEquals(1, local.calls)
+    }
+
+    @Test fun otherJobsAreNotStoppedByTheMarker() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { null }
+        val fault = BrainRequest.ExplainFault(FaultCode.PAPER_JAMMED, facts())
+        assertEquals(BrainSource.RULES, route(router(local = local), fault).meta.source)
     }
 }
