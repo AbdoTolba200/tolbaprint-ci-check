@@ -7,6 +7,7 @@ import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.model.PrintPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
