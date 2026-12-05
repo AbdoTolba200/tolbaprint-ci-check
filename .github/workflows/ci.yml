@@ -40,9 +40,62 @@ jobs:
         with:
           name: pubspec-lock
           path: flutter_ui/pubspec.lock
-      - name: Analyze
+      # The analyzer's own counts are recorded and ratcheted. Until this step existed the job ran
+      # --no-fatal-infos --no-fatal-warnings, so 117 issues of debt passed as "flutter green" and the
+      # number appeared only in a step log. This does not make warnings fatal - that would fail the build
+      # for debt nobody introduced today and teach everyone to ignore a red flutter job. It freezes the
+      # debt where it is and fails only when a count rises. Lowering the baseline is a deliberate commit.
+      - name: Analyze (counts recorded and ratcheted against .github/analyze-baseline.json)
         working-directory: flutter_ui
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+        run: |
+          set -o pipefail
+          status=0
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings > /tmp/analyze.txt 2>&1 || status=$?
+          sed -n '1,200p' /tmp/analyze.txt
+          errors=$(grep -cE '^ *error •' /tmp/analyze.txt || true)
+          warnings=$(grep -cE '^ *warning •' /tmp/analyze.txt || true)
+          infos=$(grep -cE '^ *info •' /tmp/analyze.txt || true)
+          baseline="${GITHUB_WORKSPACE}/.github/analyze-baseline.json"
+          if [ -f "$baseline" ]; then
+            b_errors=$(jq -r '.errors' "$baseline")
+            b_warnings=$(jq -r '.warnings' "$baseline")
+            b_infos=$(jq -r '.infos' "$baseline")
+            basis="the committed baseline"
+          else
+            b_errors=999999
+            b_warnings=999999
+            b_infos=999999
+            basis="no baseline file, so this run only records"
+          fi
+          {
+            echo "### flutter analyze"
+            echo ""
+            echo "| severity | this run | baseline |"
+            echo "|---|---|---|"
+            echo "| errors | $errors | $b_errors |"
+            echo "| warnings | $warnings | $b_warnings |"
+            echo "| infos | $infos | $b_infos |"
+            echo ""
+            echo "Analyzer exit status $status, compared against $basis."
+          } >> "$GITHUB_STEP_SUMMARY"
+          fail=0
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=flutter analyze failed::flutter analyze exited $status"
+            fail=1
+          fi
+          if [ "$errors" -gt "$b_errors" ]; then
+            echo "::error title=Analyzer errors rose::$errors errors, baseline $b_errors"
+            fail=1
+          fi
+          if [ "$warnings" -gt "$b_warnings" ]; then
+            echo "::error title=Analyzer warnings rose::$warnings warnings, baseline $b_warnings. Clear a batch or raise the baseline in a deliberate commit."
+            fail=1
+          fi
+          if [ "$infos" -gt "$b_infos" ]; then
+            echo "::error title=Analyzer infos rose::$infos infos, baseline $b_infos. Clear a batch or raise the baseline in a deliberate commit."
+            fail=1
+          fi
+          exit $fail
       - name: Flutter tests
         working-directory: flutter_ui
         run: flutter test --no-pub

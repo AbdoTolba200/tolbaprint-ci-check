@@ -1,0 +1,6 @@
+{
+  "errors": 0,
+  "warnings": 32,
+  "infos": 85,
+  "_comment": "Analyzer debt frozen 2026-12-05 at 0 errors, 32 warnings, 85 infos (117 total) as measured on the recovery-pair run 47530359570. The CI job fails when any count rises above these. Lowering a number here is a deliberate commit after clearing a batch; do not raise one to make a red job green."
+}
