@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.flutter
 
+import com.mtolba.printerhubpro.nativecore.PrinterAdoption
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.util.Locale
 
@@ -50,16 +51,13 @@ object ProbeHostAddressSupport {
         report.ok && report.protocol.trim().lowercase(Locale.US) !in NO_SERVICE_LABELS
 
     /**
-     * Same adoption rule as PrinterRepository.scanNow: only evidence-backed
-     * printer findings (ok + isPrinterRelated + confidence >= 60) qualify, and
-     * the highest-confidence one wins.
+     * Same adoption rule as PrinterRepository.scanNow, through the one shared selector: the
+     * report Rust marked adopted ([RustNetBridge.AdaptiveProbeResult.adopted]) is the one a
+     * row is built from. Confidence and printer-relatedness are not read here at all.
      */
     fun bestPrinterReport(
         reports: List<RustNetBridge.AdaptiveProbeResult>
-    ): RustNetBridge.AdaptiveProbeResult? =
-        reports
-            .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
-            .maxByOrNull { it.confidence }
+    ): RustNetBridge.AdaptiveProbeResult? = PrinterAdoption.adopted(reports)
 
     /**
      * Builds the probeHostAddress response map from the two Rust results.
@@ -109,10 +107,14 @@ object ProbeHostAddressSupport {
             "requestedPort" to requestedPort,
             "probedPorts" to probedPorts,
             "reachable" to reachable,
-            "isPrinterRelated" to ((hostResult?.isLikelyPrinter ?: false) || reports.any { it.isPrinterRelated }),
+            // Doc 08 / doc 12 step 4: printer-relatedness is claimed from a verdict, never
+            // from the presence of a report. The host-level band is Rust's fingerprint
+            // verdict; the per-port side is the adopted report and nothing else. A port that
+            // answered without identifying it contributes no claim and no number.
+            "isPrinterRelated" to ((hostResult?.isLikelyPrinter ?: false) || best != null),
             "confidence" to maxOf(
                 hostResult?.confidenceScore ?: 0,
-                reports.maxOfOrNull { it.confidence } ?: 0
+                best?.confidence ?: 0
             ),
             "protocols" to protocols,
             // scanNow adoption rule: an evidence-backed printer finding on the probed

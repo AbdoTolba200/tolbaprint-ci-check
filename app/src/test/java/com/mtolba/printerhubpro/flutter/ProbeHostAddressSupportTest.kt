@@ -79,36 +79,39 @@ class ProbeHostAddressSupportTest {
         )
     }
 
-    // ---- bestPrinterReport (scanNow adoption rule: ok + printerRelated + conf >= 60) ----
+    // ---- bestPrinterReport (doc 08 / doc 12 step 4: an answer that identifies, nothing else) ----
 
     @Test
-    fun lowConfidencePrinterFindingsAreNotAdopted() {
+    fun aPrinterRelatedReportThatIdentifiesNothingIsNotAdopted() {
+        // The shape the old rule adopted on its number: printer-related, confidence 70, an
+        // open raw port that said nothing about itself.
         val reports = listOf(
-            adaptiveReport(port = 631, protocol = "ipp", isPrinterRelated = true, confidence = 59)
+            adaptiveReport(port = 9100, protocol = "raw-jetdirect-candidate", isPrinterRelated = true, confidence = 70)
         )
         assertNull(ProbeHostAddressSupport.bestPrinterReport(reports))
     }
 
     @Test
-    fun nonPrinterAndFailedReportsAreNotAdopted() {
+    fun theReportRustChoseIsAdoptedWhateverItsConfidence() {
+        val chosen = adaptiveReport(port = 631, protocol = "ipp", confidence = 5, adopted = true)
+        assertEquals(chosen, ProbeHostAddressSupport.bestPrinterReport(listOf(chosen)))
+    }
+
+    @Test
+    fun aProbeThatDidNotRunIsNeverAdopted() {
         val reports = listOf(
-            adaptiveReport(port = 631, protocol = "ipp", isPrinterRelated = false, confidence = 95),
-            adaptiveReport(port = 9100, protocol = "raw", isPrinterRelated = true, confidence = 90, ok = false)
+            adaptiveReport(port = 631, protocol = "ipp", isPrinterRelated = true, confidence = 95, adopted = true, ok = false)
         )
         assertNull(ProbeHostAddressSupport.bestPrinterReport(reports))
     }
 
     @Test
-    fun highestConfidenceQualifyingReportWins() {
-        val winner = adaptiveReport(port = 9100, protocol = "raw", isPrinterRelated = true, confidence = 90)
-        val best = ProbeHostAddressSupport.bestPrinterReport(
-            listOf(
-                adaptiveReport(port = 631, protocol = "ipp", isPrinterRelated = true, confidence = 70),
-                winner,
-                adaptiveReport(port = 515, protocol = "closed")
-            )
-        )
-        assertEquals(winner, best)
+    fun thePortKotlinWouldHavePreferredIsNotTheOneAdopted() {
+        // The flagged report is last in the list, and it is still the one taken: Kotlin reads
+        // Rust's answer and does not re-order, which is the whole point of the flag.
+        val chosen = adaptiveReport(port = 9100, protocol = "raw", confidence = 90, adopted = true)
+        val other = adaptiveReport(port = 631, protocol = "ipp", confidence = 40, identifiesAsPrinter = true)
+        assertEquals(chosen, ProbeHostAddressSupport.bestPrinterReport(listOf(other, chosen)))
     }
 
     // ---- buildResponse ----
@@ -170,6 +173,7 @@ class ProbeHostAddressSupportTest {
         )
         val adaptive = adaptiveReport(
             port = 8631, protocol = "ipp", isPrinterRelated = true, confidence = 95,
+            adopted = true,
             evidence = listOf("ipp: HTTP 200 with ipp:// attributes")
         )
         val response = ProbeHostAddressSupport.buildResponse(
@@ -282,6 +286,8 @@ class ProbeHostAddressSupportTest {
         ok: Boolean = true,
         isPrinterRelated: Boolean = false,
         confidence: Int = 0,
+        identifiesAsPrinter: Boolean = false,
+        adopted: Boolean = false,
         evidence: List<String> = emptyList()
     ): RustNetBridge.AdaptiveProbeResult = RustNetBridge.AdaptiveProbeResult(
         ok = ok,
@@ -291,6 +297,8 @@ class ProbeHostAddressSupportTest {
         protocolFamily = "unknown",
         isPrinterRelated = isPrinterRelated,
         confidence = confidence,
+        identifiesAsPrinter = identifiesAsPrinter,
+        adopted = adopted,
         evidence = evidence
     )
 

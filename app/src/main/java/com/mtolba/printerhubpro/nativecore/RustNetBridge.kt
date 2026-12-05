@@ -266,6 +266,18 @@ object RustNetBridge {
         val protocol: String = "unknown",
         val protocolFamily: String = "unknown",
         val isPrinterRelated: Boolean = false,
+        /**
+         * Doc 08 / doc 12 step 4: Rust's verdict that this port's answer described the device
+         * (`identifies_as_printer`). The only thing a row may adopt on. `isPrinterRelated` is
+         * printer-family evidence and never adoption, and `confidence` is a legacy score that
+         * decides nothing.
+         */
+        val identifiesAsPrinter: Boolean = false,
+        /**
+         * Doc 08 / doc 12 step 4: Rust chose this report for the row (`adoption::adopt_for_row`),
+         * which is the only thing adoption reads. Kotlin never orders reports itself.
+         */
+        val adopted: Boolean = false,
         val confidence: Int = 0,
         val evidence: List<String> = emptyList(),
         val serviceBanner: String = "",
@@ -921,6 +933,8 @@ object RustNetBridge {
             protocol = obj.optString("protocol", "unknown"),
             protocolFamily = obj.optString("protocolFamily", "unknown"),
             isPrinterRelated = obj.optBoolean("isPrinterRelated", false),
+            identifiesAsPrinter = obj.optBoolean("identifiesAsPrinter", false),
+            adopted = obj.optBoolean("adopted", false),
             confidence = obj.optInt("confidence", 0),
             evidence = obj.optJSONArray("evidence")?.let { arr ->
                 buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }
@@ -944,10 +958,13 @@ object RustNetBridge {
     fun adaptiveProbeMany(host: String, ports: List<Int>, timeoutMs: Int): List<AdaptiveProbeResult> {
         requireRuntimeActive()
         val portsJson = org.json.JSONArray(ports.map { it.coerceIn(1, 65535) }).toString()
-        val obj = runCatching { JSONObject(nativeAdaptiveProbeMany(host, portsJson, timeoutMs)) }.getOrNull()
+        // The engine answers with a JSON array of reports (`lib.rs`,
+        // nativeAdaptiveProbeMany), and a single object only when it refuses the arguments.
+        // Parsing the array as an object threw, was swallowed, and returned an empty list: that
+        // is why no adaptive probe finding ever reached adoption.
+        val raw = runCatching { nativeAdaptiveProbeMany(host, portsJson, timeoutMs) }.getOrNull()
             ?: return emptyList()
-        if (!obj.optBoolean("ok", true)) return emptyList()
-        val arr = obj.optJSONArray("reports") ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
@@ -959,6 +976,8 @@ object RustNetBridge {
                         protocol = item.optString("protocol", "unknown"),
                         protocolFamily = item.optString("protocolFamily", "unknown"),
                         isPrinterRelated = item.optBoolean("isPrinterRelated", false),
+                        identifiesAsPrinter = item.optBoolean("identifiesAsPrinter", false),
+                        adopted = item.optBoolean("adopted", false),
                         confidence = item.optInt("confidence", 0),
                         evidence = item.optJSONArray("evidence")?.let { a ->
                             buildList { for (j in 0 until a.length()) add(a.optString(j)) }

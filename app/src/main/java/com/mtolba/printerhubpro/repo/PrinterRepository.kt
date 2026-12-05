@@ -87,6 +87,7 @@ import com.mtolba.printerhubpro.model.safeProtocol
 import com.mtolba.printerhubpro.model.safeQuality
 import com.mtolba.printerhubpro.model.supportedProtocolsOrdered
 import com.mtolba.printerhubpro.model.supportsProtocol
+import com.mtolba.printerhubpro.nativecore.PrinterAdoption
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
 import com.mtolba.printerhubpro.security.CredentialVault
@@ -2049,7 +2050,9 @@ class PrinterRepository(
             runCatching { RustNetBridge.adaptiveProbe(printer.ip, port.coerceIn(1, 65535), timeout) }.getOrNull()
         }
         val finished = System.currentTimeMillis()
-        val proven = probe != null && probe.ok && probe.isPrinterRelated
+        // Doc 08 / doc 12 step 4: a capability is proven by an answer that identifies the
+        // device, not by the port being printer-related.
+        val proven = probe != null && probe.ok && probe.identifiesAsPrinter
         val payload = com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.verifyPayload(
             printerId = printerId,
             ip = printer.ip,
@@ -2666,8 +2669,8 @@ class PrinterRepository(
         val hardened = discoveryCoreEngine.harden(discovered)
         // Adaptive discovery intelligence (spec PART 9): for candidates whose endpoint
         // classification is still unconfirmed, run the algorithmic behavioral probe on
-        // the printer's known/candidate ports and adopt ONLY evidence-backed results
-        // (confidence >= 60, isPrinterRelated). Safe probes only — no print data.
+        // the printer's known/candidate ports and adopt ONLY the report whose answer
+        // identified the device. Safe probes only — no print data.
         val enrichedWithAdaptive = hardened.map { item ->
             if (discoveryScanController.isCancelled) return emptyList()
             val needsProbe = item.endpointClassification.isBlank() ||
@@ -2686,11 +2689,20 @@ class PrinterRepository(
                 DiagnosticsEngine.log(traceId, "discovery", "adaptive probe failed", mapOf("ip" to item.ip, "error" to (error.message ?: "unknown")))
                 return@map item
             }
-            val best = reports
-                .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
-                .maxByOrNull { it.confidence }
+            // Doc 08 / doc 12 step 4: a device is adopted only when its answer identified it,
+            // through the one shared selector. The confidence threshold is gone, not moved: a
+            // printer-related report that identifies nothing keeps its evidence line and is
+            // not offered for printing.
+            val best = PrinterAdoption.adopted(reports)
             if (best == null) {
-                item
+                // Nothing identified this device. It is not discarded and it is not classified:
+                // the probe's own evidence lines stay with the row (three of them) so the device
+                // still shows what answered, and no protocol, capability or name is claimed.
+                val observed = reports.flatMap { it.evidence }.filter { it.isNotBlank() }.take(3)
+                if (observed.isEmpty()) item else item.copy(
+                    lastStatusDetails = listOf(item.lastStatusDetails, observed.joinToString("\n"))
+                        .filter { it.isNotBlank() }.joinToString("\n")
+                )
             } else {
                 val evidenceLine = "adaptive: ${best.protocol} conf=${best.confidence} hints=${best.printerIdentityHints.joinToString(",").ifBlank { "-" }}"
                 item.copy(

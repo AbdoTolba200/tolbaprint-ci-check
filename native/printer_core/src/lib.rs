@@ -22,7 +22,8 @@ mod snmp;
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
 use discovery::{
-    adaptive_probe::{adaptive_probe, adaptive_probe_many},
+    adaptive_probe::{adaptive_probe, adaptive_probe_many, ProbeReport},
+    adoption,
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
@@ -852,7 +853,8 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 .unwrap()
                 .into_raw();
         }
-        let report = adaptive_probe(&host_value, port, timeout_ms);
+        let mut report = adaptive_probe(&host_value, port, timeout_ms);
+        stamp_adopted(std::slice::from_mut(&mut report));
         let json = serde_json::to_string(&report).unwrap_or_else(|_| {
             safe_json_string(json!({
                 "ok": false,
@@ -861,6 +863,71 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         });
         env.new_string(json).unwrap().into_raw()
     })
+}
+
+/// Doc 08 / doc 12 step 4: which report a row is built from is decided once, by
+/// `adoption::adopt_for_row`, and travels to Kotlin as a flag on the chosen report. Kotlin
+/// receives the answer and never the ordering rule, so no second ordering can grow there.
+fn stamp_adopted(reports: &mut [ProbeReport]) {
+    let adopted_port = adoption::adopt_for_row(&adoption::RowFlags::default(), reports)
+        .adopted
+        .map(|adopted| adopted.port);
+    for report in reports.iter_mut() {
+        report.adopted = adopted_port == Some(report.port);
+    }
+}
+
+#[cfg(test)]
+mod adoption_stamp_tests {
+    use super::*;
+    use discovery::adaptive_probe::{AnswerContent, LpdQueueState};
+
+    fn report(port: u16, answer: Option<AnswerContent>, confidence: u8) -> ProbeReport {
+        let mut report = ProbeReport::empty(port);
+        report.answer = answer;
+        report.is_printer_related = true;
+        report.confidence = confidence;
+        report
+    }
+
+    /// The flag is the chooser's answer, not a second opinion: the printer-related open port at
+    /// confidence 95 is not marked, and the identifying report at confidence 10 is.
+    #[test]
+    fn doc12_step4_only_the_report_rust_chose_is_marked_adopted() {
+        let mut reports = vec![
+            report(9100, Some(AnswerContent::ConnectOnly), 95),
+            report(
+                515,
+                Some(AnswerContent::LpdQueueState(LpdQueueState {
+                    queue: None,
+                    job_lines: 1,
+                })),
+                60,
+            ),
+            report(
+                631,
+                AnswerContent::printer_attributes(Some("OfficeJet".to_string()), None),
+                10,
+            ),
+        ];
+        stamp_adopted(&mut reports);
+        assert!(!reports[0].adopted, "an open port is never adopted");
+        assert!(
+            reports[2].adopted,
+            "printer attributes outrank a queue state whatever the ports and the scores"
+        );
+        assert!(!reports[1].adopted);
+    }
+
+    #[test]
+    fn doc12_step4_nothing_identifying_marks_nothing() {
+        let mut reports = vec![
+            report(9100, Some(AnswerContent::ConnectOnly), 95),
+            report(80, None, 95),
+        ];
+        stamp_adopted(&mut reports);
+        assert!(reports.iter().all(|report| !report.adopted));
+    }
 }
 
 /// Behaviorally classifies many ports of one host with bounded concurrency.
@@ -910,7 +977,8 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             }
         };
 
-        let reports = adaptive_probe_many(&host_value, &ports, timeout_ms);
+        let mut reports = adaptive_probe_many(&host_value, &ports, timeout_ms);
+        stamp_adopted(&mut reports);
         let json = serde_json::to_string(&reports).unwrap_or_else(|_| {
             safe_json_string(json!({
                 "ok": false,

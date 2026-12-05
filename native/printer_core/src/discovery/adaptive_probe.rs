@@ -324,6 +324,20 @@ pub struct ProbeReport {
     pub slp_answered: bool,
     /// Truncated sanitized response snippets per probe stage.
     pub raw_snippets: Vec<String>,
+    /// Doc 08 / doc 12 step 4: the verdict, and the only identity fact that crosses to
+    /// Kotlin. True when the answer this port produced is one that describes the device
+    /// ([`identifies_as_printer`]). A row adopts a device on this and on nothing else: not
+    /// on `is_printer_related`, which a vendor OUI can set, and never on `confidence`,
+    /// which is what let an open raw port stand in for an answer. The answer itself stays
+    /// in Rust - [`ProbeReport::answer`] is skipped on the wire - so no Kotlin reader can
+    /// re-decide the verdict.
+    pub identifies_as_printer: bool,
+    /// Doc 08 / doc 12 step 4: true on exactly the report `adoption::adopt_for_row` chose for
+    /// this host, and false on every other one. The engine stamps it at the JNI boundary, so the
+    /// ordering rule - variant order, then the lowest port - exists in one place and Kotlin
+    /// receives an answer rather than a rule. A host that identified nothing has no adopted
+    /// report at all.
+    pub adopted: bool,
     /// Doc 08 / doc 12 step 2: the decoded answer this port produced, when one was
     /// decoded. Carried inside Rust only, and skipped on the wire on purpose: the
     /// content is what the verdict is computed from, and every field that crosses to
@@ -357,6 +371,8 @@ impl ProbeReport {
             escl_path: None,
             slp_answered: false,
             raw_snippets: Vec::new(),
+            identifies_as_printer: false,
+            adopted: false,
             answer: None,
         }
     }
@@ -830,6 +846,7 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     // GET view and no LPD content - so at most one of these is set and this chain is not
     // a precedence rule. A host has many ports and the verdict folds over all of them.
     report.answer = lpd_content.or(pjl_content).or(ipp_content);
+    stamp_identity_verdict(&mut report);
 
     // Priors last: they boost the already-computed confidence.
     apply_priors(&mut report, port_u16);
@@ -2372,6 +2389,19 @@ fn apply_priors(report: &mut ProbeReport, port: u16) {
     report.confidence = boosted;
 }
 
+/// Doc 08 / doc 12 step 4: the one place the wire verdict is set, from the answer and from
+/// nothing else. Called once, after the ladder has attached the answer. A report for a port
+/// that answered nothing, or whose answer decoded into nothing, keeps `false`: that is what
+/// "nothing identified it" means, and it is a fact about the device rather than a failure.
+fn stamp_identity_verdict(report: &mut ProbeReport) {
+    let verdict = report
+        .answer
+        .as_ref()
+        .map(identifies_as_printer)
+        .unwrap_or(false);
+    report.identifies_as_printer = verdict;
+}
+
 fn finalize_report(report: &mut ProbeReport, hints: Vec<String>) {
     report.printer_identity_hints = hints;
     if report.raw_snippets.len() > 6 {
@@ -2841,5 +2871,37 @@ mod tests {
         report.confidence = 45;
         apply_priors(&mut report, 9100);
         assert_eq!(report.confidence, 60);
+    }
+
+    /// Doc 08 / doc 12 step 4: the verdict that crosses to Kotlin is computed from the
+    /// answer and from nothing else, so neither the legacy score nor the printer-related
+    /// flag can stand in for an answer.
+    #[test]
+    fn doc12_step4_the_wire_verdict_comes_from_the_answer_alone() {
+        let mut identified = ProbeReport::empty(631);
+        identified.answer = AnswerContent::printer_attributes(
+            Some("OfficeJet Pro 9010".to_string()),
+            None,
+        );
+        identified.is_printer_related = false;
+        identified.confidence = 0;
+        stamp_identity_verdict(&mut identified);
+        assert!(identified.identifies_as_printer, "the answer identifies it");
+
+        let mut open_only = ProbeReport::empty(9100);
+        open_only.answer = Some(AnswerContent::ConnectOnly);
+        open_only.is_printer_related = true;
+        open_only.confidence = 70;
+        stamp_identity_verdict(&mut open_only);
+        assert!(
+            !open_only.identifies_as_printer,
+            "an open raw port identifies nothing, whatever it is worth to the legacy score"
+        );
+
+        let mut silent = ProbeReport::empty(80);
+        silent.is_printer_related = true;
+        silent.confidence = 95;
+        stamp_identity_verdict(&mut silent);
+        assert!(!silent.identifies_as_printer, "no answer, no verdict");
     }
 }

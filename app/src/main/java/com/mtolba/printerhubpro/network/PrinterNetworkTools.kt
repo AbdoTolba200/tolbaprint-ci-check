@@ -28,6 +28,7 @@ import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterHealthResult
+import com.mtolba.printerhubpro.nativecore.PrinterAdoption
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -862,9 +863,10 @@ object PrinterNetworkTools {
         // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a
         // capability of the port that gave it.
         val protocolReports = probeProtocolReports(ip, openPorts, timeoutMs, hintedPort)
-        val protocolEvidence = protocolReports
-            .filter { it.ok && it.isPrinterRelated && it.confidence >= 60 }
-            .maxByOrNull { it.confidence }
+        // Doc 08 / doc 12 step 4: the report the fingerprint is built from is the one whose
+        // answer identified the device, through the one shared selector. Its confidence still
+        // travels as a signal weight (`protocolConfidence`) and decides nothing.
+        val protocolEvidence = PrinterAdoption.adopted(protocolReports)
         val protocolMs = System.currentTimeMillis() - protocolStarted
         // 51.6: read-only PJL identity on the raw channel - one query, no document data, and
         // only when 9100 actually answered, which is what 51.19 permits.
