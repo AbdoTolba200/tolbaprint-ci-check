@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/recovery_plan.dart';
 import '../theme/app_theme.dart';
+import '../widgets/confirm_sheet.dart';
 import '../widgets/recovery_pages_view.dart';
 import '../widgets/recovery_printer_picker.dart';
 
@@ -104,6 +105,56 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
         widget.submissionKey,
         preferredTargetPrinterId: printerId,
       );
+    });
+  }
+
+  /// Row 50.45: the guarded second send, and the only control that offers the unconfirmed pages.
+  ///
+  /// It is a text button under the primary and the stop button, never the default, and it exists only when the plan
+  /// holds at least one unconfirmed unit. It asks a second, explicit question whose words name duplication in the
+  /// language the user is reading, and it sends nothing until that question is answered: the host refuses the request
+  /// without the flag this method sets only after the answer.
+  Future<void> _resendUncertain(RecoveryPlanVm plan) async {
+    final arabic = Localizations.localeOf(context).languageCode == 'ar';
+    final units = UnitCountText.arSubject(plan.unknown.length);
+    final unitsEn = UnitCountText.en(plan.unknown.length);
+    final confirmed = plan.confirmed.length;
+    final confirmedEn = UnitCountText.en(confirmed);
+    final confirmedAr = UnitCountText.arSubject(confirmed);
+    final ok = await showConfirmSheet(
+      context,
+      title: arabic ? 'إعادة إرسال الصفحات غير المؤكدة؟' : 'Resend the pages the printer never confirmed?',
+      message: arabic
+          ? 'الطابعة لم تؤكد طباعة هذه الصفحات، وقد تكون خرجت بالفعل: $units. '
+              'إعادة إرسالها قد تطبع نسخة ثانية من الصفحة نفسها. '
+              'الصفحات المؤكدة ($confirmedAr) لا تُرسل مرة أخرى في أي حال.'
+          : 'The printer never confirmed these pages printed, so they may already be on paper: $unitsEn. '
+              'Sending them again can print a second copy of the same page. '
+              'The confirmed pages ($confirmedEn) are never sent again.',
+      confirmLabel: arabic ? 'أعد إرسالها الآن' : 'Resend them now',
+      cancelLabel: arabic ? 'إلغاء — لا تُرسل شيئًا' : 'Cancel - send nothing',
+      icon: Icons.warning_amber_rounded,
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    final outcome = await widget.bridge.resendUncertainUnits(
+      originalKey: widget.submissionKey,
+      expectedTargetPrinterId: plan.targetPrinterId,
+    );
+    if (!mounted) return;
+    if (outcome.ok) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _notice = _noticeFor(outcome);
+      if (outcome.code == 'PLAN_CHANGED' || outcome.code == 'NO_PLAN' || outcome.code == 'NOTHING_TO_SEND') {
+        _future = widget.bridge.getRecoveryPlan(widget.submissionKey);
+      }
     });
   }
 
@@ -237,6 +288,21 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                       style: const TextStyle(color: TolbaColors.error),
                     ),
                   ),
+                  // 50.45: the guarded second send. Present only when there is an unconfirmed unit to offer, never
+                  // the primary action, and it asks its own explicit question before anything leaves the app.
+                  if (plan.unknown.isNotEmpty) ...[
+                    const SizedBox(height: TolbaSpacing.xs),
+                    TextButton(
+                      key: const Key('recovery-resend-uncertain'),
+                      onPressed: _busy ? null : () => _resendUncertain(plan),
+                      child: Text(
+                        arabic
+                            ? 'إعادة إرسال الصفحات غير المؤكدة (${UnitCountText.arSubject(plan.unknown.length)})'
+                            : 'Resend the pages the printer never confirmed (${UnitCountText.en(plan.unknown.length)})',
+                        style: const TextStyle(color: TolbaColors.error),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: TolbaSpacing.sm),
                 ],
                 TextButton(

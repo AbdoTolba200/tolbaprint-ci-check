@@ -1326,6 +1326,35 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return RecoveryAnswerOutcome.fromMap(payload);
   }
 
+  /// Row 50.45: resend exactly the pages the printer never confirmed.
+  ///
+  /// Reachable only after a second, explicit confirmation, and the flag below is that answer: the host refuses anything
+  /// that is not literally `explicit: true`, so this call cannot send by being reached. Nothing here decides which
+  /// units go - the host builds the part from the plan's unconfirmed units alone.
+  Future<RecoveryAnswerOutcome> resendUncertainUnits({
+    required String originalKey,
+    String? expectedTargetPrinterId,
+  }) async {
+    if (kIsWeb || originalKey.isEmpty) {
+      return const RecoveryAnswerOutcome(ok: false, code: 'UNAVAILABLE', message: '');
+    }
+    final outcome = await _invokeOp('resendUncertainUnits', <String, dynamic>{
+      'originalKey': originalKey,
+      'explicit': true,
+      if (expectedTargetPrinterId != null && expectedTargetPrinterId.isNotEmpty)
+        'expectedTargetPrinterId': expectedTargetPrinterId,
+    });
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null) {
+      return RecoveryAnswerOutcome(
+        ok: false,
+        code: outcome.error.isEmpty ? 'UNAVAILABLE' : outcome.error,
+        message: outcome.message,
+      );
+    }
+    return RecoveryAnswerOutcome.fromMap(payload);
+  }
+
   /// Row 11.2: every detail line of one job, with a flag for the lines the host never recorded.
   Future<List<JobDetailLineVm>> getJobDetails(String jobId) async {
     if (kIsWeb || jobId.isEmpty) return const [];

@@ -57,4 +57,23 @@ object RecoveryDecisionRecord {
         )
         return Line("recovery answer recorded", data)
     }
+
+    /**
+     * 50.45: the explicit second confirmation to resend pages the printer never confirmed. Its own line, because it
+     * is its own decision: the count of units it approves, and the fact that the approval was explicit rather than a
+     * default, are the two things a reader needs to judge it later.
+     */
+    fun uncertainResendApproved(plan: Plan, units: Int): Line {
+        val data = linkedMapOf(
+            "jobId" to plan.jobId,
+            "decision" to "APPROVED_UNCERTAIN_RESEND",
+            // The decision's own source: the user answered a second, explicit question naming duplication.
+            "source" to "user (second confirmation)",
+            "explicit" to "true",
+            "units" to units.toString(),
+            "targetPrinterId" to (plan.targetPrinterId ?: ""),
+            "originalPrinterId" to plan.originalPrinterId
+        )
+        return Line("recovery uncertain resend approved", data)
+    }
 }

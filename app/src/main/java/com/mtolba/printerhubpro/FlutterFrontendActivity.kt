@@ -1950,6 +1950,23 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // 50.45 resend-unconfirmed: the one path that sends pages the printer never confirmed. The repository
+            // rebuilds the plan, refuses when it has no unconfirmed units or when the target moved, grants the one-shot
+            // approval the send itself consumes, and builds the part from the unconfirmed units alone.
+            // UncertainResendRequest holds the explicit gate and keeps the refusal code for the screen.
+            FlutterUiBridgeContract.METHOD_RESEND_UNCERTAIN_UNITS -> respondAsync(result) {
+                val settings = repo.settings.first()
+                com.mtolba.printerhubpro.flutter.UncertainResendRequest.run(
+                    originalKey = call.argument<String>("originalKey"),
+                    expectedTargetPrinterId = call.argument<String>("expectedTargetPrinterId"),
+                    explicit = call.argument<Boolean>("explicit"),
+                    resend = { key, expected ->
+                        repo.resendUncertainUnits(key, expected, settings)
+                    },
+                    refusal = { e -> (e as? com.mtolba.printerhubpro.repo.PrinterRepository.RecoveryPartRefused)?.code }
+                )
+            }
+
             FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
                 com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(repo.queueRows())
             }

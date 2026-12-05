@@ -364,6 +364,14 @@ object FlutterUiBridgeContract {
      * the send-only path it is.
      */
     const val METHOD_ANSWER_RECOVERY_PLAN = "answerRecoveryPlan"
+    /**
+     * Spec 50.45: resendUncertainUnits(originalKey, expectedTargetPrinterId?, explicit) -> {ok:true} or
+     * {ok:false, code, message}. The only path that sends pages the printer never confirmed, and it sends exactly those
+     * pages - never the confirmed ones, and never the safe remainder as a fallback. The host refuses unless the caller
+     * says explicit=true, so a control that merely exists on screen cannot send: the second confirmation is a fact the
+     * host checks, not a step the screen is trusted to remember.
+     */
+    const val METHOD_RESEND_UNCERTAIN_UNITS = "resendUncertainUnits"
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.

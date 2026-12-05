@@ -568,7 +568,12 @@ class PrinterRepository(
         approval: com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval,
         partPlan: CanonicalPrintPlan,
         cause: String? = null,
-        currentSettings: AppSettings? = null
+        currentSettings: AppSettings? = null,
+        /**
+         * 50.45: set only by [resendUncertainUnits], for a part built from the units the printer never confirmed. The
+         * one-shot approval it grants is consumed by the send itself.
+         */
+        allowUncertainResend: Boolean = false
     ): Result<Unit> {
         val go = when (val d = com.mtolba.printerhubpro.printing.RecoveryPartStart.decide(jobJournal, originalKey, plan, approval)) {
             is com.mtolba.printerhubpro.printing.RecoveryPartStart.Decision.Refused ->
@@ -594,7 +599,8 @@ class PrinterRepository(
             currentSettings = currentSettings,
             needs = go.needs,
             groupKey = go.groupKey,
-            partIndex = go.partIndex
+            partIndex = go.partIndex,
+            allowUncertainResend = allowUncertainResend
         )
     }
 
@@ -669,19 +675,26 @@ class PrinterRepository(
      */
     suspend fun partPlanFor(
         originalKey: String,
-        plan: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan
+        plan: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan,
+        /**
+         * 50.45: which units this part sends. The default is the safe remainder; the resend-unconfirmed path passes
+         * the units the printer never confirmed instead, and nothing else may.
+         */
+        units: List<com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.UnitKey> = plan.toResend
     ): Result<CanonicalPrintPlan> {
         val targetId = plan.targetPrinterId
         if (targetId.isNullOrBlank()) return Result.failure(RecoveryPartRefused("NO_TARGET_PRINTER", "The plan has no printer to continue on."))
         if (plan.jobId != originalKey) return Result.failure(RecoveryPartRefused("PLAN_FOR_ANOTHER_JOB", "The recovery plan was made for a different job."))
-        if (plan.toResend.isEmpty()) return Result.failure(RecoveryPartRefused("NOTHING_TO_SEND", "No unit is known to have missed the paper."))
+        // The wall, not the caller's promise: an empty list sends nothing at all. It never falls back to the safe
+        // remainder, because that would resend pages the user did not approve.
+        if (units.isEmpty()) return Result.failure(RecoveryPartRefused("NOTHING_TO_SEND", "No unit was named to send, so nothing was sent."))
         val printer = printerDao.getAllOnce().firstOrNull { it.id == targetId }
             ?: return Result.failure(RecoveryPartRefused("TARGET_PRINTER_NOT_FOUND", "The printer the plan chose is not saved on this phone."))
         val source = recoverySources.get(originalKey)
             ?: return Result.failure(RecoveryPartRefused("NO_SOURCE_RECORDED", "The document of this job was not kept, so the missing pages cannot be rebuilt."))
         val file = File(source.path)
         if (!file.exists()) return Result.failure(RecoveryPartRefused("SOURCE_FILE_GONE", "The original file is no longer on this phone."))
-        val shape = com.mtolba.printerhubpro.printing.RecoveryPartShape.of(plan.toResend)
+        val shape = com.mtolba.printerhubpro.printing.RecoveryPartShape.of(units)
             ?: return Result.failure(RecoveryPartRefused("NOT_EXPRESSIBLE", "The missing pages are not the same in every copy, so they cannot be sent as one job."))
         val selection = runCatching { buildPreparedSelectionForSubmit(file, shape.rangeText) }
             .getOrElse { return Result.failure(RecoveryPartRefused("PREPARE_FAILED", it.message ?: "The pages could not be prepared.")) }
@@ -2371,6 +2384,55 @@ class PrinterRepository(
             approval = com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval.GRANTED,
             partPlan = partPlan,
             currentSettings = currentSettings
+        )
+    }
+
+    /**
+     * 50.45: resend exactly the units the printer never confirmed.
+     *
+     * The only path that sends them, and the only one allowed to. It rebuilds the plan at this moment, so a screen
+     * holding a stale plan cannot send against it; it refuses when there is no unconfirmed unit or when the target the
+     * user was shown has moved; it records the answer on the checkpoint and writes one record line naming the count and
+     * that the approval was explicit; and it builds the part from [com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan.unknown]
+     * alone, with the one-shot transport approval bound to that submission's own key.
+     *
+     * Confirmed units are never in the list, and the empty case never falls back to the safe remainder: an approval to
+     * resend uncertain pages is not an approval to resend anything else.
+     */
+    suspend fun resendUncertainUnits(
+        originalKey: String,
+        expectedTargetPrinterId: String? = null,
+        currentSettings: AppSettings? = null
+    ): Result<Unit> {
+        val plan = recoveryPlanFor(originalKey)
+            ?: return Result.failure(RecoveryPartRefused("NO_PLAN", "There is no recovery plan for this job: the journal does not hold what it needed."))
+        if (plan.unknown.isEmpty()) {
+            return Result.failure(RecoveryPartRefused("NOTHING_TO_SEND", "No page of this job is unconfirmed, so there is nothing to resend."))
+        }
+        val target = plan.targetPrinterId
+        if (!expectedTargetPrinterId.isNullOrBlank() && expectedTargetPrinterId != target) {
+            return Result.failure(RecoveryPartRefused("PLAN_CHANGED", "The plan now points to a different printer than the one you were shown. Please check it again."))
+        }
+        val originalPrinterId = jobJournal.get(originalKey)?.printerId
+        val recorded = jobJournal.recordApproval(
+            originalKey,
+            com.mtolba.printerhubpro.printing.ApprovalAnswer.APPROVED,
+            target?.takeIf { it.isNotBlank() && it != originalPrinterId },
+            plan.audit
+        )
+        if (!recorded) return Result.failure(RecoveryPartRefused("JOURNAL_WRITE_FAILED", "The answer could not be recorded on the job."))
+        // The record line goes before the send, so a send that then fails still leaves the approval and its count in
+        // the log rather than only in the screen's memory.
+        val line = com.mtolba.printerhubpro.printing.RecoveryDecisionRecord.uncertainResendApproved(plan, plan.unknown.size)
+        DiagnosticsEngine.log(originalKey, "recovery", line.message, line.data)
+        val partPlan = partPlanFor(originalKey, plan, plan.unknown).getOrElse { return Result.failure(it) }
+        return startRecoveryPart(
+            originalKey = originalKey,
+            plan = plan,
+            approval = com.mtolba.printerhubpro.printing.PrintRecoveryAudit.Approval.GRANTED,
+            partPlan = partPlan,
+            currentSettings = currentSettings,
+            allowUncertainResend = true
         )
     }
 
@@ -4067,7 +4129,9 @@ class PrinterRepository(
         /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
         groupKey: String? = null,
         /** 36.4: this part's position in [groupKey]. */
-        partIndex: Int? = null
+        partIndex: Int? = null,
+        /** 50.45: the user's explicit second confirmation to resend unconfirmed pages. Only [startRecoveryPart] sets it. */
+        allowUncertainResend: Boolean = false
     ): Result<Unit> {
         if (plan.printerId != printer.id) {
             return Result.failure(
@@ -4116,7 +4180,8 @@ class PrinterRepository(
             decisionId = decisionId,
             needs = needs,
             groupKey = groupKey,
-            partIndex = partIndex
+            partIndex = partIndex,
+            allowUncertainResend = allowUncertainResend
         )
     }
 
@@ -4174,7 +4239,9 @@ class PrinterRepository(
         /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
         groupKey: String? = null,
         /** 36.4: this part's position in [groupKey]. */
-        partIndex: Int? = null
+        partIndex: Int? = null,
+        /** 50.45: the user's explicit second confirmation to resend unconfirmed pages. */
+        allowUncertainResend: Boolean = false
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -4193,6 +4260,10 @@ class PrinterRepository(
             payload = safePayload,
             documentIdentity = documentHash
         )
+        // 50.45: the user's explicit second confirmation, bound to THIS submission's key. sendIppPrintJob consumes it
+        // once through the same gate an ordinary confirmed resend uses, so the guarantee is structural: the approval
+        // exists for exactly one send, and no screen state has to remember anything.
+        if (allowUncertainResend) confirmUncertainResend(submissionKey)
         val submissionId = safePayload.requestTraceId.takeIf { it.isNotBlank() } ?: nextSubmissionId("PREPARED_FILES")
         val trackedPayload = safePayload.copy(requestTraceId = submissionId)
         logPipeline(
