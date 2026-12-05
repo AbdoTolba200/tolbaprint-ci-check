@@ -9,6 +9,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${SIM_PORT:=631}"
 : "${IPPS_PORT:=6631}"
 : "${STEP_TIMEOUT:=60}"
+# How long a discovery scan is given before the flow falls back to manual add. A device
+# run keeps the default; a rig that serves a scan finding nothing lowers it.
+: "${DISCOVERY_WAIT:=60}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
@@ -38,10 +41,13 @@ FIXTURE_PDF="${FIXTURE_PDF:-$HERE/../fixtures/tolba-test.pdf}"
 # this device reports no colour, and whether the app disables or hides the control is its
 # own choice, not a requirement I can invent.
 #
-# The job log is NOT read here. It lives on the runner's host (sim-logs/), not on the
-# device, and assert-app-traffic.py owns it. This step reports what the screens show; the
-# pairing of a completed screen with an accepted job in the device's log is a separate
-# claim, and it is only made when both artifacts are in hand.
+# The job's own record IS read here, when it can be reached. The wire log lives on the
+# runner's host (sim-logs/, next to artifacts/), not on the device, so this step looks for
+# it beside the artefacts and reports what reached the simulator after Start printing was
+# tapped. When it cannot be reached the result is BLOCKED, never a pass: a completed screen
+# with no job in the log is exactly the pair that has to be checked together.
+# assert-app-traffic.py still owns the assertion in assert mode; this is the same evidence,
+# read at the point in the flow where it means something.
 #
 # DEPENDENCY: this file needs the ui.py change that lets a text selector fall back to
 # content-desc (sent as harness-jsonl-and-desc-selectors.patch). At ad4ed689 the app
@@ -185,6 +191,33 @@ restore_display() {
   sleep 2
 }
 
+soft_open_printers() {
+  # soft_open_printers: the Printers destination. [evidence] "Printers" is bottom-bar item 2
+  # on every screen dumped so far.
+  if tap_nav 2; then sleep 2; return 0; fi
+  return 1
+}
+
+soft_open_manual_add() {
+  # soft_open_manual_add: the secondary destination "إضافة يدويًا" (app_destinations.dart:66),
+  # drawn only when the window is not compact, so the narrow layout is tried first and the
+  # window is widened when it is not there.
+  if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+  if tap_label "أقسام متقدمة" "Advanced sections"; then
+    sleep 1
+    if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+  fi
+  if widen_display; then
+    note "manual add: the window was widened to 800x1280dp because the secondary destinations exist only in the rail (window >= 600dp)"
+    if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+    if tap_label "أقسام متقدمة" "Advanced sections"; then
+      sleep 1
+      if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+    fi
+  fi
+  return 1
+}
+
 confirm_network_trust() {
   # The scan waits for the trust question on a fresh emulator: ensureNetworkTrusted
   # (flutter_ui/lib/src/widgets/network_trust_gate.dart) shows "Do you trust this
@@ -212,7 +245,7 @@ try_discovery() {
     return 1
   fi
   confirm_network_trust || note "discovery: no trust dialog appeared, so the network was already confirmed or the question did not show"
-  for i in $(seq 1 45); do
+  for i in $(seq 1 "$DISCOVERY_WAIT"); do
     f=$(dump_screen print-discovery-probe)
     if screen_has "$f" "$SIM_HOST"; then
       if tap_label "$SIM_HOST" "$SIM_HOST"; then
@@ -225,31 +258,61 @@ try_discovery() {
     fi
     sleep 1
   done
-  note "discovery: 45s of scanning put neither $SIM_HOST nor the model on the Printers screen. The LAN sweep scans settings.defaultSubnet, which is 192.168.1 (Models.kt:183, SettingsStore.kt:331) and never derived from the current network; the emulator is on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field, so discovery alone cannot find the host on this build."
+  note "discovery: ${DISCOVERY_WAIT}s of scanning put neither $SIM_HOST nor the model on the Printers screen. The LAN sweep scans settings.defaultSubnet, which is 192.168.1 (Models.kt:183, SettingsStore.kt:331) and never derived from the current network; the emulator is on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field, so discovery alone cannot find the host on this build."
   return 1
 }
 
 # --- the form's fields ----------------------------------------------------
-# The Manual add form's five inputs publish nothing in the tree: the device run of
-# 2026-12-05 shows the two helper lines and the two buttons and no field node at all.
-# The source agrees - manual_add_printer_screen.dart:249-296 builds plain TextFormFields
-# with InputDecoration(labelText:), no Semantics wrapper, so the label is painted inside
-# the box rather than exposed. The fields are therefore located by position, from nodes
-# that ARE in the tree, and every value is proved by re-reading the tree afterwards.
+# The Manual add form builds FIVE inputs, in this order: friendly name, IP or hostname,
+# protocol, port, notes (flutter_ui/lib/src/screens/manual_add_printer_screen.dart:249-296).
+# Device run 47463900413 settled how they appear on this build:
+#   * the tree carries all five as editable nodes, so they can be addressed by position in
+#     the tree - and that is how they are addressed below, BY INDEX, never by counting the
+#     values this step means to type. The run before this one typed into slots 2, 3 and 4
+#     and left slot 1 (friendly name) empty; the app then refused the save with its own
+#     "Please enter a printer name" and nothing was added. That was a bug in this file.
+#   * none of the five has an accessible name: text and description are empty until
+#     something is typed into it. That is a real gap for a screen-reader user, who can
+#     focus each box and cannot tell which one it is; it is also why a whole-screen text
+#     search cannot tell the fields apart.
+# Every value is therefore verified by reading THAT SLOT's own text back, never by
+# searching the screen: "IPP" and "631" also appear in the two helper lines under the
+# fields, so a screen-wide search passes with nothing typed at all.
+#
+# The 03:46 reading that the fields "publish no node" was wrong: ui.py's selector list
+# drops every node without a text, description or id, and unfilled fields are exactly
+# that. dump_tree below reads the RAW tree, which always had them.
+#
+# A build that really publishes no editable node is still handled, by geometry from the
+# two helper lines, and that path says plainly that it cannot read anything back.
+
+# The five slots, in the order the form builds them.
+SLOT_NAME=1
+SLOT_HOST=2
+SLOT_PROTOCOL=3
+SLOT_PORT=4
+SLOT_NOTES=5
+# The name given to the printer. It must be distinguishable from anything the device says
+# about itself, or "a row with this name" proves nothing: the device's own make-and-model
+# is $MODEL_HINT, so this is deliberately not that string. No space, because
+# `adb shell input text` would have to encode one.
+FRIENDLY_NAME="${FRIENDLY_NAME:-TolbaSim-IPP}"
 
 dump_tree() {
   # dump_tree <label>: ONE read that keeps the raw tree as well as the selector list.
-  # The selector list drops every node without a text, description or id, and the form's
-  # inputs are exactly those nodes - so the geometry has to come from the raw dump.
+  # The selector list drops every node without a text, description or id, and an unfilled
+  # input is exactly such a node - so the slots have to come from the raw dump.
   local label="$1"
   ui dump --save "$ARTIFACTS/ui-$label.xml" --selectors "$ARTIFACTS/ui-$label.selectors.txt" \
     > "$ARTIFACTS/screen-$label.txt" 2>&1 || true
   printf '%s' "$ARTIFACTS/ui-$label.xml"
 }
 
-editable_centers() {
-  # editable_centers <dump xml>: "y x" for every node the tree marks as an editable text
-  # field, top to bottom. Empty when the tree has none.
+editable_rows() {
+  # editable_rows <dump xml>: one line per editable node, top to bottom:
+  #   <slot><TAB><y><TAB><x><TAB><text>
+  # The slot is the node's position among the editable nodes, which is the form's own
+  # order: 1 friendly name, 2 address, 3 protocol, 4 port, 5 notes.
   python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try:
@@ -266,18 +329,43 @@ for n in root.iter("node"):
     if not m:
         continue
     x1, y1, x2, y2 = (int(g) for g in m.groups())
-    rows.append(((y1 + y2) // 2, (x1 + x2) // 2))
+    rows.append(((y1 + y2) // 2, (x1 + x2) // 2,
+                 (n.get("text") or "").replace("\t", " ")))
 rows.sort()
-print("\n".join("%d %d" % (y, x) for y, x in rows))
+for i, (y, x, text) in enumerate(rows, 1):
+    print("%d\t%d\t%d\t%s" % (i, y, x, text))
 PY
+}
+
+slot_row() {
+  # slot_row <dump xml> <slot>: "y x text" for that slot; empty when the slot is not there.
+  editable_rows "$1" | awk -F'\t' -v n="$2" '$1 == n { print $2 " " $3 " " $4; exit }'
+}
+
+slot_text() {
+  # slot_text <dump xml> <slot>: that slot's own text, empty when it carries none.
+  editable_rows "$1" | awk -F'\t' -v n="$2" '$1 == n { print $4; exit }'
+}
+
+form_pitch() {
+  # form_pitch <dump xml>: the distance between two neighbouring slots, from the dump.
+  editable_rows "$1" | awk -F'\t' 'NR == 1 { first = $2 } NR == 2 { print $2 - first; exit }'
+}
+
+note_slots() {
+  # note_slots <dump xml>: one transport line with what every slot currently reads. This
+  # is the evidence for a refused save that names no field.
+  local rows
+  rows=$(editable_rows "$1" | awk -F'\t' '{ printf "%s=%s ", $1, ($4 == "" ? "(empty)" : $4) }')
+  note "the form's slots read back: ${rows:-no editable node}"
 }
 
 anchor_centers() {
   # anchor_centers <dump xml>: "y x" for the four fields, worked out from the two helper
-  # lines that do publish a node. The protocol helper sits under the protocol field and
-  # the port helper under the port field, so the distance between them is the pitch of
-  # the whole form and the fields run up from there. No pixel in here is hardcoded: the
-  # numbers come out of the dump.
+  # lines that do publish a node - for a build that publishes no editable node at all.
+  # The protocol helper sits under the protocol field and the port helper under the port
+  # field, so the distance between them is the pitch of the whole form and the fields run
+  # up from there: port, protocol, address, friendly name. No pixel is hardcoded.
   python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try:
@@ -321,12 +409,50 @@ ime_state() {
   esac
 }
 
+fill_slot() {
+  # fill_slot <slot> <value> <name>: 0 only once the value has been READ BACK from that
+  # slot. The dump is taken again before every field on purpose: the keyboard, an error
+  # line under a field and the app's own layout all move the boxes, and a coordinate read
+  # once and reused is how a value lands in the neighbouring field.
+  local slot="$1" value="$2" name="$3" f row y x cur pitch off state count
+  f=$(dump_tree "print-manual-$name")
+  count=$(editable_rows "$f" | grep -c .)
+  if [ "$count" -lt "$slot" ]; then
+    note "$name: the form published $count editable node(s) and $name is slot $slot, so there was nothing to type into"
+    return 1
+  fi
+  row=$(slot_row "$f" "$slot")
+  read -r y x cur <<< "$row"
+  if [ "$cur" = "$value" ]; then return 0; fi
+  pitch=$(form_pitch "$f")
+  [ -n "${pitch:-}" ] && [ "$pitch" -gt 0 ] || pitch=0
+  for off in 0 "-$((pitch / 6))" "$((pitch / 6))" "-$((pitch / 3))" "$((pitch / 3))"; do
+    adb shell input tap "$x" "$((y + off))" > /dev/null 2>&1 || true
+    sleep 1
+    state=$(ime_state)
+    if [ "$state" = hidden ]; then continue; fi
+    # A field that already carries something is emptied first: `input text` types at the
+    # cursor, and half a value appended to half a value reads back as a wrong value.
+    if [ -n "$cur" ]; then
+      adb shell input keyevent 123 > /dev/null 2>&1 || true
+      for _ in $(seq 1 ${#cur}); do adb shell input keyevent 67 > /dev/null 2>&1 || true; done
+    fi
+    adb shell input text "$value" > /dev/null 2>&1 || true
+    sleep 1
+    adb shell input keyevent 4 > /dev/null 2>&1 || true
+    sleep 1
+    f=$(dump_tree "print-manual-$name-readback")
+    cur=$(slot_text "$f" "$slot")
+    if [ "$cur" = "$value" ]; then return 0; fi
+  done
+  note "$name: slot $slot did not take '$value' (tapped around y=$y x=$x, five positions within one field pitch); that slot reads '${cur}'"
+  return 1
+}
+
 tap_and_type() {
-  # tap_and_type <y> <x> <value> <field name> <pitch>: 0 once the value is in the tree.
-  # The tap is only typed into when the keyboard says a field took the focus, so a tap
-  # that misses leaves no text behind; when the image cannot say, the value is typed and
-  # the re-read decides. The search steps are fractions of the dump's own pitch, never
-  # fixed pixels.
+  # tap_and_type <y> <x> <value> <name> <pitch>: the geometry-only path, used only when the
+  # form publishes no editable node at all. Nothing can be read back there, so the search
+  # steps are fractions of the dump's own pitch and the saved row is the only proof.
   local y="$1" x="$2" value="$3" name="$4" pitch="$5" off state f
   for off in 0 "-$((pitch / 6))" "$((pitch / 6))" "-$((pitch / 3))" "$((pitch / 3))"; do
     adb shell input tap "$x" "$((y + off))" > /dev/null 2>&1 || true
@@ -337,98 +463,204 @@ tap_and_type() {
     sleep 1
     adb shell input keyevent 4 > /dev/null 2>&1 || true
     sleep 1
-    f=$(dump_screen "manual-$name")
+    f=$(dump_tree "print-manual-$name")
     if screen_has "$f" "$value"; then return 0; fi
   done
   return 1
 }
 
+prove_saved_row() {
+  # prove_saved_row: 0 only when a printer row carrying $FRIENDLY_NAME is on the Printers
+  # screen. A confirmation line is not proof: it can be shown over a list that never got
+  # the row. This is the check the 03:46 run was missing.
+  local i f
+  for i in 1 2 3; do
+    soft_open_printers || true
+    sleep 2
+    f=$(dump_screen "print-printers-row")
+    if screen_has "$f" "$FRIENDLY_NAME"; then
+      pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME"
+      return 0
+    fi
+    sleep 2
+  done
+  if screen_has "$f" "$SIM_HOST"; then
+    note "the save left no row named $FRIENDLY_NAME on the Printers screen: a row carrying $SIM_HOST is there, so the printer was kept but the friendly name typed into it was not. Screen: $ARTIFACTS/screen-print-printers-row.txt"
+  else
+    note "the save left no row named $FRIENDLY_NAME on the Printers screen: neither that name nor $SIM_HOST is on it. Screen: $ARTIFACTS/screen-print-printers-row.txt"
+  fi
+  return 1
+}
+
+sim_log() {
+  # sim_log: the newest wire log this run's simulator wrote, or nothing. The log is on the
+  # runner's host, not the device: the workflow starts the simulator with
+  # --log-dir "$GITHUB_WORKSPACE/sim-logs" and uploads sim-logs/ beside artifacts/.
+  local d
+  for d in "${SIM_LOG_DIR:-}" "$(dirname "$ARTIFACTS")/sim-logs" "$PWD/sim-logs" \
+           "$PWD/tolba-sim-logs" "$ARTIFACTS/sim-logs"; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    if ls -t "$d"/*.jsonl > /dev/null 2>&1; then
+      ls -t "$d"/*.jsonl | head -1
+      return 0
+    fi
+  done
+  return 0
+}
+
+sim_traffic() {
+  # sim_traffic mark          -> the wire log's line count so far
+  # sim_traffic since <mark>  -> what reached the simulator after that point, one line,
+  #                              or why it cannot be said from here (exit 1)
+  # The peer in the log is the host's own loopback: the emulator's 10.0.2.2 is a NAT alias
+  # for it, so the device's address never appears in the log and the log cannot be used to
+  # prove WHICH address was dialled - only that a client reached this port.
+  local mode="$1" mark="${2:-0}" log
+  log=$(sim_log)
+  if [ -z "$log" ]; then
+    printf 'the simulator wire log was not reachable from this step (looked in %s/sim-logs, %s/sim-logs and %s/sim-logs), so what the device sent cannot be said from here' \
+      "$(dirname "$ARTIFACTS")" "$PWD" "$ARTIFACTS"
+    return 1
+  fi
+  python3 - "$log" "$mode" "$mark" <<'PY'
+import json, sys
+path, mode, mark = sys.argv[1], sys.argv[2], int(sys.argv[3])
+entries = []
+with open(path, encoding="utf-8", errors="replace") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+if mode == "mark":
+    print(len(entries))
+    sys.exit(0)
+after = entries[mark:]
+net = [e for e in after if e.get("protocol") in ("ipp", "ipps", "lpd", "raw", "snmp")]
+requests, answers, peers = {}, {}, set()
+for e in net:
+    message = e.get("message") or ""
+    if message.startswith("listening") or message.startswith("port "):
+        continue
+    if " request-id=" in message:
+        op = message.split(" request-id=")[0]
+        requests[op] = requests.get(op, 0) + 1
+        if " from " in message:
+            peers.add(message.split(" from ")[-1])
+    elif " -> " in message:
+        status = message.split(" -> ")[-1]
+        answers[status] = answers.get(status, 0) + 1
+if not requests and not answers:
+    print("no IPP, LPD, raw or SNMP request reached the simulator after that point "
+          "(%d wire-log line(s) in the window, all of them the simulator's own)"
+          % len(after))
+    sys.exit(0)
+total = sum(requests.values())
+ops = ", ".join("%s x%d" % (k, v) for k, v in sorted(requests.items())) or "none"
+statuses = ", ".join("%s x%d" % (k, v) for k, v in sorted(answers.items())) or "none"
+print("%d request(s) reached the simulator after that point: %s. Answers: %s."
+      % (total, ops, statuses))
+if peers:
+    print("peers: %s" % ", ".join(sorted(peers)))
+if net:
+    print("last wire-log line: %s" % (net[-1].get("message") or ""))
+PY
+}
+
 try_add_and_save() {
-  # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer.
-  local label="$1" port="$2" proto="$3" f i
-  if ! tap_label "إضافة يدويًا" "Manual add"; then
-    if ! tap_label "أقسام متقدمة" "Advanced sections"; then
-      if ! widen_display; then
-        note "$label: no Manual add entry could be opened from the Printers screen, and the window could not be widened to reach the rail"
-        return 1
-      fi
-      note "$label: the window was widened to 800x1280dp because the secondary destinations exist only in the rail (window >= 600dp)"
-    fi
-    sleep 1
-    if ! tap_label "إضافة يدويًا" "Manual add"; then
-      restore_display
-      note "$label: no Manual add entry even with the rail on screen"
-      return 1
-    fi
+  # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer AND the
+  # row it left carries the name that was typed.
+  local label="$1" port="$2" proto="$3" f coords count pitch mark
+  if ! soft_open_printers; then
+    note "$label: the Printers destination is not selectable"
+    return 1
+  fi
+  if ! soft_open_manual_add; then
+    note "$label: no Manual add entry could be opened from the Printers screen"
+    return 1
   fi
   sleep 1
   f=$(dump_tree "print-manual-add-$label")
+  # [source] manualAddTitle, [evidence] the same words in t-add-printer-manually.xml.
   if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
-    note "$label: the Manual add screen did not appear"
+    note "$label: the Manual add screen did not appear after opening it"
     return 1
   fi
-  if ! screen_has "$f" "IP or hostname" && ! screen_has "$f" "IP أو Hostname" \
-     && ! screen_has "$f" "Leave empty for auto-detection"; then
-    note "$label: the Manual add fields publish no text, description or id, so no address can be typed on this build"
-    return 1
-  fi
-  coords=$(editable_centers "$f")
-  if [ -z "$coords" ]; then
+  count=$(editable_rows "$f" | grep -c .)
+  if [ "$count" -eq 0 ]; then
+    # Geometry only, and it says so: nothing on such a build can be read back.
     coords=$(anchor_centers "$f")
     if [ -z "$coords" ]; then
       note "$label: the tree carries no editable node and neither helper line, so no field can be located and nothing was typed"
       return 1
     fi
-    note "$label: the form publishes no editable node; the four fields were located from the two helper lines in the dump"
+    note "$label: the form publishes no editable node; the four fields were placed from the two helper lines in the dump, so no value can be read back and the saved row is the only proof on this build"
+    pitch=$(printf '%s\n' "$coords" | awk 'NR == 1 { first = $1 } NR == 2 { print $2 - first; exit }')
+    [ -n "${pitch:-}" ] && [ "$pitch" -gt 0 ] || pitch=0
+    while read -r y x value name; do
+      [ -n "${value:-}" ] || continue
+      if ! tap_and_type "$y" "$x" "$value" "$name" "$pitch"; then
+        note "$label: the $name field did not take '$value' (tapped around y=$y x=$x); no read-back is possible on this build"
+        return 1
+      fi
+    done <<ROWS
+$(printf '%s\n' "$coords" | awk -v n="$FRIENDLY_NAME" -v h="$SIM_HOST" -v p="$proto" -v q="$port" 'NR == 1 { print $1 " " $2 " " n " friendly name" } NR == 2 { print $1 " " $2 " " h " address" } NR == 3 { print $1 " " $2 " " p " protocol" } NR == 4 { print $1 " " $2 " " q " port" }')
+ROWS
   else
-    note "$label: the form publishes $(printf '%s\n' "$coords" | grep -c .) editable node(s)"
-  fi
-  local ip_y ip_x proto_y proto_x port_y port_x pitch
-  read -r ip_y ip_x <<< "$(printf '%s\n' "$coords" | sed -n 2p)"
-  read -r proto_y proto_x <<< "$(printf '%s\n' "$coords" | sed -n 3p)"
-  read -r port_y port_x <<< "$(printf '%s\n' "$coords" | sed -n 4p)"
-  if [ -z "${port_x:-}" ]; then
-    note "$label: only $(printf '%s\n' "$coords" | grep -c .) field position(s) could be worked out, so the address, protocol and port fields cannot be told apart"
-    return 1
-  fi
-  pitch=$((proto_y - ip_y))
-  if [ "$pitch" -le 0 ]; then pitch=$((port_y - proto_y)); fi
-  if ! tap_and_type "$ip_y" "$ip_x" "$SIM_HOST" host "$pitch"; then
-    note "$label: the address field did not take $SIM_HOST (tapped around y=$ip_y x=$ip_x)"
-    return 1
-  fi
-  if ! tap_and_type "$proto_y" "$proto_x" "$proto" protocol "$pitch"; then
-    note "$label: the protocol field did not take $proto (tapped around y=$proto_y x=$proto_x)"
-    return 1
-  fi
-  if ! tap_and_type "$port_y" "$port_x" "$port" port "$pitch"; then
-    note "$label: the port field did not take $port (tapped around y=$port_y x=$port_x)"
-    return 1
+    note "$label: the form publishes $count editable node(s); the values went into slots $SLOT_NAME (friendly name), $SLOT_HOST (address), $SLOT_PROTOCOL (protocol) and $SLOT_PORT (port), and slot $SLOT_NOTES (notes) is left empty because the form marks it optional"
+    if [ "$count" -lt 4 ]; then
+      note "$label: only $count editable node(s) are in the tree, so the friendly name, address, protocol and port cannot all be addressed and nothing was typed"
+      return 1
+    fi
+    fill_slot "$SLOT_NAME" "$FRIENDLY_NAME" "friendly name" || return 1
+    fill_slot "$SLOT_HOST" "$SIM_HOST" "address" || return 1
+    fill_slot "$SLOT_PROTOCOL" "$proto" "protocol" || return 1
+    fill_slot "$SLOT_PORT" "$port" "port" || return 1
   fi
   adb shell input keyevent 111 > /dev/null 2>&1 || true
-  if ! tap_label "حفظ الطابعة" "Save printer"; then
-    note "$label: no Save printer button on the Manual add screen"
-    return 1
+  sleep 1
+  note_slots "$(dump_tree "print-manual-filled-$label")"
+  mark=$(sim_traffic mark)
+  if soft_save; then
+    pass modern-ipps-print "the app saved the printer over $proto on port $port"
+    prove_saved_row || return 1
+    note "traffic at save: $(sim_traffic since "$mark")"
+    return 0
   fi
-  restore_display
-  for i in $(seq 1 15); do
-    if saved_check; then
-      summary "$label: the app saved the printer over $proto on port $port"
-      return 0
-    fi
-    sleep 1
-  done
+  # The app's own validators say which field did not take its value, which is better
+  # evidence than a coordinate guess. [source] hostRequired, portInvalid, protocolInvalid
+  # in app_ar.arb and app_en.arb; nameRequired is the friendly-name one.
   f=$(dump_screen "print-manual-save-$label")
-  if screen_has "$f" "يرجى إدخال عنوان IP" || screen_has "$f" "Please enter an IP address"; then
-    note "$label: the app refused the save because the address field is empty, so $SIM_HOST did not land in it"
+  note_slots "$(dump_tree "print-manual-refused-$label")"
+  if screen_has "$f" "يرجى إدخال اسم الطابعة" || screen_has "$f" "Please enter a printer name"; then
+    note "$label: the app refused the save because the friendly name is empty, so $FRIENDLY_NAME did not land in slot $SLOT_NAME"
+  elif screen_has "$f" "يرجى إدخال عنوان IP" || screen_has "$f" "Please enter an IP address"; then
+    note "$label: the app refused the save because the address field is empty, so $SIM_HOST did not land in slot $SLOT_HOST"
   elif screen_has "$f" "أدخل منفذًا صحيحًا" || screen_has "$f" "Enter a valid port"; then
-    note "$label: the app refused the save because the port is not a valid port, so $port did not land in the port field"
+    note "$label: the app refused the save because the port is not a valid port, so $port did not land in slot $SLOT_PORT"
   elif screen_has "$f" "البروتوكول يجب أن يكون" || screen_has "$f" "Protocol must be"; then
-    note "$label: the app refused the save because the protocol value is not AUTO/IPP/RAW/LPD, so the values landed in the wrong fields"
+    note "$label: the app refused the save because the protocol value is not AUTO/IPP/RAW/LPD, so the values landed in the wrong slots"
   else
     note "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
   fi
   return 1
+}
+
+soft_save() {
+  # soft_save: tap Save printer and wait for the app to actually keep it. The window is put
+  # back to the device's own size on the way out, whatever happened.
+  local i rc=1
+  if tap_label "حفظ الطابعة" "Save printer"; then
+    for i in $(seq 1 15); do
+      if saved_check; then rc=0; break; fi
+      sleep 1
+    done
+  fi
+  restore_display
+  return "$rc"
 }
 
 ensure_printer() {
@@ -442,7 +674,8 @@ ensure_printer() {
   sleep 2
   local f
   f=$(dump_screen print-printers)
-  if screen_has "$f" "$SIM_HOST" || screen_has "$f" "$MODEL_HINT"; then
+  if screen_has "$f" "$SIM_HOST" || screen_has "$f" "$FRIENDLY_NAME" \
+     || screen_has "$f" "$MODEL_HINT"; then
     summary "the printer is already in the app"
     return 0
   fi
@@ -569,6 +802,8 @@ wait_any "الخطوة 5" "Step 5" 20 confirm \
   || fail modern-ipps-print "Confirm printing produced no confirmation screen"
 pass modern-ipps-print "the confirmation screen opened"
 shot "modern-ipps-print-confirm"
+# The mark is taken before the tap: everything the simulator sees from here is this job.
+jobmark=$(sim_traffic mark)
 tap_label "ابدأ الطباعة" "Start printing" \
   || fail modern-ipps-print "the Start printing button could not be tapped"
 
@@ -618,8 +853,22 @@ if screen_has "$job" "$JOB_FAILED_AR" || screen_has "$job" "$JOB_FAILED_EN"; the
 fi
 pass modern-ipps-print "no failure line beside the completed job"
 
-# The screen claims are the step's. The device's own record of the job is in the runner's
-# sim-logs and is checked separately; this line only says where to look.
-summary "job log: the device's own record is in the runner's sim-logs (wire log); this step did not read it"
+# The screen claims are the step's. This is the device's own record of the same job: the
+# app says completed, so the simulator must have a Print-Job that got an answer.
+traffic=$(sim_traffic since "${jobmark:-0}")
+if [ "$?" -ne 0 ]; then
+  record modern-ipps-print BLOCKED "the simulator's wire log was not reachable from the step, so whether the job reached the device cannot be said from here: $traffic"
+  summary "job log: not reachable from the step"
+else
+  summary "job log: $traffic"
+  case "$traffic" in
+    *Print-Job*)
+      pass modern-ipps-print "the simulator received a Print-Job for the job the app reported completed: $traffic"
+      ;;
+    *)
+      fail modern-ipps-print "the app reported the job completed but the simulator received no Print-Job after Start printing was tapped: $traffic"
+      ;;
+  esac
+fi
 
 echo "PASS modern-ipps-print"
