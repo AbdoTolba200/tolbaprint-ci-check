@@ -813,7 +813,9 @@ fn report_serialization_is_camel_case_json() {
 #[test]
 fn escl_capabilities_confirm_a_scanner_and_only_gets_are_written() {
     let server = spawn_scripted(12, Mode::EsclMfp);
-    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    // 6000 ms: this scripted server is single-threaded and settles on every connection, so the
+    // earlier probe stages use up a 1500 ms budget before the eSCL GETs are reached.
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 6000);
 
     assert!(
         report.supports_escl,
@@ -840,7 +842,9 @@ fn a_host_that_answers_html_instead_of_escl_does_not_claim_a_scanner() {
     // §51.12/§16: the CUPS server answers 200 HTML to every GET, including both eSCL
     // paths. A 200 is not a scanner; only an eSCL document is.
     let server = spawn_scripted(12, Mode::Cups);
-    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    // 6000 ms so the eSCL GETs are really sent (a 1500 ms budget runs out first on this
+    // single-threaded server, and the probe then correctly says "not probed").
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 6000);
 
     assert!(!report.supports_escl, "no eSCL document answered, so no scanner");
     assert!(report.escl_path.is_none());
@@ -929,4 +933,30 @@ fn a_silent_udp_port_is_not_an_slp_answer_and_does_not_hang() {
         "the wait is bounded by the timeout, not by the socket"
     );
     drop(socket);
+}
+
+#[test]
+fn escl_never_claims_no_answer_when_the_time_budget_stopped_the_asking() {
+    // A tight budget on a slow, single-threaded server. If the eSCL GETs were never sent,
+    // the evidence must not say the device "did not answer": that reads as "no scanner".
+    let server = spawn_scripted(12, Mode::EsclMfp);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+    let asked = server
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|req| req.starts_with(b"GET /eSCL/"));
+    if !asked {
+        assert!(
+            !evidence_contains(&report, "escl: no eSCL endpoint answered"),
+            "eSCL was never asked, yet the evidence says it did not answer: {:?}",
+            report.evidence
+        );
+        assert!(
+            evidence_contains(&report, "escl: not probed"),
+            "an unasked eSCL probe must say it was not probed: {:?}",
+            report.evidence
+        );
+    }
 }

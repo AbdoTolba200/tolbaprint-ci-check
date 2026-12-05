@@ -533,6 +533,14 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
                 ));
                 escl_confirmed = Some(path);
             }
+            // A probe that ran out of time never asked, so it must not say the device
+            // "did not answer": that would read as evidence of no scanner.
+            None if Instant::now() + Duration::from_millis(80) >= budget_end => {
+                report.evidence.push(
+                    "escl: not probed, the time budget ran out before the eSCL GETs - scanner support unknown"
+                        .to_string(),
+                )
+            }
             None => report.evidence.push(
                 "escl: no eSCL endpoint answered (/eSCL/ScannerCapabilities, /eSCL/ScannerStatus) — no scanner claimed"
                     .to_string(),
