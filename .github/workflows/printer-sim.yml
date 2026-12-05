@@ -350,8 +350,14 @@ jobs:
             adb shell am start -W -n com.mtolba.printerhubpro/.FlutterFrontendActivity
             sleep 10
             adb exec-out screencap -p > artifacts/01-launch.png
-            bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
+            # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
+            # a hung one, and the artifacts below never get written.
+            timeout 900 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
             drive_rc=$?
+            if [ "$drive_rc" -eq 124 ]; then
+              echo "drive-app.sh exceeded 900s and was killed; adb was not answering" \
+                >> artifacts/drive-exit.txt
+            fi
             echo "$drive_rc" > artifacts/drive-exit.txt
             # Restore the display even when the drive fails: the steps widen it for Manual add.
             if [ "$drive_rc" -ne 0 ]; then
@@ -361,7 +367,7 @@ jobs:
             # Evidence first, failure after.
             adb exec-out screencap -p > artifacts/02-after-drive.png
             adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
-            adb logcat -d -v threadtime > artifacts/logcat.txt || true
+            timeout 90 adb logcat -d -v threadtime > artifacts/logcat.txt || true
             exit $drive_rc
 
       - name: Capture logcat whatever happened
@@ -370,8 +376,14 @@ jobs:
         if: always()
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          adb logcat -d -v threadtime > "$GITHUB_WORKSPACE/artifacts/logcat.txt" 2>&1 || true
-          adb shell dumpsys window windows > "$GITHUB_WORKSPACE/artifacts/windows.txt" 2>&1 || true
+          # Every capture is bounded. A wedged device must fail this step in a minute, not
+          # sit in it: an unbounded `adb logcat -d` waits for a device that will never answer,
+          # and a step that hangs also blocks the artifact upload that would show why.
+          timeout 90 adb logcat -d -v threadtime > "$GITHUB_WORKSPACE/artifacts/logcat.txt" 2>&1 || \
+            echo "logcat capture timed out or failed (rc=$?)" >> "$GITHUB_WORKSPACE/artifacts/capture-notes.txt"
+          timeout 45 adb shell dumpsys window windows > "$GITHUB_WORKSPACE/artifacts/windows.txt" 2>&1 || \
+            echo "dumpsys window timed out or failed (rc=$?)" >> "$GITHUB_WORKSPACE/artifacts/capture-notes.txt"
+          timeout 30 adb shell pidof com.mtolba.printerhubpro > "$GITHUB_WORKSPACE/artifacts/pid-after.txt" 2>&1 || true
 
       - name: Traffic checks
         if: ${{ github.event.inputs.mode == 'assert' }}

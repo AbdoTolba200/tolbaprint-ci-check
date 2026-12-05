@@ -47,17 +47,37 @@ step() {
   # failure is visible as a picture and not as a guess.
   local label="$1"; shift
   say "$label"
-  adb exec-out screencap -p > "$ARTIFACTS/step-$(date +%H%M%S)-$label.png" 2>/dev/null || true
+  timeout 20 adb exec-out screencap -p > "$ARTIFACTS/step-$(date +%H%M%S)-$label.png" 2>/dev/null || true
   "$@"
   sleep 2
-  adb exec-out screencap -p > "$ARTIFACTS/step-$(date +%H%M%S)-$label-after.png" 2>/dev/null || true
+  timeout 20 adb exec-out screencap -p > "$ARTIFACTS/step-$(date +%H%M%S)-$label-after.png" 2>/dev/null || true
 }
 
-if ! adb shell pidof "$PACKAGE" >/dev/null 2>&1; then
-  say "launching $PACKAGE"
-  adb shell am start -W -n "$PACKAGE/.MainActivity" || true
-  sleep 6
-fi
+# The launcher activity is FlutterFrontendActivity, not MainActivity: the manifest puts
+# MAIN/LAUNCHER on the Flutter shell and MainActivity carries only the VIEW filters. Starting
+# the wrong one gives a screen tree the steps files were not written for, which reads as a
+# missing selector three steps later instead of as "the app is not up".
+require_app() {
+  # Bounded wait, then a failure with a reason. Never a silent continue.
+  local waited=0
+  while [ "$waited" -lt 60 ]; do
+    if timeout 10 adb shell pidof "$PACKAGE" >/dev/null 2>&1; then
+      say "the app is up (pid $(timeout 10 adb shell pidof "$PACKAGE" | tr -d '\r'))"
+      return 0
+    fi
+    if [ "$waited" -eq 0 ]; then
+      say "the app is not running; launching $PACKAGE/.FlutterFrontendActivity"
+      timeout 30 adb shell am start -W -n "$PACKAGE/.FlutterFrontendActivity" 2>&1 | sed 's/^/[am] /' || true
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  say "FAIL: the app never came up - pidof was empty for 60s after launching .FlutterFrontendActivity"
+  say "      the launch output above is the only evidence; a crash here means logcat, not this script"
+  return 1
+}
+
+require_app || exit 3
 
 STEPS="$HERE/steps/$SCENARIO.sh"
 if [ -f "$STEPS" ]; then
