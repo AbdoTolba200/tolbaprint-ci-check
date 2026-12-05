@@ -12,4 +12,36 @@
             android:targetClass="com.mtolba.printerhubpro.MainActivity" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
+    <!-- 50.51: print the last document. Same journey the Quick Print shortcut opens, named for what the user is
+         doing rather than for the feature, and it lands on the print screen, never on a splash. -->
+    <shortcut
+        android:shortcutId="print_last_document"
+        android:enabled="true"
+        android:icon="@drawable/tolbaprint_icon"
+        android:shortcutShortLabel="@string/shortcut_print_last_short"
+        android:shortcutLongLabel="@string/shortcut_print_last_long">
+        <intent
+            android:action="com.mtolba.printerhubpro.action.PRINT_LAST_DOCUMENT"
+            android:targetPackage="com.mtolba.printerhubpro"
+            android:targetClass="com.mtolba.printerhubpro.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <!-- 50.51: start a scan. It targets the Flutter host, not MainActivity, and names the section it wants: in the
+         Compose activity "SCAN" means discovering devices on the network, which is not a document scan. -->
+    <shortcut
+        android:shortcutId="start_scan"
+        android:enabled="true"
+        android:icon="@drawable/tolbaprint_icon"
+        android:shortcutShortLabel="@string/shortcut_start_scan_short"
+        android:shortcutLongLabel="@string/shortcut_start_scan_long">
+        <intent
+            android:action="com.mtolba.printerhubpro.action.START_SCAN"
+            android:targetPackage="com.mtolba.printerhubpro"
+            android:targetClass="com.mtolba.printerhubpro.FlutterFrontendActivity">
+            <extra
+                android:name="com.mtolba.printerhubpro.extra.OPEN_SECTION"
+                android:value="scanCenter" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
 </shortcuts>

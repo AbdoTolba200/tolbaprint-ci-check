@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro
 
+import com.mtolba.printerhubpro.model.AppScreen
 import com.mtolba.printerhubpro.widget.QuickPrintWidgetProvider
 
 /**

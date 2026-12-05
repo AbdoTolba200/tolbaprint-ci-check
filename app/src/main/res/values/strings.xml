@@ -12,6 +12,12 @@
     <string name="shortcut_quick_print_long_label">TolbaPrint طباعة سريعة</string>
     <string name="shortcut_quick_print_short">طباعة سريعة</string>
     <string name="shortcut_quick_print_long">TolbaPrint طباعة سريعة</string>
+    <!-- 50.51: the shortcut that opens the document scan centre. -->
+    <string name="shortcut_start_scan_short">بدء مسح ضوئي</string>
+    <string name="shortcut_start_scan_long">TolbaPrint بدء مسح ضوئي</string>
+    <!-- 50.51: the shortcut beside quick_print. Named for the action the user is taking. -->
+    <string name="shortcut_print_last_short">طباعة آخر مستند</string>
+    <string name="shortcut_print_last_long">TolbaPrint طباعة آخر مستند</string>
 
     <string name="nav_home">الرئيسية</string>
     <string name="nav_discover">اكتشاف</string>
