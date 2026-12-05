@@ -163,8 +163,23 @@ void main() {
     });
     final b = TolbaBridge();
     await b.bootstrap();
-    addTearDown(b.dispose);
     return b;
+  }
+
+  /// The bridge owns a periodic polling timer (started by bootstrap and by startDiscovery). It is stopped here,
+  /// inside the test body, after the screen is unmounted. addTearDown is not enough: Flutter 3.47.7 (CI) checks
+  /// for pending timers BEFORE it runs addTearDown callbacks, Flutter 3.50.1 (a newer sandbox) after, so a test that
+  /// only disposes in addTearDown passes on one and fails on the other. Disposing here is what the other bridge
+  /// tests in this folder do. A timer that outlives dispose() would still fail the test.
+  Future<void> withBridge(WidgetTester t, Map<String, dynamic>? coverage,
+      Future<void> Function(TolbaBridge b) body) async {
+    final b = await boot(coverage);
+    try {
+      await body(b);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      b.dispose();
+    }
   }
 
   final arL = lookupAppLocalizations(const Locale('ar'));
@@ -182,47 +197,42 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('no coverage from the host: the old wording stays', (t) async {
-    final b = await boot(null);
+  testWidgets('no coverage from the host: the old wording stays', (t) => withBridge(t, null, (b) async {
     expect(b.discovery.coverage, isNull);
     await show(t, b);
     expect(find.byKey(const Key('discovery-empty')), findsOneWidget);
     expect(find.byKey(const Key('discovery-coverage-partial')), findsNothing);
     expect(find.byKey(const Key('discovery-coverage-unavailable')), findsNothing);
     expect(find.text(arL.discoveryCovPartialTitle), findsNothing);
-  });
+  }));
 
-  testWidgets('partial: a warning banner with the count, not a clean "none found"', (t) async {
-    final b = await boot({'kind': 'partial', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254, 'networkPrefixLength': 16});
+  testWidgets('partial: a warning banner with the count, not a clean "none found"', (t) => withBridge(t, {'kind': 'partial', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254, 'networkPrefixLength': 16}, (b) async {
     await show(t, b);
     expect(find.byKey(const Key('discovery-coverage-partial')), findsOneWidget);
     expect(find.text(arL.discoveryCovPartialTitle), findsOneWidget);
     expect(find.textContaining('10.0.2.1-254'), findsOneWidget);
     expect(find.text(arL.discoveryCovSweptTitle), findsNothing);
-  });
+  }));
 
-  testWidgets('no attempt: its own title and banner, no "no printers" line', (t) async {
-    final b = await boot({'kind': 'none', 'reasonFamily': 'unavailable'});
+  testWidgets('no attempt: its own title and banner, no "no printers" line', (t) => withBridge(t, {'kind': 'none', 'reasonFamily': 'unavailable'}, (b) async {
     await show(t, b);
     expect(find.byKey(const Key('discovery-coverage-unavailable')), findsOneWidget);
     expect(find.text(arL.discoveryCovUnavailTitle), findsOneWidget);
-  });
+  }));
 
-  testWidgets('refused range: its own critical banner', (t) async {
-    final b = await boot({'kind': 'none', 'reasonFamily': 'refused', 'sweptPrefix': '10.0.2.1-900', 'source': 'stored'});
+  testWidgets('refused range: its own critical banner', (t) => withBridge(t, {'kind': 'none', 'reasonFamily': 'refused', 'sweptPrefix': '10.0.2.1-900', 'source': 'stored'}, (b) async {
     await show(t, b);
     expect(find.byKey(const Key('discovery-coverage-refused')), findsOneWidget);
     expect(find.byKey(const Key('discovery-coverage-source')), findsOneWidget);
     expect(find.text(arL.discoveryCovRefusedTitle), findsOneWidget);
-  });
+  }));
 
-  testWidgets('full: says what was searched, with no banner', (t) async {
-    final b = await boot({'kind': 'full', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254});
+  testWidgets('full: says what was searched, with no banner', (t) => withBridge(t, {'kind': 'full', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254}, (b) async {
     await show(t, b);
     expect(find.text(arL.discoveryCovSweptTitle), findsOneWidget);
     expect(find.byKey(const Key('discovery-coverage-swept')), findsNothing);
     expect(find.textContaining('10.0.2.1-254'), findsOneWidget);
-  });
+  }));
 
   // The data path: the app does not read bootstrap once. A scan replaces the
   // view model with a "scanning" one (no coverage), then startDiscovery ends
@@ -252,15 +262,19 @@ void main() {
       }
     });
     final b = TolbaBridge();
-    addTearDown(b.dispose);
-    expect(b.discovery.coverage, isNull);
-    await b.startDiscovery();
-    expect(calls, contains('startDiscovery'));
-    expect(calls, contains('getDiscoveryState'));
-    expect(b.discovery.coverage, isNotNull);
-    expect(b.discovery.coverage!.sweptHosts, 254);
-    await show(t, b);
-    expect(find.byKey(const Key('discovery-coverage-partial')), findsOneWidget);
-    expect(find.textContaining('10.0.2.1-254'), findsOneWidget);
+    try {
+      expect(b.discovery.coverage, isNull);
+      await b.startDiscovery();
+      expect(calls, contains('startDiscovery'));
+      expect(calls, contains('getDiscoveryState'));
+      expect(b.discovery.coverage, isNotNull);
+      expect(b.discovery.coverage!.sweptHosts, 254);
+      await show(t, b);
+      expect(find.byKey(const Key('discovery-coverage-partial')), findsOneWidget);
+      expect(find.textContaining('10.0.2.1-254'), findsOneWidget);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      b.dispose();
+    }
   });
 }
