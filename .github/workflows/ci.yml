@@ -4,7 +4,7 @@ name: TolbaPrint CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, ci-scratch ]
   pull_request:
   workflow_dispatch:
 
