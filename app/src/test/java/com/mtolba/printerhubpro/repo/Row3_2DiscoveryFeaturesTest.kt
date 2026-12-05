@@ -111,9 +111,9 @@ class Row3_2DiscoveryFeaturesTest {
             nfcDiscoveryEnabled = false,
             usbDiscoveryEnabled = false,
         )
-        assertTrue(AndroidDiscoveryTools.discoverAll(context, allOff).isEmpty())
+        assertTrue(AndroidDiscoveryTools.discoverAll(context, allOff).devices.isEmpty())
         // Cancelled before the first channel: nothing runs and nothing is returned.
-        assertTrue(AndroidDiscoveryTools.discoverAll(context, AppSettings(), isCancelled = { true }).isEmpty())
+        assertTrue(AndroidDiscoveryTools.discoverAll(context, AppSettings(), isCancelled = { true }).devices.isEmpty())
     }
 
     @Test fun rescanClearsAStaleCancelAndReportsOnlyARealCancel() {

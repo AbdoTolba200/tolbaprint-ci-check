@@ -271,11 +271,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // Flutter 3.47 no longer exposes the form field's items on the widget, so read the modes from
+  // the button's own item widgets: the same list the picker offers, asserted the same way.
+  List<String> offeredScalingModes(WidgetTester tester) => tester
+      .widgetList<DropdownMenuItem<String>>(
+        find.descendant(of: field('scaling'), matching: find.byType(DropdownMenuItem<String>)),
+      )
+      .map((e) => e.value)
+      .toList();
+
   testWidgets('Row6_20OnlyTheReportedScalingModesAreOffered', (tester) async {
     await pumpSetup(tester, setupPayload(scalingModes: ['fit']), advanced: true);
     await openAdvanced(tester);
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
-    expect(dd.items!.map((e) => e.value).toList(), ['fit']);
+    expect(offeredScalingModes(tester), ['fit']);
     // One reported mode is the only answer there is, so the picker shows it.
     expect(dd.initialValue, 'fit');
   });
@@ -292,7 +301,7 @@ void main() {
     await pumpSetup(tester, setupPayload(scalingModes: ['fit', 'actual']), advanced: true);
     await openAdvanced(tester);
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
-    expect(dd.items!.map((e) => e.value).toList(), ['fit', 'actual']);
+    expect(offeredScalingModes(tester), ['fit', 'actual']);
     // The host default is Fit and that is what the job sends, so the picker shows it rather than
     // pretending nothing has been chosen.
     expect(dd.initialValue, 'fit');
@@ -310,7 +319,7 @@ void main() {
     );
     await openAdvanced(tester);
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
-    expect(dd.items!.map((e) => e.value).toList(), ['fit', 'actual']);
+    expect(offeredScalingModes(tester), ['fit', 'actual']);
     expect(dd.initialValue, isNull);
   });
 }
