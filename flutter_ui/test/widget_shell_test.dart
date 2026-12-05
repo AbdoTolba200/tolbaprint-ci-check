@@ -59,7 +59,11 @@ void main() {
     // not hit-testable directly, so tap the bar's 3rd-of-6 cell geometry.
     final bar = tester.getRect(find.byType(NavigationBar));
     final cellWidth = bar.width / 6;
-    await tester.tapAt(Offset(bar.left + cellWidth * 2.5, bar.center.dy));
+    // The harness is Arabic, so the bar runs right to left: the 3rd cell is counted from the right edge. With five
+    // cells that was also the middle, so the mirror did not matter; with six it does.
+    final rtl = Directionality.of(tester.element(find.byType(NavigationBar))) == TextDirection.rtl;
+    final x = rtl ? bar.right - cellWidth * 2.5 : bar.left + cellWidth * 2.5;
+    await tester.tapAt(Offset(x, bar.center.dy));
     await tester.pumpAndSettle();
 
     expect(find.text('page:jobHistory'), findsOneWidget);

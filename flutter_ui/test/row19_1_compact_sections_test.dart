@@ -55,7 +55,7 @@ void main() {
   final int primaryCount = AppDestination.defaultSet.where((d) => d.group == 'main').length;
 
   // Scrolls the bottom sheet's list until [target] is built, down first, then back up.
-  Future<void> _reveal(WidgetTester tester, Finder target) async {
+  Future<void> reveal(WidgetTester tester, Finder target) async {
     final scrollable = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
     for (final dy in <double>[-100, 100]) {
       for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
@@ -86,14 +86,14 @@ void main() {
     // design on a phone, so each tile is scrolled to before it is asserted (not all are built at once).
     for (final d in secondary) {
       final tile = find.byKey(ValueKey<String>('all-sections-${d.section.name}'));
-      await _reveal(tester, tile);
+      await reveal(tester, tile);
       expect(tile, findsOneWidget, reason: 'missing ${d.section.name}');
       expect(find.text(destinationLabel(l, d)), findsWidgets, reason: 'label for ${d.section.name}');
     }
 
     // And picking Presets opens that section.
     final presetsTile = find.byKey(const ValueKey('all-sections-presets'));
-    await _reveal(tester, presetsTile);
+    await reveal(tester, presetsTile);
     await tester.tap(presetsTile);
     await tester.pumpAndSettle();
     expect(find.text('page:presets'), findsOneWidget);
