@@ -876,6 +876,62 @@ class OptionItemVm {
       );
 }
 
+/// Row 8.14: what the reader read off the document itself, exactly as the host reports it in the
+/// preview payload's `documentFacts`.
+///
+/// Every field here is nullable because null is the reader saying "I could not tell". It is never
+/// false, never 0 and never an empty list standing in for an answer.
+class DocumentFactsVm {
+  const DocumentFactsVm({
+    required this.readable,
+    this.kind,
+    this.totalPages,
+    this.pageSizes,
+    this.pageSizesIncludeUnknown,
+    this.colourNeed,
+    this.duplexRelevant,
+    this.notes = const <String>[],
+  });
+
+  /// False when no read happened or it failed. Every other field is then null.
+  final bool readable;
+  final String? kind;
+  final int? totalPages;
+
+  /// Standard size names the pages matched, without the unknown marker; null when none were read.
+  final List<String>? pageSizes;
+
+  /// True when at least one page matched no standard size; null when no sizes were read.
+  final bool? pageSizesIncludeUnknown;
+
+  /// True when a sampled page carries colour, false when the sampled pages carry none, null when
+  /// colour was not sampled. The reader errs toward true, so a false here is a real measurement.
+  final bool? colourNeed;
+
+  /// True when the document has more than one page, false when it has exactly one, null when the
+  /// page count is unknown.
+  final bool? duplexRelevant;
+
+  /// The reader's own notes about what it could not do; empty when it had nothing to say.
+  final List<String> notes;
+
+  factory DocumentFactsVm.fromMap(Map<dynamic, dynamic> map) => DocumentFactsVm(
+        readable: map['readable'] == true,
+        kind: map['kind']?.toString(),
+        totalPages: (map['totalPages'] as num?)?.toInt(),
+        pageSizes: map['pageSizes'] is List
+            ? (map['pageSizes'] as List).map((e) => e.toString()).toList(growable: false)
+            : null,
+        pageSizesIncludeUnknown:
+            map['pageSizesIncludeUnknown'] is bool ? map['pageSizesIncludeUnknown'] as bool : null,
+        colourNeed: map['colourNeed'] is bool ? map['colourNeed'] as bool : null,
+        duplexRelevant: map['duplexRelevant'] is bool ? map['duplexRelevant'] as bool : null,
+        notes: map['notes'] is List
+            ? (map['notes'] as List).map((e) => e.toString()).toList(growable: false)
+            : const <String>[],
+      );
+}
+
 class PreviewStateVm {
   const PreviewStateVm({
     required this.hasSource,
@@ -895,6 +951,7 @@ class PreviewStateVm {
     this.rotationDegrees = 0,
     this.rotationSupported = false,
     this.known = false,
+    this.documentFacts,
   });
 
   /// False until the core has actually answered about the document. A screen must not read
@@ -926,6 +983,10 @@ class PreviewStateVm {
   /// image or another format is refused at send time, so no control is offered for it.
   final bool rotationSupported;
 
+  /// Row 8.14: what the reader read off the document. Null means the host has not answered about
+  /// this source, which is not the same as "the document has no facts".
+  final DocumentFactsVm? documentFacts;
+
   factory PreviewStateVm.fromMap(Map<dynamic, dynamic> map) => PreviewStateVm(
         known: true,
         hasSource: map['hasSource'] == true,
@@ -946,6 +1007,9 @@ class PreviewStateVm {
         error: map['error']?.toString(),
         rotationDegrees: (map['rotationDegrees'] as num?)?.toInt() ?? 0,
         rotationSupported: map['rotationSupported'] == true,
+        documentFacts: map['documentFacts'] is Map
+            ? DocumentFactsVm.fromMap(map['documentFacts'] as Map)
+            : null,
       );
 }
 

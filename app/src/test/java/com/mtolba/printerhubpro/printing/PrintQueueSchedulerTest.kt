@@ -184,13 +184,25 @@ class PrintQueueSchedulerTest {
 
     @Test
     fun `an operation the path cannot honour is refused with a reason`() {
-        val scheduler = PrintQueueScheduler()
-        assertNull(scheduler.canPerform(PrintQueueScheduler.Operation.PAUSE, setOf(PrintQueueScheduler.Operation.PAUSE)))
-        val refused = scheduler.canPerform(
-            PrintQueueScheduler.Operation.CANCEL,
-            setOf(PrintQueueScheduler.Operation.PAUSE)
+        // 33.3: judged against what the app's real queue path declares (QueueRuntime.supportedOperations), not a set the
+        // test makes up, so changing what the path supports changes what this test expects.
+        val scheduler = QueueRuntime.scheduler
+        val supported = QueueRuntime.supportedOperations
+        assertTrue("fixture guard: the path supports something", supported.isNotEmpty())
+        val unsupported = PrintQueueScheduler.Operation.values().filter { it !in supported }
+        assertTrue("fixture guard: and refuses something", unsupported.isNotEmpty())
+        supported.forEach { assertNull("$it is supported, so it is not refused", scheduler.canPerform(it, supported)) }
+        unsupported.forEach { op ->
+            val refused = scheduler.canPerform(op, supported)
+            assertEquals("OPERATION_UNSUPPORTED_$op", refused?.code)
+            assertTrue("the refusal for $op carries a reason text", !refused?.textAr.isNullOrBlank())
+        }
+        // The scheduler itself still answers by the set it is given.
+        assertEquals(
+            "OPERATION_UNSUPPORTED_CANCEL",
+            PrintQueueScheduler().canPerform(PrintQueueScheduler.Operation.CANCEL, setOf(PrintQueueScheduler.Operation.PAUSE))?.code
         )
-        assertEquals("OPERATION_UNSUPPORTED_CANCEL", refused?.code)
+        assertNull(PrintQueueScheduler().canPerform(PrintQueueScheduler.Operation.PAUSE, setOf(PrintQueueScheduler.Operation.PAUSE)))
     }
 
     @Test

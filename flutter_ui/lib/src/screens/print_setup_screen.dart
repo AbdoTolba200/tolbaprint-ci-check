@@ -27,6 +27,7 @@ import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
 import '../widgets/professional_options_block.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/doc_facts_line.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -776,6 +777,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               DocKindLabel(
                                 languageCode: Localizations.localeOf(context).languageCode,
                                 docKind: _docKind,
+                              ),
+                              const SizedBox(height: 4),
+                              // Row 8.14: what the reader took off the file itself, when the host
+                              // has answered. It renders nothing before that answer.
+                              DocFactsLine(
+                                facts: widget.bridge.preview.documentFacts,
+                                locale: Localizations.localeOf(context).languageCode,
                               ),
                             ],
                           ),

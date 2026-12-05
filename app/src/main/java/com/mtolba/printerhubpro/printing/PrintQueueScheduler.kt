@@ -108,6 +108,32 @@ class PrintQueueScheduler(
             )
         }
 
+    // ---- 34.13 admission: a stopped printer's queue refuses new sends ----------------------
+
+    /**
+     * 34.13: whether a NEW send may enter this printer's queue. [frozenReason] is the freeze reason the caller read
+     * from the queue (or the send-freeze registry), null when the printer is not frozen. A frozen printer answers
+     * with a reason, so the user hears "stopped, here is why" now, not after a job has sat in a queue whose takeNext
+     * skips that printer and so can never drain. Pure: it decides, the caller refuses. Nothing already queued or
+     * already sent is touched here, because what the printer received may still print.
+     */
+    fun admitSend(printerId: String, frozenReason: String?): Reason? =
+        if (frozenReason.isNullOrBlank()) {
+            null
+        } else {
+            Reason(
+                SEND_FROZEN_CODE,
+                "الطابعة $printerId متوقفة عن الإرسال ($frozenReason). لم تُرسل المهمة ولم تدخل الطابور. " +
+                    "المهام التي أُرسلت من قبل لم تُعدّ فاشلة وقد تُطبع.",
+                "queue"
+            )
+        }
+
+    companion object {
+        /** The code BridgeErrors already reads in a message, so the screen shows its frozen-printer text. */
+        const val SEND_FROZEN_CODE = "PRINTER_SENDS_FROZEN"
+    }
+
     // ---- 33.4 distribution -----------------------------------------------------------------
 
     data class Assignment(val jobId: String, val printerId: String, val finishInMs: Long?)
@@ -171,3 +197,10 @@ class PrintQueueScheduler(
         return Distribution(assignments, unassigned, reasons)
     }
 }
+
+/**
+ * 34.13: the send was refused before it entered the queue because the printer is stopped. The message starts with
+ * the code so [com.mtolba.printerhubpro.flutter.BridgeErrors] maps it to the same code the wire-level refusal uses.
+ */
+class PrinterSendsFrozenRefused(val printerId: String, val reason: Reason) :
+    IllegalStateException("${reason.code}: ${reason.textAr}")

@@ -1102,6 +1102,13 @@ class PrinterRepository(
         confirmedResends[submissionKey] = System.currentTimeMillis() + CONFIRMED_RESEND_TTL_MS
     }
 
+    /** Whether a confirmed resend is pending for [submissionKey], without consuming it. */
+    internal fun hasConfirmedResend(submissionKey: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (submissionKey.isBlank()) return false
+        val expiresAt = confirmedResends[submissionKey] ?: return false
+        return expiresAt >= now
+    }
+
     internal fun consumeConfirmedResend(submissionKey: String, now: Long = System.currentTimeMillis()): Boolean {
         if (submissionKey.isBlank()) return false
         val expiresAt = confirmedResends.remove(submissionKey) ?: return false
@@ -6228,6 +6235,19 @@ class PrinterRepository(
                 return Result.failure<T>(
                     JobSettingsRefused("scaling", "SCALING_UNSUPPORTED: the printer did not report the $wantedScaling scaling mode.")
                 )
+            }
+        }
+        // 34.13: a stopped printer's queue refuses new sends HERE, before the guard, the queue and the lane. A job
+        // enqueued behind a frozen printer is skipped by takeNext and never drains, so the user would wait on a
+        // job that cannot start. Either registry counts: the queue's freeze (probe and journal paths) and the
+        // send-freeze list the freeze action writes. A resend the user confirmed after being told the first job may
+        // have printed is his own decision and passes, as it does at the wire (see the same rule in the IPP send).
+        if (!hasConfirmedResend(key)) {
+            val frozenWhy = printJobQueue.freezeReason(printerId)
+                ?: com.mtolba.printerhubpro.network.PrinterSendFreeze.active(printerId)?.reason
+            com.mtolba.printerhubpro.printing.QueueRuntime.scheduler.admitSend(printerId, frozenWhy)?.let { refusal ->
+                logPipeline(key, "send refused: printer frozen printerId=$printerId reason=$frozenWhy")
+                return Result.failure<T>(com.mtolba.printerhubpro.printing.PrinterSendsFrozenRefused(printerId, refusal))
             }
         }
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).

@@ -84,7 +84,8 @@ object QueueRuntime {
         },
         "unsupportedOperations" to PrintQueueScheduler.Operation.values().mapNotNull { op ->
             scheduler.canPerform(op, supportedOperations)?.let { reason ->
-                mapOf("operation" to op.name, "code" to reason.code)
+                // The reason text goes with the code: a refusal the user cannot read is a button that silently vanished.
+                mapOf("operation" to op.name, "code" to reason.code, "reason" to reason.textAr)
             }
         }
     )
