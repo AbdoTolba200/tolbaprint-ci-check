@@ -18,7 +18,7 @@ class SubnetChoiceBridgeTest {
 
     /** The engine's reply for a blank stored subnet and the emulator's wlan0 10.0.2.15/24. */
     private val emulatorRange =
-        """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true},"interfaceNetwork":"10.0.2.0/24"}}"""
+        """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true}}}"""
 
     @Test
     fun theKotlinSideReadsTheRangeTheEngineReturnsForTheEmulator() {
@@ -32,19 +32,17 @@ class SubnetChoiceBridgeTest {
         assertEquals("wlan0", range.interfaceName)
         assertEquals("10.0.2.15", range.interfaceAddress)
         assertEquals(24, range.interfacePrefixLength)
-        assertEquals("10.0.2.0/24", range.interfaceNetwork)
         assertFalse(range.interfacePrefixIsNotA24)
     }
 
     @Test
     fun aNarrowedRangeSurvivesTheTripAndSaysSo() {
         val json =
-            """{"ok":true,"range":{"prefix":"10.7.3","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":true,"interface":{"name":"wlan0","address":"10.7.3.9","prefixLen":16,"isDefault":true},"interfaceNetwork":"10.7.0.0/16"}}"""
+            """{"ok":true,"range":{"prefix":"10.7.3","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":true,"interface":{"name":"wlan0","address":"10.7.3.9","prefixLen":16,"isDefault":true}}}"""
         val range = RustNetBridge.parseSubnetChoice(json).range
         assertNotNull(range)
         assertTrue("a /16 interface must arrive flagged", range!!.interfacePrefixIsNotA24)
         assertEquals(16, range.interfacePrefixLength)
-        assertEquals("10.7.0.0/16", range.interfaceNetwork)
     }
 
     @Test

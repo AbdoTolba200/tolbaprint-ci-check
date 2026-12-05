@@ -143,8 +143,6 @@ data class SweepCoverage(
     val interfaceAddress: String,
     /** The interface's own prefix length (24 for a /24). 0 when the range was not derived. */
     val interfacePrefixLength: Int,
-    /** The interface's network, address and mask together, e.g. "10.0.0.0/16". Blank for a user range. */
-    val interfaceNetwork: String = "",
     /** True when the interface is not a /24: this sweep covers part of its network, or more than it. */
     val narrowed: Boolean
 )
@@ -422,7 +420,6 @@ object PrinterNetworkTools {
             interfaceName = range.interfaceName,
             interfaceAddress = range.interfaceAddress,
             interfacePrefixLength = range.interfacePrefixLength,
-            interfaceNetwork = range.interfaceNetwork,
             narrowed = range.interfacePrefixIsNotA24
         )
         val sweep = RustNetBridge.startDiscovery(
