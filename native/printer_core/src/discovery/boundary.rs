@@ -31,6 +31,10 @@
 use serde::Deserialize;
 use serde_json::json;
 
+use super::adaptive_probe::ProbeReport;
+use super::fingerprint::{
+    evaluate, signals_from_probe, stored_verdict_json, Observation, Signals, Verdict,
+};
 use super::subnet_choice::{choose_sweep_range, NetworkInterface, SubnetChoice};
 
 /// Everything Kotlin sends, and nothing else. Facts only: each field is something
@@ -167,9 +171,119 @@ fn no_range_note(reason: &super::subnet_choice::NoUsableInterfaceReason) -> Stri
     }
 }
 
+// ---------------------------------------------------------------------------
+// The facts-out direction, inside Rust (doc 12 step 3, amended)
+// ---------------------------------------------------------------------------
+
+/// Doc 12 step 3 as amended by the owner: the probe hands its reports to the verdict
+/// functions inside Rust, and the JSON boundary sits at the outer edge.
+///
+/// The amendment is the design, not a shortcut. Kotlin never holds an `AnswerContent`:
+/// the probe runs here, and a carrier that sent the content out to Kotlin so it could be
+/// sent back would make every field of it something Kotlin could re-decide, which is
+/// what this boundary exists to stop. What crosses the FFI is facts in and rows out.
+///
+/// One host has many ports, so this folds over them: a signal any port produced is a
+/// signal the host produced. It is a fold and not a precedence order, because no rule
+/// in the spec ranks one port's answer above another's.
+pub fn signals_for_host(ip: &str, observed_at_ms: i64, reports: &[ProbeReport]) -> Signals {
+    let mut merged = Signals {
+        ip: ip.to_string(),
+        observed_at_ms,
+        ..Default::default()
+    };
+    for report in reports {
+        // A port that refused the connection or never answered is not an open port.
+        if report.protocol == "closed" || report.protocol == "unreachable" {
+            continue;
+        }
+        let mut observation = Observation {
+            ip: ip.to_string(),
+            observed_at_ms,
+            open_ports: vec![report.port],
+            answer: report.answer.clone(),
+            service_banner: report.service_banner.clone(),
+            ..Default::default()
+        };
+        if !report.service_banner.trim().is_empty() {
+            observation.http_answered = report.protocol == "http";
+        }
+        merge_signals(&mut merged, &signals_from_probe(&observation));
+    }
+    merged
+}
+
+/// The verdict and its stored form, from one host's reports. One call, because the row
+/// and the verdict it describes must never be assembled from two different reads.
+pub fn verdict_for_host(
+    ip: &str,
+    observed_at_ms: i64,
+    reports: &[ProbeReport],
+) -> (Verdict, String) {
+    let verdict = evaluate(&signals_for_host(ip, observed_at_ms, reports));
+    let stored = stored_verdict_json(&verdict);
+    (verdict, stored)
+}
+
+/// Fold one port's signals into the host's. A flag any port set stays set; the first
+/// non-empty text wins, because the alternative is a rule about which port's text is
+/// better and there is none.
+fn merge_signals(into: &mut Signals, from: &Signals) {
+    into.open_ports.extend(from.open_ports.iter().copied());
+    into.open_ports.sort_unstable();
+    into.open_ports.dedup();
+    into.responding_ports.extend(from.responding_ports.iter().copied());
+    into.responding_ports.sort_unstable();
+    into.responding_ports.dedup();
+    into.ipp_attributes_answered |= from.ipp_attributes_answered;
+    into.lpd_acked |= from.lpd_acked;
+    into.raw_greeting_has_pjl |= from.raw_greeting_has_pjl;
+    into.http_body_has_printer_keywords |= from.http_body_has_printer_keywords;
+    for (slot, value) in [
+        (&mut into.pjl_info_id_model, &from.pjl_info_id_model),
+        (&mut into.http_title, &from.http_title),
+        (&mut into.http_server, &from.http_server),
+        (&mut into.mac_vendor, &from.mac_vendor),
+        (&mut into.mac_address, &from.mac_address),
+        (&mut into.favicon_hash, &from.favicon_hash),
+        (&mut into.favicon_vendor, &from.favicon_vendor),
+        (&mut into.manual_model, &from.manual_model),
+        (&mut into.tls_common_name, &from.tls_common_name),
+        (&mut into.tls_organization, &from.tls_organization),
+        (&mut into.snmp_sys_descr, &from.snmp_sys_descr),
+        (&mut into.snmp_hr_device_descr, &from.snmp_hr_device_descr),
+        (&mut into.snmp_printer_name, &from.snmp_printer_name),
+        (&mut into.snmp_model, &from.snmp_model),
+        (&mut into.mdns_txt_model, &from.mdns_txt_model),
+        (&mut into.mdns_txt_note, &from.mdns_txt_note),
+        (&mut into.ssdp_manufacturer, &from.ssdp_manufacturer),
+        (&mut into.ssdp_model_name, &from.ssdp_model_name),
+        (&mut into.ssdp_device_type, &from.ssdp_device_type),
+        (&mut into.reverse_dns_name, &from.reverse_dns_name),
+    ] {
+        if slot.trim().is_empty() {
+            *slot = value.clone();
+        }
+    }
+    for (slot, value) in [
+        (&mut into.mdns_service_types, &from.mdns_service_types),
+        (&mut into.mdns_txt_pdl, &from.mdns_txt_pdl),
+        (&mut into.vendor_tokens, &from.vendor_tokens),
+        (&mut into.non_printer_tokens, &from.non_printer_tokens),
+    ] {
+        for item in value {
+            if !slot.contains(item) {
+                slot.push(item.clone());
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::discovery::adaptive_probe::AnswerContent;
+    use crate::discovery::fingerprint::Band;
 
     fn facts_json(interfaces: &str, override_prefix: &str, stored: &str) -> String {
         format!(
@@ -275,4 +389,74 @@ mod tests {
         let plan: serde_json::Value = serde_json::from_str(&scan_plan_json(&written)).unwrap();
         assert_eq!(plan["timeoutMs"], json!(350));
     }
+
+    fn report(port: u16, protocol: &str, answer: Option<AnswerContent>, banner: &str) -> ProbeReport {
+        let mut report = ProbeReport::empty(port);
+        report.protocol = protocol.to_string();
+        report.answer = answer;
+        report.service_banner = banner.to_string();
+        report
+    }
+
+    #[test]
+    fn doc12_step3_a_report_that_answered_ipp_attributes_reaches_the_candidate_band() {
+        // Doc 12 step 3 as amended: the probe's report goes straight to the verdict
+        // functions, and the answer content is what the verdict reads.
+        let reports = vec![report(
+            631,
+            "ipp",
+            AnswerContent::printer_attributes(Some("OfficeJet Pro 9010".to_string()), None),
+            "",
+        )];
+        let (verdict, stored) = verdict_for_host("192.168.1.20", 1_764_000_000_000, &reports);
+        assert_eq!(verdict.band, Band::PrinterCandidate);
+        assert_eq!(verdict.confidence, 84);
+        assert!(stored.starts_with("{\"formatVersion\":2,"));
+        assert!(stored.contains("\"band\":\"PRINTER_CANDIDATE\""));
+    }
+
+    #[test]
+    fn doc12_step3_a_host_folds_over_its_ports_and_keeps_every_signal() {
+        let reports = vec![
+            report(515, "lpd", Some(AnswerContent::LpdAck(0)), ""),
+            report(9100, "raw-jetdirect-candidate", Some(AnswerContent::Banner), "@PJL INFO ID"),
+        ];
+        let signals = signals_for_host("192.168.1.21", 1_764_000_000_000, &reports);
+        assert!(signals.lpd_acked, "the LPD port's answer counts");
+        assert!(signals.raw_greeting_has_pjl, "so does the raw port's greeting");
+        assert_eq!(signals.open_ports, vec![515, 9100]);
+    }
+
+    #[test]
+    fn doc12_step3_a_silent_host_identifies_nothing() {
+        let reports = vec![
+            report(9100, "raw-jetdirect-candidate", None, ""),
+            report(80, "closed", None, ""),
+            report(443, "unreachable", None, ""),
+        ];
+        let signals = signals_for_host("192.168.1.22", 1_764_000_000_000, &reports);
+        assert!(!signals.ipp_attributes_answered);
+        assert!(!signals.lpd_acked);
+        assert!(!signals.raw_greeting_has_pjl);
+        assert_eq!(signals.open_ports, vec![9100], "closed and unreachable are not open");
+        let (verdict, _) = verdict_for_host("192.168.1.22", 1_764_000_000_000, &reports);
+        assert_eq!(verdict.band, Band::UnknownDevice);
+        assert_eq!(verdict.confidence, 25);
+    }
+
+    #[test]
+    fn doc12_step3_the_answer_does_not_cross_the_wire() {
+        // The content is Rust's: it is skipped when a report is serialised, so no
+        // Kotlin reader can see it and no Kotlin field can re-decide it.
+        let report = report(
+            631,
+            "ipp",
+            AnswerContent::printer_attributes(Some("OfficeJet".to_string()), None),
+            "",
+        );
+        let wire = serde_json::to_string(&report).unwrap();
+        assert!(!wire.contains("answer"), "wire: {}", wire);
+        assert!(!wire.contains("printerAttributes"));
+    }
+
 }

@@ -324,10 +324,19 @@ pub struct ProbeReport {
     pub slp_answered: bool,
     /// Truncated sanitized response snippets per probe stage.
     pub raw_snippets: Vec<String>,
+    /// Doc 08 / doc 12 step 2: the decoded answer this port produced, when one was
+    /// decoded. Carried inside Rust only, and skipped on the wire on purpose: the
+    /// content is what the verdict is computed from, and every field that crosses to
+    /// Kotlin is a field Kotlin can re-decide. The classification above reads it; the
+    /// verdict entry point reads it; nothing serialises it.
+    #[serde(skip)]
+    pub answer: Option<AnswerContent>,
 }
 
 impl ProbeReport {
-    fn empty(port: u16) -> Self {
+    /// A report for one port with nothing observed yet. `pub(crate)` so the boundary's
+    /// tests can build a report the way the ladder does instead of naming every field.
+    pub(crate) fn empty(port: u16) -> Self {
         Self {
             port,
             protocol: "unknown".to_string(),
@@ -348,6 +357,7 @@ impl ProbeReport {
             escl_path: None,
             slp_answered: false,
             raw_snippets: Vec::new(),
+            answer: None,
         }
     }
 }
@@ -813,6 +823,13 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
                 .to_string(),
         );
     }
+
+    // Doc 08 / doc 12 step 2: the answer this port produced leaves the ladder with the
+    // report, so the verdict is computed from the content rather than from the protocol
+    // label. The three stages are mutually exclusive - PJL runs only when there is no
+    // GET view and no LPD content - so at most one of these is set and this chain is not
+    // a precedence rule. A host has many ports and the verdict folds over all of them.
+    report.answer = lpd_content.or(pjl_content).or(ipp_content);
 
     // Priors last: they boost the already-computed confidence.
     apply_priors(&mut report, port_u16);
