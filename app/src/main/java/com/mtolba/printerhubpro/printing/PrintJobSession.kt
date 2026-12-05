@@ -96,6 +96,22 @@ class PrintJobSession(
         jobWideOptions = options
     }
 
+    /** Spec 8.52: the options every document without an override takes, as the bridge last set them. */
+    fun jobOptions(): ResolvedOptions = jobWideOptions
+
+    /** Spec 8.52: the overrides this document carries, or null when it takes the job's values. */
+    fun overridesOf(index: Int): DocOptions? = overrides[index]
+
+    /**
+     * A different first document is a different job: nothing picked for the previous one belongs to it.
+     * The job-wide options are kept, because they are the print settings the user chose, not a document.
+     */
+    fun clear() {
+        documents.clear()
+        overrides.clear()
+        outcomes.clear()
+    }
+
     /** Spec 8.52: this document's own options. A missing field means "the job's value". */
     fun setDocumentOptions(index: Int, options: DocOptions): Boolean {
         if (index !in documents.indices) return false

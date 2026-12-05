@@ -127,6 +127,44 @@ const Map<String, Map<String, String>> _pfs = {
     'en': 'Choose a printer',
   },
   'confirmSheetsSuffix': {'ar': 'ورقة', 'en': 'sheets'},
+  // The job over several documents (spec 8.48-8.52). The confirm step is where the job becomes
+  // real: the documents it will send, in the order they will go out, and what each one overrides.
+  'jobDocumentsTitle': {
+    'ar': 'مستندات المهمة',
+    'en': 'Documents in this job',
+  },
+  'jobAddDocument': {
+    'ar': 'إضافة مستند',
+    'en': 'Add document',
+  },
+  'jobOrderNote': {
+    'ar': 'تُطبع المستندات واحدًا بعد الآخر، بالترتيب أعلاه.',
+    'en': 'Documents print one after another, in the order above.',
+  },
+  'jobDocumentCopies': {'ar': 'النسخ', 'en': 'Copies'},
+  'jobMoveUp': {'ar': 'تحريك لأعلى', 'en': 'Move up'},
+  'jobMoveDown': {'ar': 'تحريك لأسفل', 'en': 'Move down'},
+  'jobRemoveDocument': {'ar': 'إزالة المستند', 'en': 'Remove document'},
+  // The undo window is a single-document window: a job's documents go out one after another, so
+  // the screen says why the choice is not offered instead of hiding it without a word.
+  'jobNoHoldNote': {
+    'ar': 'نافذة التراجع للمستند الواحد؛ المهمة متعددة المستندات تُرسل مباشرة.',
+    'en': 'The undo window is for a single document; a multi-document job is sent straight away.',
+  },
+  // The sheet count beside a job is the job's own total, not one document's: the note says so
+  // instead of repeating the single-document arithmetic.
+  'jobEstimateNote': {
+    'ar': 'الإجمالي من المهمة نفسها: مستنداتها بالترتيب، ولكل مستند عدد نسخه.',
+    'en': 'The total comes from the job itself: its documents in order, each with its own copy count.',
+  },
+  'jobStoppedAt': {
+    'ar': 'توقفت المهمة عند "{name}": طُبعت {printed} من {total} مستندًا، والباقي لم يُرسل.',
+    'en': 'The job stopped at "{name}". {printed} of {total} documents printed, the rest were not sent.',
+  },
+  'jobStoppedUnknown': {
+    'ar': 'توقفت المهمة قبل أن تُطبع كل مستنداتها، ولم يُرسل ما بعدها.',
+    'en': 'The job stopped before all of its documents printed, and the documents after it were not sent.',
+  },
   // Live job.
   'liveStatusSourceLabel': {
     'ar': 'مصدر الحالة',

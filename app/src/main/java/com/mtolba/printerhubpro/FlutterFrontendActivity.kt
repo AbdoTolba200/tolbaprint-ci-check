@@ -579,6 +579,18 @@ class FlutterFrontendActivity : FlutterActivity() {
                 result.success(printJob.state())
             }
 
+            FlutterUiBridgeContract.METHOD_SET_PRINT_JOB_OPTIONS -> {
+                // Spec 8.52: the options every document without an override takes. The UI sends the
+                // same numbers it submits, so the state it reads back is the state that prints.
+                printJob.setJobOptions(
+                    com.mtolba.printerhubpro.printing.PrintJobArgs.jobOptions(
+                        jobArgs(call),
+                        printJob.jobOptions()
+                    )
+                )
+                result.success(printJob.state())
+            }
+
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_JOB -> respondAsync(result) {
                 submitPrintJob(call)
             }
@@ -3174,15 +3186,39 @@ class FlutterFrontendActivity : FlutterActivity() {
      */
     private suspend fun submitPrintJob(call: MethodCall): Map<String, Any?> {
         if (printJob.size() == 0) error("EMPTY_JOB: no document in the job")
-        val summary = com.mtolba.printerhubpro.printing.PrintJobRunner.run(printJob) { _, document ->
+        // The call carries the job-wide options. They are kept on the session as well, so a document
+        // without an override resolves against the same numbers, and the state handed back says so.
+        val jobArguments = jobArgs(call)
+        printJob.setJobOptions(
+            com.mtolba.printerhubpro.printing.PrintJobArgs.jobOptions(
+                jobArguments,
+                printJob.jobOptions()
+            )
+        )
+        var lastJobId = ""
+        val summary = com.mtolba.printerhubpro.printing.PrintJobRunner.run(printJob) { index, document ->
             val session = preparePrintSourceSession(Uri.parse(document.uri))
-            outcomeOf(submitPrintPlan(call, session, pageRangeOverride = "All"))
+            // Spec 8.52: this document's own overrides, and only those, laid over the job's arguments.
+            val documentCall = MethodCall(
+                call.method,
+                com.mtolba.printerhubpro.printing.PrintJobArgs.withDocumentOptions(
+                    jobArguments,
+                    printJob.overridesOf(index)
+                )
+            )
+            val answer = submitPrintPlan(documentCall, session, pageRangeOverride = "All")
+            val job = answer["job"]
+            val jobId = (job as? Map<*, *>)?.get("id")?.toString().orEmpty()
+            if (jobId.isNotBlank()) lastJobId = jobId
+            outcomeOf(answer)
         }
         return printJob.state() + mapOf(
             "stoppedAtIndex" to summary.stoppedAtIndex,
             "stoppedAtFileName" to summary.stoppedAtFileName,
             "stoppedReason" to summary.reason,
-            "complete" to summary.complete
+            "complete" to summary.complete,
+            // The last document the run sent: what the live monitor opens, when there is one.
+            "lastJobId" to lastJobId
         )
     }
 
@@ -3225,28 +3261,43 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // Spec 8.48: an append pick adds to the job and answers with the job state. The
                 // single-source session is deliberately left alone here.
                 if (appendToJob) {
-                    printJob.add(
-                        com.mtolba.printerhubpro.printing.PrintJobSession.Document(
-                            uri = session.sourceUri.toString(),
-                            displayName = session.displayName,
-                            mimeType = session.mimeType,
-                            sizeBytes = session.sizeBytes,
-                            pageCount = session.textLayout?.pageCount ?: session.totalPages,
-                            textOnly = !session.isPdf && !session.isImage
-                        )
-                    )
+                    // The job's first document is the one the single-source flow already holds: adding a
+                    // second document must not leave it behind, or the job would print only the new file.
+                    val first = printSourceSession
+                    if (printJob.size() == 0 && first != null) printJob.add(jobDocumentOf(first))
+                    printJob.add(jobDocumentOf(session))
                     return@respondAsync printJob.state()
                 }
+                // A different first document is a different job: the documents picked for the previous
+                // one do not belong to it.
+                printJob.clear()
                 printSourceSession = session
                 lastPreviewFailure = null
                 previewStateMap(session)
             } catch (error: Throwable) {
-                printSourceSession = null
-                lastPreviewFailure = error.message ?: "Failed to prepare source preview"
+                // A failed append leaves the preview where it was: the document the user already chose
+                // is still the one the preview and the single-document submit read.
+                if (!appendToJob) {
+                    printSourceSession = null
+                    lastPreviewFailure = error.message ?: "Failed to prepare source preview"
+                }
                 throw error
             }
         }
     }
+
+    /** One prepared source as a job document (spec 8.48). */
+    private fun jobDocumentOf(
+        session: PrintSourceSession
+    ): com.mtolba.printerhubpro.printing.PrintJobSession.Document =
+        com.mtolba.printerhubpro.printing.PrintJobSession.Document(
+            uri = session.sourceUri.toString(),
+            displayName = session.displayName,
+            mimeType = session.mimeType,
+            sizeBytes = session.sizeBytes,
+            pageCount = session.textLayout?.pageCount ?: session.totalPages,
+            textOnly = !session.isPdf && !session.isImage
+        )
 
     private fun preparePrintSourceSession(originalUri: Uri): PrintSourceSession {
         runCatching {
@@ -3917,8 +3968,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         session.selectedPages = selectedPages
         session.pageRange = normalizedRange
         session.validationError = null
-        // Only the single-source path writes the session back; a job document must not replace it.
-        if (printSourceSession === session) printSourceSession = session
+        // No write-back here: on the single-source path the session passed in already is this one, and
+        // a job document must not replace it.
 
         val selectedProtocol = safeProtocol(call.argument<String>("protocol"))
         val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)

@@ -931,6 +931,25 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return _jobCommand('setDocumentOptions', args);
   }
 
+  /// Spec 8.52: the job-wide options every document without an override takes. Without this the
+  /// core could only know its own defaults, so the per-document numbers this screen shows would not
+  /// be the numbers that print. A null argument keeps the job's current value.
+  Future<bool> setPrintJobOptions({
+    int? copies,
+    bool? duplex,
+    String? colorMode,
+    String? paperSize,
+    int? pagesPerSheet,
+  }) async {
+    final args = <String, dynamic>{};
+    if (copies != null) args['copies'] = copies;
+    if (duplex != null) args['duplex'] = duplex;
+    if (colorMode != null) args['colorMode'] = colorMode;
+    if (paperSize != null) args['paperSize'] = paperSize;
+    if (pagesPerSheet != null) args['pagesPerSheet'] = pagesPerSheet;
+    return _jobCommand('setPrintJobOptions', args);
+  }
+
   /// Spec 8.48/8.51: sends the job's documents one after another, in order. The core stops at the
   /// first document that does not print and answers with what was printed and what was not; the
   /// failure is rethrown so the caller can say which document it was.

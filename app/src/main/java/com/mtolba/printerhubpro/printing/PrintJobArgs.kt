@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.document.DocOptions
+import com.mtolba.printerhubpro.document.ResolvedOptions
 
 /**
  * Spec 8.48-8.52: the arguments the job bridge methods read, in one place.
@@ -16,6 +17,8 @@ object PrintJobArgs {
     const val TO_INDEX = "toIndex"
     const val COPIES = "copies"
     const val DUPLEX = "duplex"
+    /** The submit path's duplex is the printer's own mode name, not a Boolean; see [withDocumentOptions]. */
+    const val DUPLEX_MODE = "duplexMode"
     const val COLOR_MODE = "colorMode"
     const val PAPER_SIZE = "paperSize"
     const val PAGES_PER_SHEET = "pagesPerSheet"
@@ -35,4 +38,43 @@ object PrintJobArgs {
         paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() },
         pagesPerSheet = index(args, PAGES_PER_SHEET)
     )
+
+    /**
+     * Spec 8.52: the job-wide options from a bridge call. A field the caller left out keeps the value the
+     * job already has, so a call that changes the copy count does not silently reset colour or paper.
+     */
+    fun jobOptions(args: Map<String, *>, current: ResolvedOptions): ResolvedOptions = ResolvedOptions(
+        copies = index(args, COPIES)?.takeIf { it > 0 } ?: current.copies,
+        duplex = args[DUPLEX] as? Boolean ?: current.duplex,
+        colorMode = (args[COLOR_MODE] as? String)?.takeIf { it.isNotBlank() } ?: current.colorMode,
+        paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() } ?: current.paperSize,
+        pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet
+    )
+
+    /**
+     * Spec 8.52: one document's submit arguments, with its own overrides laid over the job's.
+     *
+     * Only the fields the document really overrides are replaced, so a document that overrides copies keeps
+     * the job's colour, paper and duplex, and every other document keeps the job's arguments untouched.
+     * Duplex is a Boolean on a document and a printer mode name on the submit: "on" keeps the job's own
+     * duplex mode when that mode is a duplex one, and otherwise names long-edge duplex, which is the mode
+     * every duplex printer this app talks to offers.
+     */
+    fun withDocumentOptions(args: Map<String, *>, options: DocOptions?): Map<String, Any?> {
+        val merged = LinkedHashMap<String, Any?>(args.size + 4)
+        args.forEach { (key, value) -> merged[key] = value }
+        if (options == null) return merged
+        options.copies?.takeIf { it > 0 }?.let { merged[COPIES] = it }
+        options.colorMode?.takeIf { it.isNotBlank() }?.let { merged[COLOR_MODE] = it }
+        options.paperSize?.takeIf { it.isNotBlank() }?.let { merged[PAPER_SIZE] = it }
+        options.duplex?.let { on ->
+            val jobMode = (args[DUPLEX_MODE] as? String).orEmpty()
+            merged[DUPLEX_MODE] = when {
+                !on -> "SIMPLEX"
+                jobMode.startsWith("DUPLEX") -> jobMode
+                else -> "DUPLEX_LONG"
+            }
+        }
+        return merged
+    }
 }

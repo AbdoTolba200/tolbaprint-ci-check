@@ -140,6 +140,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   /// The printer and document the acknowledgement belongs to: see _ackIdentity.
   String _ackKey = '';
 
+  // The multi-document job (spec 8.48-8.52): whether the core has been asked what the job holds,
+  // whether this screen has told it the job's own options, and the last option set it sent, so a
+  // rebuild does not send the same numbers again.
+  bool _jobLoaded = false;
+  bool _jobOptionsSynced = false;
+  String _jobOptionsKey = '';
+
   // The engine's recorded decision for the print on screen: the id, and which
   // print it belongs to. Kept only while that print is unchanged, so a job for
   // another printer, document, page range or copy count never carries the
@@ -171,6 +178,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     _ackKey = _ackIdentity() ?? '';
     _pinController.addListener(_onSecurePinChanged);
     _refreshReleaseDescription();
+    _loadJob();
   }
 
   void _onSecurePinChanged() {
@@ -707,6 +715,242 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return id.startsWith(prefix) ? id.substring(prefix.length) : '';
   }
 
+  /// Asks the core what the job holds. A host that cannot answer leaves the job empty, and the
+  /// screen then shows the single selected document, which is what such a host will print.
+  Future<void> _loadJob() async {
+    await widget.bridge.refreshPrintJobState();
+    if (!mounted) return;
+    setState(() => _jobLoaded = true);
+  }
+
+  /// The documents the core says the job holds, in the order it will send them. Empty when the job
+  /// is empty or the host never answered.
+  List<Map<String, dynamic>> _jobDocuments() {
+    final raw = widget.bridge.printJob['documents'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((document) => Map<String, dynamic>.from(document))
+        .toList(growable: false);
+  }
+
+  /// The copies the core says this document will print, or [fallback] when the answer carries no
+  /// number: a row never shows a count the core did not give.
+  int _documentCopies(Map<String, dynamic> document, int fallback) {
+    final options = document['options'];
+    if (options is Map) {
+      final copies = options['copies'];
+      if (copies is int && copies > 0) return copies;
+    }
+    return fallback;
+  }
+
+  /// Spec 8.52: the core is told the job's own options, so a document without an override resolves
+  /// against the numbers this screen submits instead of the core's defaults. Only a change is sent,
+  /// and only when the job has a document to apply it to.
+  void _syncJobOptions(Map<String, dynamic> draft, PrintSetupVm setup) {
+    if (!_jobLoaded || _jobDocuments().isEmpty) return;
+    final copies = _copiesFor(setup, draft);
+    final colorMode = _draftValue(draft, 'colorMode', 'AUTO');
+    final paperSize = _payloadValue(draft, 'paperSize') ?? '';
+    final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
+    final key = '$copies|$colorMode|$paperSize|$duplex';
+    if (key == _jobOptionsKey) return;
+    _jobOptionsKey = key;
+    widget.bridge
+        .setPrintJobOptions(
+      copies: copies,
+      colorMode: colorMode,
+      paperSize: paperSize.isEmpty ? null : paperSize,
+      duplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
+    )
+        .then((synced) {
+      if (!mounted) return;
+      setState(() => _jobOptionsSynced = synced);
+    });
+  }
+
+  /// Spec 8.48: adds the next document to the job. The core answers with the job state, which is
+  /// what the rows below show; a refused pick leaves the job as it was.
+  Future<void> _addJobDocument() async {
+    await widget.bridge.pickPrintSourceAppend();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Spec 8.49: the order is the user's, and the core moves the document's own options with it.
+  Future<void> _moveJobDocument(int fromIndex, int toIndex) async {
+    await widget.bridge.movePrintSource(fromIndex, toIndex);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Spec 8.48: removes one document from the job; the preview and the single-document submit are
+  /// untouched by it.
+  Future<void> _removeJobDocument(int index) async {
+    await widget.bridge.removePrintSource(index);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Spec 8.52: this document's own copy count. Only this document changes: the job's count and
+  /// every other document keep the number they had.
+  Future<void> _setDocumentCopies(int index, int copies) async {
+    if (copies < kConfirmCopiesMin || copies > kConfirmCopiesMax) return;
+    await widget.bridge.setDocumentOptions(index, copies: copies);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Spec 8.48-8.52: the documents this job will send, in the order they go out, the one option a
+  /// document can override, and the control that adds the next document. With a single document it
+  /// is the same card without the ordering controls: that is where the second one is added.
+  Widget _buildJobSection(
+    AppLocalizations l10n,
+    PrintSetupVm setup,
+    Map<String, dynamic> draft,
+    bool multiDocumentJob,
+  ) {
+    final documents = _jobDocuments();
+    final jobCopies = _copiesFor(setup, draft);
+    final rows = <Widget>[];
+    if (documents.isEmpty) {
+      // Nothing added yet: the one document that will print is the selected source.
+      rows.add(_JobDocumentRow(
+        index: 0,
+        name: setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
+        copies: jobCopies,
+        copiesEditable: false,
+        localeName: l10n.localeName,
+        numeralText: widget.bridge.numeralText,
+      ));
+    } else {
+      for (var i = 0; i < documents.length; i++) {
+        final document = documents[i];
+        final name = '${document['fileName'] ?? ''}'.trim();
+        rows.add(_JobDocumentRow(
+          index: i,
+          name: name.isEmpty ? l10n.setupFileUnspecified : name,
+          // The core's own answer for this document once this screen has told it the job's options;
+          // before that, the job's count, which is what the document would get.
+          copies: _jobOptionsSynced ? _documentCopies(document, jobCopies) : jobCopies,
+          copiesEditable: _jobOptionsSynced && !_submitting,
+          localeName: l10n.localeName,
+          numeralText: widget.bridge.numeralText,
+          onMoveUp: i > 0 && !_submitting ? () => _moveJobDocument(i, i - 1) : null,
+          onMoveDown: i < documents.length - 1 && !_submitting
+              ? () => _moveJobDocument(i, i + 1)
+              : null,
+          onRemove: _submitting ? null : () => _removeJobDocument(i),
+          onCopiesChanged:
+              _jobOptionsSynced && !_submitting ? (next) => _setDocumentCopies(i, next) : null,
+        ));
+      }
+    }
+    return SectionCard(
+      title: pfs(l10n.localeName, 'jobDocumentsTitle'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            rows[i],
+          ],
+          if (multiDocumentJob) ...[
+            const SizedBox(height: 10),
+            Text(
+              pfs(l10n.localeName, 'jobOrderNote'),
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const Key('job-add-document'),
+            onPressed: _submitting ? null : _addJobDocument,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            icon: const Icon(Icons.library_add_outlined),
+            label: Text(pfs(l10n.localeName, 'jobAddDocument')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The arguments a job submit sends. The job-wide options are exactly the ones the
+  /// single-document path sends, so a document without an override prints with the settings on
+  /// screen. The undo window is left off: it holds one document, and a job sends several in a row.
+  Map<String, dynamic> _jobSubmitArguments({
+    required String printerId,
+    required int copies,
+    required String protocol,
+    required String orientation,
+    String? paperSize,
+    required String paperSource,
+    String? quality,
+    required String colorMode,
+    required String duplexMode,
+    required String scalingMode,
+    required String mediaType,
+    required String pageRange,
+    String? requestTraceId,
+    String? decisionId,
+  }) {
+    return <String, dynamic>{
+      if (requestTraceId != null && requestTraceId.isNotEmpty) 'requestTraceId': requestTraceId,
+      if (decisionId != null && decisionId.isNotEmpty) 'decisionId': decisionId,
+      'printerId': printerId,
+      'copies': copies,
+      'protocol': protocol,
+      'orientation': orientation,
+      if (paperSize != null && paperSize.trim().isNotEmpty) 'paperSize': paperSize.trim(),
+      'paperSource': paperSource,
+      if (quality != null && quality.trim().isNotEmpty) 'quality': quality.trim(),
+      'colorMode': colorMode,
+      'duplexMode': duplexMode,
+      'scalingMode': scalingMode,
+      'mediaType': mediaType,
+      'pageRange': pageRange,
+    };
+  }
+
+  /// What the job's own answer means. Only complete = true counts as the whole job printing;
+  /// anything else says which document stopped the run and that the ones after it were not sent.
+  /// Returns true when every document printed, so the caller clears the secure-print field.
+  Future<bool> _finishJobSubmit(Map<String, dynamic> response, AppLocalizations l10n) async {
+    final complete = response['complete'] == true;
+    final printed = response['printedDocuments'];
+    final total = response['documentCount'] ?? _jobDocuments().length;
+    if (complete) {
+      final jobId = '${response['lastJobId'] ?? ''}'.trim();
+      // Nothing to clear on a screen that is already gone, and a disposed controller must not be
+      // touched: a job that printed is still not worth a crash on the way out.
+      if (!mounted) return false;
+      setState(() => _submitting = false);
+      if (jobId.isNotEmpty) widget.bridge.selectJob(jobId);
+      widget.setSection(AppSection.liveJob);
+      return true;
+    }
+    final stopped = '${response['stoppedAtFileName'] ?? ''}'.trim();
+    // The code and the host's own words stay in the log for a bug report; the screen says what the
+    // user can act on instead.
+    debugPrint('[print_confirm] job stopped at ${response['stoppedAtIndex']}: '
+        '${response['stoppedReason']} (printed $printed/$total)');
+    if (!mounted) return false;
+    setState(() {
+      _submitting = false;
+      // A document may already have printed: the next Print asks about the printer first.
+      _needsPrinterAck = true;
+      _submitError = stopped.isEmpty
+          ? pfs(l10n.localeName, 'jobStoppedUnknown')
+          : pfsFmt(l10n.localeName, 'jobStoppedAt', values: {
+              'name': stopped,
+              'printed': '${printed ?? 0}',
+              'total': '$total',
+            });
+    });
+    return false;
+  }
+
   Future<void> _runFromController() async {
     final setup = await _ensureSetupFuture();
     if (!mounted) return;
@@ -804,30 +1048,67 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // The engine's decision trail: record what this print is about to use and
       // carry its id on the submit, so the job and the decision it followed are
       // one record. Optional — a host that cannot write a record still prints.
-      final decisionId =
-          await _decisionIdFor(printerId, setup, draft, rangeOverride);
+      // A job is several documents, and the record is written for one: sending its id with a job
+      // would claim the job is the print the record describes, so a job submits without one.
+      // Spec 8.48/8.51: with more than one document the confirm step submits the job, which sends
+      // them in the order shown; with one it takes the single-source path, exactly as before.
+      final submitsJob = _jobDocuments().length >= 2;
+      final decisionId = submitsJob
+          ? null
+          : await _decisionIdFor(printerId, setup, draft, rangeOverride);
       if (!mounted) return;
       // 20s watchdog: a wedged host must surface as an honest inline failure
       // and re-enable the submit button, never leave it disabled forever.
-      final response = await widget.bridge
-          .submitPrintPlan(
-        printerId: printerId,
-        copies: _copiesFor(setup, draft),
-        protocol: _draftValue(draft, 'protocol', 'AUTO'),
-        orientation: _draftValue(draft, 'orientation', 'PORTRAIT'),
-        paperSize: _payloadValue(draft, 'paperSize'),
-        paperSource: _draftValue(draft, 'paperSource', 'AUTO'),
-        quality: _payloadValue(draft, 'quality'),
-        colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
-        duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
-        scalingMode: _draftValue(draft, 'scalingMode', ''),
-        mediaType: _draftValue(draft, 'mediaType', 'Auto'),
-        pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
-        requestTraceId: traceId,
-        decisionId: decisionId,
-        holdSeconds: _holdSeconds,
-      ).timeout(const Duration(seconds: 20));
+      final Map<String, dynamic> response;
+      if (submitsJob) {
+        response = await widget.bridge
+                .submitPrintJob(_jobSubmitArguments(
+                  printerId: printerId,
+                  copies: _copiesFor(setup, draft),
+                  protocol: _draftValue(draft, 'protocol', 'AUTO'),
+                  orientation: _draftValue(draft, 'orientation', 'PORTRAIT'),
+                  paperSize: _payloadValue(draft, 'paperSize'),
+                  paperSource: _draftValue(draft, 'paperSource', 'AUTO'),
+                  quality: _payloadValue(draft, 'quality'),
+                  colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
+                  duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
+                  scalingMode: _draftValue(draft, 'scalingMode', ''),
+                  mediaType: _draftValue(draft, 'mediaType', 'Auto'),
+                  pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
+                  requestTraceId: traceId,
+                  decisionId: decisionId,
+                ))
+                .timeout(const Duration(seconds: 20)) ??
+            const <String, dynamic>{};
+      } else {
+        response = await widget.bridge
+            .submitPrintPlan(
+          printerId: printerId,
+          copies: _copiesFor(setup, draft),
+          protocol: _draftValue(draft, 'protocol', 'AUTO'),
+          orientation: _draftValue(draft, 'orientation', 'PORTRAIT'),
+          paperSize: _payloadValue(draft, 'paperSize'),
+          paperSource: _draftValue(draft, 'paperSource', 'AUTO'),
+          quality: _payloadValue(draft, 'quality'),
+          colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
+          duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
+          scalingMode: _draftValue(draft, 'scalingMode', ''),
+          mediaType: _draftValue(draft, 'mediaType', 'Auto'),
+          pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
+          requestTraceId: traceId,
+          decisionId: decisionId,
+          holdSeconds: _holdSeconds,
+        ).timeout(const Duration(seconds: 20));
+      }
       if (!mounted) return;
+
+      // A job answers with what printed and what did not, never with submitted = true: its own
+      // answer decides, and the single-document branches below never see it.
+      if (submitsJob) {
+        settled = true;
+        sent = await _finishJobSubmit(response, l10n);
+        return;
+      }
 
       // A held submit is not a failure: the engine accepted the job and is
       // holding it, so it must never reach the error branches below.
@@ -1066,8 +1347,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
             });
           }
           final draft = widget.bridge.printDraft;
+          // Spec 8.52: the job's own options follow the draft, so the per-document numbers this
+          // screen shows are the ones the core would send.
+          _syncJobOptions(draft, setup);
+          final multiDocumentJob = _jobDocuments().length >= 2;
           final copies = _copiesFor(setup, draft);
           final sheets = estimateSheets(setup, copies);
+          // A job's total is the core's own: the single-source estimate counts one document, and
+          // showing it beside a job of three would be a number that is not what prints.
+          final jobTotalSheets = multiDocumentJob ? widget.bridge.printJob['totalSheets'] : null;
+          final shownSheets =
+              multiDocumentJob ? (jobTotalSheets is int ? jobTotalSheets : null) : sheets;
           // A held job still belongs to the app: sending another one behind it
           // is how a duplicate page comes out of the printer.
           final canSubmitNow =
@@ -1234,7 +1524,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                             color: TolbaColors.primary.withValues(alpha: 0.07),
                             borderRadius: BorderRadius.circular(TolbaRadius.md),
                           ),
-                          child: sheets == null
+                          child: shownSheets == null
                               ? Row(
                                   children: [
                                     const Icon(Icons.help_outline_rounded,
@@ -1265,7 +1555,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                                           ),
                                         ),
                                         Text(
-                                          widget.bridge.numeralText('$sheets'),
+                                          widget.bridge.numeralText('$shownSheets'),
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w900, fontSize: 22),
                                         ),
@@ -1278,7 +1568,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      pfs(l10n.localeName, 'confirmEstimateNote'),
+                                      pfs(l10n.localeName,
+                                          multiDocumentJob ? 'jobEstimateNote' : 'confirmEstimateNote'),
                                       style: Theme.of(context).textTheme.labelSmall,
                                     ),
                                   ],
@@ -1287,6 +1578,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  // The job (spec 8.48-8.52): the documents it will send, in the order they go out,
+                  // and the one option a document can override. Shown for a single document too,
+                  // because that is where the second one is added.
+                  _buildJobSection(l10n, setup, draft, multiDocumentJob),
                   const SizedBox(height: 16),
                   // Where the selected printer is, before the user confirms (50.29, 50.31).
                   PrinterNoteLine(note: printer?.notes, localeName: l10n.localeName, emphasis: true),
@@ -1466,7 +1762,15 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     ),
                   ],
                   // The undo window is a choice; it starts at ten seconds and can be turned off.
-                  if (_holdId == null) ...[
+                  // A multi-document job has no window: its documents go out one after another, and
+                  // holding each of them is not one action the user could undo.
+                  if (_holdId == null && multiDocumentJob) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      pfs(l10n.localeName, 'jobNoHoldNote'),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ] else if (_holdId == null) ...[
                     const SizedBox(height: 16),
                     Text(undoHoldText(l10n.localeName, 'holdWindowLabel'),
                         style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -1682,6 +1986,149 @@ class _ConfirmCopiesRow extends StatelessWidget {
             tooltip: a11yLabel(context, 'more'),
             onPressed: copies < kConfirmCopiesMax ? () => onChanged(copies + 1) : null,
             icon: const Icon(Icons.add_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One document in the job (spec 8.48-8.52): its place in the order, its name, the two controls that
+/// move it, the one that removes it, and the copy count only this document prints with.
+///
+/// A control that is not offered is absent rather than disabled-with-no-reason: the first document
+/// has nothing above it, the last nothing below it, and a host that cannot hold the job's own options
+/// has no per-document count to change.
+class _JobDocumentRow extends StatelessWidget {
+  const _JobDocumentRow({
+    super.key,
+    required this.index,
+    required this.name,
+    required this.copies,
+    required this.copiesEditable,
+    required this.localeName,
+    required this.numeralText,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.onRemove,
+    this.onCopiesChanged,
+  });
+
+  final int index;
+  final String name;
+  final int copies;
+  final bool copiesEditable;
+  final String localeName;
+  final String Function(String) numeralText;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final VoidCallback? onRemove;
+  final void Function(int copies)? onCopiesChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(TolbaRadius.md),
+        border: Border.all(color: theme.colorScheme.outline.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: TolbaColors.primary.withValues(alpha: 0.12),
+                ),
+                child: Text(
+                  numeralText('${index + 1}'),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  name,
+                  key: ValueKey('job-doc-$index-name'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
+              if (onMoveUp != null)
+                IconButton(
+                  key: ValueKey('job-doc-$index-up'),
+                  tooltip: pfs(localeName, 'jobMoveUp'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onMoveUp,
+                  icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                ),
+              if (onMoveDown != null)
+                IconButton(
+                  key: ValueKey('job-doc-$index-down'),
+                  tooltip: pfs(localeName, 'jobMoveDown'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onMoveDown,
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                ),
+              if (onRemove != null)
+                IconButton(
+                  key: ValueKey('job-doc-$index-remove'),
+                  tooltip: pfs(localeName, 'jobRemoveDocument'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onRemove,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  pfs(localeName, 'jobDocumentCopies'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ),
+              if (copiesEditable)
+                IconButton(
+                  key: ValueKey('job-doc-$index-copies-decrement'),
+                  tooltip: a11yLabel(context, 'fewer'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: copies > kConfirmCopiesMin
+                      ? () => onCopiesChanged?.call(copies - 1)
+                      : null,
+                  icon: const Icon(Icons.remove_rounded, size: 18),
+                ),
+              Semantics(
+                label: pfs(localeName, 'jobDocumentCopies'),
+                value: numeralText('$copies'),
+                excludeSemantics: true,
+                child: Text(
+                  numeralText('$copies'),
+                  key: ValueKey('job-doc-$index-copies'),
+                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                ),
+              ),
+              if (copiesEditable)
+                IconButton(
+                  key: ValueKey('job-doc-$index-copies-increment'),
+                  tooltip: a11yLabel(context, 'more'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: copies < kConfirmCopiesMax
+                      ? () => onCopiesChanged?.call(copies + 1)
+                      : null,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                ),
+            ],
           ),
         ],
       ),

@@ -21,9 +21,13 @@ class Row32_3LayoutCapabilitiesTest {
     }
 
     @Test fun scalingNamesMapAndUnmappableOnesAreDropped() {
-        assertEquals(listOf("fit", "actual"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fit,none,fill")).scalings)
+        // fill is a name the engine has (spec 8.21), so it survives beside fit and none. The order is the
+        // printer's own keyword order, which is why fill comes after actual here. "auto" still has no name
+        // and is still dropped, which is what this case is for, so the last line keeps it on its own.
+        assertEquals(listOf("fit", "actual", "fill"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fit,none,fill")).scalings)
         assertEquals(listOf("fit"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto-fit")).scalings)
-        assertNull(IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fill")).scalings)
+        assertEquals(listOf("fill"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fill")).scalings)
+        assertNull(IppLayoutCapabilities.from(a("print-scaling-supported" to "auto")).scalings)
     }
 
     @Test fun customIsNeverInvented() {
