@@ -14,11 +14,14 @@
 # the only proof those rows can ever have.
 #
 #
-# What a green run here means, and does not mean: it catches compile regressions in the acceptance files and it
-# runs the ones that are not @Ignore. It does not prove the rows. Nine of the ten files are @Ignore with their
-# hardware requirement named in the annotation, so on an emulator they are inert by design and a green androidtest
-# says nothing about rows 38.16 to 38.23. Reading a green here as "those rows are proven" is the one expensive
-# mistake this file can cause. Do not remove or weaken an @Ignore to make the suite look busier.
+# What a green run here means, and does not mean: it catches compile regressions in the acceptance files, and it
+# proves the tests that actually run. Some of them do run on an emulator. Of the eight Row38_16 to Row38_23 files,
+# five carry an un-ignored @Test that runs against constructed objects with no printer - 38.16, 38.17, 38.18 and
+# 38.21 have one each and 38.22 has two - and each file's own KDoc says which half of its clause the emulator test
+# proves. Three files, 38.19, 38.20 and 38.23, are fully @Ignore, each naming the device it needs, and those prove
+# nothing here. So a green run proves the running ones only: read it as "the emulator half holds", never as "the
+# rows are proven", and never as "nothing here ran". Do not remove or weaken an @Ignore to make the suite look
+# busier - that instruction matters more now that ignoring is the minority rather than the rule.
 #
 # It does not run on every push. It runs when app/src/androidTest changes, when this file changes,
 # and on workflow_dispatch, which is how a batch run asks for it. A flaky job that runs constantly
@@ -132,26 +135,41 @@ jobs:
 
           try:
               files = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
-              rows = []
+              # Grouped by the classname on each <testcase>, not by the suite name: AGP writes the results in a
+              # shape where one file can carry tests from several classes, and a table that reported the suite
+              # name would say "DiscoverySubnetChoiceTest, 20 tests" for the whole run and name nobody's failure.
+              per_class = {}
               total_t = total_f = total_e = total_s = 0
               for f in files:
                   try:
                       root = ET.parse(f).getroot()
-                  except Exception as exc:
-                      rows.append(f'| {os.path.basename(f)} | UNREADABLE | - | - | - |')
+                  except Exception:
+                      per_class.setdefault('UNREADABLE ' + os.path.basename(f), [0, 0, 0, 0])
                       continue
-                  # A single <testsuite> or a <testsuites> wrapper, depending on the AGP version.
-                  suites = [root] if root.tag == 'testsuite' else list(root)
-                  for suite in suites:
-                      if suite.tag != 'testsuite':
-                          continue
-                      t = int(suite.get('tests', 0)); fl = int(suite.get('failures', 0))
-                      er = int(suite.get('errors', 0)); sk = int(suite.get('skipped', 0))
-                      total_t += t; total_f += fl; total_e += er; total_s += sk
-                      rows.append(f'| {suite.get("name", os.path.basename(f))} | {"PASS" if (fl + er) == 0 else "FAIL"} | {t} | {fl + er} | {sk} |')
+                  for case in root.iter('testcase'):
+                      cls = case.get('classname') or case.get('class') or os.path.basename(f)
+                      row = per_class.setdefault(cls, [0, 0, 0, 0])
+                      row[0] += 1
+                      failed = case.find('failure') is not None or case.find('error') is not None
+                      skipped = case.find('skipped') is not None
+                      if failed:
+                          row[1] += 1
+                      elif skipped:
+                          row[3] += 1
+                  # A suite that reports counts but carries no <testcase> children still has to be visible.
+                  for suite in ([root] if root.tag == 'testsuite' else list(root)):
+                      if suite.tag == 'testsuite' and not list(suite.iter('testcase')):
+                          name = suite.get('name', os.path.basename(f))
+                          row = per_class.setdefault(name, [0, 0, 0, 0])
+                          row[0] += int(suite.get('tests', 0))
+                          row[1] += int(suite.get('failures', 0)) + int(suite.get('errors', 0))
+                          row[3] += int(suite.get('skipped', 0))
+              rows = []
+              for cls in sorted(per_class):
+                  t, fl, sk = per_class[cls][0], per_class[cls][1], per_class[cls][3]
+                  total_t += t; total_f += fl; total_s += sk
+                  rows.append(f'| {cls} | {"PASS" if fl == 0 else "FAIL"} | {t} | {fl} | {sk} |')
           except Exception:
-              # The tests may have passed or failed; this step could not read them. Say that in those words,
-              # so nobody reads a reporting bug as a test failure or, worse, as a pass.
               write(['### Instrumented tests: REPORTING STEP FAILED', '',
                      '**This is not a test result.** The instrumented run may have passed or failed - this step '
                      'could not read its output. Fix the reporting step before reading anything into this run.', '',
