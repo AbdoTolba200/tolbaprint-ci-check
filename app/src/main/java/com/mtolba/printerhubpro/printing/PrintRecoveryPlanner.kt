@@ -370,6 +370,7 @@ object PrintRecoveryPlanner {
             add("splitAcrossPrinters=$splitAcrossPrinters orderPreserved=$orderPreserved duplicateRisk=$duplicateRisk")
             add("mismatches=${settingMismatches.joinToString("; ") { "${it.setting}:${it.material}" }}")
             add("approval=$needsApproval auto=$autoAllowed")
+            add("alternatePrinter=${alternatePrinterIdOf(originalPrinterId, targetPrinter?.printerId)}")
             if (evidenceSources.isNotEmpty()) add("evidenceSources=${evidenceSources.joinToString(",")}")
             evidenceGaps.forEach { add("evidenceGap=$it") }
         }
@@ -398,6 +399,30 @@ object PrintRecoveryPlanner {
             evidenceGaps = evidenceGaps
         )
     }
+
+    /**
+     * 34.25: the printer a plan continues on when it is not the original, else "none" (the original, or no target at
+     * all), else "not recorded" when the original printer is unknown. A bare id never stands for "alternate" without
+     * the comparison, so the audit says which case it is.
+     */
+    fun alternatePrinterIdOf(originalPrinterId: String, targetPrinterId: String?): String = when {
+        targetPrinterId.isNullOrBlank() -> "none"
+        originalPrinterId.isBlank() -> "not recorded"
+        targetPrinterId == originalPrinterId -> "none"
+        else -> targetPrinterId
+    }
+
+    /**
+     * 34.25: the audit that goes on the checkpoint when the user answers. [Plan.audit] is written before anyone
+     * answers, so it cannot hold the answer; this adds it, and the alternate printer the answer was about, as the last
+     * lines. Every call that records an answer must store this list and not the bare plan.audit.
+     * [kind] names which question was answered, so the second confirmation to resend unconfirmed pages is told apart.
+     */
+    fun auditWithAnswer(plan: Plan, approved: Boolean, kind: String = "recovery plan"): List<String> =
+        plan.audit + listOf(
+            "userAnswer=${if (approved) "APPROVED" else "DECLINED"} question=$kind explicit=true",
+            "answeredAlternatePrinter=${alternatePrinterIdOf(plan.originalPrinterId, plan.targetPrinterId)}"
+        )
 
     /**
      * 34.14: the plan path for a job the journal holds. Evidence is collected here, from the journal's three marks

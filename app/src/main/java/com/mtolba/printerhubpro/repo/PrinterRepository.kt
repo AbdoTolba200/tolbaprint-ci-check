@@ -2373,7 +2373,10 @@ class PrinterRepository(
         }
         val alternative = target?.takeIf { it.isNotBlank() && it != originalPrinterId }
         val answer = if (approved) com.mtolba.printerhubpro.printing.ApprovalAnswer.APPROVED else com.mtolba.printerhubpro.printing.ApprovalAnswer.DECLINED
-        val recorded = jobJournal.recordApproval(originalKey, answer, alternative, plan.audit)
+        val recorded = jobJournal.recordApproval(
+            originalKey, answer, alternative,
+            com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.auditWithAnswer(plan, approved)
+        )
         if (!recorded) return Result.failure(RecoveryPartRefused("JOURNAL_WRITE_FAILED", "The answer could not be recorded on the job."))
         // 50.45: one line per answer recorded, beside the plan line, naming the decision, its source and how many
         // units it approves. Written only after the journal took the answer, so the log never claims a decision the
@@ -2422,7 +2425,7 @@ class PrinterRepository(
             originalKey,
             com.mtolba.printerhubpro.printing.ApprovalAnswer.APPROVED,
             target?.takeIf { it.isNotBlank() && it != originalPrinterId },
-            plan.audit
+            com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.auditWithAnswer(plan, true, "resend unconfirmed pages")
         )
         if (!recorded) return Result.failure(RecoveryPartRefused("JOURNAL_WRITE_FAILED", "The answer could not be recorded on the job."))
         // The record line goes before the send, so a send that then fails still leaves the approval and its count in
