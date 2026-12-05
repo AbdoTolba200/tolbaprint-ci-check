@@ -4367,6 +4367,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             "messageKey" to com.mtolba.printerhubpro.flutter.DiscoveryMessage.key(printers.size, onlineCount, scanFailed),
             "messageDetail" to com.mtolba.printerhubpro.flutter.DiscoveryMessage.detail(scanFailed, scanError),
             "timeline" to timeline,
+            // A2: what the last sweep covered, or null when no sweep has run this session.
+            "coverage" to FlutterUiBridgeMapper.sweepCoveragePayload(repo.lastSweepReport),
             // M3: real scanNow pipeline stages (pending before the first scan of the session).
             "stages" to stagesPayload(
                 discoveryStageRecords.ifEmpty { buildDiscoveryStages(settings, printers) }
