@@ -441,6 +441,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     Map<String, dynamic> draft,
   ) async {
     final shown = _shownDecision;
+    // Row 30.6: the user kept a printer the engine ruled out. Not blocked and never swapped, but Print does not proceed
+    // on the inline line alone: the user confirms with the engine's reasons in front of them.
+    final ruledOut = ruledOutSelection(shown, printerId);
+    if (ruledOut != null) {
+      final proceed = await showRuledOutChoiceDialog(context, ruledOut);
+      return mounted && proceed;
+    }
     // Only re-check the plan that is actually being sent: if the engine
     // suggested another printer and the user kept theirs, there is no plan to
     // confirm for this job.

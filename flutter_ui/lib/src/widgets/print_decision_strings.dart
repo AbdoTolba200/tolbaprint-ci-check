@@ -33,6 +33,15 @@ const Map<String, Map<String, String>> _pd = {
     'ar': 'الطابعة التي اخترتها لا تصلح لهذه المهمة الآن. لم تُستبدل تلقائياً، والقرار لك.',
     'en': 'The printer you selected cannot take this job right now. It was not replaced automatically. The decision is yours.',
   },
+  // Row 30.6: shown when Print is pressed on a printer the engine ruled out. Print anyway or go back; nothing is swapped.
+  'ruledOutTitle': {'ar': 'المحرّك لا يتوقع أن تطبع هذه الطابعة المهمة', 'en': 'The engine does not expect this printer to take the job'},
+  'ruledOutBody': {
+    'ar': 'السبب الذي ذكره المحرّك:',
+    'en': 'The reasons the engine gave:',
+  },
+  'ruledOutNoReason': {'ar': 'لم يذكر المحرّك سبباً.', 'en': 'The engine gave no reason.'},
+  'ruledOutPrintAnyway': {'ar': 'اطبع على أي حال', 'en': 'Print anyway'},
+  'ruledOutGoBack': {'ar': 'رجوع', 'en': 'Go back'},
   'useSuggested': {'ar': 'استخدام هذه الطابعة', 'en': 'Use this printer'},
   'engineText': {
     'ar': 'شرح من محرّك الطباعة',

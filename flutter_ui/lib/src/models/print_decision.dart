@@ -181,3 +181,15 @@ DecisionMemory decisionMemoryFor({
     previouslyNeedsConfirmation: samePrinter && shown.needsUserConfirmation ? true : null,
   );
 }
+
+/// Row 30.6: the engine's rejected candidate for the printer the user selected, or null.
+/// Null when there is no plan, no selection, or the selected printer is not ruled out (an eligible printer is
+/// never reported, even if some stale list also names it). Only what the engine said counts: no plan means no claim.
+DecisionCandidate? ruledOutSelection(PrintDecisionVm? shown, String selectedPrinterId) {
+  if (shown == null || selectedPrinterId.isEmpty) return null;
+  if (shown.eligible.any((c) => c.printerId == selectedPrinterId)) return null;
+  for (final c in shown.rejected) {
+    if (c.printerId == selectedPrinterId) return c;
+  }
+  return null;
+}

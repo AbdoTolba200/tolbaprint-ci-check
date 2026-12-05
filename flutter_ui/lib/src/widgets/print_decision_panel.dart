@@ -284,3 +284,49 @@ Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> 
   );
   return ok == true;
 }
+
+/// Row 30.6: raised when Print is pressed on a printer the engine ruled out. The inline line in the plan panel can be
+/// scrolled past, so this one cannot. Returns true only on an explicit "print anyway"; closing it any other way is "go back".
+/// It never selects or swaps a printer.
+Future<bool> showRuledOutChoiceDialog(BuildContext context, DecisionCandidate printer) async {
+  final lang = Localizations.localeOf(context).languageCode;
+  String t(String k) => decisionText(lang, k);
+  final name = printer.name.isEmpty ? printer.printerId : printer.name;
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('ruled-out-dialog'),
+      title: Text(t('ruledOutTitle')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(t('ruledOutBody')),
+            const SizedBox(height: 6),
+            if (printer.reasons.isEmpty)
+              Text(t('ruledOutNoReason'))
+            else
+              for (final r in printer.reasons) Text(r, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('ruled-out-back'),
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(t('ruledOutGoBack')),
+        ),
+        FilledButton(
+          key: const ValueKey('ruled-out-anyway'),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(t('ruledOutPrintAnyway')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
