@@ -38,6 +38,44 @@ printf '%s\n' "$RIG_SHA" > "$ARTIFACTS/rig-sha.txt"
 . "$LIB"
 . "$HERE/_common.sh"
 
+# preflight, overridden on purpose. The shared one fails the run when the accessibility tree
+# is bare, which on a fresh image is the difference between a wasted boot and a named answer.
+# This version tries the one thing that makes Flutter publish its semantics - an accessibility
+# service switched on by adb - and records which of the three routes it took. TalkBack here is
+# a switch, not a claim about the app: if it interferes with taps, the step's own verdicts say
+# so; it never turns a failure into a pass.
+preflight() {
+  local route pid
+  if ui semantics > "$ARTIFACTS/semantics.txt" 2>&1; then
+    route="readable with no accessibility service"
+  else
+    adb shell settings put secure enabled_accessibility_services \
+      com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService > /dev/null 2>&1
+    adb shell settings put secure accessibility_enabled 1 > /dev/null 2>&1
+    sleep 2
+    # Flutter publishes semantics when the service attaches; a relaunch makes that reliable.
+    adb shell am force-stop "$PACKAGE" > /dev/null 2>&1
+    adb shell am start -W -n "$PACKAGE/$FRONTEND" > /dev/null 2>&1
+    sleep 4
+    if ui semantics > "$ARTIFACTS/semantics-after-a11y.txt" 2>&1; then
+      route="required the accessibility service to be enabled (TalkBack switched on by adb, app relaunched)"
+    else
+      fail preflight "the accessibility tree is bare with no accessibility service, and still \
+bare after enabling com.google.android.marvin.talkback and relaunching the app. This image \
+exposes no Flutter semantics by either route, so no selector in this step can match anything. \
+Trees: $ARTIFACTS/semantics.txt and $ARTIFACTS/semantics-after-a11y.txt"
+      return 1
+    fi
+  fi
+  pid=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r\n')
+  if [ -z "$pid" ]; then
+    fail preflight "the app is not running: pidof $PACKAGE returned nothing"
+    return 1
+  fi
+  pass preflight "semantics: $route; $PACKAGE pid $pid"
+  dismiss_onboarding
+}
+
 # clear_permission_dialog: neither lib.sh nor steps/_common.sh defines this today, and
 # both this step and discovery-sweep.sh call it. Without a definition the shell prints
 # "command not found" and carries on, so a permission dialog would simply stay on screen
