@@ -87,6 +87,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get articleErrUse =>
+
+  @override
+  String get sectionsMore => 'More';
+
+  @override
+  String get sectionsSheetTitle => 'All sections';
       'The PDF was prepared but could not be opened in the print flow.';
 
   @override

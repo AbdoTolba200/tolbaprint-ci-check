@@ -4219,6 +4219,18 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.'**
   String get articleErrUse;
+
+  /// No description provided for @sectionsMore.
+  ///
+  /// In ar, this message translates to:
+  /// **'المزيد'**
+  String get sectionsMore;
+
+  /// No description provided for @sectionsSheetTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'كل الأقسام'**
+  String get sectionsSheetTitle;
 }
 
 class _AppLocalizationsDelegate

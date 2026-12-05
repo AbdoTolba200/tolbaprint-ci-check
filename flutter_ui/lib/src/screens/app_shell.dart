@@ -40,6 +40,48 @@ class TolbaAppShell extends StatelessWidget {
   int _criticalAlertCount() =>
       bridge.alerts.where((a) => a.severity.toLowerCase() == 'critical').length;
 
+  /// Row 19.1: the compact bar's "More" entry, which lists every secondary destination.
+  ///
+  /// This file's own header says every section stays reachable, and until now the secondary
+  /// destinations were drawn only by the wide rail, so on a compact layout Presets, Alerts,
+  /// Diagnostics, Scan center, Manual add and the rest could not be opened at all. The sheet uses
+  /// [destinationLabel], the same labels the rail shows, so the two layouts cannot drift.
+  Future<void> _openAllSections(
+    BuildContext context,
+    List<AppDestination> secondary,
+    void Function(AppSection) setSection,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                l10n.sectionsSheetTitle,
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+            ),
+            for (final d in secondary)
+              ListTile(
+                key: ValueKey<String>('all-sections-${d.section.name}'),
+                leading: Icon(d.icon),
+                title: Text(destinationLabel(l10n, d)),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  setSection(d.section);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // App level, once per session: holds the app lost (e.g. after a process
@@ -48,8 +90,10 @@ class TolbaAppShell extends StatelessWidget {
     bridge.ensureDroppedUndoHoldsLoaded();
     final width = MediaQuery.of(context).size.width;
     final useRail = !TolbaBreakpoints.isCompact(width);
+    final l10n = AppLocalizations.of(context);
     final primary = destinations.where((d) => d.group == 'main').toList(growable: false);
     final secondary = destinations.where((d) => d.group == 'secondary').toList(growable: false);
+    final primaryIndex = primary.indexWhere((d) => d.section == activeSection);
     final criticalAlerts = _criticalAlertCount();
     final isHome = activeSection == AppSection.dashboard;
 
@@ -135,26 +179,40 @@ class TolbaAppShell extends StatelessWidget {
                 child: NavigationBar(
                   height: 80,
                   elevation: 0,
-                  selectedIndex: primary.indexWhere((d) => d.section == activeSection) >= 0
-                      ? primary.indexWhere((d) => d.section == activeSection)
-                      : 0,
-                  onDestinationSelected: (value) => setSection(primary[value].section),
-                  destinations: primary.map((d) {
-                    // Compact surfaces have no alerts tab — surface pending
-                    // critical alerts on Home, where the alerts section lives.
-                    final badgeForHome = d.section == AppSection.dashboard && criticalAlerts > 0;
-                    return NavigationDestination(
-                      icon: badgeForHome
-                          ? _BadgeIcon(icon: d.icon, count: criticalAlerts, size: 26)
-                          : Icon(d.icon, size: 26),
-                      selectedIcon: badgeForHome
-                          ? _BadgeIcon(icon: d.icon, count: criticalAlerts, size: 26, tint: TolbaColors.primary)
-                          // One indicator only: the bar's own pill. A second filled circle behind the
-                          // icon made an offset blob that stuck out past the icon.
-                          : Icon(d.icon, size: 26, color: TolbaColors.primary),
-                      label: destinationLabel(AppLocalizations.of(context), d),
-                    );
-                  }).toList(growable: false),
+                  // Row 19.1: a secondary section highlights the "More" entry, so the bar still
+                  // says where the user is instead of falling back to Home.
+                  selectedIndex: primaryIndex >= 0 ? primaryIndex : primary.length,
+                  onDestinationSelected: (value) {
+                    if (value >= primary.length) {
+                      _openAllSections(context, secondary, setSection);
+                      return;
+                    }
+                    setSection(primary[value].section);
+                  },
+                  destinations: <Widget>[
+                    ...primary.map((d) {
+                      // Compact surfaces have no alerts tab — surface pending
+                      // critical alerts on Home, where the alerts section lives.
+                      final badgeForHome = d.section == AppSection.dashboard && criticalAlerts > 0;
+                      return NavigationDestination(
+                        icon: badgeForHome
+                            ? _BadgeIcon(icon: d.icon, count: criticalAlerts, size: 26)
+                            : Icon(d.icon, size: 26),
+                        selectedIcon: badgeForHome
+                            ? _BadgeIcon(icon: d.icon, count: criticalAlerts, size: 26, tint: TolbaColors.primary)
+                            // One indicator only: the bar's own pill. A second filled circle behind the
+                            // icon made an offset blob that stuck out past the icon.
+                            : Icon(d.icon, size: 26, color: TolbaColors.primary),
+                        label: destinationLabel(l10n, d),
+                      );
+                    }),
+                    // Row 19.1: the secondary destinations, reachable on a phone too.
+                    NavigationDestination(
+                      key: const ValueKey('nav-more-sections'),
+                      icon: const Icon(Icons.more_horiz_rounded, size: 26),
+                      label: l10n.sectionsMore,
+                    ),
+                  ],
                 ),
               ),
             ),

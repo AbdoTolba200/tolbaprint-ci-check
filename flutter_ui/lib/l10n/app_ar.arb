@@ -1102,5 +1102,7 @@
     }
   },
   "modelPhotoNoMatch": "لم يتطابق أي موديل مرشح مع هذه الصورة.",
-  "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل."
+  "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل.",
+  "sectionsMore": "المزيد",
+  "sectionsSheetTitle": "كل الأقسام"
 }

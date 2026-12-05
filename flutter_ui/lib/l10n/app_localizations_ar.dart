@@ -87,6 +87,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get articleErrUse =>
+
+  @override
+  String get sectionsMore => 'المزيد';
+
+  @override
+  String get sectionsSheetTitle => 'كل الأقسام';
       'جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.';
 
   @override

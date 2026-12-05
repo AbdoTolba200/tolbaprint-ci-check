@@ -882,5 +882,7 @@
   "modelPhotoCaptured": "Photo captured ({bytes} bytes)",
   "modelPhotoError": "Could not identify the device from the photo: {detail}",
   "modelPhotoNoMatch": "No candidate models matched this photo.",
-  "modelPhotoNothingIdentified": "Nothing was identified. This screen does not determine the model."
+  "modelPhotoNothingIdentified": "Nothing was identified. This screen does not determine the model.",
+  "sectionsMore": "More",
+  "sectionsSheetTitle": "All sections"
 }

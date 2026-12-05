@@ -903,6 +903,16 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             onApply: (settings) => _applySavedPreset(setup, settings),
                           ),
                         ],
+                        // Row 19.1: presets are picked here, so this is where they are managed from.
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            key: const ValueKey('setup-open-presets'),
+                            onPressed: () => widget.setSection(AppSection.presets),
+                            icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                            label: Text(l10n.navPresets),
+                          ),
+                        ),
                       ],
                     ),
                   ),
