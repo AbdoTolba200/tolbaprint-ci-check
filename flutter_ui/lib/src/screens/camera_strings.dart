@@ -135,6 +135,24 @@ const Map<String, Map<String, String>> _camera = {
     'ar': 'لم تُبلغ الطابعة بخيارات الورق واللون، لذلك لا تُعرض.',
     'en': 'The printer did not report paper or colour options, so none are offered.',
   },
+  'scanPages': {'ar': 'مسح عدة صفحات بالكاميرا', 'en': 'Scan pages with the camera'},
+  'scanPagesBusy': {'ar': 'الماسح مفتوح…', 'en': 'Scanner is open…'},
+  'scanPagesAdded': {
+    'ar': 'تمت إضافة المستند الممسوح إلى مسار الملفات.',
+    'en': 'The scanned document was added to the files flow.',
+  },
+  'scanPagesInProgress': {
+    'ar': 'الماسح مفتوح بالفعل. أكمل المسح الحالي أو أغلقه أولًا.',
+    'en': 'The scanner is already open. Finish or close it first.',
+  },
+  'scanPagesUnavailable': {
+    'ar': 'ماسح المستندات غير متاح على هذا الجهاز الآن.',
+    'en': 'The document scanner is not available on this device right now.',
+  },
+  'scanPagesFailed': {
+    'ar': 'لم ينتج الماسح مستندًا. جرّب مرة أخرى أو اختر ملفًا.',
+    'en': 'The scanner did not produce a document. Try again or choose a file.',
+  },
 };
 
 String cameraText(String lang, String key) {

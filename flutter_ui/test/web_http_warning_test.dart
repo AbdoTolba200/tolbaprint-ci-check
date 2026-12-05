@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
@@ -38,7 +39,7 @@ void main() {
   for (final (lang, text) in [('en', en), ('ar', ar)]) {
     testWidgets('WebServiceScreenWarnsAboutPlainHttpNextToTheSwitch_$lang', (t) async {
       await pump(t, lang, (b) => AnimatedBuilder(animation: b, builder: (_, __) => WebServiceScreen(bridge: b)));
-      expect(find.text(text), findsOneWidget);
+      expect(find.text(isolateBidiRuns(text)), findsOneWidget);
       expect(find.byKey(const Key('web-toggle')), findsOneWidget);
       final warn = t.getTopLeft(find.byKey(const Key('web-http-warning'))).dy;
       expect(warn, lessThan(t.getTopLeft(find.byKey(const Key('web-toggle'))).dy));
@@ -47,7 +48,7 @@ void main() {
 
     testWidgets('SettingsWebSectionWarnsAboutPlainHttpNextToTheSwitch_$lang', (t) async {
       await pump(t, lang, (b) => SettingsScreen(bridge: b, onSimpleModeChanged: (_) async {}, onReplayOnboarding: () {}, setSection: (_) {}));
-      expect(find.text(text), findsOneWidget);
+      expect(find.text(isolateBidiRuns(text)), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

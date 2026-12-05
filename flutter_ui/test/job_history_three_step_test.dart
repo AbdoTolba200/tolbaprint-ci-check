@@ -80,8 +80,12 @@ void main() {
       home: Scaffold(body: JobHistoryScreen(bridge: bridge, setSection: sections.add)),
     ));
     await tester.pump();
-    // The row enters through StaggeredEntrance (150ms fade, up to 180ms delay). A tap during the
-    // fade lands on the scroll view instead of the control, so the entrance is finished first.
+    // The row enters through StaggeredEntrance: initState schedules a Future.delayed, and
+    // _controller.forward() only runs when that timer fires. Advancing the clock by 250ms fires the
+    // timer and then draws that frame, which is the animation's first tick at t=0 - opacity still 0,
+    // and a FadeTransition at zero opacity does not hit test, so the tap fell through to the scroll
+    // view. One more frame past the 150ms fade puts the row on screen and tappable.
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.pump(const Duration(milliseconds: 250));
 
     final Finder reprint = find.byKey(const Key('history-reprint-job-1'));

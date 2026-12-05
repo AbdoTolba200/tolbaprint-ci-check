@@ -534,7 +534,7 @@ void main() {
       );
       expect(find.textContaining('شبكة غير مستقرة'), findsWidgets);
       expect(find.text('أعد تشغيل الراوتر'), findsOneWidget);
-      expect(find.text('تحقق من عنوان IP'), findsOneWidget);
+      expect(find.text(isolateBidiRuns('تحقق من عنوان IP')), findsOneWidget);
 
       // The domains[7] payload is rendered as status cards — names, statuses
       // and the tolerated key metric are all real payload values.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
@@ -193,9 +194,9 @@ void main() {
     testWidgets('card shows the warning on ipp, in both languages', (tester) async {
       await pump(tester, 'IPP', 'en');
       expect(find.byKey(const ValueKey('credentials-plain-ipp-warning')), findsOneWidget);
-      expect(find.text(credentialsText('en', 'plainIppWarn')), findsOneWidget);
+      expect(find.text(isolateBidiRuns(credentialsText('en', 'plainIppWarn'))), findsOneWidget);
       await pump(tester, 'IPP', 'ar');
-      expect(find.text(credentialsText('ar', 'plainIppWarn')), findsOneWidget);
+      expect(find.text(isolateBidiRuns(credentialsText('ar', 'plainIppWarn'))), findsOneWidget);
     });
     testWidgets('card has no warning on ipps or auto', (tester) async {
       await pump(tester, 'IPPS', 'en');

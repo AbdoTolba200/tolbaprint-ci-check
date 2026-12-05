@@ -25,7 +25,7 @@ private fun j(
 )
 
 /** 10.1: protocol selection by what the printer supports. */
-class Row10_1ProtocolSelectionTest {
+class Row10_1RequestedProtocolTest {
     private fun dev(raw: Boolean = false, ipp: Boolean = false, lpd: Boolean = false) =
         PrinterDevice(name = "p", ip = "1.1.1.1", rawSupported = raw, ippSupported = ipp, lpdSupported = lpd)
 

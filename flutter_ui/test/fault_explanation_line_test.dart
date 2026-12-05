@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/brain_models.dart';
@@ -128,13 +129,13 @@ void main() {
     // The marker names the source, so the maker's words are never read as the app's own reading.
     expect(find.byKey(const Key('fault-db-source')), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const Key('fault-db-source'))).data,
+      tester.widget<BidiText>(find.byKey(const Key('fault-db-source'))).text,
       _marker,
     );
 
     // The maker's meaning, then its steps numbered from one.
     expect(
-      tester.widget<Text>(find.byKey(const Key('fault-db-meaning'))).data,
+      tester.widget<BidiText>(find.byKey(const Key('fault-db-meaning'))).text,
       _meaning,
     );
     expect(find.byKey(const Key('fault-db-step-0')), findsOneWidget);

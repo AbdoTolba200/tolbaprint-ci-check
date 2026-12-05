@@ -7,6 +7,7 @@ import '../widgets/banner.dart';
 import '../models/scan_adjustment.dart';
 import '../widgets/scan_options.dart';
 import 'brain_strings.dart';
+import 'camera_strings.dart';
 import 'scan_strings.dart';
 
 /// Truthful scanner surface. It exposes only capabilities returned by the
@@ -34,6 +35,10 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   // Why the last camera attempt did not produce a photo, as a string key so a
   // language change never leaves a stale-language explanation on screen.
   String? _cameraNoticeKey;
+  // Multi-page document scanner (host: ML Kit). null = not asked yet; the entry shows only on true.
+  bool? _docScannerAvailable;
+  bool _docScanBusy = false;
+  String? _docScanNoticeKey;
   // Error is stored as a key (+ optional detail) and localized in build(), so a
   // language change never leaves a stale-language message on screen.
   String? _errorKey;
@@ -50,6 +55,43 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     _printerId = widget.bridge.selectedPrinterId ??
         (widget.bridge.printers.isNotEmpty ? widget.bridge.printers.first.id : null);
     _load();
+    _probeDocScanner();
+  }
+
+  Future<void> _probeDocScanner() async {
+    final ok = await widget.bridge.isDocumentScannerAvailable();
+    if (!mounted) return;
+    setState(() => _docScannerAvailable = ok);
+  }
+
+  String _tc(String key) => cameraText(Localizations.localeOf(context).languageCode, key);
+
+  /// One PDF comes back and is already the print source, so it goes to the
+  /// ordinary print flow: same confirm screen, same copies stepper, same send.
+  Future<void> _scanPages() async {
+    if (_docScanBusy) return;
+    setState(() {
+      _docScanBusy = true;
+      _docScanNoticeKey = null;
+    });
+    final result = await widget.bridge.scanDocumentWithCamera();
+    if (!mounted) return;
+    setState(() => _docScanBusy = false);
+    if (result['ok'] == true && result['fileName'] != null) {
+      widget.setSection(AppSection.printSource);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_tc('scanPagesAdded'))));
+      return;
+    }
+    switch (result['reason']) {
+      case 'SCAN_CANCELLED':
+        return; // The user closed the scanner: nothing broke.
+      case 'SCAN_IN_PROGRESS':
+        setState(() => _docScanNoticeKey = 'scanPagesInProgress');
+      case 'SCANNER_UNAVAILABLE':
+        setState(() => _docScanNoticeKey = 'scanPagesUnavailable');
+      default:
+        setState(() => _docScanNoticeKey = 'scanPagesFailed');
+    }
   }
 
   Future<void> _load() async {
@@ -281,6 +323,16 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                 onAction: _pickFileInsteadOfCamera,
               ),
             ],
+            if (_docScanNoticeKey != null) ...[
+              const SizedBox(height: TolbaSpacing.lg),
+              InlineBanner(
+                key: const ValueKey('scan-pages-notice'),
+                variant: InlineBannerVariant.warning,
+                message: _tc(_docScanNoticeKey!),
+                actionLabel: _t('chooseFileInstead'),
+                onAction: _pickFileInsteadOfCamera,
+              ),
+            ],
             const SizedBox(height: TolbaSpacing.xl),
             if (_loading)
               Center(
@@ -339,17 +391,31 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                     : const Icon(Icons.document_scanner_outlined),
                 label: Text(_scanning ? _t('scanning') : _t('scanOne')),
               ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _cameraBusy ? null : _captureCamera,
-                icon: _cameraBusy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.camera_alt_outlined),
-                label: Text(_cameraBusy ? _t('cameraBusy') : _t('camera')),
-              ),
               const SizedBox(height: 12),
               _StatusCard(icon: Icons.info_outline, text: _t('storageNote')),
             ],
+            const SizedBox(height: 10),
+            // The phone's camera entries do not need a network scanner, so they sit outside the
+            // "scanner found" block above. Inside it they were unreachable for anyone without one.
+            if (_docScannerAvailable == true) ...[
+              FilledButton.icon(
+                key: const ValueKey('scan-pages-camera'),
+                onPressed: _docScanBusy ? null : _scanPages,
+                icon: _docScanBusy
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.document_scanner_outlined),
+                label: Text(_docScanBusy ? _tc('scanPagesBusy') : _tc('scanPages')),
+              ),
+              const SizedBox(height: 10),
+            ],
+            OutlinedButton.icon(
+              key: const ValueKey('scan-camera-button'),
+              onPressed: _cameraBusy ? null : _captureCamera,
+              icon: _cameraBusy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.camera_alt_outlined),
+              label: Text(_cameraBusy ? _t('cameraBusy') : _t('camera')),
+            ),
           ],
         ),
       ),

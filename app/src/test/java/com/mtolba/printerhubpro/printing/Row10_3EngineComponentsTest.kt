@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.core.JobCancelMessages
 import com.mtolba.printerhubpro.core.JobTrackingEngine
+import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.resolveAutoProtocol
 import com.mtolba.printerhubpro.model.resolveRequestedProtocol
 import org.junit.Assert.assertEquals
@@ -20,8 +21,8 @@ class Row10_3EngineComponentsTest {
     fun everyComponentTheRowNamesIsInTheEngine() {
         val components: List<Any> = listOf(
             // Protocol Selection
-            ::resolveAutoProtocol,
-            ::resolveRequestedProtocol,
+            PrinterDevice::resolveAutoProtocol,
+            PrinterDevice::resolveRequestedProtocol,
             // Capability Validation
             ::resolveCapabilityState,
             // Print Job Preparation

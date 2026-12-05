@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/quick_print.dart';
@@ -162,9 +163,9 @@ void main() {
     final b = await boot([printer('p1', 'First One'), printer('p2', 'Default Two', def: true)]);
     await pumpShare(t, b, []);
     expect(find.byKey(const Key('share-file')), findsOneWidget);
-    expect(t.widget<Text>(find.byKey(const Key('share-file'))).data, 'report.pdf');
-    expect(t.widget<Text>(find.byKey(const Key('share-pages'))).data, '3 صفحة');
-    expect(t.widget<Text>(find.byKey(const Key('share-printer'))).data, 'Default Two');
+    expect(t.widget<BidiText>(find.byKey(const Key('share-file'))).text, 'report.pdf');
+    expect(t.widget<BidiText>(find.byKey(const Key('share-pages'))).text, '3 صفحة');
+    expect(t.widget<BidiText>(find.byKey(const Key('share-printer'))).text, 'Default Two');
     expect(b.selectedPrinterId, 'p2');
     b.dispose();
   });

@@ -55,6 +55,12 @@ const String _popDirectionalIsolate = '\u2069';
 ///   letters, so {"name":"طابعة"} is not cut in two at the Arabic word. If the
 ///   brackets are not balanced by the end of the text the fragment is left to
 ///   the ordinary rule, which is the behaviour before this refinement.
+/// - A run is isolated only when it carries a Latin letter or an ASCII digit.
+/// Isolating a lone bracket is not neutral: parentheses mirror in right-to-left
+/// text, and an isolated parenthesis stops mirroring and can render backwards.
+/// So "مدعوم (1)" isolates the 1 and leaves both brackets outside,
+/// "(٢)" holds nothing to isolate at all, and "(HP)" isolates HP between its own
+/// brackets.
 String isolateBidiRuns(String text) {
   if (bidiDirectionOf(text) != TextDirection.rtl) return text;
   final r = text.runes.toList(growable: false);
@@ -101,16 +107,32 @@ String isolateBidiRuns(String text) {
       i = j;
       continue; // nothing but punctuation: no isolate at all
     }
-    for (var k = copied; k < start; k++) {
+    // A parenthesis at either edge stays with the sentence: it has to keep mirroring, and an isolate
+    // would stop it. Only what is inside them is the token.
+    var coreStart = start;
+    var coreEnd = end;
+    while (coreStart <= coreEnd && _isParenthesis(r[coreStart])) {
+      coreStart++;
+    }
+    while (coreEnd >= coreStart && (_isParenthesis(r[coreEnd]) || _isTrailingPunctuation(r[coreEnd]))) {
+      coreEnd--;
+    }
+    // A run with no Latin letter and no ASCII digit in it is punctuation, a symbol or Arabic-Indic
+    // digits: it has no order of its own to protect, so it is copied untouched.
+    if (coreStart > coreEnd || !_hasLatinLetterOrAsciiDigit(r, coreStart, coreEnd)) {
+      i = j;
+      continue;
+    }
+    for (var k = copied; k < coreStart; k++) {
       out.writeCharCode(r[k]);
     }
     out.write(_firstStrongIsolate);
-    for (var k = start; k <= end; k++) {
+    for (var k = coreStart; k <= coreEnd; k++) {
       out.writeCharCode(r[k]);
     }
     out.write(_popDirectionalIsolate);
-    copied = end + 1;
-    i = end + 1 > j ? end + 1 : j;
+    copied = coreEnd + 1;
+    i = j;
   }
   for (var k = copied; k < n; k++) {
     out.writeCharCode(r[k]);
@@ -126,6 +148,20 @@ bool _isOpener(int c) => c == 0x7B || c == 0x5B; // { [
 
 bool _isTrailingPunctuation(int c) =>
     c == 0x2E || c == 0x2C || c == 0x3A || c == 0x3B || c == 0x21 || c == 0x3F; // . , : ; ! ?
+
+bool _isParenthesis(int c) => c == 0x28 || c == 0x29; // ( )
+
+/// True when the run carries something with an order worth protecting: a Latin letter or an ASCII
+/// digit. Punctuation and symbols alone do not qualify, and neither do Arabic-Indic digits, which are
+/// already right-to-left and stay in the Arabic text around them.
+bool _hasLatinLetterOrAsciiDigit(List<int> r, int from, int to) {
+  for (var i = from; i <= to; i++) {
+    final c = r[i];
+    if (_isLtrStrong(c)) return true;
+    if (c >= 0x30 && c <= 0x39) return true;
+  }
+  return false;
+}
 
 /// The index of the bracket that closes the one at [open], or -1. A depth
 /// counter: nested objects and arrays count, a bracket inside a double-quoted

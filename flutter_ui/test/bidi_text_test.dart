@@ -52,4 +52,40 @@ void main() {
     const english = 'TolbaSim-IPP answered in 1200 ms';
     expect(isolateBidiRuns(english), english);
   });
+  test('a bracket in Arabic keeps mirroring: only the token inside is isolated', () {
+    const source = 'مدعوم (1)';
+    final isolated = isolateBidiRuns(source);
+    expect(isolated, 'مدعوم (${fsi}1$pdi)');
+    expect(isolated.contains('(${fsi}'), isFalse, reason: 'the opening bracket is outside the isolate');
+    expect(isolated.contains('$pdi)'), isFalse, reason: 'the closing bracket is outside the isolate');
+    expect(isolated.replaceAll(fsi, '').replaceAll(pdi, ''), source);
+  });
+
+  test('Arabic-Indic digits in brackets hold nothing to isolate', () {
+    const source = '(٢)';
+    expect(isolateBidiRuns(source), source);
+    expect(isolateBidiRuns(source).contains(fsi), isFalse);
+  });
+
+  test('a bracketed Latin token keeps its brackets outside the isolate', () {
+    const source = 'الطابعة (HP) جاهزة';
+    final isolated = isolateBidiRuns(source);
+    expect(isolated.contains('(${fsi}HP$pdi)'), isTrue);
+    expect(isolated.replaceAll(fsi, '').replaceAll(pdi, ''), source);
+  });
+
+  test('a bracketed IP address isolates the address, not the brackets', () {
+    const source = 'الطابعة (192.168.1.5) لا تستجيب';
+    final isolated = isolateBidiRuns(source);
+    expect(isolated.contains('(${fsi}192.168.1.5$pdi)'), isTrue);
+    expect(isolated.replaceAll(fsi, '').replaceAll(pdi, ''), source);
+  });
+
+  test('a URL or host name is still one isolated run', () {
+    const source = 'العنوان ipp://192.168.1.5 غير مستجيب';
+    final isolated = isolateBidiRuns(source);
+    expect(isolated.contains('${fsi}ipp://192.168.1.5$pdi'), isTrue);
+    expect(isolated.replaceAll(fsi, '').replaceAll(pdi, ''), source);
+  });
+
 }

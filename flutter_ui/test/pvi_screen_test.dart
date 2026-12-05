@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
@@ -446,8 +447,8 @@ void main() {
       expect(find.text('Duplex unit'), findsOneWidget);
       expect(find.text('Stapler'), findsOneWidget);
       // Grouping headers with real counts.
-      expect(find.text('مدعوم (1)'), findsOneWidget);
-      expect(find.text('غير مدعوم (1)'), findsOneWidget);
+      expect(find.text(isolateBidiRuns('مدعوم (1)')), findsOneWidget);
+      expect(find.text(isolateBidiRuns('غير مدعوم (1)')), findsOneWidget);
       expect(find.text('غير معروف (1)'), findsOneWidget);
       // Confidence summary rendered from the payload (86%).
       expect(find.text('86%'), findsOneWidget);

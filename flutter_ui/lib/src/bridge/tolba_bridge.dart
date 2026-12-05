@@ -1779,6 +1779,41 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Whether the host can open the platform document scanner (multi-page, edge
+  /// detection and clean-up by Google's scanner). False means the entry point is
+  /// hidden, which is what the host documents for a phone without Google Play
+  /// services. A missing host (web, tests with no handler) is also false.
+  Future<bool> isDocumentScannerAvailable() async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isDocumentScannerAvailable') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Opens the platform document scanner and answers its map as the host sends
+  /// it: `ok` with `fileName`/`pageCount`/`outputPath` (one PDF, already prepared
+  /// as the print source), or `ok: false` with `reason` SCAN_IN_PROGRESS,
+  /// SCANNER_UNAVAILABLE, SCAN_CANCELLED or SCAN_FAILED. A transport failure
+  /// is reported as its own reason, never as a cancel.
+  Future<Map<String, dynamic>> scanDocumentWithCamera() async {
+    if (kIsWeb) return <String, dynamic>{'ok': false, 'reason': 'SCANNER_UNAVAILABLE'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('scanDocumentWithCamera');
+      if (raw == null) return <String, dynamic>{'ok': false, 'reason': 'SCAN_FAILED'};
+      return raw.cast<String, dynamic>();
+    } on MissingPluginException {
+      return <String, dynamic>{'ok': false, 'reason': 'SCANNER_UNAVAILABLE'};
+    } on PlatformException catch (e) {
+      return <String, dynamic>{'ok': false, 'reason': 'SCAN_FAILED', 'errorMessage': e.message};
+    } catch (e) {
+      return <String, dynamic>{'ok': false, 'reason': 'SCAN_FAILED', 'errorMessage': '$e'};
+    }
+  }
+
   /// THE capture path for camera features: asks the host for one photo and
   /// answers [StillPhotoResult] (saved file, cancelled, or a failure code).
   /// The host asks for the camera permission on this call, so a refusal comes

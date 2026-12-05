@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/discovery_screen.dart';
@@ -64,7 +65,7 @@ void main() {
     final r = await pump(t, trust: {'decision': 'ALLOW', 'networkId': 'n1', 'scanNotice': notice});
     await tapStart(t, r.l10n);
     // The notice is up, the host's own words, and nothing has been started.
-    expect(find.text(notice), findsOneWidget);
+    expect(find.text(isolateBidiRuns(notice)), findsOneWidget);
     expect(starts(r.calls), 0, reason: 'the scan must not have started while the notice is showing');
     expect(r.calls, contains('getNetworkTrust'));
     // Only the user's answer starts it.
@@ -80,7 +81,7 @@ void main() {
   testWidgets('Row42_4_CancellingTheNoticeNeverStartsTheScan', (t) async {
     final r = await pump(t, trust: {'decision': 'ALLOW', 'networkId': 'n1', 'scanNotice': notice});
     await tapStart(t, r.l10n);
-    expect(find.text(notice), findsOneWidget);
+    expect(find.text(isolateBidiRuns(notice)), findsOneWidget);
     await t.tap(find.text('ليس الآن'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
@@ -101,7 +102,7 @@ void main() {
   testWidgets('Row42_4_AskUserDecisionStillShowsTheNoticeInsideTheTrustQuestion_AndWaits', (t) async {
     final r = await pump(t, trust: {'decision': 'ASK_USER', 'networkId': 'n1', 'scanNotice': notice});
     await tapStart(t, r.l10n);
-    expect(find.text(notice), findsOneWidget);
+    expect(find.text(isolateBidiRuns(notice)), findsOneWidget);
     expect(starts(r.calls), 0);
     await done(t, r.bridge);
   });

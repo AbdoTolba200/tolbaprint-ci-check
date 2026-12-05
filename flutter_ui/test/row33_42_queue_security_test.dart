@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/queue_rows.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/queue_and_security.dart';
@@ -172,7 +173,7 @@ void main() {
       },
     });
     expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
-    expect(find.text('j1: not moving - connection lost'), findsOneWidget);
+    expect(find.text('j1: not moving - ${isolateValue('connection lost')}'), findsOneWidget);
 
     await _pumpQueue(t, {'getQueueRows': rows}); // host does not answer getQueueHealth
     expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
@@ -197,7 +198,7 @@ void main() {
       },
     });
     expect(find.byKey(const ValueKey('queue-a')), findsOneWidget);
-    expect(find.text('Suggestion: a better-fitting printer for this job: Lobby. Nothing was moved.'), findsOneWidget);
+    expect(find.text('Suggestion: a better-fitting printer for this job: ${isolateValue('Lobby')}. Nothing was moved.'), findsOneWidget);
     expect(find.byKey(const ValueKey('queue-suggestion-b')), findsNothing); // same printer: nothing to say
     expect(find.byKey(const ValueKey('queue-needs-missing-c')), findsOneWidget);
   });

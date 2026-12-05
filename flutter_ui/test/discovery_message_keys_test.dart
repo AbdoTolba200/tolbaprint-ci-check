@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
@@ -68,7 +69,7 @@ void main() {
       final l10n = await AppLocalizations.delegate.load(Locale(lang));
       expect(find.text(l10n.discMsgScanFailed), findsOneWidget); // hero
       expect(find.textContaining('SocketException: boom'), findsOneWidget); // banner: line plus the failure's own text
-      expect(find.text('${l10n.discMsgScanFailed} SocketException: boom'), findsOneWidget);
+      expect(find.text(isolateBidiRuns('${l10n.discMsgScanFailed} SocketException: boom')), findsOneWidget);
       await done(t, b);
     });
     testWidgets('UnknownOrAbsentMessageKey_ShowsNoLocalizedLine_$lang', (t) async {

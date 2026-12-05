@@ -10,6 +10,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 
 /**
@@ -25,18 +29,17 @@ class TolbaPrintDocumentAdapterPageCountTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private class Capture : PrintDocumentAdapter.LayoutResultCallback() {
-        var info: PrintDocumentInfo? = null
-        override fun onLayoutFinished(info: PrintDocumentInfo?, changed: Boolean) {
-            this.info = info
-        }
-    }
-
+    // LayoutResultCallback's constructor is package-private in the SDK stub, so a subclass in this
+    // package could never call it and this file never compiled. mockito-inline mocks the abstract
+    // class without touching the constructor, and the subject stays the adapter's own onLayout answer.
     private fun layoutPageCount(adapter: TolbaPrintDocumentAdapter): Int {
-        val capture = Capture()
+        val capture = mock<PrintDocumentAdapter.LayoutResultCallback>()
         adapter.onLayout(null, null, null, capture, null)
-        assertNotNull("onLayout must answer with document info", capture.info)
-        return capture.info!!.pageCount
+        val info = argumentCaptor<PrintDocumentInfo>()
+        verify(capture).onLayoutFinished(info.capture(), any())
+        val captured = info.firstValue
+        assertNotNull("onLayout must answer with document info", captured)
+        return captured.pageCount
     }
 
     @Test
