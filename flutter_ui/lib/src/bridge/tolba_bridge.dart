@@ -1482,7 +1482,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       },
       warnings: [warning],
       canSubmit: false,
-      catalogMatchType: 'generic_fallback',
+      // A setup that could not be built matched nothing: it is not a fallback match of some kind.
+      catalogMatchType: 'unresolved',
       catalogDisplayLabel: 'Generic printer representation',
       catalogImageAssetKey: 'generic',
       catalogImageUrl: '',

@@ -938,7 +938,8 @@ class PrintSetupVm {
           .map((e) => e.toString())
           .toList(growable: false),
       canSubmit: map['canSubmit'] == true,
-      catalogMatchType: catalogRaw['matchType']?.toString() ?? 'generic_fallback',
+      // A payload with no match type is not the generic fallback: nothing said this row matched anything.
+      catalogMatchType: catalogRaw['matchType']?.toString() ?? 'unresolved',
       catalogDisplayLabel: catalogRaw['displayLabel']?.toString() ?? 'Printer',
       catalogImageAssetKey: catalogRaw['imageAssetKey']?.toString() ?? 'generic',
       catalogImageUrl: catalogRaw['imageUrl']?.toString() ?? '',
