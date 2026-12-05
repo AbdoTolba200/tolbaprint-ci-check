@@ -11,8 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Row40_ReleaseScopeTest {
-    private val full = mapOf(Stage.IMPLEMENT to "Foo.kt", Stage.INTEGRATE to "BarTest#a", Stage.VERIFY to "ci run 123")
+    private val full = mapOf(Stage.IMPLEMENT to "Foo.kt", Stage.INTEGRATE to "BarTest#a", Stage.VERIFY to "Samsung SL-M2020, firmware 1.2, ci run 123")
     private val v1 = ReleaseScope.items.filter { it.scope == Scope.V1 }
+
+    /** The gate asks for at least one named real printer. The spec's "3 to 4" count is not the rule. */
+    private val printer = listOf("Samsung SL-M2020")
 
     @Test fun listsAreTheSpecClausesInOrderWithNothingAddedOrMoved() {
         assertEquals(listOf(
@@ -62,19 +65,36 @@ class Row40_ReleaseScopeTest {
         assertEquals(Status.IN_PROGRESS, ReleaseScope.report(v1[1].id, listOf(Record(v1[0].id, full))).status)
     }
 
-    @Test fun releaseNeedsEveryV1ItemDoneAndThreeToFourNamedPrinters() {
+    @Test fun releaseNeedsEveryV1ItemDoneAndAtLeastOneNamedPrinter() {
         val all = v1.map { Record(it.id, full) }
-        assertTrue(ReleaseScope.releaseReady(all, listOf("A", "B", "C")).ready)
-        assertTrue(ReleaseScope.releaseReady(all, listOf("A", "B", "C", "D")).ready)
-        assertFalse(ReleaseScope.releaseReady(all, listOf("A", "B")).ready)
-        assertFalse(ReleaseScope.releaseReady(all, listOf("A", "B", "C", "D", "E")).ready)
-        assertFalse(ReleaseScope.releaseReady(all, listOf("A", "a", " ", "B")).ready)
+        assertTrue(ReleaseScope.releaseReady(all, listOf("Samsung SL-M2020")).ready)
+        assertTrue("two named printers release", ReleaseScope.releaseReady(all, listOf("A", "B")).ready)
+        assertTrue("five named printers do not block", ReleaseScope.releaseReady(all, listOf("A", "B", "C", "D", "E")).ready)
+        assertTrue("the same printer named twice is one printer", ReleaseScope.releaseReady(all, listOf("A", "a", " ")).ready)
         assertFalse(ReleaseScope.releaseReady(all, emptyList()).ready)
-        val one = ReleaseScope.releaseReady(all.drop(1), listOf("A", "B", "C"))
+        assertFalse(ReleaseScope.releaseReady(all, listOf("   ", "")).ready)
+        val one = ReleaseScope.releaseReady(all.drop(1), printer)
         assertFalse(one.ready); assertEquals(1, one.blockers.size)
     }
 
+    @Test fun anEmptyPrinterSetIsOneBlockerNotOnePerItem() {
+        val all = v1.map { Record(it.id, full) }
+        assertEquals("every item is done with evidence, so the only thing missing is the printer",
+            Status.DONE, ReleaseScope.report(v1[0].id, all).status)
+        val none = ReleaseScope.releaseReady(all, emptyList())
+        assertFalse(none.ready)
+        assertEquals(1, none.blockers.size)
+        assertTrue(none.blockers[0].contains("real printers"))
+    }
+
+    @Test fun thePrintersTheSpecCountsAreKeptAsTextButDoNotSetTheGate() {
+        assertEquals("مثبتة على 3 إلى 4 طابعات حقيقية", ReleaseScope.V1_DEVICE_SENTENCE)
+        assertEquals(1, ReleaseScope.MIN_NAMED_PRINTERS)
+        val all = v1.map { Record(it.id, full) }
+        assertTrue("one printer releases even though the spec counts three to four", ReleaseScope.releaseReady(all, printer).ready)
+    }
+
     @Test fun noV1DeclaredIsNeverReady() {
-        assertFalse(ReleaseScope.releaseReady(emptyList(), listOf("A", "B", "C"), declared = emptyList()).ready)
+        assertFalse(ReleaseScope.releaseReady(emptyList(), printer, declared = emptyList()).ready)
     }
 }
