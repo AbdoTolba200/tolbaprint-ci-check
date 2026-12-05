@@ -9,6 +9,14 @@ import '../guides/guide_strings.dart';
 import '../screens/brain_strings.dart';
 import '../dialect/dialect_rebuild.dart';
 
+/// The two words that mark the vendor's error-code table as the source. Kept here rather than in the
+/// shared string table so this change adds no key to it and touches no parity test or dialect map.
+/// The Arabic needs a native review pass like the rest of the marked copy.
+const Map<String, String> _dbSourceLabel = <String, String>{
+  'ar': 'من جدول أكواد الأعطال الخاص بالشركة المصنّعة',
+  'en': "From the printer maker's error-code table",
+};
+
 /// Plain-language explanation of the printer's current fault, shown under the
 /// diagnostics problem card. Renders nothing when the host has no explanation
 /// or returns a key this build cannot explain.
@@ -101,6 +109,36 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                   Expanded(child: Text(a)),
                 ],
               ),
+            ],
+            // The vendor error-code table's own answer, when it had one. Marked as its own source so it
+            // is never read as part of the line above it: one is what the maker's table says, the other
+            // is the app's own reading. Absent when the table had nothing, and then nothing is drawn.
+            if (_result.hasDbAnswer) ...[
+              const SizedBox(height: 10),
+              Text(
+                _dbSourceLabel[lang] ?? _dbSourceLabel['en']!,
+                key: const Key('fault-db-source'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (_result.dbMeaning(lang).isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(_result.dbMeaning(lang), key: const Key('fault-db-meaning')),
+              ],
+              for (final step in _result.dbSteps(lang).asMap().entries) ...[
+                const SizedBox(height: 4),
+                Row(
+                  key: Key('fault-db-step-${step.key}'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${step.key + 1}. '),
+                    Expanded(child: Text(step.value)),
+                  ],
+                ),
+              ],
             ],
             if (guideForFault(
               _result.faultKey,

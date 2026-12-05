@@ -275,6 +275,11 @@ class FaultExplanationVm {
     required this.ok,
     this.faultKey = '',
     this.actionKeys = const <String>[],
+    this.dbRecordRef = '',
+    this.dbMeaningEn = '',
+    this.dbMeaningAr = '',
+    this.dbStepsEn = '',
+    this.dbStepsAr = '',
   });
 
   const FaultExplanationVm.none() : this(ok: false);
@@ -282,6 +287,32 @@ class FaultExplanationVm {
   final bool ok;
   final String faultKey;
   final List<String> actionKeys;
+
+  /// The vendor error-code table's own reference for this fault, or empty when the table had no answer.
+  /// When it is set the fault line shows the maker's meaning and steps under its own marker.
+  final String dbRecordRef;
+
+  /// The maker's meaning, in both languages the app shows. Empty when there is no table answer.
+  final String dbMeaningEn;
+  final String dbMeaningAr;
+
+  /// The maker's own steps, newline separated as the host sends them.
+  final String dbStepsEn;
+  final String dbStepsAr;
+
+  bool get hasDbAnswer => dbRecordRef.isNotEmpty;
+
+  String dbMeaning(String languageCode) =>
+      languageCode == 'ar' ? dbMeaningAr : dbMeaningEn;
+
+  List<String> dbSteps(String languageCode) {
+    final raw = languageCode == 'ar' ? dbStepsAr : dbStepsEn;
+    return raw
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+  }
 
   factory FaultExplanationVm.fromMap(Map<dynamic, dynamic>? map) {
     final raw = map?['actionKeys'];
@@ -294,6 +325,11 @@ class FaultExplanationVm {
               .where((e) => e.isNotEmpty)
               .toList(growable: false)
           : const <String>[],
+      dbRecordRef: map?['dbRecordRef']?.toString() ?? '',
+      dbMeaningEn: map?['dbMeaningEn']?.toString() ?? '',
+      dbMeaningAr: map?['dbMeaningAr']?.toString() ?? '',
+      dbStepsEn: map?['dbStepsEn']?.toString() ?? '',
+      dbStepsAr: map?['dbStepsAr']?.toString() ?? '',
     );
   }
 }
