@@ -451,6 +451,90 @@ const Map<String, Map<String, String>> _brainStrings = {
     'ar': 'التدبيس والتخريم والتجليد: ملف الطباعة اللي التطبيق بيبعته مفيهوش خانة ليهم، فمش ممكن يطلبهم من أي طابعة.',
   },
 
+  // ---- printer status (row 13.3) ----
+  'status.title': {'en': 'Printer status', 'ar': 'حالة الطابعة'},
+  'status.tooltip': {'en': 'What the printer is saying', 'ar': 'الطابعة بتقول إيه'},
+  'status.intro': {
+    'en': 'What the printer itself reported, reading by reading.',
+    'ar': 'اللي الطابعة بلّغت عنه بنفسها، قراءة بقراءة.',
+  },
+  'status.loading': {
+    'en': 'Reading the printer status…',
+    'ar': 'جارٍ قراءة حالة الطابعة…',
+  },
+  'status.unavailable': {
+    'en': 'The printer status is not available right now.',
+    'ar': 'حالة الطابعة مش متاحة دلوقتي.',
+  },
+  'status.close': {'en': 'Close', 'ar': 'إغلاق'},
+  'status.line.online': {'en': 'Connection', 'ar': 'الاتصال'},
+  'status.line.paper': {'en': 'Paper', 'ar': 'الورق'},
+  'status.line.toner': {'en': 'Toner', 'ar': 'الحبر'},
+  'status.line.error': {'en': 'Errors', 'ar': 'الأخطاء'},
+  'status.headline.offline': {
+    'en': 'The app cannot reach the printer right now. Everything below is from the last time it answered.',
+    'ar': 'التطبيق مش قادر يوصل للطابعة دلوقتي. كل اللي تحت من آخر مرة ردّت فيها.',
+  },
+  'status.headline.paperJammed': {
+    'en': 'Paper is jammed. Clear the jam before printing.',
+    'ar': 'في ورق محشور. لازم تشيله قبل الطباعة.',
+  },
+  'status.headline.paperEmpty': {
+    'en': 'The printer has no paper.',
+    'ar': 'الطابعة مفيهاش ورق.',
+  },
+  'status.headline.tonerEmpty': {
+    'en': 'The toner is empty.',
+    'ar': 'الحبر فارغ.',
+  },
+  'status.headline.error': {
+    'en': 'The printer reported an error.',
+    'ar': 'الطابعة بلّغت عن خطأ.',
+  },
+  'status.headline.paperLow': {
+    'en': 'The paper is running low.',
+    'ar': 'الورق بيخلص.',
+  },
+  'status.headline.tonerLow': {
+    'en': 'The toner is running low.',
+    'ar': 'الحبر بيخلص.',
+  },
+  'status.headline.warning': {
+    'en': 'The printer reported a warning.',
+    'ar': 'الطابعة بلّغت عن تحذير.',
+  },
+  'status.headline.degraded': {
+    'en': 'The printer is working, but it reported low performance.',
+    'ar': 'الطابعة شغالة، بس بلّغت عن أداء منخفض.',
+  },
+  'status.headline.ready': {
+    'en': 'The printer is ready, and it reported every reading.',
+    'ar': 'الطابعة جاهزة، وبلّغت عن كل القراءات.',
+  },
+  'status.headline.partlyReported': {
+    'en': 'The printer is reachable, but it did not report every reading.',
+    'ar': 'الطابعة متاحة، بس ما بلّغتش عن كل القراءات.',
+  },
+  'status.headline.unknown': {
+    'en': 'The app does not know this printer state right now.',
+    'ar': 'التطبيق مش عارف حالة الطابعة دي دلوقتي.',
+  },
+  'status.state.ONLINE': {'en': 'connected', 'ar': 'متصلة'},
+  'status.state.OFFLINE': {'en': 'not reachable', 'ar': 'غير متصلة'},
+  'status.state.BUSY': {'en': 'busy', 'ar': 'مشغولة'},
+  'status.state.DEGRADED': {'en': 'low performance', 'ar': 'أداء منخفض'},
+  'status.state.UNKNOWN': {'en': 'unknown', 'ar': 'غير معروف'},
+  'status.state.NOT_REPORTED': {'en': 'not reported', 'ar': 'لم تُبلّغ'},
+  'status.state.UNSUPPORTED': {'en': 'not supported', 'ar': 'غير مدعوم'},
+  'status.state.READY': {'en': 'ready', 'ar': 'جاهز'},
+  'status.state.LOW': {'en': 'low', 'ar': 'منخفض'},
+  'status.state.EMPTY': {'en': 'empty', 'ar': 'فارغ'},
+  'status.state.JAMMED': {'en': 'jammed', 'ar': 'محشور'},
+  'status.state.OK': {'en': 'fine', 'ar': 'جيد'},
+  'status.state.NONE': {'en': 'none', 'ar': 'لا يوجد'},
+  'status.state.WARNING': {'en': 'warning', 'ar': 'تحذير'},
+  'status.state.ERROR': {'en': 'error', 'ar': 'خطأ'},
+
   // Paper sizes.
   'opt.paperSize.A4': {'en': 'A4', 'ar': 'A4'},
   'opt.paperSize.A4.why': {

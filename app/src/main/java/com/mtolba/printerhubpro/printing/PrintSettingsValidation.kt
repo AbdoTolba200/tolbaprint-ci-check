@@ -82,6 +82,15 @@ object PrintSettingsValidator {
     /** No printable page takes a margin wider than this; a larger number is a typo. */
     const val MAX_MARGIN_MM = 50.0
 
+    /**
+     * §6.24: the one sentence the screen shows for a scale percentage no printer can be asked for.
+     * The engine refuses the same value at send time with CUSTOM_PERCENT_UNSUPPORTED_REASON
+     * (capabilities/models.rs); this is the same story in the screen's own language, and the
+     * screen refuses first so the user does not learn it after pressing print.
+     */
+    const val CUSTOM_SCALE_REFUSED_REASON =
+        "المقياس المخصص نسبة من الصفحة، وسمة المقياس لدى الطابعة كلمات فقط (auto وauto-fit وfill وfit وnone)، فلا يمكن إرسال نسبة مخصصة إلى الطابعة. اختر «ملاءمة الصفحة» أو «تعبئة» أو «الحجم الأصلي»."
+
     fun validate(
         request: PrintSettingsRequest,
         support: PrintSettingsSupport
@@ -203,14 +212,14 @@ object PrintSettingsValidator {
         if (request.scaling.isNotBlank()) {
             val custom = CUSTOM_SCALE_PATTERN.matchEntire(request.scaling.trim())
             if (custom != null) {
+                // §6.24 shape (b): print-scaling carries keywords only, so no printer can be asked
+                // for a percentage and no report could ever say yes to one. 100% is the document at
+                // its own size, which is the device's "none", and that single value maps honestly;
+                // every other percentage is refused here with the reason, never adjusted to a mode
+                // the user did not choose.
                 val percent = custom.groupValues[1].toIntOrNull()
-                if (percent == null || percent !in MIN_SCALE_PERCENT..MAX_SCALE_PERCENT) {
-                    add(
-                        PrintSettingViolation(
-                            "scaling",
-                            "المقياس المخصص يجب أن يكون بين $MIN_SCALE_PERCENT% و$MAX_SCALE_PERCENT%."
-                        )
-                    )
+                if (percent != 100) {
+                    add(PrintSettingViolation("scaling", CUSTOM_SCALE_REFUSED_REASON))
                 }
             } else if (support.scalingModes.isNotEmpty() &&
                 !support.scalingModes.containsMatch(request.scaling)

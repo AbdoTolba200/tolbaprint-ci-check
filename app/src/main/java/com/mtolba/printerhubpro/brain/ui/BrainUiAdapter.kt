@@ -13,6 +13,7 @@ import com.mtolba.printerhubpro.brain.FileFormat
 import com.mtolba.printerhubpro.brain.FileKindReader
 import com.mtolba.printerhubpro.brain.JobFaultMapper
 import com.mtolba.printerhubpro.brain.PrintOptionsGuide
+import com.mtolba.printerhubpro.brain.PrinterStatusSummary
 import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
 import com.mtolba.printerhubpro.brain.RulesProvider
@@ -37,6 +38,7 @@ import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.model.errorState
 import com.mtolba.printerhubpro.model.onlineState
 import com.mtolba.printerhubpro.model.paperState
 import com.mtolba.printerhubpro.model.resolveRequestedProtocol
@@ -263,6 +265,29 @@ class BrainUiAdapter private constructor(
                 )
             },
             finishing = guide.finishing
+        )
+    }
+
+    /**
+     * The printer's own state in plain words. Every line is a state the app already parsed from
+     * what the printer reported, and a reading nobody gave stays "not reported" rather than being
+     * folded into ready. Local only: no model, no network, and nothing here prints.
+     */
+    override suspend fun explainStatus(printerId: String): StatusSummaryView? {
+        val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
+        val summary = withContext(Dispatchers.Default) {
+            PrinterStatusSummary.explain(
+                PrinterStatusSummary.StatusFacts(
+                    online = printer.onlineState(),
+                    paper = printer.paperState(),
+                    toner = printer.tonerState(),
+                    error = printer.errorState()
+                )
+            )
+        }
+        return StatusSummaryView(
+            headline = summary.headline,
+            lines = summary.lines.map { StatusLineView(it.key, it.state) }
         )
     }
 

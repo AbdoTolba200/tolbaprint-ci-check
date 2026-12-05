@@ -21,6 +21,7 @@ class BrainUiBridgeTest {
         var suggestDelayMs: Long = 0,
         var throwOnSuggest: Boolean = false,
         var options: OptionsGuideView? = null,
+        var status: StatusSummaryView? = null,
     ) : BrainUiPort {
         val deleted = mutableListOf<String>()
         var resets = 0
@@ -38,6 +39,7 @@ class BrainUiBridgeTest {
         }
         override suspend fun explainFault(printerId: String) = fault
         override suspend fun explainOptions(printerId: String) = options
+        override suspend fun explainStatus(printerId: String) = status
         override suspend fun listSaved() = saved
         override suspend fun deleteSaved(id: String): Boolean { deleted += id; return true }
         override suspend fun resetSaved(): Boolean { resets++; return true }
@@ -181,6 +183,87 @@ class BrainUiBridgeTest {
 
     @Test fun optionsAreUnavailableWithoutAPort() {
         assertEquals("UNAVAILABLE", call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS, "printerId" to "p1")["error"])
+    }
+
+    private fun statusView(
+        headline: String = "ready",
+        online: String = "ONLINE",
+        paper: String = "READY",
+        toner: String = "OK",
+        error: String = "NONE",
+    ) = StatusSummaryView(
+        headline,
+        listOf(
+            StatusLineView("online", online),
+            StatusLineView("paper", paper),
+            StatusLineView("toner", toner),
+            StatusLineView("error", error),
+        ),
+    )
+
+    @Test fun statusAnswersWithItsFourReadingsInOrder() {
+        BrainUiBridge.port = FakePort(
+            status = statusView(headline = "paperJammed", paper = "JAMMED"),
+        )
+        val r = call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")
+        assertEquals(true, r["ok"])
+        assertEquals("paperJammed", r["headline"])
+        @Suppress("UNCHECKED_CAST")
+        val lines = r["lines"] as List<Map<String, Any?>>
+        assertEquals(listOf("online", "paper", "toner", "error"), lines.map { it["key"] })
+        assertEquals("JAMMED", lines[1]["state"])
+    }
+
+    /** A reading nobody gave is its own answer, and it reaches the app as such. */
+    @Test fun statusKeepsNotReportedAsAnAnswer() {
+        BrainUiBridge.port = FakePort(status = statusView(headline = "partlyReported", toner = "NOT_REPORTED"))
+        val r = call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")
+        @Suppress("UNCHECKED_CAST")
+        val lines = r["lines"] as List<Map<String, Any?>>
+        assertEquals("NOT_REPORTED", lines[2]["state"])
+        assertEquals("partlyReported", r["headline"])
+    }
+
+    @Test fun statusRefusesAStateThatBelongsToAnotherReading() {
+        BrainUiBridge.port = FakePort(status = statusView(paper = "OK"))
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
+        BrainUiBridge.port = FakePort(status = statusView(headline = "everythingIsFine"))
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
+    }
+
+    /** A status missing a reading would read as "the printer did not say"; it shows nothing instead. */
+    @Test fun statusRefusesAPartialOrRepeatedReading() {
+        BrainUiBridge.port = FakePort(
+            status = StatusSummaryView(
+                "ready",
+                listOf(StatusLineView("online", "ONLINE"), StatusLineView("paper", "READY")),
+            ),
+        )
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
+        BrainUiBridge.port = FakePort(
+            status = StatusSummaryView(
+                "ready",
+                listOf(
+                    StatusLineView("online", "ONLINE"),
+                    StatusLineView("online", "ONLINE"),
+                    StatusLineView("toner", "OK"),
+                    StatusLineView("error", "NONE"),
+                ),
+            ),
+        )
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
+    }
+
+    @Test fun statusNeedsAPrinterIdAndSomethingToSay() {
+        BrainUiBridge.port = FakePort(status = statusView())
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_STATUS)["error"])
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "../x")["error"])
+        BrainUiBridge.port = FakePort()
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
+    }
+
+    @Test fun statusIsUnavailableWithoutAPort() {
+        assertEquals("UNAVAILABLE", call(BrainUiBridge.METHOD_EXPLAIN_STATUS, "printerId" to "p1")["error"])
     }
 
     @Test fun methodSetDoesNotCoverConsentOrPrinting() {

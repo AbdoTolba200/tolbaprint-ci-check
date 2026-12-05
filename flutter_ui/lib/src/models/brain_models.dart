@@ -626,6 +626,119 @@ class OptionValueVm {
   }
 }
 
+/// The one thing worth saying first about a printer's own state. Keys only;
+/// the wording lives in `brain_strings`.
+const List<String> kStatusHeadlines = <String>[
+  'offline',
+  'paperJammed',
+  'paperEmpty',
+  'tonerEmpty',
+  'error',
+  'paperLow',
+  'tonerLow',
+  'warning',
+  'degraded',
+  'ready',
+  'partlyReported',
+  'unknown',
+];
+
+/// The four readings a status always carries, in the order the sheet shows them.
+const List<String> kStatusLineKeys = <String>['online', 'paper', 'toner', 'error'];
+
+/// Per reading, the states the host may send. A state outside its own reading
+/// is dropped, so a paper state can never arrive as the answer for toner.
+const Map<String, List<String>> kStatusLineStates = <String, List<String>>{
+  'online': <String>[
+    'ONLINE',
+    'OFFLINE',
+    'BUSY',
+    'DEGRADED',
+    'UNKNOWN',
+    'NOT_REPORTED',
+    'UNSUPPORTED',
+  ],
+  'paper': <String>[
+    'READY',
+    'LOW',
+    'EMPTY',
+    'JAMMED',
+    'UNKNOWN',
+    'NOT_REPORTED',
+    'UNSUPPORTED',
+  ],
+  'toner': <String>['OK', 'LOW', 'EMPTY', 'UNKNOWN', 'NOT_REPORTED', 'UNSUPPORTED'],
+  'error': <String>['NONE', 'WARNING', 'ERROR', 'UNKNOWN', 'NOT_REPORTED', 'UNSUPPORTED'],
+};
+
+/// The printer's own state in plain words. Read-only: nothing here can change a
+/// setting or submit a print. A reading the printer did not give keeps its own
+/// answer (`NOT_REPORTED`), never `READY`.
+class PrinterStatusVm {
+  const PrinterStatusVm({
+    required this.ok,
+    this.headline = '',
+    this.lines = const <PrinterStatusLineVm>[],
+  });
+
+  const PrinterStatusVm.none() : this(ok: false);
+
+  final bool ok;
+
+  /// One of [kStatusHeadlines], or empty when the host sent something else.
+  final String headline;
+
+  /// Always the four readings of [kStatusLineKeys] when [hasContent] is true.
+  final List<PrinterStatusLineVm> lines;
+
+  bool get hasContent => ok && headline.isNotEmpty && lines.length == kStatusLineKeys.length;
+
+  factory PrinterStatusVm.fromMap(Map<dynamic, dynamic>? map) {
+    final rawHeadline = map?['headline']?.toString() ?? '';
+    final ok = map?['ok'] == true && kStatusHeadlines.contains(rawHeadline);
+    final byKey = <String, String>{};
+    final raw = map?['lines'];
+    if (raw is List) {
+      for (final item in raw) {
+        final line = PrinterStatusLineVm.fromMap(item);
+        if (line.key.isEmpty) continue;
+        // One line per reading: a repeat would say one thing twice.
+        byKey.putIfAbsent(line.key, () => line.state);
+      }
+    }
+    final lines = <PrinterStatusLineVm>[
+      for (final key in kStatusLineKeys)
+        if (byKey.containsKey(key)) PrinterStatusLineVm(key: key, state: byKey[key]!),
+    ];
+    return PrinterStatusVm(
+      ok: ok,
+      headline: ok ? rawHeadline : '',
+      lines: ok ? lines : const <PrinterStatusLineVm>[],
+    );
+  }
+}
+
+class PrinterStatusLineVm {
+  const PrinterStatusLineVm({required this.key, required this.state});
+
+  /// One of [kStatusLineKeys], or empty when the host sent something else.
+  final String key;
+
+  /// A state name from that reading's own list in [kStatusLineStates].
+  final String state;
+
+  factory PrinterStatusLineVm.fromMap(Object? raw) {
+    if (raw is! Map) return const PrinterStatusLineVm(key: '', state: '');
+    final key = raw['key']?.toString() ?? '';
+    final state = raw['state']?.toString() ?? '';
+    final allowed = kStatusLineStates[key];
+    if (allowed == null || !allowed.contains(state)) {
+      return const PrinterStatusLineVm(key: '', state: '');
+    }
+    return PrinterStatusLineVm(key: key, state: state);
+  }
+}
+
 class MemoryListVm {
   const MemoryListVm({required this.ok, this.items = const <MemoryItemVm>[]});
 

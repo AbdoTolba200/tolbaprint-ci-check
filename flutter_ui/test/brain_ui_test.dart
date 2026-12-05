@@ -215,6 +215,110 @@ void main() {
     });
   });
 
+  group('printer status', () {
+    Map<String, Object?> statusMap({
+      String headline = 'ready',
+      List<Object?>? lines,
+    }) =>
+        {
+          'ok': true,
+          'headline': headline,
+          'lines': lines ??
+              [
+                {'key': 'online', 'state': 'ONLINE'},
+                {'key': 'paper', 'state': 'READY'},
+                {'key': 'toner', 'state': 'OK'},
+                {'key': 'error', 'state': 'NONE'},
+              ],
+        };
+
+    test('keeps the four readings in the app order', () {
+      final vm = PrinterStatusVm.fromMap(statusMap(headline: 'paperJammed', lines: [
+        {'key': 'error', 'state': 'NONE'},
+        {'key': 'paper', 'state': 'JAMMED'},
+        {'key': 'toner', 'state': 'OK'},
+        {'key': 'online', 'state': 'ONLINE'},
+      ]));
+      expect(vm.hasContent, isTrue);
+      expect(vm.headline, 'paperJammed');
+      expect(vm.lines.map((l) => l.key).toList(), kStatusLineKeys);
+      expect(vm.lines[1].state, 'JAMMED');
+    });
+
+    // A reading nobody gave is its own answer: it is never turned into "ready".
+    test('a not-reported reading stays not reported', () {
+      final vm = PrinterStatusVm.fromMap(statusMap(headline: 'partlyReported', lines: [
+        {'key': 'online', 'state': 'ONLINE'},
+        {'key': 'paper', 'state': 'NOT_REPORTED'},
+        {'key': 'toner', 'state': 'OK'},
+        {'key': 'error', 'state': 'NONE'},
+      ]));
+      expect(vm.hasContent, isTrue);
+      expect(vm.lines[1].state, 'NOT_REPORTED');
+    });
+
+    test('drops a state that belongs to another reading, and a partial status', () {
+      final wrongState = PrinterStatusVm.fromMap(statusMap(lines: [
+        {'key': 'online', 'state': 'ONLINE'},
+        {'key': 'paper', 'state': 'OK'},
+        {'key': 'toner', 'state': 'OK'},
+        {'key': 'error', 'state': 'NONE'},
+      ]));
+      expect(wrongState.hasContent, isFalse);
+      final partial = PrinterStatusVm.fromMap(statusMap(lines: [
+        {'key': 'online', 'state': 'ONLINE'},
+        {'key': 'paper', 'state': 'READY'},
+      ]));
+      expect(partial.hasContent, isFalse);
+      expect(PrinterStatusVm.fromMap(null).hasContent, isFalse);
+      expect(const PrinterStatusVm.none().hasContent, isFalse);
+    });
+
+    test('an unknown headline is not content', () {
+      expect(PrinterStatusVm.fromMap(statusMap(headline: 'everythingFine')).hasContent,
+          isFalse);
+    });
+
+    test('explainStatus sends only the printer id', () async {
+      final (bridge, calls) = boot((m, a) =>
+          m == 'explainStatus' ? statusMap(headline: 'tonerLow', lines: [
+            {'key': 'online', 'state': 'ONLINE'},
+            {'key': 'paper', 'state': 'READY'},
+            {'key': 'toner', 'state': 'LOW'},
+            {'key': 'error', 'state': 'NONE'},
+          ]) : null);
+      await bridge.bootstrap();
+      final status = await bridge.explainPrinterStatus('p1');
+      expect(calls['explainStatus']!.keys.toSet(), {'printerId'});
+      expect(calls['explainStatus']!['printerId'], 'p1');
+      expect(status.headline, 'tonerLow');
+      expect(status.hasContent, isTrue);
+      bridge.dispose();
+    });
+
+    test('a failed call shows nothing', () async {
+      final (bridge, _) = boot((m, a) => {'ok': false});
+      await bridge.bootstrap();
+      expect((await bridge.explainPrinterStatus('p1')).hasContent, isFalse);
+      bridge.dispose();
+    });
+
+    test('every headline and reading has wording in both languages', () {
+      for (final headline in kStatusHeadlines) {
+        expect(bs('ar', 'status.headline.$headline'), isNotEmpty, reason: headline);
+        expect(bs('en', 'status.headline.$headline'), isNotEmpty, reason: headline);
+      }
+      for (final key in kStatusLineKeys) {
+        expect(bs('ar', 'status.line.$key'), isNotEmpty, reason: key);
+        expect(bs('en', 'status.line.$key'), isNotEmpty, reason: key);
+        for (final state in kStatusLineStates[key]!) {
+          expect(bs('ar', 'status.state.$state'), isNotEmpty, reason: state);
+          expect(bs('en', 'status.state.$state'), isNotEmpty, reason: state);
+        }
+      }
+    });
+  });
+
   group('strings', () {
     test('every entry has Arabic and English and no AI wording', () {
       expect(kBrainStringsNeedNativeReview, isTrue);

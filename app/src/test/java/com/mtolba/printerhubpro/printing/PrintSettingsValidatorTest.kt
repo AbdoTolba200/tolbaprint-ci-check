@@ -102,10 +102,22 @@ class PrintSettingsValidatorTest {
     @Test
     fun aScaleIsEitherADeviceKeywordOrAUserPercent() {
         assertTrue(fields(PrintSettingsRequest(scaling = "fit")).isEmpty())
-        assertTrue(fields(PrintSettingsRequest(scaling = "custom:125")).isEmpty())
+        // §6.24: 100% is the document at its own size, which is a keyword the printer can be sent.
+        assertTrue(fields(PrintSettingsRequest(scaling = "custom:100")).isEmpty())
+        // Every other percentage has no attribute to travel in, so it is refused before the job.
+        assertEquals(listOf("scaling"), fields(PrintSettingsRequest(scaling = "custom:125")))
         assertEquals(listOf("scaling"), fields(PrintSettingsRequest(scaling = "custom:0")))
         assertEquals(listOf("scaling"), fields(PrintSettingsRequest(scaling = "custom:1001")))
         assertEquals(listOf("scaling"), fields(PrintSettingsRequest(scaling = "stretch")))
+    }
+
+    @Test
+    fun aRefusedCustomScaleSaysWhyAndWhatToPickInstead() {
+        val violation = PrintSettingsValidator
+            .validate(PrintSettingsRequest(scaling = "custom:80"), reported)
+            .single()
+        assertEquals("scaling", violation.field)
+        assertEquals(PrintSettingsValidator.CUSTOM_SCALE_REFUSED_REASON, violation.reason)
     }
 
     @Test

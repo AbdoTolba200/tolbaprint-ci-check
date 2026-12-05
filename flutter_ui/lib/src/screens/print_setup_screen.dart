@@ -20,6 +20,7 @@ import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import '../widgets/print_options_guide_sheet.dart';
+import '../widgets/printer_status_sheet.dart';
 import 'brain_strings.dart';
 import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
@@ -571,6 +572,19 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               printerId: selectedPrinter.id,
                             ),
                             icon: const Icon(Icons.help_outline_rounded),
+                          ),
+                        // Row 13.3: what the printer itself is reporting, in plain words.
+                        // Local only; the sheet changes nothing.
+                        if (selectedPrinter != null)
+                          IconButton(
+                            tooltip: bs(Localizations.localeOf(context).languageCode,
+                                'status.tooltip'),
+                            onPressed: () => showPrinterStatus(
+                              context,
+                              bridge: widget.bridge,
+                              printerId: selectedPrinter.id,
+                            ),
+                            icon: const Icon(Icons.info_outline_rounded),
                           ),
                         IconButton(
                           tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),

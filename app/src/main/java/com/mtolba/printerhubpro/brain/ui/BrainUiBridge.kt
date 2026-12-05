@@ -32,6 +32,7 @@ object BrainUiBridge {
     const val METHOD_DELETE_SAVED = "deleteSavedSuggestion"
     const val METHOD_RESET_SAVED = "resetSavedSuggestions"
     const val METHOD_EXPLAIN_OPTIONS = "explainOptions"
+    const val METHOD_EXPLAIN_STATUS = "explainStatus"
 
     val METHODS: Set<String> = setOf(
         METHOD_SUGGEST_SETTINGS,
@@ -42,6 +43,7 @@ object BrainUiBridge {
         METHOD_DELETE_SAVED,
         METHOD_RESET_SAVED,
         METHOD_EXPLAIN_OPTIONS,
+        METHOD_EXPLAIN_STATUS,
     )
 
     /** Keys a settings suggestion may carry. Anything else is dropped. */
@@ -81,6 +83,7 @@ object BrainUiBridge {
                 METHOD_DELETE_SAVED -> delete(p, args)
                 METHOD_RESET_SAVED -> reset(p)
                 METHOD_EXPLAIN_OPTIONS -> options(p, args)
+                METHOD_EXPLAIN_STATUS -> status(p, args)
                 else -> fail("UNKNOWN_METHOD")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -193,6 +196,32 @@ object BrainUiBridge {
         )
     }
 
+    /**
+     * The printer's own state in plain words. Read-only, and the answer is only the states the app
+     * already parsed: nothing here can change a setting or submit a print.
+     *
+     * All four readings are required. A status missing one would read as "the printer did not say",
+     * when the truth would be that the app failed to ask, so a partial answer shows nothing.
+     */
+    private suspend fun status(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
+        val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
+        val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainStatus(id) } ?: return fail("NONE")
+        if (view.headline !in STATUS_HEADLINES) return fail("NONE")
+        val byKey = mutableMapOf<String, String>()
+        for (line in view.lines) {
+            val allowed = STATUS_LINE_STATES[line.key] ?: continue
+            if (line.state !in allowed) return fail("NONE")
+            // A repeated reading would say one thing twice and hide another.
+            if (byKey.put(line.key, line.state) != null) return fail("NONE")
+        }
+        if (byKey.size != STATUS_LINE_KEYS.size) return fail("NONE")
+        return mapOf(
+            "ok" to true,
+            "headline" to view.headline,
+            "lines" to STATUS_LINE_KEYS.map { mapOf("key" to it, "state" to byKey.getValue(it)) },
+        )
+    }
+
     private fun faultReply(view: FaultView): Map<String, Any?> {
         if (!KEY_REGEX.matches(view.faultKey)) return fail("NONE")
         val actions = view.actionKeys.filter { KEY_REGEX.matches(it) }.take(5)
@@ -231,6 +260,27 @@ object BrainUiBridge {
 
     /** Finishing the app cannot ask any printer for: the payload has no field for it. */
     val FINISHING_KEYS: Set<String> = setOf("staple", "punch", "bind")
+
+    /** The one thing worth saying first. Keys only; the wording lives in the app. */
+    val STATUS_HEADLINES: Set<String> = setOf(
+        "offline", "paperJammed", "paperEmpty", "tonerEmpty", "error",
+        "paperLow", "tonerLow", "warning", "degraded",
+        "ready", "partlyReported", "unknown",
+    )
+
+    /** The four readings a status always carries, in the order the app shows them. */
+    val STATUS_LINE_KEYS: List<String> = listOf("online", "paper", "toner", "error")
+
+    /**
+     * Per reading, the states the model enums define. A state outside its own reading is refused,
+     * so a paper state can never arrive as the answer for toner.
+     */
+    val STATUS_LINE_STATES: Map<String, Set<String>> = mapOf(
+        "online" to setOf("ONLINE", "OFFLINE", "BUSY", "DEGRADED", "UNKNOWN", "NOT_REPORTED", "UNSUPPORTED"),
+        "paper" to setOf("READY", "LOW", "EMPTY", "JAMMED", "UNKNOWN", "NOT_REPORTED", "UNSUPPORTED"),
+        "toner" to setOf("OK", "LOW", "EMPTY", "UNKNOWN", "NOT_REPORTED", "UNSUPPORTED"),
+        "error" to setOf("NONE", "WARNING", "ERROR", "UNKNOWN", "NOT_REPORTED", "UNSUPPORTED"),
+    )
 
     const val MAX_OPTION_VALUES = 12
     private val KINDS = setOf("choice", "term", "habit")
@@ -317,6 +367,12 @@ interface BrainUiPort {
      */
     suspend fun explainOptions(printerId: String): OptionsGuideView? = null
 
+    /**
+     * The printer's own state in plain words. Null means the printer is unknown to the app; the UI
+     * then shows nothing.
+     */
+    suspend fun explainStatus(printerId: String): StatusSummaryView? = null
+
     suspend fun listSaved(): SavedListView
     suspend fun deleteSaved(id: String): Boolean
     suspend fun resetSaved(): Boolean
@@ -336,6 +392,12 @@ data class OptionsFamilyView(val key: String, val entries: List<OptionsEntryView
 
 /** [state] is one of BrainUiBridge.OPTION_STATES; [sentAs] is what the app would send instead. */
 data class OptionsEntryView(val value: String, val state: String, val sentAs: String)
+
+/** The one thing worth saying first, and the four readings behind it. Keys and enum names only. */
+data class StatusSummaryView(val headline: String, val lines: List<StatusLineView>)
+
+/** [key] is one of BrainUiBridge.STATUS_LINE_KEYS; [state] is a name from that reading's model enum. */
+data class StatusLineView(val key: String, val state: String)
 
 data class SavedItemView(val id: String, val kind: String, val label: String, val createdAtMs: Long)
 
