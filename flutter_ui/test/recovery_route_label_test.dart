@@ -151,6 +151,11 @@ void main() {
     // rebuilt. Let the sheet finish first.
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
+    // Diagnostic: if the InkWell has no onTap the sheet is still busy and the tap below cannot do anything.
+    // This asserts the harness state, so a failure here names the sheet, not the product.
+    final picker = tester.widget<InkWell>(find.byKey(const Key('recovery-pick-prn-2')));
+    expect(picker.onTap, isNotNull,
+        reason: 'the picker was still disabled when the test tapped it');
     await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));

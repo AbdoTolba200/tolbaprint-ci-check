@@ -115,7 +115,10 @@ void main() {
   }
 
   testWidgets('a failed job with a key shows the button and it opens that job\'s plan', (tester) async {
-    await pumpLiveJob(tester);
+    final bridge = await pumpLiveJob(tester);
+    // Diagnostic: the screen falls back to an idle placeholder when no job reaches it, and then the negative
+    // test below passes for the wrong reason. Assert the fixture actually arrived before asserting on widgets.
+    expect(bridge.jobs, isNotEmpty, reason: 'the mocked job list never reached the bridge');
     final door = find.byKey(const ValueKey('recovery-open-job-1'));
     expect(door, findsOneWidget, reason: 'the failure block must carry the recovery button');
     // The clause's own words on the door, not a shorter paraphrase of them.
@@ -139,7 +142,8 @@ void main() {
 
   testWidgets('a failed job that recorded no key is not offered a recovery surface', (tester) async {
     jobs = failedJob(submissionKey: '');
-    await pumpLiveJob(tester);
+    final bridge = await pumpLiveJob(tester);
+    expect(bridge.jobs, isNotEmpty, reason: 'the mocked job list never reached the bridge');
     expect(find.byKey(const ValueKey('recovery-open-job-1')), findsNothing);
     expect(calls.where((c) => c.method == 'getRecoveryPlan'), isEmpty);
   });
