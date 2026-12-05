@@ -99,7 +99,7 @@ void main() {
         final img = await rec.endRecording().toImage(40, 20);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         await File(src).writeAsBytes(png!.buffer.asUint8List());
-        final out = await cropStillToFile(srcPath: src, crop: const CropRect(0, 0, 0.5, 1));
+        final out = await cropStillToFile(srcPath: src, crop: const CropRect(0.5, 0, 1, 1));
         expect((out.width, out.height), (20, 20));
         expect(out.path, '${dir.path}/shot-screen.png');
         final decoded = await ui.instantiateImageCodec(await File(out.path).readAsBytes());

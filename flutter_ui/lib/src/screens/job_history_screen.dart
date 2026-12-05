@@ -706,42 +706,42 @@ class _HistoryJobCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                // The badge column carries the chip, whose own maxWidth is 170. In a
-                // 230-wide card that is 64 + 16 + 170 = 250, twenty pixels of overflow.
-                // Flexible lets the column take what is left (150 at 320) instead of
-                // its natural width, so the chip wraps rather than the row overflowing.
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
-                      if (_truthfulChipLabel(l10n, job) != null) ...[
-                        const SizedBox(height: 6),
-                        Builder(
-                          builder: (context) {
-                            final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
-                            final chipColor = confirmed
-                                ? TolbaColors.primary
-                                : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
-                            return Container(
-                              key: const Key('job-chip'),
-                              constraints: const BoxConstraints(maxWidth: 170),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: chipColor.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(100),
-                              ),
-                              child: Text(
-                                _truthfulChipLabel(l10n, job)!,
-                                style: TextStyle(
-                                    color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                    if (_truthfulChipLabel(l10n, job) != null) ...[
+                      const SizedBox(height: 6),
+                      Builder(
+                        builder: (context) {
+                          final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
+                          final chipColor = confirmed
+                              ? TolbaColors.primary
+                              : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+                          return Container(
+                            key: const Key('job-chip'),
+                            // The card row is the thumbnail (64), a 16 gap, and this column. At the
+                            // narrowest card the layout tests exercise (230 wide) a 170 chip made the row
+                            // ask for 250 and overflow by 20, so the chip is capped at what fits there:
+                            // 230 - 64 - 16 - 10 = 140. Flexible was tried first and made it worse (38 and
+                            // 78 over): the text column is Expanded, and two flex children split the free
+                            // space instead of handing this column what is left.
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: chipColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: Text(
+                              _truthfulChipLabel(l10n, job)!,
+                              style: TextStyle(
+                                  color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
+                            ),
+                          );
+                        },
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ],
             ),
