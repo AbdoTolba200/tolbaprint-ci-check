@@ -25,9 +25,12 @@ Each V1 item must pass Implementation, Integration, Verification, with evidence 
 |---|---|---|
 | Implementation | the code exists in the tree | file and symbol |
 | Integration | it is reachable from the UI through the bridge | a test or a screen that calls it |
-| Verification | it worked on a named real printer | a recorded run: model, firmware, date, result (docs/TEST_MATRIX.md, section 24.36) |
+| Verification | it worked on a named real printer | a recorded run: model, firmware, date, result (the generated matrix page, section 24.36) |
 
 ## V1 status today
+
+The verification column changes only when a real printer run happened, and no row may be edited
+to say otherwise. Every row below reads "none" because no such run has been recorded yet.
 
 | V1 item | Implementation / integration | Verification on real printers |
 |---|---|---|

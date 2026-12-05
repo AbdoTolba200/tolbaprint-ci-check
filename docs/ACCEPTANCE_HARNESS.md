@@ -7,10 +7,8 @@ where the clause is about hardware - a hardware part marked `@Ignore` with the d
 requirement named in the annotation. A test that needs hardware is written, not run, until
 someone un-ignores it on that hardware.
 
-Current status of every row below: **written, not compiled, not run.** Compiling needs the
-`app/build.gradle` androidTest patch delivered alongside this document (adds
-`testInstrumentationRunner` and the androidx.test dependencies; the file belongs to no
-builder, so it ships as its own small patch).
+Current status of every row below: see the generated matrix page. This document describes the
+harness, not its state, and a status sentence here would be wrong within a day.
 
 ## 38.16 - unified job identity and state log across Flutter, Kotlin and Rust
 
