@@ -662,7 +662,7 @@ class JobVm {
         documentName: map['documentName']?.toString() ?? 'Document',
         printerName: map['printerName']?.toString() ?? 'Printer',
         status: map['status']?.toString() ?? 'queued',
-        protocol: map['protocol']?.toString() ?? 'auto',
+        protocol: _carriedProtocolLabel(map),
         createdAtText: map['createdAtText']?.toString() ?? '',
         fileType: map['fileType']?.toString() ?? '',
         pagesPrinted: (map['pagesPrinted'] as num?)?.toInt() ?? 0,
@@ -675,6 +675,20 @@ class JobVm {
         truthfulEstimate: map['truthfulEstimate'] == true,
         statusSource: map['statusSource']?.toString() ?? '',
       );
+
+  /// 34.1: what carried this job, for a row that has room for one label.
+  ///
+  /// The local web API sends the network protocol that carried the job, empty when it went over USB or Bluetooth,
+  /// with the transport beside it. A blank value counts as absent on both sides: a blank transport is not a
+  /// channel and a blank protocol is not a protocol, so a row with neither renders 'auto' exactly as it did
+  /// before the transport field existed. Each key is read once, so the two conditions cannot disagree.
+  static String _carriedProtocolLabel(Map<dynamic, dynamic> map) {
+    final String protocol = map['protocol']?.toString().trim() ?? '';
+    if (protocol.isNotEmpty) return protocol;
+    final String transport = map['transport']?.toString().trim() ?? '';
+    if (transport.isNotEmpty) return transport;
+    return 'auto';
+  }
 }
 
 class AlertVm {
