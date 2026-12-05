@@ -22,7 +22,7 @@ pub mod scan_policy;
 // by the wire tests and must stay free of crate-internal imports.
 pub use adaptive_probe::{
     identifies_as_printer, is_printer_signal, AnswerContent, LpdQueueState, PjlInfoId,
-    PrinterAttributes,
+    PrinterAttributes, RawSupportSource,
 };
 
 use serde::{Deserialize, Serialize};

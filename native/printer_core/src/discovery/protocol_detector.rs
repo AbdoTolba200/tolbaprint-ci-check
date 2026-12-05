@@ -24,10 +24,12 @@
 //      evidence. Raw channels stay silent under it.
 //   5. RAW/JetDirect: JetDirect port-range prior + passive greeting only.
 //
-// PJL is NEVER actively probed: it is outside the documented read-only probe
-// set (an INFO query on a raw print channel risks printing on misbehaving
-// boxes — adaptive_probe.rs reports `supports_pjl = false` for the same
-// reason). Banner content is the only PJL evidence this detector will use.
+// PJL is not actively probed by THIS detector. adaptive_probe.rs now does send
+// the read-only `@PJL INFO ID` query on a channel it has already found to be an
+// open raw print channel (doc 08 section 3), and sets `supports_pjl` only when
+// a reply parses. The two ladders therefore disagree here, as they do
+// elsewhere; the disagreement is recorded rather than papered over, and this
+// detector's banner-only PJL rule is not evidence that PJL is unprobed.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

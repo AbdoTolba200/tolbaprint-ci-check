@@ -149,6 +149,14 @@ pub enum AnswerContent {
     LpdAck(u8),
     /// HTTP body text naming a printer model.
     WebPageModelText(String),
+    /// The device announced a raw print service about itself (mDNS
+    /// `pdl-datastream` / `pdl=application/postscript`, or a protocol hint
+    /// carried with the announcement). An announcement is a claim the device
+    /// makes about itself, which is a different claim from an open port
+    /// accepting a connection: it may add weight and may make a host
+    /// printer-related when nothing contradicts it, and it is not an answer to
+    /// a question, so it does not identify.
+    PdlDatastreamAnnounced,
     /// Bytes the server sent unasked.
     Banner,
     /// TCP connect succeeded, with or without our probe bytes tolerated, and
@@ -243,10 +251,30 @@ pub fn is_printer_signal(content: &AnswerContent) -> bool {
         || matches!(
             content,
             AnswerContent::WebPageModelText(_)
+                | AnswerContent::PdlDatastreamAnnounced
                 | AnswerContent::Banner
                 | AnswerContent::IppStatusOnly(_)
                 | AnswerContent::LpdAck(_)
         )
+}
+
+/// Where a raw-channel support claim came from. Main's ruling (12:34): the flag
+/// records its provenance, so a later scan that finds silence cannot quietly
+/// overwrite a known-supported raw channel with unknown. The three states are
+/// distinct on purpose - "we were told", "we asked and were answered", and
+/// "nothing" - because collapsing the last two is how an unknown becomes a no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RawSupportSource {
+    /// The device announced a raw print service about itself over mDNS
+    /// (`pdl-datastream` / `pdl=application/postscript`). An announcement is
+    /// the device declaring a capability unprompted, which is stronger evidence
+    /// than an open port and weaker than an answer to our question. This probe
+    /// cannot witness it; the mDNS path can.
+    Announcement,
+    /// A read-only `@PJL INFO ID` reply parsed on this port: we asked what the
+    /// device is and it answered with its model.
+    PjlInfoReply,
 }
 
 // ---------------------------------------------------------------------------
@@ -276,9 +304,14 @@ pub struct ProbeReport {
     pub endpoint_path: Option<String>,
     pub supports_ipp: bool,
     pub supports_raw: bool,
+    /// Where `supports_raw` came from, or `None` when nothing claimed it. A
+    /// scan that finds silence reports `None` and must not be read as "not
+    /// supported": it is the absence of a claim, not a claim of absence.
+    pub raw_support_source: Option<RawSupportSource>,
     pub supports_lpd: bool,
-    /// Always false today: PJL is outside the documented read-only probe set
-    /// (an INFO query on a raw channel risks printing on misbehaving boxes).
+    /// True only when a read-only `@PJL INFO ID` reply parsed on a channel that
+    /// was already known to be an open raw print channel. Never set from a port
+    /// being open, and never set from the word "PJL" in text.
     pub supports_pjl: bool,
     pub supports_tls: bool,
     /// §51.12: an eSCL / AirScan endpoint answered with an eSCL document on this port.
@@ -307,6 +340,7 @@ impl ProbeReport {
             endpoint_path: None,
             supports_ipp: false,
             supports_raw: false,
+            raw_support_source: None,
             supports_lpd: false,
             supports_pjl: false,
             supports_tls: false,
@@ -473,9 +507,15 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
                 let request = build_get_request(&host_clean);
                 match write_all_bounded(&mut s, request.as_bytes(), budget_end) {
                     Ok(()) => {
-                        let window = budget_end
-                            .saturating_duration_since(Instant::now())
-                            .min(Duration::from_millis((timeout as u64).max(400)));
+                        // No stage may take more than half of what is left.
+                        // The LPD and PJL stages run after this one, and a GET
+                        // that consumed the whole budget would leave them no
+                        // time to ask at all - which would make the PJL stage
+                        // unreachable on exactly the silent channels it is for.
+                        let remaining = budget_end.saturating_duration_since(Instant::now());
+                        let window = remaining
+                            .min(Duration::from_millis((timeout as u64).max(400)))
+                            .min(remaining / 2);
                         let (resp, end) = read_settled(&mut s, window, SETTLE_WINDOW, 4096);
                         get_end = end;
                         match parse_http_view(&resp) {
@@ -502,6 +542,9 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     }
 
     let mut get_ipp_signals = false;
+    // Doc 08: what the IPP answer contained, which is what the classification
+    // reads. The protocol label and the identity hints are not the decision.
+    let mut ipp_content: Option<AnswerContent> = None;
     match &get_view {
         Some(view) => {
             let server_part = view
@@ -524,6 +567,9 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
                 || view.body_ipp_magic
             {
                 get_ipp_signals = true;
+                if ipp_content.is_none() {
+                    ipp_content = Some(AnswerContent::IppGetMarkers);
+                }
                 report.evidence.push(
                     "ipp: GET response exhibits IPP markers (application/ipp content-type, 426 upgrade, or IPP magic body)"
                         .to_string(),
@@ -555,6 +601,10 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
 
     // ---- stage 4: IPP POST (Get-Printer-Attributes only) ------------------
     let mut post_confirm: Option<PostConfirm> = None;
+    // Where the IPP question was asked. Separate from `post_confirm` because an
+    // answer that does not identify still came from a path, and losing the path
+    // would be losing a fact we observed.
+    let mut post_path: Option<String> = None;
 
     if get_view.is_some() && Instant::now() < budget_end {
         let candidates: [&str; 2] = if get_ipp_signals {
@@ -572,7 +622,7 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
             }
             match probe_ipp_post(&addr, &host_clean, port_u16, path, &ipp_body, budget_end, timeout)
             {
-                PostOutcome::Confirmed(parsed) => {
+                PostOutcome::Attributes(parsed) => {
                     report.evidence.push(format!(
                         "ipp: POST {path} → valid IPP response ({}) — protocol confirmed on any port",
                         ipp_status_text(parsed.status)
@@ -591,12 +641,27 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
                         "ipp-body: status=0x{:04X} printer-name={:?} make-model={:?}",
                         parsed.status, parsed.printer_name, parsed.make_model
                     ));
+                    ipp_content = Some(ipp_answer_content(&parsed));
+                    post_path = Some(path.to_string());
                     post_confirm = Some(PostConfirm {
-                        path: path.to_string(),
                         status: parsed.status,
                         printer_name: parsed.printer_name,
                         make_model: parsed.make_model,
                     });
+                    break;
+                }
+                PostOutcome::StatusOnly(parsed) => {
+                    // Doc 08 section 1: it answered as IPP and described no
+                    // printer. That is evidence the protocol is here and is not
+                    // evidence of what the device is, so the line says exactly
+                    // that and the ladder stops - another path would get the
+                    // same header.
+                    report.evidence.push(format!(
+                        "ipp: POST {path} → IPP header parsed ({}) with no printer-name or printer-make-and-model — an answer that does not identify",
+                        ipp_status_text(parsed.status)
+                    ));
+                    ipp_content = Some(ipp_answer_content(&parsed));
+                    post_path = Some(path.to_string());
                     break;
                 }
                 PostOutcome::NoIpp(note) => {
@@ -653,29 +718,47 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
             .push("escl: probe skipped (no HTTP-layer evidence on this port)".to_string());
     }
 
-    // ---- stage 6: PJL note (honest scope statement) -----------------------
-    report
-        .evidence
-        .push("pjl: not probed (outside the documented read-only probe set)".to_string());
-
-    // ---- classification: behavioral evidence fusion -----------------------
+    // ---- identity hints (read by stage 6's guard and by the ladder) --------
     let ipp_identity = post_confirm.as_ref().map(|p| (&p.printer_name, &p.make_model));
     let junk_text = get_junk.as_ref().map(|(snippet, _)| snippet.as_str());
-    let hints = collect_identity_hints(
+    let mut hints = collect_identity_hints(
         &report.service_banner,
         get_view.as_ref(),
         junk_text,
         ipp_identity,
     );
 
+    // ---- stage 6: PJL INFO ID (read-only, raw channels only) --------------
+    // Doc 08 section 3: the stage runs only on a port already classified as an
+    // open raw channel, so PJL bytes are never sent to a web, IPP or LPD
+    // service. INFO ID is a query; it prints nothing.
+    let mut pjl_content: Option<AnswerContent> = None;
+    if get_view.is_none() && lpd_content.is_none() && is_open_raw_channel(&get_end, &banner_end, !hints.is_empty())
+    {
+        pjl_content = probe_pjl_info_id(&addr, budget_end, timeout, &mut report);
+    } else {
+        report.evidence.push(
+            "pjl: not probed (this channel is not an open raw channel; PJL bytes are never sent to a web, IPP or LPD service)"
+                .to_string(),
+        );
+    }
+    if let Some(AnswerContent::PjlInfoReply(id)) = &pjl_content {
+        if !hints.iter().any(|h| h.eq_ignore_ascii_case(&id.0)) {
+            hints.push(id.0.clone());
+        }
+    }
+
+    // ---- classification: behavioral evidence fusion -----------------------
+
     let (protocol, family, related, confidence, flags, endpoint_path) = classify_findings(
-        port_u16,
         &banner_end,
         get_view.as_ref(),
         &get_end,
-        get_ipp_signals,
         post_confirm.as_ref(),
+        post_path.as_deref(),
+        ipp_content.as_ref(),
         lpd_content.as_ref(),
+        pjl_content.as_ref(),
         !hints.is_empty(),
     );
 
@@ -683,8 +766,20 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     report.protocol_family = family;
     report.is_printer_related = related;
     report.supports_ipp = flags.ipp;
-    report.supports_raw = flags.raw;
+    // One expression sets the boolean and its provenance, so the two cannot
+    // drift. The probe can witness exactly one source: a PJL INFO ID reply.
+    // `Announcement` is filled by the mDNS path, and adoption is where the two
+    // meet and where "never overwrite a known support with unknown" is enforced.
+    report.raw_support_source = if flags.raw {
+        Some(RawSupportSource::PjlInfoReply)
+    } else {
+        None
+    };
+    report.supports_raw = report.raw_support_source.is_some();
     report.supports_lpd = flags.lpd;
+    // Doc 08 section 4b: a flag may only be set from an answer that identifies,
+    // and a PJL INFO ID reply is the device stating its own model.
+    report.supports_pjl = matches!(pjl_content.as_ref(), Some(content) if identifies_as_printer(content));
     report.supports_tls = flags.tls;
     report.endpoint_path = endpoint_path;
     report.confidence = clamp_conf(confidence);
@@ -1102,6 +1197,152 @@ fn probe_lpd_queue_state(
 }
 
 // ---------------------------------------------------------------------------
+// Stage 6: PJL INFO ID, read-only
+// ---------------------------------------------------------------------------
+
+/// The query, as PJL spells it.
+const PJL_INFO_ID_QUERY: &str = "@PJL INFO ID";
+
+/// The universal exit language token that opens and closes a PJL job.
+const PJL_UEL: &[u8] = b"\x1b%-12345X";
+
+/// Doc 08 section 3: UEL, `@PJL INFO ID`, UEL. INFO ID is a query: it asks the
+/// device what it is and prints nothing.
+fn pjl_info_id_request() -> Vec<u8> {
+    let mut request = Vec::with_capacity(PJL_UEL.len() * 2 + 16);
+    request.extend_from_slice(PJL_UEL);
+    request.extend_from_slice(b"@PJL INFO ID\r\n");
+    request.extend_from_slice(PJL_UEL);
+    request.extend_from_slice(b"\r\n");
+    request
+}
+
+/// A model string the device stated: printable, short, and not one of its own
+/// commands. A device that answers with a command or with binary is not
+/// stating a model, and we do not turn its bytes into one.
+fn is_model_string(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && !text.to_ascii_uppercase().starts_with("@PJL")
+        && text
+            .chars()
+            .all(|c| c.is_ascii_graphic() || c == ' ')
+}
+
+/// Strip the UEL and surrounding whitespace from one line of a PJL reply.
+fn strip_pjl_line(line: &[u8]) -> String {
+    let text = String::from_utf8_lossy(line);
+    let mut cleaned = String::new();
+    let mut rest = text.as_ref();
+    while let Some(pos) = rest.find('\u{1b}') {
+        cleaned.push_str(&rest[..pos]);
+        match rest[pos..].find('X') {
+            Some(end) => rest = &rest[pos + end + 1..],
+            None => {
+                rest = "";
+            }
+        }
+    }
+    cleaned.push_str(rest);
+    cleaned.trim().to_string()
+}
+
+/// Doc 08 section 3: what a PJL reply contained.
+///
+/// The reply must parse as an INFO ID response: the query line, then a model
+/// line, both LF-terminated. An echo of our own bytes has the query and no
+/// model, so it is not a reply; a partial match (`@PJL INFO` with no `ID`) is
+/// not a reply either; and a model line with no terminator is an incomplete
+/// answer, which is not a reply we may act on.
+fn parse_pjl_info_id_reply(reply: &[u8]) -> Option<AnswerContent> {
+    let mut query_seen = false;
+    let mut remaining = reply;
+    while let Some(end) = remaining.iter().position(|byte| *byte == b'\n') {
+        let line = &remaining[..end];
+        remaining = &remaining[end + 1..];
+        let text = strip_pjl_line(line);
+        if text.is_empty() {
+            continue;
+        }
+        if text.eq_ignore_ascii_case(PJL_INFO_ID_QUERY) {
+            query_seen = true;
+            continue;
+        }
+        if query_seen {
+            if !is_model_string(&text) {
+                return None;
+            }
+            return AnswerContent::pjl_info_id(text);
+        }
+    }
+    None
+}
+
+/// Stage 6: ask the device what it is, on a channel that is already known to be
+/// an open raw print channel. Returns what the reply contained, never a guess.
+fn probe_pjl_info_id(
+    addr: &SocketAddr,
+    budget_end: Instant,
+    timeout_ms: u32,
+    report: &mut ProbeReport,
+) -> Option<AnswerContent> {
+    if Instant::now() + Duration::from_millis(100) >= budget_end {
+        report
+            .evidence
+            .push("pjl: INFO ID probe skipped (time budget exhausted)".to_string());
+        return None;
+    }
+    let request = pjl_info_id_request();
+    let mut stream = match connect_bounded(addr, budget_end, timeout_ms) {
+        Ok(stream) => stream,
+        Err(fail) => {
+            report
+                .evidence
+                .push(format!("pjl: INFO ID probe {}", fail.describe()));
+            return None;
+        }
+    };
+    if let Err(e) = write_all_bounded(&mut stream, &request, budget_end) {
+        report
+            .evidence
+            .push(format!("pjl: INFO ID write failed ({e})"));
+        return None;
+    }
+    let window = budget_end
+        .saturating_duration_since(Instant::now())
+        .min(Duration::from_millis(400));
+    let (reply, end) = read_settled(&mut stream, window, SETTLE_WINDOW, 512);
+    if let Some(AnswerContent::PjlInfoReply(id)) = parse_pjl_info_id_reply(&reply) {
+        report.evidence.push(format!(
+            "pjl: @PJL INFO ID → \"{}\" — the device stated its model",
+            id.0
+        ));
+        return Some(AnswerContent::PjlInfoReply(id));
+    }
+    if reply.is_empty() {
+        report.evidence.push(match end {
+            ReadEnd::Silence => {
+                "pjl: @PJL INFO ID → no reply within the window (silent)".to_string()
+            }
+            ReadEnd::Eof => {
+                "pjl: @PJL INFO ID → connection closed without a reply".to_string()
+            }
+            ReadEnd::Reset => "pjl: @PJL INFO ID → connection reset".to_string(),
+            _ => "pjl: @PJL INFO ID → read error".to_string(),
+        });
+        return None;
+    }
+    report.evidence.push(format!(
+        "pjl: @PJL INFO ID → {} bytes that do not parse as an INFO ID reply — not a PJL identity",
+        reply.len()
+    ));
+    report
+        .raw_snippets
+        .push(format!("pjl: {}", sanitize_snippet(&reply, 120)));
+    None
+}
+
+// ---------------------------------------------------------------------------
 // eSCL / AirScan (§51.12)
 // ---------------------------------------------------------------------------
 
@@ -1384,7 +1625,6 @@ fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 struct PostConfirm {
-    path: String,
     status: u16,
     printer_name: Option<String>,
     make_model: Option<String>,
@@ -1396,9 +1636,34 @@ struct IppParsed {
     make_model: Option<String>,
 }
 
+/// Doc 08 section 1: what an IPP POST answer contained. Three outcomes, not
+/// two, because "the device answered as IPP" and "the device described itself"
+/// are different facts and only the second one identifies a printer.
 enum PostOutcome {
-    Confirmed(IppParsed),
+    /// Attributes decoded with a success status, including at least one of the
+    /// two attributes the request asked for.
+    Attributes(IppParsed),
+    /// A parseable IPP header with no printer-description attribute decoded,
+    /// or a non-success status. It answered as IPP and said nothing about
+    /// itself.
+    StatusOnly(IppParsed),
     NoIpp(String),
+}
+
+/// Doc 08 section 1: the content of an IPP answer. A success status with no
+/// decoded printer-description attribute is `IppStatusOnly`, never
+/// `PrinterAttributes`: `AnswerContent::printer_attributes` refuses an empty
+/// pair, so the header-only reply cannot become an identifying answer by
+/// accident.
+fn ipp_answer_content(parsed: &IppParsed) -> AnswerContent {
+    if parsed.status <= 0x00FF {
+        if let Some(content) =
+            AnswerContent::printer_attributes(parsed.printer_name.clone(), parsed.make_model.clone())
+        {
+            return content;
+        }
+    }
+    AnswerContent::IppStatusOnly(parsed.status)
 }
 
 /// Minimal RFC 8011 Get-Printer-Attributes request: version 1.1, op 0x000B,
@@ -1475,7 +1740,12 @@ fn probe_ipp_post(
 
     if body_candidate.len() >= 2 && body_candidate[0] == 0x01 && body_candidate[1] <= 0x02 {
         if let Some(parsed) = parse_ipp_response(&body_candidate) {
-            return PostOutcome::Confirmed(parsed);
+            let content = ipp_answer_content(&parsed);
+            return if identifies_as_printer(&content) {
+                PostOutcome::Attributes(parsed)
+            } else {
+                PostOutcome::StatusOnly(parsed)
+            };
         }
     }
 
@@ -1764,6 +2034,15 @@ fn contains_word(text_lower: &str, token: &str) -> bool {
     false
 }
 
+/// The one definition of "an open raw channel": the port answered nothing to
+/// our probe bytes, and it either stayed silent from the first connection or
+/// identified itself as a print vendor first. Both the ladder and the PJL
+/// stage read this, so PJL bytes can never reach a web, IPP or LPD service.
+fn is_open_raw_channel(get_end: &ReadEnd, banner_end: &ReadEnd, has_hints: bool) -> bool {
+    matches!(get_end, ReadEnd::Silence)
+        && (matches!(banner_end, ReadEnd::Silence) || has_hints)
+}
+
 fn scan_vendor_tokens(text: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
     let mut found: Vec<String> = Vec::new();
@@ -1850,47 +2129,78 @@ struct Flags {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The ladder reads what the port answered and nothing else. The port number
+/// is not a parameter: a prior that cannot reach this function cannot decide
+/// the classification.
 fn classify_findings(
-    port: u16,
     banner_end: &ReadEnd,
     get_view: Option<&HttpView>,
     get_end: &ReadEnd,
-    get_ipp_signals: bool,
     post_confirm: Option<&PostConfirm>,
+    post_path: Option<&str>,
+    ipp_content: Option<&AnswerContent>,
     lpd_content: Option<&AnswerContent>,
+    pjl_content: Option<&AnswerContent>,
     has_hints: bool,
 ) -> (String, String, bool, u32, Flags, Option<String>) {
     let mut flags = Flags { ipp: false, raw: false, lpd: false, tls: false };
 
-    // 1) IPP confirmed by a parseable Get-Printer-Attributes response.
-    if let Some(confirm) = post_confirm {
-        flags.ipp = true;
-        let confidence = if confirm.status <= 0x00FF { 92 } else { 88 }
-            + if get_view.is_some() { 3 } else { 0 };
-        return (
-            "ipp".to_string(),
-            "print".to_string(),
-            true,
-            confidence,
-            flags,
-            Some(confirm.path.clone()),
-        );
-    }
-
-    // 2) Strong IPP markers from the GET stage (POST could not confirm).
-    if get_ipp_signals {
+    // 1) IPP markers from the GET stage. This is checked first because
+    // `ipp_content` only still holds markers when the POST asked the IPP layer
+    // nothing and got nothing: a POST answer replaces the value. The word "ipp"
+    // in a page is a label, not an identification, so `related` is false here;
+    // it can add weight and cannot carry a device by itself.
+    if matches!(ipp_content, Some(AnswerContent::IppGetMarkers)) {
         flags.ipp = true;
         return (
             "ipp".to_string(),
             "print".to_string(),
-            true,
+            false,
             78,
             flags,
             Some("/".to_string()),
         );
     }
 
-    // 3) Plain HTTP service.
+    // 2) IPP answered: the content decides, never the protocol word.
+    if let Some(content) = ipp_content {
+        flags.ipp = true;
+        if identifies_as_printer(content) {
+            let confidence = match post_confirm {
+                Some(confirm) if confirm.status <= 0x00FF => 92,
+                Some(_) => 88,
+                None => 92,
+            } + if get_view.is_some() { 3 } else { 0 };
+            return (
+                "ipp".to_string(),
+                "print".to_string(),
+                true,
+                confidence,
+                flags,
+                post_path.map(|path| path.to_string()),
+            );
+        }
+        // It answered as IPP and described nothing: the protocol is here, the
+        // device is not identified. 78 is this ladder's existing "IPP is
+        // present, nothing was described" number, and `related` stays false
+        // because an answer that does not identify may not carry a device into
+        // adoption on its own.
+        return (
+            "ipp".to_string(),
+            "print".to_string(),
+            false,
+            78,
+            flags,
+            post_path.map(|path| path.to_string()),
+        );
+    }
+
+    // 3) Plain HTTP service. Doc 08 section 3: HTTP stays a signal and stops
+    // being an identification. A page naming a vendor is a router's admin page
+    // as often as a printer's, so it may add weight to a fresh scan and may not
+    // make the host printer-related on its own. The page text that names a
+    // model becomes `WebPageModelText` where the text is scored (the verdict
+    // path); this ladder does not claim identity from page text at all.
     if let Some(view) = get_view {
         let text = view.text_for_scan();
         let hints = scan_vendor_tokens(&text);
@@ -1902,11 +2212,10 @@ fn classify_findings(
         if keywords {
             confidence += 3;
         }
-        let related = !hints.is_empty() || keywords;
         return (
             "http".to_string(),
             "web".to_string(),
-            related,
+            false,
             confidence,
             flags,
             Some("/".to_string()),
@@ -1938,18 +2247,40 @@ fn classify_findings(
         }
     }
 
+    // 4b) PJL INFO ID reply: the device stated its model on an open raw
+    // channel. That is the only thing in this ladder that identifies a raw
+    // channel, so it is the only thing here that sets the raw flag.
+    if let Some(content) = pjl_content {
+        if identifies_as_printer(content) {
+            flags.raw = true;
+            // 60 is this ladder's existing "raw channel plus identity" number
+            // (45 for the channel, 15 for the identity). A PJL model is the
+            // same identity the hints carry, so it reuses that number instead
+            // of minting a new one.
+            return (
+                "raw-jetdirect-candidate".to_string(),
+                "print".to_string(),
+                true,
+                60,
+                flags,
+                None,
+            );
+        }
+    }
+
     // 5) RAW/JetDirect candidate: open + silent + tolerated probe bytes.
     // A vendor banner (e.g. "HP JetDirect") substitutes for banner silence:
     // the channel stayed silent to every probe AFTER identifying itself.
-    let tolerated_silence = matches!(get_end, ReadEnd::Silence)
-        && (matches!(banner_end, ReadEnd::Silence) || has_hints);
-    if tolerated_silence {
-        flags.raw = true;
+    // Doc 08 section 0: an open port is not an answer, so nothing here sets the
+    // raw flag, and the port number is a prior that informs and never decides.
+    // A vendor banner is a signal, so it may make the host printer-related
+    // when nothing contradicts it; a silent port on 9100 may not.
+    if is_open_raw_channel(&get_end, &banner_end, has_hints) {
         let confidence = 45 + if has_hints { 15 } else { 0 };
         return (
             "raw-jetdirect-candidate".to_string(),
             "print".to_string(),
-            has_hints || (9100..=9107).contains(&port),
+            has_hints,
             confidence,
             flags,
             None,
@@ -1958,10 +2289,10 @@ fn classify_findings(
 
     // 5b) Vendor-identified banner but nothing else matched: a JetDirect-style
     // box that greets every connection and then ignores probe bytes (junk
-    // replies that carry no protocol). The banner is real printer evidence;
-    // the channel is still only a raw candidate.
+    // replies that carry no protocol). The banner is real printer evidence and
+    // is a signal, not an answer: it may make the host printer-related and it
+    // does not set the raw flag.
     if has_hints {
-        flags.raw = true;
         return (
             "raw-jetdirect-candidate".to_string(),
             "print".to_string(),
@@ -2105,6 +2436,22 @@ mod tests {
         assert!(parse_lpd_queue_state(b"\x00lp is ready").is_none());
         assert!(parse_lpd_queue_state(b"\x07anything\n\n").is_none());
         assert!(parse_lpd_queue_state(b"").is_none());
+
+        // The ladder follows the content: one status byte is not an LPD
+        // classification and does not make the host printer-related.
+        let (protocol, _, related, _, _, _) = classify_findings(
+            &ReadEnd::Silence,
+            None,
+            &ReadEnd::Silence,
+            None,
+            None,
+            None,
+            Some(&ack),
+            None,
+            false,
+        );
+        assert_ne!(protocol, "lpd", "one byte is not an LPD classification");
+        assert!(!related);
     }
 
     /// Doc 08 section 0: the two predicates ARE the rule, so they are asserted
@@ -2140,6 +2487,12 @@ mod tests {
                 false,
                 true,
             ),
+            // Doc 12 step 1, owner addition: an mDNS `pdl-datastream`
+            // announcement is the device describing its own service, which is a
+            // different claim from a port accepting a connection. It is a
+            // signal, it does not identify, and it is its own variant rather
+            // than being folded into ConnectOnly.
+            (AnswerContent::PdlDatastreamAnnounced, false, true),
             (AnswerContent::Banner, false, true),
             (AnswerContent::ConnectOnly, false, false),
             (AnswerContent::Unparsed, false, false),
@@ -2244,8 +2597,130 @@ mod tests {
     fn ipp_response_parser_rejects_non_ipp_bodies() {
         assert!(parse_ipp_response(b"HTTP/1.1 200 OK").is_none());
         assert!(parse_ipp_response(&[0x01]).is_none());
-        assert!(parse_ipp_response(&[0x01, 0x01, 0x00, 0x00, 0, 0, 0, 7]).is_some(),
-            "header-only response still proves IPP speaks");
+        // The parser still accepts a bare header, and that is no longer a
+        // decision: parsing is not identifying. What the header means is
+        // asserted in t_content_ipp_attributes_identify_and_an_ipp_header_alone_does_not.
+        assert!(parse_ipp_response(&[0x01, 0x01, 0x00, 0x00, 0, 0, 0, 7]).is_some());
+    }
+
+    /// Doc 08 section 5: a decoded printer-description attribute identifies a
+    /// printer; a bare IPP header does not, however parseable it is, and
+    /// neither does an error status carrying attributes.
+    #[test]
+    fn t_content_ipp_attributes_identify_and_an_ipp_header_alone_does_not() {
+        let with_attributes = IppParsed {
+            status: 0x0000,
+            printer_name: Some("HP LaserJet".to_string()),
+            make_model: None,
+        };
+        let attributes = ipp_answer_content(&with_attributes);
+        assert!(identifies_as_printer(&attributes), "{attributes:?}");
+
+        let header_only = IppParsed {
+            status: 0x0000,
+            printer_name: None,
+            make_model: None,
+        };
+        let bare = ipp_answer_content(&header_only);
+        assert_eq!(bare, AnswerContent::IppStatusOnly(0x0000));
+        assert!(
+            !identifies_as_printer(&bare),
+            "a header with no attribute groups described nothing"
+        );
+        assert!(is_printer_signal(&bare), "it is still evidence the protocol is here");
+
+        // A non-success status is not an identification even when attributes
+        // are present: the device refused the question.
+        let refused = IppParsed {
+            status: 0x040B,
+            printer_name: Some("HP LaserJet".to_string()),
+            make_model: None,
+        };
+        assert!(!identifies_as_printer(&ipp_answer_content(&refused)));
+
+        // And the classification follows the content, not the word "ipp".
+        let (protocol, _, related, confidence, flags, _) = classify_findings(
+            &ReadEnd::Silence,
+            None,
+            &ReadEnd::Silence,
+            None,
+            None,
+            Some(&attributes),
+            None,
+            None,
+            false,
+        );
+        assert_eq!(protocol, "ipp");
+        assert!(related);
+        assert!(flags.ipp);
+        assert!(confidence >= 85, "attributes are the strong IPP evidence, got {confidence}");
+
+        let (protocol, _, related, confidence, flags, _) = classify_findings(
+            &ReadEnd::Silence,
+            None,
+            &ReadEnd::Silence,
+            None,
+            None,
+            Some(&bare),
+            None,
+            None,
+            false,
+        );
+        assert_eq!(protocol, "ipp", "it answered as IPP");
+        assert!(flags.ipp, "supports_ipp stays true: the protocol is here");
+        assert!(!related, "an answer that does not identify may not carry a device");
+        assert_eq!(confidence, 78, "the ladder's 'IPP is present, nothing described' number");
+    }
+
+    /// Doc 08 section 3: an echo of our own bytes is not a reply, a partial
+    /// match is not a reply, and a model line with no terminator is an
+    /// incomplete answer, which is not a reply we may act on.
+    #[test]
+    fn t_content_pjl_echo_of_our_own_bytes_is_not_a_reply() {
+        assert_eq!(
+            parse_pjl_info_id_reply(&pjl_info_id_request()),
+            None,
+            "the device echoing the query told us nothing"
+        );
+        assert_eq!(
+            parse_pjl_info_id_reply(b"@PJL INFO\r\nHP LaserJet\r\n"),
+            None,
+            "a partial match is not an INFO ID response"
+        );
+        assert_eq!(
+            parse_pjl_info_id_reply(b"@PJL INFO ID\r\nHP LaserJet 4250"),
+            None,
+            "an unterminated model line is an incomplete answer"
+        );
+        assert_eq!(
+            parse_pjl_info_id_reply(b"\x1b%-12345X@PJL INFO ID\r\nHP LaserJet 4250\r\n\x1b%-12345X\r\n"),
+            Some(AnswerContent::PjlInfoReply(PjlInfoId(
+                "HP LaserJet 4250".to_string()
+            )))
+        );
+    }
+
+    /// Doc 08 section 5: IPP markers found by the GET stage never identify.
+    /// The word "ipp" in a page is a label, and a label is not evidence.
+    #[test]
+    fn t_content_ipp_get_markers_never_identify() {
+        let (protocol, _, related, _, flags, _) = classify_findings(
+            &ReadEnd::Silence,
+            None,
+            &ReadEnd::Silence,
+            None,
+            None,
+            Some(&AnswerContent::IppGetMarkers),
+            None,
+            None,
+            true,
+        );
+        assert_eq!(protocol, "ipp");
+        assert!(flags.ipp, "supports_ipp may be true: the service mentioned IPP");
+        assert!(
+            !related,
+            "markers are a signal and cannot make a host printer-related on their own"
+        );
     }
 
     #[test]

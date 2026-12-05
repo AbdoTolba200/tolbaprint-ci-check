@@ -100,6 +100,10 @@ fn http_404() -> Vec<u8> {
 /// A real eSCL ScannerCapabilities document (the shape HP/Mopria devices return).
 const ESCL_CAPABILITIES_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\nContent-Length: 236\r\nConnection: close\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?><scan:ScannerCapabilities xmlns:scan=\"http://schemas.hp.com/eSCL\" xmlns:pwg=\"http://www.pwg.org/schemas/2010/12/sm\"><pwg:Version>2.63</pwg:Version><scan:Flatbed><scan:Platen><scan:PlatenInputCaps/></scan:Platen></scan:Flatbed></scan:ScannerCapabilities>";
 
+/// A device web page that names a printer vendor and offers no printing
+/// service at all. This is the router-admin-page shape.
+const VENDOR_WEB_PAGE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 178\r\nConnection: close\r\n\r\n<html><head><title>HP LaserJet 4250 setup</title></head><body><p>HP LaserJet 4250</p><p>Toner level: 80%</p></body></html>";
+
 #[derive(Clone, Copy)]
 enum Mode {
     /// GET → CUPS-style HTML; POST → valid Get-Printer-Attributes IPP body;
@@ -125,6 +129,12 @@ enum Mode {
     GreetText,
     /// Greets with "HP JetDirect\r\n", then reads silently.
     JetDirectBanner,
+    /// Answers a read-only PJL INFO ID query with a real INFO ID reply; any
+    /// other bytes are ignored and the connection closes.
+    PjlInfoId,
+    /// An HTTP page naming a printer vendor, with no IPP behind it: the router
+    /// admin page that must never become a printer on the strength of the word.
+    VendorWebPage,
     /// A multifunction device: GET / → CUPS HTML, GET /eSCL/ScannerCapabilities →
     /// a real eSCL document, any other eSCL path → 404, POST → 404. Never greets.
     EsclMfp,
@@ -177,7 +187,12 @@ fn spawn_scripted(capacity: usize, mode: Mode) -> ScriptedServer {
                 Ok(accepted) => accepted,
                 Err(_) => break,
             };
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            // The probe's read window on a silent server IS its own timeout, so a
+            // harness timeout shorter than the probe's turns "the server said
+            // nothing" into "the server hung up", which is a different fact. 20s
+            // is longer than any timeout a test passes, so a silent mode is
+            // silent for as long as the probe is willing to listen.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
             let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
             handle_connection(&mut stream, mode, &log_for_thread);
         }
@@ -236,6 +251,28 @@ fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>
                     drain_read(stream);
                 }
             }
+        }
+        Mode::PjlInfoId => {
+            let request = read_settled(stream);
+            log.lock().unwrap().push(request.clone());
+            if find_sub(&request, b"@PJL INFO ID").is_some() {
+                let _ = stream.write_all(
+                    b"\x1b%-12345X@PJL INFO ID\r\nHP LaserJet 4250\r\n\x1b%-12345X\r\n\x0c",
+                );
+                let _ = stream.flush();
+            }
+            drain_read(stream);
+        }
+        Mode::VendorWebPage => {
+            let request = read_settled(stream);
+            log.lock().unwrap().push(request.clone());
+            if request.starts_with(b"GET") {
+                let _ = stream.write_all(VENDOR_WEB_PAGE);
+            } else {
+                let _ = stream.write_all(&http_404());
+            }
+            let _ = stream.flush();
+            drain_read(stream);
         }
         Mode::GreetText => {
             // Echo the junk greeting to whatever arrives, then close.
@@ -315,6 +352,11 @@ fn read_settled(stream: &mut TcpStream) -> Vec<u8> {
 }
 
 fn drain_read(stream: &mut TcpStream) {
+    // read_settled leaves its own (short) read timeout on the socket, so a
+    // drain that relied on the listener's timeout would hang up on the first
+    // tick and answer the probe with EOF instead of silence. Draining means
+    // until the peer closes.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
     let mut chunk = [0u8; 2048];
     loop {
         match stream.read(&mut chunk) {
@@ -363,7 +405,8 @@ fn assert_probe_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_post: 
             || received.starts_with(b"GET /eSCL/ScannerStatus HTTP/1.0")
             || received.starts_with(b"POST /ipp/print HTTP/1.0")
             || received.starts_with(b"POST / HTTP/1.0")
-            || is_lpd_probe(&received);
+            || is_lpd_probe(&received)
+            || is_pjl_info_id_probe(&received);
         assert!(
             is_safe,
             "engine wrote a non-documented payload to the port: {:?}",
@@ -410,6 +453,17 @@ fn is_lpd_probe(bytes: &[u8]) -> bool {
         .any(|name| queue == name.as_bytes())
 }
 
+/// Doc 08 section 3: the only bytes discovery may write to a raw channel are
+/// UEL, the read-only `@PJL INFO ID` query, UEL. INFO ID asks the device what it
+/// is; it prints nothing.
+fn is_pjl_info_id_probe(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let stripped = text.replace("\u{1b}%-12345X", "");
+    stripped.trim() == "@PJL INFO ID"
+}
+
 fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.len() > haystack.len() {
         return None;
@@ -437,7 +491,10 @@ fn cups_server_is_confirmed_ipp_with_printer_identity() {
     assert!(report.supports_ipp);
     assert!(!report.supports_raw);
     assert!(!report.supports_lpd);
-    assert!(!report.supports_pjl, "PJL is never probed by the safe ladder");
+    assert!(
+        !report.supports_pjl,
+        "an IPP channel is never sent PJL bytes, so no INFO ID reply exists to set this"
+    );
     assert!(!report.supports_tls);
     assert_eq!(report.endpoint_path.as_deref(), Some("/ipp/print"));
 
@@ -491,14 +548,23 @@ fn ipp_signature_is_port_agnostic() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn silent_server_is_raw_candidate_with_honest_weak_evidence() {
+fn t_content_raw_open_silent_is_port_answered_and_not_printer_related() {
     let server = spawn_scripted(8, Mode::Silent);
     let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
 
     assert_eq!(report.protocol, "raw-jetdirect-candidate");
     assert_eq!(report.protocol_family, "print");
-    assert!(report.supports_raw);
-    // No vendor hints + no 9100 prior → NOT claimed printer-related.
+    // Doc 08 section 0: an open port is not an answer. Nothing identified this
+    // channel - the PJL query was asked and answered with silence - so the raw
+    // capability flag is not set and the host is not claimed printer-related.
+    assert!(
+        !report.supports_raw,
+        "an open port that said nothing may not set supports_raw"
+    );
+    assert_eq!(
+        report.raw_support_source, None,
+        "silence is the absence of a claim, not a claim of absence"
+    );
     assert!(!report.is_printer_related);
     assert!(
         (30..=65).contains(&report.confidence),
@@ -510,7 +576,14 @@ fn silent_server_is_raw_candidate_with_honest_weak_evidence() {
     assert!(evidence_contains(&report, "no greeting"));
     assert!(evidence_contains(&report, "no response within window"));
     assert!(evidence_contains(&report, "probe bytes tolerated"));
-    assert!(evidence_contains(&report, "no ack within window"));
+    assert!(evidence_contains(
+        &report,
+        "op 03 for queue \"lp\" → no reply within the window (silent)"
+    ));
+    assert!(evidence_contains(
+        &report,
+        "pjl: @PJL INFO ID → no reply within the window (silent)"
+    ));
     assert!(evidence_contains(&report, "weak evidence"));
     assert!(evidence_contains(&report, "POST probe skipped"));
     assert!(evidence_contains(&report, "tls: not tested"));
@@ -521,11 +594,12 @@ fn silent_server_is_raw_candidate_with_honest_weak_evidence() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (4): silent server on 9100 → port prior boosts raw confidence
+// Scenario (4): silent server on 9100 → the port prior boosts confidence and
+// decides nothing
 // ---------------------------------------------------------------------------
 
 #[test]
-fn silent_server_on_9100_gets_jetdirect_port_prior() {
+fn port_prior_boosts_confidence_and_never_decides_the_verdict() {
     let server = spawn_scripted(8, Mode::SilentOnPort(9100));
     let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
 
@@ -538,8 +612,13 @@ fn silent_server_on_9100_gets_jetdirect_port_prior() {
         "9100 prior must boost the raw candidate above base, got {}",
         report.confidence
     );
-    // The 9100 prior also makes it printer-related despite zero hints.
-    assert!(report.is_printer_related);
+    // Doc 08 section 4d: the 9100 prior informs and does not decide. Zero
+    // answers means not printer-related, whatever port it answered nothing on.
+    assert!(
+        !report.is_printer_related,
+        "a port number is a prior, not an answer: {:?}",
+        report.evidence
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -732,19 +811,96 @@ fn sleeping_server_returns_within_timeout_budget() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (11): IPP client-error body still confirms the IPP endpoint
+// Scenario (11): IPP client-error body proves the protocol, not the printer
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ipp_error_status_still_confirms_ipp_endpoint() {
+fn ipp_error_status_proves_the_protocol_and_not_the_printer() {
     let server = spawn_scripted(8, Mode::CupsIppError);
     let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
 
     assert_eq!(report.protocol, "ipp", "an IPP error response still proves IPP speaks");
-    assert!(report.is_printer_related);
     assert!(report.supports_ipp);
     assert!(evidence_contains(&report, "IPP error status 0x040B"));
+    // Doc 08: the device refused the question, so it described nothing, and an
+    // answer that does not identify may not carry a device into adoption.
+    assert!(
+        !report.is_printer_related,
+        "a client-error status is not an identification: {:?}",
+        report.evidence
+    );
+    assert!(evidence_contains(&report, "does not identify"));
     assert_eq!(report.endpoint_path.as_deref(), Some("/ipp/print"));
+}
+
+// ---------------------------------------------------------------------------
+// Doc 08 section 3: a PJL INFO ID reply identifies a raw channel
+// ---------------------------------------------------------------------------
+
+#[test]
+fn t_content_pjl_info_id_reply_identifies_a_raw_channel() {
+    let server = spawn_scripted(8, Mode::PjlInfoId);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(
+        report.protocol, "raw-jetdirect-candidate",
+        "evidence: {:?}",
+        report.evidence
+    );
+    assert!(
+        report.is_printer_related,
+        "the device stated its own model: {:?}",
+        report.evidence
+    );
+    assert!(
+        report.supports_raw,
+        "an INFO ID reply is an answer about the channel, so the flag may be set"
+    );
+    assert!(
+        report.supports_pjl,
+        "a parsed INFO ID reply is the only thing that may set supports_pjl"
+    );
+    assert_eq!(
+        report.raw_support_source,
+        Some(adaptive_probe::RawSupportSource::PjlInfoReply),
+        "the raw claim must record that an answer produced it"
+    );
+    assert!(evidence_contains(&report, "HP LaserJet 4250"));
+    assert!(
+        report
+            .printer_identity_hints
+            .iter()
+            .any(|hint| hint.contains("HP LaserJet 4250")),
+        "the stated model is an identity hint: {:?}",
+        report.printer_identity_hints
+    );
+    assert_probe_uses_only_safe_writes(&server, false);
+}
+
+// ---------------------------------------------------------------------------
+// Doc 08 section 3: a page naming a vendor is a signal and not a printer
+// ---------------------------------------------------------------------------
+
+/// The Rust half of the label rule. A vendor token in a page may add weight to
+/// a fresh scan; it may not make the host printer-related, and it may never
+/// clear a not-a-printer label. The label itself lives in the verification
+/// path, which is not in this tree yet (doc 12 step 1's Kotlin half), so what
+/// this test pins is that the probe hands the verdict nothing identifying.
+#[test]
+fn t_content_http_vendor_token_never_clears_a_not_a_printer_label() {
+    let server = spawn_scripted(8, Mode::VendorWebPage);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
+
+    assert_eq!(report.protocol, "http", "evidence: {:?}", report.evidence);
+    assert!(
+        !report.is_printer_related,
+        "a page naming HP LaserJet is a router page as often as a printer: {:?}",
+        report.evidence
+    );
+    assert!(!report.supports_ipp);
+    assert!(!report.supports_raw);
+    assert!(!report.supports_lpd);
+    assert!(!report.supports_pjl);
 }
 
 // ---------------------------------------------------------------------------
@@ -861,6 +1017,7 @@ fn report_serialization_is_camel_case_json() {
         "\"endpointPath\"",
         "\"supportsIpp\"",
         "\"supportsRaw\"",
+        "\"rawSupportSource\"",
         "\"supportsLpd\"",
         "\"supportsPjl\"",
         "\"supportsTls\"",
