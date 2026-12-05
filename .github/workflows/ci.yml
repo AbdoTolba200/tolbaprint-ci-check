@@ -250,7 +250,102 @@ jobs:
         with:
           name: app-debug-${{ github.sha }}
           path: /tmp/app-debug-*.apk
+          # A run that built no APK must fail here rather than upload nothing and look successful. That is
+          # how a tree that had not compiled since R3 kept reporting on tests that never executed.
+          if-no-files-found: error
+
+
+  # The rig: one emulator, the simulated printer fleet on the runner host, and the discovery sweep.
+  # Everything the fleet serves is on the host at 10.0.2.2, because multicast and host loopback do not
+  # cross the emulator's NAT. So mDNS and SSDP cannot be proven here, and no result from this job may be
+  # read as proving them. The LAN sweep is the only discovery path this job tests.
+  emulator-rig:
+    needs: android-unit-tests
+    # Always, so a red unit-test job still puts its APK in front of the emulator: a build that installs and
+    # runs is worth more than no attempt at all, as long as the red is named.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARTIFACTS: /tmp/artifacts
+      DISCOVERY_WAIT: '90'
+      SIM_HOST: 10.0.2.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download the debug APK this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+          path: /tmp/apk
+      - name: Check the rig's own preconditions before anything runs
+        run: |
+          set -euo pipefail
+          ls -l /tmp/apk
+          apk=$(ls /tmp/apk/app-debug-*.apk | head -1)
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "apk: $apk ($(stat -c%s "$apk") bytes)"
+          # Fail loudly rather than sweep an empty network: a rig with no printers produces a discovery
+          # failure that looks like an app defect, and that is not a result worth having.
+          if [ ! -f tools/printer-sim/fleet.py ]; then
+            echo "::error title=The fleet is not in the repo::tools/printer-sim/fleet.py does not exist, so there are no printers for the emulator to find."
+            exit 1
+          fi
+          if [ ! -f tools/printer-sim/fleet.json ]; then
+            echo "::error title=The fleet config is not in the repo::tools/printer-sim/fleet.json does not exist."
+            exit 1
+          fi
+      - name: Start the printer fleet on the runner host
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sim-fleet /tmp/artifacts
+          # Root because 631, 161 and 515 are privileged ports.
+          sudo python3 tools/printer-sim/fleet.py run --config tools/printer-sim/fleet.json --log-dir /tmp/sim-fleet > /tmp/sim-fleet/fleet.log 2>&1 &
+          for i in $(seq 1 30); do
+            if sudo python3 tools/printer-sim/fleet.py status --config tools/printer-sim/fleet.json; then
+              echo "fleet answered status after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error title=The fleet did not come up::fleet.py status never exited 0 within 30s; see the uploaded /tmp/sim-fleet/fleet.log"
+          exit 1
+      - name: Boot the emulator, install the APK and run the sweep
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            mkdir -p "$ARTIFACTS"
+            adb install -r "$APK"
+            # Clear the app before anything else: a stored printer from an earlier attempt makes "nothing is
+            # stored" false and turns the discovery case into a different one.
+            adb shell pm clear com.mtolba.printerhubpro
+            adb shell ip -4 addr show wlan0 | tee "$ARTIFACTS/wlan0.txt"
+            if ! adb shell ip -4 addr show wlan0 | grep -q '10.0.2.15/24'; then
+              echo "::error title=The emulator is not on 10.0.2.15/24::without that address the sweep cannot reach the fleet and every later result is meaningless"
+              exit 1
+            fi
+            bash tools/sim/steps/discovery-sweep.sh
+      - name: Upload what the rig saw, pass or fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-rig-${{ github.sha }}
+          path: |
+            /tmp/artifacts
+            /tmp/sim-fleet
           if-no-files-found: warn
+      - name: Stop the fleet
+        if: always()
+        run: sudo pkill -f 'printer-sim/fleet.py' || true
 
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:
