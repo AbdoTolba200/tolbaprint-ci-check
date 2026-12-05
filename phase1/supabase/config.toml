@@ -1,0 +1,33 @@
+# TolbaPrint Supabase local config. DESIGN ONLY: no project is linked and nothing here has been run.
+# Contains no keys. Never put project secrets or the service role key in this file or in git.
+# Not validated against the Supabase CLI. Check key names against the CLI version in use before running.
+# No accounts: the app uses the public anon key only (docs/ai/adr/0004-login-method.md).
+
+project_id = "tolbaprint"
+
+[api]
+enabled = true
+schemas = ["public"]
+max_rows = 100
+
+[db]
+major_version = 15
+
+[auth]
+# No sign-up, no anonymous sign-in. Whether the anon key still works with these off was not verified.
+enabled = true
+enable_signup = false
+enable_anonymous_sign_ins = false
+
+[edge_runtime]
+enabled = true
+
+# Edge Functions are written in a later phase. Names reserved here:
+#   submit-contribution   receives one contribution, validates shape, writes with the service role
+#   withdraw-contribution deletes one contribution by its receipt id
+# The anon key is a JWT, so verify_jwt stays on.
+[functions.submit-contribution]
+verify_jwt = true
+
+[functions.withdraw-contribution]
+verify_jwt = true
