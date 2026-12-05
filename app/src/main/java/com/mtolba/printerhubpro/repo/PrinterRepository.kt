@@ -1979,7 +1979,38 @@ class PrinterRepository(
             evidence = probe?.evidence.orEmpty(),
             reason = probe?.reason ?: "probe failed"
         )
-        return payload + ("ok" to true)
+        // 51.15/51.23: a proven answer is stored as evidence on the row, so the band, the evidence list and the card
+        // change. All the deciding is DiscoveryFingerprint's (applyVerification returns the stored text unchanged
+        // when the probe did not prove a printer protocol); this code only stores what it returns. A row the user
+        // corrected keeps the correction as its card text and kind (51.24), the evidence is still recorded.
+        var stored = false
+        if (proven && probe != null) {
+            val updatedJson = DiscoveryFingerprint.applyVerification(
+                storedJson = printer.diagnosticsJson,
+                answer = DiscoveryFingerprint.VerificationAnswer(
+                    port = port,
+                    answered = probe.ok,
+                    proven = true,
+                    protocol = probe.protocol
+                ),
+                observedAtMs = finished
+            )
+            if (updatedJson != printer.diagnosticsJson) {
+                val verdict = DiscoveryFingerprint.storedVerdict(updatedJson)
+                val corrected = DiscoveryFingerprint.correctedSummaryLine(printer.kindOverride, printer.kindOverrideAt)
+                printerDao.upsert(
+                    printer.copy(
+                        diagnosticsJson = updatedJson,
+                        healthSummary = if (corrected.isNotBlank() || verdict == null) printer.healthSummary
+                        else DiscoveryFingerprint.summaryLine(verdict),
+                        deviceKind = if (corrected.isNotBlank() || verdict == null) printer.deviceKind
+                        else verdict.band.arabicLabel
+                    )
+                )
+                stored = true
+            }
+        }
+        return payload + ("ok" to true) + ("evidenceStored" to stored)
     }
 
     /** Spec 22.1 bullet 4: how many credentials this run had to keep as plaintext because encryption failed. */

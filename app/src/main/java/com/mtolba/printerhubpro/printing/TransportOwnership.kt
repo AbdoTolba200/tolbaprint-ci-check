@@ -101,7 +101,13 @@ data class IppJobAttributePlan(
     val printScaling: String,
     val marginsPreset: String,
     val orientation: String = "",
-    val mediaType: String = ""
+    val mediaType: String = "",
+    /**
+     * What the plan had to substitute for print-scaling, when the printer did not report the mode
+     * the user chose. Empty means nothing was substituted. Travels with the plan so the
+     * substitution can be recorded on the job instead of happening silently.
+     */
+    val scalingNote: String = ""
 )
 
 /** Copies is encoded exactly once per IPP job; the value is sanitized here. */
@@ -114,7 +120,13 @@ fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
 /** Builds the IPP job-template attribute plan from a normalized payload. */
 fun buildIppJobAttributePlan(
     payload: PrintPayload,
-    copiesOverride: Int? = null
+    copiesOverride: Int? = null,
+    /**
+     * The print-scaling keywords this printer reported (`print-scaling-supported`). Null means the
+     * device is unknown and the plan behaves exactly as it did before this parameter existed. An
+     * empty set is silence, not a denial, and is treated the same as null.
+     */
+    reportedScalings: Set<String>? = null
 ): IppJobAttributePlan {
     val mediaKeyword = when (payload.paperSize) {
         PaperSize.A4 -> "iso_a4_210x297mm"
@@ -173,11 +185,54 @@ fun buildIppJobAttributePlan(
         "thick", "heavy" -> "stationery-heavy"
         else -> ""
     }
-    val scalingKeyword = when (payload.scalingMode.trim().lowercase(java.util.Locale.US)) {
-        "fit to page", "fit", "auto" -> "auto"
+    // What the user's choice means as a device keyword, before anything is known about the device.
+    // "Fit to page", "fit" and "auto" are one family: each asks the device to fit the document to
+    // the sheet, so each is sent as the printer's own "fit" when the printer reports it.
+    val requestedScaling = when (payload.scalingMode.trim().lowercase(java.util.Locale.US)) {
+        "fit to page", "fit", "auto" -> "fit"
         "fill" -> "fill"
         "actual size", "actual", "none" -> "none"
         else -> ""
+    }
+    // Resolve against what the printer reported for print-scaling-supported: the matching keyword
+    // first, then "auto", then no attribute at all. A substitution is recorded rather than made
+    // silently, so the job can say what was actually sent.
+    val reportedScalingKeywords = reportedScalings
+        ?.map { it.trim().lowercase(java.util.Locale.US) }
+        ?.filter { it.isNotEmpty() }
+        ?.toSet()
+    val scalingKeyword: String
+    val scalingNote: String
+    when {
+        // Unknown device, or one that listed nothing: behave exactly as before this parameter
+        // existed. Silence about scaling is not evidence that a mode is unsupported.
+        reportedScalingKeywords.isNullOrEmpty() -> {
+            scalingKeyword = when (requestedScaling) {
+                "fit" -> "auto"
+                "fill" -> "fill"
+                "none" -> "none"
+                else -> ""
+            }
+            scalingNote = ""
+        }
+        requestedScaling.isEmpty() -> {
+            scalingKeyword = ""
+            scalingNote = ""
+        }
+        requestedScaling in reportedScalingKeywords -> {
+            scalingKeyword = requestedScaling
+            scalingNote = ""
+        }
+        "auto" in reportedScalingKeywords -> {
+            scalingKeyword = "auto"
+            scalingNote = "print-scaling: the printer does not report $requestedScaling; sent auto instead."
+        }
+        else -> {
+            scalingKeyword = ""
+            scalingNote = "print-scaling: the printer reports " +
+                reportedScalingKeywords.sorted().joinToString(",") +
+                " and none of them matches $requestedScaling; no print-scaling attribute sent."
+        }
     }
     // Blank/"All" => the bridge encodes NO page-ranges attribute. Pre-filtered
     // documents must arrive here with "All" so the attribute is never double-applied.
@@ -193,6 +248,7 @@ fun buildIppJobAttributePlan(
         printColorMode = colorKeyword,
         printQuality = qualityEnum,
         printScaling = scalingKeyword,
+        scalingNote = scalingNote,
         marginsPreset = payload.margins.trim(),
         orientation = orientationToken,
         mediaType = mediaTypeToken

@@ -107,4 +107,49 @@ class JobSettingsListChecksTest {
         val l = JobSettingLimits.fromPrinterReport("""{"ippCopiesSupportedRaw":"1-5"}""", "", "", "", "", "", "")
         assertEquals(listOf("copies"), JobSettingsValidator.validate(JobSettingsRequest(9, 1, false), l).map { it.field })
     }
+
+    @Test
+    fun `a page range nobody chose and a well formed one are never refused`() {
+        val nothing = limits()
+        for (range in listOf(null, "", "   ", "All", "all")) {
+            assertTrue("range $range", fields(JobSettingsRequest(1, 1, false, pageRange = range), nothing).isEmpty())
+        }
+        for (range in listOf("1-3", "5", "1-3,5", " 1 - 3 , 5 ")) {
+            assertTrue("range $range", fields(JobSettingsRequest(1, 1, false, pageRange = range), nothing).isEmpty())
+        }
+        // A range needs no printer evidence: a malformed one is refused even on a printer that
+        // reported nothing at all, which is the one page-range check that always applies.
+        assertEquals(listOf("pageRange"), fields(JobSettingsRequest(1, 1, false, pageRange = "3-1"), nothing))
+    }
+
+    @Test
+    fun `a refusal names the value the user picked`() {
+        val size = JobSettingsValidator.validate(
+            JobSettingsRequest(1, 1, false, paperSize = PaperSize.A5),
+            limits(sizes = "iso_a4_210x297mm,na_letter_8.5x11in")
+        ).single()
+        assertEquals("paperSize", size.field)
+        assertTrue(size.reason, size.reason.contains(PaperSize.A5.label))
+
+        val copies = JobSettingsValidator.validate(
+            JobSettingsRequest(9, 1, false),
+            JobSettingLimits.fromPrinterReport("""{"ippCopiesSupportedRaw":"1-5"}""", "", "", "", "", "", "")
+        ).single()
+        assertEquals("copies", copies.field)
+        assertTrue(copies.reason, copies.reason.contains("5"))
+
+        val quality = JobSettingsValidator.validate(
+            JobSettingsRequest(1, 1, false, quality = PrintQuality.HIGH),
+            limits(qualities = "3,4")
+        ).single()
+        assertEquals("quality", quality.field)
+        assertTrue(quality.reason, quality.reason.contains(PrintQuality.HIGH.label))
+
+        val type = JobSettingsValidator.validate(
+            JobSettingsRequest(1, 1, false, mediaType = "envelope"),
+            limits(types = "stationery,photographic-glossy")
+        ).single()
+        assertEquals("mediaType", type.field)
+        assertTrue(type.reason, type.reason.contains("envelope"))
+    }
 }
