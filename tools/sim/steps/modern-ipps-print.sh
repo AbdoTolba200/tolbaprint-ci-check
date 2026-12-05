@@ -168,6 +168,41 @@ wait_any() {
 
 # --- getting the printer into the app ------------------------------------
 
+widen_display() {
+  # The Manual add entry is a secondary destination (app_destinations.dart:66) and the
+  # secondary list is drawn only in the rail, which app_shell.dart uses when the window is
+  # not compact - compact is width < 600 (app_theme.dart:116-119). A phone-width emulator
+  # is 393dp, so the entry is not on screen until the window is widened.
+  adb shell wm size 1600x2560 > /dev/null 2>&1 || return 1
+  adb shell wm density 320 > /dev/null 2>&1 || return 1
+  sleep 3
+  return 0
+}
+
+restore_display() {
+  adb shell wm size reset > /dev/null 2>&1 || true
+  adb shell wm density reset > /dev/null 2>&1 || true
+  sleep 2
+}
+
+confirm_network_trust() {
+  # The scan waits for the trust question on a fresh emulator: ensureNetworkTrusted
+  # (flutter_ui/lib/src/widgets/network_trust_gate.dart) shows "Do you trust this
+  # network?" when the host answers askUser, and NetworkTrustGate.decide answers ASK_USER
+  # for an unconfirmed private LAN (NetworkTrustGate.kt:20-24). Nothing is probed until
+  # it is confirmed.
+  local i
+  for i in 1 2 3; do
+    if tap_exact_label "أثق في هذه الشبكة" "I trust this network"; then
+      sleep 2
+      pass modern-ipps-print "confirmed the network in the trust dialog the scan waits for"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 try_discovery() {
   # [evidence] "Refresh search" is the scan button on the Printers screen. A scan needs no
   # typing, and the core sweeps the private /24 the emulator sits in.
@@ -176,6 +211,7 @@ try_discovery() {
     note "discovery: no Refresh search button on the Printers screen"
     return 1
   fi
+  confirm_network_trust || note "discovery: no trust dialog appeared, so the network was already confirmed or the question did not show"
   for i in $(seq 1 45); do
     f=$(dump_screen print-discovery-probe)
     if screen_has "$f" "$SIM_HOST"; then
@@ -189,7 +225,7 @@ try_discovery() {
     fi
     sleep 1
   done
-  note "discovery: 45s of scanning put neither $SIM_HOST nor the model on the Printers screen"
+  note "discovery: 45s of scanning put neither $SIM_HOST nor the model on the Printers screen. The LAN sweep scans settings.defaultSubnet, which is 192.168.1 (Models.kt:183, SettingsStore.kt:331) and never derived from the current network; the emulator is on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field, so discovery alone cannot find the host on this build."
   return 1
 }
 
@@ -198,12 +234,16 @@ try_add_and_save() {
   local label="$1" port="$2" proto="$3" f i
   if ! tap_label "إضافة يدويًا" "Manual add"; then
     if ! tap_label "أقسام متقدمة" "Advanced sections"; then
-      note "$label: no Manual add entry could be opened from the Printers screen"
-      return 1
+      if ! widen_display; then
+        note "$label: no Manual add entry could be opened from the Printers screen, and the window could not be widened to reach the rail"
+        return 1
+      fi
+      note "$label: the window was widened to 800x1280dp because the secondary destinations exist only in the rail (window >= 600dp)"
     fi
     sleep 1
     if ! tap_label "إضافة يدويًا" "Manual add"; then
-      note "$label: the Advanced sections sheet has no Manual add entry"
+      restore_display
+      note "$label: no Manual add entry even with the rail on screen"
       return 1
     fi
   fi
@@ -241,6 +281,7 @@ try_add_and_save() {
     note "$label: no Save printer button on the Manual add screen"
     return 1
   fi
+  restore_display
   for i in $(seq 1 15); do
     if saved_check; then
       summary "$label: the app saved the printer over $proto on port $port"
@@ -268,7 +309,7 @@ ensure_printer() {
     return 0
   fi
   if try_discovery; then return 0; fi
-  if try_add_and_save ipps "$IPPS_PORT" IPPS; then return 0; fi
+  note "manual add: IPPS on $IPPS_PORT cannot be expressed in this build's form (protocol AUTO/IPP/RAW/LPD only, manual_add_printer_screen.dart:112), so the device is added over plain IPP on $SIM_PORT"
   if try_add_and_save ipp "$SIM_PORT" IPP; then
     note "the job below was sent over plain IPP on $SIM_PORT: the same device, a different transport than the scenario's name"
     return 0

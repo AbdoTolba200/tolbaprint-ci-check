@@ -179,6 +179,49 @@ tap_nav() {
 # a transport that does not work is a fact to report, and only the flow below decides
 # whether the scenario can still say anything about the app.
 
+widen_display() {
+  # The Manual add entry is a secondary destination (app_destinations.dart:66), reached by
+  # setSection(AppSection.manualAdd). Nothing else links to it: dashboard_screen.dart has
+  # no manualAdd action and settings_screen.dart has none. The secondary list is drawn only
+  # by _SecondaryDestinationsPanel, which app_shell.dart uses inside the rail when the
+  # window is not compact - compact is width < 600 (app_theme.dart:116-119). A phone-width
+  # emulator is 393dp, so the entry is nowhere on screen until the window is widened.
+  # 1600x2560 at density 320 is 800x1280dp: wide enough for the rail, tall enough for the
+  # whole secondary list without scrolling it.
+  adb shell wm size 1600x2560 > /dev/null 2>&1 || return 1
+  adb shell wm density 320 > /dev/null 2>&1 || return 1
+  sleep 3
+  return 0
+}
+
+restore_display() {
+  adb shell wm size reset > /dev/null 2>&1 || true
+  adb shell wm density reset > /dev/null 2>&1 || true
+  sleep 2
+}
+
+soft_confirm_network_trust() {
+  # The Flutter scan asks before it starts. ensureNetworkTrusted
+  # (flutter_ui/lib/src/widgets/network_trust_gate.dart) calls getNetworkTrust and, when
+  # the host answers askUser, shows "Do you trust this network?" with "I trust this
+  # network" and "Not now". A fresh emulator is always askUser: NetworkTrustGate.decide
+  # returns ASK_USER for a private LAN whose id is not in the confirmed set
+  # (NetworkTrustGate.kt:20-24). Nothing scans until that is confirmed - the host's own
+  # gate returns an empty list first (PrinterRepository.kt:2054-2060), which from outside
+  # looks exactly like a scan that found nothing.
+  # [source] the strings are _trustStrings in network_trust_gate.dart.
+  local i
+  for i in 1 2 3; do
+    if tap_exact_label "أثق في هذه الشبكة" "I trust this network"; then
+      sleep 2
+      pass modern-ipps "confirmed the network in the trust dialog the scan waits for"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 soft_open_printers() {
   # [evidence] "Printers" is bottom-bar item 2 on every screen dumped so far.
   if tap_nav 2; then sleep 2; return 0; fi
@@ -186,14 +229,22 @@ soft_open_printers() {
 }
 
 soft_open_manual_add() {
-  # [unproven] the way into Manual add from the Printers screen. The Printers screen in
-  # the evidence dump shows only search, filters and sort, so this may be the first
-  # thing that misses. The Manual add entry and the Advanced sections sheet are the two
-  # places the older steps found it.
+  # [source] the entry is the secondary destination "إضافة يدويًا" (app_destinations.dart
+  # line 66). It is on screen only when the rail is drawn, i.e. when the window is not
+  # compact, so a phone-width emulator shows no way in at all. Try the narrow layouts
+  # first, then widen the window and try again.
   if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
   if tap_label "أقسام متقدمة" "Advanced sections"; then
     sleep 1
     if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+  fi
+  if widen_display; then
+    note_transport "manual add: the window was widened to 800x1280dp because the secondary destinations exist only in the rail (window >= 600dp)"
+    if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+    if tap_label "أقسام متقدمة" "Advanced sections"; then
+      sleep 1
+      if tap_label "إضافة يدويًا" "Manual add"; then sleep 1; return 0; fi
+    fi
   fi
   return 1
 }
@@ -229,14 +280,17 @@ soft_set_protocol() {
 }
 
 soft_save() {
-  # soft_save <label>: tap Save printer and wait for the app to actually keep it.
-  local i
-  if ! tap_label "حفظ الطابعة" "Save printer"; then return 1; fi
-  for i in $(seq 1 15); do
-    if saved_check; then return 0; fi
-    sleep 1
-  done
-  return 1
+  # soft_save <label>: tap Save printer and wait for the app to actually keep it. The
+  # window is put back to the device's own size on the way out, whatever happened.
+  local i rc=1
+  if tap_label "حفظ الطابعة" "Save printer"; then
+    for i in $(seq 1 15); do
+      if saved_check; then rc=0; break; fi
+      sleep 1
+    done
+  fi
+  restore_display
+  return "$rc"
 }
 
 try_add_and_save() {
@@ -300,6 +354,9 @@ try_discovery() {
     return 1
   fi
   pass modern-ipps "started a discovery scan from the Printers screen"
+  # The scan is behind a trust question on this build. Without this tap the dialog sits
+  # there and nothing is ever probed.
+  soft_confirm_network_trust || note_transport "discovery: no trust dialog appeared, so the network was already confirmed or the question did not show"
   for i in $(seq 1 60); do
     f=$(dump_screen discovery-probe)
     if screen_has "$f" "$SIM_HOST"; then
@@ -320,7 +377,7 @@ try_discovery() {
     fi
     sleep 1
   done
-  note_transport "discovery: 60s of scanning put neither $SIM_HOST nor $MODEL_HINT on the Printers screen"
+  note_transport "discovery: 60s of scanning put neither $SIM_HOST nor $MODEL_HINT on the Printers screen. discovery: the LAN sweep scans settings.defaultSubnet, which is "192.168.1" (Models.kt:183, SettingsStore.kt:331) and is never derived from the current network; the emulator sits on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field (settings_screen.dart), so discovery alone cannot find the host on this build."
   return 1
 }
 
@@ -360,18 +417,18 @@ screen. The first-run routine tried the permission dialog and onboarding first, 
 bounded to eight taps, so either the app never left first-run or the bar is drawn \
 differently"
 if ! try_discovery; then
-  # 2. Manual add over IPPS, the transport this scenario is named for.
-  if ! try_add_and_save ipps "$IPPS_PORT" IPPS; then
-    # 3. The same device over plain IPP, so the panels can still be read while the
-    #    certificate is not pinned. That refusal belongs to self-signed-tls, not here.
-    if ! try_add_and_save ipp "$SIM_PORT" IPP; then
-      fail modern-ipps "the modern device could not be added at all: discovery found \
-nothing, IPPS on $IPPS_PORT did not save, and plain IPP on $SIM_PORT did not save. Each \
-attempt and its reason is in $TRANSPORT. Nothing below this line was shown, and no \
-screen is reported as read."
-    fi
-    note_transport "the panels below were read over plain IPP on $SIM_PORT: the same device and the same attributes, a different transport than the scenario's name"
+  # 2. Manual add over plain IPP. The form offers AUTO, IPP, RAW and LPD only
+  #    (manual_add_printer_screen.dart:112), so this build cannot be asked for IPPS on
+  #    $IPPS_PORT at all: a port number does not make IPP a TLS connection. That is a
+  #    finding about the app, recorded, not worked around.
+  note_transport "manual add: IPPS on $IPPS_PORT cannot be expressed in this build's form (protocol AUTO/IPP/RAW/LPD only), so the device is added over plain IPP on $SIM_PORT"
+  if ! try_add_and_save ipp "$SIM_PORT" IPP; then
+    fail modern-ipps "the modern device could not be added at all: discovery found \
+nothing, and manual add over plain IPP on $SIM_PORT did not save. Each attempt and its \
+reason is in $TRANSPORT. Nothing below this line was shown, and no screen is reported \
+as read."
   fi
+  note_transport "the panels below were read over plain IPP on $SIM_PORT: the same device and the same attributes, a different transport than the scenario's name"
 fi
 
 # 4. The printer's own screens. Discovery may already have left the app on them, so the
