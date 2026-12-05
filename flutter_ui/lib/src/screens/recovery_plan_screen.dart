@@ -4,6 +4,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/recovery_plan.dart';
 import '../theme/app_theme.dart';
 import '../widgets/recovery_pages_view.dart';
+import '../widgets/recovery_printer_picker.dart';
 
 /// Spec 34 / 34.25: the recovery plan for one job, and the two answers to it.
 ///
@@ -73,6 +74,18 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
       if (outcome.code == 'PLAN_CHANGED' || outcome.code == 'NO_PLAN') {
         _future = widget.bridge.getRecoveryPlan(widget.submissionKey);
       }
+    });
+  }
+
+  /// Row 50.45: he chose where to continue. The plan is asked again with that printer named, so what he then
+  /// approves is a plan the planner built for that printer, not the previous plan relabelled.
+  void _pick(String printerId) {
+    if (_busy) return;
+    setState(() {
+      _future = widget.bridge.getRecoveryPlan(
+        widget.submissionKey,
+        preferredTargetPrinterId: printerId,
+      );
     });
   }
 
@@ -287,6 +300,17 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
         ),
         const SizedBox(height: TolbaSpacing.md),
         RecoveryPagesView(plan: plan, arabic: arabic),
+        RecoveryPrinterPicker(
+          bridge: widget.bridge,
+          submissionKey: widget.submissionKey,
+          printers: {
+            for (final printer in widget.bridge.printers) printer.id: printer.displayName,
+          },
+          currentTargetPrinterId: plan.targetPrinterId,
+          arabic: arabic,
+          enabled: !_busy,
+          onPicked: _pick,
+        ),
         if (plan.hasTarget) ...[
           const SizedBox(height: TolbaSpacing.md),
           _line(
