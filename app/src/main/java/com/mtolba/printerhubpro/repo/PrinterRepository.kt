@@ -6123,6 +6123,7 @@ class PrinterRepository(
                             copies = 1,
                             payloadOptions = payload.copy(copies = 1),
                             submissionId = "$submissionId-C$copyIndex",
+                            accountingKey = submissionId,
                             idempotencyKey = submissionKey
                         )
                         if (!fallbackResult.ok) {
@@ -6335,6 +6336,7 @@ class PrinterRepository(
                             copies = 1,
                             payloadOptions = payload.copy(copies = 1),
                             submissionId = "$submissionId-C$copyIndex",
+                            accountingKey = submissionId,
                             idempotencyKey = submissionKey
                         ) { curr, total ->
                             progressCallback(copyIndex - 1, curr, total)
@@ -6469,6 +6471,9 @@ class PrinterRepository(
         copies: Int = 1,
         payloadOptions: PrintPayload? = null,
         submissionId: String = nextSubmissionId("IPP_INTERNAL"),
+        // 43.2/43.5: the id the job's account fields were registered under (the base submission id). A per-copy send
+        // changes submissionId to "<base>-C<n>", and reading the store with that would find nothing.
+        accountingKey: String = submissionId,
         // Content-derived key of the whole submission (buildSubmissionKey). Identical for every copy
         // of one submission and for a retry of it. Never suffixed: the per-copy "-C<n>" goes into the
         // job name and the trace id only.
@@ -6483,8 +6488,8 @@ class PrinterRepository(
             resendUncertain = resendConfirmed,
             allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port),
             // 43.2/43.5: only what setJobAccounting stored after the printer declared both fields.
-            jobAccountId = jobAccountingStore.peek(submissionId)?.accountId.orEmpty(),
-            jobAccountingUserId = jobAccountingStore.peek(submissionId)?.accountingUserId.orEmpty()
+            jobAccountId = jobAccountingStore.peek(accountingKey)?.accountId.orEmpty(),
+            jobAccountingUserId = jobAccountingStore.peek(accountingKey)?.accountingUserId.orEmpty()
         )
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
