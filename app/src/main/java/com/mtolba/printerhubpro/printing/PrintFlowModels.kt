@@ -248,7 +248,9 @@ data class PrintSetupState(
     val colorMode: ColorMode = ColorMode.AUTO,
     // AUTO, not SIMPLEX: no sides attribute is sent until the user picks.
     val duplexMode: DuplexMode = DuplexMode.AUTO,
-    val scalingMode: String = "Fit",
+    // Blank until the user picks: no print-scaling attribute is sent and the printer decides. "Fit" was the
+    // app choosing a mode nobody chose (fit versus actual is scaling down versus cropping).
+    val scalingMode: String = "",
     val mediaType: String = "Auto",
     val useFrameworkPath: Boolean = false,
     val submission: SubmissionState = SubmissionState()
@@ -270,6 +272,22 @@ data class PrintSetupState(
             requestTraceId = traceId
         )
     }
+}
+
+/**
+ * STOPGAP, Kotlin only until the capability read moves to Rust. The one place scaling availability is decided,
+ * from what the printer itself reported (print-scaling-supported), read through IppLayoutCapabilities.
+ *  - Not IPP: UNKNOWN.
+ *  - No evidence (no key, empty list, blank or unreadable JSON): UNKNOWN. Silence is never a yes.
+ *  - Keywords reported but none has an engine name (only "fill"/"auto"): UNKNOWN, not a refusal.
+ *  - Reported "fit" or "auto-fit" (with or without "none"): LIMITED.
+ *  - Reported only "none": UNSUPPORTED. The printer said so itself, which is evidence of absence.
+ * Keywords (ippScalingKeywordsReported) win over the older mapped list (ippScalingsSupported).
+ */
+internal fun resolveScalingSupport(capabilitiesJson: String, isIpp: Boolean): OptionAvailability {
+    if (!isIpp) return OptionAvailability.UNKNOWN
+    val modes = IppLayoutCapabilities.storedScalings(capabilitiesJson) ?: return OptionAvailability.UNKNOWN
+    return if ("fit" in modes) OptionAvailability.LIMITED else OptionAvailability.UNSUPPORTED
 }
 
 fun resolvePrintOptionSupport(
@@ -397,11 +415,7 @@ fun resolvePrintOptionSupport(
         // print-scaling-supported, so silence leaves the option unknown and unselectable instead of
         // offering fit/fill/actual to a printer that named none of them. Margins are not sent on any
         // path, so nothing was read about them either and they stay unknown for the same reason.
-        scaling = when {
-            protocolPath != PrinterProtocol.IPP -> OptionAvailability.UNKNOWN
-            IppLayoutCapabilities.storedScalings(printer.capabilitiesJson) == null -> OptionAvailability.UNKNOWN
-            else -> OptionAvailability.LIMITED
-        },
+        scaling = resolveScalingSupport(printer.capabilitiesJson, protocolPath == PrinterProtocol.IPP),
         margins = OptionAvailability.UNKNOWN,
         pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
     )
@@ -736,10 +750,19 @@ fun enforceCanonicalPayload(
         }
     }
 
+    // Blank is not missing data, it is the absence of a choice: nobody asked. A blank request stays blank in
+    // every branch, so "Fit" is never written for a user who picked nothing. Where scaling is not selectable
+    // (UNKNOWN, UNSUPPORTED, RAW/LPD, where print-scaling is never sent) nothing is sent either, and the
+    // user is told when they had picked something.
     val normalizedScaling = when {
         frameworkManaged -> requestedPayload.scalingMode
-        support.scaling.isSelectable() -> requestedPayload.scalingMode.ifBlank { "Fit" }
-        else -> "Fit"
+        support.scaling.isSelectable() -> requestedPayload.scalingMode
+        else -> {
+            if (requestedPayload.scalingMode.isNotBlank()) {
+                limitations += "التحجيم غير متاح في هذا المسار؛ لن يُرسل أي إعداد تحجيم."
+            }
+            ""
+        }
     }
 
     val normalizedPageRange = when {
