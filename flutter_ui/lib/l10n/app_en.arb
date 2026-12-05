@@ -20,7 +20,13 @@
   "articleErrRender": "The article could not be turned into a PDF. Nothing was printed.",
   "articleErrUse": "The PDF was prepared but could not be opened in the print flow.",
   "catalogIdentityOnly": "Catalog match: {name}. The model profile has not been downloaded yet.",
-  "@catalogIdentityOnly": {"placeholders": {"name": {"type": "String"}}},
+  "@catalogIdentityOnly": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "navHome": "Home",
   "navPrinters": "Printers",
   "navJobs": "Jobs",
@@ -782,7 +788,13 @@
   "sharedIntakeDismiss": "Dismiss",
   "sharedIntakeFailed": "The shared file could not be opened.",
   "sharedIntakeFirstOnly": "{count} files were shared. Only the first one opens.",
-  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}},
+  "@sharedIntakeFirstOnly": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "navPresets": "Presets",
   "presetsScreenTitle": "Presets",
   "presetsScreenSubtitle": "Ready-made and saved settings for the selected printer.",
@@ -861,5 +873,14 @@
   "discoveryCovRefusedBodyBare": "No address was searched because the range supplied was not accepted. Correct the range, then try again.",
   "discoveryCovSrcOverride": "This range is one you set.",
   "discoveryCovSrcStored": "This range was saved earlier.",
-  "discoveryCovSrcDerived": "This range was taken from the current Wi-Fi network."
+  "discoveryCovSrcDerived": "This range was taken from the current Wi-Fi network.",
+  "modelPhotoNotYetTitle": "NOT AVAILABLE YET: NOT A REAL IDENTIFICATION",
+  "modelPhotoNotYetBody": "There is no model image database yet, so this feature identifies nothing. No result on this screen is a real identification.",
+  "modelPhotoCapture": "Photograph the device",
+  "modelPhotoWorking": "Working...",
+  "modelPhotoNoCamera": "Camera capture is not connected in this build.",
+  "modelPhotoCaptured": "Photo captured ({bytes} bytes)",
+  "modelPhotoError": "Could not identify the device from the photo: {detail}",
+  "modelPhotoNoMatch": "No candidate models matched this photo.",
+  "modelPhotoNothingIdentified": "Nothing was identified. This screen does not determine the model."
 }

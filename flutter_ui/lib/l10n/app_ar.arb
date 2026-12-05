@@ -20,7 +20,13 @@
   "articleErrRender": "تعذّر تحويل المقال إلى ملف PDF، ولم يُطبع شيء.",
   "articleErrUse": "جُهّز ملف PDF لكن تعذّر فتحه في مسار الطباعة.",
   "catalogIdentityOnly": "مطابقة الكتالوج: {name}. لم يُنزَّل ملف الموديل بعد.",
-  "@catalogIdentityOnly": {"placeholders": {"name": {"type": "String"}}},
+  "@catalogIdentityOnly": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "navHome": "الرئيسية",
   "navPrinters": "الطابعات",
   "navJobs": "الوظائف",
@@ -988,7 +994,13 @@
   "sharedIntakeDismiss": "تجاهل",
   "sharedIntakeFailed": "تعذّر فتح الملف المشارك.",
   "sharedIntakeFirstOnly": "تمت مشاركة {count} ملفات. يُفتح الأول فقط.",
-  "@sharedIntakeFirstOnly": {"placeholders": {"count": {"type": "int"}}},
+  "@sharedIntakeFirstOnly": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "navPresets": "الإعدادات الجاهزة",
   "presetsScreenTitle": "الإعدادات الجاهزة",
   "presetsScreenSubtitle": "إعدادات جاهزة ومحفوظة للطابعة المحددة.",
@@ -1067,5 +1079,28 @@
   "discoveryCovRefusedBodyBare": "لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.",
   "discoveryCovSrcOverride": "هذا النطاق من إعداد وضعته أنت.",
   "discoveryCovSrcStored": "هذا النطاق محفوظ من قبل.",
-  "discoveryCovSrcDerived": "هذا النطاق مأخوذ من شبكة الواي فاي الحالية."
+  "discoveryCovSrcDerived": "هذا النطاق مأخوذ من شبكة الواي فاي الحالية.",
+  "modelPhotoNotYetTitle": "غير متاح بعد: ليس تعرّفاً حقيقياً",
+  "modelPhotoNotYetBody": "لا توجد قاعدة بيانات صور للموديلات بعد، لذلك لا تتعرّف هذه الميزة على أي جهاز. لا تُعدّ أي نتيجة في هذه الشاشة تعرّفاً حقيقياً.",
+  "modelPhotoCapture": "التقط صورة للجهاز",
+  "modelPhotoWorking": "جارٍ العمل...",
+  "modelPhotoNoCamera": "التقاط الصورة بالكاميرا غير متصل في هذا الإصدار.",
+  "modelPhotoCaptured": "تم التقاط الصورة ({bytes} بايت)",
+  "@modelPhotoCaptured": {
+    "placeholders": {
+      "bytes": {
+        "type": "int"
+      }
+    }
+  },
+  "modelPhotoError": "تعذّر التعرّف على الجهاز من الصورة: {detail}",
+  "@modelPhotoError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "modelPhotoNoMatch": "لم يتطابق أي موديل مرشح مع هذه الصورة.",
+  "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل."
 }
