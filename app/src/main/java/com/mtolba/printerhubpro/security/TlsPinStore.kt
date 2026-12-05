@@ -54,7 +54,18 @@ object TlsPinStore {
      */
     enum class State { NO_CERT_SEEN, NOT_PINNED, PINNED_NOT_SEEN, PINNED_MATCH, PINNED_CHANGED }
 
-    data class Status(val state: State, val pinned: String, val presented: String)
+    /**
+     * [engineFailure] is non-blank when the engine could not be asked for the handshake record.
+     * [state] is then only what the store itself can prove, and a reader must not present it as
+     * "no certificate seen yet" without this field: "we could not ask" is not a fact about the
+     * printer.
+     */
+    data class Status(
+        val state: State,
+        val pinned: String,
+        val presented: String,
+        val engineFailure: String = ""
+    )
 
     fun key(host: String, port: Int): String =
         "${host.trim().trimEnd('.').lowercase(Locale.US)}:$port"
@@ -81,10 +92,25 @@ object TlsPinStore {
      * operation. When the store is not attached the engine is left untouched: an
      * unreadable store must never clear a pin the engine already enforces.
      */
-    fun apply(host: String, port: Int) {
-        if (host.isBlank()) return
-        if (sink == null) return
-        RustNetBridge.setIppTlsPin(host, port, pins[key(host, port)].orEmpty())
+    fun apply(host: String, port: Int): RustNetBridge.TlsPinOutcome {
+        if (host.isBlank()) return RustNetBridge.TlsPinOutcome.Rejected("HOST_REQUIRED")
+        // A store that is not attached leaves the engine untouched, as before: an unreadable
+        // store must never clear a pin the engine already enforces. Now it is reported too.
+        if (sink == null) return RustNetBridge.TlsPinOutcome.EngineFailed("STORE_NOT_ATTACHED")
+        return enforce(host, port, pins[key(host, port)].orEmpty())
+    }
+
+    /**
+     * Hands one fingerprint to the engine and records the case where it never arrived. A pin the
+     * engine was not told about is not in force, whatever the store says, so this is the only
+     * place the two are allowed to disagree.
+     */
+    private fun enforce(host: String, port: Int, fingerprint: String): RustNetBridge.TlsPinOutcome {
+        val outcome = RustNetBridge.setIppTlsPinOutcome(host, port, fingerprint)
+        if (outcome is RustNetBridge.TlsPinOutcome.EngineFailed) {
+            TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.PIN_NOT_ENFORCED, fingerprint)
+        }
+        return outcome
     }
 
     /**
@@ -103,18 +129,17 @@ object TlsPinStore {
      * saves trust under the printer's host. [pinHost] is the printer's own host, [dialHost] the address
      * of this attempt.
      */
-    fun applyFor(pinHost: String, dialHost: String, port: Int) {
-        if (dialHost.isBlank()) return
+    fun applyFor(pinHost: String, dialHost: String, port: Int): RustNetBridge.TlsPinOutcome {
+        if (dialHost.isBlank()) return RustNetBridge.TlsPinOutcome.Rejected("HOST_REQUIRED")
         if (pinHost.isBlank() || key(pinHost, port) == key(dialHost, port)) {
-            apply(dialHost, port)
-            return
+            return apply(dialHost, port)
         }
-        if (sink == null) return
+        if (sink == null) return RustNetBridge.TlsPinOutcome.EngineFailed("STORE_NOT_ATTACHED")
         val stored = pinForDial(
             pins[key(pinHost, port)].orEmpty(),
             pins[key(dialHost, port)].orEmpty()
         )
-        RustNetBridge.setIppTlsPin(dialHost, port, stored)
+        return enforce(dialHost, port, stored)
     }
 
     /**
@@ -123,11 +148,18 @@ object TlsPinStore {
      * pins by the exact host it connects to, so a pin set for the hostname did not apply
      * to a call that went out by IP, and that call accepted any certificate.
      */
-    fun applyForAliases(pinHost: String, aliases: Collection<String>, port: Int) {
-        if (pinHost.isBlank()) return
-        if (sink == null) return
+    fun applyForAliases(pinHost: String, aliases: Collection<String>, port: Int): RustNetBridge.TlsPinOutcome {
+        if (pinHost.isBlank()) return RustNetBridge.TlsPinOutcome.Rejected("HOST_REQUIRED")
+        if (sink == null) return RustNetBridge.TlsPinOutcome.EngineFailed("STORE_NOT_ATTACHED")
         val stored = pins[key(pinHost, port)].orEmpty()
-        allHosts(pinHost, aliases, port).forEach { RustNetBridge.setIppTlsPin(it, port, stored) }
+        // Every address the engine may dial is told, and the first one that did not take the pin
+        // is what the caller hears: one address left unpinned is enough to accept any certificate.
+        var failure: RustNetBridge.TlsPinOutcome? = null
+        for (host in allHosts(pinHost, aliases, port)) {
+            val outcome = enforce(host, port, stored)
+            if (outcome !is RustNetBridge.TlsPinOutcome.Pinned && failure == null) failure = outcome
+        }
+        return failure ?: RustNetBridge.TlsPinOutcome.Pinned
     }
 
     /** [host] first, then the aliases, one entry per distinct key. */
@@ -154,11 +186,25 @@ object TlsPinStore {
 
     fun status(host: String, port: Int, aliases: Collection<String> = emptyList()): Status {
         val p = pinned(host, port)
-        val seen = seenRecord(host, aliases, port) { RustNetBridge.lastIppTlsFingerprint(it, port) }
-        return Status(decide(p, seen), p, seen)
+        var failure = ""
+        val seen = seenRecord(host, aliases, port) { address ->
+            when (val outcome = RustNetBridge.lastIppTlsFingerprintOutcome(address, port)) {
+                is RustNetBridge.TlsFingerprintOutcome.Seen -> outcome.fingerprint
+                is RustNetBridge.TlsFingerprintOutcome.EngineFailed -> {
+                    if (failure.isBlank()) failure = outcome.reason
+                    ""
+                }
+                RustNetBridge.TlsFingerprintOutcome.NoneSeen -> ""
+            }
+        }
+        return Status(decide(p, seen), p, seen, failure)
     }
 
-    enum class TrustOutcome { PINNED, INVALID_FINGERPRINT, NOT_PRESENTED_NOW, CERT_CHANGED_SINCE_SHOWN, STORE_UNAVAILABLE }
+    enum class TrustOutcome {
+        PINNED, INVALID_FINGERPRINT, NOT_PRESENTED_NOW, CERT_CHANGED_SINCE_SHOWN, STORE_UNAVAILABLE,
+        /** The engine could not be asked which certificate it saw, or could not be told the pin. */
+        ENGINE_UNAVAILABLE
+    }
 
     /**
      * Explicit user trust of the certificate THE USER WAS SHOWN. [shown] is the
@@ -169,8 +215,17 @@ object TlsPinStore {
     fun trustShown(host: String, port: Int, shown: String, aliases: Collection<String> = emptyList(), printerId: String = ""): TrustOutcome {
         val fp = normalize(shown)
         if (!isValid(fp)) return TrustOutcome.INVALID_FINGERPRINT
-        val seen = allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprint(it, port) }
-        if (seen.none { it.isNotBlank() }) return TrustOutcome.NOT_PRESENTED_NOW
+        val seenOutcomes = allHosts(host, aliases, port).map { RustNetBridge.lastIppTlsFingerprintOutcome(it, port) }
+        val seen = seenOutcomes.mapNotNull { (it as? RustNetBridge.TlsFingerprintOutcome.Seen)?.fingerprint }
+        if (seen.none { it.isNotBlank() }) {
+            // "We could not ask" is not "the printer presented nothing": the first is ours to
+            // report, the second is a statement about the device.
+            return if (seenOutcomes.any { it is RustNetBridge.TlsFingerprintOutcome.EngineFailed }) {
+                TrustOutcome.ENGINE_UNAVAILABLE
+            } else {
+                TrustOutcome.NOT_PRESENTED_NOW
+            }
+        }
         if (!anySeenEquals(fp, seen)) return TrustOutcome.CERT_CHANGED_SINCE_SHOWN
         return if (trust(host, port, fp, aliases, printerId)) {
             TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.TRUSTED_BY_USER, fp)
@@ -210,7 +265,12 @@ object TlsPinStore {
         if (!store.save(printerId, k, fp)) return false
         pins[k] = fp
         owners[k] = printerId
-        applyForAliases(host, aliases, port)
+        // Fail closed: the pin is stored, but the user is not told it is in force unless the
+        // engine took it. The stored pin is applied again on the next attempt.
+        if (applyForAliases(host, aliases, port) !is RustNetBridge.TlsPinOutcome.Pinned) {
+            TlsDecisionLog.record(host, port, TlsDecisionLog.Decision.TRUST_NOT_STORED, fp)
+            return false
+        }
         return true
     }
 

@@ -13,6 +13,8 @@ object TlsDecisionLog {
 
     enum class Decision {
         TRUSTED_BY_USER, REFUSED_FINGERPRINT_CHANGED, PIN_CLEARED, TRUST_NOT_STORED,
+        // The pin is stored but the engine was never told about it, so nothing is enforced.
+        PIN_NOT_ENFORCED,
         PLAINTEXT_ALLOWED_BY_USER, PLAINTEXT_ALLOWANCE_REMOVED, PLAINTEXT_DOCUMENT_SENT
     }
 

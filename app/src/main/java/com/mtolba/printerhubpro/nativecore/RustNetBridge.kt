@@ -1053,17 +1053,83 @@ object RustNetBridge {
             .onFailure { Log.w(tag, "setIppCredentials failed: ${it.javaClass.simpleName}") }
     }
 
-    /** Spec 42: trust [fingerprint] (SHA-256 hex) for host:port; blank clears. False when malformed. */
-    fun setIppTlsPin(host: String, port: Int, fingerprint: String): Boolean {
-        if (host.isBlank()) return false
-        return runCatching { nativeIppSetTlsPin(host, port, fingerprint) == 1 }.getOrDefault(false)
+    /**
+     * Spec 42: what happened when the engine was handed a pin. Three states, never two.
+     * [Pinned] is the engine saying it will enforce it, [Rejected] is the engine refusing the
+     * arguments, and [EngineFailed] is us never getting an answer at all. Only [Pinned] may be
+     * reported as a saved pin: a pin the engine was never told about is not in force, however
+     * happily the store recorded it. This is the pattern the rest of the app already uses for a
+     * failed call - health()'s "Health check failed" branch, ArpTableReader's readable=false with
+     * a reason, SnmpV3Client's reason field, scanPlan's named engine errors - brought to the one
+     * place where being wrong is a security claim rather than a missing row.
+     */
+    sealed class TlsPinOutcome {
+        object Pinned : TlsPinOutcome()
+        data class Rejected(val reason: String) : TlsPinOutcome()
+        data class EngineFailed(val reason: String) : TlsPinOutcome()
     }
 
-    /** Spec 42: fingerprint the last TLS handshake to host:port presented, "" when none. */
-    fun lastIppTlsFingerprint(host: String, port: Int): String {
-        if (host.isBlank()) return ""
-        return runCatching { nativeIppLastTlsFingerprint(host, port) }.getOrDefault("")
+    /** Spec 42: trust [fingerprint] (SHA-256 hex) for host:port; blank clears. Says which of the three happened. */
+    fun setIppTlsPinOutcome(host: String, port: Int, fingerprint: String): TlsPinOutcome {
+        if (host.isBlank()) return TlsPinOutcome.Rejected("HOST_REQUIRED")
+        if (!isRuntimeLoaded()) return TlsPinOutcome.EngineFailed("ENGINE_UNAVAILABLE")
+        return runCatching {
+            if (nativeIppSetTlsPin(host, port, fingerprint) == 1) {
+                TlsPinOutcome.Pinned
+            } else {
+                TlsPinOutcome.Rejected("ENGINE_REFUSED")
+            }
+        }.getOrElse { error ->
+            TlsPinOutcome.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+        }
     }
+
+    /**
+     * The lossy form of [setIppTlsPinOutcome]: false covers both "the engine refused" and "the
+     * engine was never asked". It fails closed, but it cannot say which, so it is not what a
+     * caller uses when the answer is recorded or shown.
+     */
+    fun setIppTlsPin(host: String, port: Int, fingerprint: String): Boolean =
+        when (val outcome = setIppTlsPinOutcome(host, port, fingerprint)) {
+            TlsPinOutcome.Pinned -> true
+            is TlsPinOutcome.Rejected -> false
+            is TlsPinOutcome.EngineFailed -> {
+                Log.w(tag, "setIppTlsPin: engine could not be told (${outcome.reason}); the pin is not in force")
+                false
+            }
+        }
+
+    /** Spec 42: the fingerprint the last handshake presented, or the reason there is none. */
+    sealed class TlsFingerprintOutcome {
+        data class Seen(val fingerprint: String) : TlsFingerprintOutcome()
+        object NoneSeen : TlsFingerprintOutcome()
+        data class EngineFailed(val reason: String) : TlsFingerprintOutcome()
+    }
+
+    fun lastIppTlsFingerprintOutcome(host: String, port: Int): TlsFingerprintOutcome {
+        if (host.isBlank()) return TlsFingerprintOutcome.NoneSeen
+        if (!isRuntimeLoaded()) return TlsFingerprintOutcome.EngineFailed("ENGINE_UNAVAILABLE")
+        return runCatching { nativeIppLastTlsFingerprint(host, port) }.fold(
+            onSuccess = { fingerprint ->
+                if (fingerprint.isBlank()) TlsFingerprintOutcome.NoneSeen
+                else TlsFingerprintOutcome.Seen(fingerprint)
+            },
+            onFailure = { error ->
+                TlsFingerprintOutcome.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+            }
+        )
+    }
+
+    /** The lossy form of [lastIppTlsFingerprintOutcome]: "" covers "none seen" and "never asked". */
+    fun lastIppTlsFingerprint(host: String, port: Int): String =
+        when (val outcome = lastIppTlsFingerprintOutcome(host, port)) {
+            is TlsFingerprintOutcome.Seen -> outcome.fingerprint
+            is TlsFingerprintOutcome.EngineFailed -> {
+                Log.w(tag, "lastIppTlsFingerprint: engine could not be asked (${outcome.reason})")
+                ""
+            }
+            TlsFingerprintOutcome.NoneSeen -> ""
+        }
 
     /**
      * Spec 42: what the last TLS handshake to host:port showed. [expired] is null when the
@@ -1084,8 +1150,21 @@ object RustNetBridge {
 
     const val TLS_PIN_MISMATCH_CODE = "TLS_PIN_MISMATCH"
 
-    fun ippLastTlsStatus(host: String, port: Int): TlsStatus? {
-        if (host.isBlank()) return null
+    /** Spec 42: the last handshake's record, or the reason there is none. */
+    sealed class TlsStatusOutcome {
+        data class Present(val status: TlsStatus) : TlsStatusOutcome()
+        object NoHandshake : TlsStatusOutcome()
+        data class EngineFailed(val reason: String) : TlsStatusOutcome()
+    }
+
+    /**
+     * The mandatory TLS warning keys on this, so "we could not read the handshake" must not be
+     * the same value as "no handshake has happened yet": the first is a warning that cannot be
+     * given, the second is a normal state before the first print.
+     */
+    fun ippLastTlsStatusOutcome(host: String, port: Int): TlsStatusOutcome {
+        if (host.isBlank()) return TlsStatusOutcome.NoHandshake
+        if (!isRuntimeLoaded()) return TlsStatusOutcome.EngineFailed("ENGINE_UNAVAILABLE")
         return runCatching {
             val json = JSONObject(nativeIppLastTlsStatus(host, port))
             TlsStatus(
@@ -1098,8 +1177,20 @@ object RustNetBridge {
                 pinnedFingerprint = json.optString("pinnedFingerprint", ""),
                 presentedFingerprint = json.optString("presentedFingerprint", "")
             )
-        }.getOrNull()
+        }.fold(
+            onSuccess = { status ->
+                if (status.fingerprint.isBlank()) TlsStatusOutcome.NoHandshake
+                else TlsStatusOutcome.Present(status)
+            },
+            onFailure = { error ->
+                TlsStatusOutcome.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+            }
+        )
     }
+
+    /** The lossy form of [ippLastTlsStatusOutcome]: null covers "no handshake" and "never asked". */
+    fun ippLastTlsStatus(host: String, port: Int): TlsStatus? =
+        (ippLastTlsStatusOutcome(host, port) as? TlsStatusOutcome.Present)?.status
 
     fun ippGetPrinterAttributes(
         endpoint: IppEndpoint,
