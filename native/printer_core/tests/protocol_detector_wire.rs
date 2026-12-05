@@ -6,8 +6,8 @@
 //!
 //! SAFETY property under test: the detector must only ever WRITE the
 //! documented read-only probe payloads (HTTP GET, IPP Get-Printer-Attributes
-//! POST with op 0x000B — only after HTTP-layer evidence, LPD bad-command
-//! differential probe `\x01print\n`) and must NEVER write PJL bytes to any
+//! POST with op 0x000B — only after HTTP-layer evidence, RFC 1179 op 03
+//! queue-state request) and must NEVER write PJL bytes to any
 //! port. This pins the alignment with adaptive_probe.rs's read-only probe
 //! set: an active PJL INFO query on a raw channel risks printing on
 //! misbehaving boxes, so PJL evidence may only come from passive greetings.
@@ -57,9 +57,12 @@ enum Mode {
     HttpOnly,
     /// Accepts, reads silently, never writes a byte.
     Silent,
-    /// RFC-1179 style: a payload starting with an LPD op byte (0x01..=0x05)
-    /// receives a single 0x00 ack byte; other first bytes → close silently.
-    LpdAck,
+    /// RFC 1179 6.2: a request starting with op 03 or 04 receives a
+    /// queue-state message (status 0x00, two lines, terminating empty line);
+    /// any other first byte closes the connection silently.
+    LpdQueueState,
+    /// Answers a queue-state request with one bare 0x00 status byte.
+    LpdAckOnly,
     /// Greets immediately with "HP JetDirect\r\n", then reads silently.
     JetDirectBanner,
 }
@@ -123,15 +126,24 @@ fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>
             log.lock().unwrap().push(request);
             // Reads silently, never acks, never answers.
         }
-        Mode::LpdAck => {
+        Mode::LpdQueueState => {
             let request = read_settled(stream);
             log.lock().unwrap().push(request.clone());
-            if matches!(request.first(), Some(op) if (0x01..=0x05).contains(op)) {
+            if matches!(request.first(), Some(op) if (0x03..=0x04).contains(op)) {
+                let _ = stream.write_all(b"\x00lp is ready and printing\nno entries\n\n");
+                let _ = stream.flush();
+                drain_read(stream);
+            }
+            // Not a queue-state request (e.g. an HTTP GET): close silently.
+        }
+        Mode::LpdAckOnly => {
+            let request = read_settled(stream);
+            log.lock().unwrap().push(request.clone());
+            if matches!(request.first(), Some(op) if (0x03..=0x04).contains(op)) {
                 let _ = stream.write_all(&[0x00u8]);
                 let _ = stream.flush();
                 drain_read(stream);
             }
-            // Non-LPD first byte (e.g. an HTTP request): close silently.
         }
         Mode::CupsLike | Mode::HttpOnly => {
             let request = read_settled(stream);
@@ -207,6 +219,25 @@ fn sanitize_for_assert(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).escape_default().to_string()
 }
 
+/// RFC 1179 5.1: op 03 (send queue state, short) or op 04 (long), with a
+/// standard queue name and a terminating LF. Op 01 is "print any waiting
+/// jobs", so a detector that wrote it could put paper through a device.
+fn is_lpd_probe(bytes: &[u8]) -> bool {
+    let Some(&op) = bytes.first() else {
+        return false;
+    };
+    if op != 0x03 && op != 0x04 {
+        return false;
+    }
+    if bytes.last() != Some(&b'\n') {
+        return false;
+    }
+    let queue = &bytes[1..bytes.len() - 1];
+    ["lp", "print", "PASSTHRU", "raw", "auto"]
+        .iter()
+        .any(|name| queue == name.as_bytes())
+}
+
 /// Every payload the detector writes must be one of the documented read-only
 /// probes — and PJL/ESC bytes must NEVER appear. When `expect_ipp_post` is
 /// false, an IPP POST anywhere in the log is a hard failure (the POST is
@@ -217,7 +248,7 @@ fn assert_detector_uses_only_safe_writes(server: &ScriptedServer, expect_ipp_pos
             continue;
         }
         let is_safe = received.starts_with(b"GET / HTTP/1.1\r\n")
-            || received == b"\x01print\n"
+            || is_lpd_probe(&received)
             || received.starts_with(b"POST /ipp/print HTTP/1.0");
         assert!(
             is_safe,
@@ -394,15 +425,15 @@ fn silent_port_receives_no_pjl_and_no_ipp_post() {
     // The LPD differential probe ran (documented bytes only)…
     let received = server.received();
     assert!(
-        received.iter().any(|payload| payload == b"\x01print\n"),
-        "the documented LPD differential probe must be the only non-GET write"
+        received.iter().any(|payload| is_lpd_probe(payload)),
+        "the documented LPD queue-state probe must be the only non-GET write"
     );
     // …and nothing else beyond the HTTP GET — in particular NO PJL sequence
     // and NO IPP POST (binary IPP is withheld from a non-HTTP channel).
     assert_detector_uses_only_safe_writes(&server, false);
     for payload in &received {
         assert!(
-            payload.starts_with(b"GET / HTTP/1.1\r\n") || payload == b"\x01print\n",
+            payload.starts_with(b"GET / HTTP/1.1\r\n") || is_lpd_probe(payload),
             "silent port received an undocumented write: {:?}",
             sanitize_for_assert(payload)
         );
@@ -410,28 +441,50 @@ fn silent_port_receives_no_pjl_and_no_ipp_post() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (3): LPD-ack server → LPD confirmed via the documented probe
+// Scenario (3): LPD queue-state server → LPD confirmed via a 6.2 reply
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lpd_acking_server_confirms_lpd_via_documented_probe() {
-    let server = spawn_scripted(8, Mode::LpdAck);
+fn lpd_queue_state_server_confirms_lpd_from_the_reply() {
+    let server = spawn_scripted(8, Mode::LpdQueueState);
     let detector = ProtocolDetector::new("127.0.0.1".to_string(), 800);
     let detections = detector.detect_protocols(&[server.port as i32]);
 
     let lpd = detections
         .iter()
         .find(|d| d.protocol == "LPD")
-        .expect("1-byte ack reply is LPD-style evidence");
+        .expect("an RFC 1179 6.2 reply to op 03 is LPD evidence");
     assert!(lpd.detected);
-    assert_eq!(lpd.confidence, 80, "ack evidence");
+    assert_eq!(lpd.confidence, 80, "queue-state evidence");
+    assert!(
+        lpd.reason.contains("6.2"),
+        "the reason must name what came back: {}",
+        lpd.reason
+    );
     assert!(
         !detections.iter().any(|d| d.protocol == "IPP"),
         "no HTTP-layer evidence → IPP POST must have been withheld"
     );
 
-    // SAFETY: writes were only the HTTP GET + the documented `\x01print\n`
-    // differential probe; no IPP POST (expect_ipp_post = false), no PJL.
+    // SAFETY: writes were only the HTTP GET + the op 03 queue-state request;
+    // no IPP POST (expect_ipp_post = false), no PJL, and never op 01.
+    assert_detector_uses_only_safe_writes(&server, false);
+}
+
+/// A bare status byte is an answer that said nothing: it must not become LPD
+/// evidence on its own. On a non-standard port there is no prior to fall back
+/// on, so the detector must report nothing at all.
+#[test]
+fn lpd_bare_status_byte_is_not_lpd_evidence() {
+    let server = spawn_scripted(8, Mode::LpdAckOnly);
+    let detector = ProtocolDetector::new("127.0.0.1".to_string(), 800);
+    let detections = detector.detect_protocols(&[server.port as i32]);
+
+    assert!(
+        !detections.iter().any(|d| d.protocol == "LPD"),
+        "a bare status byte identifies nothing: {:?}",
+        detections.iter().map(|d| (&d.protocol, d.confidence)).collect::<Vec<_>>()
+    );
     assert_detector_uses_only_safe_writes(&server, false);
 }
 

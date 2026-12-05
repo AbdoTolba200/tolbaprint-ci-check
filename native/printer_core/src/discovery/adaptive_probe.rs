@@ -1913,9 +1913,17 @@ fn classify_findings(
         );
     }
 
-    // 4) LPD queue state (weaker than banner/IPP evidence). Only a decoded
-    // RFC 1179 6.2 reply is LPD evidence: a bare status byte is an answer that
-    // said nothing, so it falls through instead of naming a protocol.
+    // 4) LPD queue state. Only a decoded RFC 1179 6.2 reply is LPD evidence: a
+    // bare status byte is an answer that said nothing, so it falls through
+    // instead of naming a protocol.
+    //
+    // 80, not the 62 the ack used to earn. 62 was calibrated for one byte,
+    // which is a guess; a decoded 6.2 message is a structured answer to a
+    // question we asked, so it ranks above "the page mentions IPP" (78) and
+    // below "IPP attributes were decoded" (92), which is the only evidence in
+    // this ladder that also carries identity. protocol_detector scores the same
+    // evidence the same way; the two ladders still disagree about everything
+    // else, which is the duplicate this migration exists to end.
     if let Some(content) = lpd_content {
         if identifies_as_printer(content) {
             flags.lpd = true;
@@ -1923,7 +1931,7 @@ fn classify_findings(
                 "lpd".to_string(),
                 "print".to_string(),
                 true,
-                62,
+                80,
                 flags,
                 None,
             );

@@ -610,8 +610,8 @@ fn lpd_queue_state_on_515_gets_the_port_prior() {
     assert!(evidence_contains(&report, "prior:"));
     assert!(evidence_contains(&report, "standard LPD port"));
     assert!(
-        report.confidence >= 70,
-        "the 515 prior must lift the queue-state evidence (62 base + 15), got {}",
+        report.confidence >= 90,
+        "the 515 prior must lift the queue-state evidence (80 base + 15), got {}",
         report.confidence
     );
     assert_probe_uses_only_safe_writes(&server, false);

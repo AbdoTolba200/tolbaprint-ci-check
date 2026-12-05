@@ -16,10 +16,12 @@
 //      channel. The request body is byte-identical to the adaptive engine's
 //      `build_ipp_get_printer_attributes_request` (version 1.1, operation
 //      attributes only).
-//   4. LPD differential probe (RFC 1179 op 0x01 + bogus queue "\x01print\n"):
-//      a single-byte ack reply is LPD-style evidence, scored BELOW banner/IPP
-//      evidence because the pattern is inherently weaker. Raw channels stay
-//      silent under it; no job data is ever attached.
+//   4. LPD queue-state probe (RFC 1179 op 03, "send queue state, short", for
+//      the standard queue "lp"): a reply that parses as an RFC 1179 6.2
+//      message is LPD evidence, scored BELOW banner/IPP evidence because the
+//      pattern is inherently weaker. Op 01 is "print any waiting jobs" and is
+//      never written here; a bare status byte says nothing and is not
+//      evidence. Raw channels stay silent under it.
 //   5. RAW/JetDirect: JetDirect port-range prior + passive greeting only.
 //
 // PJL is NEVER actively probed: it is outside the documented read-only probe
@@ -38,11 +40,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// timeout_ms so a short-budget probe never waits longer than it was granted.
 const BANNER_WINDOW_MS: u64 = 350;
 
-/// LPD differential probe: RFC 1179 op 0x01 (print-waiting-jobs) + bogus queue
-/// name. A real LPD answers with a single 1-byte ack; raw channels stay
-/// silent. Identical bytes to adaptive_probe.rs's LPD_PROBE — no job data is
-/// ever attached, so nothing can be printed by this probe.
-const LPD_PROBE: &[u8] = b"\x01print\n";
+/// RFC 1179 5.1 op 03, "send queue state (short)", for the standard queue name
+/// "lp". Op 01 is "print any waiting jobs ... This command starts the printing
+/// process if it not already running", so it is never written from this module:
+/// a device with a queue by that name would print. The operator byte, not the
+/// absence of job data, is what makes this a query - an earlier comment here
+/// claimed nothing could be printed because no data was attached, and that is
+/// exactly the reasoning that let the print op stay.
+const LPD_QUEUE_STATE_PROBE: &[u8] = b"\x03lp\n";
 
 /// The standard IPP port (RFC 2910/8011 prior): on this port the IPP POST may
 /// fire without prior HTTP-layer evidence, because an IPP speaker is the
@@ -83,6 +88,57 @@ pub struct HostClassification {
 pub struct ProtocolDetector {
     host: String,
     timeout_ms: u32,
+}
+
+/// RFC 1179 6.2: a status byte, then LF-terminated lines, the message ending
+/// with an empty line; a 0x01 diagnostic is a single LF-terminated line.
+///
+/// Returns the confidence a decoded reply earns and a line saying what came
+/// back, or `None` when these bytes are not a queue-state message. A bare
+/// status byte returns `None` on purpose: it is an answer that said nothing,
+/// and an answer that said nothing is not evidence of a protocol.
+fn lpd_queue_state_evidence(reply: &[u8]) -> Option<(i32, String)> {
+    let (&status, rest) = reply.split_first()?;
+    if status != 0x00 && status != 0x01 {
+        return None;
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut terminated = false;
+    let mut remaining = rest;
+    while let Some(end) = remaining.iter().position(|byte| *byte == b'\n') {
+        let line = &remaining[..end];
+        remaining = &remaining[end + 1..];
+        if line.is_empty() {
+            terminated = true;
+            break;
+        }
+        lines.push(String::from_utf8_lossy(line).trim().to_string());
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    if !terminated && status != 0x01 {
+        // A 0x00 listing only ends with an empty line, so without it the
+        // message is incomplete and is not a reply we may act on.
+        return None;
+    }
+    // 80 for any decoded 6.2 reply, the same number adaptive_probe scores the
+    // same evidence. A 0x00 queue listing and a 0x01 diagnostic differ in what
+    // the device says, not in how sure we are that it speaks LPD, and two
+    // numbers for one answer is how the ack ended up worth 80 here and 62
+    // there. Both ladders still need to become one; until they do, the one
+    // thing that must agree is this.
+    Some((
+        80,
+        format!(
+            "RFC 1179 6.2 reply to op 03 ({} line(s)): {}",
+            lines.len(),
+            lines.join(" | ")
+        ),
+    ))
 }
 
 impl ProtocolDetector {
@@ -452,34 +508,20 @@ impl ProtocolDetector {
         None
     }
 
-    /// Stage 4: LPD differential probe. Writes only the documented
-    /// `\x01print\n` bytes (RFC 1179 op 0x01 + bogus queue) — a real LPD
-    /// acks with a single 0x00 byte, raw channels stay silent. No job data
-    /// is ever attached, so nothing can be printed.
+    /// Stage 4: LPD queue-state probe. Writes only an RFC 1179 5.1 op 03
+    /// request for the standard queue name "lp" - never op 01, which is an
+    /// instruction to print. A reply that parses as an RFC 1179 6.2 message is
+    /// LPD evidence; a bare status byte says nothing, and raw channels stay
+    /// silent.
     fn detect_lpd(&self, port: u16) -> Option<ProtocolDetection> {
-        let response = self.send_and_receive(port, LPD_PROBE)?;
-        let text = String::from_utf8_lossy(&response).to_lowercase();
-        let has_lpd_ack = response.first().copied() == Some(0u8);
-        let has_lpd_text = text.contains("lpd") || text.contains("printer");
-
-        if has_lpd_ack || has_lpd_text {
+        let response = self.send_and_receive(port, LPD_QUEUE_STATE_PROBE)?;
+        if let Some((confidence, reason)) = lpd_queue_state_evidence(&response) {
             return Some(ProtocolDetection {
                 protocol: "LPD".to_string(),
                 detected: true,
                 port,
-                confidence: if has_lpd_ack { 80 } else { 68 },
-                reason: "LPD-like response/acknowledgment matched.".to_string(),
-                endpoint_path: None,
-            });
-        }
-
-        if matches!(port, 515 | 1515 | 2515 | 20515) {
-            return Some(ProtocolDetection {
-                protocol: "LPD".to_string(),
-                detected: true,
-                port,
-                confidence: 38,
-                reason: "LPD candidate port reachable but no protocol acknowledgment.".to_string(),
+                confidence,
+                reason,
                 endpoint_path: None,
             });
         }
@@ -737,11 +779,24 @@ mod tests {
     // -- Read-only probe policy contract (safety) ---------------------------
 
     #[test]
-    fn lpd_probe_is_the_documented_differential_payload() {
-        // Mirrors adaptive_probe.rs's LPD_PROBE: RFC 1179 op 0x01 + bogus
-        // queue, no job data attached. The old `\x03lp\n` stub is retired so
-        // both engines speak the same documented probe.
-        assert_eq!(LPD_PROBE, b"\x01print\n");
+    fn lpd_probe_is_a_queue_state_query_and_never_a_print_job() {
+        // RFC 1179 5.1: op 03 is "send queue state (short)"; op 01 is "print
+        // any waiting jobs", which on a device with a queue of that name
+        // starts printing. The op 01 start-print payload is retired for that
+        // reason, not because it was unclear.
+        assert_eq!(LPD_QUEUE_STATE_PROBE, b"\x03lp\n");
+        assert_ne!(LPD_QUEUE_STATE_PROBE.first(), Some(&0x01u8));
+    }
+
+    #[test]
+    fn lpd_evidence_needs_a_six_two_reply_and_a_bare_status_byte_is_not_one() {
+        assert!(lpd_queue_state_evidence(b"\x00lp is ready and printing\nno entries\n\n").is_some());
+        assert!(lpd_queue_state_evidence(b"\x01queue lp is not accepting jobs\n").is_some());
+        // An answer that said nothing is not evidence of a protocol.
+        assert!(lpd_queue_state_evidence(b"\x00").is_none());
+        assert!(lpd_queue_state_evidence(b"\x00lp is ready").is_none(), "unterminated");
+        assert!(lpd_queue_state_evidence(b"\x07junk\n\n").is_none());
+        assert!(lpd_queue_state_evidence(b"").is_none());
     }
 
     #[test]
