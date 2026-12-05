@@ -16,6 +16,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # snackbar that is gone in a second, so the window is generous and the watch is not the
 # only evidence: the row and the traffic are read either way.
 : "${SAVE_WAIT:=60}"
+# How long the preview screen is given to draw its first frame after a share. A shared PDF
+# has to be opened and laid out before the screen settles, and the 07:4x run's dump had the
+# preview on screen at the end of a 20s wait that had already concluded it was absent.
+: "${PREVIEW_WAIT:=60}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
@@ -1177,6 +1181,141 @@ stop_blocked() {
   exit 0
 }
 
+media_row_id() {
+  # media_row_id <device path>: the MediaStore id for that file, or nothing. Two queries:
+  # the path, then the file name, because a provider that has just written a row may not
+  # answer for _data yet.
+  local path="$1" id=""
+  id=$(adb shell content query --uri content://media/external/file \
+        --projection _id --where "_data='$path'" 2>/dev/null \
+        | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r')
+  if [ -z "$id" ]; then
+    id=$(adb shell content query --uri content://media/external/file \
+          --projection _id --where "display_name='$(basename "$path")'" 2>/dev/null \
+          | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r')
+  fi
+  printf '%s' "$id"
+}
+
+share_pdf_via_mediastore() {
+  # share_pdf_via_mediastore <step>: hand the app the PDF the way another app does - a
+  # MediaStore content:// URI carrying a read grant - and say plainly if that could not be
+  # arranged.
+  #
+  # [evidence] 07:4x run: MediaStore had no row for the pushed file, so the share went in as
+  #   file:///sdcard/Download/tolba-sim.pdf, and the preview then read "Preview unavailable /
+  #   This file type doesn't support direct rendering" with "PDF detected, but page parsing is
+  #   unavailable for this source". A share from a real app never arrives that way, so that
+  #   screen said nothing about the app.
+  #
+  # Three attempts, in order, each checked by querying the provider afterwards:
+  #   1. a row that is already there;
+  #   2. an insert (relative_path + display_name is the form newer providers accept, _data is
+  #      sent too because older ones index by it);
+  #   3. a scan, by the media shell command and by the MEDIA_SCANNER broadcast.
+  # No extra tooling is needed for any of them: they are all `adb shell content` / `cmd media`
+  # calls against the image's own MediaProvider. Whether this image's provider lets the shell
+  # user write a row is the one thing that cannot be settled without running it, so the run
+  # says which of the three worked, or that none did.
+  local step="$1" remote="$PDF_REMOTE" mime="application/pdf" uri="" id="" how=""
+  if [ ! -f "$FIXTURE_PDF" ]; then
+    fail "$step" "fixture missing at $FIXTURE_PDF"
+  fi
+  adb push "$FIXTURE_PDF" "$remote" > "$ARTIFACTS/push-$(basename "$remote").log" 2>&1 \
+    || fail "$step" "could not push $FIXTURE_PDF to $remote"
+  id=$(media_row_id "$remote")
+  how="a row already in MediaStore"
+  if [ -z "$id" ]; then
+    adb shell content insert --uri content://media/external/file \
+        --bind _data:s:"$remote" --bind mime_type:s:"$mime" \
+        --bind display_name:s:"$(basename "$remote")" \
+        --bind relative_path:s:"Download/" \
+        > "$ARTIFACTS/media-insert.log" 2>&1 || true
+    sleep 2
+    id=$(media_row_id "$remote")
+    how="a row this step inserted"
+  fi
+  if [ -z "$id" ]; then
+    adb shell cmd media scan "$remote" > "$ARTIFACTS/media-scan.log" 2>&1 || true
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+        -d "file://$remote" >> "$ARTIFACTS/media-scan.log" 2>&1 || true
+    sleep 3
+    id=$(media_row_id "$remote")
+    how="a row the provider made after a scan"
+  fi
+  if [ -n "$id" ]; then
+    uri="content://media/external/file/$id"
+    note "share: the PDF is in MediaStore as $uri ($how) and is shared with a read grant, the way another app's share arrives"
+  else
+    uri="file://$remote"
+    note "share: no MediaStore row could be made for $remote - the query, the insert and the scan all came back empty ($ARTIFACTS/media-insert.log, $ARTIFACTS/media-scan.log) - so the share went in as $uri. A real share never arrives as file://, so a preview failure from this run says nothing about the app."
+  fi
+  adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
+  sleep 1
+  local grant=()
+  case "$uri" in
+    content://*) grant=(--grant-read-uri-permission) ;;
+  esac
+  adb shell am start -a android.intent.action.SEND -t "$mime" \
+      --eu android.intent.extra.STREAM "$uri" ${grant[@]+"${grant[@]}"} -n "$FRONTEND" \
+      > "$ARTIFACTS/share-intent.log" 2>&1 \
+    || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
+  sleep 2
+  if [ -n "$id" ]; then
+    pass "$step" "shared $remote as $uri with a read grant ($how)"
+  else
+    pass "$step" "shared $remote as $uri (no MediaStore row could be made, so this is the file:// fallback and a preview failure here is not the app's)"
+  fi
+}
+
+preview_up() {
+  # preview_up <selectors text>: 0 when that dump is the preview screen. It matches the
+  # screen's own furniture - the "Document preview" header and its Arabic pair, and the flow
+  # stepper's step 2 - not the parsed page text, which is what a preview with an unreadable
+  # source never shows.
+  local f="$1"
+  screen_has "$f" "معاينة المستند" && return 0
+  screen_has "$f" "Document preview" && return 0
+  screen_has "$f" "الخطوة 2" && return 0
+  screen_has "$f" "Step 2" && return 0
+  return 1
+}
+
+landing_state() {
+  # landing_state <selectors text>: preview | card | source | other, from ONE dump. The share
+  # lands on one of three screens and the flow used to wait out the preview window before it
+  # looked at the other two; this decides from the screen that is actually there.
+  local f="$1"
+  if preview_up "$f"; then printf 'preview'; return 0; fi
+  if screen_has "$f" ".pdf" \
+     && { screen_has "$f" "Print" || screen_has "$f" "طباعة"; } \
+     && { screen_has "$f" "Edit" || screen_has "$f" "تحرير"; }; then
+    printf 'card'; return 0
+  fi
+  if screen_has "$f" "الخطوة 1" || screen_has "$f" "Step 1"; then printf 'source'; return 0; fi
+  printf 'other'
+}
+
+wait_preview() {
+  # wait_preview <seconds> <label>: 0 once the preview screen is up. The last dump is read
+  # once more before any conclusion: the screen that ends the wait is the one a person would
+  # look at, so it decides, and the transport says what was there instead of only that the
+  # wait ran out.
+  local seconds="${1:-60}" label="${2:-preview}" i f
+  WAIT_SELECTORS=""
+  for i in $(seq 1 "$seconds"); do
+    f=$(dump_screen "wait-$label")
+    if maybe_clear_dialog "$f" "wait-$label"; then f=$(dump_screen "wait-$label"); fi
+    if preview_up "$f"; then WAIT_SELECTORS="$f"; return 0; fi
+    sleep 1
+  done
+  f=$(dump_screen "wait-$label-final")
+  WAIT_SELECTORS="$f"
+  if preview_up "$f"; then return 0; fi
+  note "preview: ${seconds}s of waiting put no preview screen on screen (looked for 'Document preview', 'معاينة المستند', 'Step 2', 'الخطوة 2'). The window read at the end begins: $(top_labels "$f")"
+  return 1
+}
+
 # --- the flow -------------------------------------------------------------
 
 preflight
@@ -1194,15 +1333,32 @@ fi
 
 # 1. Hand the app a one-page PDF through the intake the manifest declares. The host's
 #    document picker is never driven.
-share_pdf modern-ipps-print
+share_pdf_via_mediastore modern-ipps-print
 SHARE_LANDING=""
 PREVIEW_REACHED=no
-if wait_any "معاينة المستند" "Document preview" 20 preview; then
+# Which screen the share landed on, decided from the dump rather than by waiting out a window
+# for one of them. Thirty seconds covers a slow first frame; if the screen is still none of
+# the three, the preview gets its full window before anything is concluded.
+landing=other
+landing_i=0
+while [ "$landing_i" -lt 30 ]; do
+  f=$(dump_screen print-landing)
+  if maybe_clear_dialog "$f" "print-landing"; then f=$(dump_screen print-landing); fi
+  landing=$(landing_state "$f")
+  [ "$landing" = other ] || break
+  landing_i=$((landing_i + 1))
+  sleep 1
+done
+if [ "$landing" = other ] && wait_preview "$PREVIEW_WAIT" preview; then
+  landing=preview
+fi
+note "share landing: $landing (decided from the screen, ${landing_i}s after the share)"
+if [ "$landing" = preview ]; then
   SHARE_LANDING=preview
   PREVIEW_REACHED=yes
   pass modern-ipps-print "the shared PDF landed on the preview screen"
   summary "preview: the shared PDF opened"
-elif share_card; then
+elif [ "$landing" = card ] && share_card; then
   SHARE_LANDING=confirm
   shot "modern-ipps-print-share-card"
   facts=$(share_card_facts "$(dump_tree print-share-card-raw)")
@@ -1212,7 +1368,7 @@ elif share_card; then
   summary "share landing: share-confirm card (Print: $print_state; card says: ${reason:-nothing})"
   if [ "$print_state" = enabled ]; then
     tap_label "طباعة" "Print" || stop_blocked "the share-confirm card's Print control is on screen but did not respond to a tap, so no job can be sent"
-    if wait_any "معاينة المستند" "Document preview" 20 preview; then
+    if wait_preview "$PREVIEW_WAIT" preview; then
       PREVIEW_REACHED=yes
       pass modern-ipps-print "the share-confirm card's Print opened the preview screen"
       summary "preview: opened from the share-confirm card"
@@ -1236,7 +1392,7 @@ elif share_card; then
         note "share route: picked the printer from the card's own picker; the card is back and its Print control is now $print_state (card says: ${reason:-nothing})"
         if [ "$print_state" = enabled ]; then
           if tap_label "طباعة" "Print"; then
-            if wait_any "معاينة المستند" "Document preview" 20 preview; then
+            if wait_preview "$PREVIEW_WAIT" preview; then
               PREVIEW_REACHED=yes
               pass modern-ipps-print "the card's own printer picker set a default and its Print opened the preview screen"
               summary "preview: opened from the card after choosing the printer there"
@@ -1257,7 +1413,7 @@ elif share_card; then
         shot "modern-ipps-print-card-gone"
         stop_blocked "the share-confirm card is no longer on screen, so its Edit cannot be tried. The screen now shows: $(top_labels "$(dump_screen print-after-picker)"). Nothing was attempted from here, because every route below needs the card."
       fi
-      if tap_label "تحرير" "Edit" && wait_any "معاينة المستند" "Document preview" 15 preview; then
+      if tap_label "تحرير" "Edit" && wait_preview "$PREVIEW_WAIT" preview; then
         PREVIEW_REACHED=yes
         pass modern-ipps-print "the share-confirm card's Edit opened the preview screen"
         summary "preview: opened from the share-confirm card's Edit"
@@ -1267,7 +1423,7 @@ elif share_card; then
       fi
     fi
   fi
-elif wait_any "الخطوة 1" "Step 1" 10 source; then
+elif [ "$landing" = source ] && wait_any "الخطوة 1" "Step 1" 10 source; then
   pass modern-ipps-print "the shared PDF landed on the print-source screen"
   if ! screen_has "$WAIT_SELECTORS" "المستند المحدد" && ! screen_has "$WAIT_SELECTORS" "Selected document"; then
     fail modern-ipps-print "the print-source screen shows no selected document: the SEND \
@@ -1275,12 +1431,13 @@ intent was accepted and then dropped"
   fi
   tap_label "متابعة إلى المعاينة" "Continue to preview" \
     || fail modern-ipps-print "the Continue to preview button could not be tapped"
-  wait_any "معاينة المستند" "Document preview" 20 preview \
+  wait_preview "$PREVIEW_WAIT" preview \
     || fail modern-ipps-print "Continue to preview produced no preview screen"
   summary "preview: the PDF opened from the source screen"
 else
   fail modern-ipps-print "the SEND intent started the app and the screen that followed was \
-none of: the preview, the print-source screen, or the app's own share-confirm card. Screen: \
+none of: the preview, the print-source screen, or the app's own share-confirm card. The \
+window read begins: $(top_labels "$(dump_screen print-share-unknown)"). Screen: \
 $ARTIFACTS/screen-print-share-card.txt"
 fi
 shot "modern-ipps-print-preview"
