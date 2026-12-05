@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
 import '../models/brain_models.dart';
+import '../models/catalog_profile_vm.dart';
 import '../models/diagnostic_test.dart';
 import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
@@ -1292,6 +1293,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getDerivedIdentity', {'printerId': printerId});
       return raw == null ? null : DerivedIdentityVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// What the model catalog says about one printer, always as catalog data. Null when the host cannot answer.
+  Future<CatalogProfileVm?> getCatalogProfile(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getCatalogProfile', {'printerId': printerId});
+      return raw == null ? null : CatalogProfileVm.fromMap(raw);
     } catch (_) {
       return null;
     }

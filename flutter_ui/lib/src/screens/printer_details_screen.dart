@@ -21,6 +21,7 @@ import 'capabilities_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/catalog_profile_card.dart';
 import '../widgets/derived_identity_card.dart';
 import '../widgets/print_refusal.dart';
 import '../widgets/supplies_panel.dart';
@@ -901,6 +902,13 @@ class _OverviewTab extends StatelessWidget {
         const SizedBox(height: 16),
         DerivedIdentityCard(
           key: ValueKey('identity-${printer.id}'),
+          bridge: bridge,
+          printerId: printer.id,
+          lang: Localizations.localeOf(context).languageCode,
+        ),
+        const SizedBox(height: 8),
+        CatalogProfileCard(
+          key: ValueKey('catalog-${printer.id}'),
           bridge: bridge,
           printerId: printer.id,
           lang: Localizations.localeOf(context).languageCode,

@@ -232,6 +232,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         requestNotificationPermissionOnce()
         // USB printing needs the user's permission per device; the gate owns the request and its receiver.
         usbGate.register()
+        // Model catalog: background download or 30-day refresh, only when due. Never on the print path.
+        com.mtolba.printerhubpro.core.catalog.OpenPrintingCatalogHolder.refreshInBackground(applicationContext)
     }
 
     /**
@@ -2003,6 +2005,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 val model = call.argument<String>("model") ?: error("model is required")
                 repo.setDeviceManualModel(id, model)
+            }
+
+            // Catalog data for one printer, always labelled as catalog data. Reads disk only; see CatalogBridgeShapes.
+            "getCatalogProfile" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val row = repo.getPrinter(id) ?: error("Printer not found")
+                val catalog = com.mtolba.printerhubpro.core.catalog.OpenPrintingCatalogHolder.get(applicationContext)
+                com.mtolba.printerhubpro.flutter.CatalogBridgeShapes.payload(
+                    catalog.lookup(
+                        com.mtolba.printerhubpro.flutter.CatalogBridgeShapes.inputsFrom(row),
+                        com.mtolba.printerhubpro.flutter.CatalogBridgeShapes.observedFrom(row)
+                    )
+                )
             }
 
             "getDerivedIdentity", "getDerivedIdentityExplanation" -> respondAsync(result) {
