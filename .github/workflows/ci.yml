@@ -175,6 +175,7 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew native/printer_core/build-android.sh
       - name: Kotlin unit tests
+        id: kotlin-tests
         run: ./gradlew :app:testDebugUnitTest --console=plain --no-daemon
       # A dependency download failure runs no tests at all. Zero executed tests must say so
       # in words: it is neither a pass nor a red suite, and it must never read as either.
@@ -213,7 +214,38 @@ jobs:
             app/schemas
           if-no-files-found: warn
       - name: Assemble debug APK (verify integrations build)
+        id: assemble-debug
+        # Runs even when the tests failed: the rig wants an APK, and a build that compiled while a test
+        # failed is exactly the case worth being able to look at. The file name says which it was.
+        if: always()
         run: ./gradlew :app:assembleDebug --console=plain --no-daemon
+      # The emulator rig needs an installable APK and nothing in the pipeline published one. The file is
+      # named for its run outcome on purpose: an APK from a red run is useful for looking at a build that
+      # compiled while a test failed, and useless for anything that needs a passing run - so it must not
+      # arrive under a name that could be mistaken for the latter. This does not mean the run passed.
+      - name: Name the debug APK for its run outcome
+        if: always()
+        run: |
+          set -e
+          status=green
+          if [ "${{ steps.kotlin-tests.outcome }}" != "success" ] || [ "${{ steps.assemble-debug.outcome }}" != "success" ]; then
+            status=red
+          fi
+          found=0
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            [ -e "$apk" ] || continue
+            found=1
+            cp "$apk" "/tmp/app-debug-${GITHUB_SHA::8}-${status}.apk"
+            echo "$apk -> /tmp/app-debug-${GITHUB_SHA::8}-${status}.apk"
+          done
+          [ "$found" = 1 ] || echo "::warning title=No debug APK built::the assemble step produced no apk, so there is nothing to install on the rig"
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+          path: /tmp/app-debug-*.apk
+          if-no-files-found: warn
 
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:
