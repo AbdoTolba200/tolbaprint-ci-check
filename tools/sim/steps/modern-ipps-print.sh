@@ -1181,6 +1181,61 @@ stop_blocked() {
   exit 0
 }
 
+documents_uri() {
+  # documents_uri <device path>: the external-storage DocumentsProvider URI for a file on the
+  # primary volume, percent-encoded exactly as the provider expects - ":" as %3A and "/" as
+  # %2F, nothing else touched:
+  #   /sdcard/Download/tolba-sim.pdf
+  #     -> content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftolba-sim.pdf
+  # This is the URI a real share from the Files app carries, and it needs nothing created
+  # first: the file is already on the volume.
+  local path="$1" rel
+  rel="${path#/sdcard/}"
+  rel="${rel#/storage/emulated/0/}"
+  printf 'content://com.android.externalstorage.documents/document/primary%%3A%s' \
+    "$(printf '%s' "$rel" | sed 's|/|%2F|g')"
+}
+
+share_pdf_via_documents() {
+  # share_pdf_via_documents <step>: the primary way the PDF reaches the app - the
+  # external-storage DocumentsProvider URI, with a read grant, exactly as another app's share
+  # arrives.
+  #
+  # [evidence] runs 47483230259, 47486662858 and 47490113220: MediaStore could not be used on
+  #   this image at all - `content insert` answered "Error while accessing provider:media" and
+  #   "Invalid column display_name", and `cmd media scan` has no service here ("cmd: Can't find
+  #   service: media") - so every one of those runs shared file:// and the preview said nothing
+  #   about the app. The DocumentsProvider needs no insert and no scan, which is why it is the
+  #   first route now and MediaStore is only a fallback.
+  #
+  # [unproven] that this image's DocumentsProvider serves that URI to the app under the grant.
+  # Nothing here can settle it: the rig's adb is a fake, so what a rig run proves is the URI
+  # string and the flag, not the provider.
+  local step="$1" remote="$PDF_REMOTE" mime="application/pdf" uri log
+  if [ ! -f "$FIXTURE_PDF" ]; then
+    fail "$step" "fixture missing at $FIXTURE_PDF"
+  fi
+  adb push "$FIXTURE_PDF" "$remote" > "$ARTIFACTS/push-$(basename "$remote").log" 2>&1 \
+    || fail "$step" "could not push $FIXTURE_PDF to $remote"
+  uri=$(documents_uri "$remote")
+  adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
+  sleep 1
+  log=$(adb shell am start -a android.intent.action.SEND -t "$mime" \
+      --eu android.intent.extra.STREAM "$uri" --grant-read-uri-permission \
+      -n "$FRONTEND" 2>&1)
+  printf '%s\n' "$log" > "$ARTIFACTS/share-intent.log"
+  case "$log" in
+    *Error*|*Exception*|*"does not exist"*)
+      note "share: the SEND intent with $uri was refused by am: $(printf '%s' "$log" | head -2 | tr '\n' ' ')"
+      return 1
+      ;;
+  esac
+  sleep 2
+  SHARE_URI="$uri"
+  pass "$step" "shared $remote as $uri with a read grant (the DocumentsProvider URI a real share carries)"
+  return 0
+}
+
 media_row_id() {
   # media_row_id <device path>: the MediaStore id for that file, or nothing. Two queries:
   # the path, then the file name, because a provider that has just written a row may not
@@ -1349,7 +1404,10 @@ fi
 
 # 1. Hand the app a one-page PDF through the intake the manifest declares. The host's
 #    document picker is never driven.
-share_pdf_via_mediastore modern-ipps-print
+if ! share_pdf_via_documents modern-ipps-print; then
+  note "share: falling back to the MediaStore route, which this image has refused on every run so far"
+  share_pdf_via_mediastore modern-ipps-print
+fi
 SHARE_LANDING=""
 PREVIEW_REACHED=no
 # Which screen the share landed on, decided from the dump rather than by waiting out a window
