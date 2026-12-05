@@ -3623,6 +3623,46 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 20.2: saves the network scan settings and reports what the host
+  /// actually stored. A host build that does not know these keys answers with a
+  /// snapshot that lacks them, and that is [SettingsSaveOutcome.notStored] - a
+  /// value the user can trust, never a success they cannot.
+  Future<SettingsSaveOutcome> saveScanSettings({
+    String? defaultSubnet,
+    int? scanStart,
+    int? scanEnd,
+    int? scanTimeoutMs,
+  }) async {
+    final patch = <String, dynamic>{
+      if (defaultSubnet != null) 'defaultSubnet': defaultSubnet,
+      if (scanStart != null) 'scanStart': scanStart,
+      if (scanEnd != null) 'scanEnd': scanEnd,
+      if (scanTimeoutMs != null) 'timeoutMs': scanTimeoutMs,
+    };
+    if (patch.isEmpty) return SettingsSaveOutcome.notStored;
+    final messageBefore = bootstrapMessage;
+    await saveAppSettings(patch);
+    if (bootstrapMessage != messageBefore) return SettingsSaveOutcome.failed;
+    final stored = _settings;
+    final ok = (defaultSubnet == null || stored.defaultSubnet == defaultSubnet) &&
+        (scanStart == null || stored.scanStart == scanStart) &&
+        (scanEnd == null || stored.scanEnd == scanEnd) &&
+        (scanTimeoutMs == null || stored.scanTimeoutMs == scanTimeoutMs);
+    return ok ? SettingsSaveOutcome.saved : SettingsSaveOutcome.notStored;
+  }
+
+  /// Row 20.2: the same contract for job retention. 0 means keep forever and is
+  /// a real choice, so it is sent as 0 and checked as 0 rather than treated as
+  /// "no answer".
+  Future<SettingsSaveOutcome> saveJobRetention(int days) async {
+    final messageBefore = bootstrapMessage;
+    await saveAppSettings(<String, dynamic>{'jobRetentionDays': days});
+    if (bootstrapMessage != messageBefore) return SettingsSaveOutcome.failed;
+    return _settings.jobRetentionDays == days
+        ? SettingsSaveOutcome.saved
+        : SettingsSaveOutcome.notStored;
+  }
+
   void initializePrintDraft(PrintSetupVm setup) {
     if (_printDraft.isNotEmpty) return;
     // Only what the printer actually reported is seeded. A key that is absent
@@ -3767,3 +3807,7 @@ class RetryOutcome {
     return RetryOutcome(ok: ok is bool ? ok : true);
   }
 }
+
+/// What a settings write actually achieved. Row 20.2: a host that silently
+/// ignores a key must read as [notStored], never as a saved value.
+enum SettingsSaveOutcome { saved, notStored, failed }

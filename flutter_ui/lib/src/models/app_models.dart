@@ -1011,6 +1011,11 @@ class AppSettingsVm {
     this.pageCost = 0,
     this.colorSurchargePerPage = 0,
     this.tonerCostPerPercent = 0,
+    this.jobRetentionDays,
+    this.defaultSubnet,
+    this.scanStart,
+    this.scanEnd,
+    this.scanTimeoutMs,
   });
 
   final ThemeMode themeMode;
@@ -1052,6 +1057,18 @@ class AppSettingsVm {
   final double pageCost;
   final double colorSurchargePerPage;
   final double tonerCostPerPercent;
+
+  /// Row 20.2: 7/30/90/365, and 0 means keep forever. Null means the host did
+  /// not report it, which is NOT the same as 0 - one is "no answer", the other
+  /// is a choice that stops pruning.
+  final int? jobRetentionDays;
+
+  /// Row 20.2 network scan settings, as the host reported them. Null means the
+  /// host did not report the value; it is never replaced with a default here.
+  final String? defaultSubnet;
+  final int? scanStart;
+  final int? scanEnd;
+  final int? scanTimeoutMs;
 
   /// [previous] carries the last in-memory settings so an absent
   /// `languageCode`/`webService` key NEVER resets them (M1: keep last value;
@@ -1098,6 +1115,16 @@ class AppSettingsVm {
       pageCost: (map['pageCost'] as num?)?.toDouble() ?? 0,
       colorSurchargePerPage: (map['colorSurchargePerPage'] as num?)?.toDouble() ?? 0,
       tonerCostPerPercent: (map['tonerCostPerPercent'] as num?)?.toDouble() ?? 0,
+      jobRetentionDays: map['jobRetentionDays'] is num
+          ? (map['jobRetentionDays'] as num).toInt()
+          : previous?.jobRetentionDays,
+      defaultSubnet: map['defaultSubnet'] is String && (map['defaultSubnet'] as String).trim().isNotEmpty
+          ? (map['defaultSubnet'] as String).trim()
+          : previous?.defaultSubnet,
+      scanStart: map['scanStart'] is num ? (map['scanStart'] as num).toInt() : previous?.scanStart,
+      scanEnd: map['scanEnd'] is num ? (map['scanEnd'] as num).toInt() : previous?.scanEnd,
+      scanTimeoutMs:
+          map['timeoutMs'] is num ? (map['timeoutMs'] as num).toInt() : previous?.scanTimeoutMs,
     );
   }
 
@@ -1134,6 +1161,11 @@ class AppSettingsVm {
     double? pageCost,
     double? colorSurchargePerPage,
     double? tonerCostPerPercent,
+    int? jobRetentionDays,
+    String? defaultSubnet,
+    int? scanStart,
+    int? scanEnd,
+    int? scanTimeoutMs,
   }) {
     return AppSettingsVm(
       themeMode: themeMode ?? this.themeMode,
@@ -1168,6 +1200,11 @@ class AppSettingsVm {
       pageCost: pageCost ?? this.pageCost,
       colorSurchargePerPage: colorSurchargePerPage ?? this.colorSurchargePerPage,
       tonerCostPerPercent: tonerCostPerPercent ?? this.tonerCostPerPercent,
+      jobRetentionDays: jobRetentionDays ?? this.jobRetentionDays,
+      defaultSubnet: defaultSubnet ?? this.defaultSubnet,
+      scanStart: scanStart ?? this.scanStart,
+      scanEnd: scanEnd ?? this.scanEnd,
+      scanTimeoutMs: scanTimeoutMs ?? this.scanTimeoutMs,
     );
   }
 }
