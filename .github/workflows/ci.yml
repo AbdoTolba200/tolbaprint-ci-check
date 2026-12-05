@@ -270,6 +270,10 @@ jobs:
       ARTIFACTS: /tmp/artifacts
       DISCOVERY_WAIT: '90'
       SIM_HOST: 10.0.2.2
+      # The sweep reads the printer's own wire log to prove the app actually reached it, as a verdict
+      # separate from the screen. Without this it returns BLOCKED rather than passing, so a missing wire
+      # check can never read as a success.
+      FLEET_LOG_DIR: /tmp/sim-fleet
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

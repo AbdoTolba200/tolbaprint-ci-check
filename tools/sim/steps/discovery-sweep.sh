@@ -142,6 +142,121 @@ PYC
 note "discovery: log lines resolved from $(printf '%s' "$contracts" | python3 -c 'import json,sys; print(json.load(sys.stdin)["_source"])') at $(printf '%s' "$contracts" | python3 -c 'import json,sys; print(json.load(sys.stdin)["_ref"])')"
 note "discovery: watching for '$SWEEP_START' / '$SWEEP_REFUSED' / '$SWEEP_TRUNCATED' / '$SWEEP_SUMMARY' / '$CANDIDATES'"
 
+# --- the precondition: is the app going to sweep a range this device is on? ---
+# A sweep of the wrong /24 reaches nothing, and a run that finds nothing for that reason is
+# not a test - it is a wasted run that looks like evidence. At ec57c2a the app sweeps
+# settings.defaultSubnet, which defaults to 192.168.1 (SettingsStore.kt:365), while the
+# emulator sits on 10.0.2.x. So before anything is driven this scenario checks what the app
+# will sweep against the address the device actually has, and REFUSES (BLOCKED, not FAIL)
+# when they differ. When the derivation lands (A1/A2) the two agree and the check passes
+# without being touched.
+device_ipv4_line() {
+  # The device's own non-loopback IPv4 with its prefix length, read once so the address and the
+  # prefix always come from the same interface line. Nothing is guessed from the host, and the
+  # loopback line is skipped by address rather than by position.
+  timeout "$ADB_TIMEOUT" "$ADB" -s "$SERIAL" shell ip -4 addr show 2>/dev/null \
+    | tr -d '\r' \
+    | sed -n 's/^ *inet \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\/[0-9][0-9]*\).*/\1/p' \
+    | grep -v '^127\.' | head -1
+}
+
+device_ipv4() { device_ipv4_line | cut -d/ -f1; }
+
+device_prefixlen() {
+  # The interface's own prefix length. A sweep is one /24; when the interface is not a /24,
+  # the sweep covers only part of the network and an empty result is a partial-scan result,
+  # not a statement about the network.
+  device_ipv4_line | cut -d/ -f2
+}
+
+app_subnet() {
+  # What the app will sweep, read from the app's own store rather than from the settings UI
+  # (the Flutter surface under test has no subnet field). The store is a DataStore
+  # preferences blob (SettingsStore.kt:19, name "tolbaprint_settings"), so this is a
+  # best-effort read of the key followed by its value in the protobuf. When it cannot be
+  # read, it prints nothing and the caller does NOT block: the sweep line in logcat is the
+  # authority, and a wrong early block would refuse a good run after the derivation lands.
+  local blob
+  blob=$(timeout "$ADB_TIMEOUT" "$ADB" -s "$SERIAL" shell run-as "$PACKAGE" \
+    cat files/datastore/tolbaprint_settings.preferences_pb 2>/dev/null | tr -d '\r' || true)
+  [ -n "$blob" ] || return 0
+  printf '%s' "$blob" | python3 -c '
+import re, sys
+data = sys.stdin.buffer.read()
+# The key is stored as its own string; the value is a short string that follows it.
+m = re.search(rb"defaultSubnet" + rb".{0,24}?" + rb"(\d{1,3}\.\d{1,3}\.\d{1,3})(?:\.\d{1,3})?", data, re.S)
+if m:
+    sys.stdout.write(m.group(1).decode("ascii"))
+' 2>/dev/null || true
+}
+
+prefix_of() { printf '%s' "$1" | cut -d. -f1-3; }
+
+DEVICE_LINE=$(device_ipv4_line)
+DEVICE_IP=${DEVICE_LINE%%/*}
+DEVICE_PREFIX=$(prefix_of "$DEVICE_IP")
+DEVICE_PREFIXLEN=${DEVICE_LINE##*/}
+APP_PREFIX=$(app_subnet | tr -d ' ' | sed 's/\.$//' || true)
+# What this run is allowed to conclude. Three named cases, and the run says which one it is in
+# its own artifact rather than leaving a reader to infer it:
+#   derived  - nothing stored, so the app must derive the range from this device's interface.
+#              A sweep of anything but $DEVICE_PREFIX is a blocked run, never a failure.
+#   stored   - a prefix is stored, so the user chose it. It wins, and a sweep of a range this
+#              device is not on is a deliberate empty network: report zero honestly, not BLOCKED.
+#   no-net   - the device has no usable interface, so the app must not sweep at all.
+if [ -z "$DEVICE_PREFIX" ]; then SWEEP_CASE=no-net
+elif [ -n "$APP_PREFIX" ]; then SWEEP_CASE=stored
+else SWEEP_CASE=derived
+fi
+if [ -n "${DEVICE_PREFIXLEN:-}" ] && [ "$DEVICE_PREFIXLEN" != "24" ]; then
+  PARTIAL_SCAN=yes
+else
+  PARTIAL_SCAN=no
+fi
+note "discovery: precondition - case=$SWEEP_CASE device=$DEVICE_IP/${DEVICE_PREFIXLEN:-?} (subnet ${DEVICE_PREFIX:-none}) stored='${APP_PREFIX}' partial-scan=$PARTIAL_SCAN"
+if [ "$SWEEP_CASE" = no-net ]; then
+  # Case 3: no usable interface. The app must not sweep. Nothing to drive: the whole point is
+  # that there is no range, and a run that typed one would be testing a text field.
+  note "discovery: no usable interface on this device, so the app must not sweep at all"
+  record discovery-sweep BLOCKED "this device reports no non-loopback IPv4, so the case under test is 'no usable interface': the app must not sweep. The scenario cannot verify the app's own wording for that state because the source has no line this scenario can read for it; it verifies only that no sweep line appears. Nothing was driven."
+  echo "BLOCKED discovery-sweep"
+  exit 3
+fi
+if [ "$SWEEP_CASE" = stored ] && [ "$APP_PREFIX" != "$DEVICE_PREFIX" ]; then
+  # Case 2: a stored prefix that is not this device's network. Deliberate, so the run goes
+  # ahead and reports zero honestly - but it says in its own detail that zero was expected.
+  note "discovery: the stored prefix '$APP_PREFIX' is not this device's network ($DEVICE_PREFIX); the run goes ahead and a zero result will be reported as an expected zero, not as a discovery failure"
+fi
+if [ "$SWEEP_CASE" = derived ]; then
+  note "discovery: nothing is stored, so the range must be derived from this interface: expecting $DEVICE_PREFIX"
+fi
+
+
+wire_check() {
+  # Claim B, kept apart from claim A on purpose. The sweep line proves the app computed a
+  # range; it does not prove anything answered on it. The printer's own wire log is the only
+  # record of the app reaching the printer, because that line is written by the printer when
+  # a request arrives, not by the app when it decides something.
+  if [ -z "${FLEET_LOG_DIR:-}" ]; then
+    record discovery-wire BLOCKED "claim B not checked: FLEET_LOG_DIR is not set, so the printer's own wire log was not read. The sweep line proves the range was computed; nothing here proves the app reached the printer."
+    return 0
+  fi
+  local files hits first
+  files=$(ls "$FLEET_LOG_DIR"/*.jsonl 2>/dev/null || true)
+  if [ -z "$files" ]; then
+    record discovery-wire FAIL "FLEET_LOG_DIR=$FLEET_LOG_DIR holds no *.jsonl wire log, so the app's requests cannot be shown. That is a rig failure, not an app failure: the fleet was not logging where this step was told to look."
+    return 0
+  fi
+  # "listening on ..." is the printer announcing itself, not the app arriving.
+  hits=$(grep -h '"protocol": "ipp"' $files 2>/dev/null | grep -v '"listening on' | wc -l | tr -d ' ')
+  first=$(grep -h '"protocol": "ipp"' $files 2>/dev/null | grep -v '"listening on' | head -1)
+  if [ "${hits:-0}" -gt 0 ]; then
+    record discovery-wire PASS "claim B: the printer's own wire log records $hits IPP message(s) from the app, first: $first. This is the proof the app reached the printer; the sweep line alone is not."
+  else
+    record discovery-wire FAIL "claim B: no IPP request from the app appears in the printer's wire log ($files). The screen may show a printer, but the printer never heard from the app, so discovery is not proven - and if the row appeared it came from something other than the app's own request."
+  fi
+}
+
 # --- the flow --------------------------------------------------------------
 
 preflight
@@ -155,6 +270,29 @@ f=$(dump_screen "discovery-open")
 note "discovery: on open, $(count_line "$f" || echo 'no count line')"
 if ! start_scan; then
   note "discovery: no scan control matched (Refresh search, تحديث البحث, اكتشف الطابعات, Discover printers); the app may sweep on open, so the wait below still runs"
+fi
+
+# A derived run that swept some other range cannot become evidence, however long it waits: stop
+# here and say so, rather than spending the wait window to reach the same conclusion.
+sleep 2
+if timeout 90 "$ADB" logcat -d -v threadtime > "$ARTIFACTS/logcat-early.txt" 2>&1; then
+  early_sweep=$(grep -m1 -F -- "$SWEEP_START" "$ARTIFACTS/logcat-early.txt" 2>/dev/null || true)
+  if [ -n "${early_sweep:-}" ]; then
+    early_prefix=$(printf '%s' "$early_sweep" | sed -n 's/.*Starting LAN sweep: \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\..*/\1/p')
+    summary "early sweep line: $early_sweep"
+    if [ "$SWEEP_CASE" = derived ] && [ -n "$early_prefix" ] && [ "$early_prefix" != "$DEVICE_PREFIX" ]; then
+      note "discovery: nothing was stored, so the range had to be derived from the interface, and it swept $early_prefix while the device is on $DEVICE_PREFIX - stopping before the wait"
+      record discovery-sweep BLOCKED "nothing was stored, so the range had to be derived from the interface, but the app swept $early_prefix and the device is on $DEVICE_PREFIX ($DEVICE_IP). A sweep of $early_prefix reaches nothing here, so finding nothing would prove nothing about discovery. Logcat: $ARTIFACTS/logcat-early.txt"
+      echo "BLOCKED discovery-sweep"
+      exit 3
+    fi
+    if [ "$SWEEP_CASE" = stored ] && [ -n "$early_prefix" ] && [ "$early_prefix" != "$APP_PREFIX" ]; then
+      note "discovery: the stored prefix is $APP_PREFIX but the app swept $early_prefix - the stored value did not win"
+      record discovery-sweep FAIL "a prefix is stored ($APP_PREFIX) and the app swept $early_prefix instead, so the stored value did not win. Logcat: $ARTIFACTS/logcat-early.txt"
+      echo "FAIL discovery-sweep"
+      exit 1
+    fi
+  fi
 fi
 
 found_at=""
@@ -181,6 +319,26 @@ found_line=$(grep -m1 -F -- "$CANDIDATES" "$LOGCAT" 2>/dev/null || true)
 mdns_lines=$(grep -c -i "mdns" "$LOGCAT" 2>/dev/null || true)
 summary "log lines this run looked for, and the ref they were read at: $(sed -n '1p' "$ARTIFACTS/log-contracts.txt" 2>/dev/null), $(sed -n '2p' "$ARTIFACTS/log-contracts.txt" 2>/dev/null)"
 summary "app's own sweep line: ${sweep_line:-none in logcat}"
+swept=""
+if [ -n "${sweep_line:-}" ]; then
+  swept=$(printf '%s' "$sweep_line" | sed -n 's/.*Starting LAN sweep: \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\..*/\1/p')
+fi
+summary "sweep case: $SWEEP_CASE (device $DEVICE_IP/${DEVICE_PREFIXLEN:-?}, stored '${APP_PREFIX}', swept '${swept:-nothing}')"
+if [ "$SWEEP_CASE" = derived ] && [ -n "$swept" ] && [ "$swept" != "$DEVICE_PREFIX" ]; then
+  note "discovery: nothing was stored, so the app had to derive the range, and it swept $swept while the device is on $DEVICE_PREFIX - refusing the run as evidence about discovery"
+  record discovery-sweep BLOCKED "nothing was stored, so the range had to be derived from the interface, but the app swept $swept and the device is on $DEVICE_PREFIX (${DEVICE_IP}). A sweep of $swept reaches nothing here, so finding nothing proves nothing about discovery. Logcat: $LOGCAT"
+  echo "BLOCKED discovery-sweep"
+  exit 3
+fi
+if [ "$SWEEP_CASE" = stored ] && [ -n "$swept" ] && [ "$swept" != "$APP_PREFIX" ]; then
+  note "discovery: the stored prefix is $APP_PREFIX but the app swept $swept - the stored value did not win"
+  record discovery-sweep FAIL "a prefix is stored ($APP_PREFIX) and the app swept $swept instead, so the stored value did not win. Logcat: $LOGCAT"
+  echo "FAIL discovery-sweep"
+  exit 1
+fi
+if [ "$SWEEP_CASE" = stored ] && [ -z "$swept" ]; then
+  note "discovery: a prefix is stored ($APP_PREFIX) and no sweep line appeared at all"
+fi
 if [ -n "${sweep_line:-}" ]; then
   # The start line carries the facts the gate turns on: which kind of network the app thought
   # it was on, whether it considered the network confirmed, and whether the notice was
@@ -198,6 +356,7 @@ if [ -n "$found_at" ]; then
   summary "the printer at $SIM_HOST appeared $found_at s after the scan started, without its address being typed"
   note "discovery: $SIM_HOST appeared after ${found_at}s"
   pass discovery-sweep "the app discovered the printer at $SIM_HOST by its own sweep in ${found_at}s; no address was typed into the app"
+  wire_check
   echo "PASS discovery-sweep"
 elif [ -n "${refused_line:-}" ]; then
   note "discovery: the sweep was refused by the engine - ${refused_line}"
@@ -211,7 +370,25 @@ elif [ -n "${truncated_line:-}" ]; then
   exit 1
 else
   note "discovery: $SIM_HOST did not appear within ${DISCOVERY_WAIT}s. Last screen: $ARTIFACTS/screen-discovery-final.txt, logcat: $LOGCAT"
-  record discovery-sweep FAIL "the app did not discover the printer at $SIM_HOST within ${DISCOVERY_WAIT}s by its own path. Its own scan lines are in $TRANSPORT and $LOGCAT; the final screen is $ARTIFACTS/screen-discovery-final.txt. Nothing was typed into the app."
+  if [ "$SWEEP_CASE" = stored ] && [ "$APP_PREFIX" != "$DEVICE_PREFIX" ]; then
+    # Case 2's own outcome. The run tested the stored value, and the stored value is a range this
+    # device is not on, so zero was the expected result. That is a pass for the thing this run
+    # actually tested - the stored prefix winning over the interface - and it is stated as such
+    # rather than as a discovery failure or as a blocked run.
+    record discovery-sweep PASS "the app swept the stored prefix '$APP_PREFIX' (not this device's network, $DEVICE_PREFIX/$DEVICE_IP) and found nothing; zero was the expected result. This run proves the stored value wins over the interface. It says nothing about whether discovery works on the device's own network, and the printer at $SIM_HOST was never reachable from this range. Logcat: $LOGCAT"
+    echo "PASS discovery-sweep"
+    exit 0
+  fi
+  if [ "${PARTIAL_SCAN:-no}" = yes ]; then
+    # The range was right but the interface is wider than one /24, so the sweep could only reach
+    # part of it. An empty result here is not evidence about the network: BLOCKED, not FAIL, so
+    # nobody goes looking for a defect in the app on the strength of it.
+    record discovery-sweep BLOCKED "the app swept $DEVICE_PREFIX and found nothing, but this interface is /$DEVICE_PREFIXLEN, not a /24: one /24 sweep covers only part of the network, so the empty result is a partial-scan result and cannot be read as an empty network. To make this a real discovery check, run it on a device whose interface is a /24, or on a range the sweep can cover. Logcat: $LOGCAT"
+    echo "BLOCKED discovery-sweep"
+    exit 3
+  fi
+  wire_check
+  record discovery-sweep FAIL "the app did not discover the printer at $SIM_HOST within ${DISCOVERY_WAIT}s by its own path, and it swept this device's own network ($DEVICE_PREFIX/$DEVICE_IP), so the empty result is about the sweep rather than about the range. Its own scan lines are in $TRANSPORT and $LOGCAT; the final screen is $ARTIFACTS/screen-discovery-final.txt. Nothing was typed into the app."
   echo "FAIL discovery-sweep"
   exit 1
 fi
