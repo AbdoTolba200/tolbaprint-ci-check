@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
@@ -359,7 +360,9 @@ void main() {
       await tester.tap(find.text('الطابعات (JSON)').first);
       await tester.pump(const Duration(milliseconds: 800));
       expect(calls['exportData']!['kind'], 'printersJson');
-      expect(find.text('تم التصدير إلى: $exportedPath'), findsOneWidget);
+      // The path is a Latin value inside an Arabic sentence, so it goes through isolateValue: the rendered line
+      // carries FSI and PDI around it. The assertion states that rather than the bare string.
+      expect(find.text('تم التصدير إلى: ${isolateValue(exportedPath)}'), findsOneWidget);
       expect(find.text(exportedPath), findsOneWidget);
 
       await tester.tap(find.text('نسخة احتياطية كاملة').first);
@@ -748,7 +751,8 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       // Health chip from the real aiHealthCheck payload.
-      expect(find.text('الاتصال جاهز عبر GEMINI'), findsOneWidget);
+      // Only the provider value is isolated, not the sentence: the marks sit around GEMINI.
+      expect(find.text('الاتصال جاهز عبر ${isolateValue('GEMINI')}'), findsOneWidget);
 
       // Link a printer, then run the real explanation. The field displays the
       // null-valued item ("no printer selected") until a printer is chosen.
