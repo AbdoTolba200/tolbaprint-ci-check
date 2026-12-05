@@ -138,7 +138,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Continue the 3 units that did not print'),
+        find.text('Print the rest'),
         findsOneWidget,
       );
       expect(find.text('• الطابعة لم تبلّغ عن تقدم'), findsOneWidget);
@@ -278,7 +278,7 @@ void main() {
       await pumpEntry(tester);
       await openSheet(tester);
 
-      expect(find.text('Continue the 1 unit that did not print'), findsOneWidget);
+      expect(find.text('Print the rest'), findsOneWidget);
     });
   });
 

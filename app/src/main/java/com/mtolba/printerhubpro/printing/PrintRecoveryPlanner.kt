@@ -106,7 +106,15 @@ object PrintRecoveryPlanner {
         val reasons: List<Reason>,
         /** 34.25: the record of why this plan looks the way it does. */
         val audit: List<String>,
-        val idempotencyKeys: List<String>
+        val idempotencyKeys: List<String>,
+        /**
+         * 50.45: the printer this job started on, echoed from the planner's own argument.
+         *
+         * The surface needs it to know whether a plan continues where the job was going or somewhere else, because
+         * the clause's sentence - «اطبع الباقي على طابعة أخرى» - is only true in the second case. Default is empty
+         * and means "not recorded": a plan that does not carry it must not be read as continuing elsewhere.
+         */
+        val originalPrinterId: String = ""
     )
 
     /**
@@ -357,6 +365,7 @@ object PrintRecoveryPlanner {
 
         return Plan(
             jobId = jobId,
+            originalPrinterId = originalPrinterId,
             targetPrinterId = targetPrinter?.printerId,
             targetPrinterName = targetPrinter?.displayName,
             toResend = notPrinted,

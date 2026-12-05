@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/recovery_plan_screen.dart';
+
+/// Row 50.45: the one button on the recovery surface, in the two forms the clause and the truth allow.
+///
+/// The clause names one button, «اطبع الباقي على طابعة أخرى». That sentence is only true when the plan
+/// continues somewhere other than the printer the job started on, so the same button reads «اطبع الباقي»
+/// when it does not, and when the host does not say where the job started. The choice of printer is the
+/// list inside this sheet, not a second control.
+///
+/// Written, not run: there is no Dart toolchain where this was written, so the first execution is CI's.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+  final calls = <MethodCall>[];
+
+  Map<String, Object?> plan = const {'ok': true, 'plan': <String, Object?>{}};
+
+  List<Map<String, Object?>> units(int count, String prefix) => [
+        for (var i = 0; i < count; i++)
+          {
+            'copyIndex': 0,
+            'pageIndex': i,
+            'sequenceIndex': i,
+            'side': 0,
+            'stableKey': '$prefix-$i',
+          },
+      ];
+
+  Map<String, Object?> planMap({
+    String? originalPrinterId = 'prn-1',
+    String? targetPrinterId = 'prn-1',
+  }) =>
+      {
+        'jobId': 'job-1',
+        if (originalPrinterId != null) 'originalPrinterId': originalPrinterId,
+        'targetPrinterId': targetPrinterId,
+        'targetPrinterName': targetPrinterId == 'prn-1' ? 'Printer One' : 'Printer Two',
+        'toResend': units(2, 'resend'),
+        'confirmed': units(1, 'confirmed'),
+        'unknown': units(1, 'unknown'),
+        'duplicateRisk': true,
+        'needsUserApproval': true,
+        'evidenceLevel': 'JOB',
+        'reasons': <Object?>[],
+      };
+
+  setUp(() {
+    calls.clear();
+    plan = {'ok': true, 'plan': planMap()};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'getPrinters':
+          return [
+            {'id': 'prn-1', 'displayName': 'Printer One'},
+            {'id': 'prn-2', 'displayName': 'Printer Two'},
+          ];
+        case 'getJobs':
+          return <Object?>[];
+        case 'getDiscoveryState':
+          return <String, Object?>{};
+        case 'getRecoveryPlan':
+          final args = call.arguments as Map<dynamic, dynamic>;
+          final preferred = args['preferredTargetPrinterId'] as String?;
+          if (preferred == null) return plan;
+          return {'ok': true, 'plan': planMap(targetPrinterId: preferred)};
+        case 'answerRecoveryPlan':
+          return <String, Object?>{'ok': true};
+        default:
+          return null;
+      }
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  Future<void> openSheet(WidgetTester tester, TolbaBridge bridge) async {
+    await bridge.refreshData();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: ElevatedButton(
+              key: const Key('host-open'),
+              onPressed: () => showRecoveryPlanSheet(
+                context,
+                bridge: bridge,
+                submissionKey: 'key-1',
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('host-open')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  testWidgets('continuing where it started reads "Print the rest"', (tester) async {
+    await openSheet(tester, TolbaBridge());
+    expect(find.text('Print the rest'), findsOneWidget);
+    expect(find.text('Print the rest on another printer'), findsNothing);
+    // The choice is on this sheet, so the list is here without pressing anything.
+    expect(find.byKey(const Key('recovery-pick-title')), findsOneWidget);
+  });
+
+  testWidgets('continuing elsewhere uses the clause words', (tester) async {
+    plan = {'ok': true, 'plan': planMap(targetPrinterId: 'prn-2')};
+    await openSheet(tester, TolbaBridge());
+    expect(find.text('Print the rest on another printer'), findsOneWidget);
+    expect(find.text('Print the rest'), findsNothing);
+  });
+
+  testWidgets('an original the host did not name is not claimed as another printer', (tester) async {
+    plan = {'ok': true, 'plan': planMap(originalPrinterId: null, targetPrinterId: 'prn-2')};
+    await openSheet(tester, TolbaBridge());
+    expect(find.text('Print the rest'), findsOneWidget);
+    expect(find.text('Print the rest on another printer'), findsNothing);
+  });
+
+  testWidgets('a pick rebuilds the plan for that printer and the button sends it', (tester) async {
+    plan = {'ok': true, 'plan': planMap(targetPrinterId: 'prn-2')};
+    await openSheet(tester, TolbaBridge());
+    await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final asked = calls.lastWhere((c) => c.method == 'getRecoveryPlan');
+    expect((asked.arguments as Map<dynamic, dynamic>)['preferredTargetPrinterId'], 'prn-2');
+
+    await tester.tap(find.byKey(const Key('recovery-approve')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final answer = calls.lastWhere((c) => c.method == 'answerRecoveryPlan');
+    expect((answer.arguments as Map<dynamic, dynamic>)['expectedTargetPrinterId'], 'prn-2');
+    expect((answer.arguments as Map<dynamic, dynamic>)['approved'], true);
+  });
+}

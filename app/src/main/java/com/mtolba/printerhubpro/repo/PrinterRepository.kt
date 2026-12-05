@@ -640,7 +640,7 @@ class PrinterRepository(
         // 50.45: the printer he picked goes to the planner, which may then target only that printer. Every candidate
         // is still passed in, the original included: its own failure belongs in the reasons beside the refusal, so
         // the card can tell him both why the first printer stopped and what happened to the one he picked.
-        return com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
+        val plan = com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
             jobId = originalKey,
             needs = needs,
             progress = intake.units,
@@ -651,6 +651,11 @@ class PrinterRepository(
             nowMs = nowMs,
             preferredPrinterId = preferredTargetPrinterId
         )
+        // 50.45: one line per plan built, under this job's trace, so the record shows what he was shown and which
+        // part of the app decided each reason.
+        val built = com.mtolba.printerhubpro.printing.RecoveryDecisionRecord.planBuilt(plan)
+        DiagnosticsEngine.log(originalKey, "recovery", built.message, built.data)
+        return plan
     }
 
     /**
@@ -2353,6 +2358,11 @@ class PrinterRepository(
         val answer = if (approved) com.mtolba.printerhubpro.printing.ApprovalAnswer.APPROVED else com.mtolba.printerhubpro.printing.ApprovalAnswer.DECLINED
         val recorded = jobJournal.recordApproval(originalKey, answer, alternative, plan.audit)
         if (!recorded) return Result.failure(RecoveryPartRefused("JOURNAL_WRITE_FAILED", "The answer could not be recorded on the job."))
+        // 50.45: one line per answer recorded, beside the plan line, naming the decision, its source and how many
+        // units it approves. Written only after the journal took the answer, so the log never claims a decision the
+        // job does not hold.
+        val answered = com.mtolba.printerhubpro.printing.RecoveryDecisionRecord.answered(plan, approved)
+        DiagnosticsEngine.log(originalKey, "recovery", answered.message, answered.data)
         if (!approved) return Result.success(Unit)
         val partPlan = partPlanFor(originalKey, plan).getOrElse { return Result.failure(it) }
         return startRecoveryPart(

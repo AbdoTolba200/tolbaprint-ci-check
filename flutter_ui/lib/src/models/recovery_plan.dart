@@ -71,6 +71,7 @@ class RecoveryMismatchVm {
 class RecoveryPlanVm {
   const RecoveryPlanVm({
     required this.jobId,
+    this.originalPrinterId = '',
     required this.targetPrinterId,
     required this.targetPrinterName,
     required this.toResend,
@@ -91,6 +92,12 @@ class RecoveryPlanVm {
   });
 
   final String jobId;
+
+  /// 50.45: the printer the job started on, so the surface can say whether the plan continues there or
+  /// somewhere else. Empty means the host did not send it, and the button then does not claim another
+  /// printer: unknown is not "different".
+  final String originalPrinterId;
+
   final String? targetPrinterId;
   final String? targetPrinterName;
 
@@ -162,6 +169,7 @@ class RecoveryPlanVm {
 
   factory RecoveryPlanVm.fromMap(Map<dynamic, dynamic> map) => RecoveryPlanVm(
         jobId: _string(map['jobId']),
+        originalPrinterId: _string(map['originalPrinterId']),
         targetPrinterId: _stringOrNull(map['targetPrinterId']),
         targetPrinterName: _stringOrNull(map['targetPrinterName']),
         toResend: _units(map['toResend']),

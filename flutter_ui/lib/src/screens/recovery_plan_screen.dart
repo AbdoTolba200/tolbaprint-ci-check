@@ -77,6 +77,24 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
     });
   }
 
+  /// True only when the plan continues somewhere other than the printer the job started on. An unknown
+  /// original is not "different": the button must not claim another printer on a plan that does not name one.
+  bool _routedToAnotherPrinter(RecoveryPlanVm plan) {
+    final target = (plan.targetPrinterId ?? '').trim();
+    final original = plan.originalPrinterId.trim();
+    return target.isNotEmpty && original.isNotEmpty && target != original;
+  }
+
+  /// Row 50.45's one button, true in both cases: the clause's words where they are true, and the plain
+  /// sentence where there is no other printer to name. The choice itself is the list above it, which is
+  /// inside the sheet - the failure block's own button is the door to this sheet, not a second picker.
+  String _primaryLabel(RecoveryPlanVm plan, bool arabic) {
+    if (_routedToAnotherPrinter(plan)) {
+      return arabic ? 'اطبع الباقي على طابعة أخرى' : 'Print the rest on another printer';
+    }
+    return arabic ? 'اطبع الباقي' : 'Print the rest';
+  }
+
   /// Row 50.45: he chose where to continue. The plan is asked again with that printer named, so what he then
   /// approves is a plan the planner built for that printer, not the previous plan relabelled.
   void _pick(String printerId) {
@@ -87,19 +105,6 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
         preferredTargetPrinterId: printerId,
       );
     });
-  }
-
-  /// The continue button's label. It only renders when there is at least one unit to send, so the count
-  /// is never zero; the forms are written out because Arabic does not take a substituted "unit(s)".
-  String _approveLabel(bool arabic, int count) {
-    if (!arabic) {
-      return count == 1
-          ? 'Continue the 1 unit that did not print'
-          : 'Continue the $count units that did not print';
-    }
-    if (count == 1) return 'استكمال وحدة واحدة لم تُطبع';
-    if (count == 2) return 'استكمال وحدتين لم تُطبعا';
-    return 'استكمال ${UnitCountText.arCounted(count)} لم تُطبع';
   }
 
   String _noticeFor(RecoveryAnswerOutcome outcome) {
@@ -221,7 +226,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                       key: const Key('recovery-approve'),
                       onPressed: _busy ? null : () => _answer(plan, approved: true),
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(_approveLabel(arabic, plan.toResend.length)),
+                      label: Text(_primaryLabel(plan, arabic)),
                     ),
                   const SizedBox(height: TolbaSpacing.sm),
                   OutlinedButton(

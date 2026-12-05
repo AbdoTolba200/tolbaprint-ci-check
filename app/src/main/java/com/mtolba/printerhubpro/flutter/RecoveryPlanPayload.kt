@@ -24,6 +24,7 @@ object RecoveryPlanPayload {
 
     fun planMap(p: Plan): Map<String, Any?> = mapOf(
         "jobId" to p.jobId,
+        "originalPrinterId" to p.originalPrinterId,
         "targetPrinterId" to p.targetPrinterId,
         "targetPrinterName" to p.targetPrinterName,
         "toResend" to p.toResend.map { unit(p.jobId, it) },
