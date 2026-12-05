@@ -358,6 +358,15 @@ class IppServer:
             return
         handler = _Handler
         self._httpd = _IppHttpServer((self.host, self.port), handler)
+        # The port the socket actually holds, not the one we were asked for. With port 0 the
+        # kernel picks it for the process that owns the socket, and the log line below is how a
+        # caller learns which one it got. Anything that asks for a specific port gets that number
+        # back unchanged.
+        self.port = self._httpd.server_address[1]
+        # The device's own URIs and mDNS record carry this number, so they have to follow the
+        # socket rather than the request. A device built for port 0 would advertise ipp://host:0.
+        if getattr(self.device, "ipp_port", None) is not None:
+            self.device.ipp_port = self.port
         self._httpd.daemon_threads = True
         self._httpd.device = self.device
         self._httpd.tls_context = (tls_context(self.cert, self.key)

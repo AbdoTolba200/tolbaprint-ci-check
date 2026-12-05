@@ -109,7 +109,13 @@ impl Sim {
     fn start(scenario: &str) -> Sim {
         let dir = sim_dir();
         let python = std::env::var("TOLBA_SIM_PYTHON").unwrap_or_else(|_| "python3".to_string());
-        let ipp_port = find_closed_loopback_port();
+        // The ipp port is 0 on purpose. The simulator binds it and writes the number it got into
+        // its log, and that line is the only source this test uses. A port picked here and handed
+        // to a child process later leaves a window in which another test, running in parallel in
+        // this same process, can take it; the readiness check then succeeds against that other
+        // test's listener, and when that simulator dies every request is refused with nothing in
+        // our own log. That is what happened in printer_sim_wire before this change.
+        let ipp_port: u16 = 0;
         let snmp_port = find_closed_loopback_port();
         let lpd_port = find_closed_loopback_port();
         let raw_port = find_closed_loopback_port();
@@ -170,8 +176,69 @@ impl Sim {
             stderr_path,
             scenario: scenario.to_string(),
         };
+        sim.wait_for_logged_ipp_port();
         sim.wait_until_listening();
         sim
+    }
+
+    /// Read the ipp port from the line the simulator wrote when it bound, and make that the
+    /// number every request in this test uses.
+    ///
+    /// The assertion is the claim: the port the test connects to must be the port in the
+    /// "listening on tcp/<port>" line, because that line is written by the process that holds
+    /// the socket. It is a single-source guard rather than a reproduction - the collision it
+    /// prevents cannot be forced on demand here.
+    fn wait_for_logged_ipp_port(&mut self) {
+        let started = Instant::now();
+        while started.elapsed() < READY_DEADLINE {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                panic!(
+                    "simulator scenario {:?} exited before logging a bound ipp port ({}). stderr:\n{}",
+                    self.scenario,
+                    status,
+                    self.stderr()
+                );
+            }
+            if let Some(logged) = self.logged_ipp_port() {
+                self.ipp_port = logged;
+                assert_eq!(
+                    self.ipp_port, logged,
+                    "the port the test connects to must be the port the simulator logged when it bound"
+                );
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!(
+            "simulator scenario {:?} logged no ipp listening line within {:?}. stderr:\n{}",
+            self.scenario,
+            READY_DEADLINE,
+            self.stderr()
+        );
+    }
+
+    /// The port named in the simulator's own "listening on tcp/<port>" line for ipp, if that
+    /// line has been written yet.
+    fn logged_ipp_port(&self) -> Option<u16> {
+        let entries = fs::read_dir(&self.log_dir).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).ok()?;
+            for line in text.lines() {
+                if !line.contains("\"protocol\": \"ipp\"") || !line.contains("listening on tcp/") {
+                    continue;
+                }
+                let after = line.split("listening on tcp/").nth(1)?;
+                let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(port) = digits.parse::<u16>() {
+                    return Some(port);
+                }
+            }
+        }
+        None
     }
 
     fn wait_until_listening(&mut self) {
