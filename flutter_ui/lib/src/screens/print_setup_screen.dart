@@ -19,6 +19,8 @@ import '../widgets/capability_summary_card.dart';
 import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
+import '../widgets/print_options_guide_sheet.dart';
+import 'brain_strings.dart';
 import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
 import '../widgets/professional_options_block.dart';
@@ -554,10 +556,28 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                   SectionHeader(
                     title: l10n.setupTitle,
                     subtitle: l10n.setupSubtitle,
-                    trailing: IconButton(
-                      tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
-                      onPressed: _refreshSetup,
-                      icon: const Icon(Icons.refresh_rounded),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Row 13.3: what each option means on this printer, and what the app
+                        // will send. Local only; the sheet changes nothing.
+                        if (selectedPrinter != null)
+                          IconButton(
+                            tooltip: bs(Localizations.localeOf(context).languageCode,
+                                'options.tooltip'),
+                            onPressed: () => showPrintOptionsGuide(
+                              context,
+                              bridge: widget.bridge,
+                              printerId: selectedPrinter.id,
+                            ),
+                            icon: const Icon(Icons.help_outline_rounded),
+                          ),
+                        IconButton(
+                          tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
+                          onPressed: _refreshSetup,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 24),

@@ -12,6 +12,7 @@ import com.mtolba.printerhubpro.brain.FaultCode
 import com.mtolba.printerhubpro.brain.FileFormat
 import com.mtolba.printerhubpro.brain.FileKindReader
 import com.mtolba.printerhubpro.brain.JobFaultMapper
+import com.mtolba.printerhubpro.brain.PrintOptionsGuide
 import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
 import com.mtolba.printerhubpro.brain.RulesProvider
@@ -245,6 +246,25 @@ class BrainUiAdapter private constructor(
         recommendedProtocol = PrinterProtocol.AUTO,
         readiness = -1
     )
+
+    /**
+     * What the print options mean on this printer and what the app does with each value. Pure local
+     * work from the printer's own reported strings: no model, no network, nothing to switch off.
+     */
+    override suspend fun explainOptions(printerId: String): OptionsGuideView? {
+        val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: return null
+        val facts = BrainFacts.printer(printer)
+        val guide = withContext(Dispatchers.Default) { PrintOptionsGuide.explain(facts) }
+        return OptionsGuideView(
+            families = guide.families.map { family ->
+                OptionsFamilyView(
+                    key = family.key,
+                    entries = family.entries.map { OptionsEntryView(it.value, it.state.key, it.sentAs) }
+                )
+            },
+            finishing = guide.finishing
+        )
+    }
 
     // ------------------------------------------------------------------ typed request
 

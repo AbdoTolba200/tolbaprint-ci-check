@@ -20,6 +20,7 @@ class BrainUiBridgeTest {
         var saved: SavedListView = SavedListView(emptyList(), 0),
         var suggestDelayMs: Long = 0,
         var throwOnSuggest: Boolean = false,
+        var options: OptionsGuideView? = null,
     ) : BrainUiPort {
         val deleted = mutableListOf<String>()
         var resets = 0
@@ -36,6 +37,7 @@ class BrainUiBridgeTest {
             return suggestion
         }
         override suspend fun explainFault(printerId: String) = fault
+        override suspend fun explainOptions(printerId: String) = options
         override suspend fun listSaved() = saved
         override suspend fun deleteSaved(id: String): Boolean { deleted += id; return true }
         override suspend fun resetSaved(): Boolean { resets++; return true }
@@ -136,6 +138,49 @@ class BrainUiBridgeTest {
         assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_DELETE_SAVED, "id" to "../x")["error"])
         assertEquals(true, call(BrainUiBridge.METHOD_RESET_SAVED)["ok"])
         assertEquals(1, port.resets)
+    }
+
+    @Test fun optionsKeepOnlyKnownFamiliesStatesAndKeys() {
+        BrainUiBridge.port = FakePort(
+            options = OptionsGuideView(
+                families = listOf(
+                    OptionsFamilyView(
+                        "paperSize",
+                        listOf(
+                            OptionsEntryView("A4", "unchanged", "A4"),
+                            OptionsEntryView("letter", "unchanged", "letter"),
+                            OptionsEntryView("LEGAL", "whatever", "LEGAL"),
+                            OptionsEntryView("A5", "notListed", "not a key"),
+                        ),
+                    ),
+                    OptionsFamilyView("paperWeight", listOf(OptionsEntryView("A4", "unchanged", "A4"))),
+                ),
+                finishing = listOf("staple", "glue"),
+            ),
+        )
+        val r = call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS, "printerId" to "p1")
+        assertEquals(true, r["ok"])
+        @Suppress("UNCHECKED_CAST")
+        val families = r["families"] as List<Map<String, Any?>>
+        assertEquals(1, families.size)
+        assertEquals("paperSize", families[0]["key"])
+        @Suppress("UNCHECKED_CAST")
+        val entries = families[0]["entries"] as List<Map<String, Any?>>
+        assertEquals(listOf("A4", "A5"), entries.map { it["value"] })
+        // A sentAs that is not a plain key falls back to the value itself, never to free text.
+        assertEquals("A5", entries[1]["sentAs"])
+        assertEquals(listOf("staple"), r["finishing"])
+    }
+
+    @Test fun optionsNeedAPrinterIdAndSomethingToSay() {
+        BrainUiBridge.port = FakePort(options = OptionsGuideView(emptyList(), emptyList()))
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS)["error"])
+        assertEquals("BAD_ARGUMENT", call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS, "printerId" to "../x")["error"])
+        assertEquals("NONE", call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS, "printerId" to "p1")["error"])
+    }
+
+    @Test fun optionsAreUnavailableWithoutAPort() {
+        assertEquals("UNAVAILABLE", call(BrainUiBridge.METHOD_EXPLAIN_OPTIONS, "printerId" to "p1")["error"])
     }
 
     @Test fun methodSetDoesNotCoverConsentOrPrinting() {

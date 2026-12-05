@@ -3363,6 +3363,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         : FaultExplanationVm.fromMap(raw);
   }
 
+  /// `explainOptions` for one printer: what each print option means on it and
+  /// what the app does with every value. Local only, no model, no network; a
+  /// failure is the same as "nothing to show".
+  Future<PrintOptionsGuideVm> explainPrintOptions(String printerId) async {
+    final raw = await _brainCall('explainOptions', {'printerId': printerId}, 4);
+    return raw == null
+        ? const PrintOptionsGuideVm.none()
+        : PrintOptionsGuideVm.fromMap(raw);
+  }
+
   /// `getCloudConsentStatus` — fails closed when the host cannot answer.
   Future<BrainConsentVm> getCloudConsent() async {
     final raw = await _brainCall('getCloudConsentStatus', null, 10);

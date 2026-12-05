@@ -407,4 +407,138 @@ const Map<String, Map<String, String>> _brainStrings = {
     'en': 'This printer will not take {setting} that way, so the setting stayed as it was.',
     'ar': 'الطابعة مش بتاخد {setting} بالشكل اللي طلبته، والإعداد فضل زي ما هو.',
   },
+
+  // ---- print options guide (row 13.3) ----
+  'options.title': {'en': 'What these options mean', 'ar': 'ماذا تعني هذه الخيارات'},
+  'options.tooltip': {'en': 'What these options mean', 'ar': 'ماذا تعني هذه الخيارات'},
+  'options.intro': {
+    'en': 'What each setting does, and what the app sends to this printer.',
+    'ar': 'كل إعداد بيعمل إيه، والتطبيق بيبعت إيه للطابعة دي.',
+  },
+  'options.loading': {
+    'en': 'Reading the printer options…',
+    'ar': 'جارٍ قراءة خيارات الطابعة…',
+  },
+  'options.unavailable': {
+    'en': 'The printer options are not available right now.',
+    'ar': 'خيارات الطابعة مش متاحة دلوقتي.',
+  },
+  'options.close': {'en': 'Close', 'ar': 'إغلاق'},
+  'options.family.paperSize': {'en': 'Paper size', 'ar': 'حجم الورق'},
+  'options.family.paperSource': {'en': 'Paper source', 'ar': 'مصدر الورق'},
+  'options.family.colorMode': {'en': 'Colour', 'ar': 'الألوان'},
+  'options.family.duplexMode': {'en': 'Two-sided printing', 'ar': 'الطباعة على الوجهين'},
+  'options.family.quality': {'en': 'Print quality', 'ar': 'جودة الطباعة'},
+  'options.state.changed': {
+    'en': 'The app sends this instead:',
+    'ar': 'التطبيق بيبعت بدالها:',
+  },
+  'options.state.notListed': {
+    'en': 'The printer did not list this, so the app leaves the choice to the printer.',
+    'ar': 'الطابعة ما ذكرتش الخيار ده، فالتطبيق بيسيب الاختيار للطابعة.',
+  },
+  'options.state.notReported': {
+    'en': 'The printer did not report this setting, so the app cannot confirm it.',
+    'ar': 'الطابعة ما بلّغتش عن الإعداد ده، فالتطبيق مش قادر يتأكد منه.',
+  },
+  'options.state.notChecked': {
+    'en': 'The app cannot check this setting against the printer.',
+    'ar': 'التطبيق مش بيقدر يتحقق من الإعداد ده على الطابعة.',
+  },
+  'options.finishingTitle': {'en': 'Not available', 'ar': 'غير متاح'},
+  'options.finishing': {
+    'en': 'Stapling, hole punching and binding: the print job this app sends has no field for them, so it cannot ask any printer for them.',
+    'ar': 'التدبيس والتخريم والتجليد: ملف الطباعة اللي التطبيق بيبعته مفيهوش خانة ليهم، فمش ممكن يطلبهم من أي طابعة.',
+  },
+
+  // Paper sizes.
+  'opt.paperSize.A4': {'en': 'A4', 'ar': 'A4'},
+  'opt.paperSize.A4.why': {
+    'en': 'The usual office size in most countries: 210 by 297 mm.',
+    'ar': 'حجم المكتب المعتاد في أغلب الدول: 210 × 297 مم.',
+  },
+  'opt.paperSize.LETTER': {'en': 'Letter', 'ar': 'ليتر'},
+  'opt.paperSize.LETTER.why': {
+    'en': 'The US letter size: 216 by 279 mm. A little wider and shorter than A4.',
+    'ar': 'حجم ليتر الأمريكي: 216 × 279 مم، أعرض وأقصر شوية من A4.',
+  },
+  'opt.paperSize.LEGAL': {'en': 'Legal', 'ar': 'ليجال'},
+  'opt.paperSize.LEGAL.why': {
+    'en': 'The long US size: 216 by 356 mm. Used for contracts.',
+    'ar': 'الحجم الأمريكي الطويل: 216 × 356 مم، بيستخدم في العقود.',
+  },
+  'opt.paperSize.A5': {'en': 'A5', 'ar': 'A5'},
+  'opt.paperSize.A5.why': {
+    'en': 'Half of A4: 148 by 210 mm. Used for notebooks and small booklets.',
+    'ar': 'نص A4: 148 × 210 مم، للدفاتر والكتيبات الصغيرة.',
+  },
+
+  // Paper sources.
+  'opt.paperSource.AUTO': {'en': 'Automatic', 'ar': 'تلقائي'},
+  'opt.paperSource.AUTO.why': {
+    'en': 'The printer picks a drawer that has the right paper.',
+    'ar': 'الطابعة تختار الدرج اللي فيه الورق المناسب.',
+  },
+  'opt.paperSource.TRAY1': {'en': 'Drawer 1', 'ar': 'الدرج 1'},
+  'opt.paperSource.TRAY1.why': {'en': 'The main drawer.', 'ar': 'الدرج الأساسي.'},
+  'opt.paperSource.TRAY2': {'en': 'Drawer 2', 'ar': 'الدرج 2'},
+  'opt.paperSource.TRAY2.why': {
+    'en': 'The second drawer, usually for another size.',
+    'ar': 'الدرج التاني، عادةً لحجم ورق مختلف.',
+  },
+  'opt.paperSource.MP': {'en': 'Multi-purpose feed', 'ar': 'درج متعدد الأغراض'},
+  'opt.paperSource.MP.why': {
+    'en': 'The multi-purpose feed: for thick paper, envelopes and labels.',
+    'ar': 'الدرج متعدد الأغراض: للورق السميك والظروف والاستيكرات.',
+  },
+
+  // Colour.
+  'opt.colorMode.AUTO': {'en': 'Automatic', 'ar': 'تلقائي'},
+  'opt.colorMode.AUTO.why': {
+    'en': 'The printer decides from the document itself.',
+    'ar': 'الطابعة تقرر حسب المستند نفسه.',
+  },
+  'opt.colorMode.MONO': {'en': 'Black and white', 'ar': 'أبيض وأسود'},
+  'opt.colorMode.MONO.why': {
+    'en': 'Black and white only. Usually cheaper and faster.',
+    'ar': 'أبيض وأسود بس. عادةً أرخص وأسرع.',
+  },
+  'opt.colorMode.COLOR': {'en': 'Colour', 'ar': 'ألوان'},
+  'opt.colorMode.COLOR.why': {'en': 'Full colour.', 'ar': 'ألوان كاملة.'},
+
+  // Two-sided printing.
+  'opt.duplexMode.AUTO': {'en': 'Automatic', 'ar': 'تلقائي'},
+  'opt.duplexMode.AUTO.why': {
+    'en': 'The printer decides whether to use both sides.',
+    'ar': 'الطابعة تقرر تستخدم الوجهين ولا لأ.',
+  },
+  'opt.duplexMode.SIMPLEX': {'en': 'One side', 'ar': 'وجه واحد'},
+  'opt.duplexMode.SIMPLEX.why': {
+    'en': 'One side of the sheet only.',
+    'ar': 'وجه واحد من الورقة بس.',
+  },
+  'opt.duplexMode.DUPLEX_LONG': {'en': 'Both sides, long edge', 'ar': 'وجهان - الحافة الطويلة'},
+  'opt.duplexMode.DUPLEX_LONG.why': {
+    'en': 'Both sides, flipped along the long edge: like a book.',
+    'ar': 'الوجهين مع قلب على الحافة الطويلة: زي الكتاب.',
+  },
+  'opt.duplexMode.DUPLEX_SHORT': {'en': 'Both sides, short edge', 'ar': 'وجهان - الحافة القصيرة'},
+  'opt.duplexMode.DUPLEX_SHORT.why': {
+    'en': 'Both sides, flipped along the short edge: like a calendar.',
+    'ar': 'الوجهين مع قلب على الحافة القصيرة: زي التقويم.',
+  },
+
+  // Quality.
+  'opt.quality.DRAFT': {'en': 'Draft', 'ar': 'مسودة'},
+  'opt.quality.DRAFT.why': {
+    'en': 'Faster and lighter on ink. Fine for drafts and checks.',
+    'ar': 'أسرع وبتستهلك حبر أقل. مناسبة للمسودات والمراجعة.',
+  },
+  'opt.quality.NORMAL': {'en': 'Normal', 'ar': 'عادي'},
+  'opt.quality.NORMAL.why': {'en': 'The everyday setting.', 'ar': 'الإعداد اليومي.'},
+  'opt.quality.HIGH': {'en': 'High', 'ar': 'عالية'},
+  'opt.quality.HIGH.why': {
+    'en': 'Slower, uses more ink, sharper text and photos.',
+    'ar': 'أبطأ وبتستهلك حبر أكتر، والنص والصور أوضح.',
+  },
 };

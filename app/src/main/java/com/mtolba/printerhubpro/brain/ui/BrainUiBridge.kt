@@ -31,6 +31,7 @@ object BrainUiBridge {
     const val METHOD_LIST_SAVED = "listSavedSuggestions"
     const val METHOD_DELETE_SAVED = "deleteSavedSuggestion"
     const val METHOD_RESET_SAVED = "resetSavedSuggestions"
+    const val METHOD_EXPLAIN_OPTIONS = "explainOptions"
 
     val METHODS: Set<String> = setOf(
         METHOD_SUGGEST_SETTINGS,
@@ -40,6 +41,7 @@ object BrainUiBridge {
         METHOD_LIST_SAVED,
         METHOD_DELETE_SAVED,
         METHOD_RESET_SAVED,
+        METHOD_EXPLAIN_OPTIONS,
     )
 
     /** Keys a settings suggestion may carry. Anything else is dropped. */
@@ -78,6 +80,7 @@ object BrainUiBridge {
                 METHOD_LIST_SAVED -> list(p)
                 METHOD_DELETE_SAVED -> delete(p, args)
                 METHOD_RESET_SAVED -> reset(p)
+                METHOD_EXPLAIN_OPTIONS -> options(p, args)
                 else -> fail("UNKNOWN_METHOD")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -161,6 +164,35 @@ object BrainUiBridge {
         )
     }
 
+    /**
+     * What the print options mean on this printer and what the app does with each value. Read-only:
+     * the answer is a description, and nothing here can change a setting or submit a print.
+     */
+    private suspend fun options(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
+        val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
+        val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainOptions(id) } ?: return fail("NONE")
+        val families = view.families.mapNotNull { family ->
+            if (family.key !in OPTION_FAMILY_KEYS) return@mapNotNull null
+            val entries = family.entries.take(MAX_OPTION_VALUES).mapNotNull { entry ->
+                if (!KEY_REGEX.matches(entry.value)) return@mapNotNull null
+                if (entry.state !in OPTION_STATES) return@mapNotNull null
+                mapOf(
+                    "value" to entry.value,
+                    "state" to entry.state,
+                    "sentAs" to (entry.sentAs.takeIf { KEY_REGEX.matches(it) } ?: entry.value),
+                )
+            }
+            if (entries.isEmpty()) return@mapNotNull null
+            mapOf("key" to family.key, "entries" to entries)
+        }
+        if (families.isEmpty()) return fail("NONE")
+        return mapOf(
+            "ok" to true,
+            "families" to families,
+            "finishing" to view.finishing.filter { it in FINISHING_KEYS },
+        )
+    }
+
     private fun faultReply(view: FaultView): Map<String, Any?> {
         if (!KEY_REGEX.matches(view.faultKey)) return fail("NONE")
         val actions = view.actionKeys.filter { KEY_REGEX.matches(it) }.take(5)
@@ -192,6 +224,15 @@ object BrainUiBridge {
     }
 
     private val KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{0,47}$")
+
+    /** Option families and value states an options guide may carry. Anything else is dropped. */
+    val OPTION_FAMILY_KEYS: Set<String> = setOf("paperSize", "paperSource", "colorMode", "duplexMode", "quality")
+    val OPTION_STATES: Set<String> = setOf("unchanged", "changed", "notListed", "notReported", "notChecked")
+
+    /** Finishing the app cannot ask any printer for: the payload has no field for it. */
+    val FINISHING_KEYS: Set<String> = setOf("staple", "punch", "bind")
+
+    const val MAX_OPTION_VALUES = 12
     private val KINDS = setOf("choice", "term", "habit")
 
     private fun reasonOf(raw: String): String = if (raw == "printer") "printer" else "history"
@@ -270,6 +311,12 @@ interface BrainUiPort {
         kind: String?,
     ): TextInterpretationView? = null
 
+    /**
+     * The print options this printer offers and what the app does with each value. Null means the
+     * printer is unknown to the app; the UI then shows nothing.
+     */
+    suspend fun explainOptions(printerId: String): OptionsGuideView? = null
+
     suspend fun listSaved(): SavedListView
     suspend fun deleteSaved(id: String): Boolean
     suspend fun resetSaved(): Boolean
@@ -281,6 +328,14 @@ data class SuggestionView(val values: Map<String, String>, val reason: String, v
 data class TextInterpretationView(val values: Map<String, String>, val reason: String)
 
 data class FaultView(val faultKey: String, val actionKeys: List<String>)
+
+/** One print option family, its values in the app's own order. Keys and enum names only, no free text. */
+data class OptionsGuideView(val families: List<OptionsFamilyView>, val finishing: List<String>)
+
+data class OptionsFamilyView(val key: String, val entries: List<OptionsEntryView>)
+
+/** [state] is one of BrainUiBridge.OPTION_STATES; [sentAs] is what the app would send instead. */
+data class OptionsEntryView(val value: String, val state: String, val sentAs: String)
 
 data class SavedItemView(val id: String, val kind: String, val label: String, val createdAtMs: Long)
 

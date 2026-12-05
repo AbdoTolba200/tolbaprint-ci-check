@@ -131,6 +131,90 @@ void main() {
     });
   });
 
+  group('print options guide', () {
+    test('drops unknown families, unknown states and empty entries', () {
+      final g = PrintOptionsGuideVm.fromMap({
+        'ok': true,
+        'families': [
+          {
+            'key': 'paperSize',
+            'entries': [
+              {'value': 'A4', 'state': 'unchanged', 'sentAs': 'A4'},
+              {'value': 'LETTER', 'state': 'invented', 'sentAs': 'LETTER'},
+              {'value': '', 'state': 'unchanged'},
+            ],
+          },
+          {
+            'key': 'paperWeight',
+            'entries': [
+              {'value': 'A4', 'state': 'unchanged', 'sentAs': 'A4'}
+            ],
+          },
+          {'key': 'quality', 'entries': <Object>[]},
+          null,
+        ],
+        'finishing': ['staple', null],
+      });
+      expect(g.hasContent, isTrue);
+      expect(g.families.length, 1);
+      expect(g.families.single.key, 'paperSize');
+      expect(g.families.single.entries.map((e) => e.value).toList(),
+          <String>['A4', 'LETTER']);
+      // A state this build does not know shows no line at all.
+      expect(g.families.single.entries[1].state, '');
+      expect(g.finishing, <String>['staple']);
+    });
+
+    test('nothing from the host is not content', () {
+      expect(const PrintOptionsGuideVm.none().hasContent, isFalse);
+      expect(
+          PrintOptionsGuideVm.fromMap({'ok': true, 'families': <Object>[]})
+              .hasContent,
+          isFalse);
+      expect(PrintOptionsGuideVm.fromMap(null).hasContent, isFalse);
+    });
+
+    test('explainOptions sends only the printer id', () async {
+      final (bridge, calls) = boot((m, a) => m == 'explainOptions'
+          ? {
+              'ok': true,
+              'families': [
+                {
+                  'key': 'paperSize',
+                  'entries': [
+                    {'value': 'A4', 'state': 'unchanged', 'sentAs': 'A4'}
+                  ],
+                },
+              ],
+              'finishing': ['staple'],
+            }
+          : null);
+      await bridge.bootstrap();
+      final guide = await bridge.explainPrintOptions('p1');
+      expect(calls['explainOptions']!.keys.toSet(), {'printerId'});
+      expect(calls['explainOptions']!['printerId'], 'p1');
+      expect(guide.families.single.key, 'paperSize');
+      expect(guide.finishing, <String>['staple']);
+      bridge.dispose();
+    });
+
+    test('a failed call shows nothing', () async {
+      final (bridge, calls) = boot((m, a) => {'ok': false});
+      await bridge.bootstrap();
+      final guide = await bridge.explainPrintOptions('p1');
+      expect(guide.hasContent, isFalse);
+      expect(calls.containsKey('explainOptions'), isTrue);
+      bridge.dispose();
+    });
+
+    test('every option family has a name in both languages', () {
+      for (final family in kOptionFamilyKeys) {
+        expect(bs('ar', 'options.family.$family'), isNotEmpty, reason: family);
+        expect(bs('en', 'options.family.$family'), isNotEmpty, reason: family);
+      }
+    });
+  });
+
   group('strings', () {
     test('every entry has Arabic and English and no AI wording', () {
       expect(kBrainStringsNeedNativeReview, isTrue);

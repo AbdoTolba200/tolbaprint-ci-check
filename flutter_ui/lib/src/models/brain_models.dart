@@ -519,6 +519,113 @@ class MemoryItemVm {
   }
 }
 
+/// Print option families the options guide explains, in the order it shows them.
+const List<String> kOptionFamilyKeys = <String>[
+  'paperSize',
+  'paperSource',
+  'colorMode',
+  'duplexMode',
+  'quality',
+];
+
+/// What the app does with one option value. Anything else is dropped.
+const List<String> kOptionStates = <String>[
+  'unchanged',
+  'changed',
+  'notListed',
+  'notReported',
+  'notChecked',
+];
+
+/// What each print option means on this printer, and what the app does with
+/// every value. Read-only: nothing here can change a setting or submit a print.
+class PrintOptionsGuideVm {
+  const PrintOptionsGuideVm({
+    required this.ok,
+    this.families = const <OptionFamilyVm>[],
+    this.finishing = const <String>[],
+  });
+
+  const PrintOptionsGuideVm.none() : this(ok: false);
+
+  final bool ok;
+  final List<OptionFamilyVm> families;
+
+  /// Finishing the app cannot ask any printer for (staple, punch, bind).
+  final List<String> finishing;
+
+  bool get hasContent => ok && families.isNotEmpty;
+
+  factory PrintOptionsGuideVm.fromMap(Map<dynamic, dynamic>? map) {
+    final raw = map?['families'];
+    final families = <OptionFamilyVm>[];
+    if (raw is List) {
+      for (final item in raw) {
+        final family = OptionFamilyVm.fromMap(item);
+        if (family.entries.isNotEmpty) families.add(family);
+      }
+    }
+    final finish = map?['finishing'];
+    return PrintOptionsGuideVm(
+      ok: map?['ok'] == true,
+      families: families,
+      finishing: finish is List
+          ? finish
+              .map((e) => e?.toString() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+          : const <String>[],
+    );
+  }
+}
+
+class OptionFamilyVm {
+  const OptionFamilyVm({required this.key, this.entries = const <OptionValueVm>[]});
+
+  final String key;
+  final List<OptionValueVm> entries;
+
+  factory OptionFamilyVm.fromMap(Object? raw) {
+    if (raw is! Map) return const OptionFamilyVm(key: '');
+    final key = raw['key']?.toString() ?? '';
+    if (!kOptionFamilyKeys.contains(key)) return const OptionFamilyVm(key: '');
+    final list = raw['entries'];
+    final entries = <OptionValueVm>[];
+    if (list is List) {
+      for (final item in list) {
+        final value = OptionValueVm.fromMap(item);
+        if (value.value.isNotEmpty) entries.add(value);
+      }
+    }
+    return OptionFamilyVm(key: key, entries: entries);
+  }
+}
+
+class OptionValueVm {
+  const OptionValueVm({required this.value, this.state = '', this.sentAs = ''});
+
+  final String value;
+
+  /// One of [kOptionStates], or empty when the host sent something else: an
+  /// unknown state shows no line rather than a guess.
+  final String state;
+
+  /// What the app would send instead. Equal to [value] unless the state is
+  /// `changed` or `notListed`.
+  final String sentAs;
+
+  factory OptionValueVm.fromMap(Object? raw) {
+    if (raw is! Map) return const OptionValueVm(value: '');
+    final value = raw['value']?.toString() ?? '';
+    final state = raw['state']?.toString() ?? '';
+    return OptionValueVm(
+      value: value,
+      state: kOptionStates.contains(state) ? state : '',
+      sentAs: raw['sentAs']?.toString() ?? value,
+    );
+  }
+}
+
 class MemoryListVm {
   const MemoryListVm({required this.ok, this.items = const <MemoryItemVm>[]});
 
