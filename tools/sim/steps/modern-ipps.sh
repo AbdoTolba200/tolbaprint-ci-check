@@ -249,34 +249,118 @@ soft_open_manual_add() {
   return 1
 }
 
-soft_fill() {
-  # soft_fill <ar label> <en label> <value>: focus, type, prove it landed.
-  local ar="$1" en="$2" value="$3" f
-  if ! tap_label "$ar" "$en"; then return 1; fi
-  sleep 1
-  adb shell input text "$value" > /dev/null 2>&1 || true
-  sleep 1
-  f=$(dump_screen field-check)
-  screen_has "$f" "$value" || return 1
-  return 0
+# --- the form's fields ----------------------------------------------------
+# The Manual add form's five inputs publish nothing in the tree: the device run of
+# 2026-12-05 shows the two helper lines and the two buttons and no field node at all.
+# The source agrees - manual_add_printer_screen.dart:249-296 builds plain TextFormFields
+# with InputDecoration(labelText:), no Semantics wrapper, so the label is painted inside
+# the box rather than exposed. The fields are therefore located by position, from nodes
+# that ARE in the tree, and every value is proved by re-reading the tree afterwards.
+
+dump_tree() {
+  # dump_tree <label>: ONE read that keeps the raw tree as well as the selector list.
+  # The selector list drops every node without a text, description or id, and the form's
+  # inputs are exactly those nodes - so the geometry has to come from the raw dump.
+  local label="$1"
+  ui dump --save "$ARTIFACTS/ui-$label.xml" --selectors "$ARTIFACTS/ui-$label.selectors.txt" \
+    > "$ARTIFACTS/screen-$label.txt" 2>&1 || true
+  printf '%s' "$ARTIFACTS/ui-$label.xml"
 }
 
-soft_set_protocol() {
-  # soft_set_protocol <protocol>: the field is free text on this screen (its hint says
-  # AUTO / IPP / RAW / LPD), but a menu is handled too.
-  local proto="$1" f
-  if ! tap_label "البروتوكول" "Protocol"; then return 1; fi
-  sleep 1
-  f=$(dump_screen protocol-check)
-  if screen_has "$f" "$proto"; then
-    tap_label "$proto" "$proto" || true
-  else
-    adb shell input text "$proto" > /dev/null 2>&1 || true
-  fi
-  sleep 1
-  f=$(dump_screen protocol-check2)
-  screen_has "$f" "$proto" || return 1
-  return 0
+editable_centers() {
+  # editable_centers <dump xml>: "y x" for every node the tree marks as an editable text
+  # field, top to bottom. Empty when the tree has none.
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(0)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+rows = []
+for n in root.iter("node"):
+    cls = n.get("class") or ""
+    if "EditText" not in cls and n.get("editable") != "true":
+        continue
+    m = box.match(n.get("bounds") or "")
+    if not m:
+        continue
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    rows.append(((y1 + y2) // 2, (x1 + x2) // 2))
+rows.sort()
+print("\n".join("%d %d" % (y, x) for y, x in rows))
+PY
+}
+
+anchor_centers() {
+  # anchor_centers <dump xml>: "y x" for the four fields, worked out from the two helper
+  # lines that do publish a node. The protocol helper sits under the protocol field and
+  # the port helper under the port field, so the distance between them is the pitch of
+  # the whole form and the fields run up from there. No pixel in here is hardcoded: the
+  # numbers come out of the dump.
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+def find(*needles):
+    for n in root.iter("node"):
+        label = (n.get("text") or "") + " " + (n.get("content-desc") or "")
+        if any(x and x in label for x in needles):
+            m = box.match(n.get("bounds") or "")
+            if m:
+                x1, y1, x2, y2 = (int(g) for g in m.groups())
+                return y1, (x1 + x2) // 2
+    return None
+proto = find("auto-detection", "\u0644\u0644\u062a\u0639\u0631\u0641 \u0627\u0644\u062a\u0644\u0642\u0627\u0626\u064a")
+port = find("e.g. 631", "\u0645\u062b\u0627\u0644: 631")
+if not proto or not port:
+    sys.exit(1)
+pitch = port[0] - proto[0]
+if pitch <= 0:
+    sys.exit(1)
+offset = int(round(pitch * 0.40))
+x = proto[1]
+rows = [(port[0] - offset, x), (proto[0] - offset, x),
+        (proto[0] - offset - pitch, x), (proto[0] - offset - 2 * pitch, x)]
+rows.sort()
+print("\n".join("%d %d" % (y, x) for y, x in rows))
+PY
+}
+
+ime_state() {
+  # ime_state: shown, hidden, or unknown when this image's dumpsys does not say.
+  local d
+  d=$(adb shell dumpsys input_method 2>/dev/null)
+  case "$d" in
+    *mInputShown=true*|*mIsInputViewShown=true*) printf shown ;;
+    *mInputShown=*|*mIsInputViewShown=*) printf hidden ;;
+    *) printf unknown ;;
+  esac
+}
+
+tap_and_type() {
+  # tap_and_type <y> <x> <value> <field name> <pitch>: 0 once the value is in the tree.
+  # The tap is only typed into when the keyboard says a field took the focus, so a tap
+  # that misses leaves no text behind; when the image cannot say, the value is typed and
+  # the re-read decides. The search steps are fractions of the dump's own pitch, never
+  # fixed pixels.
+  local y="$1" x="$2" value="$3" name="$4" pitch="$5" off state f
+  for off in 0 "-$((pitch / 6))" "$((pitch / 6))" "-$((pitch / 3))" "$((pitch / 3))"; do
+    adb shell input tap "$x" "$((y + off))" > /dev/null 2>&1 || true
+    sleep 1
+    state=$(ime_state)
+    if [ "$state" = hidden ]; then continue; fi
+    adb shell input text "$value" > /dev/null 2>&1 || true
+    sleep 1
+    adb shell input keyevent 4 > /dev/null 2>&1 || true
+    sleep 1
+    f=$(dump_tree "manual-$name")
+    if screen_has "$f" "$value"; then return 0; fi
+  done
+  return 1
 }
 
 soft_save() {
@@ -295,7 +379,7 @@ soft_save() {
 
 try_add_and_save() {
   # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer.
-  local label="$1" port="$2" proto="$3" f
+  local label="$1" port="$2" proto="$3" f coords
   if ! soft_open_printers; then
     note_transport "$label: the Printers destination is not selectable"
     return 1
@@ -305,32 +389,43 @@ try_add_and_save() {
     return 1
   fi
   sleep 1
-  f=$(dump_screen "manual-add-$label")
-  # [source] manualAddTitle, [evidence] the same words in t-add-printer-manually.xml: the
-  # screen itself is confirmed even though its input fields are not.
+  f=$(dump_tree "manual-add-$label")
+  # [source] manualAddTitle, [evidence] the same words in t-add-printer-manually.xml.
   if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
     note_transport "$label: the Manual add screen did not appear after opening it"
     return 1
   fi
-  # The fields. [evidence] in t-add-printer-manually.xml no input node carries a text, a
-  # description or a resource id; only the two hint lines appear, as plain views. So a
-  # selector on a field is expected to miss on this build. That is a finding about the
-  # app, and it is not worked around with coordinates.
-  if ! screen_has "$f" "IP or hostname" && ! screen_has "$f" "IP أو Hostname" \
-     && ! screen_has "$f" "Leave empty for auto-detection"; then
-    note_transport "$label: the Manual add fields publish no text, description or id in the accessibility tree, so no address can be typed on this build"
+  coords=$(editable_centers "$f")
+  if [ -z "$coords" ]; then
+    coords=$(anchor_centers "$f")
+    if [ -z "$coords" ]; then
+      note_transport "$label: the tree carries no editable node and neither helper line, so no field can be located and nothing was typed"
+      return 1
+    fi
+    note_transport "$label: the form publishes no editable node; the four fields were located from the two helper lines in the dump"
+  else
+    note_transport "$label: the form publishes $(printf '%s\n' "$coords" | grep -c .) editable node(s)"
+  fi
+  local ip_y ip_x proto_y proto_x port_y port_x pitch
+  read -r ip_y ip_x <<< "$(printf '%s\n' "$coords" | sed -n 2p)"
+  read -r proto_y proto_x <<< "$(printf '%s\n' "$coords" | sed -n 3p)"
+  read -r port_y port_x <<< "$(printf '%s\n' "$coords" | sed -n 4p)"
+  if [ -z "${port_x:-}" ]; then
+    note_transport "$label: only $(printf '%s\n' "$coords" | grep -c .) field position(s) could be worked out, so the address, protocol and port fields cannot be told apart"
     return 1
   fi
-  if ! soft_fill "IP أو Hostname" "IP or hostname" "$SIM_HOST"; then
-    note_transport "$label: the host field could not be focused, or did not take $SIM_HOST"
+  pitch=$((proto_y - ip_y))
+  if [ "$pitch" -le 0 ]; then pitch=$((port_y - proto_y)); fi
+  if ! tap_and_type "$ip_y" "$ip_x" "$SIM_HOST" host "$pitch"; then
+    note_transport "$label: the address field did not take $SIM_HOST (tapped around y=$ip_y x=$ip_x, five positions within one field pitch)"
     return 1
   fi
-  if ! soft_fill "المنفذ" "Port" "$port"; then
-    note_transport "$label: the port field did not take $port"
+  if ! tap_and_type "$proto_y" "$proto_x" "$proto" protocol "$pitch"; then
+    note_transport "$label: the protocol field did not take $proto (tapped around y=$proto_y x=$proto_x)"
     return 1
   fi
-  if ! soft_set_protocol "$proto"; then
-    note_transport "$label: the protocol field did not take $proto"
+  if ! tap_and_type "$port_y" "$port_x" "$port" port "$pitch"; then
+    note_transport "$label: the port field did not take $port (tapped around y=$port_y x=$port_x)"
     return 1
   fi
   adb shell input keyevent 111 > /dev/null 2>&1 || true
@@ -339,7 +434,19 @@ try_add_and_save() {
     pass modern-ipps "the app saved the printer over $proto on port $port"
     return 0
   fi
-  note_transport "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
+  # The app's own validators say which field did not take its value, which is better
+  # evidence than a coordinate guess. [source] hostRequired, portInvalid, protocolInvalid
+  # in app_ar.arb and app_en.arb.
+  f=$(dump_screen "manual-save-$label")
+  if screen_has "$f" "يرجى إدخال عنوان IP" || screen_has "$f" "Please enter an IP address"; then
+    note_transport "$label: the app refused the save because the address field is empty, so $SIM_HOST did not land in it"
+  elif screen_has "$f" "أدخل منفذًا صحيحًا" || screen_has "$f" "Enter a valid port"; then
+    note_transport "$label: the app refused the save because the port is not a valid port, so $port did not land in the port field"
+  elif screen_has "$f" "البروتوكول يجب أن يكون" || screen_has "$f" "Protocol must be"; then
+    note_transport "$label: the app refused the save because the protocol value is not AUTO/IPP/RAW/LPD, so the values landed in the wrong fields"
+  else
+    note_transport "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
+  fi
   return 1
 }
 

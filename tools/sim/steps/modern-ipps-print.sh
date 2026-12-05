@@ -229,6 +229,120 @@ try_discovery() {
   return 1
 }
 
+# --- the form's fields ----------------------------------------------------
+# The Manual add form's five inputs publish nothing in the tree: the device run of
+# 2026-12-05 shows the two helper lines and the two buttons and no field node at all.
+# The source agrees - manual_add_printer_screen.dart:249-296 builds plain TextFormFields
+# with InputDecoration(labelText:), no Semantics wrapper, so the label is painted inside
+# the box rather than exposed. The fields are therefore located by position, from nodes
+# that ARE in the tree, and every value is proved by re-reading the tree afterwards.
+
+dump_tree() {
+  # dump_tree <label>: ONE read that keeps the raw tree as well as the selector list.
+  # The selector list drops every node without a text, description or id, and the form's
+  # inputs are exactly those nodes - so the geometry has to come from the raw dump.
+  local label="$1"
+  ui dump --save "$ARTIFACTS/ui-$label.xml" --selectors "$ARTIFACTS/ui-$label.selectors.txt" \
+    > "$ARTIFACTS/screen-$label.txt" 2>&1 || true
+  printf '%s' "$ARTIFACTS/ui-$label.xml"
+}
+
+editable_centers() {
+  # editable_centers <dump xml>: "y x" for every node the tree marks as an editable text
+  # field, top to bottom. Empty when the tree has none.
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(0)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+rows = []
+for n in root.iter("node"):
+    cls = n.get("class") or ""
+    if "EditText" not in cls and n.get("editable") != "true":
+        continue
+    m = box.match(n.get("bounds") or "")
+    if not m:
+        continue
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    rows.append(((y1 + y2) // 2, (x1 + x2) // 2))
+rows.sort()
+print("\n".join("%d %d" % (y, x) for y, x in rows))
+PY
+}
+
+anchor_centers() {
+  # anchor_centers <dump xml>: "y x" for the four fields, worked out from the two helper
+  # lines that do publish a node. The protocol helper sits under the protocol field and
+  # the port helper under the port field, so the distance between them is the pitch of
+  # the whole form and the fields run up from there. No pixel in here is hardcoded: the
+  # numbers come out of the dump.
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+def find(*needles):
+    for n in root.iter("node"):
+        label = (n.get("text") or "") + " " + (n.get("content-desc") or "")
+        if any(x and x in label for x in needles):
+            m = box.match(n.get("bounds") or "")
+            if m:
+                x1, y1, x2, y2 = (int(g) for g in m.groups())
+                return y1, (x1 + x2) // 2
+    return None
+proto = find("auto-detection", "\u0644\u0644\u062a\u0639\u0631\u0641 \u0627\u0644\u062a\u0644\u0642\u0627\u0626\u064a")
+port = find("e.g. 631", "\u0645\u062b\u0627\u0644: 631")
+if not proto or not port:
+    sys.exit(1)
+pitch = port[0] - proto[0]
+if pitch <= 0:
+    sys.exit(1)
+offset = int(round(pitch * 0.40))
+x = proto[1]
+rows = [(port[0] - offset, x), (proto[0] - offset, x),
+        (proto[0] - offset - pitch, x), (proto[0] - offset - 2 * pitch, x)]
+rows.sort()
+print("\n".join("%d %d" % (y, x) for y, x in rows))
+PY
+}
+
+ime_state() {
+  # ime_state: shown, hidden, or unknown when this image's dumpsys does not say.
+  local d
+  d=$(adb shell dumpsys input_method 2>/dev/null)
+  case "$d" in
+    *mInputShown=true*|*mIsInputViewShown=true*) printf shown ;;
+    *mInputShown=*|*mIsInputViewShown=*) printf hidden ;;
+    *) printf unknown ;;
+  esac
+}
+
+tap_and_type() {
+  # tap_and_type <y> <x> <value> <field name> <pitch>: 0 once the value is in the tree.
+  # The tap is only typed into when the keyboard says a field took the focus, so a tap
+  # that misses leaves no text behind; when the image cannot say, the value is typed and
+  # the re-read decides. The search steps are fractions of the dump's own pitch, never
+  # fixed pixels.
+  local y="$1" x="$2" value="$3" name="$4" pitch="$5" off state f
+  for off in 0 "-$((pitch / 6))" "$((pitch / 6))" "-$((pitch / 3))" "$((pitch / 3))"; do
+    adb shell input tap "$x" "$((y + off))" > /dev/null 2>&1 || true
+    sleep 1
+    state=$(ime_state)
+    if [ "$state" = hidden ]; then continue; fi
+    adb shell input text "$value" > /dev/null 2>&1 || true
+    sleep 1
+    adb shell input keyevent 4 > /dev/null 2>&1 || true
+    sleep 1
+    f=$(dump_screen "manual-$name")
+    if screen_has "$f" "$value"; then return 0; fi
+  done
+  return 1
+}
+
 try_add_and_save() {
   # try_add_and_save <label> <port> <protocol>: 0 when the app saved the printer.
   local label="$1" port="$2" proto="$3" f i
@@ -248,7 +362,7 @@ try_add_and_save() {
     fi
   fi
   sleep 1
-  f=$(dump_screen "print-manual-add-$label")
+  f=$(dump_tree "print-manual-add-$label")
   if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
     note "$label: the Manual add screen did not appear"
     return 1
@@ -258,24 +372,39 @@ try_add_and_save() {
     note "$label: the Manual add fields publish no text, description or id, so no address can be typed on this build"
     return 1
   fi
-  if ! tap_label "IP أو Hostname" "IP or hostname"; then
-    note "$label: the host field could not be focused"
+  coords=$(editable_centers "$f")
+  if [ -z "$coords" ]; then
+    coords=$(anchor_centers "$f")
+    if [ -z "$coords" ]; then
+      note "$label: the tree carries no editable node and neither helper line, so no field can be located and nothing was typed"
+      return 1
+    fi
+    note "$label: the form publishes no editable node; the four fields were located from the two helper lines in the dump"
+  else
+    note "$label: the form publishes $(printf '%s\n' "$coords" | grep -c .) editable node(s)"
+  fi
+  local ip_y ip_x proto_y proto_x port_y port_x pitch
+  read -r ip_y ip_x <<< "$(printf '%s\n' "$coords" | sed -n 2p)"
+  read -r proto_y proto_x <<< "$(printf '%s\n' "$coords" | sed -n 3p)"
+  read -r port_y port_x <<< "$(printf '%s\n' "$coords" | sed -n 4p)"
+  if [ -z "${port_x:-}" ]; then
+    note "$label: only $(printf '%s\n' "$coords" | grep -c .) field position(s) could be worked out, so the address, protocol and port fields cannot be told apart"
     return 1
   fi
-  adb shell input text "$SIM_HOST" > /dev/null 2>&1 || true
-  sleep 1
-  if ! tap_label "المنفذ" "Port"; then
-    note "$label: the port field could not be focused"
+  pitch=$((proto_y - ip_y))
+  if [ "$pitch" -le 0 ]; then pitch=$((port_y - proto_y)); fi
+  if ! tap_and_type "$ip_y" "$ip_x" "$SIM_HOST" host "$pitch"; then
+    note "$label: the address field did not take $SIM_HOST (tapped around y=$ip_y x=$ip_x)"
     return 1
   fi
-  adb shell input text "$port" > /dev/null 2>&1 || true
-  sleep 1
-  if ! tap_label "البروتوكول" "Protocol"; then
-    note "$label: the protocol field could not be focused"
+  if ! tap_and_type "$proto_y" "$proto_x" "$proto" protocol "$pitch"; then
+    note "$label: the protocol field did not take $proto (tapped around y=$proto_y x=$proto_x)"
     return 1
   fi
-  adb shell input text "$proto" > /dev/null 2>&1 || true
-  sleep 1
+  if ! tap_and_type "$port_y" "$port_x" "$port" port "$pitch"; then
+    note "$label: the port field did not take $port (tapped around y=$port_y x=$port_x)"
+    return 1
+  fi
   adb shell input keyevent 111 > /dev/null 2>&1 || true
   if ! tap_label "حفظ الطابعة" "Save printer"; then
     note "$label: no Save printer button on the Manual add screen"
@@ -289,7 +418,16 @@ try_add_and_save() {
     fi
     sleep 1
   done
-  note "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
+  f=$(dump_screen "print-manual-save-$label")
+  if screen_has "$f" "يرجى إدخال عنوان IP" || screen_has "$f" "Please enter an IP address"; then
+    note "$label: the app refused the save because the address field is empty, so $SIM_HOST did not land in it"
+  elif screen_has "$f" "أدخل منفذًا صحيحًا" || screen_has "$f" "Enter a valid port"; then
+    note "$label: the app refused the save because the port is not a valid port, so $port did not land in the port field"
+  elif screen_has "$f" "البروتوكول يجب أن يكون" || screen_has "$f" "Protocol must be"; then
+    note "$label: the app refused the save because the protocol value is not AUTO/IPP/RAW/LPD, so the values landed in the wrong fields"
+  else
+    note "$label: Save printer over $proto on port $port produced neither the saved confirmation nor a printer row"
+  fi
   return 1
 }
 
