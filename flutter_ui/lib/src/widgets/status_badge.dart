@@ -55,12 +55,21 @@ class StatusBadge extends StatelessWidget {
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           SizedBox(width: dense ? 4 : 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: dense ? 10.5 : 12,
-              fontWeight: FontWeight.w800,
-              color: dark ? color : Color.lerp(color, Colors.black, 0.25),
+          // The dot and the gap keep their size; the label gives way. In Arabic the same label is
+          // wider than in English, and at 320dp inside the history card's badge column it needed
+          // 137px in a 134px row - a 3px overflow. A width tuned to English would keep failing on
+          // Arabic one constant at a time, so the label ellipsizes instead and the badge keeps its
+          // natural size whenever there is room.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: dense ? 10.5 : 12,
+                fontWeight: FontWeight.w800,
+                color: dark ? color : Color.lerp(color, Colors.black, 0.25),
+              ),
             ),
           ),
         ],
