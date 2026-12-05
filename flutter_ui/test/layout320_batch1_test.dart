@@ -56,15 +56,16 @@ void main() {
   /// The error the framework reported, plus the details behind it. A bare FlutterError.toString()
   /// carries only "A RenderFlex overflowed by N pixels" - the creator chain that names the widget
   /// is in the details, so the test keeps them.
-  String describeError(FlutterErrorDetails details) => details.toString();
 
   Future<({Object? error, String? details, TolbaBridge bridge})> run(WidgetTester t, String lang,
       double scale, Widget Function(TolbaBridge) screen,
       {Size size = const Size(320, 640), bool keepTree = false}) async {
-    final captured = <FlutterErrorDetails>[];
+    // Rendered NOW, while the tree is alive: a RenderFlex that has been disposed can no longer
+    // say which widget it was, and the whole point of keeping the details is the creator chain.
+    final captured = <String>[];
     final previousOnError = FlutterError.onError;
     FlutterError.onError = (details) {
-      captured.add(details);
+      captured.add(details.toString());
       previousOnError?.call(details);
     };
     t.view.physicalSize = size;
@@ -89,7 +90,7 @@ void main() {
     }
     return (
       error: e,
-      details: captured.isEmpty ? null : captured.map(describeError).join('\n---\n'),
+      details: captured.isEmpty ? null : captured.join('\n---\n'),
       bridge: b,
     );
   }
