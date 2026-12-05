@@ -23,10 +23,17 @@ class OnlinePrinterIdentityResolver(
     private val tag = "OnlineIdentityResolver"
 
     suspend fun enrich(printer: PrinterDevice, timeoutMs: Int = 3200): PrinterDevice = withContext(Dispatchers.IO) {
-        val base = printer.copy(catalogResolvedAt = System.currentTimeMillis())
-        catalog.bestModelMatch(base)?.let { localModel ->
-            return@withContext applyCatalogEntry(base, localModel)
+        val matched = printer.copy(catalogResolvedAt = System.currentTimeMillis())
+        catalog.bestModelMatch(matched)?.let { localModel ->
+            return@withContext applyCatalogEntry(matched, localModel)
         }
+
+        // No exact local model. A row saved by the old fuzzy matcher still carries its model name, links and the
+        // EXACT_MODEL label; the online path below reads catalogModelName, so clear them first.
+        val base = clearStaleLocalCatalogClaims(
+            matched,
+            catalog.allModels().firstOrNull { it.canonicalName == matched.catalogModelName }
+        )
 
         val cacheKey = identityKey(base)
         cache.get(cacheKey)?.let { cached ->
@@ -87,31 +94,8 @@ class OnlinePrinterIdentityResolver(
         )
     }
 
-    private fun applyCatalogEntry(printer: PrinterDevice, entry: PrinterKnowledgeCatalog.ModelEntry): PrinterDevice {
-        val confidence = maxOf(printer.compatibilityScore, 92)
-        return printer.copy(
-            catalogModelName = entry.canonicalName,
-            modelHintInferred = if (printer.modelHintInferred.isBlank()) entry.canonicalName else printer.modelHintInferred,
-            vendorProfile = entry.vendor.ifBlank { printer.vendorProfile },
-            deviceKind = if (printer.deviceKind.contains("ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ") || printer.deviceKind.equals("Unknown", true)) entry.deviceKind else printer.deviceKind,
-            deviceImageHint = entry.imageHint.ifBlank { printer.deviceImageHint },
-            catalogProductUrl = entry.productUrl,
-            catalogDriverUrl = entry.driverUrl,
-            catalogSource = "EXACT_MODEL",
-            catalogResolvedAt = System.currentTimeMillis(),
-            compatibilityScore = confidence,
-            smartRecommendation = listOf(
-                printer.smartRecommendation,
-                "ØªÙ…Øª Ù…Ø·Ø§Ø¨Ù‚Ø© Ø§Ù„Ø·Ø§Ø¨Ø¹Ø© Ù…Ø¹ Ø§Ù„ÙƒØ§ØªØ§Ù„ÙˆØ¬ Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¨Ø¯Ù‚Ø© Ø¹Ø§Ù„ÙŠØ©."
-            ).filter { it.isNotBlank() }.distinct().joinToString(" | "),
-            compatibilityNotes = listOf(
-                printer.compatibilityNotes,
-                entry.notes,
-                "Catalog source: LOCAL_CATALOG",
-                "Catalog match type: EXACT_MODEL"
-            ).filter { it.isNotBlank() }.distinct().joinToString(" | ")
-        )
-    }
+    private fun applyCatalogEntry(printer: PrinterDevice, entry: PrinterKnowledgeCatalog.ModelEntry): PrinterDevice =
+        applyLocalCatalogEntry(printer, entry, System.currentTimeMillis())
 
     private fun applyResolved(printer: PrinterDevice, entry: ResolvedCatalogEntry): PrinterDevice {
         val canonicalName = entry.canonicalModel.ifBlank { printer.catalogModelName.ifBlank { printer.modelHint } }
