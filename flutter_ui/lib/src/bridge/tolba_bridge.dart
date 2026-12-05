@@ -46,6 +46,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventUndoHoldFailed = 'undo_hold_failed';
   static const _eventNfcTag = 'nfc_tag';
   static const _eventSharedFile = 'shared_file';
+  static const _eventCatalogRefresh = 'catalog_refresh';
 
   /// Spec 42.4/H9: what the last `startDiscovery` sweep did. Null until a scan
   /// asked, and cleared at the start of every scan so a stale truncation can
@@ -60,6 +61,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// Doorbell for a shared file (50.3): no data in the event, the UI takes the
   /// pending file itself (`takePendingSharedFile`).
   final ValueNotifier<int> sharedFileDoorbell = ValueNotifier<int>(0);
+
+  /// Doorbell for a catalog check (50.4/50.5 provenance): the event says only
+  /// that a check landed or failed, so the card re-reads `getCatalogInfo`
+  /// itself. Incremented once per event.
+  final ValueNotifier<int> catalogRefreshTick = ValueNotifier<int>(0);
 
   /// The last `undo_hold_failed` event: {holdId, failureCode}. A hold that fails
   /// while dispatching announces itself here; the card refreshes on it instead of
@@ -364,6 +370,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         case _eventSharedLink:
           // Doorbell only: no URL in the payload. The intake takes the link.
           sharedLinkDoorbell.value++;
+          _setEventsHealth(true);
+          break;
+        case _eventCatalogRefresh:
+          // The event carries no counts, no hash and no date: it only says a
+          // check landed or failed. The card re-reads the facts.
+          catalogRefreshTick.value++;
           _setEventsHealth(true);
           break;
         case _eventMonitoringSnapshot:
@@ -1341,6 +1353,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getCatalogProfile', {'printerId': printerId});
       return raw == null ? null : CatalogProfileVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Which catalog this phone is matching against. Facts only; the words live
+  /// in the arb files. Null when the host cannot answer, which the card shows
+  /// as nothing rather than as a catalog with no models.
+  Future<Map<String, dynamic>?> getCatalogInfo() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getCatalogInfo');
+      return raw == null ? null : Map<String, dynamic>.from(raw);
     } catch (_) {
       return null;
     }

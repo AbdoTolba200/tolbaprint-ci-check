@@ -274,6 +274,53 @@
       }
     }
   },
+  "catalogProvenanceInstalled": "الكتالوج: {count} موديل، نُزِّل في {date}",
+  "@catalogProvenanceInstalled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogProvenanceBundled": "الكتالوج: {count} موديل مرفقة مع التطبيق، الأسماء فقط",
+  "@catalogProvenanceBundled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogUpdateFailedInstalled": "تعذّر تحديث الكتالوج. يستخدم الهاتف النسخة الموجودة بالفعل: {count} موديل، نُزِّلت في {date}.",
+  "@catalogUpdateFailedInstalled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogUpdateFailedBundled": "تعذّر تنزيل الكتالوج. يستخدم الهاتف النسخة المرفقة مع التطبيق: {count} موديل، الأسماء فقط، بدون مواصفات.",
+  "@catalogUpdateFailedBundled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogRetryTomorrow": "سيحاول التطبيق مرة أخرى غدًا.",
+  "catalogRetryOnDate": "سيحاول التطبيق مرة أخرى في {date}.",
+  "@catalogRetryOnDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "settingsTitle": "الإعدادات",
   "settingsSubtitle": "خصّص تجربتك مع TolbaPrint",
   "settingsGroupExperience": "تجربة المستخدم",

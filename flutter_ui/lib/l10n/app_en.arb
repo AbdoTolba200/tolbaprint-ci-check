@@ -274,6 +274,53 @@
       }
     }
   },
+  "catalogProvenanceInstalled": "Catalog: {count} models, downloaded {date}",
+  "@catalogProvenanceInstalled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogProvenanceBundled": "Catalog: {count} models that came with the app, names only",
+  "@catalogProvenanceBundled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogUpdateFailedInstalled": "Could not update the catalog. This phone keeps the copy it already has: {count} models, downloaded {date}.",
+  "@catalogUpdateFailedInstalled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogUpdateFailedBundled": "Could not download the catalog. This phone is using the copy that came with the app: {count} models, names only, no specifications.",
+  "@catalogUpdateFailedBundled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogRetryTomorrow": "The app will try again tomorrow.",
+  "catalogRetryOnDate": "The app will try again on {date}.",
+  "@catalogRetryOnDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "settingsTitle": "Settings",
   "settingsSubtitle": "Customize your TolbaPrint experience",
   "settingsGroupExperience": "Experience",

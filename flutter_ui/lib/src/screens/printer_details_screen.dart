@@ -22,6 +22,7 @@ import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/catalog_profile_card.dart';
+import '../widgets/catalog_provenance_card.dart';
 import '../widgets/derived_identity_card.dart';
 import '../widgets/print_refusal.dart';
 import '../widgets/supplies_panel.dart';
@@ -913,6 +914,11 @@ class _OverviewTab extends StatelessWidget {
           printerId: printer.id,
           lang: Localizations.localeOf(context).languageCode,
         ),
+        const SizedBox(height: 8),
+        // The catalog's provenance, app-wide rather than per printer: one catalog is installed for the
+        // whole app, so this is not keyed by printer.id and a per-printer key would rebuild the fetch
+        // for every printer the user opens. Not const: bridge is a runtime field here.
+        CatalogProvenanceCard(bridge: bridge),
         const SizedBox(height: 16),
         // Phase 2c: login for password-protected printers.
         PrinterCredentialsCard(
