@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/numeral_style.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -294,7 +295,8 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                 ],
                 if (_scanning) ...[
                   const SizedBox(height: 14),
-                  const LinearProgressIndicator(
+                  LinearProgressIndicator(
+                    semanticsLabel: l10n.discCurrentPhase(progress.phase),
                     minHeight: 4,
                     color: Colors.white,
                     backgroundColor: Colors.white24,
@@ -307,6 +309,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
 
           // Truthful counters — animated count-up, no fabricated progress.
           _CountTiles(
+            numerals: widget.bridge.numerals.value,
             tiles: [
               (label: l10n.discScanned, value: progress.scannedCount, icon: Icons.lan_outlined, emphasized: false),
               (label: l10n.discCandidates, value: progress.candidateCount, icon: Icons.device_hub_outlined, emphasized: false),
@@ -558,9 +561,10 @@ class _StageRow extends StatelessWidget {
 /// The three counters. Side by side when every label's longest word fits its tile at the current width and
 /// text size; otherwise stacked full width, so a word is never broken in the middle ("Confirme" / "d").
 class _CountTiles extends StatelessWidget {
-  const _CountTiles({required this.tiles});
+  const _CountTiles({required this.tiles, required this.numerals});
 
   final List<({String label, int value, IconData icon, bool emphasized})> tiles;
+  final NumeralStyle numerals;
 
   static const double _gap = 12;
   // _CountTile padding (14 each side) plus its 1 dp border each side.
@@ -586,7 +590,7 @@ class _CountTiles extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget tile(({String label, int value, IconData icon, bool emphasized}) t) =>
-        _CountTile(label: t.label, value: t.value, icon: t.icon, emphasized: t.emphasized);
+        _CountTile(label: t.label, value: t.value, icon: t.icon, emphasized: t.emphasized, numerals: numerals);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (_fitsSideBySide(context, constraints.maxWidth)) {
@@ -619,44 +623,53 @@ class _CountTile extends StatelessWidget {
     required this.value,
     required this.icon,
     this.emphasized = false,
+    this.numerals = NumeralStyle.western,
   });
 
   final String label;
   final int value;
   final IconData icon;
   final bool emphasized;
+  final NumeralStyle numerals;
 
   @override
   Widget build(BuildContext context) {
     final color = emphasized ? TolbaColors.success : TolbaColors.primary;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(TolbaRadius.lg),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
+    // One spoken item, label then value, instead of a bare number and a separate label.
+    return Semantics(
+      label: label,
+      value: applyNumerals('$value', numerals),
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(TolbaRadius.lg),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(height: 8),
-          CountUpText(
-            value: value,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
-                ),
-          ),
-          const SizedBox(height: 2),
-          // Wraps: the full label shows at 320 dp and at large text sizes (it used to end in an ellipsis).
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 8),
+            CountUpText(
+              value: value,
+              numerals: numerals,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+            ),
+            const SizedBox(height: 2),
+            // Wraps: the full label shows at 320 dp and at large text sizes (it used to end in an ellipsis).
+            Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
     );
   }

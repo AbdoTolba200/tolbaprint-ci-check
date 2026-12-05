@@ -594,6 +594,10 @@ List<List<JobVm>> _groupSimilarJobs(List<JobVm> jobs) {
   return groups.values.toList(growable: false);
 }
 
+/// The whole card opens the live monitor. The card text already merges into the tap node, so this only says
+/// what a double tap does (TalkBack reads it after the text).
+Widget _withTapHint(String hint, Widget card) => Semantics(onTapHint: hint, child: card);
+
 class _HistoryJobCard extends StatelessWidget {
   const _HistoryJobCard({
     required this.job,
@@ -647,7 +651,9 @@ class _HistoryJobCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return GlassCard(
       padding: const EdgeInsets.all(20),
-      child: InkWell(
+      child: _withTapHint(
+        l10n.jobDetailsOpenLive,
+        InkWell(
         onTap: onOpenLive,
         borderRadius: BorderRadius.circular(16),
         child: Column(
@@ -824,7 +830,7 @@ class _HistoryJobCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }
