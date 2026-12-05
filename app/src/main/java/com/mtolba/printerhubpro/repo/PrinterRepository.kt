@@ -3711,6 +3711,7 @@ class PrinterRepository(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
             scalingMode = safePayload.scalingMode,
+            accountingTraceId = submissionId,
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
@@ -3980,6 +3981,7 @@ class PrinterRepository(
             decisionId = decisionId,
             settings = safePayload.toJobSettingsRequest(),
             scalingMode = safePayload.scalingMode,
+            accountingTraceId = submissionId,
             needs = needs,
             groupKey = groupKey,
             partIndex = partIndex
@@ -4157,6 +4159,7 @@ class PrinterRepository(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
             scalingMode = safePayload.scalingMode,
+            accountingTraceId = submissionId,
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
@@ -5632,7 +5635,31 @@ class PrinterRepository(
         pageRange = pageRange
     )
 
+    /**
+     * 43.2/43.5: the job's account fields are registered by setJobAccounting under the submission's trace id and read
+     * (peek) when the IPP request is built. Whatever the outcome, accepted, refused, failed or thrown, they are removed
+     * when the submission ends, so a retry or a later job that reuses the id never carries an old account. A null id
+     * clears nothing. The guard below is unchanged.
+     */
     private suspend fun <T> runWithSubmissionGuard(
+        key: String,
+        decisionId: String? = null,
+        settings: JobSettingsRequest? = null,
+        scalingMode: String? = null,
+        needs: RecordedJobNeeds? = null,
+        groupKey: String? = null,
+        partIndex: Int? = null,
+        accountingTraceId: String? = null,
+        block: suspend () -> Result<T>
+    ): Result<T> {
+        try {
+            return runWithSubmissionGuardCore(key, decisionId, settings, scalingMode, needs, groupKey, partIndex, block)
+        } finally {
+            if (!accountingTraceId.isNullOrBlank()) jobAccountingStore.clear(accountingTraceId)
+        }
+    }
+
+    private suspend fun <T> runWithSubmissionGuardCore(
         key: String,
         /**
          * 30.10: the decision the user approved, when the caller knows which one. Null for the
@@ -7008,19 +7035,31 @@ class PrinterRepository(
      */
     private fun persistIppLayoutCapabilities(printer: PrinterDevice, attributes: List<Pair<String, String>>, submissionId: String) {
         val layout = com.mtolba.printerhubpro.printing.IppLayoutCapabilities.from(attributes)
-        if (layout.scalings == null && layout.minMarginMm == null) return
+        // The printer's own print-scaling-supported keywords, verbatim and in reported order. The mapped set
+        // (ippScalingsSupported) drops "fill" and "auto" and renames "none" to "actual", so it cannot say what the
+        // printer actually reported. This list is never mapped, and nothing is added to it. Only splitting the
+        // attribute's value into its tokens is done here. Null means the printer did not report the attribute.
+        val rawScalingKeywords = attributes
+            .filter { it.first.equals("print-scaling-supported", ignoreCase = true) }
+            .flatMap { it.second.split(',', ';', '\n', '[', ']', ' ') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .takeIf { it.isNotEmpty() }
+        if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
             val obj = runCatching {
                 if (latest.capabilitiesJson.isBlank()) JSONObject() else JSONObject(latest.capabilitiesJson)
             }.getOrElse { JSONObject() }
             layout.scalings?.let { obj.put("ippScalingsSupported", JSONArray(it)) }
+            rawScalingKeywords?.let { obj.put("ippScalingKeywordsReported", JSONArray(it)) }
             layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
             obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
             obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())
             printerDao.upsert(latest.copy(capabilitiesJson = obj.toString()))
         }
-        logPipeline(submissionId, "layout capability stored scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"}")
+        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"}")
     }
 
     private fun persistIppCopiesCapability(
