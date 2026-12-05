@@ -108,4 +108,18 @@ void main() {
     expect(set.port, 631);
     expect((await b.getPrinterPlaintextAllowance('')).ok, isFalse);
   });
+
+  testWidgets('Row42_4ABlankNoticeBlocksTheScanInsteadOfStartingOneIntoARefusal', (tester) async {
+    // 42.4: the engine refuses a sweep without the notice acknowledged. A blank notice therefore
+    // means "we could not obtain it", and the scan must not start - otherwise the user sees an
+    // empty network instead of a failure.
+    final calls = <String>[];
+    mock((c) async {
+      calls.add(c.method);
+      return {'decision': 'ALLOW', 'networkId': 'net-1', 'scanNotice': ''};
+    });
+    final r = await run(tester, TolbaBridge());
+    expect(r, isFalse);
+    expect(calls, ['getNetworkTrust'], reason: 'nothing may scan or claim an acknowledgement');
+  });
 }

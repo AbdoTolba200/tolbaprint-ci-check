@@ -121,6 +121,32 @@ private fun looksLikePlainText(bytes: ByteArray): Boolean {
     return text.none { it.isISOControl() && it !in "\t\n\u000C\r" }
 }
 
+/**
+ * Spec 42.4/H9: what the LAN channel did, so the caller can tell "nothing is on this network"
+ * apart from "the search stopped early" and "the search never ran".
+ */
+data class LanSweep(
+    val devices: List<PrinterDevice>,
+    /** The engine refused the sweep; nothing was scanned. */
+    val refused: Boolean = false,
+    /** The engine's refusal code (NETWORK_NEEDS_CONFIRMATION, NOTICE_NOT_ACKNOWLEDGED, ...). */
+    val refusalCode: String = "",
+    /** The sweep's deadline stopped it before every host in range was checked. */
+    val truncated: Boolean = false,
+    val hostsInRange: Int = 0,
+    val hostsNotReached: Int = 0
+)
+
+/** The Compose screen's sentence for a sweep that did not run or did not finish (Arabic UI). */
+fun sweepSentenceSuffix(report: LanSweep?): String {
+    if (report == null) return ""
+    if (report.refused) return "\nلم يبدأ البحث (${report.refusalCode.ifBlank { "NO_SESSION" }})."
+    if (report.truncated) {
+        return "\nتوقف البحث قبل فحص ${report.hostsNotReached} من ${report.hostsInRange} عنوانًا؛ قد تكون بعض الطابعات غير ظاهرة."
+    }
+    return ""
+}
+
 object PrinterNetworkTools {
     private val bluetoothSppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val adaptivePrinterPorts: List<Int> = listOf(
@@ -307,7 +333,7 @@ object PrinterNetworkTools {
         networkKind: String,
         networkConfirmed: Boolean,
         noticeAcknowledged: Boolean
-    ): List<PrinterDevice> = coroutineScope {
+    ): LanSweep = coroutineScope {
         val subnet = settings.defaultSubnet.trim().trimEnd('.')
         android.util.Log.d(
             "PrinterNetworkTools",
@@ -324,11 +350,17 @@ object PrinterNetworkTools {
             noticeAcknowledged = noticeAcknowledged
         )
         if (!sweep.ok) {
+            val code = sweep.refusalCode.ifBlank { "NO_SESSION" }
+            android.util.Log.w("PrinterNetworkTools", "LAN sweep refused by the engine: $code")
+            return@coroutineScope LanSweep(devices = emptyList(), refused = true, refusalCode = code)
+        }
+        if (sweep.truncated) {
+            // Spec 42.4/H9: the sweep stopped at its deadline. The caller must be able to say so
+            // instead of reporting an empty network.
             android.util.Log.w(
                 "PrinterNetworkTools",
-                "LAN sweep refused by the engine: ${sweep.refusalCode.ifBlank { "NO_SESSION" }}"
+                "LAN sweep truncated: ${sweep.hostsNotReached} of ${sweep.hostsInRange} host(s) not reached"
             )
-            return@coroutineScope emptyList()
         }
         val reachable = sweep.hosts.filter { it.reachable }
         android.util.Log.d(
@@ -395,9 +427,14 @@ object PrinterNetworkTools {
             }
         }
 
-        byIp.values
-            .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
-            .sortedBy { it.ip }
+        LanSweep(
+            devices = byIp.values
+                .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
+                .sortedBy { it.ip },
+            truncated = sweep.truncated,
+            hostsInRange = sweep.hostsInRange,
+            hostsNotReached = sweep.hostsNotReached
+        )
     }
 
     private fun enrichWithMdns(printer: PrinterDevice, hint: MdnsServiceResult): PrinterDevice = runCatching {

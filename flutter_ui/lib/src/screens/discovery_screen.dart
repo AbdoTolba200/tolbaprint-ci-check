@@ -104,6 +104,23 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     } finally {
       if (mounted) setState(() => _startInFlight = false);
     }
+    // Outside the try: the sweep's own answer must not be mistaken for a failed
+    // request, and a timeout already spoke for itself.
+    _reportSweepOutcome();
+  }
+
+  /// Spec 42.4/H9: a sweep that was refused, or that stopped before the end of
+  /// the range, is not an empty network. The host says which one it was; this
+  /// only gives it the user's language.
+  void _reportSweepOutcome() {
+    final outcome = widget.bridge.lastScanOutcome;
+    if (!mounted || outcome == null || outcome.isQuiet) return;
+    final lang = AppLocalizations.of(context).localeName;
+    final text = outcome.truncated
+        ? s1SweepTruncated(lang, outcome.notReached, outcome.hostsInRange)
+        : s1ScanRefusal(lang, outcome.refusalCode);
+    if (text.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _stopScan() async {

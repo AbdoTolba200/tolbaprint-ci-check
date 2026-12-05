@@ -103,6 +103,7 @@ import com.mtolba.printerhubpro.ai.AiExplainResponse
 import com.mtolba.printerhubpro.model.AppScreen
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.network.sweepSentenceSuffix
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import com.mtolba.printerhubpro.ui.screens.HealthScreen
 import com.mtolba.printerhubpro.ui.screens.HomeScreen
@@ -506,6 +507,22 @@ class MainActivity : ComponentActivity() {
             var pendingScanSettings by remember { mutableStateOf<AppSettings?>(null) }
             var permissionMessage by remember { mutableStateOf("") }
             var pendingPrinterAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            // 42.4: the sweep notice, obtained once and refreshed whenever a scan was refused for
+            // want of it. A blank notice is a failure, never permission to scan.
+            var scanNoticeText by remember { mutableStateOf("") }
+            var scanNoticeFailure by remember { mutableStateOf("") }
+            fun refreshScanNotice() {
+                runCatching { repo.getNetworkTrust() }.onSuccess { trust ->
+                    val notice = (trust["scanNotice"] as? String).orEmpty()
+                    scanNoticeText = notice
+                    scanNoticeFailure = if (notice.isBlank()) "TRUST_FAILED" else ""
+                }.onFailure { error ->
+                    android.util.Log.e("MainActivity", "network trust unavailable: ${error.message}")
+                    scanNoticeText = ""
+                    scanNoticeFailure = "ENGINE_UNAVAILABLE"
+                }
+            }
+            LaunchedEffect(Unit) { refreshScanNotice() }
             var webRuntimeState by remember { mutableStateOf(repo.localWebServiceState()) }
             var webConsoleHintUrl by remember { mutableStateOf(repo.localWebConsoleHintUrl()) }
             var aiAvailabilityState by remember { mutableStateOf<AiAvailabilitySnapshot?>(null) }
@@ -603,7 +620,7 @@ class MainActivity : ComponentActivity() {
                                 withContext(Dispatchers.IO) { repo.scanNow(queued) }
                             }.onSuccess {
                                 scanResults = it
-                                toast("تم اكتشاف ${it.size} جهاز/طابعة.")
+                                toast("تم اكتشاف ${it.size} جهاز/طابعة." + sweepSentenceSuffix(repo.lastSweepReport))
                             }.onFailure {
                                 scanError = it.message ?: "خطأ غير معروف"
                             }
@@ -634,6 +651,9 @@ class MainActivity : ComponentActivity() {
                         android.util.Log.d("MainActivity", "Updating scanResults with ${results.size} items")
                         try {
                             scanResults = results
+                            // 42.4/H9: a sweep that stopped early must say so, not look like an empty network.
+                            val sweepSuffix = sweepSentenceSuffix(repo.lastSweepReport)
+                            if (sweepSuffix.isNotBlank()) toast(sweepSuffix.trim())
                             android.util.Log.d("MainActivity", "scanResults state updated successfully")
                         } catch (e: Exception) {
                             android.util.Log.e("MainActivity", "CRASH: Failed to update UI state with scan results", e)
@@ -1221,11 +1241,11 @@ class MainActivity : ComponentActivity() {
                                 onSaveSettings = { scope.launch { repo.saveSettings(it) } },
                                 onScan = { scanSettings -> startDiscovery(scanSettings) },
                                 // 42.4: the engine's own notice text, and the acknowledgement recorded only when
-                                // the user answers it. A host that cannot answer shows no dialog and the sweep
-                                // is refused by the engine rather than started without the notice.
-                                scanNotice = remember {
-                                    runCatching { repo.getNetworkTrust()["scanNotice"] as? String ?: "" }.getOrDefault("")
-                                },
+                                // the user answers it. A notice that could not be obtained blocks the scan with the
+                                // real cause instead of scanning into an engine refusal.
+                                scanNotice = scanNoticeText,
+                                scanNoticeFailure = scanNoticeFailure,
+                                onScanBlocked = { refreshScanNotice() },
                                 onScanNoticeAcknowledged = { repo.acknowledgeScanNotice() },
                                 onPrepareEnvironment = { scanSettings -> ensureDiscoveryEnvironment(scanSettings, autoScanOnReady = false) },
                                 onOpenAppSettings = { openAppSettings() },

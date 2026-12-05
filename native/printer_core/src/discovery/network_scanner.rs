@@ -59,16 +59,36 @@ impl ScanLimits {
     }
 }
 
+/// The prefix as the sweep uses it. A stored prefix may carry a trailing dot: the Kotlin plan
+/// trimmed it and its own message told users to type "192.168.1.", so trimming here keeps a
+/// private network from being refused as a malformed one.
+pub fn normalize_subnet_prefix(prefix: &str) -> String {
+    prefix.trim().trim_end_matches('.').to_string()
+}
+
+fn normalized_borrow(prefix: &str) -> &str {
+    prefix.trim().trim_end_matches('.')
+}
+
+/// Exactly one to three ASCII digits, like the Kotlin it replaces. `u8::from_str` would also
+/// accept "+192", which nobody typed as a prefix on purpose.
+fn parse_octet(part: &str) -> Option<u8> {
+    if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    part.parse::<u8>().ok()
+}
+
 /// Only private IPv4 /24 prefixes ("a.b.c") are ever swept: RFC 1918 and
 /// link-local. A caller-supplied public prefix is refused, not scanned.
 pub fn is_private_subnet_prefix(prefix: &str) -> bool {
-    let parts: Vec<&str> = prefix.trim().split('.').collect();
+    let parts: Vec<&str> = normalized_borrow(prefix).split('.').collect();
     if parts.len() != 3 {
         return false;
     }
-    let nums: Vec<u8> = match parts.iter().map(|p| p.parse::<u8>()).collect() {
-        Ok(v) => v,
-        Err(_) => return false,
+    let nums: Vec<u8> = match parts.iter().map(|p| parse_octet(p)).collect::<Option<Vec<u8>>>() {
+        Some(v) => v,
+        None => return false,
     };
     match (nums[0], nums[1]) {
         (10, _) => true,
@@ -88,6 +108,27 @@ const SCAN_PORTS: [u16; 17] = [
     161, // SNMP clue
     8080,
 ];
+
+/// Spec 42.4 / H9: what one sweep actually did. A sweep cut short by the deadline must
+/// never read as an empty network, so the outcome carries how many hosts it never reached.
+#[derive(Debug, Clone)]
+pub struct SweepOutcome {
+    /// Hosts that answered on at least one scan port, sorted by address.
+    pub hosts: Vec<NetworkHost>,
+    /// Hosts in the requested range.
+    pub hosts_in_range: usize,
+    /// Hosts whose port list was checked to the end, or that answered.
+    pub hosts_checked: usize,
+    /// True when the deadline stopped the sweep before every host was checked.
+    pub truncated: bool,
+}
+
+impl SweepOutcome {
+    /// Hosts the deadline stopped the sweep reaching. Zero exactly when nothing was missed.
+    pub fn hosts_not_reached(&self) -> usize {
+        self.hosts_in_range.saturating_sub(self.hosts_checked)
+    }
+}
 
 pub struct NetworkScanner {
     subnet: String,
@@ -109,8 +150,8 @@ impl NetworkScanner {
     pub fn run_authorized(
         sweep: &super::scan_policy::AuthorizedSweep,
         timeout_ms: i32,
-    ) -> Vec<NetworkHost> {
-        Self::from_authorized(sweep, timeout_ms).ping_sweep_with(sweep.limits)
+    ) -> SweepOutcome {
+        Self::from_authorized(sweep, timeout_ms).sweep_with(sweep.limits)
     }
 
     // Private on purpose (spec 42.3 / 42.4): outside code reaches the scanner through
@@ -133,23 +174,36 @@ impl NetworkScanner {
     }
 
     fn ping_sweep(&self) -> Vec<NetworkHost> {
-        self.ping_sweep_with(ScanLimits::for_profile(&ScanProfile::Balanced))
+        self.sweep_with(ScanLimits::for_profile(&ScanProfile::Balanced)).hosts
     }
 
     /// Bounded parallel sweep (spec 42). Private prefixes only; at most
     /// `max_workers` hosts at once; connection starts are paced globally;
     /// the whole sweep stops at `deadline_ms`. Results are sorted by address.
     fn ping_sweep_with(&self, limits: ScanLimits) -> Vec<NetworkHost> {
+        self.sweep_with(limits).hosts
+    }
+
+    /// The same sweep, but it says what it did: how many hosts were in range and how many
+    /// the deadline stopped it reaching (spec 42.4 / H9).
+    fn sweep_with(&self, limits: ScanLimits) -> SweepOutcome {
         if !is_private_subnet_prefix(&self.subnet) || self.start_host > self.end_host {
-            return Vec::new();
+            return SweepOutcome {
+                hosts: Vec::new(),
+                hosts_in_range: 0,
+                hosts_checked: 0,
+                truncated: false,
+            };
         }
         let ips = self.generate_ip_range();
+        let hosts_in_range = ips.len();
         let workers = limits.max_workers.clamp(1, 32).min(ips.len().max(1));
         let started = Instant::now();
         let deadline = Duration::from_millis(limits.deadline_ms.max(1));
         let next_index = AtomicUsize::new(0);
         let next_slot = Mutex::new(Instant::now());
         let found: Mutex<Vec<NetworkHost>> = Mutex::new(Vec::new());
+        let checked = AtomicUsize::new(0);
         let gap = Duration::from_millis(limits.min_connect_gap_ms);
 
         std::thread::scope(|scope| {
@@ -162,10 +216,13 @@ impl NetworkScanner {
                     if i >= ips.len() {
                         break;
                     }
-                    if let Ok(result) = self.ping_single_paced(&ips[i], &next_slot, gap, started, deadline) {
-                        if result.reachable {
-                            found.lock().unwrap().push(result);
-                        }
+                    let (result, complete) =
+                        self.ping_single_paced(&ips[i], &next_slot, gap, started, deadline);
+                    if complete {
+                        checked.fetch_add(1, Ordering::SeqCst);
+                    }
+                    if result.reachable {
+                        found.lock().unwrap().push(result);
                     }
                 });
             }
@@ -173,9 +230,17 @@ impl NetworkScanner {
 
         let mut hosts = found.into_inner().unwrap_or_default();
         hosts.sort_by_key(|h| h.ip.rsplit('.').next().and_then(|o| o.parse::<u32>().ok()).unwrap_or(0));
-        hosts
+        let hosts_checked = checked.into_inner();
+        SweepOutcome {
+            hosts,
+            hosts_in_range,
+            hosts_checked,
+            truncated: hosts_checked < hosts_in_range,
+        }
     }
 
+    /// One host. The flag is false when the deadline cut the port list short, which is what
+    /// makes that host count as "not reached" rather than "checked and silent".
     fn ping_single_paced(
         &self,
         ip: &str,
@@ -183,11 +248,13 @@ impl NetworkScanner {
         gap: Duration,
         started: Instant,
         deadline: Duration,
-    ) -> Result<NetworkHost, String> {
+    ) -> (NetworkHost, bool) {
         let begin = Instant::now();
         let mut reachable = false;
+        let mut complete = true;
         for port in SCAN_PORTS.iter() {
             if started.elapsed() >= deadline {
+                complete = false;
                 break;
             }
             // Reserve the next global connection slot, then wait for it.
@@ -210,12 +277,15 @@ impl NetworkScanner {
                 }
             }
         }
-        Ok(NetworkHost {
-            ip: ip.to_string(),
-            hostname: None,
-            reachable,
-            response_time_ms: begin.elapsed().as_millis() as u64,
-        })
+        (
+            NetworkHost {
+                ip: ip.to_string(),
+                hostname: None,
+                reachable,
+                response_time_ms: begin.elapsed().as_millis() as u64,
+            },
+            complete,
+        )
     }
 
     /// Attempt ARP-based discovery if available (platform-specific)
@@ -254,6 +324,25 @@ mod tests {
     }
 
     #[test]
+    fn row42_4_a_stored_trailing_dot_is_trimmed_before_the_prefix_is_judged() {
+        // The Kotlin plan trimmed it, and its own message told users to type "192.168.1.".
+        assert!(is_private_subnet_prefix("192.168.1."));
+        assert!(is_private_subnet_prefix("  10.0.7.  "));
+        assert_eq!(normalize_subnet_prefix("192.168.1."), "192.168.1");
+        assert!(!is_private_subnet_prefix("8.8.8."));
+    }
+
+    #[test]
+    fn row42_4_an_octet_is_one_to_three_digits_and_nothing_else() {
+        assert!(!is_private_subnet_prefix("+10.0.7"), "a leading plus is not an octet");
+        assert!(!is_private_subnet_prefix("10.0.0007"), "four digits is not an octet");
+        assert!(!is_private_subnet_prefix("10..7"));
+        assert!(!is_private_subnet_prefix("10.0.7.1"));
+        assert!(!is_private_subnet_prefix("10.0.-7"));
+        assert!(is_private_subnet_prefix("10.0.7"));
+    }
+
+    #[test]
     fn public_prefix_is_refused_without_scanning() {
         let scanner = NetworkScanner::new("8.8.8".to_string(), 1, 254, 50);
         assert!(scanner.ping_sweep().is_empty());
@@ -270,6 +359,31 @@ mod tests {
         assert_eq!(ScanLimits::from_profile_name("FAST").max_workers, 16);
         assert_eq!(ScanLimits::from_profile_name("deep").max_workers, 4);
         assert_eq!(ScanLimits::from_profile_name("anything").max_workers, 8);
+    }
+
+    #[test]
+    fn row42_4_a_deadline_cut_sweep_reports_the_hosts_it_never_reached() {
+        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 254, 200);
+        let limits = ScanLimits { max_workers: 4, min_connect_gap_ms: 0, deadline_ms: 1 };
+        let outcome = scanner.sweep_with(limits);
+        assert!(outcome.truncated, "a 1 ms deadline cannot cover a /24");
+        assert_eq!(outcome.hosts_in_range, 254);
+        assert!(outcome.hosts_not_reached() > 0);
+        assert_eq!(
+            outcome.hosts_checked + outcome.hosts_not_reached(),
+            outcome.hosts_in_range,
+            "every host in range is either checked or reported as not reached"
+        );
+    }
+
+    #[test]
+    fn row42_4_a_sweep_that_finishes_reports_nothing_unreached() {
+        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 2, 50);
+        let limits = ScanLimits { max_workers: 2, min_connect_gap_ms: 0, deadline_ms: 20_000 };
+        let outcome = scanner.sweep_with(limits);
+        assert!(!outcome.truncated);
+        assert_eq!(outcome.hosts_not_reached(), 0);
+        assert_eq!(outcome.hosts_checked, 2);
     }
 
     #[test]

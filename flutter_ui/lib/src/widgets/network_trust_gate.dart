@@ -18,14 +18,19 @@ const Map<String, Map<String, String>> _trustStrings = {
   'noticeTitle': {'ar': 'قبل بدء البحث', 'en': 'Before the search starts'},
   'noticeContinue': {'ar': 'فهمت، ابدأ البحث', 'en': 'Understood, start the search'},
   'confirmFailed': {'ar': 'تعذر حفظ تأكيدك. لم يبدأ البحث.', 'en': 'Your confirmation could not be saved. The search did not start.'},
+  'noticeMissing': {
+    'ar': 'لم يصل تنبيه البحث من محرك الطباعة، لذلك لم يبدأ البحث.',
+    'en': 'The scan notice did not arrive from the print engine, so the search did not start.',
+  },
 };
 
 String trustText(String lang, String key) => _trustStrings[key]![lang == 'en' ? 'en' : 'ar']!;
 
 /// Asks the host whether the network is trusted before a scan (rows 42.3, 42.4).
 ///
-/// Returns true when the scan may start. A host that does not answer (older host) does not block:
-/// the host enforces its own rule and returns no results, and that is shown by its own state.
+/// Returns true when the scan may start. A host that does not answer at all (older host) does not
+/// block here: the host enforces its own rule and the sweep's refusal comes back to the UI as its
+/// own sentence. A host that answers without the notice DOES block - silence is never yes.
 ///
 /// Row 42.4: when the host sends a scan notice, it is on screen before the scan starts and the scan
 /// waits for the user's answer. The text is the host's own, never one written here.
@@ -35,7 +40,16 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
     case NetworkTrustDecision.unavailable:
       return true;
     case NetworkTrustDecision.allow:
-      if (trust.scanNotice.isEmpty) return true;
+      if (trust.scanNotice.isEmpty) {
+        // 42.4: a blank notice is a failure to obtain it, not permission to scan. The host refuses a
+        // sweep without the acknowledgement, so scanning here would reach the user as "no printers found".
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'noticeMissing')),
+          ));
+        }
+        return false;
+      }
       if (!context.mounted) return false;
       final seen = await showDialog<bool>(
         context: context,

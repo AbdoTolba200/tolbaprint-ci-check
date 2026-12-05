@@ -37,3 +37,15 @@ object ScanNoticeStore {
         return true
     }
 }
+
+/**
+ * 42.4: a sweep starts only after the notice has been shown. A blank notice is a failure to obtain
+ * it, not permission to scan: the engine refuses a sweep without the acknowledgement, so a scan
+ * started here would reach the user as "no printers found" instead of as an error.
+ */
+object ScanStartGate {
+    const val NOTICE_UNAVAILABLE = "NOTICE_UNAVAILABLE"
+
+    /** "" when a scan may start (the notice is shown first), or the reason it must not. */
+    fun refusalCode(scanNotice: String): String = if (scanNotice.isBlank()) NOTICE_UNAVAILABLE else ""
+}

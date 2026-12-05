@@ -1040,13 +1040,17 @@ fn start_discovery_json(
         }
     };
 
-    let discovered_hosts = NetworkScanner::run_authorized(&sweep, timeout_ms.clamp(50, 5000));
+    let outcome = NetworkScanner::run_authorized(&sweep, timeout_ms.clamp(50, 5000));
     json!({
         "ok": true,
         "sessionId": uuid::Uuid::new_v4().to_string(),
-        "hostsDiscovered": discovered_hosts.len(),
+        "hostsDiscovered": outcome.hosts.len(),
+        // Spec 42.4 / H9: "nothing is there" and "we stopped looking" are different answers.
+        "hostsInRange": outcome.hosts_in_range,
+        "hostsNotReached": outcome.hosts_not_reached(),
+        "truncated": outcome.truncated,
         "notice": sweep.notice,
-        "hosts": discovered_hosts.iter().map(|h| {
+        "hosts": outcome.hosts.iter().map(|h| {
             json!({
                 "ip": h.ip,
                 "hostname": h.hostname,
@@ -1567,6 +1571,15 @@ mod sweep_gate_tests {
         assert_eq!(v["ok"], true, "{v}");
         assert!(v["hosts"].is_array());
         assert!(v["notice"].as_str().unwrap().len() > 10);
+    }
+
+    #[test]
+    fn row42_4_an_authorized_sweep_reports_whether_it_was_truncated() {
+        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true);
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["hostsInRange"], 1);
+        assert_eq!(v["hostsNotReached"], 0);
+        assert_eq!(v["truncated"], false);
     }
 
     #[test]

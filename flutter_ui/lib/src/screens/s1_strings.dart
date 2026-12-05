@@ -159,3 +159,40 @@ String? s1LastSeen(String languageCode, String raw) {
       ? 'Last seen: $days days ago'
       : 'آخر ظهور: قبل $days يوم';
 }
+
+/// Spec 42.4 / H9: a sweep the engine cut short must say so. "No printers
+/// found" and "we stopped looking" are different sentences, and only one of
+/// them is true.
+String s1SweepTruncated(String languageCode, int notReached, int hostsInRange) {
+  if (notReached <= 0) return '';
+  return languageCode == 'en'
+      ? 'The search stopped before it reached $notReached of $hostsInRange addresses, so some printers may be missing. Scan again to finish the range.'
+      : 'توقف البحث قبل فحص $notReached من $hostsInRange عنوانًا، لذلك قد تكون بعض الطابعات غير ظاهرة. أعد البحث لإكمال النطاق.';
+}
+
+/// Spec 42.3/42.4: the engine refuses a sweep with a code. The sentence is the
+/// UI's; the code is the truth. An unknown code names itself rather than
+/// pretending to explain.
+String s1ScanRefusal(String languageCode, String code) {
+  final en = languageCode == 'en';
+  switch (code) {
+    case 'ENGINE_UNAVAILABLE':
+      return en ? 'The print engine is not loaded, so no search ran.' : 'محرك الطباعة غير محمَّل، لذلك لم يبدأ البحث.';
+    case 'SWEEP_FAILED':
+      return en ? 'The network search failed before it could look.' : 'فشل البحث في الشبكة قبل أن يبدأ.';
+    case 'NETWORK_NEEDS_CONFIRMATION':
+      return en ? 'This network is not confirmed yet, so the search did not run.' : 'هذه الشبكة غير مؤكَّدة بعد، لذلك لم يبدأ البحث.';
+    case 'NOTICE_NOT_ACKNOWLEDGED':
+      return en ? 'The search notice was not accepted, so the search did not run.' : 'لم يتم تأكيد تنبيه البحث، لذلك لم يبدأ البحث.';
+    case 'PREFIX_NOT_PRIVATE':
+      return en ? 'That address range is not a private home or office network.' : 'نطاق العناوين هذا ليس شبكة خاصة.';
+    case 'RANGE_INVERTED':
+      return en ? 'The last address is below the first one.' : 'العنوان الأخير أقل من الأول.';
+    case 'RANGE_TOO_LARGE':
+      return en ? 'The range is larger than one search allows.' : 'النطاق أكبر مما يسمح به بحث واحد.';
+    case 'HOST_OUT_OF_RANGE':
+      return en ? 'Addresses must stay between 1 and 254.' : 'يجب أن تبقى العناوين بين 1 و254.';
+    default:
+      return en ? 'The search did not run ($code).' : 'لم يبدأ البحث ($code).';
+  }
+}

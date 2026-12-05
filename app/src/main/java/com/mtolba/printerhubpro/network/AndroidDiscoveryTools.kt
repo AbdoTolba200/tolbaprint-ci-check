@@ -24,6 +24,15 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Spec 42.4/H9: the discovery pipeline's answer, not just its device list. The LAN sweep's own
+ * report rides along so "no printers found" and "the search stopped early" stay different.
+ */
+data class DiscoveryResult(
+    val devices: List<PrinterDevice>,
+    val lanSweep: LanSweep? = null
+)
+
 object AndroidDiscoveryTools {
     /**
      * I-2 (spec §3): cooperative discovery cancellation. `isCancelled` is polled
@@ -36,7 +45,7 @@ object AndroidDiscoveryTools {
         context: Context,
         settings: AppSettings,
         isCancelled: () -> Boolean = { false }
-    ): List<PrinterDevice> {
+    ): DiscoveryResult {
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE START ===")
         // Spec 42.3/42.4: the three facts the sweep gate needs and Android owns. The decision itself is the
         // engine's (nativeEvaluateNetworkTrust); this only gathers and forwards.
@@ -49,39 +58,42 @@ object AndroidDiscoveryTools {
             confirmedNetworkIds = com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
         )
         val noticeAcknowledged = com.mtolba.printerhubpro.security.ScanNoticeStore.acknowledged(context)
+        var lanSweep: LanSweep? = null
         val all = buildList {
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             android.util.Log.d("AndroidDiscoveryTools", "Starting discovery chain...")
             addAll(safeDiscover("LAN") {
                 if (settings.lanDiscoveryEnabled) {
-                    PrinterNetworkTools.scanSubnet(
+                    val sweep = PrinterNetworkTools.scanSubnet(
                         settings = settings,
                         networkKind = trust.sweepNetworkKind,
                         networkConfirmed = trust.networkConfirmed,
                         noticeAcknowledged = noticeAcknowledged
                     )
+                    lanSweep = sweep
+                    sweep.devices
                 } else {
                     emptyList()
                 }
             })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             addAll(safeDiscover("MDNS") { if (settings.mdnsEnabled) MdnsDiscovery.discoverMdns(context, settings.timeoutMs.coerceIn(2000, 8000)) else emptyList() })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             // §3.1/§51.11: SSDP finds the printers that answer neither mDNS nor a probe but
             // still publish a UPnP description. Same LAN toggle as the subnet sweep, because
             // both are local-network channels; a dedicated switch would need an AppSettings
             // field, which lives outside this slice.
             addAll(safeDiscover("SSDP") { if (settings.lanDiscoveryEnabled) SsdpDiscovery.discover(context, settings.timeoutMs.coerceIn(2000, 5000), isCancelled) else emptyList() })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             addAll(safeDiscover("WIFI_DIRECT") { if (settings.wifiDirectEnabled) discoverWifiDirect(context) else emptyList() })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             addAll(safeDiscover("BLUETOOTH") { if (settings.bluetoothDiscoveryEnabled) discoverBluetooth(context) else emptyList() })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             addAll(safeDiscover("NFC") { if (settings.nfcDiscoveryEnabled) discoverNfc(context) else emptyList() })
-            if (isCancelled()) return emptyList()
+            if (isCancelled()) return DiscoveryResult(emptyList())
             addAll(safeDiscover("USB") { if (settings.usbDiscoveryEnabled) discoverUsbDevices(context) else emptyList() })
         }
-        if (isCancelled()) return emptyList()
+        if (isCancelled()) return DiscoveryResult(emptyList())
         android.util.Log.d("AndroidDiscoveryTools", "Discovery chain collected ${all.size} candidates before merge")
         val merged = mergeByIdentity(all)
         // §3.2: Printer Identity Matching. mergeByIdentity above keys on the address, so a
@@ -95,7 +107,7 @@ object AndroidDiscoveryTools {
             )
         }
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE END === Final: ${identified.size} devices")
-        return identified
+        return DiscoveryResult(identified, lanSweep)
     }
 
     private suspend fun safeDiscover(channel: String, block: suspend () -> List<PrinterDevice>): List<PrinterDevice> {

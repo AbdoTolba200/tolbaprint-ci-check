@@ -26,6 +26,7 @@ import '../models/print_service_nfc.dart';
 import '../models/queue_rows.dart';
 import '../models/quick_print.dart' show FinishedPrint, SharedFileVm;
 import '../models/print_decision.dart';
+import '../models/scan_outcome.dart';
 import '../models/undo_hold.dart';
 
 class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
@@ -41,6 +42,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventUndoHoldFailed = 'undo_hold_failed';
   static const _eventNfcTag = 'nfc_tag';
   static const _eventSharedFile = 'shared_file';
+
+  /// Spec 42.4/H9: what the last `startDiscovery` sweep did. Null until a scan
+  /// asked, and cleared at the start of every scan so a stale truncation can
+  /// never be shown for a sweep that has not run yet.
+  ScanOutcomeVm? _lastScanOutcome;
+  ScanOutcomeVm? get lastScanOutcome => _lastScanOutcome;
 
   /// Doorbell for a shared link: the event carries no URL, so the UI takes the
   /// pending link itself (`takePendingSharedLink`). Incremented once per event.
@@ -759,9 +766,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     );
     _scheduleNotify();
 
+    _lastScanOutcome = null;
     if (!kIsWeb) {
       try {
-        await _channel.invokeMethod('startDiscovery');
+        final reply = await _channel.invokeMethod<Object?>('startDiscovery');
+        _lastScanOutcome = ScanOutcomeVm.fromMap(reply);
+        _scheduleNotify();
       } catch (e) {
         bootstrapMessage = 'Could not start discovery: $e';
       }

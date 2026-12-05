@@ -441,10 +441,18 @@ class FlutterFrontendActivity : FlutterActivity() {
                     }
                 }
                 discoveryStageRecords = finalizeDiscoveryStages(settings, discovered, scanFailed)
+                val sweep = repo.lastSweepReport
                 mapOf(
                     "savedCount" to savedCount,
                     "skippedNotices" to skippedNotices,
                     "scanFailed" to scanFailed,
+                    // 42.4/H9: the sweep's own answer, so the UI never shows an empty network when the
+                    // search was refused or stopped early.
+                    "sweepRefused" to (sweep?.refused ?: false),
+                    "sweepRefusalCode" to (sweep?.refusalCode ?: ""),
+                    "sweepTruncated" to (sweep?.truncated ?: false),
+                    "sweepHostsInRange" to (sweep?.hostsInRange ?: 0),
+                    "sweepNotReached" to (sweep?.hostsNotReached ?: 0),
                     "discovery" to discoverySnapshot(
                         repo.printers.first(),
                         repo.jobs.first(),

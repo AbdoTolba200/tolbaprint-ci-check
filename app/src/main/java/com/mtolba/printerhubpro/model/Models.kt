@@ -182,7 +182,8 @@ data class AppSettings(
     val darkMode: Boolean = false,
     val defaultSubnet: String = "192.168.1",
     val scanStart: Int = 1,
-    val scanEnd: Int = 255,
+    // .254 is the last usable host of a /24; .255 is broadcast and the engine refuses it.
+    val scanEnd: Int = 254,
     val timeoutMs: Int = 350,
     val lanDiscoveryEnabled: Boolean = true,
     val mdnsEnabled: Boolean = true,

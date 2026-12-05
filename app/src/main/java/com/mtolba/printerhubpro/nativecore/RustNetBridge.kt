@@ -1707,7 +1707,14 @@ object RustNetBridge {
          *  RANGE_INVERTED, RANGE_TOO_LARGE, HOST_OUT_OF_RANGE, UNKNOWN_NETWORK_KIND. */
         val refusalCode: String = "",
         /** The notice the user must have seen before a sweep (Arabic text from the engine). */
-        val notice: String = ""
+        val notice: String = "",
+        /** Spec 42.4/H9: true when the sweep's deadline stopped it before every host in range was
+         *  checked. "Nothing is there" and "we stopped looking" must never read the same. */
+        val truncated: Boolean = false,
+        /** Hosts in the requested range. */
+        val hostsInRange: Int = 0,
+        /** Hosts the deadline stopped the sweep reaching. Non-zero only when [truncated]. */
+        val hostsNotReached: Int = 0
     )
 
     data class HostProbeResult(
@@ -1832,7 +1839,10 @@ object RustNetBridge {
                 hostsDiscovered = json.optInt("hostsDiscovered", 0),
                 hosts = hosts,
                 refusalCode = if (json.optBoolean("refused", false)) json.optString("code", "") else "",
-                notice = json.optString("notice", "")
+                notice = json.optString("notice", ""),
+                truncated = json.optBoolean("truncated", false),
+                hostsInRange = json.optInt("hostsInRange", 0),
+                hostsNotReached = json.optInt("hostsNotReached", 0)
             )
         }.getOrElse {
             DiscoverySessionStart(

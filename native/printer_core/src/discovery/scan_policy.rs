@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::network_scanner::{is_private_subnet_prefix, ScanLimits, ScanProfile};
+use super::network_scanner::{is_private_subnet_prefix, normalize_subnet_prefix, ScanLimits, ScanProfile};
 
 /// How the platform classified the network the phone is on. The Kotlin side
 /// decides this from `NetworkCapabilities`; the engine only reads the label.
@@ -51,8 +51,11 @@ impl NetworkKind {
 pub const MAX_HOSTS_PER_SWEEP: u16 = 254;
 
 /// 42.4 "إشعار واضح بأن التطبيق سيفحص الشبكة": the notice shown before a sweep.
+/// It carries the promise the English Kotlin notice carried ("Nothing is sent to the internet"):
+/// a privacy promise that disappears when the text changes language is not a promise, and this
+/// is the sentence on screen immediately before the app touches the network.
 pub const SCAN_NOTICE_TEXT: &str =
-    "سيفحص التطبيق شبكتك المحلية للبحث عن الطابعات. الفحص يرسل محاولات اتصال قصيرة إلى عناوين الشبكة.";
+    "سيفحص التطبيق الأجهزة على شبكتك المحلية (حتى 254 عنوانًا) للبحث عن الطابعات. لا يُرسل أي شيء إلى الإنترنت.";
 
 /// What the UI needs before it asks the user anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +133,7 @@ pub fn authorize_sweep(
     }
     if !is_private_subnet_prefix(subnet) {
         return Err(ScanRefusal::PrefixNotPrivate {
-            prefix: subnet.trim().to_string(),
+            prefix: normalize_subnet_prefix(subnet),
         });
     }
     if start_host > end_host {
@@ -147,7 +150,8 @@ pub fn authorize_sweep(
         });
     }
     Ok(AuthorizedSweep {
-        subnet: subnet.trim().to_string(),
+        // The scanner sweeps exactly the prefix that was judged, trailing dot removed.
+        subnet: normalize_subnet_prefix(subnet),
         start_host,
         end_host,
         host_count,
@@ -250,6 +254,27 @@ mod tests {
         let ok = authorize_sweep("192.168.1", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
             .expect("254 hosts is exactly one /24");
         assert_eq!(ok.host_count, MAX_HOSTS_PER_SWEEP);
+    }
+
+    #[test]
+    fn row42_4_a_prefix_with_a_trailing_dot_is_swept_and_stored_without_it() {
+        let sweep = authorize_sweep("192.168.1.", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
+            .expect("a trailing dot is not a public network");
+        assert_eq!(sweep.subnet, "192.168.1");
+        assert_eq!(sweep.host_count, 254);
+    }
+
+    #[test]
+    fn row42_4_a_prefix_with_a_signed_octet_is_refused_as_malformed_not_as_public() {
+        let err = authorize_sweep("+192.168.1", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
+            .expect_err("a signed octet is not a prefix");
+        assert_eq!(err, ScanRefusal::PrefixNotPrivate { prefix: "+192.168.1".to_string() });
+    }
+
+    #[test]
+    fn row42_4_the_notice_keeps_the_privacy_promise_in_the_language_it_is_shown_in() {
+        assert!(SCAN_NOTICE_TEXT.contains("لا يُرسل أي شيء إلى الإنترنت"), "{SCAN_NOTICE_TEXT}");
+        assert!(SCAN_NOTICE_TEXT.contains("254"), "the notice states the range it covers: {SCAN_NOTICE_TEXT}");
     }
 
     #[test]

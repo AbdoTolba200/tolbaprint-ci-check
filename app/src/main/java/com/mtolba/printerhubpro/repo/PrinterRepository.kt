@@ -2507,7 +2507,17 @@ class PrinterRepository(
         return wasInFlight
     }
 
+    /**
+     * Spec 42.4/H9: what the last scan's LAN sweep did, so the UI can tell "nothing is on this
+     * network" apart from "the search stopped early" or "the search never ran". Cleared at the
+     * start of every scan, never carried over from an older one.
+     */
+    @Volatile
+    var lastSweepReport: com.mtolba.printerhubpro.network.LanSweep? = null
+        private set
+
     private suspend fun scanNowInternal(currentSettings: AppSettings): List<PrinterDevice> {
+        lastSweepReport = null
         val traceId = nextSubmissionId("DISCOVERY")
         DiagnosticsEngine.log(
             traceId,
@@ -2529,7 +2539,9 @@ class PrinterRepository(
             return emptyList()
         }
         scanBlockedByNetworkTrust = false
-        val discovered = AndroidDiscoveryTools.discoverAll(context, currentSettings, isCancelled = { discoveryScanController.isCancelled })
+        val discovery = AndroidDiscoveryTools.discoverAll(context, currentSettings, isCancelled = { discoveryScanController.isCancelled })
+        lastSweepReport = discovery.lanSweep
+        val discovered = discovery.devices
         if (discoveryScanController.isCancelled) return emptyList()
         val hardened = discoveryCoreEngine.harden(discovered)
         // Adaptive discovery intelligence (spec PART 9): for candidates whose endpoint

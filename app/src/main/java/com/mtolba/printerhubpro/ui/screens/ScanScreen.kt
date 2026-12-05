@@ -49,6 +49,7 @@ import com.mtolba.printerhubpro.ui.components.InfoLine
 import com.mtolba.printerhubpro.ui.components.PrinterCard
 import com.mtolba.printerhubpro.ui.components.SectionCard
 import com.mtolba.printerhubpro.ui.components.StateBox
+import com.mtolba.printerhubpro.security.ScanStartGate
 import com.mtolba.printerhubpro.ui.components.SweetAlertDialog
 import com.mtolba.printerhubpro.ui.components.SweetAlertType
 
@@ -71,8 +72,12 @@ fun ScanScreen(
     onIgnore: (PrinterDevice) -> Unit,
     onRescan: (PrinterDevice) -> Unit,
     onOpenPrinter: (PrinterDevice) -> Unit,
-    /** 42.4: the notice the engine sends before a sweep. Empty means the host sent none; no dialog is shown. */
+    /** 42.4: the notice the engine sends before a sweep. A blank notice blocks the scan; it never means "skip it". */
     scanNotice: String = "",
+    /** 42.4: why the notice is missing ("ENGINE_UNAVAILABLE" / "TRUST_FAILED"), so the refusal names the real cause. */
+    scanNoticeFailure: String = "",
+    /** Called when a scan was refused for want of the notice, so the host can refresh it for the next attempt. */
+    onScanBlocked: () -> Unit = {},
     /** 42.4: the user saw the notice and continued. The sweep is refused until the host records this. */
     onScanNoticeAcknowledged: () -> Unit = {}
 ) {
@@ -98,6 +103,7 @@ fun ScanScreen(
     val confirmIgnoreVisible = remember { mutableStateOf(false) }
     val confirmIgnorePrinter = remember { mutableStateOf<PrinterDevice?>(null) }
     val noticeForScan = remember { mutableStateOf<AppSettings?>(null) }
+    val noticeFailure = remember { mutableStateOf("") }
 
     val filteredResults = remember(results, vendorFilter.value, search.value, sourceFilter.value) {
         results.filter { printer ->
@@ -149,11 +155,21 @@ fun ScanScreen(
      * acknowledgement, so this shows the host's own notice text and records the answer before calling onScan.
      */
     fun requestScan(updated: AppSettings) {
-        if (scanNotice.isBlank()) {
-            onScan(updated)
+        // 42.4: a blank notice is a failure to obtain it, not permission to scan. The engine refuses a
+        // sweep without the acknowledgement, so scanning here would surface as "no printers found".
+        val refusal = ScanStartGate.refusalCode(scanNotice)
+        if (refusal.isNotEmpty()) {
+            noticeFailure.value = scanNoticeFailure.ifBlank { refusal }
+            onScanBlocked()
             return
         }
         noticeForScan.value = updated
+    }
+
+    fun noticeFailureSentence(code: String): String = when (code) {
+        "ENGINE_UNAVAILABLE" -> "محرك الطباعة غير محمَّل، لذلك لم يبدأ البحث. أعد تشغيل التطبيق ثم حاول مرة أخرى."
+        "TRUST_FAILED" -> "تعذر التحقق من شبكتك الحالية، لذلك لم يبدأ البحث. حاول مرة أخرى بعد لحظات."
+        else -> "لم يصل تنبيه البحث من محرك الطباعة، لذلك لم يبدأ البحث. حاول مرة أخرى بعد لحظات."
     }
 
     val groupedSummary = remember(filteredResults) {
@@ -508,6 +524,17 @@ fun ScanScreen(
             }
         },
         onDismiss = { noticeForScan.value = null }
+    )
+
+    SweetAlertDialog(
+        visible = noticeFailure.value.isNotBlank(),
+        type = SweetAlertType.WARNING,
+        title = "تعذر بدء البحث",
+        message = noticeFailureSentence(noticeFailure.value),
+        confirmText = "حسنًا",
+        confirmOnly = true,
+        onConfirm = { noticeFailure.value = "" },
+        onDismiss = { noticeFailure.value = "" }
     )
 }
 

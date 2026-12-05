@@ -363,8 +363,8 @@ class SettingsStore(private val context: Context) {
         return AppSettings(
             darkMode = this[Keys.darkMode] ?: false,
             defaultSubnet = this[Keys.defaultSubnet] ?: "192.168.1",
-            scanStart = this[Keys.scanStart] ?: 1,
-            scanEnd = this[Keys.scanEnd] ?: 254,
+            scanStart = repairedScanStart(this[Keys.scanStart]),
+            scanEnd = repairedScanEnd(this[Keys.scanEnd]),
             timeoutMs = this[Keys.timeoutMs] ?: 350,
             lanDiscoveryEnabled = this[Keys.lanDiscoveryEnabled] ?: true,
             mdnsEnabled = this[Keys.mdnsEnabled] ?: true,
@@ -423,3 +423,13 @@ class SettingsStore(private val context: Context) {
         )
     }
 }
+
+/**
+ * 42.4: stored ranges predate the engine's bound. The old model default was 255 (the broadcast
+ * address) and a typed range could store 0, both of which the engine now refuses with
+ * HOST_OUT_OF_RANGE. Repair the value when it is read: this is not Kotlin choosing the bound -
+ * the bound is the engine's - it is fixing stored data that predates it.
+ */
+internal fun repairedScanEnd(stored: Int?): Int = (stored ?: 254).coerceIn(1, 254)
+
+internal fun repairedScanStart(stored: Int?): Int = (stored ?: 1).coerceIn(1, 254)
