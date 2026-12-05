@@ -4,7 +4,7 @@ import '../theme/app_theme.dart';
 import 'camera_strings.dart';
 
 /// What the error-screen read came to. Mirrors the native outcome; this widget never decides it.
-enum CameraErrorReadKind { needsCrop, notClear, noMatch, match, ocrNotAvailable }
+enum CameraErrorReadKind { needsCrop, notClear, noMatch, match }
 
 class CameraErrorReadView {
   const CameraErrorReadView({
@@ -30,7 +30,6 @@ class CameraErrorReaderScreen extends StatelessWidget {
     required this.lang,
     required this.onRetake,
     this.onOpenDiagnostic,
-    this.header,
   });
 
   final CameraErrorReadView view;
@@ -38,18 +37,12 @@ class CameraErrorReaderScreen extends StatelessWidget {
   final VoidCallback onRetake;
   final void Function(String diagnostic)? onOpenDiagnostic;
 
-  /// Shown above the result, e.g. the saved still the text would be read from.
-  final Widget? header;
-
   String _t(String k) => cameraText(lang, k);
 
   @override
   Widget build(BuildContext context) {
-    final children = <Widget>[if (header != null) header!];
+    final children = <Widget>[];
     switch (view.kind) {
-      case CameraErrorReadKind.ocrNotAvailable:
-        children.add(_note(_t('ocrNotYet'), const Key('cameraErr.ocrNotYet')));
-        break;
       case CameraErrorReadKind.needsCrop:
         children.add(_note(_t('needsCrop'), const Key('cameraErr.needsCrop')));
         break;

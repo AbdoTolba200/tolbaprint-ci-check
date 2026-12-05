@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
+import '../navigation/app_destinations.dart';
 import '../models/brain_models.dart';
 import '../models/fault_next_fix_vm.dart';
 import '../models/catalog_match_type.dart';
@@ -18,7 +19,6 @@ import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
-import '../models/still_photo.dart';
 import '../models/recovery_plan.dart';
 import '../models/reprint.dart';
 import '../models/print_plan_record.dart';
@@ -47,6 +47,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventUndoHoldFailed = 'undo_hold_failed';
   static const _eventNfcTag = 'nfc_tag';
   static const _eventSharedFile = 'shared_file';
+  static const _eventOpenSection = 'open_section';
   static const _eventCatalogRefresh = 'catalog_refresh';
 
   /// Spec 42.4/H9: what the last `startDiscovery` sweep did. Null until a scan
@@ -62,6 +63,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// Doorbell for a shared file (50.3): no data in the event, the UI takes the
   /// pending file itself (`takePendingSharedFile`).
   final ValueNotifier<int> sharedFileDoorbell = ValueNotifier<int>(0);
+
+  /// 50.51: the section a launch shortcut asked the shell to open. Null means no request - never a default screen.
+  /// The shell takes it (reads and clears it), so one shortcut opens one screen once.
+  final ValueNotifier<AppSection?> openSectionRequest = ValueNotifier<AppSection?>(null);
 
   /// Doorbell for a catalog check (50.4/50.5 provenance): the event says only
   /// that a check landed or failed, so the card re-reads `getCatalogInfo`
@@ -362,6 +367,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case _eventNfcTag:
           if (data is Map) nfcTag.value = NfcTagVm.fromMap(data);
+          _setEventsHealth(true);
+          break;
+        case _eventOpenSection:
+          // 50.51: a shortcut asked for a section. A name the shell does not have opens nothing, rather than the
+          // wrong screen - AppSection.scanCenter is a document scan, and nothing here may fall back to a default.
+          final String? name = data is Map ? data['section']?.toString() : null;
+          final AppSection? requested = appSectionFromName(name);
+          if (requested != null) openSectionRequest.value = requested;
           _setEventsHealth(true);
           break;
         case _eventSharedFile:
@@ -1519,33 +1532,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'errorCode': 'camera_failed',
         'errorMessage': '$e',
       };
-    }
-  }
-
-  /// THE capture path for camera features: asks the host for one photo and
-  /// answers [StillPhotoResult] (saved file, cancelled, or a failure code).
-  /// The host asks for the camera permission on this call, so a refusal comes
-  /// back as `camera_permission_denied[_permanently]`, never as silence.
-  /// Unlike [captureCameraScan] it does not start a print session.
-  Future<StillPhotoResult> captureStillPhoto() async {
-    if (kIsWeb) {
-      return const StillPhotoResult.failed(
-          'camera_unavailable', 'Camera capture is available only in Android host mode.');
-    }
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('captureStillPhoto');
-      return StillPhotoResult.fromHost(raw?.cast<String, dynamic>());
-    } on PlatformException catch (e) {
-      return StillPhotoResult.fromHost(<String, dynamic>{
-        'ok': false,
-        'errorCode': e.code,
-        'errorMessage': e.message,
-      });
-    } on MissingPluginException {
-      return const StillPhotoResult.failed(
-          'camera_unavailable', 'Camera capture is available only in Android host mode.');
-    } catch (e) {
-      return StillPhotoResult.failed('camera_failed', '$e');
     }
   }
 

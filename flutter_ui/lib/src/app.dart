@@ -69,7 +69,18 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     _bridge = TolbaBridge();
     shareArrived.addListener(_onShareArrived);
     _bridge.sharedFileDoorbell.addListener(_takeSharedFile);
+    // 50.51: a launch shortcut may ask for a section (the scan shortcut asks for the scan centre).
+    _bridge.openSectionRequest.addListener(_takeOpenSection);
     _bootstrap();
+  }
+
+  /// 50.51: a shortcut asked for a section. Taken once - cleared as it is read - so a rebuild cannot yank the user
+  /// back to the screen a shortcut opened ten minutes ago.
+  void _takeOpenSection() {
+    final AppSection? requested = _bridge.openSectionRequest.value;
+    if (requested == null || !mounted) return;
+    _bridge.openSectionRequest.value = null;
+    setState(() => _section = requested);
   }
 
   /// 50.3: the host says a file arrived from the share sheet. The flag is
@@ -141,9 +152,12 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // A document shared from another Android app is already prepared by
       // the native bridge; land directly in the real preview step after the
       // shell becomes available instead of making the user find it again.
+      // 50.51: a shortcut that launched the app outranks the default landing, and a shared file outranks both - the
+      // file is the thing the user was doing, the shortcut is where they wanted to be when nothing else arrived.
       _section = pendingSharedFile.value != null
           ? AppSection.shareConfirm
-          : (_bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard);
+          : (_bridge.openSectionRequest.value ??
+              (_bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard));
       // Real failure signal: the bridge only lands here when hydration failed.
       _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
     });
@@ -193,6 +207,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   void dispose() {
     shareArrived.removeListener(_onShareArrived);
     _bridge.sharedFileDoorbell.removeListener(_takeSharedFile);
+    _bridge.openSectionRequest.removeListener(_takeOpenSection);
     _bridge.dispose();
     super.dispose();
   }

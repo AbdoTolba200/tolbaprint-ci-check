@@ -19,49 +19,6 @@ const Map<String, Map<String, String>> _camera = {
   },
   'diagLink': {'ar': 'مرتبطة بنتيجة التشخيص الآلي', 'en': 'Linked to the automatic diagnostic'},
   'retake': {'ar': 'تصوير مرة أخرى', 'en': 'Retake photo'},
-  'readScreen': {'ar': 'صوّر شاشة الطابعة', 'en': 'Photograph the printer screen'},
-  'readScreenHint': {
-    'ar': 'تُقتطع منطقة الشاشة وتُحفظ. قراءة النص لم تُبنَ بعد.',
-    'en': 'The screen area is cropped and saved. Reading the text is not built yet.',
-  },
-  'capturing': {'ar': 'جارٍ فتح الكاميرا…', 'en': 'Opening the camera…'},
-  'saving': {'ar': 'جارٍ حفظ المنطقة…', 'en': 'Saving the area…'},
-  'cropHint': {
-    'ar': 'اسحب الزوايا الأربع حول شاشة الطابعة فقط.',
-    'en': 'Drag the four corners around the printer screen only.',
-  },
-  'useArea': {'ar': 'استخدم هذه المنطقة', 'en': 'Use this area'},
-  'retry': {'ar': 'حاول مرة أخرى', 'en': 'Try again'},
-  'cancelledMsg': {'ar': 'لم تُلتقط صورة.', 'en': 'No photo was taken.'},
-  'failPermission': {
-    'ar': 'لم يُسمح للتطبيق باستخدام الكاميرا، فلا يمكن تصوير الشاشة.',
-    'en': 'The app was not allowed to use the camera, so the screen cannot be photographed.',
-  },
-  'failPermissionForever': {
-    'ar': 'إذن الكاميرا مغلق لهذا التطبيق. فعّله من إعدادات النظام ثم حاول مرة أخرى.',
-    'en': 'Camera permission is off for this app. Turn it on in system settings, then try again.',
-  },
-  'failNoCamera': {
-    'ar': 'لا يوجد تطبيق كاميرا على هذا الجهاز.',
-    'en': 'There is no camera app on this device.',
-  },
-  'failBusy': {
-    'ar': 'الكاميرا مفتوحة بالفعل. أنهِ التصوير الحالي أولًا.',
-    'en': 'The camera is already open. Finish the current photo first.',
-  },
-  'failGeneric': {
-    'ar': 'تعذّر الحصول على الصورة. حاول مرة أخرى.',
-    'en': 'The photo could not be taken. Try again.',
-  },
-  'cropFailed': {
-    'ar': 'تعذّر قص الصورة، ولم يُحفظ شيء. صوّر مرة أخرى.',
-    'en': 'The photo could not be cropped and nothing was saved. Take it again.',
-  },
-  'stillSaved': {'ar': 'منطقة الشاشة المحفوظة', 'en': 'Saved screen area'},
-  'ocrNotYet': {
-    'ar': 'قراءة النص من الصورة غير متاحة بعد، لذلك لا نعرض رسالة ولا تشخيصًا. الصورة محفوظة فقط.',
-    'en': 'Reading text from the photo is not available yet, so no message and no diagnosis is shown. The photo is only saved.',
-  },
   'candTitle': {'ar': 'ما موديل هذه الطابعة؟', 'en': 'Which model is this printer?'},
   'candHint': {
     'ar': 'هذه اقتراحات فقط. اختر الصحيح لتأكيده.',

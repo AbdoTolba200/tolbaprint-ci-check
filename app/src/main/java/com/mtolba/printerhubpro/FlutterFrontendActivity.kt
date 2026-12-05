@@ -186,10 +186,6 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
-    // captureStillPhoto shares the permission + camera-intent path with captureCameraScan.
-    // The call whose Result object is stored here wants a saved file, not a print session.
-    private var pendingStillResult: MethodChannel.Result? = null
-    private var pendingCameraFile: File? = null
 
     // V2 importData: SAF continuations keyed by requestCode (FlutterActivity is not a
     // ComponentActivity, so the legacy startActivityForResult/onActivityResult pair is used).
@@ -202,6 +198,12 @@ class FlutterFrontendActivity : FlutterActivity() {
     // first bootstrap on an IO dispatcher so the external share path enters
     // the same canonical Flutter print flow as an in-app pick.
     @Volatile private var pendingExternalUris: List<Uri> = emptyList()
+
+    /**
+     * 50.51: a launch shortcut may ask the shell to open a section - the scan shortcut does. One-shot, like the shared
+     * URIs: it is cleared the moment it is delivered, so a recreate cannot reopen a screen the user has left.
+     */
+    @Volatile private var pendingOpenSection: String? = null
     /**
      * Set by Flutter at startup (setQuickPrintCardAvailable) when the share card is mounted. Off = the
      * old behaviour exactly: a shared file becomes the print source at bootstrap. On = the file waits
@@ -233,6 +235,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Only a fresh launch reads the link; a recreate (rotation, theme) must not
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
+        // 50.51: same one-shot rule as the share above - only a fresh launch reads the requested section.
+        pendingOpenSection = if (savedInstanceState == null) {
+            com.mtolba.printerhubpro.core.OpenSection.normalize(
+                intent?.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA)
+            )
+        } else {
+            null
+        }
         requestNotificationPermissionOnce()
         // USB printing needs the user's permission per device; the gate owns the request and its receiver.
         usbGate.register()
@@ -265,6 +275,11 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // 50.51: a shortcut pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
+        pendingOpenSection = com.mtolba.printerhubpro.core.OpenSection.normalize(
+            intent.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA)
+        )
+        flushPendingOpenSection()
         pendingExternalUris = extractExternalUris(intent)
         extractSharedLink(intent)?.let { link ->
             pendingSharedLink = link
@@ -285,6 +300,24 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * 50.51: deliver a pending "open this section" request exactly once, and only while Dart is listening.
+     *
+     * Emitting before Dart subscribes would drop the event and the shortcut would silently do nothing, which is the
+     * defect this row exists to prevent. No sink means no delivery: the request stays pending for the next onListen.
+     */
+    private fun flushPendingOpenSection() {
+        val section = pendingOpenSection ?: return
+        val sink = eventSink ?: return
+        pendingOpenSection = null
+        sink.success(
+            mapOf(
+                "type" to FlutterUiBridgeContract.EVENT_TYPE_OPEN_SECTION,
+                "data" to mapOf("section" to section),
+            )
+        )
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.install(applicationContext, repo)
@@ -300,6 +333,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         ).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 eventSink = events
+                // 50.51: this is the first moment the sink can carry anything. A pending shortcut section is delivered
+                // here, never from configureFlutterEngine, where the sink is still null and the event would be dropped.
+                flushPendingOpenSection()
             }
 
             override fun onCancel(arguments: Any?) {
@@ -1013,8 +1049,6 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_CAPTURE_CAMERA_SCAN -> captureCameraScan(result)
-
-            FlutterUiBridgeContract.METHOD_CAPTURE_STILL_PHOTO -> captureStillPhoto(result)
 
             FlutterUiBridgeContract.METHOD_IS_DOCUMENT_SCANNER_AVAILABLE ->
                 result.success(isDocumentScannerAvailable())
@@ -2591,7 +2625,6 @@ class FlutterFrontendActivity : FlutterActivity() {
         val uri = FileProvider.getUriForFile(applicationContext, authority, output)
         pendingCameraResult = result
         pendingCameraUri = uri
-        pendingCameraFile = output
         try {
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
                 putExtra(MediaStore.EXTRA_OUTPUT, uri)
@@ -2633,58 +2666,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * One photo as a file (spec 52.3). Same permission request and capture intent as
-     * captureCameraScan, but the answer is {ok, path, fileName, width, height, byteSize}
-     * and nothing is prepared for printing. Errors carry the same codes as captureCameraScan.
-     */
-    private fun captureStillPhoto(result: MethodChannel.Result) {
-        if (pendingCameraResult != null || pendingCameraPermissionResult != null) {
-            result.error("camera_in_progress", "A camera capture is already in progress.", null)
-            return
-        }
-        pendingStillResult = result
-        captureCameraScan(result)
-    }
-
-    private fun finishStillPhoto(result: MethodChannel.Result, file: File) {
-        activityScope.launch(Dispatchers.IO) {
-            val saved = runCatching { com.mtolba.printerhubpro.camera.StillPhoto.normalize(file) }
-            withContext(Dispatchers.Main) {
-                saved.onSuccess { s ->
-                    result.success(
-                        mapOf(
-                            "ok" to true,
-                            "path" to file.absolutePath,
-                            "fileName" to file.name,
-                            "width" to s.width,
-                            "height" to s.height,
-                            "byteSize" to s.byteSize
-                        )
-                    )
-                }.onFailure {
-                    android.util.Log.w("CameraCapture", "still photo unreadable: ${it.javaClass.simpleName}")
-                    file.delete()
-                    result.error("camera_failed", "The photo could not be read back.", null)
-                }
-            }
-        }
-    }
-
     private fun handleCameraResult(resultCode: Int) {
         val result = pendingCameraResult ?: return
         val uri = pendingCameraUri
-        val still = result === pendingStillResult
-        val stillFile = pendingCameraFile
         pendingCameraResult = null
         pendingCameraUri = null
-        pendingStillResult = null
-        pendingCameraFile = null
-        if (still && resultCode == Activity.RESULT_OK && stillFile != null) {
-            finishStillPhoto(result, stillFile)
-            return
-        }
-        if (still) stillFile?.delete()
         if (resultCode != Activity.RESULT_OK || uri == null) {
             android.util.Log.w(
                 "CameraCapture",

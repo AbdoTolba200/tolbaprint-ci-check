@@ -28,6 +28,19 @@ enum AppSection {
   about,
 }
 
+/// 50.51: the section a launch shortcut asked for, by its enum name.
+///
+/// Null for anything the shell does not have. A shortcut whose section is unknown opens nothing; it must never fall
+/// back to a default, because the wrong screen under the right label is the defect this row exists to prevent.
+AppSection? appSectionFromName(String? name) {
+  final String? key = name?.trim();
+  if (key == null || key.isEmpty) return null;
+  for (final AppSection section in AppSection.values) {
+    if (section.name == key) return section;
+  }
+  return null;
+}
+
 class AppDestination {
   const AppDestination({
     required this.section,
