@@ -98,6 +98,12 @@ abstract class AppLocalizations {
     Locale('en')
   ];
 
+  /// No description provided for @catalogIdentityOnly.
+  ///
+  /// In ar, this message translates to:
+  /// **'مطابقة الكتالوج: {name}. لم يُنزَّل ملف الموديل بعد.'**
+  String catalogIdentityOnly(String name);
+
   /// No description provided for @navHome.
   ///
   /// In ar, this message translates to:
@@ -227,8 +233,8 @@ abstract class AppLocalizations {
   /// No description provided for @aiHealthCheckFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر فحص الاتصال: {error}'**
-  String aiHealthCheckFailed(String error);
+  /// **'تعذر فحص الاتصال.'**
+  String get aiHealthCheckFailed;
 
   /// No description provided for @aiHealthChecking.
   ///
@@ -641,7 +647,7 @@ abstract class AppLocalizations {
   /// No description provided for @protocolHelper.
   ///
   /// In ar, this message translates to:
-  /// **'اتركه فارغًا للتعرف التلقائي (AUTO / IPP / RAW / LPD)'**
+  /// **'اتركه فارغًا للتعرف التلقائي (AUTO / IPP / IPPS / RAW / LPD). IPPS هو IPP عبر TLS'**
   String get protocolHelper;
 
   /// No description provided for @protocolInvalid.
@@ -1123,6 +1129,24 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'المهام الأخيرة'**
   String get dashSectionRecentJobs;
+
+  /// No description provided for @dashStatUnknown.
+  ///
+  /// In ar, this message translates to:
+  /// **'حالتها غير معروفة'**
+  String get dashStatUnknown;
+
+  /// No description provided for @dashNoActiveJobsTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد مهام قيد التنفيذ'**
+  String get dashNoActiveJobsTitle;
+
+  /// No description provided for @dashNoActiveJobsBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'ستظهر هنا المهام الجارية فور بدئها.'**
+  String get dashNoActiveJobsBody;
 
   /// No description provided for @dashNoJobsTitle.
   ///
@@ -1985,8 +2009,8 @@ abstract class AppLocalizations {
   /// No description provided for @previewErrorPrefix.
   ///
   /// In ar, this message translates to:
-  /// **'خطأ: {error}'**
-  String previewErrorPrefix(String error);
+  /// **'تعذر تجهيز المعاينة.'**
+  String get previewErrorPrefix;
 
   /// No description provided for @credClearConfirmTitle.
   ///
@@ -2378,6 +2402,30 @@ abstract class AppLocalizations {
   /// **'ابدأ الطباعة'**
   String get confirmStartPrint;
 
+  /// No description provided for @printerStateReported.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة بلّغت:'**
+  String get printerStateReported;
+
+  /// No description provided for @printerStateNoAlternative.
+  ///
+  /// In ar, this message translates to:
+  /// **'محرك القرار مقلّش عن طابعة بديلة.'**
+  String get printerStateNoAlternative;
+
+  /// No description provided for @printerStateAlternatives.
+  ///
+  /// In ar, this message translates to:
+  /// **'بدائل بلّغ عنها المحرك:'**
+  String get printerStateAlternatives;
+
+  /// No description provided for @planRecheckUnavailable.
+  ///
+  /// In ar, this message translates to:
+  /// **'مقدرناش نعيد فحص الخطة مع الطابعة.'**
+  String get planRecheckUnavailable;
+
   /// No description provided for @diagNoPrinter.
   ///
   /// In ar, this message translates to:
@@ -2387,14 +2435,20 @@ abstract class AppLocalizations {
   /// No description provided for @diagLoadFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر تحميل التشخيص: {error}'**
-  String diagLoadFailed(String error);
+  /// **'تعذر تحميل التشخيص.'**
+  String get diagLoadFailed;
 
   /// No description provided for @diagLoadFailedGeneric.
   ///
   /// In ar, this message translates to:
   /// **'تعذر تحميل التشخيص.'**
   String get diagLoadFailedGeneric;
+
+  /// No description provided for @diagTechnicalDetail.
+  ///
+  /// In ar, this message translates to:
+  /// **'التفاصيل التقنية'**
+  String get diagTechnicalDetail;
 
   /// No description provided for @diagNoUserMessage.
   ///
@@ -3185,8 +3239,8 @@ abstract class AppLocalizations {
   /// No description provided for @manualAddSaveFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر حفظ الطابعة: {error}'**
-  String manualAddSaveFailed(String error);
+  /// **'تعذر حفظ الطابعة.'**
+  String get manualAddSaveFailed;
 
   /// No description provided for @manualAddProbeResult.
   ///
@@ -3245,8 +3299,8 @@ abstract class AppLocalizations {
   /// No description provided for @exportFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر التصدير: {error}'**
-  String exportFailed(String error);
+  /// **'تعذر التصدير.'**
+  String get exportFailed;
 
   /// No description provided for @importSuccess.
   ///
@@ -3356,17 +3410,23 @@ abstract class AppLocalizations {
   /// **'افتح الرابط على أي جهاز في نفس شبكة الواي فاي لطباعة الملفات من متصفحه.'**
   String get webPairingHint;
 
+  /// No description provided for @webRefreshFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذر تحديث حالة الخدمة.'**
+  String get webRefreshFailed;
+
   /// No description provided for @webStartFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر تشغيل الخدمة: {error}'**
-  String webStartFailed(String error);
+  /// **'تعذر تشغيل الخدمة.'**
+  String get webStartFailed;
 
   /// No description provided for @webStopFailed.
   ///
   /// In ar, this message translates to:
-  /// **'تعذر إيقاف الخدمة: {error}'**
-  String webStopFailed(String error);
+  /// **'تعذر إيقاف الخدمة.'**
+  String get webStopFailed;
 
   /// No description provided for @pviApproximatePosition.
   ///
@@ -3776,6 +3836,24 @@ abstract class AppLocalizations {
   /// **'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.'**
   String get setupValidationNotChecked;
 
+  /// No description provided for @setupCheckedCaption.
+  ///
+  /// In ar, this message translates to:
+  /// **'اتأكدنا منها مع الطابعة:'**
+  String get setupCheckedCaption;
+
+  /// No description provided for @setupCheckedNone.
+  ///
+  /// In ar, this message translates to:
+  /// **'مفيش إعداد اتأكدنا منه مع الطابعة.'**
+  String get setupCheckedNone;
+
+  /// No description provided for @setupNotCheckedCaption.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يتم التحقق لأن الطابعة ما بلّغتش عنها:'**
+  String get setupNotCheckedCaption;
+
   /// No description provided for @webHttpWarning.
   ///
   /// In ar, this message translates to:
@@ -3907,6 +3985,126 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط.'**
   String get settingsModeAdvancedNote;
+
+  /// No description provided for @discoveryCovJoin.
+  ///
+  /// In ar, this message translates to:
+  /// **'، '**
+  String get discoveryCovJoin;
+
+  /// No description provided for @discoveryCovHosts.
+  ///
+  /// In ar, this message translates to:
+  /// **'{hosts} عنواناً'**
+  String discoveryCovHosts(String hosts);
+
+  /// No description provided for @discoveryCovRange.
+  ///
+  /// In ar, this message translates to:
+  /// **'النطاق {range}'**
+  String discoveryCovRange(String range);
+
+  /// No description provided for @discoveryCovSweptTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُوجد طابعات في النطاق الذي فُحص'**
+  String get discoveryCovSweptTitle;
+
+  /// No description provided for @discoveryCovSweptBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'فُحص: {covered}. لم يردّ أي جهاز طباعة.'**
+  String discoveryCovSweptBody(String covered);
+
+  /// No description provided for @discoveryCovSweptBodyBare.
+  ///
+  /// In ar, this message translates to:
+  /// **'اكتمل الفحص ولم يردّ أي جهاز طباعة.'**
+  String get discoveryCovSweptBodyBare;
+
+  /// No description provided for @discoveryCovPartialTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'فحص جزئي، وهذا لا يعني أنه لا توجد طابعات'**
+  String get discoveryCovPartialTitle;
+
+  /// No description provided for @discoveryCovPartialOnly.
+  ///
+  /// In ar, this message translates to:
+  /// **'فُحص فقط: {covered}.'**
+  String discoveryCovPartialOnly(String covered);
+
+  /// No description provided for @discoveryCovPartialOnlyOf.
+  ///
+  /// In ar, this message translates to:
+  /// **'فُحص فقط: {covered} من شبكة بطول بادئة /{length}.'**
+  String discoveryCovPartialOnlyOf(String covered, String length);
+
+  /// No description provided for @discoveryCovPartialUnreported.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُبلَّغ مقدار ما فُحص.'**
+  String get discoveryCovPartialUnreported;
+
+  /// No description provided for @discoveryCovPartialTimeout.
+  ///
+  /// In ar, this message translates to:
+  /// **'توقف الفحص قبل أن ينتهي لأن مهلته انتهت.'**
+  String get discoveryCovPartialTimeout;
+
+  /// No description provided for @discoveryCovPartialRest.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُفحص بقية الشبكة.'**
+  String get discoveryCovPartialRest;
+
+  /// No description provided for @discoveryCovUnavailTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يبدأ أي فحص'**
+  String get discoveryCovUnavailTitle;
+
+  /// No description provided for @discoveryCovUnavailBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تتم أي محاولة فحص، فلا توجد نتيجة. تأكد من اتصال الجهاز بشبكة ثم أعد المحاولة.'**
+  String get discoveryCovUnavailBody;
+
+  /// No description provided for @discoveryCovRefusedTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يبدأ الفحص لأن النطاق مرفوض'**
+  String get discoveryCovRefusedTitle;
+
+  /// No description provided for @discoveryCovRefusedBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُفحص أي عنوان لأن النطاق {range} غير مقبول. صحّح النطاق ثم أعد المحاولة.'**
+  String discoveryCovRefusedBody(String range);
+
+  /// No description provided for @discoveryCovRefusedBodyBare.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.'**
+  String get discoveryCovRefusedBodyBare;
+
+  /// No description provided for @discoveryCovSrcOverride.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا النطاق من إعداد وضعته أنت.'**
+  String get discoveryCovSrcOverride;
+
+  /// No description provided for @discoveryCovSrcStored.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا النطاق محفوظ من قبل.'**
+  String get discoveryCovSrcStored;
+
+  /// No description provided for @discoveryCovSrcDerived.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا النطاق مأخوذ من شبكة الواي فاي الحالية.'**
+  String get discoveryCovSrcDerived;
 }
 
 class _AppLocalizationsDelegate

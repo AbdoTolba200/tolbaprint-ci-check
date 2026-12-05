@@ -9,6 +9,11 @@ class AppLocalizationsAr extends AppLocalizations {
   AppLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String catalogIdentityOnly(String name) {
+    return 'مطابقة الكتالوج: $name. لم يُنزَّل ملف الموديل بعد.';
+  }
+
+  @override
   String get navHome => 'الرئيسية';
 
   @override
@@ -73,9 +78,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط';
 
   @override
-  String aiHealthCheckFailed(String error) {
-    return 'تعذر فحص الاتصال: $error';
-  }
+  String get aiHealthCheckFailed => 'تعذر فحص الاتصال.';
 
   @override
   String get aiHealthChecking => 'جارٍ فحص الاتصال بمزود الذكاء الاصطناعي…';
@@ -562,6 +565,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dashSectionRecentJobs => 'المهام الأخيرة';
 
   @override
+  String get dashStatUnknown => 'حالتها غير معروفة';
+
+  @override
+  String get dashNoActiveJobsTitle => 'لا توجد مهام قيد التنفيذ';
+
+  @override
+  String get dashNoActiveJobsBody => 'ستظهر هنا المهام الجارية فور بدئها.';
+
+  @override
   String get dashNoJobsTitle => 'لا توجد مهام طباعة بعد';
 
   @override
@@ -1015,9 +1027,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get previewNoFileSelected => 'لا يوجد ملف محدد';
 
   @override
-  String previewErrorPrefix(String error) {
-    return 'خطأ: $error';
-  }
+  String get previewErrorPrefix => 'تعذر تجهيز المعاينة.';
 
   @override
   String get credClearConfirmTitle => 'مسح بيانات الدخول المحفوظة؟';
@@ -1233,15 +1243,28 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmStartPrint => 'ابدأ الطباعة';
 
   @override
+  String get printerStateReported => 'الطابعة بلّغت:';
+
+  @override
+  String get printerStateNoAlternative => 'محرك القرار مقلّش عن طابعة بديلة.';
+
+  @override
+  String get printerStateAlternatives => 'بدائل بلّغ عنها المحرك:';
+
+  @override
+  String get planRecheckUnavailable => 'مقدرناش نعيد فحص الخطة مع الطابعة.';
+
+  @override
   String get diagNoPrinter => 'لا توجد طابعة لتشخيصها بعد.';
 
   @override
-  String diagLoadFailed(String error) {
-    return 'تعذر تحميل التشخيص: $error';
-  }
+  String get diagLoadFailed => 'تعذر تحميل التشخيص.';
 
   @override
   String get diagLoadFailedGeneric => 'تعذر تحميل التشخيص.';
+
+  @override
+  String get diagTechnicalDetail => 'التفاصيل التقنية';
 
   @override
   String get diagNoUserMessage => 'لا توجد رسالة تشخيص مبسطة.';
@@ -1688,9 +1711,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get manualAddSaved => 'تم حفظ الطابعة بنجاح.';
 
   @override
-  String manualAddSaveFailed(String error) {
-    return 'تعذر حفظ الطابعة: $error';
-  }
+  String get manualAddSaveFailed => 'تعذر حفظ الطابعة.';
 
   @override
   String get manualAddProbeResult => 'نتيجة الفحص';
@@ -1722,9 +1743,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String exportFailed(String error) {
-    return 'تعذر التصدير: $error';
-  }
+  String get exportFailed => 'تعذر التصدير.';
 
   @override
   String importSuccess(int count) {
@@ -1788,14 +1807,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'افتح الرابط على أي جهاز في نفس شبكة الواي فاي لطباعة الملفات من متصفحه.';
 
   @override
-  String webStartFailed(String error) {
-    return 'تعذر تشغيل الخدمة: $error';
-  }
+  String get webRefreshFailed => 'تعذر تحديث حالة الخدمة.';
 
   @override
-  String webStopFailed(String error) {
-    return 'تعذر إيقاف الخدمة: $error';
-  }
+  String get webStartFailed => 'تعذر تشغيل الخدمة.';
+
+  @override
+  String get webStopFailed => 'تعذر إيقاف الخدمة.';
 
   @override
   String get pviApproximatePosition => 'موضع تقريبي';
@@ -2010,6 +2028,16 @@ class AppLocalizationsAr extends AppLocalizations {
       'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.';
 
   @override
+  String get setupCheckedCaption => 'اتأكدنا منها مع الطابعة:';
+
+  @override
+  String get setupCheckedNone => 'مفيش إعداد اتأكدنا منه مع الطابعة.';
+
+  @override
+  String get setupNotCheckedCaption =>
+      'لم يتم التحقق لأن الطابعة ما بلّغتش عنها:';
+
+  @override
   String get webHttpWarning =>
       'تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.';
 
@@ -2080,4 +2108,81 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get settingsModeAdvancedNote =>
       'الوضع المتقدم يضيف البروتوكول ونوع الوسائط والتحجيم والتفاصيل التقنية. وهو يستخدم نفس بيانات الوضع المبسط.';
+
+  @override
+  String get discoveryCovJoin => '، ';
+
+  @override
+  String discoveryCovHosts(String hosts) {
+    return '$hosts عنواناً';
+  }
+
+  @override
+  String discoveryCovRange(String range) {
+    return 'النطاق $range';
+  }
+
+  @override
+  String get discoveryCovSweptTitle => 'لم تُوجد طابعات في النطاق الذي فُحص';
+
+  @override
+  String discoveryCovSweptBody(String covered) {
+    return 'فُحص: $covered. لم يردّ أي جهاز طباعة.';
+  }
+
+  @override
+  String get discoveryCovSweptBodyBare => 'اكتمل الفحص ولم يردّ أي جهاز طباعة.';
+
+  @override
+  String get discoveryCovPartialTitle =>
+      'فحص جزئي، وهذا لا يعني أنه لا توجد طابعات';
+
+  @override
+  String discoveryCovPartialOnly(String covered) {
+    return 'فُحص فقط: $covered.';
+  }
+
+  @override
+  String discoveryCovPartialOnlyOf(String covered, String length) {
+    return 'فُحص فقط: $covered من شبكة بطول بادئة /$length.';
+  }
+
+  @override
+  String get discoveryCovPartialUnreported => 'لم يُبلَّغ مقدار ما فُحص.';
+
+  @override
+  String get discoveryCovPartialTimeout =>
+      'توقف الفحص قبل أن ينتهي لأن مهلته انتهت.';
+
+  @override
+  String get discoveryCovPartialRest => 'لم تُفحص بقية الشبكة.';
+
+  @override
+  String get discoveryCovUnavailTitle => 'لم يبدأ أي فحص';
+
+  @override
+  String get discoveryCovUnavailBody =>
+      'لم تتم أي محاولة فحص، فلا توجد نتيجة. تأكد من اتصال الجهاز بشبكة ثم أعد المحاولة.';
+
+  @override
+  String get discoveryCovRefusedTitle => 'لم يبدأ الفحص لأن النطاق مرفوض';
+
+  @override
+  String discoveryCovRefusedBody(String range) {
+    return 'لم يُفحص أي عنوان لأن النطاق $range غير مقبول. صحّح النطاق ثم أعد المحاولة.';
+  }
+
+  @override
+  String get discoveryCovRefusedBodyBare =>
+      'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.';
+
+  @override
+  String get discoveryCovSrcOverride => 'هذا النطاق من إعداد وضعته أنت.';
+
+  @override
+  String get discoveryCovSrcStored => 'هذا النطاق محفوظ من قبل.';
+
+  @override
+  String get discoveryCovSrcDerived =>
+      'هذا النطاق مأخوذ من شبكة الواي فاي الحالية.';
 }

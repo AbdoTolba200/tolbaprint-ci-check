@@ -9,6 +9,11 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String catalogIdentityOnly(String name) {
+    return 'Catalog match: $name. The model profile has not been downloaded yet.';
+  }
+
+  @override
   String get navHome => 'Home';
 
   @override
@@ -73,9 +78,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Explains printer state and failures based on real diagnostic data only';
 
   @override
-  String aiHealthCheckFailed(String error) {
-    return 'Connection check failed: $error';
-  }
+  String get aiHealthCheckFailed => 'Couldn\'t check the connection.';
 
   @override
   String get aiHealthChecking => 'Checking the AI provider connection…';
@@ -565,6 +568,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dashSectionRecentJobs => 'Recent jobs';
 
   @override
+  String get dashStatUnknown => 'State unknown';
+
+  @override
+  String get dashNoActiveJobsTitle => 'No jobs running';
+
+  @override
+  String get dashNoActiveJobsBody =>
+      'Jobs that are printing will appear here as soon as they start.';
+
+  @override
   String get dashNoJobsTitle => 'No print jobs yet';
 
   @override
@@ -1023,9 +1036,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previewNoFileSelected => 'No file selected';
 
   @override
-  String previewErrorPrefix(String error) {
-    return 'Error: $error';
-  }
+  String get previewErrorPrefix => 'Couldn\'t prepare the preview.';
 
   @override
   String get credClearConfirmTitle => 'Remove the saved sign-in?';
@@ -1242,15 +1253,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmStartPrint => 'Start printing';
 
   @override
+  String get printerStateReported => 'The printer reported:';
+
+  @override
+  String get printerStateNoAlternative =>
+      'The engine reported no alternative printer.';
+
+  @override
+  String get printerStateAlternatives => 'Alternatives the engine reported:';
+
+  @override
+  String get planRecheckUnavailable =>
+      'The plan could not be re-checked with the printer.';
+
+  @override
   String get diagNoPrinter => 'No printer to diagnose yet.';
 
   @override
-  String diagLoadFailed(String error) {
-    return 'Couldn\'t load diagnostics: $error';
-  }
+  String get diagLoadFailed => 'Couldn\'t load diagnostics.';
 
   @override
   String get diagLoadFailedGeneric => 'Couldn\'t load diagnostics.';
+
+  @override
+  String get diagTechnicalDetail => 'Technical detail';
 
   @override
   String get diagNoUserMessage => 'No simplified diagnostic message.';
@@ -1703,9 +1729,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get manualAddSaved => 'Printer saved successfully.';
 
   @override
-  String manualAddSaveFailed(String error) {
-    return 'Couldn\'t save the printer: $error';
-  }
+  String get manualAddSaveFailed => 'Couldn\'t save the printer.';
 
   @override
   String get manualAddProbeResult => 'Probe result';
@@ -1737,9 +1761,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String exportFailed(String error) {
-    return 'Export failed: $error';
-  }
+  String get exportFailed => 'Couldn\'t export the log.';
 
   @override
   String importSuccess(int count) {
@@ -1804,14 +1826,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Open the URL on any device on the same Wi-Fi network to print files from its browser.';
 
   @override
-  String webStartFailed(String error) {
-    return 'Couldn\'t start the service: $error';
-  }
+  String get webRefreshFailed => 'Couldn\'t refresh the service state.';
 
   @override
-  String webStopFailed(String error) {
-    return 'Couldn\'t stop the service: $error';
-  }
+  String get webStartFailed => 'Couldn\'t start the service.';
+
+  @override
+  String get webStopFailed => 'Couldn\'t stop the service.';
 
   @override
   String get pviApproximatePosition => 'Approximate position';
@@ -2031,6 +2052,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'These settings could not be checked with the printer, so printing is held.';
 
   @override
+  String get setupCheckedCaption => 'Checked against this printer:';
+
+  @override
+  String get setupCheckedNone =>
+      'No setting could be checked against this printer.';
+
+  @override
+  String get setupNotCheckedCaption =>
+      'Not checked, because this printer did not report them:';
+
+  @override
   String get webHttpWarning =>
       'This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.';
 
@@ -2104,4 +2136,86 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsModeAdvancedNote =>
       'Advanced mode adds protocol, media type, scaling and technical details. It uses the same data as Simple mode.';
+
+  @override
+  String get discoveryCovJoin => ', ';
+
+  @override
+  String discoveryCovHosts(String hosts) {
+    return '$hosts addresses';
+  }
+
+  @override
+  String discoveryCovRange(String range) {
+    return 'range $range';
+  }
+
+  @override
+  String get discoveryCovSweptTitle =>
+      'No printer was found in the range that was searched';
+
+  @override
+  String discoveryCovSweptBody(String covered) {
+    return 'Searched: $covered. No printer answered.';
+  }
+
+  @override
+  String get discoveryCovSweptBodyBare =>
+      'The search finished and no printer answered.';
+
+  @override
+  String get discoveryCovPartialTitle =>
+      'Partial search: this does not mean there are no printers';
+
+  @override
+  String discoveryCovPartialOnly(String covered) {
+    return 'Only searched: $covered.';
+  }
+
+  @override
+  String discoveryCovPartialOnlyOf(String covered, String length) {
+    return 'Only searched: $covered of a /$length network.';
+  }
+
+  @override
+  String get discoveryCovPartialUnreported =>
+      'How much was searched was not reported.';
+
+  @override
+  String get discoveryCovPartialTimeout =>
+      'The search stopped before it finished because its time ran out.';
+
+  @override
+  String get discoveryCovPartialRest =>
+      'The rest of the network was not searched.';
+
+  @override
+  String get discoveryCovUnavailTitle => 'No search was started';
+
+  @override
+  String get discoveryCovUnavailBody =>
+      'No attempt was made, so there is no result. Check that the device is on a network, then try again.';
+
+  @override
+  String get discoveryCovRefusedTitle =>
+      'The search did not start because the range was refused';
+
+  @override
+  String discoveryCovRefusedBody(String range) {
+    return 'No address was searched because the range $range was not accepted. Correct the range, then try again.';
+  }
+
+  @override
+  String get discoveryCovRefusedBodyBare =>
+      'No address was searched because the range supplied was not accepted. Correct the range, then try again.';
+
+  @override
+  String get discoveryCovSrcOverride => 'This range is one you set.';
+
+  @override
+  String get discoveryCovSrcStored => 'This range was saved earlier.';
+
+  @override
+  String get discoveryCovSrcDerived =>
+      'This range was taken from the current Wi-Fi network.';
 }
