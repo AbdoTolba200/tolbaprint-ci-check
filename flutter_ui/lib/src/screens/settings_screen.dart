@@ -505,9 +505,13 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       final count =
           result.importedPrinters + (result.importedJobs ?? 0);
       setState(() => _busyTransfer = false);
+      // A settings file brings in no printers or jobs, so it must not claim "0 imported".
+      final doneText = kind == 'settingsJson'
+          ? sc(Localizations.localeOf(context).languageCode, 'importSettingsDone')
+          : l10n.importSuccess(count);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l10n.importSuccess(count))));
+        ..showSnackBar(SnackBar(content: Text(doneText)));
     } else {
       setState(() {
         _busyTransfer = false;
@@ -1497,6 +1501,28 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               Icons.backup_rounded,
               () => _exportData('backup'),
             ),
+            _exportRow(
+              context,
+              sc(lang, 'exportKindSettings'),
+              Icons.tune_rounded,
+              () => _exportData('settingsJson'),
+            ),
+            _exportRow(
+              context,
+              sc(lang, 'exportKindProfiles'),
+              Icons.print_rounded,
+              () => _exportData('profilesJson'),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                sc(lang, 'exportNoSecretsNote'),
+                key: const Key('export-no-secrets-note'),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.outline,
+                    fontSize: TolbaType.secondary),
+              ),
+            ),
             if (_lastExportPath != null) ...[
               const SizedBox(height: 8),
               InfoTile(
@@ -1531,6 +1557,12 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               l10n.exportKindBackup,
               Icons.restore_rounded,
               () => _importData('backup'),
+            ),
+            _exportRow(
+              context,
+              sc(lang, 'importKindSettings'),
+              Icons.settings_backup_restore_rounded,
+              () => _importData('settingsJson'),
             ),
             if (_dataError != null) ...[
               const SizedBox(height: 10),
@@ -1799,6 +1831,14 @@ const Map<String, Map<String, String>> _clusterStrings = {
   'dataImportSub': {
     'ar': 'استعادة الطابعات أو النسخة الاحتياطية الكاملة — يُسأل التأكيد أولًا',
     'en': 'Restore printers or a full backup — confirmation is asked first',
+  },
+  'importSettingsDone': {'ar': 'تم استيراد الإعدادات. بقيت كلمات المرور والمفاتيح المخزَّنة كما هي.', 'en': 'Settings imported. Stored passwords and keys were left as they are.'},
+  'importKindSettings': {'ar': 'ملف إعدادات', 'en': 'Settings file'},
+  'exportKindSettings': {'ar': 'الإعدادات فقط', 'en': 'Settings only'},
+  'exportKindProfiles': {'ar': 'ملفات الطابعات فقط', 'en': 'Printer profiles only'},
+  'exportNoSecretsNote': {
+    'ar': 'لا تُكتب كلمات المرور ولا المفاتيح في أي ملف. إذا وُجد سرٌّ في المحتوى يُرفض التصدير ولا يُكتب شيء.',
+    'en': 'Passwords and keys are never written to a file. If a secret is found in the content, the export is refused and nothing is written.',
   },
   'importConfirmBody': {
     'ar': 'سيتم دمج بيانات الملف مع بياناتك الحالية عبر النواة.',

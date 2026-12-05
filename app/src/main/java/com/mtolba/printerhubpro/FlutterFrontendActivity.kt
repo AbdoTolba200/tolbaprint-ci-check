@@ -4619,6 +4619,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                 exportFileName("jobs_report", "html"),
                 "text/html"
             )
+            "settingsJson" -> Triple(
+                repo.exportSettingsJson(settings),
+                exportFileName("settings", "json"),
+                "application/json"
+            )
+            "profilesJson" -> Triple(
+                repo.exportProfilesJson(printers),
+                exportFileName("profiles", "json"),
+                "application/json"
+            )
             "backup" -> Triple(
                 repo.exportBackup(printers, jobs, settings),
                 exportFileName("backup", "json"),
@@ -4665,6 +4675,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         val requestCode = when (kind) {
             "printersJson" -> REQUEST_IMPORT_PRINTERS_JSON
             "backup" -> REQUEST_IMPORT_BACKUP
+            "settingsJson" -> REQUEST_IMPORT_SETTINGS_JSON
             else -> error("UNKNOWN_IMPORT_KIND")
         }
         if (pendingImportContinuations.containsKey(requestCode)) {
@@ -4712,6 +4723,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val count = runCatching { repo.importPrintersJson(text) }
                     .getOrElse { error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}") }
                 mapOf("ok" to true, "importedPrinters" to count)
+            }
+            "settingsJson" -> {
+                runCatching { repo.restoreSettingsJson(text) }
+                    .getOrElse { error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}") }
+                mapOf("ok" to true, "importedSettings" to true)
             }
             else -> {
                 val counts = runCatching { repo.restoreBackup(text) }

@@ -34,6 +34,10 @@ import com.mtolba.printerhubpro.core.web.LocalWebBackendApi
 import com.mtolba.printerhubpro.core.web.LocalWebServiceBackend
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.data.DecisionStamp
+import com.mtolba.printerhubpro.data.ExportRefusedException
+import com.mtolba.printerhubpro.data.ExportRules
+import com.mtolba.printerhubpro.data.ImportRefusedException
+import com.mtolba.printerhubpro.data.SettingsImport
 import com.mtolba.printerhubpro.data.HistoryRecordMapper
 import com.mtolba.printerhubpro.data.JobRetentionRules
 import com.mtolba.printerhubpro.data.NotificationPrefs
@@ -1180,6 +1184,19 @@ class PrinterRepository(
         var nextPollAtMs: Long = 0L,
         var pollsCompleted: Int = 0
     )
+
+    // Seam only, no behaviour change: cancelJob's IPP Cancel-Job goes through this, and production keeps the
+    // native call. A test replaces it to answer cancelJob with a printer result of its choosing.
+    internal var ippCancelCall: (RustNetBridge.IppEndpoint, Int, String, Int, String) -> RustNetBridge.IppOperationResult =
+        { endpoint, jobId, message, timeoutMs, requestTraceId ->
+            RustNetBridge.ippCancelJob(
+                endpoint = endpoint,
+                jobId = jobId,
+                message = message,
+                timeoutMs = timeoutMs,
+                requestTraceId = requestTraceId
+            )
+        }
 
     private val ippJobTrackingLock = Any()
     private val ippJobTrackingByTrace = linkedMapOf<String, IppJobTrackingInfo>()
@@ -5034,8 +5051,66 @@ class PrinterRepository(
         return root.toString(2)
     }
 
+    /**
+     * Row 20.3: settings on their own. Same filter as the backup (SecretSettings.filterExport) and then
+     * ExportRules.leakedKeys over the whole document. If anything secret-looking carries a value the
+     * export is refused before a file exists.
+     */
+    suspend fun exportSettingsJson(settings: AppSettings): String {
+        val root = JSONObject()
+        root.put("app", "TolbaPrint")
+        root.put("kind", "settings")
+        root.put("formatVersion", ExportRules.FORMAT_VERSION)
+        root.put("secretsRedacted", true)
+        root.put("settings", settings.toExportJson())
+        return refuseIfSecret(root).toString(2)
+    }
+
+    /** Row 20.3: the saved printer records on their own (no job history, no settings), credentials blank. */
+    suspend fun exportProfilesJson(printers: List<PrinterDevice>): String {
+        val root = JSONObject()
+        root.put("app", "TolbaPrint")
+        root.put("kind", "profiles")
+        root.put("formatVersion", ExportRules.FORMAT_VERSION)
+        root.put("secretsRedacted", true)
+        root.put("profiles", JSONArray().apply { printers.forEach { put(it.toJson(false)) } })
+        return refuseIfSecret(root).toString(2)
+    }
+
+    private fun refuseIfSecret(root: JSONObject): JSONObject {
+        val leaked = ExportRules.leakedKeys(plainOf(root))
+        if (leaked.isNotEmpty()) throw ExportRefusedException(leaked)
+        return root
+    }
+
+    private fun plainOf(value: Any?): Any? = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { plainOf(value.opt(it)) }
+        is JSONArray -> (0 until value.length()).map { plainOf(value.opt(it)) }
+        JSONObject.NULL -> null
+        else -> value
+    }
+
+    /** Row 20.3: refuses a file whose formatVersion is present and not exactly the known one, before anything is written. */
+    private fun requireKnownVersion(root: JSONObject, legacyAllowed: Boolean) {
+        val check = ExportRules.checkVersion(if (root.has("formatVersion")) root.opt("formatVersion") else null, legacyAllowed)
+        if (check is ExportRules.VersionCheck.Refused) throw ImportRefusedException(check.found)
+        // A backup or printers file never carries a kind; a settings or profiles file given to this path is the wrong file.
+        if (legacyAllowed && root.has("kind")) throw ImportRefusedException("kind=" + root.optString("kind"))
+    }
+
+    /** Row 20.3: settings from a settingsJson file. Version required, kind must be settings, stored secrets kept. */
+    suspend fun restoreSettingsJson(json: String) {
+        val root = JSONObject(json)
+        requireKnownVersion(root, legacyAllowed = false)
+        if (root.optString("kind") != "settings") throw ImportRefusedException("kind=" + root.optString("kind", "missing"))
+        val settingsObj = root.optJSONObject("settings") ?: throw ImportRefusedException("no settings")
+        val current = settingsStore.settings.first()
+        saveSettings(SettingsImport.keepStoredSecrets(settingsObj.toSettings(), current))
+    }
+
     suspend fun importPrintersJson(json: String): Int {
         val root = JSONObject(json)
+        requireKnownVersion(root, legacyAllowed = true)
         val arr = root.optJSONArray("printers") ?: JSONArray()
         var count = 0
         for (i in 0 until arr.length()) {
@@ -5056,6 +5131,7 @@ class PrinterRepository(
      */
     suspend fun restoreBackup(json: String): Pair<Int, Int> {
         val root = JSONObject(json)
+        requireKnownVersion(root, legacyAllowed = true)
         val printersArr = root.optJSONArray("printers") ?: JSONArray()
         val jobsArr = root.optJSONArray("jobs") ?: JSONArray()
         val settingsObj = root.optJSONObject("settings")
@@ -5112,8 +5188,8 @@ class PrinterRepository(
         var cancelResult: RustNetBridge.IppOperationResult? = null
         if (attemptedIppCancel && tracking != null) {
             cancelResult = runCatching {
-                RustNetBridge.ippCancelJob(
-                    endpoint = RustNetBridge.IppEndpoint(
+                ippCancelCall(
+                    RustNetBridge.IppEndpoint(
                         host = tracking.host,
                         port = tracking.port,
                         path = tracking.path,
@@ -5121,10 +5197,10 @@ class PrinterRepository(
                         protocolHint = tracking.protocolHint,
                         allowSelfSignedTls = tracking.allowSelfSignedTls
                     ),
-                    jobId = tracking.jobId,
-                    message = reason,
-                    timeoutMs = 5000,
-                    requestTraceId = "IPP_CANCEL_${job.traceId}"
+                    tracking.jobId,
+                    reason,
+                    5000,
+                    "IPP_CANCEL_${job.traceId}"
                 )
             }.onFailure { error ->
                 logPipeline(
@@ -8482,6 +8558,7 @@ class PrinterRepository(
             put("scanStart", scanStart)
             put("scanEnd", scanEnd)
             put("timeoutMs", timeoutMs)
+            put("jobRetentionDays", jobRetentionDays)
             put("lanDiscoveryEnabled", lanDiscoveryEnabled)
             put("mdnsEnabled", mdnsEnabled)
             put("wifiDirectEnabled", wifiDirectEnabled)
@@ -8694,6 +8771,8 @@ class PrinterRepository(
             scanStart = optInt("scanStart", 1),
             scanEnd = optInt("scanEnd", 254),
             timeoutMs = optInt("timeoutMs", 350),
+            // Absent in a file made before this field existed: keep everything, never prune.
+            jobRetentionDays = JobRetentionRules.repaired(if (has("jobRetentionDays")) optInt("jobRetentionDays") else null),
             lanDiscoveryEnabled = optBoolean("lanDiscoveryEnabled", true),
             mdnsEnabled = optBoolean("mdnsEnabled", true),
             wifiDirectEnabled = optBoolean("wifiDirectEnabled", false),

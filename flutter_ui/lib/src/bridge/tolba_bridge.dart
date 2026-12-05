@@ -3226,7 +3226,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       'jobsCsv',
       'jobsJson',
       'jobsHtml',
-      'backup'
+      'backup',
+      'settingsJson',
+      'profilesJson'
     };
     if (!knownKinds.contains(kind)) {
       return const FileTransferResult(
@@ -3240,13 +3242,22 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           error: outcome.error,
           message: outcome.message);
     }
+    // A host refusal (for example an export that would carry a secret) arrives as an error with no
+    // payload. It is passed on as the refusal it is, not read as an empty success or a generic failure.
+    if (outcome.error.isNotEmpty) {
+      return FileTransferResult(
+          available: true,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
+    }
     return FileTransferResult.fromMap(outcome.payload);
   }
 
   /// `importData` — [kind] ∈ printersJson | backup. The native side opens the
   /// SAF document picker and reports the real import counts.
   Future<FileTransferResult> importData(String kind) async {
-    const knownKinds = {'printersJson', 'backup'};
+    const knownKinds = {'printersJson', 'backup', 'settingsJson'};
     if (!knownKinds.contains(kind)) {
       return const FileTransferResult(
           available: true, ok: false, error: 'UNSUPPORTED_KIND');
@@ -3255,6 +3266,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (!outcome.available) {
       return FileTransferResult(
           available: false,
+          ok: false,
+          error: outcome.error,
+          message: outcome.message);
+    }
+    // A host refusal arrives as an error with no payload; pass it on as the refusal it is.
+    if (outcome.error.isNotEmpty) {
+      return FileTransferResult(
+          available: true,
           ok: false,
           error: outcome.error,
           message: outcome.message);

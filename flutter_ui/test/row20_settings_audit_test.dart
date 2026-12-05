@@ -131,6 +131,6 @@ void main() {
 
   // Network scan settings: row20_scan_settings_card_test.dart. Job retention: row20_job_retention_card_test.dart.
   // The diagnostics entry was never missing: see the test above.
-  test('Row20_3GapSeparateExportSettingsImportSettingsAndPrinterProfilesFiles', () {},
-      skip: 'Host exportData kinds today: printersJson, jobsCsv, jobsJson, jobsHtml, backup. No settings-only or profiles-only kind; secret-free export is a host guarantee not provable in Dart');
+  // Row 20.3 exports and settings import: row20_3_export_kinds_test.dart. Restoring a backup or printers file
+  // refuses an unknown formatVersion in the host (ExportRules, unit-tested, not run); Dart only shows the refusal.
 }
