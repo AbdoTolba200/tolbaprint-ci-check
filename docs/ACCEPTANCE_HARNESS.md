@@ -10,6 +10,38 @@ someone un-ignores it on that hardware.
 Current status of every row below: see the generated matrix page. This document describes the
 harness, not its state, and a status sentence here would be wrong within a day.
 
+## What runs, and what a green build covers
+
+CI runs `:app:testDebugUnitTest`, which is the JVM suite. It does not run `androidTest`: there is
+no `connectedAndroidTest` step and no emulator job. So a green build means the JVM suite is green
+and nothing more, and no row whose only evidence is an `androidTest` can become verified by waiting.
+
+Nine of the eighteen `@Test` methods here are hardware-only and carry an `@Ignore` naming the device
+requirement. They close when the owner runs them on his own phone, and they are listed here so a
+missing verification reads as "not run yet" rather than as a gap nobody noticed:
+`aDocumentFromAnotherAppPrintsThroughTheFramework` (24.34),
+`flutterKotlinAndRustShareOneIdAfterARealPrint` (38.16),
+`tappingADiscoveredPrinterTransitionsTheUiOnHardware` (38.17),
+`realPrinterTraysAreRecordedWithTheirSourceAndGuarded` (38.18),
+`aRealInterruptedJobResumesWithoutReprintingConfirmedPages` (38.19),
+`aRealJobReportsStateAtCopyAndPageLevel` (38.20),
+`conversionGateMatchesTheActualDevice` (38.21),
+`aRealRawJobNeverClaimsPrinterEvidence` (38.22),
+`acceptanceMatrixRunsOnTheNamedDeviceSet` (38.23).
+
+The other nine need the Android framework but not hardware, so they are candidates for Robolectric
+in the existing JVM CI: the three 24.34 entry-point and permission assertions, 38.16's
+`oneTraceIdTiesTrackingEngineToRoomJobRowAndStateLog`, 38.17's
+`selectingAPrinterReallyTransitionsTheSetupState`, 38.18's
+`manualTrayIsChosenAgainstDocumentedConstraints`, 38.21's
+`conversionIsNamedAndAnnouncedBeforeItHappens`, and 38.22's
+`plaintextTransportsAreShownAsPlaintextWithTheReason` and
+`deliveryWithoutPrinterEvidenceIsShownAsUnconfirmedNeverPrinted`. Moving them is not done yet.
+
+Skip survey: 3 Dart `skip:` and 24 Kotlin `@Ignore` against roughly 4,090 test methods. Under one
+percent, so the rule is "check the annotation", not "distrust the tests" - but they cluster in the
+rows most likely to be claimed done, which is where a false closed would hide.
+
 ## 38.16 - unified job identity and state log across Flutter, Kotlin and Rust
 
 Test: `Row38_16UnifiedJobIdentityTest`.
