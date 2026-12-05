@@ -422,7 +422,7 @@ class AppDatabaseMigrationTest {
                     // on the first indexed column. Substitute the entity's own table name.
                     statements += createSql.replace(
                         "\${TABLE_NAME}",
-                        "`${entity.getString("tableName")}`",
+                        entity.getString("tableName"),
                     )
                 } else {
                     val unique = if (index.optBoolean("unique")) "UNIQUE " else ""
