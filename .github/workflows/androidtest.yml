@@ -1,0 +1,160 @@
+# Instrumented acceptance tests on an API 34 emulator.
+#
+# Why this exists: ten files sit under app/src/androidTest, eight of them the acceptance tests for
+# rows 38.16 to 38.23, and until this workflow nothing ran them. ci.yml runs cargo test, flutter
+# test and :app:testDebugUnitTest - none of which touches androidTest - and the emulator jobs in
+# emulator-smoke.yml and printer-sim.yml do not trigger on ci-scratch. Those six spec rows could
+# not be proven by the android job however green it went.
+#
+# Read a red here correctly before debugging the emulator: these ten files have never been
+# compiled. No workflow has ever run connectedAndroidTest in this repository's history, so the
+# first run is likely to fail at compile of the androidTest sources, and that is information about
+# the tests, not a broken job. A compile failure is still a failure of this job - it just is not an
+# emulator problem. Do not edit, disable or delete any of those files to make this green: they are
+# the only proof those rows can ever have.
+#
+# It does not run on every push. It runs when app/src/androidTest changes, when this file changes,
+# and on workflow_dispatch, which is how a batch run asks for it. A flaky job that runs constantly
+# teaches everyone to ignore red, which is worse than no job.
+name: androidtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-scratch]
+    paths:
+      - "app/src/androidTest/**"
+      - ".github/workflows/androidtest.yml"
+
+concurrency:
+  group: androidtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Restore only, never save: this job reuses the key ci.yml's android job populates, so it
+      # adds no new dependency download and no new Maven Central 429 surface. If the cache is cold
+      # this job downloads once and still leaves the saving to ci.yml.
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+
+      # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists
+      # after pub get (the folder is gitignored).
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
+
+      # Compiled before the emulator boots, so a compile failure of the androidTest sources fails
+      # in under a minute and never burns five minutes booting a device for nothing.
+      - name: Compile the app and its instrumented tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --no-daemon
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            ./gradlew :app:connectedDebugAndroidTest --console=plain --no-daemon
+
+      # Per class, so a red names Row38_18TrayConstraintsTest rather than only the job.
+      - name: Per-class results
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import glob, os, sys, xml.etree.ElementTree as ET
+          files = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
+          lines, total_t = total_f, total_e, total_s = [], 0, 0, 0, 0
+          for f in files:
+              try:
+                  r = ET.parse(f).getroot()
+              except Exception as exc:
+                  lines.append(f'| {os.path.basename(f)} | unreadable: {exc} |  |  |')
+                  continue
+              # A single suite or a <testsuites> wrapper, depending on the AGP version.
+              suites = [r] if r.tag == 'testsuite' else list(r)
+              for s in suites:
+                  if s.tag != 'testsuite':
+                      continue
+                  t = int(s.get('tests', 0)); fl = int(s.get('failures', 0))
+                  er = int(s.get('errors', 0)); sk = int(s.get('skipped', 0))
+                  total_t += t; total_f += fl; total_e += er; total_s += sk
+                  verdict = 'PASS' if (fl + er) == 0 else 'FAIL'
+                  lines.append(f'| {s.get("name", os.path.basename(f))} | {verdict} | {t} | {fl + er} | {sk} |')
+          out = ['### Instrumented tests (connectedDebugAndroidTest)', '',
+                 '| class | verdict | tests | failed | skipped |', '|---|---|---|---|---|'] + lines
+          out += ['', f'**{len(files)} result files, {total_t} tests, {total_f + total_e} failed, {total_s} skipped.**']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as fh:
+              fh.write('\n'.join(out) + '\n')
+          print('\n'.join(out))
+          if total_t == 0:
+              print('::error title=No instrumented test executed::0 tests executed - connectedAndroidTest '
+                    'produced no result XML, so this job proves nothing about androidTest. This is NOT a '
+                    'pass and NOT a test failure. Check the compile step and the emulator step.')
+              sys.exit(1)
+          if total_f + total_e > 0:
+              sys.exit(1)
+          PYEOF
+
+      - name: Upload instrumented results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-results
+          path: |
+            app/build/outputs/androidTest-results/**
+            app/build/reports/androidTests/**
+          if-no-files-found: warn
