@@ -289,8 +289,7 @@ object PrintRecoveryPlanner {
         if (duplicateRisk) {
             reasons += Reason(
                 "UNKNOWN_UNITS",
-                "${unknown.size} وحدة قد تكون خرجت من الطابعة ولم تتأكد. لن أعيدها تلقائيًا؛ " +
-                    "إعادة إرسالها قد تطبع نسخة مكررة.",
+                unknownUnitsReasonAr(unknown.size),
                 null
             )
         }
@@ -427,6 +426,28 @@ object PrintRecoveryPlanner {
                 else -> unit
             }
         }
+
+    /**
+     * 34.4: why a plan with uncertain units is shaped the way it is, with the count written out.
+     *
+     * Arabic does not take a bare "وحدة" with a number: the counted noun, the verb that agrees with it and
+     * the pronoun that follows all change with the count. Substituting the number into one template is what
+     * produces "1 وحدة" and "2 وحدة" - and this sentence is shown directly above the Dart surface's own
+     * sentence about the same units, so the two have to agree with each other as well as with the grammar.
+     * duplicateRisk is true only when the uncertain list is not empty, so there is no zero case to word.
+     *
+     * Internal rather than private so a test can assert the sentence itself without building a whole plan.
+     */
+    internal fun unknownUnitsReasonAr(count: Int): String = when {
+        count == 1 -> "وحدة واحدة قد تكون خرجت من الطابعة ولم تتأكد. لن أعيدها تلقائيًا؛ " +
+            "إعادة إرسالها قد تطبع نسخة مكررة."
+        count == 2 -> "وحدتان قد تكونان خرجتا من الطابعة ولم تتأكدا. لن أعيدهما تلقائيًا؛ " +
+            "إعادة إرسالهما قد تطبع نسخة مكررة."
+        count in 3..10 -> "$count وحدات قد تكون خرجت من الطابعة ولم تتأكد. لن أعيدها تلقائيًا؛ " +
+            "إعادة إرسالها قد تطبع نسخة مكررة."
+        else -> "$count وحدة قد تكون خرجت من الطابعة ولم تتأكد. لن أعيدها تلقائيًا؛ " +
+            "إعادة إرسالها قد تطبع نسخة مكررة."
+    }
 
     /** The newest record for each unit wins; an older duplicate never overrides newer evidence. */
     private fun latestPerUnit(progress: List<UnitProgress>): List<UnitProgress> =
