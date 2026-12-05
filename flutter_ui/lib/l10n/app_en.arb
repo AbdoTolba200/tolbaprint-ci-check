@@ -364,6 +364,7 @@
   "settingsSavedPrinters": "Saved printers",
   "settingsPrintHistory": "Print history",
   "settingsWebServiceTile": "Local web service",
+  "jobFailureOpenDiagnostics": "Open full diagnostics",
   "settingsDiagnosticsTile": "Advanced diagnostics",
   "settingsHelpTile": "Help & support",
   "settingsGroupAi": "AI",

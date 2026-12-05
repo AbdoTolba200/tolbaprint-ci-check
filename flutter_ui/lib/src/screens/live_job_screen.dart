@@ -401,6 +401,19 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                             bridge: widget.bridge,
                             jobId: active.id,
                           ),
+                          // 50.49: the sentence above explains the failure; this
+                          // opens the full diagnostics for whoever wants the detail.
+                          if (widget.setSection != null) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton(
+                                key: const Key('job-failure-diagnostics'),
+                                onPressed: () => widget.setSection!(AppSection.diagnostics),
+                                child: Text(l10n.jobFailureOpenDiagnostics),
+                              ),
+                            ),
+                          ],
                         ],
                         if (hint.isNotEmpty) ...[
                           const SizedBox(height: 12),
