@@ -2001,7 +2001,6 @@ class _ConfirmCopiesRow extends StatelessWidget {
 /// has no per-document count to change.
 class _JobDocumentRow extends StatelessWidget {
   const _JobDocumentRow({
-    super.key,
     required this.index,
     required this.name,
     required this.copies,
