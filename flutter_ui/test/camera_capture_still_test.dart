@@ -99,15 +99,20 @@ void main() {
         final img = await rec.endRecording().toImage(40, 20);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         await File(src).writeAsBytes(png!.buffer.asUint8List());
-        final out = await cropStillToFile(srcPath: src, crop: const CropRect(0.5, 0, 1, 1));
+        final out = await cropStillToFile(srcPath: src, crop: const CropRect(0, 0, 0.5, 1));
         expect((out.width, out.height), (20, 20));
         expect(out.path, '${dir.path}/shot-screen.png');
         final decoded = await ui.instantiateImageCodec(await File(out.path).readAsBytes());
         final frame = await decoded.getNextFrame();
         expect((frame.image.width, frame.image.height), (20, 20));
+        // Probe the middle of the output, not index 0. cropStillToFile draws with
+        // FilterQuality.high, so the output column that sits on the source's red/blue
+        // boundary is resampled and keeps a little of the red: index 0 reads blue 241
+        // and red 14. The middle of the crop is what proves which half was taken.
         final px = await frame.image.toByteData();
-        expect(px!.getUint8(2), 0xFF, reason: 'blue half only');
-        expect(px.getUint8(0), 0x00);
+        const mid = (10 * 20 + 10) * 4;
+        expect(px!.getUint8(mid + 2), 0xFF, reason: 'blue half only');
+        expect(px.getUint8(mid), 0x00, reason: 'no red in the chosen half');
         await dir.delete(recursive: true);
       });
     });

@@ -706,36 +706,42 @@ class _HistoryJobCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
-                    if (_truthfulChipLabel(l10n, job) != null) ...[
-                      const SizedBox(height: 6),
-                      Builder(
-                        builder: (context) {
-                          final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
-                          final chipColor = confirmed
-                              ? TolbaColors.primary
-                              : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
-                          return Container(
-                            key: const Key('job-chip'),
-                            constraints: const BoxConstraints(maxWidth: 170),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: chipColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(100),
-                            ),
-                            child: Text(
-                              _truthfulChipLabel(l10n, job)!,
-                              style: TextStyle(
-                                  color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
-                            ),
-                          );
-                        },
-                      ),
+                // The badge column carries the chip, whose own maxWidth is 170. In a
+                // 230-wide card that is 64 + 16 + 170 = 250, twenty pixels of overflow.
+                // Flexible lets the column take what is left (150 at 320) instead of
+                // its natural width, so the chip wraps rather than the row overflowing.
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                      if (_truthfulChipLabel(l10n, job) != null) ...[
+                        const SizedBox(height: 6),
+                        Builder(
+                          builder: (context) {
+                            final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
+                            final chipColor = confirmed
+                                ? TolbaColors.primary
+                                : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+                            return Container(
+                              key: const Key('job-chip'),
+                              constraints: const BoxConstraints(maxWidth: 170),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: chipColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(100),
+                              ),
+                              child: Text(
+                                _truthfulChipLabel(l10n, job)!,
+                                style: TextStyle(
+                                    color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ],
             ),
