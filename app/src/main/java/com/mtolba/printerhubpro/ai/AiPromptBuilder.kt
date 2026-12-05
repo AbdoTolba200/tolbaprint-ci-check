@@ -40,11 +40,13 @@ class AiPromptBuilder {
             appendLine("You must stay inside the scope of TolbaPrint: printers, discovery, setup, protocols, local web console, job flow, diagnostics, and safe print recommendations.")
             appendLine("Do not answer unrelated general knowledge questions.")
             appendLine("If the answer needs facts not present in the snapshots below, say that the current TolbaPrint data does not confirm it yet.")
+            ArabicAnswerLayout.lines.forEach { appendLine(it) }
             appendLine()
             appendLine("Conversation snapshot:")
             appendLine(request.toJson().toString())
             appendLine()
-            appendLine("Answer the user's latest message clearly in Arabic.")
+            appendLine("Answer the user's latest message in the language they wrote in.")
+            appendLine("If the message is ambiguous or mixed, answer in Arabic.")
         }, request.printer?.redactLiterals.orEmpty())
     }
 
