@@ -40,7 +40,7 @@ use super::subnet_choice::{choose_sweep_range, NetworkInterface, SubnetChoice};
 /// Everything Kotlin sends, and nothing else. Facts only: each field is something
 /// the platform reported or the user set, never a conclusion drawn from them.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AndroidFacts {
     /// The interface list, in the platform's own terms. `isDefault` is required on
     /// each entry: an omitted flag reads as "no interface carries the active
@@ -58,7 +58,7 @@ pub struct AndroidFacts {
 
 /// The network the phone is on, as the platform reports it.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetworkFacts {
     /// The platform's network kind, carried through: this layer does not map it.
     pub kind: String,
@@ -70,7 +70,7 @@ pub struct NetworkFacts {
 
 /// The settings that bound the work.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkBounds {
     /// Milliseconds per probe, already repaired by the settings layer.
     pub timeout_ms: u32,
@@ -457,6 +457,149 @@ mod tests {
         let wire = serde_json::to_string(&report).unwrap();
         assert!(!wire.contains("answer"), "wire: {}", wire);
         assert!(!wire.contains("printerAttributes"));
+    }
+
+
+    // -----------------------------------------------------------------------
+    // The shape guard. A test that asserts named keys one at a time goes red
+    // for a rename of a key it names and stays green for a rename of one it
+    // does not, and for any addition. These compare the whole key set.
+    // -----------------------------------------------------------------------
+
+    const FACTS_KEYS: &[&str] = &["interfaces", "network", "settings", "storedPrefix", "sweepOverride"];
+    const NETWORK_KEYS: &[&str] = &["confirmed", "kind", "noticeAcknowledged"];
+    const SETTINGS_KEYS: &[&str] = &["channels", "endHost", "startHost", "timeoutMs"];
+    const INTERFACE_KEYS: &[&str] = &["addresses", "isDefault", "isUp", "name"];
+    // Sorted, which is why the order below is not the order the struct declares.
+    const ADDRESS_KEYS: &[&str] = &["address", "prefixLen"];
+    const PLAN_OK_KEYS: &[&str] = &[
+        "channels", "endHost", "interface", "narrowed", "networkKind", "note", "ok", "prefix",
+        "source", "startHost", "timeoutMs",
+    ];
+    const PLAN_REFUSED_KEYS: &[&str] = &[
+        "addressesSeen", "channels", "interfacesSeen", "networkKind", "note", "ok", "reason",
+        "timeoutMs",
+    ];
+
+    fn sorted_keys(value: &serde_json::Value) -> Vec<String> {
+        let mut keys: Vec<String> = value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    fn as_strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn the_facts_key_set_is_exactly_the_list_the_rust_side_accepts() {
+        let facts: serde_json::Value =
+            serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+        assert_eq!(sorted_keys(&facts), as_strings(FACTS_KEYS));
+        assert_eq!(sorted_keys(&facts["network"]), as_strings(NETWORK_KEYS));
+        assert_eq!(sorted_keys(&facts["settings"]), as_strings(SETTINGS_KEYS));
+        assert_eq!(sorted_keys(&facts["interfaces"][0]), as_strings(INTERFACE_KEYS));
+        assert_eq!(
+            sorted_keys(&facts["interfaces"][0]["addresses"][0]),
+            as_strings(ADDRESS_KEYS)
+        );
+    }
+
+    #[test]
+    fn adding_a_key_to_the_facts_is_rejected() {
+        // A reader that tolerates an extra key is a reader that silently accepts a
+        // field nobody agreed to, so an addition has to fail like a rename does.
+        for extra in ["extra", "sweepover", "interface", "addresses"] {
+            let mut facts: serde_json::Value =
+                serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+            facts[extra] = json!(1);
+            let plan: serde_json::Value =
+                serde_json::from_str(&scan_plan_json(&facts.to_string())).unwrap();
+            assert_eq!(plan["ok"], json!(false), "adding {:?} must fail", extra);
+            assert_eq!(plan["reason"], json!("unreadableFacts"), "adding {:?}", extra);
+        }
+        // The same at each nested level.
+        for path in [0usize, 1, 2] {
+            let mut facts: serde_json::Value =
+                serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+            let target = match path {
+                0 => &mut facts["network"],
+                1 => &mut facts["settings"],
+                _ => &mut facts["interfaces"][0],
+            };
+            target["extra"] = json!(1);
+            let plan: serde_json::Value =
+                serde_json::from_str(&scan_plan_json(&facts.to_string())).unwrap();
+            assert_eq!(plan["reason"], json!("unreadableFacts"), "nested level {}", path);
+        }
+    }
+
+    #[test]
+    fn removing_a_required_facts_key_is_rejected() {
+        for key in ["interfaces", "network", "settings"] {
+            let mut facts: serde_json::Value =
+                serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+            facts.as_object_mut().unwrap().remove(key);
+            let plan: serde_json::Value =
+                serde_json::from_str(&scan_plan_json(&facts.to_string())).unwrap();
+            assert_eq!(plan["reason"], json!("unreadableFacts"), "removing {:?}", key);
+        }
+        for key in ["kind", "confirmed", "noticeAcknowledged"] {
+            let mut facts: serde_json::Value =
+                serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+            facts["network"].as_object_mut().unwrap().remove(key);
+            let plan: serde_json::Value =
+                serde_json::from_str(&scan_plan_json(&facts.to_string())).unwrap();
+            assert_eq!(plan["reason"], json!("unreadableFacts"), "removing network.{}", key);
+        }
+        for key in ["timeoutMs", "startHost", "endHost", "channels"] {
+            let mut facts: serde_json::Value =
+                serde_json::from_str(&facts_json(EMULATOR, "null", "null")).unwrap();
+            facts["settings"].as_object_mut().unwrap().remove(key);
+            let plan: serde_json::Value =
+                serde_json::from_str(&scan_plan_json(&facts.to_string())).unwrap();
+            assert_eq!(plan["reason"], json!("unreadableFacts"), "removing settings.{}", key);
+        }
+    }
+
+    #[test]
+    fn the_plan_key_set_on_the_ok_path_is_exactly_this_list() {
+        let plan: serde_json::Value =
+            serde_json::from_str(&scan_plan_json(&facts_json(EMULATOR, "null", "null"))).unwrap();
+        assert_eq!(sorted_keys(&plan), as_strings(PLAN_OK_KEYS));
+    }
+
+    #[test]
+    fn the_plan_key_set_on_the_refusal_path_is_exactly_this_list() {
+        let plan: serde_json::Value =
+            serde_json::from_str(&scan_plan_json(&facts_json(NO_DEFAULT, "null", "null"))).unwrap();
+        assert_eq!(sorted_keys(&plan), as_strings(PLAN_REFUSED_KEYS));
+    }
+
+    #[test]
+    fn a_refusal_and_a_plan_do_not_share_a_shape() {
+        // The rule the refusal exists for - a facts mistake and a network with no
+        // printers must not look the same - pinned by the key sets rather than by a
+        // reason string someone can reword.
+        let ok: serde_json::Value =
+            serde_json::from_str(&scan_plan_json(&facts_json(EMULATOR, "null", "null"))).unwrap();
+        let refused: serde_json::Value =
+            serde_json::from_str(&scan_plan_json(&facts_json(NO_DEFAULT, "null", "null"))).unwrap();
+        let ok_keys = sorted_keys(&ok);
+        let refused_keys = sorted_keys(&refused);
+        assert_ne!(ok_keys, refused_keys);
+        assert!(ok_keys.contains(&"prefix".to_string()));
+        assert!(!ok_keys.contains(&"reason".to_string()));
+        assert!(refused_keys.contains(&"reason".to_string()));
+        assert!(!refused_keys.contains(&"prefix".to_string()));
+        // And the failure of the call itself is a third shape again.
+        let unreadable: serde_json::Value = serde_json::from_str(&scan_plan_json("not json")).unwrap();
+        assert_eq!(sorted_keys(&unreadable), as_strings(&["detail", "ok", "reason"]));
     }
 
 }

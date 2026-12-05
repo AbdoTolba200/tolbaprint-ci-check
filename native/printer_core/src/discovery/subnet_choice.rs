@@ -29,7 +29,7 @@ use super::network_scanner::{is_private_subnet_prefix, normalize_subnet_prefix, 
 /// One address as the platform reported it, with the prefix length that goes
 /// with it. `prefix_len` is the netmask's, so a /24 arrives as 24.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InterfaceAddress {
     pub address: String,
     pub prefix_len: u8,
@@ -47,7 +47,7 @@ pub struct InterfaceAddress {
 /// and would turn a caller's mistake into a refusal that looks like a network
 /// problem.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetworkInterface {
     pub name: String,
     pub is_up: bool,
