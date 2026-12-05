@@ -286,7 +286,11 @@ jobs:
           script: |
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb logcat -c
-            adb shell am start -W -n com.mtolba.printerhubpro/.MainActivity
+            # The launcher activity is .FlutterFrontendActivity (AndroidManifest.xml). Starting
+            # .MainActivity drives the Compose shell instead: its Add printer and Saved printers
+            # screens are placeholders, and it has no network-trust confirmation, so repo.scanNow
+            # returns an empty list there by design.
+            adb shell am start -W -n com.mtolba.printerhubpro/.FlutterFrontendActivity
             sleep 10
             adb exec-out screencap -p > artifacts/01-launch.png
             bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
