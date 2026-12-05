@@ -42,43 +42,126 @@ const String _popDirectionalIsolate = '\u2069';
 /// between two such tokens stays inside the run ("HP LaserJet 400" is one run);
 /// white space at the edge of a run stays outside it. LTR strings are returned
 /// untouched: there is nothing to isolate.
+///
+/// Two refinements, each covered by a rendered-order test:
+/// - Sentence punctuation at the end of a run (. , : ; ! ?) stays outside the
+///   isolate, so a full stop keeps marking the end of the sentence instead of
+///   hanging on the end of a product name.
+/// - A balanced JSON object or array is one isolate even when it holds Arabic
+///   letters, so {"name":"طابعة"} is not cut in two at the Arabic word. If the
+///   brackets are not balanced by the end of the text the fragment is left to
+///   the ordinary rule, which is the behaviour before this refinement.
 String isolateBidiRuns(String text) {
   if (bidiDirectionOf(text) != TextDirection.rtl) return text;
-  final buffer = StringBuffer();
-  final pending = StringBuffer(); // white space seen inside a run, not yet placed
-  var insideRun = false;
-  for (final rune in text.runes) {
-    if (_isSpaceRune(rune)) {
-      if (insideRun) {
-        pending.writeCharCode(rune);
+  final r = text.runes.toList(growable: false);
+  final n = r.length;
+  final out = StringBuffer();
+  var copied = 0; // runes before this index are already in [out]
+  var i = 0;
+  while (i < n) {
+    if (!_startsRun(r, i)) {
+      i++;
+      continue;
+    }
+    final start = i;
+    var end = i; // last rune that belongs to the run
+    var j = i;
+    while (j < n) {
+      // A JSON block is only recognised where a token starts, so an unbalanced outer bracket
+      // leaves everything after it to the ordinary rule.
+      final tokenStart = j == start || _isSpaceRune(r[j - 1]);
+      final block = tokenStart && _isOpener(r[j]) ? _balancedEnd(r, j) : -1;
+      if (block != -1) {
+        end = block;
+        j = block + 1;
+      } else if (_isLtrRunRune(r[j])) {
+        end = j;
+        j++;
+      } else if (_isSpaceRune(r[j])) {
+        var k = j;
+        while (k < n && _isSpaceRune(r[k])) {
+          k++;
+        }
+        final next = k < n && (_isLtrRunRune(r[k]) || (_isOpener(r[k]) && _balancedEnd(r, k) != -1));
+        if (!next) break;
+        j = k;
       } else {
-        buffer.writeCharCode(rune);
+        break;
+      }
+    }
+    // Sentence punctuation at the end of the run belongs to the sentence.
+    while (end > start && _isTrailingPunctuation(r[end])) {
+      end--;
+    }
+    if (end == start && _isTrailingPunctuation(r[start])) {
+      i = j;
+      continue; // nothing but punctuation: no isolate at all
+    }
+    for (var k = copied; k < start; k++) {
+      out.writeCharCode(r[k]);
+    }
+    out.write(_firstStrongIsolate);
+    for (var k = start; k <= end; k++) {
+      out.writeCharCode(r[k]);
+    }
+    out.write(_popDirectionalIsolate);
+    copied = end + 1;
+    i = end + 1 > j ? end + 1 : j;
+  }
+  for (var k = copied; k < n; k++) {
+    out.writeCharCode(r[k]);
+  }
+  return out.toString();
+}
+
+bool _startsRun(List<int> r, int i) =>
+    (_isOpener(r[i]) && _balancedEnd(r, i) != -1) ||
+    (_isLtrRunRune(r[i]) && !_isTrailingPunctuation(r[i]));
+
+bool _isOpener(int c) => c == 0x7B || c == 0x5B; // { [
+
+bool _isTrailingPunctuation(int c) =>
+    c == 0x2E || c == 0x2C || c == 0x3A || c == 0x3B || c == 0x21 || c == 0x3F; // . , : ; ! ?
+
+/// The index of the bracket that closes the one at [open], or -1. A depth
+/// counter: nested objects and arrays count, a bracket inside a double-quoted
+/// string does not, and a backslash escapes the next character inside a string.
+/// Anything unbalanced by the end of the text is -1.
+int _balancedEnd(List<int> r, int open) {
+  var depth = 0;
+  var inString = false;
+  for (var i = open; i < r.length; i++) {
+    final c = r[i];
+    if (inString) {
+      if (c == 0x5C) {
+        i++; // escaped character
+      } else if (c == 0x22) {
+        inString = false;
       }
       continue;
     }
-    final partOfRun = _isLtrRunRune(rune);
-    if (partOfRun) {
-      if (!insideRun) {
-        buffer.write(_firstStrongIsolate);
-        insideRun = true;
-      } else {
-        buffer.write(pending);
-        pending.clear();
-      }
-    } else if (insideRun) {
-      buffer.write(_popDirectionalIsolate);
-      buffer.write(pending);
-      pending.clear();
-      insideRun = false;
+    if (c == 0x22) {
+      inString = true;
+    } else if (c == 0x7B || c == 0x5B) {
+      depth++;
+    } else if (c == 0x7D || c == 0x5D) {
+      depth--;
+      if (depth == 0) return i;
+      if (depth < 0) return -1;
     }
-    buffer.writeCharCode(rune);
   }
-  if (insideRun) {
-    buffer.write(_popDirectionalIsolate);
-    buffer.write(pending);
-  }
-  return buffer.toString();
+  return -1;
 }
+
+/// A value that goes into a sentence as a placeholder (a printer name, an
+/// address, a path, an exception message): wrapped in one isolate so it keeps its
+/// own order and cannot reorder the words around it, whatever the sentence's
+/// language is. Apply it where the value is passed to the l10n function, not in
+/// the arb. Display only: never use the result as a key, copy it to the
+/// clipboard, or send it to the host. The mark is invisible and would travel with
+/// it. An empty value stays empty.
+String isolateValue(String value) =>
+    value.isEmpty ? value : '$_firstStrongIsolate$value$_popDirectionalIsolate';
 
 bool _isSpaceRune(int c) => c == 0x20 || c == 0x0A || c == 0x09 || c == 0x0D;
 
