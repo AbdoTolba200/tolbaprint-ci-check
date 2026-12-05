@@ -132,6 +132,7 @@ const Map<String, Map<String, String>> _qr = {
   'PRIORITY': {'ar': 'الأولوية', 'en': 'Priority'},
   'SCHEDULE': {'ar': 'الجدولة', 'en': 'Schedule'},
   'PAUSE': {'ar': 'الإيقاف المؤقت', 'en': 'Pause'},
+  'CANCEL': {'ar': 'الإلغاء', 'en': 'Cancel'},
   'notSupported': {'ar': 'غير مدعوم', 'en': 'not supported'},
 };
 
@@ -143,6 +144,28 @@ String queueRefusalText(QueueRefusalVm r, String lang) {
   if (r.hasReason) return '$label: ${r.reason}';
   final code = r.code.isEmpty ? '' : ' (${r.code})';
   return '$label: ${_qr['notSupported']![l]}$code';
+}
+
+/// What getQueueRows answered: the rows, and the operations the queue refuses as unsupported (top-level, beside the
+/// rows). [refusals] is empty when the host sent none, which says nothing about whether it could have.
+class QueueSnapshotVm {
+  const QueueSnapshotVm({required this.rows, this.refusals = const []});
+  final List<QueueRowVm> rows;
+  final List<QueueRefusalVm> refusals;
+
+  QueueRefusalVm? refusalFor(String operation) => refusalForOperation(refusals, operation);
+
+  /// Reads the payload as the host sends it: a map with `rows` and `unsupportedOperations`, or a bare list of rows.
+  /// Null when there is no list of rows, which is not the same as an empty queue.
+  static QueueSnapshotVm? fromPayload(Object? raw) {
+    final list = raw is Map ? raw['rows'] : raw;
+    if (list is! List) return null;
+    return QueueSnapshotVm(
+      rows: [for (final e in list) if (e is Map) QueueRowVm.fromMap(e)],
+      // A bare list of rows is not a refusal list: only a payload map carries one.
+      refusals: raw is Map ? queueRefusalsFrom(raw) : const [],
+    );
+  }
 }
 List<JobDetailLineVm> jobDetailLinesFrom(Object? raw) {
   final list = raw is Map ? raw['lines'] : raw;

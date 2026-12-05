@@ -1877,3 +1877,29 @@ class WebServiceOpResult {
             : null,
       );
 }
+
+/// Row 43.1: the account id and accounting user id a printer usually wants, as the host stores them.
+///
+/// Neither value is a secret, and neither is the secure-print PIN: spec 43 keeps the PIN per job in
+/// memory only. [hasDefaults] is false when the host has nothing saved for this printer, and both
+/// strings are then null rather than empty, so "nothing saved" cannot be mistaken for "saved blank".
+class PrinterAccountingVm {
+  const PrinterAccountingVm({
+    required this.printerId,
+    required this.hasDefaults,
+    this.accountId,
+    this.accountingUserId,
+  });
+
+  final String printerId;
+  final bool hasDefaults;
+  final String? accountId;
+  final String? accountingUserId;
+
+  factory PrinterAccountingVm.fromMap(Map<dynamic, dynamic> map) => PrinterAccountingVm(
+        printerId: map['printerId']?.toString() ?? '',
+        hasDefaults: map['hasDefaults'] == true,
+        accountId: map['accountId']?.toString(),
+        accountingUserId: map['accountingUserId']?.toString(),
+      );
+}

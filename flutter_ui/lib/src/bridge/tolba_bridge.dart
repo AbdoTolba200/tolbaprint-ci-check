@@ -1309,13 +1309,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Row 33.1. Null when the host cannot answer, which is not the same as an empty queue.
-  Future<List<QueueRowVm>?> getQueueRows() async {
+  Future<List<QueueRowVm>?> getQueueRows() async => (await getQueueSnapshot())?.rows;
+
+  /// Row 33.1 and 33.3: the queue rows together with the operations the queue refuses as unsupported, each with the
+  /// code and reason the host sent. Null when the host cannot answer, as for [getQueueRows].
+  Future<QueueSnapshotVm?> getQueueSnapshot() async {
     if (kIsWeb) return null;
     try {
       final raw = await _channel.invokeMethod<Object?>('getQueueRows');
-      final list = raw is Map ? raw['rows'] : raw;
-      if (list is! List) return null;
-      return [for (final e in list) if (e is Map) QueueRowVm.fromMap(e)];
+      return QueueSnapshotVm.fromPayload(raw);
     } catch (_) {
       return null;
     }
@@ -2677,6 +2679,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final result = PrinterMutationResult.fromMap(outcome.payload);
     if (result.ok) await _tick();
     return result;
+  }
+
+  /// Row 43.1: the printer's saved accounting defaults. Null when the host has not answered; a VM
+  /// with hasDefaults false when it answered and has nothing saved. Never a secret.
+  Future<PrinterAccountingVm?> loadPrinterAccounting(String printerId) async {
+    final outcome = await _invokeOp('getPrinterAccountingDefaults', <String, dynamic>{
+      'printerId': printerId,
+    });
+    if (!outcome.available || outcome.payload == null) return null;
+    return PrinterAccountingVm.fromMap(outcome.payload!);
+  }
+
+  /// Row 43.1: saves the printer's accounting defaults. Returns null on success, or the host's code:
+  /// ACCOUNT_ID_INVALID, ACCOUNTING_USER_ID_INVALID, PRINTER_ID_BLANK or STORE_UNAVAILABLE.
+  Future<String?> savePrinterAccounting({
+    required String printerId,
+    required String accountId,
+    required String accountingUserId,
+  }) async {
+    final outcome = await _invokeOp('setPrinterAccountingDefaults', <String, dynamic>{
+      'printerId': printerId,
+      'accountId': accountId,
+      'accountingUserId': accountingUserId,
+    });
+    if (!outcome.available) return 'UNAVAILABLE';
+    final payload = outcome.payload;
+    if (payload != null && payload['ok'] == true) return null;
+    return payload?['error']?.toString() ?? 'UNKNOWN';
   }
 
   /// `pickPrinterImage` — opens the system photo picker and stores the chosen
