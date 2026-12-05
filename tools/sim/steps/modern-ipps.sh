@@ -102,6 +102,44 @@ tap_label() {
   return 1
 }
 
+tap_exact_label() {
+  # tap_exact_label <ar> <en>: exact text or description only, never a substring. The
+  # notification dialog's two buttons differ by one word - "Allow" sits inside "Don't
+  # allow", and "السماح" sits inside "عدم السماح" - so a substring tap there can deny the
+  # permission the step meant to grant.
+  local ar="$1" en="${2:-}" v
+  for v in "$ar" "$en"; do
+    [ -n "$v" ] || continue
+    ui tap-desc "$v" --exact > /dev/null 2>&1 && return 0
+    ui tap-text "$v" --exact > /dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+ensure_first_run_clear() {
+  # The launcher opens on first run: the system notification-permission dialog sits over
+  # the onboarding pages (screenshot 2026-12-05). Bounded to eight taps, then it stops and
+  # lets the next assertion fail with the screen it is actually looking at.
+  #
+  # [source] "Skip"/"تخطي" and "Next"/"التالي" are onbSkip and onbNext in
+  #   flutter_ui/lib/l10n/app_en.arb and app_ar.arb at 41dfad75, lines 213-214.
+  # [os] "Allow"/"السماح" are Android's own notification-permission buttons, not the app's.
+  #   "Allow" is in the 2026-12-05 screenshot; the Arabic pair is Android's standard
+  #   translation and has not been seen in a dump.
+  local i tapped=0
+  for i in 1 2 3 4 5 6 7 8; do
+    if tap_exact_label "السماح" "Allow"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    if tap_exact_label "تخطي" "Skip"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    if tap_exact_label "التالي" "Next"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    break
+  done
+  if [ "$tapped" -gt 0 ]; then
+    pass first-run "cleared $tapped first-run control(s): the notification permission dialog and/or onboarding"
+  fi
+  return 0
+}
+
+
 tap_nav() {
   # tap_nav <index>: the bottom bar.
   #
@@ -312,12 +350,15 @@ on the printer screen, so that screen was never shown"
 # --- the flow -------------------------------------------------------------
 
 preflight
+ensure_first_run_clear
 
 # 1. Discovery first: it needs no typing, and the core sweeps the private /24 the
 #    emulator sits in, so 10.0.2.2 is a candidate without any address being entered.
 soft_open_printers || fail modern-ipps "the Printers destination is not selectable: no \
 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched anywhere on \
-screen, so the bar could not be reached"
+screen. The first-run routine tried the permission dialog and onboarding first, \
+bounded to eight taps, so either the app never left first-run or the bar is drawn \
+differently"
 if ! try_discovery; then
   # 2. Manual add over IPPS, the transport this scenario is named for.
   if ! try_add_and_save ipps "$IPPS_PORT" IPPS; then

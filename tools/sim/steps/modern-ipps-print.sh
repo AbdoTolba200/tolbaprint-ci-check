@@ -77,6 +77,44 @@ tap_label() {
   return 1
 }
 
+tap_exact_label() {
+  # tap_exact_label <ar> <en>: exact text or description only, never a substring. The
+  # notification dialog's two buttons differ by one word - "Allow" sits inside "Don't
+  # allow", and "السماح" sits inside "عدم السماح" - so a substring tap there can deny the
+  # permission the step meant to grant.
+  local ar="$1" en="${2:-}" v
+  for v in "$ar" "$en"; do
+    [ -n "$v" ] || continue
+    ui tap-desc "$v" --exact > /dev/null 2>&1 && return 0
+    ui tap-text "$v" --exact > /dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+ensure_first_run_clear() {
+  # The launcher opens on first run: the system notification-permission dialog sits over
+  # the onboarding pages (screenshot 2026-12-05). Bounded to eight taps, then it stops and
+  # lets the next assertion fail with the screen it is actually looking at.
+  #
+  # [source] "Skip"/"تخطي" and "Next"/"التالي" are onbSkip and onbNext in
+  #   flutter_ui/lib/l10n/app_en.arb and app_ar.arb at 41dfad75, lines 213-214.
+  # [os] "Allow"/"السماح" are Android's own notification-permission buttons, not the app's.
+  #   "Allow" is in the 2026-12-05 screenshot; the Arabic pair is Android's standard
+  #   translation and has not been seen in a dump.
+  local i tapped=0
+  for i in 1 2 3 4 5 6 7 8; do
+    if tap_exact_label "السماح" "Allow"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    if tap_exact_label "تخطي" "Skip"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    if tap_exact_label "التالي" "Next"; then tapped=$((tapped + 1)); sleep 1; continue; fi
+    break
+  done
+  if [ "$tapped" -gt 0 ]; then
+    pass first-run "cleared $tapped first-run control(s): the notification permission dialog and/or onboarding"
+  fi
+  return 0
+}
+
+
 tap_nav() {
   # tap_nav <index>: the bottom bar.
   #
@@ -219,7 +257,7 @@ ensure_printer() {
   # then plain IPP on the same device so the print path can still be exercised while the
   # certificate is not pinned.
   if ! tap_nav 2; then
-    note "the Printers destination is not selectable: no 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched"
+    note "the Printers destination is not selectable: no 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched, after the first-run routine tried the dialog and onboarding first (bounded to eight taps)"
     return 1
   fi
   sleep 2
@@ -241,6 +279,7 @@ ensure_printer() {
 # --- the flow -------------------------------------------------------------
 
 preflight
+ensure_first_run_clear
 
 if ! ensure_printer; then
   fail modern-ipps-print "the modern device is not in the app: discovery found nothing, \
