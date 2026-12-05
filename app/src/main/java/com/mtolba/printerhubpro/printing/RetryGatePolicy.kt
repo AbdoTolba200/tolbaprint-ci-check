@@ -55,10 +55,14 @@ object RetryGatePolicy {
     fun gateFor(key: String?, checkpoint: JobCheckpoint?): RetryGate {
         if (key == null) return RetryGate.Clear
         val cp = checkpoint ?: return RetryGate.Clear
+        // Head folded INTERRUPTED_UNCERTAIN into UNKNOWN (JobCheckpointJournal maps the old stored stage to it), so
+        // UNKNOWN is the decision state. PRINTING is Blocked: ACCEPTED is already Blocked and PRINTING is further
+        // along the same road, so a second copy of a page that may already have come out stays impossible.
         return when (cp.stage) {
-            CheckpointStage.INTERRUPTED_UNCERTAIN -> RetryGate.DecisionRequired(key)
+            CheckpointStage.UNKNOWN -> RetryGate.DecisionRequired(key)
             CheckpointStage.SENDING,
             CheckpointStage.ACCEPTED,
+            CheckpointStage.PRINTING,
             CheckpointStage.COMPLETED -> RetryGate.Blocked(cp.stage)
             CheckpointStage.PREPARED,
             CheckpointStage.FAILED -> RetryGate.Clear
