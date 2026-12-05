@@ -252,7 +252,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                         else if (!outcome.ok || plan == null)
                           _emptyPlan(outcome, arabic, textPrimary, textSecondary)
                         else
-                          _planBody(plan, outcome!.evidenceGaps, arabic, textPrimary, textSecondary),
+                          _planBody(plan, outcome.evidenceGaps, arabic, textPrimary, textSecondary),
                         if (_notice != null) ...[
                           const SizedBox(height: TolbaSpacing.md),
                           Container(
