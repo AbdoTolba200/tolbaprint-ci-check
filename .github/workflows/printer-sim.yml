@@ -285,6 +285,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb shell pm grant com.mtolba.printerhubpro android.permission.POST_NOTIFICATIONS
             adb logcat -c
             # The launcher activity is .FlutterFrontendActivity (AndroidManifest.xml). Starting
             # .MainActivity drives the Compose shell instead: its Add printer and Saved printers
