@@ -90,7 +90,7 @@ class JobTransportClassificationTest {
     fun labelShowsWhatActuallyCarriedTheJob() {
         val cableJob = job(protocolUsed = "IPP", transport = "USB")
         assertEquals("USB", cableJob.transportOrProtocolLabel())
-        assertEquals("النقل", cableJob.transportOrProtocolLabelAr())
+        assertEquals("الاتصال", cableJob.transportOrProtocolLabelAr())
 
         val networkJob = job(protocolUsed = "IPP", transport = "NETWORK")
         assertEquals("IPP", networkJob.transportOrProtocolLabel())

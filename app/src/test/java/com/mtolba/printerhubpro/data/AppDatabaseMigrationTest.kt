@@ -8,7 +8,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.mtolba.printerhubpro.model.JobEventEntity
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -369,6 +371,211 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    /**
+     * Locates an exported schema bundle by version. Deliberately loud: the 21 -> 22 tests cannot be skipped,
+     * because a skipped test that would have caught a launch crash is worse than no test at all.
+     */
+    private fun locateSchemaFile(version: Int): File {
+        val relative = "schemas/com.mtolba.printerhubpro.data.AppDatabase/$version.json"
+        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        repeat(6) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) return candidate
+            dir = dir?.parentFile
+        }
+        error(
+            "Exported schema not found: $relative. The v21 -> v22 migration has no proof without it. " +
+                "Run :app:kaptDebugKotlin (or the CI android job) so Room exports it, commit the emitted file " +
+                "unmodified, and rerun this test."
+        )
+    }
+
+    /**
+     * Room's own CREATE statements for every entity and index in an exported bundle, read from the json rather
+     * than copied by hand: a fixture that disagrees with the real v21 schema would prove nothing.
+     */
+    private fun exportedCreateStatements(schemaFile: File): List<String> {
+        val root = JSONObject(schemaFile.readText())
+        val entities = root.getJSONObject("database").getJSONArray("entities")
+        val statements = mutableListOf<String>()
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            statements += entity.getString("createSql")
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (j in 0 until indices.length()) {
+                val index = indices.getJSONObject(j)
+                val createSql = index.optString("createSql")
+                if (createSql.isNotBlank()) {
+                    statements += createSql
+                } else {
+                    val unique = if (index.optBoolean("unique")) "UNIQUE " else ""
+                    val columnNames = index.getJSONArray("columnNames")
+                    val columns = (0 until columnNames.length()).joinToString(", ") { "`${columnNames.getString(it)}`" }
+                    statements += "CREATE ${unique}INDEX IF NOT EXISTS `${index.getString("name")}` " +
+                        "ON `${entity.getString("tableName")}` ($columns)"
+                }
+            }
+        }
+        return statements
+    }
+
+    /** Every column of a table, filled by declared affinity, with the given values overriding. */
+    private fun seedRow(db: SupportSQLiteDatabase, table: String, overrides: Map<String, String>) {
+        val columns = mutableListOf<Pair<String, String>>()
+        db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            val typeIdx = cursor.getColumnIndex("type")
+            while (cursor.moveToNext()) {
+                columns.add(cursor.getString(nameIdx) to cursor.getString(typeIdx))
+            }
+        }
+        assertTrue("$table must exist before seeding", columns.isNotEmpty())
+        val columnList = columns.joinToString(", ") { "`${it.first}`" }
+        val valueList = columns.joinToString(", ") { (column, type) ->
+            overrides[column] ?: if (type.contains("INT", ignoreCase = true)) "0" else "''"
+        }
+        db.execSQL("INSERT INTO `$table` ($columnList) VALUES ($valueList)")
+    }
+
+    private fun columnExists(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
+        db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIdx) == column) return true
+            }
+        }
+        return false
+    }
+
+    private fun createRawFixture(
+        name: String,
+        version: Int,
+        ddl: List<String>,
+        seedTable: String,
+        seedValues: Map<String, String>
+    ): SupportSQLiteDatabase {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(name)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        ddl.forEach(db::execSQL)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        // Upgrades from a raw fixture are performed by the code under test.
+                    }
+                })
+                .build()
+        )
+        val db = helper.writableDatabase
+        seedRow(db, seedTable, seedValues)
+        return db
+    }
+
+    /**
+     * The real 21 -> 22 proof. The v21 fixture is built from the exported 21.json (Room's own create statements),
+     * a job row is seeded, MIGRATION_21_22 runs, and the whole schema is compared table by table against the
+     * exported 22.json - the same validation MigrationTestHelper performs.
+     *
+     * Fails loudly, never skips, when either bundle is missing. See [locateSchemaFile].
+     */
+    @Test
+    fun migration21to22ValidatesAgainstExportedSchemas() {
+        val v22Database = SchemaBundle.deserialize(FileInputStream(locateSchemaFile(22))).database
+        val fixtureDdl = exportedCreateStatements(locateSchemaFile(21))
+
+        val fixture = createRawFixture(
+            name = SCHEMA_TEST_DB,
+            version = 21,
+            ddl = fixtureDdl,
+            seedTable = "print_jobs",
+            seedValues = mapOf("id" to "'seed-job-1'", "protocolUsed" to "'IPP'")
+        )
+        try {
+            assertTrue("the exported v21 fixture must contain print_jobs", tableExists(fixture, "print_jobs"))
+            assertFalse(
+                "print_jobs.transport must not exist before the migration",
+                columnExists(fixture, "print_jobs", "transport")
+            )
+        } finally {
+            fixture.close()
+        }
+
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val migrated = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(SCHEMA_TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        error("the v21 fixture must already exist; unexpected fresh create")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        assertEquals("the fixture must migrate from v21", 21, oldVersion)
+                        AppDatabase.MIGRATION_21_22.migrate(db)
+                    }
+                })
+                .build()
+        ).writableDatabase
+        try {
+            v22Database.entitiesByTableName.forEach { (tableName, entityBundle) ->
+                assertEquals(
+                    "Table $tableName does not match the exported v22 schema after MIGRATION_21_22",
+                    expectedTableInfo(entityBundle),
+                    TableInfo.read(migrated, tableName)
+                )
+            }
+            migrated.query("SELECT `protocolUsed`, `transport` FROM `print_jobs` WHERE `id` = 'seed-job-1'").use { cursor ->
+                assertTrue("the seeded v21 job must survive the migration", cursor.moveToFirst())
+                assertEquals("IPP", cursor.getString(0))
+                assertTrue("a job written before v22 must read as not recorded", cursor.isNull(1))
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
+    /**
+     * The same migration through Room itself: a raw v21 fixture opened at the current version with the registered
+     * chain, so Room validates the migrated schema against its compiled entities and the job DAO is usable after
+     * it. This is the "does it open" half; migration21to22ValidatesAgainstExportedSchemas is the "does it produce
+     * the exported schema" half.
+     */
+    @Test
+    fun migratedV21DatabaseOpensThroughRoomAndKeepsTheJob() {
+        val fixture = createRawFixture(
+            name = SCHEMA_OPEN_TEST_DB,
+            version = 21,
+            ddl = exportedCreateStatements(locateSchemaFile(21)),
+            seedTable = "print_jobs",
+            seedValues = mapOf("id" to "'seed-job-2'", "protocolUsed" to "'IPP'")
+        )
+        fixture.close()
+
+        val db = Room.databaseBuilder(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
+            AppDatabase::class.java,
+            SCHEMA_OPEN_TEST_DB
+        )
+            .addMigrations(*AppDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val job = kotlinx.coroutines.runBlocking { db.printJobDao().getById("seed-job-2") }
+            assertNotNull("the migrated job must be readable through Room", job)
+            assertEquals("IPP", job?.protocolUsed)
+            assertNull(
+                "a job written before v22 must read as not recorded, never as the network",
+                job?.transport
+            )
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun migrationChainCoversEveryVersionFromEightToCurrent() {
         assertEquals(
@@ -479,6 +686,8 @@ class AppDatabaseMigrationTest {
     companion object {
         private const val TEST_DB = "migration-test.db"
         private const val TRANSPORT_TEST_DB = "migration-transport-test.db"
+        private const val SCHEMA_TEST_DB = "migration-schema-test.db"
+        private const val SCHEMA_OPEN_TEST_DB = "migration-schema-open-test.db"
         private const val V8_VERSION = 8
         private const val TARGET_VERSION = 9
         private const val SEED_PRINTER_ID = "seed-printer-1"

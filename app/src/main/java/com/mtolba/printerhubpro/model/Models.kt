@@ -783,8 +783,8 @@ fun PrintJob.transportOrProtocolLabel(): String = when (JobTransport.storedOrNul
  */
 fun carrierLabelAr(protocolUsed: String, transport: JobTransport): String = when (transport) {
     JobTransport.NETWORK -> "بروتوكول $protocolUsed"
-    JobTransport.USB -> "النقل USB"
-    JobTransport.BLUETOOTH -> "النقل Bluetooth"
+    JobTransport.USB -> "الاتصال USB"
+    JobTransport.BLUETOOTH -> "الاتصال Bluetooth"
 }
 
 /**
@@ -792,7 +792,7 @@ fun carrierLabelAr(protocolUsed: String, transport: JobTransport): String = when
  * transport, so calling it a protocol would be a second lie on the same line.
  */
 fun PrintJob.transportOrProtocolLabelAr(): String = when (JobTransport.storedOrNull(transport)) {
-    JobTransport.USB, JobTransport.BLUETOOTH -> "النقل"
+    JobTransport.USB, JobTransport.BLUETOOTH -> "الاتصال"
     JobTransport.NETWORK, null -> "البروتوكول"
 }
 
