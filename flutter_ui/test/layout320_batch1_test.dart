@@ -48,8 +48,13 @@ void main() {
     return b;
   }
 
-  Future<void> run(WidgetTester t, String lang, double scale, Widget Function(TolbaBridge) screen,
-      {Size size = const Size(320, 640)}) async {
+  /// Pumps [screen] at [size] and returns the first layout exception, if any. The tree is torn
+  /// down afterwards unless [keepTree] is set, so a test can look at the widgets it rendered.
+  /// The exception is returned rather than asserted here: the caller's message is the one that
+  /// should carry it, and a bare expect() prints only the one-line summary, not the widget chain
+  /// that says which RenderFlex overflowed.
+  Future<Object?> run(WidgetTester t, String lang, double scale, Widget Function(TolbaBridge) screen,
+      {Size size = const Size(320, 640), bool keepTree = false}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
@@ -65,18 +70,22 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     await t.pump(const Duration(milliseconds: 300));
     final e = t.takeException();
-    await t.pumpWidget(const SizedBox());
-    b.dispose();
-    expect(e, isNull);
+    if (!keepTree) {
+      await t.pumpWidget(const SizedBox());
+      b.dispose();
+    }
+    return e;
   }
 
   for (final lang in ['en', 'ar']) {
     for (final scale in [1.0, 2.0]) {
       testWidgets('Layout320LiveJobHasNoLayoutException_${lang}_x$scale', (t) async {
-        await run(t, lang, scale, (b) => LiveJobScreen(bridge: b, setSection: (_) {}));
+        final e = await run(t, lang, scale, (b) => LiveJobScreen(bridge: b, setSection: (_) {}));
+        if (e != null) fail('$e');
       });
       testWidgets('Layout320JobHistoryHasNoLayoutException_${lang}_x$scale', (t) async {
-        await run(t, lang, scale, (b) => JobHistoryScreen(bridge: b, setSection: (_) {}));
+        final e = await run(t, lang, scale, (b) => JobHistoryScreen(bridge: b, setSection: (_) {}));
+        if (e != null) fail('$e');
       });
     }
   }
@@ -86,8 +95,10 @@ void main() {
   // label still fits on one line rather than wrapping or being clipped.
   for (final lang in ['en', 'ar']) {
     testWidgets('HistoryCardAtNormalPhoneWidth_$lang', (t) async {
-      await run(t, lang, 1.0, (b) => JobHistoryScreen(bridge: b, setSection: (_) {}),
-          size: const Size(411, 891));
+      final e = await run(t, lang, 1.0, (b) => JobHistoryScreen(bridge: b, setSection: (_) {}),
+          size: const Size(411, 891), keepTree: true);
+      // Nothing overflows at the width he actually holds either.
+      if (e != null) fail('$e');
       final chip = find.byKey(const Key('job-chip'));
       expect(chip, findsWidgets);
       final label = t.renderObject<RenderParagraph>(
