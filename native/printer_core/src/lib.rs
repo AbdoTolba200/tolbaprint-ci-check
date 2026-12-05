@@ -13,11 +13,9 @@ mod field_budget;
 #[allow(dead_code)]
 mod field_log;
 mod identity;
-#[doc(hidden)]
-pub mod ipp;
+mod ipp;
 mod merge;
-#[doc(hidden)]
-pub mod net;
+mod net;
 mod pjl;
 mod snmp;
 
@@ -453,6 +451,21 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     jni_guard(&mut env, "", |env| {
         let host_value = to_rust_string(env, host);
         env.new_string(last_seen_tls_fingerprint(&host_value, port)).unwrap().into_raw()
+    })
+}
+
+/// Spec 42: the last handshake to host:port as one JSON object (fingerprint, notAfter,
+/// expired, pinned, pinMismatch, code, pinnedFingerprint, presentedFingerprint).
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLastTlsStatus(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let host_value = to_rust_string(env, host);
+        env.new_string(ipp::last_tls_status_json(&host_value, port)).unwrap().into_raw()
     })
 }
 

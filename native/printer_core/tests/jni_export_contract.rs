@@ -96,3 +96,14 @@ fn query_capabilities_export_uses_full_jni_symbol() {
         "bare `extern \"C\" fn nativeQueryCapabilities` export reintroduced"
     );
 }
+
+#[test]
+fn tls_status_export_exists_under_the_full_jni_symbol() {
+    let source = lib_rs_source();
+    assert!(
+        source.contains(&format!(
+            "pub extern \"system\" fn {JNI_PREFIX}nativeIppLastTlsStatus"
+        )),
+        "RustNetBridge.nativeIppLastTlsStatus needs this export or the call throws UnsatisfiedLinkError"
+    );
+}

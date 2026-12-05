@@ -82,6 +82,14 @@ fn lookup_ipp_credentials(host: &str, port: i32) -> Option<(String, String)> {
 // handshake actually presented so the UI can show it before the user trusts it.
 static IPP_TLS_PINS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static IPP_TLS_SEEN: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+/// Spec 42.2/42.5: set when the last handshake presented a fingerprint different from the
+/// pinned one. The value is "<pinned>|<presented>". Removed again by a handshake that matches
+/// (or has no pin), and when the pin is cleared or replaced by the user.
+static IPP_TLS_MISMATCH: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+/// Stable machine-readable code for a changed certificate. The UI keys the mandatory warning
+/// on this string, never on the wording of an error message.
+pub const TLS_PIN_MISMATCH_CODE: &str = "TLS_PIN_MISMATCH";
 
 fn tls_map(cell: &'static OnceLock<Mutex<HashMap<String, String>>>) -> &'static Mutex<HashMap<String, String>> {
     cell.get_or_init(|| Mutex::new(HashMap::new()))
@@ -106,6 +114,13 @@ pub fn cert_sha256_hex(der: &[u8]) -> String {
     Sha256::digest(der).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A new pin (or clearing it) is the user answering the warning, so the old refusal no longer applies.
+fn clear_tls_mismatch(key: &str) {
+    if let Ok(mut guard) = tls_map(&IPP_TLS_MISMATCH).lock() {
+        guard.remove(key);
+    }
+}
+
 /// Registers a trusted fingerprint for host:port (empty string clears it).
 /// Returns false when a non-empty value is not a valid SHA-256 hex string.
 pub fn set_tls_pin(host: &str, port: i32, fingerprint: &str) -> bool {
@@ -113,10 +128,12 @@ pub fn set_tls_pin(host: &str, port: i32, fingerprint: &str) -> bool {
     let Ok(mut guard) = tls_map(&IPP_TLS_PINS).lock() else { return false };
     if fingerprint.trim().is_empty() {
         guard.remove(&key);
+        clear_tls_mismatch(&key);
         return true;
     }
     match normalize_fingerprint(fingerprint) {
         Some(fp) => {
+            clear_tls_mismatch(&key);
             guard.insert(key, fp);
             true
         }
@@ -242,6 +259,37 @@ pub fn last_seen_tls_fingerprint(host: &str, port: i32) -> String {
         .ok()
         .and_then(|g| g.get(&credential_key(host, port)).cloned())
         .unwrap_or_default()
+}
+
+/// Spec 42.5: `Some((pinned, presented))` when the last handshake to host:port was refused
+/// because the certificate no longer matches the pin; `None` otherwise.
+pub fn last_tls_pin_mismatch(host: &str, port: i32) -> Option<(String, String)> {
+    let text = tls_map(&IPP_TLS_MISMATCH)
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&credential_key(host, port)).cloned())?;
+    let (pinned, presented) = text.split_once('|')?;
+    Some((pinned.to_string(), presented.to_string()))
+}
+
+/// Everything the trust screen needs about the last handshake to host:port, as one JSON object:
+/// `fingerprint` (SHA-256 hex or ""), `notAfter` (RFC 3339 or ""), `expired` (true, false, or
+/// null when the date was never read; unknown is not "valid"), `pinned` (a pin is registered),
+/// `pinMismatch` (the certificate changed), `code` (TLS_PIN_MISMATCH or "") and the two
+/// fingerprints of a mismatch.
+pub fn last_tls_status_json(host: &str, port: i32) -> String {
+    let mismatch = last_tls_pin_mismatch(host, port);
+    serde_json::json!({
+        "fingerprint": last_seen_tls_fingerprint(host, port),
+        "notAfter": last_seen_tls_not_after(host, port),
+        "expired": last_seen_tls_expired(host, port),
+        "pinned": lookup_tls_pin(host, port).is_some(),
+        "pinMismatch": mismatch.is_some(),
+        "code": if mismatch.is_some() { TLS_PIN_MISMATCH_CODE } else { "" },
+        "pinnedFingerprint": mismatch.as_ref().map(|m| m.0.clone()).unwrap_or_default(),
+        "presentedFingerprint": mismatch.as_ref().map(|m| m.1.clone()).unwrap_or_default(),
+    })
+    .to_string()
 }
 
 fn base64_encode(input: &[u8]) -> String {
@@ -1889,10 +1937,20 @@ impl rustls::client::danger::ServerCertVerifier for PinnedCertVerifier {
             guard.insert(self.key.clone(), seen.clone());
         }
         match &self.expected {
-            Some(pin) if *pin != seen => Err(rustls::Error::General(format!(
-                "TLS certificate fingerprint mismatch (pinned {pin}, presented {seen})"
-            ))),
-            _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
+            Some(pin) if *pin != seen => {
+                if let Ok(mut guard) = tls_map(&IPP_TLS_MISMATCH).lock() {
+                    guard.insert(self.key.clone(), format!("{pin}|{seen}"));
+                }
+                Err(rustls::Error::General(format!(
+                    "{TLS_PIN_MISMATCH_CODE}: TLS certificate fingerprint mismatch (pinned {pin}, presented {seen})"
+                )))
+            }
+            _ => {
+                if let Ok(mut guard) = tls_map(&IPP_TLS_MISMATCH).lock() {
+                    guard.remove(&self.key);
+                }
+                Ok(rustls::client::danger::ServerCertVerified::assertion())
+            }
         }
     }
 
@@ -4073,6 +4131,100 @@ mod tls_refusal_fingerprint_tests {
             result.reason
         );
         assert_eq!(seen, EXPECTED_FP, "fingerprint is not the certificate served");
+    }
+
+    // ---- Spec 42.2 / 42.5: a changed certificate is a distinct, keyable refusal ----------
+
+    fn wrong_fingerprint() -> String {
+        "ab".repeat(32)
+    }
+
+    #[test]
+    fn row_42_5_a_changed_certificate_is_refused_with_a_stable_code() {
+        let port = self_signed_server();
+        assert!(set_tls_pin("127.0.0.1", port as i32, &wrong_fingerprint()));
+        let result = print_job(
+            input(port),
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-DOCUMENT-BYTES",
+            1,
+            IppJobOptions::default(),
+            "TEST_TLS_MISMATCH",
+        );
+        assert_eq!(result.outcome, "failed", "reason: {}", result.reason);
+        assert!(
+            result.reason.contains(TLS_PIN_MISMATCH_CODE),
+            "the refusal must carry the stable code, reason: {}",
+            result.reason
+        );
+        let (pinned, presented) = last_tls_pin_mismatch("127.0.0.1", port as i32)
+            .expect("the mismatch must be recorded for the warning screen");
+        assert_eq!(pinned, wrong_fingerprint());
+        assert_eq!(presented, EXPECTED_FP);
+        let status: serde_json::Value =
+            serde_json::from_str(&last_tls_status_json("127.0.0.1", port as i32)).unwrap();
+        assert_eq!(status["pinMismatch"], true);
+        assert_eq!(status["code"], TLS_PIN_MISMATCH_CODE);
+        assert_eq!(status["pinned"], true);
+        assert_eq!(status["fingerprint"], EXPECTED_FP);
+        assert_eq!(status["presentedFingerprint"], EXPECTED_FP);
+        assert_eq!(status["pinnedFingerprint"], wrong_fingerprint());
+        assert!(status["notAfter"].as_str().unwrap().len() > 10);
+        assert!(status["expired"].is_boolean());
+    }
+
+    #[test]
+    fn row_42_5_the_user_re_trusting_the_new_certificate_clears_the_warning() {
+        let port = self_signed_server();
+        assert!(set_tls_pin("127.0.0.1", port as i32, &wrong_fingerprint()));
+        let _ = print_job(
+            input(port),
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-DOCUMENT-BYTES",
+            1,
+            IppJobOptions::default(),
+            "TEST_TLS_MISMATCH_2",
+        );
+        assert!(last_tls_pin_mismatch("127.0.0.1", port as i32).is_some());
+        assert!(set_tls_pin("127.0.0.1", port as i32, EXPECTED_FP));
+        assert!(
+            last_tls_pin_mismatch("127.0.0.1", port as i32).is_none(),
+            "setting a new pin is the user's answer to the warning"
+        );
+        let status: serde_json::Value =
+            serde_json::from_str(&last_tls_status_json("127.0.0.1", port as i32)).unwrap();
+        assert_eq!(status["pinMismatch"], false);
+        assert_eq!(status["code"], "");
+    }
+
+    #[test]
+    fn row_42_5_a_matching_pin_is_not_a_mismatch() {
+        let port = self_signed_server();
+        assert!(set_tls_pin("127.0.0.1", port as i32, EXPECTED_FP));
+        let _ = print_job(
+            input(port),
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-DOCUMENT-BYTES",
+            1,
+            IppJobOptions::default(),
+            "TEST_TLS_MATCH",
+        );
+        assert!(last_tls_pin_mismatch("127.0.0.1", port as i32).is_none());
+        assert_eq!(last_seen_tls_fingerprint("127.0.0.1", port as i32), EXPECTED_FP);
+    }
+
+    #[test]
+    fn row_42_2_status_for_a_host_never_contacted_reports_unknown_not_valid() {
+        let status: serde_json::Value =
+            serde_json::from_str(&last_tls_status_json("status-never-seen.local", 631)).unwrap();
+        assert_eq!(status["fingerprint"], "");
+        assert_eq!(status["notAfter"], "");
+        assert!(status["expired"].is_null(), "unknown expiry must not read as valid or expired");
+        assert_eq!(status["pinned"], false);
+        assert_eq!(status["pinMismatch"], false);
     }
 }
 

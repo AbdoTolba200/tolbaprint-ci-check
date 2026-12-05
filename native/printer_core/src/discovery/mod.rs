@@ -13,6 +13,7 @@ pub mod evidence_model;
 pub mod network_scanner;
 pub mod port_prober;
 pub mod protocol_detector;
+pub mod scan_policy;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ impl Default for DiscoveryConfig {
         Self {
             subnet: "192.168.1".to_string(),
             start_host: 1,
-            end_host: 255,
+            end_host: 254,
             timeout_ms: 350,
             enable_snmp: true,
             snmp_community: "public".to_string(),

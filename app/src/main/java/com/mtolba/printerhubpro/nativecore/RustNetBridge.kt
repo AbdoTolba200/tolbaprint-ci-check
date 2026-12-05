@@ -467,6 +467,7 @@ object RustNetBridge {
     )
     private external fun nativeIppSetTlsPin(host: String, port: Int, fingerprint: String): Int
     private external fun nativeIppLastTlsFingerprint(host: String, port: Int): String
+    private external fun nativeIppLastTlsStatus(host: String, port: Int): String
     private external fun nativeIppGetPrinterAttributes(
         host: String,
         port: Int,
@@ -1073,6 +1074,42 @@ object RustNetBridge {
     fun lastIppTlsFingerprint(host: String, port: Int): String {
         if (host.isBlank()) return ""
         return runCatching { nativeIppLastTlsFingerprint(host, port) }.getOrDefault("")
+    }
+
+    /**
+     * Spec 42: what the last TLS handshake to host:port showed. [expired] is null when the
+     * certificate's end date was never read (unknown is not "valid"). [code] is
+     * [TLS_PIN_MISMATCH_CODE] when the certificate no longer matches the saved pin; key the
+     * mandatory warning on it, not on any message text.
+     */
+    data class TlsStatus(
+        val fingerprint: String,
+        val notAfter: String,
+        val expired: Boolean?,
+        val pinned: Boolean,
+        val pinMismatch: Boolean,
+        val code: String,
+        val pinnedFingerprint: String,
+        val presentedFingerprint: String
+    )
+
+    const val TLS_PIN_MISMATCH_CODE = "TLS_PIN_MISMATCH"
+
+    fun ippLastTlsStatus(host: String, port: Int): TlsStatus? {
+        if (host.isBlank()) return null
+        return runCatching {
+            val json = JSONObject(nativeIppLastTlsStatus(host, port))
+            TlsStatus(
+                fingerprint = json.optString("fingerprint", ""),
+                notAfter = json.optString("notAfter", ""),
+                expired = if (json.isNull("expired")) null else json.optBoolean("expired"),
+                pinned = json.optBoolean("pinned", false),
+                pinMismatch = json.optBoolean("pinMismatch", false),
+                code = json.optString("code", ""),
+                pinnedFingerprint = json.optString("pinnedFingerprint", ""),
+                presentedFingerprint = json.optString("presentedFingerprint", "")
+            )
+        }.getOrNull()
     }
 
     fun ippGetPrinterAttributes(
