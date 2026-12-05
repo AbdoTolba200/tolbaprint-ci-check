@@ -192,6 +192,15 @@ class BrainRouterTest {
     private fun textRouter(p: LocalTextProvider, gate: SuggestionGate = PASS_ALL) =
         BrainRouter(RulesProvider(), null, null, gate, consent, memory, env, Budgets(300, 300, 1000), localText = p)
 
+    /**
+     * A text request the rules reader does not understand, so rules stay below the bar and the model
+     * is read: no setting word, no page or copy number, nothing the rules can act on.
+     */
+    private fun textRequest(text: String = "please make the report look nicer on the page") : LocalTextRequest {
+        val s = suggest(format = FileFormat.PDF)
+        return LocalTextRequest(s.printer, s.doc, s.current, LocalText.request(text))
+    }
+
     private fun askFor(r: LocalTextRequest, source: BrainSource = BrainSource.LOCAL_MODEL, current: SettingsChoice = r.current) =
         BrainResult.Ask(current, null, BrainMeta(0.75f, source, ReasonKey.FROM_REQUEST))
 
