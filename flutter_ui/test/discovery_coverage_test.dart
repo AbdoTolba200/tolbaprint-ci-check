@@ -5,6 +5,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/discovery_coverage.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/discovery_results_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 
 /// Discovery empty states: a swept network, a partial sweep, no attempt and a
 /// refused range are four different facts, and the screen must not present any
@@ -75,7 +76,7 @@ void main() {
       final t = say(ar, {'kind': 'full', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254});
       expect(t.title, ar.discoveryCovSweptTitle);
       expect(t.message, ar.discoveryCovSweptBody(
-          '${ar.discoveryCovHosts('254')}${ar.discoveryCovJoin}${ar.discoveryCovRange('10.0.2.1-254')}'));
+          '${ar.discoveryCovHosts('254')}${ar.discoveryCovJoin}${ar.discoveryCovRange(isolateValue('10.0.2.1-254'))}'));
     });
 
     test('full without numbers does not invent any', () {
@@ -86,7 +87,7 @@ void main() {
 
     test('partial: count and range from the host, prefix length only when sent', () {
       final covered =
-          '${en.discoveryCovHosts('254')}${en.discoveryCovJoin}${en.discoveryCovRange('10.0.2.1-254')}';
+          '${en.discoveryCovHosts('254')}${en.discoveryCovJoin}${en.discoveryCovRange(isolateValue('10.0.2.1-254'))}';
       final withLen = say(en, {
         'kind': 'partial', 'sweptPrefix': '10.0.2.1-254', 'sweptHosts': 254, 'networkPrefixLength': 16});
       expect(withLen.message, startsWith(en.discoveryCovPartialOnlyOf(covered, '16')));
@@ -121,7 +122,7 @@ void main() {
       final r = say(ar, {'kind': 'none', 'reasonFamily': 'refused', 'sweptPrefix': '10.0.2.1-900'});
       expect(u.title, ar.discoveryCovUnavailTitle);
       expect(r.title, ar.discoveryCovRefusedTitle);
-      expect(r.message, ar.discoveryCovRefusedBody('10.0.2.1-900'));
+      expect(r.message, ar.discoveryCovRefusedBody(isolateValue('10.0.2.1-900')));
       expect(u.title, isNot(r.title));
       for (final t in [u, r]) {
         expect(t.title, isNot(ar.discoveryCovSweptTitle));

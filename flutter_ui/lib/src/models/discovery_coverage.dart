@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../widgets/banner.dart';
+import '../widgets/bidi_text.dart';
 
 /// What the last sweep actually covered, as the host reported it (spec 50.x,
 /// discovery empty states).
@@ -102,7 +103,7 @@ class DiscoveryCoverageText {
     final hosts = c.sweptHosts;
     final swept = [
       if (hosts != null) l.discoveryCovHosts('$hosts'),
-      if (range != null) l.discoveryCovRange(range),
+      if (range != null) l.discoveryCovRange(isolateValue(range)),
     ].join(l.discoveryCovJoin);
     final sourceLine = switch (c.source) {
       'override' => l.discoveryCovSrcOverride,
@@ -133,7 +134,7 @@ class DiscoveryCoverageText {
       case DiscoveryEmptyTreatment.refused:
         return DiscoveryCoverageText(
           title: l.discoveryCovRefusedTitle,
-          message: range == null ? l.discoveryCovRefusedBodyBare : l.discoveryCovRefusedBody(range),
+          message: range == null ? l.discoveryCovRefusedBodyBare : l.discoveryCovRefusedBody(isolateValue(range)),
           source: sourceLine,
         );
     }
