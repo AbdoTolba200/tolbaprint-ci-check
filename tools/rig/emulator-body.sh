@@ -38,6 +38,12 @@ echo "::endgroup::"
 adb shell df /data | tee "$ARTIFACTS/df-after.txt"
 [ "$ok" = 1 ] || fail INSTALL_FAILED "pm install failed 3 times; first line: $(head -1 "$ARTIFACTS/install-1.txt")"
 adb shell pm path "$PKG" | tee "$ARTIFACTS/pm-path.txt"
+# Under TCG the debug dex is verified and interpreted ~20x slower than on a device: run 47550783167 pegged the
+# app's main thread at 98% for 17s and the system killed it for a late startForeground (the code calls it first
+# thing in onStartCommand). Ahead-of-time compile it here, outside any 10s system deadline.
+echo "::group::dex2oat"
+timeout 1200 adb shell cmd package compile -m speed -f "$PKG" 2>&1 | tee "$ARTIFACTS/compile.txt"
+echo "::endgroup::"
 
 # Minimum walk that always leaves evidence: launch, wait, screenshot, logcat.
 # Let the boot-time churn finish before the app competes for the emulated CPU.

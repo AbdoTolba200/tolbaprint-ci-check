@@ -2,8 +2,6 @@
 # apk_run_id: reuse the debug APK artifact of an earlier ci run instead of building (fast iteration).
 name: Emulator rig (lean)
 on:
-  push:
-    branches: [ rig-walk ]
   workflow_dispatch:
     inputs:
       apk_run_id:
