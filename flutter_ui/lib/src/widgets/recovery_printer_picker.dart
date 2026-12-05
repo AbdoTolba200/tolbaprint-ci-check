@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
-import '../models/recovery_plan.dart';
 import '../theme/app_theme.dart';
 
 /// Row 50.45, the reroute half: where else this job could continue, and the one he picks.
@@ -52,7 +51,7 @@ class RecoveryPrinterPicker extends StatefulWidget {
 }
 
 class _RecoveryPrinterPickerState extends State<RecoveryPrinterPicker> {
-  late Future<List<_Choice>> _choices = _load();
+  late final Future<List<_Choice>> _choices = _load();
 
   Future<List<_Choice>> _load() async {
     final choices = <_Choice>[];
