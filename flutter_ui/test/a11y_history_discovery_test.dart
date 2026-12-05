@@ -15,6 +15,8 @@ void main() {
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(channel, null));
 
+  // The bridge's polling timer is stopped in the test body (try/finally, after the screen is unmounted), never in
+  // addTearDown: Flutter 3.47.7 (CI) checks for pending timers before addTearDown callbacks run, 3.50.1 after.
   Future<TolbaBridge> boot(Map<String, dynamic> extra) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -25,7 +27,6 @@ void main() {
     });
     final b = TolbaBridge();
     await b.bootstrap();
-    addTearDown(b.dispose);
     return b;
   }
 
@@ -55,15 +56,20 @@ void main() {
     testWidgets('history card: the tap action carries the open-live hint ($lang)', (t) async {
       final handle = t.ensureSemantics();
       final b = await boot({'jobs': [job]});
-      await mount(t, JobHistoryScreen(bridge: b, setSection: (_) {}), lang: lang);
-      final l10n = lookupAppLocalizations(Locale(lang));
-      final hints = <String?>[];
-      for (final n in t.widgetList<Semantics>(find.byType(Semantics))) {
-        hints.add(n.properties.hintOverrides?.onTapHint);
+      try {
+        await mount(t, JobHistoryScreen(bridge: b, setSection: (_) {}), lang: lang);
+        final l10n = lookupAppLocalizations(Locale(lang));
+        final hints = <String?>[];
+        for (final n in t.widgetList<Semantics>(find.byType(Semantics))) {
+          hints.add(n.properties.hintOverrides?.onTapHint);
+        }
+        expect(hints, contains(l10n.jobDetailsOpenLive));
+        // The merged card node still carries the document name, so the hint is not the only thing read.
+        expect(find.bySemanticsLabel(RegExp('Doc a')), findsWidgets);
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        b.dispose();
       }
-      expect(hints, contains(l10n.jobDetailsOpenLive));
-      // The merged card node still carries the document name, so the hint is not the only thing read.
-      expect(find.bySemanticsLabel(RegExp('Doc a')), findsWidgets);
       handle.dispose();
     });
 
@@ -72,13 +78,18 @@ void main() {
       final b = await boot({
         'discovery': {'phase': 'idle', 'scannedCount': 7, 'candidateCount': 3, 'confirmedCount': 2}
       });
-      await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
-      final l10n = lookupAppLocalizations(Locale(lang));
-      for (final e in {l10n.discScanned: '7', l10n.discCandidates: '3', l10n.discConfirmed: '2'}.entries) {
-        final node = t.getSemantics(find.bySemanticsLabel(e.key).first);
-        expect(node.label, e.key);
-        // The spoken value goes through the same transform as the coverage line (bridge.numeralText).
-        expect(node.value, b.numeralText(e.value), reason: e.key);
+      try {
+        await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
+        final l10n = lookupAppLocalizations(Locale(lang));
+        for (final e in {l10n.discScanned: '7', l10n.discCandidates: '3', l10n.discConfirmed: '2'}.entries) {
+          final node = t.getSemantics(find.bySemanticsLabel(e.key).first);
+          expect(node.label, e.key);
+          // The spoken value goes through the same transform as the coverage line (bridge.numeralText).
+          expect(node.value, b.numeralText(e.value), reason: e.key);
+        }
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        b.dispose();
       }
       handle.dispose();
     });
@@ -86,11 +97,16 @@ void main() {
     testWidgets('discovery: the running scan bar has a spoken name ($lang)', (t) async {
       final handle = t.ensureSemantics();
       final b = await boot({'discovery': {'phase': 'scanning'}});
-      await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
-      final l10n = lookupAppLocalizations(Locale(lang));
-      final bars = t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
-      expect(bars, isNotEmpty);
-      expect(bars.first.semanticsLabel, l10n.discCurrentPhase('scanning'));
+      try {
+        await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
+        final l10n = lookupAppLocalizations(Locale(lang));
+        final bars = t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+        expect(bars, isNotEmpty);
+        expect(bars.first.semanticsLabel, l10n.discCurrentPhase('scanning'));
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        b.dispose();
+      }
       handle.dispose();
     });
 
@@ -99,13 +115,18 @@ void main() {
       final b = await boot({
         'discovery': {'phase': 'idle', 'scannedCount': 7, 'candidateCount': 3, 'confirmedCount': 2}
       });
-      b.numerals.value = NumeralStyle.hindi;
-      await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
-      final l10n = lookupAppLocalizations(Locale(lang));
-      final node = t.getSemantics(find.bySemanticsLabel(l10n.discScanned).first);
-      expect(node.value, '\u0667');
-      expect(node.value, b.numeralText('7'));
-      expect(find.text('\u0667'), findsOneWidget);
+      try {
+        b.numerals.value = NumeralStyle.hindi;
+        await mount(t, DiscoveryScreen(bridge: b, setSection: (_) {}), lang: lang);
+        final l10n = lookupAppLocalizations(Locale(lang));
+        final node = t.getSemantics(find.bySemanticsLabel(l10n.discScanned).first);
+        expect(node.value, '\u0667');
+        expect(node.value, b.numeralText('7'));
+        expect(find.text('\u0667'), findsOneWidget);
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        b.dispose();
+      }
       handle.dispose();
     });
   }
