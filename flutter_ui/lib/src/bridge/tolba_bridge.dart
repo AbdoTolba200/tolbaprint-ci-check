@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
 import '../models/brain_models.dart';
+import '../models/catalog_match_type.dart';
 import '../models/catalog_profile_vm.dart';
 import '../models/diagnostic_test.dart';
 import '../models/engine_flags.dart';
@@ -487,8 +488,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final recommendation =
         (map['recommendedAction'] ?? map['smartRecommendation'] ?? '')
             .toString();
-    final catalogSource = (map['catalogSource'] ?? '').toString().toLowerCase();
-    final catalogMatchType = _catalogMatchTypeFromSource(catalogSource);
+    final catalogMatchType = catalogMatchTypeOf((map['catalogSource'] ?? '').toString());
     final imageAssetKey = _fallbackImageAssetKey(map);
 
     return PrinterSummaryVm(
@@ -558,16 +558,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       trayStatusJson: (map['trayStatusJson'] ?? '').toString(),
       printerCategory: (map['printerCategory'] ?? '').toString(),
     );
-  }
-
-  String _catalogMatchTypeFromSource(String source) {
-    // Nothing matched is not a match of some kind. An unresolved source says so instead of borrowing the name of the
-    // generic fallback that used to relabel these rows.
-    if (source.isEmpty || source == 'unresolved') return 'unresolved';
-    if (source.contains('exact')) return 'exact_model';
-    if (source.contains('family')) return 'family_match';
-    if (source.contains('vendor')) return 'vendor_class_match';
-    return 'generic_fallback';
   }
 
   String _fallbackImageAssetKey(Map<String, dynamic> map) {

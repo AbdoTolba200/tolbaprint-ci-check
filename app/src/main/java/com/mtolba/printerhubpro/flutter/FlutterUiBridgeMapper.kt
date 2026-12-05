@@ -13,7 +13,7 @@ import java.util.Locale
 
 object FlutterUiBridgeMapper {
     fun printerSummary(printer: PrinterDevice): Map<String, Any?> {
-        val matchType = resolveCatalogMatchType(printer.catalogSource)
+        val matchType = CatalogMatchType.of(printer.catalogSource)
         val imageKey = resolveVisualKey(printer)
         val visualLabel = buildVisualLabel(printer)
         return mapOf(
@@ -362,25 +362,6 @@ object FlutterUiBridgeMapper {
         "lastJobDocumentName" to settings.lastJobDocumentName,
         "lastJobFilePath" to settings.lastJobFilePath,
     )
-
-    /**
-     * The match type the bridge reports. A row that matched nothing is "unresolved", not "generic_fallback": it is not
-     * a match of some kind, and the old name borrowed the label of the substring fallback that used to relabel these
-     * rows. A stored source that really was a fallback still says so, because the source carries the word.
-     */
-    private fun resolveCatalogMatchType(catalogSource: String): String {
-        val source = catalogSource.trim().lowercase(Locale.US)
-        return when {
-            source.isBlank() || source == "unresolved" -> "unresolved"
-            source.contains("exact") -> "exact_model"
-            source.contains("family") -> "family_match"
-            source.contains("vendor") -> "vendor_class_match"
-            source.contains("fallback") -> "generic_fallback"
-            source.contains("local_catalog") -> "exact_model"
-            source.contains("online") -> "family_match"
-            else -> "unresolved"
-        }
-    }
 
     private fun resolveVisualKey(printer: PrinterDevice): String {
         val explicit = printer.deviceImageHint.trim()
