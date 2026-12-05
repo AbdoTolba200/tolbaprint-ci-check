@@ -200,9 +200,11 @@ object PrinterNetworkTools {
     internal fun candidatePrinterPorts(hintedPort: Int = 0): List<Int> =
         (adaptivePrinterPorts + listOfNotNull(hintedPort.takeIf { it > 0 })).distinct()
 
-    private fun detectOpenPrinterPorts(host: String, timeoutMs: Int, hintedPort: Int = 0): List<Int> {
+    private fun detectOpenPrinterPorts(host: String, timeoutMs: Int, hintedPort: Int = 0): PortScan {
         val safeTimeout = timeoutMs.coerceAtLeast(150)
-        return candidatePrinterPorts(hintedPort).filter { port -> isPortOpen(host, port, safeTimeout) }
+        return PortScan.of(
+            candidatePrinterPorts(hintedPort).map { port -> port to isPortOpenAnswer(host, port, safeTimeout) }
+        )
     }
 
     /**
@@ -220,26 +222,93 @@ object PrinterNetworkTools {
         }
     }
 
-    fun ping(host: String, timeoutMs: Int = 700): Boolean {
-        if (!RustNetBridge.isRuntimeLoaded()) return false
-        val safeTimeout = timeoutMs.coerceAtLeast(200)
-        return candidatePrinterPorts().any { port ->
-            runCatching {
-                RustNetBridge.tcpProbe(host = host, port = port, timeoutMs = safeTimeout).reachable
-            }.getOrDefault(false)
+    /**
+     * The answer to "is anything listening there?", in three states rather than two.
+     *
+     * [Open] and [Closed] are facts about the device. [EngineFailed] is a fact about us: the
+     * engine is not loaded, or the call threw. Collapsing that third state into [Closed] is what
+     * let a working printer disappear from a scan with nothing written anywhere, because "the
+     * printer did not answer" and "the app could not ask" are different sentences and the app
+     * was printing the first while meaning the second. Every reader that records evidence,
+     * decides a retry, or reads a fingerprint uses this type; the boolean wrappers below are for
+     * callers that only ask "did anything answer" and never record the answer as a fact.
+     *
+     * This is the pattern the rest of the app already uses for a failed call - health()'s
+     * "Health check failed" branch, ArpTableReader's readable=false with a reason, SnmpV3Client's
+     * reason field, scanPlan's named ENGINE_UNAVAILABLE / ENTRY_MISSING - and the two-state
+     * booleans here were the exception.
+     */
+    sealed class PortAnswer {
+        object Open : PortAnswer()
+        object Closed : PortAnswer()
+        data class EngineFailed(val reason: String) : PortAnswer()
+    }
+
+    /**
+     * What one port sweep learned, and how much of it we were able to ask for. An empty [open]
+     * with a non-empty [engineFailures] is not the same evidence as an empty [open] alone, which
+     * is why this is a value and not a list.
+     */
+    internal data class PortScan(
+        val open: List<Int>,
+        val asked: Int,
+        val engineFailures: List<String>
+    ) {
+        val engineFailed: Boolean get() = engineFailures.isNotEmpty()
+        val firstFailure: String get() = engineFailures.firstOrNull().orEmpty()
+
+        companion object {
+            /** Folds per-port answers. Pure, so the third state can be tested without a socket. */
+            fun of(answers: List<Pair<Int, PortAnswer>>): PortScan = PortScan(
+                open = answers.filter { it.second is PortAnswer.Open }.map { it.first },
+                asked = answers.size,
+                engineFailures = answers.mapNotNull { (it.second as? PortAnswer.EngineFailed)?.reason }
+            )
         }
     }
 
-    fun isPortOpen(host: String, port: Int, timeoutMs: Int = 350): Boolean {
-        if (!RustNetBridge.isRuntimeLoaded()) return false
+    /** The three-state form. [isPortOpen] is the lossy wrapper and is not evidence. */
+    fun isPortOpenAnswer(host: String, port: Int, timeoutMs: Int = 350): PortAnswer {
+        if (host.isBlank() || port !in 1..65535) return PortAnswer.Closed
+        if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE")
         return runCatching {
-            RustNetBridge.tcpProbe(
+            val probe = RustNetBridge.tcpProbe(
                 host = host,
                 port = port,
                 timeoutMs = timeoutMs.coerceAtLeast(150)
-            ).portOpen
-        }.getOrDefault(false)
+            )
+            if (probe.portOpen) PortAnswer.Open else PortAnswer.Closed
+        }.getOrElse { error ->
+            PortAnswer.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+        }
     }
+
+    /** The three-state form. [ping] is the lossy wrapper and is not evidence. */
+    fun pingAnswer(host: String, timeoutMs: Int = 700): PortAnswer {
+        if (host.isBlank()) return PortAnswer.Closed
+        if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE")
+        val safeTimeout = timeoutMs.coerceAtLeast(200)
+        var failure = ""
+        for (port in candidatePrinterPorts()) {
+            val answer = runCatching {
+                RustNetBridge.tcpProbe(host = host, port = port, timeoutMs = safeTimeout).reachable
+            }.fold(
+                onSuccess = { reachable -> if (reachable) PortAnswer.Open else PortAnswer.Closed },
+                onFailure = { error -> PortAnswer.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName }) }
+            )
+            when (answer) {
+                PortAnswer.Open -> return PortAnswer.Open
+                is PortAnswer.EngineFailed -> if (failure.isBlank()) failure = answer.reason
+                PortAnswer.Closed -> Unit
+            }
+        }
+        return if (failure.isBlank()) PortAnswer.Closed else PortAnswer.EngineFailed(failure)
+    }
+
+    fun ping(host: String, timeoutMs: Int = 700): Boolean = pingAnswer(host, timeoutMs) is PortAnswer.Open
+
+    fun isPortOpen(host: String, port: Int, timeoutMs: Int = 350): Boolean =
+        isPortOpenAnswer(host, port, timeoutMs) is PortAnswer.Open
 
     fun reverseDns(host: String): String {
         val target = host.trim()
@@ -275,8 +344,14 @@ object PrinterNetworkTools {
     ): PrinterHealthResult {
         return runCatching {
             val started = System.currentTimeMillis()
-            val pingOk = ping(ip, timeoutMs)
-            val openPorts = detectOpenPrinterPorts(ip, timeoutMs)
+            val pingAnswer = pingAnswer(ip, timeoutMs)
+            val pingOk = pingAnswer is PortAnswer.Open
+            val pingFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
+            val portScan = detectOpenPrinterPorts(ip, timeoutMs)
+            val openPorts = portScan.open
+            val engineFailure = pingFailure.ifBlank {
+                if (portScan.engineFailed) portScan.firstFailure else ""
+            }
             val webUrl = when {
                 443 in openPorts -> "https://$ip"
                 80 in openPorts -> "http://$ip"
@@ -306,13 +381,21 @@ object PrinterNetworkTools {
             val model = snmp?.model.orEmpty()
             val responseMs = System.currentTimeMillis() - started
             val summary = when {
+                // The third state in its own words. "We could not ask" is not "the printer did
+                // not answer", and this line is what the device card shows.
+                engineFailure.isNotBlank() && openPorts.isEmpty() -> "تعذر السؤال عن الجهاز: $engineFailure"
                 openPorts.isEmpty() && !pingOk -> "غير متصلة"
                 openPorts.isEmpty() && pingOk -> "اختبار الوصول ناجح / لا توجد منافذ طباعة"
                 snmp != null -> "متصلة • ${openPorts.joinToString()} • SNMP"
                 else -> "متصلة: ${openPorts.joinToString()}"
             }
             val details = buildList {
-                add(if (pingOk) "اختبار الوصول: ناجح" else "اختبار الوصول: فشل")
+                if (engineFailure.isNotBlank()) add("تعذر السؤال عن الجهاز: $engineFailure")
+                add(
+                    if (pingOk) "اختبار الوصول: ناجح"
+                    else if (pingFailure.isNotBlank()) "اختبار الوصول: لم نستطع السؤال ($pingFailure)"
+                    else "اختبار الوصول: فشل"
+                )
                 add("المنافذ: ${if (openPorts.isEmpty()) "لا يوجد" else openPorts.joinToString()}")
                 if (brand.isNotBlank()) add("الشركة: $brand")
                 if (model.isNotBlank()) add("الموديل: $model")
@@ -553,11 +636,13 @@ object PrinterNetworkTools {
             else -> 0
         }
         val endpointPath = extractMdnsPath(hint.txtRecords).ifBlank { printer.endpointPath }
-        val customPortOpen = if (hint.port > 0 && printer.ip != "0.0.0.0") {
-            runCatching { isPortOpen(printer.ip, hint.port, 300) }.getOrDefault(false)
+        val customPortAnswer = if (hint.port > 0 && printer.ip != "0.0.0.0") {
+            isPortOpenAnswer(printer.ip, hint.port, 300)
         } else {
-            false
+            PortAnswer.Closed
         }
+        val customPortOpen = customPortAnswer is PortAnswer.Open
+        val customPortAskFailure = (customPortAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val hasOpenPrintPorts = printer.lastOpenPorts
             .split(',')
             .mapNotNull { it.trim().toIntOrNull() }
@@ -634,7 +719,12 @@ object PrinterNetworkTools {
                 else printer.connectionAddress
             },
             healthSummary = listOf(printer.healthSummary, "mDNS endpoint hint").filter { it.isNotBlank() }.distinct().joinToString(" | "),
-            lastStatusDetails = listOf(printer.lastStatusDetails, "mDNS: ${hint.serviceType} ${hint.instanceName}", endpointDetails)
+            lastStatusDetails = listOf(
+                printer.lastStatusDetails,
+                "mDNS: ${hint.serviceType} ${hint.instanceName}",
+                if (customPortAskFailure.isNotBlank()) "mDNS: could not ask about port ${hint.port} ($customPortAskFailure)" else "",
+                endpointDetails
+            )
                 .filter { it.isNotBlank() }
                 .joinToString("\n")
         )
@@ -643,7 +733,9 @@ object PrinterNetworkTools {
     private fun createMdnsCandidate(ip: String, hint: MdnsServiceResult): PrinterDevice? = runCatching {
         val raw = hint.serviceType.contains("pdl-datastream", true)
         val ipp = hint.serviceType.contains("ipp", true)
-        val pingOk = runCatching { ping(ip, 400) }.getOrDefault(false)
+        val pingAnswer = pingAnswer(ip, 400)
+        val pingOk = pingAnswer is PortAnswer.Open
+        val pingAskFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val protocolGuess = parseMdnsProtocolGuess(hint.serviceType).takeUnless { it == "UNKNOWN" }
             ?: when {
                 ipp -> "IPP"
@@ -659,7 +751,9 @@ object PrinterNetworkTools {
             else -> 0
         }
         val endpointPath = extractMdnsPath(hint.txtRecords)
-        val endpointConfirmed = endpointPort > 0 && runCatching { isPortOpen(ip, endpointPort, 350) }.getOrDefault(false)
+        val endpointAnswer = if (endpointPort > 0) isPortOpenAnswer(ip, endpointPort, 350) else PortAnswer.Closed
+        val endpointConfirmed = endpointAnswer is PortAnswer.Open
+        val askFailure = pingAskFailure.ifBlank { (endpointAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty() }
         val (classification, reason) = classifyEndpoint(
             protocolGuess = protocolGuess,
             serviceType = hint.serviceType,
@@ -713,6 +807,7 @@ object PrinterNetworkTools {
             appendLine("Reachability: $endpointReachability")
             appendLine("Classification: $classification")
             appendLine("Reason: $reason")
+            if (askFailure.isNotBlank()) appendLine("Engine: could not ask ($askFailure)")
         }.trim()
         PrinterDevice(
             id = UUID.randomUUID().toString(),
@@ -741,7 +836,11 @@ object PrinterNetworkTools {
             endpointReason = reason,
             endpointTxtRecords = hint.txtRecords.joinToString("\n"),
             connectionAddress = if (endpointPort > 0) "${endpointHost.ifBlank { ip }}:$endpointPort${endpointPath.ifBlank { "" }}" else "",
-            healthSummary = if (pingOk) "Reachable with mDNS endpoint hint" else "mDNS endpoint discovered",
+            healthSummary = when {
+                pingOk -> "Reachable with mDNS endpoint hint"
+                askFailure.isNotBlank() -> "تعذر السؤال عن الجهاز: $askFailure"
+                else -> "mDNS endpoint discovered"
+            },
             lastStatusDetails = detailText,
             lastSeen = System.currentTimeMillis(),
             diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict),
@@ -771,14 +870,17 @@ object PrinterNetworkTools {
         // §51.20: every attempt keeps its own outcome and duration, so a slow or failing
         // stage is visible instead of being averaged into one number.
         val pingStarted = System.currentTimeMillis()
-        val pingOk = ping(ip, timeoutMs)
+        val pingAnswer = pingAnswer(ip, timeoutMs)
+        val pingOk = pingAnswer is PortAnswer.Open
+        val pingFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val pingMs = System.currentTimeMillis() - pingStarted
         val hintedServiceType = mdnsHint?.serviceType.orEmpty()
         val hintedProtocol = parseMdnsProtocolGuess(hintedServiceType)
         val hintedPort = mdnsHint?.port?.takeIf { it > 0 } ?: 0
         val hintedPath = extractMdnsPath(mdnsHint?.txtRecords.orEmpty())
         val portsStarted = System.currentTimeMillis()
-        val discoveredPorts = detectOpenPrinterPorts(ip, timeoutMs, hintedPort)
+        val portScan = detectOpenPrinterPorts(ip, timeoutMs, hintedPort)
+        val discoveredPorts = portScan.open
         val portsMs = System.currentTimeMillis() - portsStarted
         val raw9100 = 9100 in discoveredPorts
         val ipp631 = 631 in discoveredPorts
@@ -793,7 +895,13 @@ object PrinterNetworkTools {
         val raw = raw9100 || discoveredPorts.any { it in adaptiveRawPorts } || (customPortOpen && portPrior == "RAW")
         val ipp = ipp631 || discoveredPorts.any { it in adaptiveIppPorts } || portPrior == "IPP" || portPrior == "IPPS"
         val lpd = lpd515 || (customPortOpen && portPrior == "LPD")
-        if (!pingOk && !raw && !ipp && !lpd && !web && !customPortOpen && !hasServiceHint) return null
+        // The third state: a sweep that could not ask keeps the row and says so, instead of
+        // dropping a printer that may be working. The row claims nothing it did not observe.
+        val engineCouldNotAsk = pingFailure.isNotBlank() || portScan.engineFailed
+        val engineFailureReason = pingFailure.ifBlank {
+            if (portScan.engineFailed) portScan.firstFailure else ""
+        }
+        if (!pingOk && !raw && !ipp && !lpd && !web && !customPortOpen && !hasServiceHint && !engineCouldNotAsk) return null
 
         val webUrl = when {
             web443 -> "https://$ip"
@@ -862,7 +970,8 @@ object PrinterNetworkTools {
         // §51.5/§51.12: the whole probe result, not just the strongest report - the host-level
         // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a
         // capability of the port that gave it.
-        val protocolReports = probeProtocolReports(ip, openPorts, timeoutMs, hintedPort)
+        val protocolProbe = probeProtocolReports(ip, openPorts, timeoutMs, hintedPort)
+        val protocolReports = protocolProbe.reports
         // Doc 08 / doc 12 step 4: the report the fingerprint is built from is the one whose
         // answer identified the device, through the one shared selector. Its confidence still
         // travels as a signal weight (`protocolConfidence`) and decides nothing.
@@ -916,7 +1025,9 @@ object PrinterNetworkTools {
         // supports, and an unknown device is listed as unknown rather than hidden.
         val listing = DiscoveryFingerprint.listingFor(
             verdict,
-            hasSignOfLife = pingOk || openPorts.isNotEmpty() || hasServiceHint
+            // A sweep that could not ask is not a host with no sign of life: it is listed as an
+            // unknown device rather than hidden, because nothing here proved it absent.
+            hasSignOfLife = pingOk || openPorts.isNotEmpty() || hasServiceHint || engineCouldNotAsk
         )
         if (listing == DeviceListing.HIDDEN) return null
         val name = when {
@@ -1010,7 +1121,8 @@ object PrinterNetworkTools {
         }
         val portBook = PortAnswerBook.book(openPorts, portAnswers)
         val statusDetails = buildString {
-            appendLine("Ping: ${if (pingOk) "OK" else "Failed"}")
+            appendLine("Ping: ${if (pingOk) "OK" else if (pingFailure.isNotBlank()) "Could not ask ($pingFailure)" else "Failed"}")
+            if (engineFailureReason.isNotBlank()) appendLine("Engine: could not ask ($engineFailureReason)")
             appendLine("Ports: ${if (openPorts.isEmpty()) "none" else openPorts.joinToString()}")
             if (portBook.isNotEmpty()) appendLine("Port answers: ${PortAnswerBook.summary(portBook)}")
             appendLine("Confidence: ${verdict.confidence}% — ${DiscoveryFingerprint.bandLabel(verdict)}")
@@ -1040,11 +1152,23 @@ object PrinterNetworkTools {
             appendLine("Endpoint reason: $endpointReason")
             appendLine("Response: ${responseMs}ms")
             // §51.20: one line per attempt - the stage, how long it took and what it returned.
-            appendLine("Attempt ping: ${pingMs}ms -> ${if (pingOk) "ok" else "no answer"}")
-            appendLine("Attempt ports: ${portsMs}ms -> ${if (openPorts.isEmpty()) "none open" else openPorts.joinToString()}")
+            appendLine("Attempt ping: ${pingMs}ms -> ${if (pingOk) "ok" else if (pingFailure.isNotBlank()) "could not ask: $pingFailure" else "no answer"}")
+            appendLine(
+                "Attempt ports: ${portsMs}ms -> " + when {
+                    openPorts.isNotEmpty() -> openPorts.joinToString()
+                    portScan.engineFailed -> "could not ask: ${portScan.firstFailure}"
+                    else -> "none open"
+                }
+            )
             appendLine("Attempt web: ${webMs}ms -> ${if (webAnswered) "ok" else "no answer"}")
             appendLine("Attempt snmp: ${snmpMs}ms -> ${if (snmp != null) "ok" else "no answer"}")
-            appendLine("Attempt protocol: ${protocolMs}ms -> ${protocolEvidence?.protocol?.ifBlank { "none" } ?: "no answer"}")
+            appendLine(
+                "Attempt protocol: ${protocolMs}ms -> " + when {
+                    protocolProbe.engineFailed -> "could not ask: ${protocolProbe.engineFailure}"
+                    protocolEvidence != null -> protocolEvidence.protocol.ifBlank { "none" }
+                    else -> "no answer"
+                }
+            )
             probeRunner.records.forEach { appendLine("Probe ${it.kind} #${it.attempt}: ${it.durationMs}ms -> ${it.result}") }
         }.trim()
 
@@ -1194,24 +1318,36 @@ object PrinterNetworkTools {
     }
     /**
      * §51.5/§51.18: read-only protocol evidence for the print-range ports. The adaptive
-     * probe sends no document bytes and no PJL, and only printer-related answers with a
-     * real confidence are adopted. Returns every report the probe produced (empty when the
-     * runtime is unavailable or no candidate port exists), so the caller can also read the
-     * host-level answers - the SLP reply on UDP 427, the eSCL answer on an HTTP port -
-     * that belong to no single strongest classification.
+     * probe sends no document bytes and no PJL. Returns every report the probe produced, so the
+     * caller can also read the host-level answers - the SLP reply on UDP 427, the eSCL answer on
+     * an HTTP port - that belong to no single strongest classification.
+     *
+     * [ProtocolProbe.engineFailure] is non-blank when there are no reports because we could not
+     * ask, not because the device answered nothing: the engine was absent or the call threw. An
+     * empty report list used to mean all three at once, which is how a probe that never ran read
+     * as a device with no protocol.
      */
+    internal data class ProtocolProbe(
+        val reports: List<RustNetBridge.AdaptiveProbeResult>,
+        val engineFailure: String = ""
+    ) {
+        val engineFailed: Boolean get() = engineFailure.isNotBlank()
+    }
+
     private fun probeProtocolReports(
         ip: String,
         openPorts: List<Int>,
         timeoutMs: Int,
         hintedPort: Int = 0
-    ): List<RustNetBridge.AdaptiveProbeResult> {
-        if (!RustNetBridge.isRuntimeLoaded()) return emptyList()
+    ): ProtocolProbe {
+        if (!RustNetBridge.isRuntimeLoaded()) return ProtocolProbe(emptyList(), "ENGINE_UNAVAILABLE")
         val candidates = protocolProbeCandidates(openPorts, hintedPort)
-        if (candidates.isEmpty()) return emptyList()
+        if (candidates.isEmpty()) return ProtocolProbe(emptyList())
         return runCatching {
-            RustNetBridge.adaptiveProbeMany(ip, candidates, ProbeBudget.clampTimeout(timeoutMs))
-        }.getOrDefault(emptyList())
+            ProtocolProbe(RustNetBridge.adaptiveProbeMany(ip, candidates, ProbeBudget.clampTimeout(timeoutMs)))
+        }.getOrElse { error ->
+            ProtocolProbe(emptyList(), error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+        }
     }
 
     private val PROTOCOL_PROBE_PORTS = DiscoveryFingerprint.PROTOCOL_PROBE_PORTS
@@ -1511,8 +1647,14 @@ object PrinterNetworkTools {
     }
 
     fun openPortsSummary(ip: String, timeoutMs: Int = 350): String {
-        val ports = listOf(9100, 631, 515, 80, 443).filter { isPortOpen(ip, it, timeoutMs) }
-        return if (ports.isEmpty()) "No known ports" else ports.joinToString(", ")
+        val scan = PortScan.of(
+            listOf(9100, 631, 515, 80, 443).map { port -> port to isPortOpenAnswer(ip, port, timeoutMs) }
+        )
+        return when {
+            scan.open.isNotEmpty() -> scan.open.joinToString(", ")
+            scan.engineFailed -> "تعذر السؤال عن المنافذ: ${scan.firstFailure}"
+            else -> "No known ports"
+        }
     }
 
     fun writeBytesToFile(file: File, bytes: ByteArray) {
