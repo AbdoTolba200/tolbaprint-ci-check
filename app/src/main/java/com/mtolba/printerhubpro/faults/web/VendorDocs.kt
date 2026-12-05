@@ -9,13 +9,25 @@ package com.mtolba.printerhubpro.faults.web
  */
 internal data class DocSource(
     val vendor: String,
-    val parser: VendorDocParser,
+    /** The parser for a page that lists this model's messages, when the vendor publishes such a page. */
+    val parser: VendorDocParser? = null,
     val supportUrl: String,
     val section: String?,
     /** The parser for pages this vendor's table links to for the actual steps, when the table only points at them. */
     val followUpParser: VendorDocParser? = null,
     /** model family id -> documentation page that lists that model's messages */
-    val byFamily: Map<String, String>
+    val byFamily: Map<String, String> = emptyMap(),
+    /**
+     * The parser for a vendor article that carries the steps for one fault, when the vendor publishes articles
+     * instead of a table. Lexmark's HTML user guide and Xerox's knowledge base are both shaped this way.
+     */
+    val articleParser: ArticleParser? = null,
+    /** Model families answered by [articleParser]. A family outside both maps is VENDOR_UNSUPPORTED. */
+    val articleFamilies: Set<String> = emptySet(),
+    /** Normalised fault key -> the one article that answers it. An unlisted key is "no fix found", never a near miss. */
+    val byKey: Map<String, ArticleRef> = emptyMap(),
+    /** The machine name the article must list as supported. Null when the page states no product list. */
+    val requiredProduct: String? = null
 )
 
 internal object VendorDocs {
@@ -72,6 +84,39 @@ internal object VendorDocs {
             section = CANON_LASER_SECTION,
             byFamily = mapOf(
                 "canon-ir-2425" to "https://oip.manual.canon/USRMA-4816-zz-CSL-2425-enUV/contents/devu-trb-msg-error-error_code.html"
+            )
+        ),
+        DocSource(
+            vendor = "lexmark",
+            supportUrl = "https://support.lexmark.com/",
+            section = null,
+            articleParser = LexmarkTopicParser,
+            articleFamilies = setOf("lexmark-ms421dn"),
+            byKey = mapOf(
+                "42 xy" to ArticleRef(
+                    "https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/message-replace-cartridge-printer-region-mismatch-topic.html",
+                    section = "Replace cartridge, printer region mismatch"
+                ),
+                "paper jam in door a" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/paper-jam-in-door-a-topic.html"),
+                "paper jam in the rear door" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/paper-jam-in-rear-door-topic.html"),
+                "paper jam in the standard bin" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/paper-jam-in-standard-bin-topic.html"),
+                "paper jam in the duplex unit" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/paper-jam-in-duplex-unit-topic.html"),
+                "paper jam in trays" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/message-paper-jam-trays-topic.html"),
+                "paper jam in the multipurpose feeder" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/message-paper-jam-mpf-topic.html"),
+                "indicator light red" to ArticleRef("https://publications.lexmark.com/publications/lexmark_hardware/B2338_B2442_M1242_MS321_MS421/UG/html/en/understanding-status-of-power-button-and-indicator-light-topic.html")
+            )
+        ),
+        DocSource(
+            vendor = "xerox",
+            supportUrl = "https://www.support.xerox.com/",
+            section = null,
+            articleParser = XeroxKbParser,
+            articleFamilies = setOf("xerox-workcentre-6515"),
+            requiredProduct = "WorkCentre 6515",
+            byKey = mapOf(
+                "reorder toner" to ArticleRef("https://www.support.xerox.com/en-us/article/KB0091045"),
+                "out of toner" to ArticleRef("https://www.support.xerox.com/en-us/article/KB0091045"),
+                "paper jam in the document feeder" to ArticleRef("https://www.support.xerox.com/en-us/article/KB0230068")
             )
         )
     )

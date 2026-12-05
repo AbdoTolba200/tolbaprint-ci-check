@@ -35,6 +35,9 @@ enum class WebFixStatus {
     VENDOR_UNSUPPORTED
 }
 
+/** What a line from a page is: something to do, or something to know. A note is shown as context and never as an action. */
+enum class StepKind { INSTRUCTION, NOTE }
+
 /** One step taken from a web page. It can never be mistaken for a vendor error-code database step: it is a different type. */
 data class WebFixStep(
     val text: String,
@@ -42,7 +45,12 @@ data class WebFixStep(
     val cause: String? = null,
     val sourceUrl: String,
     val sourceSection: String?,
-    val fetchedAtMs: Long
+    val fetchedAtMs: Long,
+    /**
+     * Instruction or note. The default is instruction so that a caller adding a step without thinking about it gets the
+     * stricter reading only when the words support it: every step the provider builds goes through [StepClassifier].
+     */
+    val kind: StepKind = StepKind.INSTRUCTION
 )
 
 data class SupportHandoff(val vendor: String, val supportUrl: String?)

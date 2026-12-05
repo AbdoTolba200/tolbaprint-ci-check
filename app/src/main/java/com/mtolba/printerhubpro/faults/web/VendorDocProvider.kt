@@ -29,7 +29,8 @@ class VendorDocProvider(
         // A vendor can have more than one kind of source: Canon's inkjet table and its laser error-code list are
         // different documents with different parsers. The model family picks the source, and a family nobody has a
         // page for is unsupported rather than answered from a different machine's manual.
-        val source = candidates.firstOrNull { query.modelFamily.lowercase() in it.byFamily }
+        val family = query.modelFamily.lowercase()
+        val source = candidates.firstOrNull { family in it.byFamily || family in it.articleFamilies }
         if (source == null) {
             return WebFixResult(
                 WebFixStatus.VENDOR_UNSUPPORTED, emptyList(), SupportHandoff(candidates.first().vendor, candidates.first().supportUrl),
@@ -37,14 +38,17 @@ class VendorDocProvider(
             )
         }
         val handoff = SupportHandoff(source.vendor, source.supportUrl)
-        val url = source.byFamily.getValue(query.modelFamily.lowercase())
+        source.articleParser?.let { parser -> return articleLookup(source, parser, query, handoff) }
+        val tableParser = source.parser
+            ?: return WebFixResult(WebFixStatus.VENDOR_UNSUPPORTED, emptyList(), handoff, "no documentation parser for this vendor")
+        val url = source.byFamily.getValue(family)
         val html = fetcher.fetch(url)
             ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page could not be fetched")
-        val entries = source.parser.parse(html)
+        val entries = tableParser.parse(html)
             ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page is not the table this parser reads")
-        val canonical = source.parser.canonicalKey(query.matchValue)
+        val canonical = tableParser.canonicalKey(query.matchValue)
         val matched = if (canonical != null) {
-            entries.filter { source.parser.canonicalKey(it.label) == canonical }
+            entries.filter { tableParser.canonicalKey(it.label) == canonical }
         } else {
             DocMatcher.match(entries, query.matchValue)
         }
@@ -60,9 +64,9 @@ class VendorDocProvider(
                 for (cause in entry.causes) {
                     val causeText = cause.cause?.takeIf { it.isNotBlank() }
                     for (step in cause.steps) {
-                        if (step.isBlank()) continue
+                        if (step.isBlank() || HtmlText.norm(step).none { it.isLetterOrDigit() }) continue
                         if (!seen.add(HtmlText.norm(step) + "|" + HtmlText.norm(causeText ?: ""))) continue
-                        steps += WebFixStep(step, causeText, pageUrl, section, fetchedAt)
+                        steps += WebFixStep(step, causeText, pageUrl, section, fetchedAt, StepClassifier.kind(step))
                     }
                 }
             }
@@ -82,6 +86,70 @@ class VendorDocProvider(
 
         if (steps.isEmpty()) {
             return WebFixResult(WebFixStatus.DOC_FOUND_NO_STEPS, emptyList(), handoff, "the page lists this fault but gives no step the user can take")
+        }
+        return WebFixResult(WebFixStatus.FOUND, steps, handoff, null)
+    }
+
+    /**
+     * The path for a vendor that publishes one article per fault (Lexmark's HTML guide, Xerox's knowledge base).
+     *
+     * The fault key is matched against the registered article table exactly: a key that is not registered is reported
+     * as no fix found, and an article that does not name this machine is refused rather than shown. Both are the
+     * honest answer, and neither is a guess at a nearby article.
+     */
+    private suspend fun articleLookup(
+        source: DocSource,
+        parser: ArticleParser,
+        query: FaultQuery,
+        handoff: SupportHandoff
+    ): WebFixResult {
+        val ref = source.byKey[HtmlText.norm(query.matchValue)]
+            ?: return WebFixResult(
+                WebFixStatus.DOC_FOUND_CODE_ABSENT, emptyList(), handoff,
+                "the vendor's articles have none for this fault"
+            )
+        val html = fetcher.fetch(ref.url)
+            ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page could not be fetched")
+        val entries = parser.entries(html)
+            ?: return WebFixResult(WebFixStatus.DOC_UNREACHABLE, emptyList(), handoff, "page is not the article this parser reads")
+        val wanted = ref.section ?: query.matchValue
+        val chosen = if (ref.section != null) {
+            entries.filter { HtmlText.norm(it.label) == HtmlText.norm(wanted) }
+        } else if (entries.size == 1) {
+            entries
+        } else {
+            entries.filter { HtmlText.norm(it.label) == HtmlText.norm(wanted) }
+        }
+        if (chosen.isEmpty()) {
+            return WebFixResult(
+                WebFixStatus.DOC_FOUND_CODE_ABSENT, emptyList(), handoff,
+                "the article does not carry this fault"
+            )
+        }
+        val required = source.requiredProduct
+        if (required != null) {
+            val products = parser.products(html)
+            if (products.none { HtmlText.norm(it).contains(HtmlText.norm(required)) }) {
+                return WebFixResult(
+                    WebFixStatus.DOC_FOUND_CODE_ABSENT, emptyList(), handoff,
+                    "the vendor article does not list this model"
+                )
+            }
+        }
+        val fetchedAt = clock()
+        val steps = ArrayList<WebFixStep>()
+        val seen = HashSet<String>()
+        for (entry in chosen) {
+            for (cause in entry.causes) {
+                for (line in cause.steps) {
+                    if (line.isBlank() || HtmlText.norm(line).none { it.isLetterOrDigit() }) continue
+                    if (!seen.add(HtmlText.norm(line))) continue
+                    steps += WebFixStep(line, null, ref.url, entry.label.ifBlank { source.section }, fetchedAt, StepClassifier.kind(line))
+                }
+            }
+        }
+        if (steps.isEmpty()) {
+            return WebFixResult(WebFixStatus.DOC_FOUND_NO_STEPS, emptyList(), handoff, "the article lists this fault but gives no step the user can take")
         }
         return WebFixResult(WebFixStatus.FOUND, steps, handoff, null)
     }
