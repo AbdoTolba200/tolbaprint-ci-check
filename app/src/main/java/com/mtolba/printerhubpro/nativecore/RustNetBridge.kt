@@ -1731,7 +1731,13 @@ object RustNetBridge {
         val ok: Boolean,
         val sessionId: String,
         val hostsDiscovered: Int,
-        val hosts: List<NetworkHost>
+        val hosts: List<NetworkHost>,
+        /** Spec 42.3/42.4: set when the engine refused to sweep (nothing was scanned), e.g.
+         *  NETWORK_NEEDS_CONFIRMATION, NOTICE_NOT_ACKNOWLEDGED, PREFIX_NOT_PRIVATE,
+         *  RANGE_INVERTED, RANGE_TOO_LARGE, HOST_OUT_OF_RANGE, UNKNOWN_NETWORK_KIND. */
+        val refusalCode: String = "",
+        /** The notice the user must have seen before a sweep (Arabic text from the engine). */
+        val notice: String = ""
     )
 
     data class HostProbeResult(
@@ -1752,7 +1758,13 @@ object RustNetBridge {
         startHost: Int,
         endHost: Int,
         timeoutMs: Int,
-        profile: String = "balanced"
+        profile: String = "balanced",
+        /** "private", "public" or "untrusted". The default is refused by the engine on purpose. */
+        networkKind: String = "unknown",
+        /** The user confirmed sweeping a public/untrusted network. Not needed for "private". */
+        networkConfirmed: Boolean = false,
+        /** The user was shown the scan notice. Required for every sweep. */
+        noticeAcknowledged: Boolean = false
     ): DiscoverySessionStart {
         if (!isRuntimeLoaded()) {
             return DiscoverySessionStart(
@@ -1764,7 +1776,10 @@ object RustNetBridge {
         }
 
         return runCatching {
-            val result = nativeStartDiscovery(subnet, startHost, endHost, timeoutMs, profile)
+            val result = nativeStartDiscovery(
+                subnet, startHost, endHost, timeoutMs, profile,
+                networkKind, networkConfirmed, noticeAcknowledged
+            )
             val json = JSONObject(result)
             val hosts = mutableListOf<NetworkHost>()
 
@@ -1788,7 +1803,9 @@ object RustNetBridge {
                 ok = json.optBoolean("ok", false),
                 sessionId = json.optString("sessionId", ""),
                 hostsDiscovered = json.optInt("hostsDiscovered", 0),
-                hosts = hosts
+                hosts = hosts,
+                refusalCode = if (json.optBoolean("refused", false)) json.optString("code", "") else "",
+                notice = json.optString("notice", "")
             )
         }.getOrElse {
             DiscoverySessionStart(
@@ -1932,7 +1949,10 @@ object RustNetBridge {
         startHost: Int,
         endHost: Int,
         timeoutMs: Int,
-        profile: String
+        profile: String,
+        networkKind: String,
+        networkConfirmed: Boolean,
+        noticeAcknowledged: Boolean
     ): String
 
     private external fun nativeProbeHost(

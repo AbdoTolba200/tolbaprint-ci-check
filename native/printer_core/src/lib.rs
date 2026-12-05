@@ -23,7 +23,6 @@ use capabilities::models::*;
 use capabilities::CapabilityEngine;
 use discovery::{
     adaptive_probe::{adaptive_probe, adaptive_probe_many},
-    network_scanner::NetworkScanner,
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
@@ -922,6 +921,79 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// Spec 42.3 / 42.4: every subnet sweep goes through `authorize_sweep`. Refusals come back as
+/// `{"ok":false,"refused":true,"code":...}` and nothing is scanned. `network_kind` is one of
+/// private / public / untrusted (anything else is refused, never treated as private).
+fn start_discovery_json(
+    subnet: &str,
+    start_host: i32,
+    end_host: i32,
+    timeout_ms: i32,
+    profile: &str,
+    network_kind: &str,
+    network_confirmed: bool,
+    notice_acknowledged: bool,
+) -> Value {
+    use discovery::network_scanner::{NetworkScanner, ScanProfile};
+    use discovery::scan_policy::{authorize_sweep, NetworkKind, ScanConsent, ScanRefusal};
+
+    let refused = |code: &str, detail: Value| {
+        json!({ "ok": false, "refused": true, "code": code, "detail": detail })
+    };
+    let Some(kind) = NetworkKind::from_label(network_kind) else {
+        return refused("UNKNOWN_NETWORK_KIND", json!({ "networkKind": network_kind }));
+    };
+    if !(1..=254).contains(&start_host) || !(1..=254).contains(&end_host) {
+        // Clamping here would quietly turn a bad request into a different sweep.
+        return refused("HOST_OUT_OF_RANGE", json!({ "start": start_host, "end": end_host }));
+    }
+    let consent = ScanConsent {
+        network_kind: kind,
+        network_confirmed,
+        notice_acknowledged,
+    };
+    let sweep = match authorize_sweep(
+        subnet,
+        start_host as u8,
+        end_host as u8,
+        &ScanProfile::from_name(profile),
+        &consent,
+    ) {
+        Ok(sweep) => sweep,
+        Err(ScanRefusal::NetworkNeedsConfirmation { kind }) => {
+            return refused("NETWORK_NEEDS_CONFIRMATION", json!({ "networkKind": kind }))
+        }
+        Err(ScanRefusal::NoticeNotAcknowledged) => {
+            return refused("NOTICE_NOT_ACKNOWLEDGED", json!({ "notice": discovery::scan_policy::SCAN_NOTICE_TEXT }))
+        }
+        Err(ScanRefusal::PrefixNotPrivate { prefix }) => {
+            return refused("PREFIX_NOT_PRIVATE", json!({ "prefix": prefix }))
+        }
+        Err(ScanRefusal::RangeInverted { start, end }) => {
+            return refused("RANGE_INVERTED", json!({ "start": start, "end": end }))
+        }
+        Err(ScanRefusal::RangeTooLarge { requested, max }) => {
+            return refused("RANGE_TOO_LARGE", json!({ "requested": requested, "max": max }))
+        }
+    };
+
+    let discovered_hosts = NetworkScanner::run_authorized(&sweep, timeout_ms.clamp(50, 5000));
+    json!({
+        "ok": true,
+        "sessionId": uuid::Uuid::new_v4().to_string(),
+        "hostsDiscovered": discovered_hosts.len(),
+        "notice": sweep.notice,
+        "hosts": discovered_hosts.iter().map(|h| {
+            json!({
+                "ip": h.ip,
+                "hostname": h.hostname,
+                "reachable": h.reachable,
+                "responseTimeMs": h.response_time_ms
+            })
+        }).collect::<Vec<_>>()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStartDiscovery(
     mut env: JNIEnv,
@@ -931,38 +1003,24 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     end_host: jint,
     timeout_ms: jint,
     profile: JString,
+    network_kind: JString,
+    network_confirmed: jboolean,
+    notice_acknowledged: jboolean,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
         let subnet_value = to_rust_string(env, subnet);
         let profile_value = to_rust_string(env, profile);
-
-        // Create discovery session
-        let scanner = NetworkScanner::new(
-            subnet_value.clone(),
-            start_host.clamp(1, 254) as u8,
-            end_host.clamp(1, 254) as u8,
-            timeout_ms.clamp(50, 5000),
+        let kind_value = to_rust_string(env, network_kind);
+        let result = start_discovery_json(
+            &subnet_value,
+            start_host,
+            end_host,
+            timeout_ms,
+            &profile_value,
+            &kind_value,
+            network_confirmed != 0,
+            notice_acknowledged != 0,
         );
-
-        // Spec 42: bounded, paced, private-subnet-only sweep; the profile picks the limits.
-        let discovered_hosts = scanner.ping_sweep_with(
-            discovery::network_scanner::ScanLimits::from_profile_name(&profile_value),
-        );
-
-        let result = json!({
-            "ok": true,
-            "sessionId": uuid::Uuid::new_v4().to_string(),
-            "hostsDiscovered": discovered_hosts.len(),
-            "hosts": discovered_hosts.iter().map(|h| {
-                json!({
-                    "ip": h.ip,
-                    "hostname": h.hostname,
-                    "reachable": h.reachable,
-                    "responseTimeMs": h.response_time_ms
-                })
-            }).collect::<Vec<_>>()
-        });
-
         let json = serde_json::to_string(&result).unwrap_or_else(|_| {
             safe_json_string(json!({
                 "ok": false,
@@ -1203,4 +1261,73 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 
         env.new_string(json_str).unwrap().into_raw()
     })
+}
+
+#[cfg(test)]
+mod sweep_gate_tests {
+    use super::start_discovery_json;
+    use serde_json::Value;
+
+    fn code(v: &Value) -> &str {
+        assert_eq!(v["ok"], false, "{v}");
+        assert_eq!(v["refused"], true, "{v}");
+        v["code"].as_str().unwrap()
+    }
+
+    #[test]
+    fn row42_3_public_network_unconfirmed_is_refused_before_any_scan() {
+        let started = std::time::Instant::now();
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "public", false, true);
+        assert_eq!(code(&v), "NETWORK_NEEDS_CONFIRMATION");
+        assert!(v.get("hosts").is_none(), "a refused sweep must carry no hosts");
+        assert!(started.elapsed().as_millis() < 500, "a refusal must not scan");
+    }
+
+    #[test]
+    fn row42_3_untrusted_network_unconfirmed_is_refused() {
+        let v = start_discovery_json("10.0.7", 1, 254, 50, "fast", "untrusted", false, true);
+        assert_eq!(code(&v), "NETWORK_NEEDS_CONFIRMATION");
+    }
+
+    #[test]
+    fn row42_3_an_unknown_network_label_is_refused_not_treated_as_private() {
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "", true, true);
+        assert_eq!(code(&v), "UNKNOWN_NETWORK_KIND");
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "home-ish", true, true);
+        assert_eq!(code(&v), "UNKNOWN_NETWORK_KIND");
+    }
+
+    #[test]
+    fn row42_4_a_sweep_without_the_notice_acknowledged_is_refused() {
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "private", false, false);
+        assert_eq!(code(&v), "NOTICE_NOT_ACKNOWLEDGED");
+        assert!(v["detail"]["notice"].as_str().unwrap().len() > 10, "the caller gets the notice text to show");
+    }
+
+    #[test]
+    fn row42_4_public_prefix_inverted_range_and_out_of_range_hosts_are_refused() {
+        let v = start_discovery_json("8.8.8", 1, 254, 50, "balanced", "private", true, true);
+        assert_eq!(code(&v), "PREFIX_NOT_PRIVATE");
+        let v = start_discovery_json("192.168.1", 50, 10, 50, "balanced", "private", true, true);
+        assert_eq!(code(&v), "RANGE_INVERTED");
+        let v = start_discovery_json("192.168.1", 0, 254, 50, "balanced", "private", true, true);
+        assert_eq!(code(&v), "HOST_OUT_OF_RANGE");
+        let v = start_discovery_json("192.168.1", 1, 300, 50, "balanced", "private", true, true);
+        assert_eq!(code(&v), "HOST_OUT_OF_RANGE");
+    }
+
+    #[test]
+    fn row42_4_an_authorized_sweep_runs_and_returns_its_notice() {
+        // One private address, short timeout: proves the authorized path reaches the scanner.
+        let v = start_discovery_json("192.168.213", 7, 7, 50, "fast", "private", true, true);
+        assert_eq!(v["ok"], true, "{v}");
+        assert!(v["hosts"].is_array());
+        assert!(v["notice"].as_str().unwrap().len() > 10);
+    }
+
+    #[test]
+    fn row42_3_a_confirmed_public_network_may_be_swept_on_a_private_prefix() {
+        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true);
+        assert_eq!(v["ok"], true, "{v}");
+    }
 }

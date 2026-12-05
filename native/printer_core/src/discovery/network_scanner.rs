@@ -34,6 +34,17 @@ pub struct ScanLimits {
     pub deadline_ms: u64,
 }
 
+impl ScanProfile {
+    /// Unknown names fall back to Balanced (the same rule `ScanLimits::from_profile_name` always had).
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_lowercase().as_str() {
+            "fast" | "quick" => ScanProfile::Fast,
+            "deep" | "thorough" => ScanProfile::Deep,
+            _ => ScanProfile::Balanced,
+        }
+    }
+}
+
 impl ScanLimits {
     pub fn for_profile(profile: &ScanProfile) -> Self {
         match profile {
@@ -44,12 +55,7 @@ impl ScanLimits {
     }
 
     pub fn from_profile_name(name: &str) -> Self {
-        let profile = match name.trim().to_lowercase().as_str() {
-            "fast" | "quick" => ScanProfile::Fast,
-            "deep" | "thorough" => ScanProfile::Deep,
-            _ => ScanProfile::Balanced,
-        };
-        Self::for_profile(&profile)
+        Self::for_profile(&ScanProfile::from_name(name))
     }
 }
 
@@ -91,7 +97,25 @@ pub struct NetworkScanner {
 }
 
 impl NetworkScanner {
-    pub fn new(subnet: String, start_host: u8, end_host: u8, timeout_ms: i32) -> Self {
+    /// The ONLY way to get a scanner outside this module: spec 42.3 / 42.4. An
+    /// `AuthorizedSweep` exists only if `authorize_sweep` passed (network confirmed, notice
+    /// acknowledged, private prefix, sane range under the cap), and its limits ride along, so
+    /// no caller can sweep without the gate or with different limits.
+    pub fn from_authorized(sweep: &super::scan_policy::AuthorizedSweep, timeout_ms: i32) -> Self {
+        Self::new(sweep.subnet.clone(), sweep.start_host, sweep.end_host, timeout_ms)
+    }
+
+    /// Sweeps with exactly the limits the authorization carried.
+    pub fn run_authorized(
+        sweep: &super::scan_policy::AuthorizedSweep,
+        timeout_ms: i32,
+    ) -> Vec<NetworkHost> {
+        Self::from_authorized(sweep, timeout_ms).ping_sweep_with(sweep.limits)
+    }
+
+    // Private on purpose (spec 42.3 / 42.4): outside code reaches the scanner through
+    // `from_authorized` / `run_authorized` only.
+    fn new(subnet: String, start_host: u8, end_host: u8, timeout_ms: i32) -> Self {
         Self {
             subnet,
             start_host,
@@ -108,14 +132,14 @@ impl NetworkScanner {
         ips
     }
 
-    pub fn ping_sweep(&self) -> Vec<NetworkHost> {
+    fn ping_sweep(&self) -> Vec<NetworkHost> {
         self.ping_sweep_with(ScanLimits::for_profile(&ScanProfile::Balanced))
     }
 
     /// Bounded parallel sweep (spec 42). Private prefixes only; at most
     /// `max_workers` hosts at once; connection starts are paced globally;
     /// the whole sweep stops at `deadline_ms`. Results are sorted by address.
-    pub fn ping_sweep_with(&self, limits: ScanLimits) -> Vec<NetworkHost> {
+    fn ping_sweep_with(&self, limits: ScanLimits) -> Vec<NetworkHost> {
         if !is_private_subnet_prefix(&self.subnet) || self.start_host > self.end_host {
             return Vec::new();
         }
@@ -195,7 +219,7 @@ impl NetworkScanner {
     }
 
     /// Attempt ARP-based discovery if available (platform-specific)
-    pub fn arp_scan(&self) -> Vec<NetworkHost> {
+    fn arp_scan(&self) -> Vec<NetworkHost> {
         // Platform-specific implementation would go here
         // For now, return empty - would use platform APIs to read ARP table
         Vec::new()
