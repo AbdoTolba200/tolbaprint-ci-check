@@ -4483,7 +4483,8 @@ class PrinterRepository(
         duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
         margins = o.optString("margins"),
         pageRange = o.optString("pageRange", "All"),
-        scalingMode = o.optString("scalingMode", "Fit to page"),
+        // Row 20.1: blank means nobody chose. "Fit to page" here was this app inventing a mode.
+        scalingMode = o.optString("scalingMode"),
         mediaType = o.optString("mediaType", "Auto"),
         requestTraceId = o.optString("requestTraceId", ""),
         rotationDegrees = o.optInt("rotationDegrees", 0),
@@ -8192,7 +8193,8 @@ class PrinterRepository(
             retried = optBoolean("retried", false),
             diagnosticLog = optString("diagnosticLog", ""),
             pageRange = optString("pageRange", "All"),
-            scalingMode = optString("scalingMode", "Fit to page"),
+            // Row 20.1: blank means nobody chose; see payloadFromJson above.
+            scalingMode = optString("scalingMode"),
             targetGroup = optString("targetGroup", "فردي"),
             paperSize = if (has("paperSize")) optString("paperSize").ifBlank { null } else null,
             colorMode = if (has("colorMode")) optString("colorMode").ifBlank { null } else null,

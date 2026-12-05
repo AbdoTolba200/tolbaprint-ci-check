@@ -411,7 +411,7 @@ data class PrintJob(
     val retried: Boolean = false,
     val diagnosticLog: String = "",
     val pageRange: String = "All",
-    val scalingMode: String = "Fit to page",
+    val scalingMode: String = "",
     val targetGroup: String = "فردي",
     /** 11.2: paper size the job asked for. null = not recorded (printer default), never an invented A4. */
     val paperSize: String? = null,
@@ -537,7 +537,7 @@ data class PrintPayload(
     val duplexMode: DuplexMode,
     val margins: String,
     val pageRange: String = "All",
-    val scalingMode: String = "Fit to page",
+    val scalingMode: String = "",
     val mediaType: String = "Auto",
     val requestTraceId: String = "",
     /**
