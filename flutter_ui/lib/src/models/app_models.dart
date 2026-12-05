@@ -167,8 +167,9 @@ class PrinterSummaryVm {
         hasConsumables: map['hasConsumables'] == true,
         hasTrayData: map['hasTrayData'] == true,
         hasLiveStatus: map['hasLiveStatus'] == true,
-        catalogMatchType: map['catalogMatchType']?.toString() ?? 'generic_fallback',
-        catalogMatchConfidence: (map['catalogMatchConfidence'] as num?)?.toDouble() ?? 0.55,
+        catalogMatchType: map['catalogMatchType']?.toString() ?? 'unresolved',
+        // A host that sent no confidence did not send 55%. Unknown stays unknown; the screen shows a word, not a number.
+        catalogMatchConfidence: (map['catalogMatchConfidence'] as num?)?.toDouble() ?? 0,
         catalogDisplayLabel: map['catalogDisplayLabel']?.toString() ?? '',
         visualRepresentative: map['visualRepresentative'] == true,
         statusHint: map['statusHint']?.toString() ?? '',

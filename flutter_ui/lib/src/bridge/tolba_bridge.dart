@@ -560,6 +560,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String _catalogMatchTypeFromSource(String source) {
+    // Nothing matched is not a match of some kind. An unresolved source says so instead of borrowing the name of the
+    // generic fallback that used to relabel these rows.
+    if (source.isEmpty || source == 'unresolved') return 'unresolved';
     if (source.contains('exact')) return 'exact_model';
     if (source.contains('family')) return 'family_match';
     if (source.contains('vendor')) return 'vendor_class_match';
@@ -2924,8 +2927,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       DiagnosticVm(
         title: 'Visual match',
         summary: 'Catalog matching strategy',
-        technicalValue:
-            '${printer.catalogMatchType} (${(printer.catalogMatchConfidence * 100).round()}%)',
+        technicalValue: catalogVisualMatchText(
+            printer.catalogMatchType, printer.catalogMatchConfidence),
         status: printer.visualRepresentative ? 'inferred' : 'confirmed',
       ),
     ];
@@ -2980,7 +2983,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         DiagnosticVm(
           title: 'Confidence',
           summary: 'Identity confidence',
-          technicalValue: '${(printer.confidenceScore * 100).round()}%',
+          technicalValue: catalogConfidenceText(printer.confidenceScore),
           status: printer.confidenceLabel,
         ),
       ],
@@ -3821,3 +3824,12 @@ class RetryOutcome {
 /// What a settings write actually achieved. Row 20.2: a host that silently
 /// ignores a key must read as [notStored], never as a saved value.
 enum SettingsSaveOutcome { saved, notStored, failed }
+
+/// A confidence the host never recorded is unknown, and a percentage reads as a measurement somebody made. A row
+/// nobody scored says so in words instead of claiming "0%".
+String catalogConfidenceText(double score) =>
+    score > 0 ? '${(score * 100).round()}%' : 'Not scored';
+
+/// The match type is the fact the row carries; the percentage is worth showing only when a score exists.
+String catalogVisualMatchText(String matchType, double confidence) =>
+    confidence > 0 ? '$matchType (${(confidence * 100).round()}%)' : matchType;
