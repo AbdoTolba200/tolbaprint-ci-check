@@ -159,6 +159,7 @@ import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.buildIppJobAttributePlan
 import com.mtolba.printerhubpro.printing.effectivePageRange
 import com.mtolba.printerhubpro.printing.ippCopiesDecision
+import com.mtolba.printerhubpro.printing.applyPrinterJournalEvidence
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
 import com.mtolba.printerhubpro.util.PrintDocumentHelper.PreparedPrintFile
 import java.io.File
@@ -3480,6 +3481,9 @@ class PrinterRepository(
      * Only IPP has a status channel, so no RAW, LPD, USB or Bluetooth job can reach these states from here; those
      * jobs stay ACCEPTED, which is all the app actually knows about them. A blank key (a record built before this
      * field existed) writes nothing. Failures are logged and never break the poll.
+     *
+     * The decision itself is [applyPrinterJournalEvidence] in the printing package, so the journal side can be
+     * tested without building a repository.
      */
     private suspend fun recordJournalFromPrinter(
         job: PrintJob,
@@ -3488,21 +3492,17 @@ class PrinterRepository(
         ippJobState: Int,
         confirmedComplete: Boolean
     ) {
-        val key = tracking.submissionKey
-        if (key.isBlank()) return
         runCatching {
             // The journal writes a file; the poll runs inside a service loop, so this stays off the caller's
             // dispatcher for the same reason the send path's journal write does.
             withContext(Dispatchers.IO) {
-                if (mapped.state == JobStatus.PRINTING) {
-                    jobJournal.markPrinting(key)
-                }
-                if (confirmedComplete) {
-                    jobJournal.markCompletedConfirmed(
-                        key,
-                        "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}"
-                    )
-                }
+                applyPrinterJournalEvidence(
+                    journal = jobJournal,
+                    submissionKey = tracking.submissionKey,
+                    state = mapped.state,
+                    confirmedComplete = confirmedComplete,
+                    evidence = "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}"
+                )
             }
         }.onFailure { error ->
             logPipeline(job.traceId, "journal update from printer failed: ${error.message ?: error.javaClass.simpleName}")
