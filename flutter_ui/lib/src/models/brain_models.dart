@@ -249,6 +249,7 @@ class SuggestionVm {
     this.clarification = const ClarificationVm.none(),
     this.refusals = const <RefusalVm>[],
     this.overwriteAsk = const OverwriteAskVm.none(),
+    this.answer = '',
   });
 
   const SuggestionVm.none()
@@ -258,7 +259,8 @@ class SuggestionVm {
         docKind = '',
         clarification = const ClarificationVm.none(),
         refusals = const <RefusalVm>[],
-        overwriteAsk = const OverwriteAskVm.none();
+        overwriteAsk = const OverwriteAskVm.none(),
+        answer = '';
 
   final bool ok;
 
@@ -282,6 +284,10 @@ class SuggestionVm {
   /// [values] then holds only what the host would change, and none of it is applied.
   final OverwriteAskVm overwriteAsk;
 
+  /// The app's own sentence about the printer, when the request was a question. Plain text, already
+  /// trimmed. Empty means there is no answer: absent, null, blank or not a string.
+  final String answer;
+
   bool get hasValues => ok && values.isNotEmpty;
 
   factory SuggestionVm.fromMap(Map<dynamic, dynamic>? map) {
@@ -304,6 +310,7 @@ class SuggestionVm {
           map?['clarify'] ?? map?['clarification'] ?? map?['ask']),
       refusals: _refusalsOf(map?['refusals'] ?? map?['narrowed']),
       overwriteAsk: OverwriteAskVm.fromMap(map?['overwriteAsk']),
+      answer: map?['answer'] is String ? (map!['answer'] as String).trim() : '',
     );
   }
 }

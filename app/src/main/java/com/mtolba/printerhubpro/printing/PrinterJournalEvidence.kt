@@ -80,5 +80,11 @@ internal fun recordSubmittedCopy(journal: JobCheckpointJournal, key: String, cop
 internal fun recordJobConfirmed(journal: JobCheckpointJournal, key: String): Boolean {
     val plan = journal.progressOf(key) ?: return false
     if (plan.copies <= 0 || plan.pagesPerCopy <= 0) return false
+    // 34.7: a finished job reports three marks, not one. A unit the printer confirmed was necessarily sent and
+    // accepted, so the two earlier marks rise to the plan's last unit too (each keeps its own maximum, so this never
+    // lowers a mark). Without it a completed job read submitted 0 / accepted 0 / confirmed N whenever no transport
+    // wrote per-copy marks. A job with no plan returned above and still reads zeros: nothing is invented.
+    journal.recordUnitSubmitted(key, plan.copies, plan.pagesPerCopy)
+    journal.recordUnitAccepted(key, plan.copies, plan.pagesPerCopy)
     return journal.recordUnitConfirmed(key, plan.copies, plan.pagesPerCopy)
 }

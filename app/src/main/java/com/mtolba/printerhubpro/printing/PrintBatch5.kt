@@ -88,6 +88,69 @@ object PrintRecoveryAudit {
 
 /** 32.1: DocumentNeeds (what the file says) joined to JobNeeds (what the engine decides on). */
 object DocumentNeedsBridge {
+
+    /**
+     * 32.1: the bridge itself, document needs in, engine needs out. Every one of the four fields
+     * lands somewhere named, and nothing is invented on the way:
+     *
+     *  - `paperSizes` becomes `pageSizes`, and becomes `mediaSize` only when it is a single size.
+     *    A mixed or empty list leaves `mediaSize` null, which means "the printer's default", never A4.
+     *  - `colourPages` becomes `colorContent`, and stays null when the reader could not count. A
+     *    null colour is not "no colour": only a reader that counted zero may say false.
+     *  - `duplexRelevant` becomes `wantsDuplex`. It is a document fact, so it overrides [base].
+     *  - `pagesUnknown` decides `pages`: unknown means null even when [base] carries a count,
+     *    because a number the file could not give is not a number this bridge may keep.
+     */
+    fun toJobNeeds(needs: DocumentNeeds, base: JobNeeds = JobNeeds()): JobNeeds = base.copy(
+        pages = if (needs.pagesUnknown) null else base.pages,
+        colorContent = needs.colourPages?.let { it > 0 },
+        mediaSize = needs.paperSizes.singleOrNull(),
+        pageSizes = needs.paperSizes,
+        wantsDuplex = needs.duplexRelevant
+    )
+
+    /** What a round trip cannot carry, because [DocumentNeeds] has no field for it. */
+    val NOT_CARRIED_BY_DOCUMENT_NEEDS: List<String> = listOf(
+        "copies", "mediaType", "quality", "selectedPages", "collate", "orientation",
+        "mediaWeightGsm", "finishing", "minDpi", "flipEdge", "fileType", "pageOrientations",
+        "marginsMm", "scaling", "scalingPercent"
+    )
+
+    /**
+     * 32.1: the other direction, and it says what it loses rather than losing it quietly.
+     *
+     * A boolean cannot become a count. `colorContent = false` is an exact zero colour pages, so it
+     * becomes 0. `colorContent = true` means there is colour but the engine was never told how
+     * much, so the count is null and the fact is listed in [RoundTrip.lostFromJobNeeds] - the alternative
+     * would be inventing "1", and a made-up page count is worse than an absent one.
+     *
+     * Every other field with no home in [DocumentNeeds] is named in [RoundTrip.lostFromJobNeeds], so a
+     * caller can say what the round trip dropped instead of assuming nothing was dropped.
+     */
+    data class RoundTrip(val needs: DocumentNeeds, val lostFromJobNeeds: List<String>)
+
+    fun toDocumentNeeds(jobNeeds: JobNeeds): RoundTrip {
+        val lost = NOT_CARRIED_BY_DOCUMENT_NEEDS.toMutableList()
+        val colourPages = when (jobNeeds.colorContent) {
+            false -> 0
+            true -> {
+                // There is colour; how many pages was never stated, so the count stays unknown.
+                if ("colourPageCount" !in lost) lost += "colourPageCount"
+                null
+            }
+            null -> null
+        }
+        return RoundTrip(
+            needs = DocumentNeeds(
+                paperSizes = jobNeeds.pageSizes.ifEmpty { listOfNotNull(jobNeeds.mediaSize) },
+                colourPages = colourPages,
+                duplexRelevant = jobNeeds.wantsDuplex,
+                pagesUnknown = jobNeeds.pages == null
+            ),
+            lostFromJobNeeds = lost
+        )
+    }
+
     fun toJobNeeds(facts: DocumentFacts, base: JobNeeds = JobNeeds()): JobNeeds {
         val d = DocumentJobPlanner.needsOf(facts)
         val pages = facts.totalPages?.takeIf { it > 0 }

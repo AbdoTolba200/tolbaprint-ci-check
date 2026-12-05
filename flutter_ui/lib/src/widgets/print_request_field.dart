@@ -80,6 +80,8 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
   // nothing is applied; Keep, or leaving it unanswered, changes nothing.
   OverwriteAskVm _ask = const OverwriteAskVm.none();
   Map<String, String> _askProposed = const <String, String>{};
+  // The app's sentence about the printer when the request was a question. Empty shows nothing.
+  String _answerText = '';
   bool _busy = false;
   TextDirection? _dir;
 
@@ -101,6 +103,7 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       _clarify = const ClarificationVm.none();
       _ask = const OverwriteAskVm.none();
       _askProposed = const <String, String>{};
+      _answerText = '';
     }
   }
 
@@ -140,6 +143,7 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       _applied = const <String, String>{};
       _ask = const OverwriteAskVm.none();
       _askProposed = const <String, String>{};
+      _answerText = '';
     });
     SuggestionVm s;
     try {
@@ -159,6 +163,17 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       return;
     }
     final current = widget.readCurrent();
+    if (s.answer.isNotEmpty) {
+      // A question, answered in words: nothing is applied, whatever values came with it.
+      setState(() {
+        _busy = false;
+        _refusals = const <RefusalVm>[];
+        _clarify = const ClarificationVm.none();
+        _outcome = _Outcome.none;
+        _answerText = s.answer;
+      });
+      return;
+    }
     if (s.overwriteAsk.asks) {
       // The host is asking, not answering: apply nothing, whatever values came with it.
       final proposed = <String, String>{
@@ -431,6 +446,29 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
                         ),
                     ]),
                   ],
+                ),
+              ),
+            ),
+          if (_answerText.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                // The sentence is aligned by its own script, so Arabic starts at the right edge
+                // even when the screen around it is not.
+                child: Directionality(
+                  textDirection: requestTextDirection(_answerText) ?? Directionality.of(context),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      _answerText,
+                      key: const Key('request-answer'),
+                      textDirection: requestTextDirection(_answerText),
+                      textAlign: TextAlign.start,
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  ),
                 ),
               ),
             ),
