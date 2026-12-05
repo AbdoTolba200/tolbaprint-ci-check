@@ -8,7 +8,6 @@ import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.protocolReportsJobState
 import com.mtolba.printerhubpro.printing.CapabilityConfidence
 import com.mtolba.printerhubpro.printing.CapabilityInputs
-import com.mtolba.printerhubpro.network.LanSweep
 import java.util.Locale
 
 object FlutterUiBridgeMapper {
@@ -211,84 +210,6 @@ object FlutterUiBridgeMapper {
             JobStatus.FAILED.name -> "failed"
             JobStatus.CANCELED.name -> "cancelled"
             JobStatus.PENDING.name, JobStatus.UNKNOWN.name -> "unknown"
-            else -> "unknown"
-        }
-    }
-
-    /**
-     * A2: what the last sweep covered, for the Dart discovery state. Mapped straight off the engine's
-     * answer and the sweep's own report; nothing here is re-derived from strings.
-     *
-     * Null means no sweep has run this session, which is different from a sweep that found nothing.
-     * "none" means the sweep did not run and [reason] says which way; "partial" means the range was one
-     * /24 of a larger network, so an empty result is not "no printers on your network".
-     */
-    fun sweepCoveragePayload(sweep: LanSweep?): Map<String, Any?>? {
-        if (sweep == null) return null
-        if (sweep.refused) {
-            val reason = sweepRefusalReason(sweep)
-            return mapOf(
-                "kind" to "none",
-                "reason" to reason,
-                // The consumer switches on this and never needs our code table: two copies of the
-                // same knowledge in two languages is the drift this replaces.
-                "reasonFamily" to coverageReasonFamily(reason)
-            )
-        }
-        val coverage = sweep.coverage ?: return mapOf(
-            "kind" to "none",
-            "reason" to "unknown",
-            "reasonFamily" to coverageReasonFamily("unknown")
-        )
-        val payload = linkedMapOf<String, Any?>(
-            "kind" to if (coverage.narrowed) "partial" else "full",
-            // The range actually swept: .0 and .255 are never probed, so a /24 CIDR string would claim
-            // two addresses that were not attempted.
-            "sweptPrefix" to "${coverage.prefix}.${coverage.startHost}-${coverage.endHost}",
-            // Addresses actually probed. A sweep the deadline cut short probed fewer than its range.
-            "sweptHosts" to if (sweep.truncated && sweep.hostsInRange > 0) {
-                (sweep.hostsInRange - sweep.hostsNotReached).coerceAtLeast(0)
-            } else {
-                coverage.endHost - coverage.startHost + 1
-            },
-            // Orthogonal to kind: a truncated sweep is a partial result by another route.
-            "truncated" to sweep.truncated,
-            "source" to coverage.source
-        )
-        if (coverage.narrowed) {
-            // The interface's own prefix length. The network address itself is not returned by the
-            // engine yet, and computing it here would be range arithmetic in Kotlin.
-            payload["networkPrefixLength"] = coverage.interfacePrefixLength
-        }
-        return payload
-    }
-
-    /**
-     * "unavailable" is the group where nothing could be tried (the user did nothing wrong); "refused"
-     * is the group where a range was supplied and rejected, usually a stored value that needs fixing.
-     * An unrecognised code is "unavailable", never blank.
-     */
-    fun coverageReasonFamily(reason: String): String = when (reason) {
-        "prefixNotPrivate", "rangeInverted", "rangeTooLarge", "hostOutOfRange", "unknownNetworkKind",
-        "networkNeedsConfirmation", "noticeNotAcknowledged", "noSession" -> "refused"
-        else -> "unavailable"
-    }
-
-    private fun sweepRefusalReason(sweep: LanSweep): String {
-        val code = sweep.refusalDetail.ifBlank { sweep.refusalCode }
-        return when (code) {
-            "noActiveInterfaceNamed" -> "noActiveInterfaceNamed"
-            "activeInterfaceHasNoSweepableAddress" -> "activeInterfaceHasNoSweepableAddress"
-            "engineUnavailable", "ENGINE_UNAVAILABLE" -> "engineUnavailable"
-            "subnetChoiceFailed", "SUBNET_CHOICE_FAILED" -> "subnetChoiceFailed"
-            "NETWORK_NEEDS_CONFIRMATION" -> "networkNeedsConfirmation"
-            "NOTICE_NOT_ACKNOWLEDGED" -> "noticeNotAcknowledged"
-            "PREFIX_NOT_PRIVATE" -> "prefixNotPrivate"
-            "RANGE_INVERTED" -> "rangeInverted"
-            "RANGE_TOO_LARGE" -> "rangeTooLarge"
-            "UNKNOWN_NETWORK_KIND" -> "unknownNetworkKind"
-            "HOST_OUT_OF_RANGE" -> "hostOutOfRange"
-            "NO_SESSION" -> "noSession"
             else -> "unknown"
         }
     }

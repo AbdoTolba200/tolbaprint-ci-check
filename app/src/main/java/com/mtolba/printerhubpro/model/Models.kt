@@ -232,11 +232,7 @@ data class InkLevels(
 
 data class AppSettings(
     val darkMode: Boolean = false,
-    /**
-     * Blank means "derive it from the network the phone is on" (nativeChooseSubnet). It used to be
-     * "192.168.1", which made every fresh install sweep a network it was not on.
-     */
-    val defaultSubnet: String = "",
+    val defaultSubnet: String = "192.168.1",
     val scanStart: Int = 1,
     // .254 is the last usable host of a /24; .255 is broadcast and the engine refuses it.
     val scanEnd: Int = 254,
