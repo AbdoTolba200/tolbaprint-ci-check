@@ -273,7 +273,7 @@ void main() {
 
   // Flutter 3.47 no longer exposes the form field's items on the widget, so read the modes from
   // the button's own item widgets: the same list the picker offers, asserted the same way.
-  List<String> offeredScalingModes(WidgetTester tester) => tester
+  List<String?> offeredScalingModes(WidgetTester tester) => tester
       .widgetList<DropdownMenuItem<String>>(
         find.descendant(of: field('scaling'), matching: find.byType(DropdownMenuItem<String>)),
       )
