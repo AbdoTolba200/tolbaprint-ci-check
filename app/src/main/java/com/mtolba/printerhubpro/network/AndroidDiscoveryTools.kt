@@ -18,6 +18,7 @@ import com.mtolba.printerhubpro.core.MdnsDiscovery
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.DiscoveryChannel
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -37,10 +38,32 @@ object AndroidDiscoveryTools {
         isCancelled: () -> Boolean = { false }
     ): List<PrinterDevice> {
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE START ===")
+        // Spec 42.3/42.4: the three facts the sweep gate needs and Android owns. The decision itself is the
+        // engine's (nativeEvaluateNetworkTrust); this only gathers and forwards.
+        val networkFacts = ActiveNetworkInfo.read(context)
+        val trust = RustNetBridge.evaluateNetworkTrust(
+            hasIpv4Lan = networkFacts.hasIpv4Lan,
+            localAddress = networkFacts.localAddress,
+            prefixLength = networkFacts.prefixLength,
+            gateway = networkFacts.gateway,
+            confirmedNetworkIds = com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
+        )
+        val noticeAcknowledged = com.mtolba.printerhubpro.security.ScanNoticeStore.acknowledged(context)
         val all = buildList {
             if (isCancelled()) return emptyList()
             android.util.Log.d("AndroidDiscoveryTools", "Starting discovery chain...")
-            addAll(safeDiscover("LAN") { if (settings.lanDiscoveryEnabled) PrinterNetworkTools.scanSubnet(settings) else emptyList() })
+            addAll(safeDiscover("LAN") {
+                if (settings.lanDiscoveryEnabled) {
+                    PrinterNetworkTools.scanSubnet(
+                        settings = settings,
+                        networkKind = trust.sweepNetworkKind,
+                        networkConfirmed = trust.networkConfirmed,
+                        noticeAcknowledged = noticeAcknowledged
+                    )
+                } else {
+                    emptyList()
+                }
+            })
             if (isCancelled()) return emptyList()
             addAll(safeDiscover("MDNS") { if (settings.mdnsEnabled) MdnsDiscovery.discoverMdns(context, settings.timeoutMs.coerceIn(2000, 8000)) else emptyList() })
             if (isCancelled()) return emptyList()

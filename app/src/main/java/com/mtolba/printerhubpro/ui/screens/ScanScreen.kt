@@ -70,7 +70,11 @@ fun ScanScreen(
     onSaveAll: (List<PrinterDevice>) -> Unit,
     onIgnore: (PrinterDevice) -> Unit,
     onRescan: (PrinterDevice) -> Unit,
-    onOpenPrinter: (PrinterDevice) -> Unit
+    onOpenPrinter: (PrinterDevice) -> Unit,
+    /** 42.4: the notice the engine sends before a sweep. Empty means the host sent none; no dialog is shown. */
+    scanNotice: String = "",
+    /** 42.4: the user saw the notice and continued. The sweep is refused until the host records this. */
+    onScanNoticeAcknowledged: () -> Unit = {}
 ) {
     val subnet = remember(settings.defaultSubnet) { mutableStateOf(settings.defaultSubnet) }
     val start = remember(settings.scanStart) { mutableStateOf(settings.scanStart.toString()) }
@@ -93,6 +97,7 @@ fun ScanScreen(
     val confirmSaveAllTitle = remember { mutableStateOf("") }
     val confirmIgnoreVisible = remember { mutableStateOf(false) }
     val confirmIgnorePrinter = remember { mutableStateOf<PrinterDevice?>(null) }
+    val noticeForScan = remember { mutableStateOf<AppSettings?>(null) }
 
     val filteredResults = remember(results, vendorFilter.value, search.value, sourceFilter.value) {
         results.filter { printer ->
@@ -123,7 +128,9 @@ fun ScanScreen(
         return settings.copy(
             defaultSubnet = subnet.value,
             scanStart = if (quick) 1 else (start.value.toIntOrNull() ?: 1),
-            scanEnd = if (quick) 255 else (end.value.toIntOrNull() ?: 255),
+            // .255 is the broadcast address and the engine refuses an out-of-range host instead of clamping it,
+            // so the bound is sent as it is: 254, the last usable host of the /24.
+            scanEnd = if (quick) 254 else (end.value.toIntOrNull() ?: 254).coerceAtMost(254),
             timeoutMs = timeout.value.toIntOrNull() ?: 350,
             lanDiscoveryEnabled = lanDiscovery.value,
             mdnsEnabled = mdns.value,
@@ -135,6 +142,18 @@ fun ScanScreen(
             snmpCommunity = community.value.ifBlank { "public" },
             preferredVendorFilter = vendorFilter.value
         )
+    }
+
+    /**
+     * 42.4: a scan starts only after the notice has been on screen. The engine refuses a sweep without the
+     * acknowledgement, so this shows the host's own notice text and records the answer before calling onScan.
+     */
+    fun requestScan(updated: AppSettings) {
+        if (scanNotice.isBlank()) {
+            onScan(updated)
+            return
+        }
+        noticeForScan.value = updated
     }
 
     val groupedSummary = remember(filteredResults) {
@@ -309,7 +328,7 @@ fun ScanScreen(
                     onClick = {
                         val updated = buildSettings(true)
                         onSaveSettings(updated)
-                        onScan(updated)
+                        requestScan(updated)
                     }, 
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = MaterialTheme.shapes.large
@@ -323,7 +342,7 @@ fun ScanScreen(
                     onClick = {
                         val updated = buildSettings(false)
                         onSaveSettings(updated)
-                        onScan(updated)
+                        requestScan(updated)
                     }, 
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = MaterialTheme.shapes.large,
@@ -471,6 +490,24 @@ fun ScanScreen(
             confirmIgnoreVisible.value = false
             confirmIgnorePrinter.value = null
         }
+    )
+
+    SweetAlertDialog(
+        visible = noticeForScan.value != null,
+        type = SweetAlertType.INFO,
+        title = "قبل بدء البحث",
+        message = scanNotice,
+        confirmText = "فهمت، ابدأ البحث",
+        dismissText = "إلغاء",
+        onConfirm = {
+            val pending = noticeForScan.value
+            noticeForScan.value = null
+            if (pending != null) {
+                onScanNoticeAcknowledged()
+                onScan(pending)
+            }
+        },
+        onDismiss = { noticeForScan.value = null }
     )
 }
 

@@ -921,6 +921,69 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// Spec 42.3: the trust decision for the network the phone is on, made in the engine.
+///
+/// Input is the Android facts plus the ids the user already confirmed; the engine decides. The reply also
+/// carries the sweep label and consent flags the caller forwards to `nativeStartDiscovery`, so the mapping
+/// from a decision to a sweep kind exists once (in `NetworkTrustDecision::sweep_network_kind`), and the
+/// pre-scan notice and the bounds the UI shows come from the module that enforces them.
+fn evaluate_network_trust_json(facts_json: &str) -> Value {
+    use discovery::network_trust;
+    use discovery::network_scanner::{ScanLimits, ScanProfile};
+
+    let data: Value = match serde_json::from_str(facts_json) {
+        Ok(v) => v,
+        Err(_) => return json!({ "ok": false, "error": "Failed to parse network facts JSON" }),
+    };
+    let has_ipv4_lan = data["hasIpv4Lan"].as_bool().unwrap_or(false);
+    let local_address = data["localAddress"].as_str().unwrap_or("");
+    let prefix_length = data["prefixLength"].as_i64().unwrap_or(0) as i32;
+    let gateway = data["gateway"].as_str().unwrap_or("");
+    let confirmed: Vec<String> = data["confirmedNetworkIds"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let e = network_trust::evaluate(has_ipv4_lan, local_address, prefix_length, gateway, &confirmed);
+    let decision = e.decision;
+    json!({
+        "ok": true,
+        "evaluated": e.evaluated,
+        "decision": decision.as_str(),
+        "networkId": e.network_id,
+        "readable": e.readable,
+        "mayConnectAutomatically": decision.may_connect_automatically(),
+        "sweepNetworkKind": decision.sweep_network_kind(),
+        "networkConfirmed": decision.may_connect_automatically(),
+        "scanNotice": discovery::scan_policy::SCAN_NOTICE_TEXT,
+        "maxHosts": discovery::scan_policy::MAX_HOSTS_PER_SWEEP,
+        "minProbeGapMs": ScanLimits::for_profile(&ScanProfile::Balanced).min_connect_gap_ms,
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeEvaluateNetworkTrust(
+    mut env: JNIEnv,
+    _class: JClass,
+    facts_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let facts = to_rust_string(env, facts_json);
+        let result = evaluate_network_trust_json(&facts);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "error": "JSON serialization failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
 /// Spec 42.3 / 42.4: every subnet sweep goes through `authorize_sweep`. Refusals come back as
 /// `{"ok":false,"refused":true,"code":...}` and nothing is scanned. `network_kind` is one of
 /// private / public / untrusted (anything else is refused, never treated as private).
@@ -1365,6 +1428,83 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 
         env.new_string(json_str).unwrap().into_raw()
     })
+}
+
+#[cfg(test)]
+mod network_trust_bridge_tests {
+    use super::evaluate_network_trust_json;
+
+    #[test]
+    fn a_confirmed_private_lan_is_allowed_and_carries_the_private_sweep_kind() {
+        let facts = r#"{"hasIpv4Lan":true,"localAddress":"192.168.1.20","prefixLength":24,"gateway":"192.168.1.1","confirmedNetworkIds":["7cb8eaf7c7fee076"]}"#;
+        let v = evaluate_network_trust_json(facts);
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["evaluated"], true);
+        assert_eq!(v["decision"], "ALLOW");
+        assert_eq!(v["networkId"], "7cb8eaf7c7fee076");
+        assert_eq!(v["sweepNetworkKind"], "private");
+        assert_eq!(v["networkConfirmed"], true);
+        assert_eq!(v["readable"], true);
+    }
+
+    #[test]
+    fn an_unconfirmed_lan_asks_and_the_sweep_kind_is_untrusted() {
+        let facts = r#"{"hasIpv4Lan":true,"localAddress":"192.168.1.20","prefixLength":24,"gateway":"192.168.1.1","confirmedNetworkIds":[]}"#;
+        let v = evaluate_network_trust_json(facts);
+        assert_eq!(v["decision"], "ASK_USER");
+        assert_eq!(v["sweepNetworkKind"], "untrusted");
+        assert_eq!(v["networkConfirmed"], false);
+    }
+
+    #[test]
+    fn a_public_network_is_blocked_whatever_was_confirmed_before() {
+        let facts = r#"{"hasIpv4Lan":true,"localAddress":"8.8.4.4","prefixLength":24,"gateway":"8.8.4.1","confirmedNetworkIds":["anything"]}"#;
+        let v = evaluate_network_trust_json(facts);
+        assert_eq!(v["decision"], "BLOCK_PUBLIC");
+        assert_eq!(v["sweepNetworkKind"], "public");
+        assert_eq!(v["networkId"], "");
+    }
+
+    #[test]
+    fn no_lan_is_not_evaluated_and_is_not_a_refusal() {
+        let facts = r#"{"hasIpv4Lan":false,"localAddress":"","prefixLength":0,"gateway":"","confirmedNetworkIds":[]}"#;
+        let v = evaluate_network_trust_json(facts);
+        assert_eq!(v["evaluated"], false);
+        assert_eq!(v["decision"], "ALLOW");
+    }
+
+    #[test]
+    fn the_notice_and_the_bounds_come_from_the_module_that_enforces_them() {
+        let v = evaluate_network_trust_json(r#"{"hasIpv4Lan":false}"#);
+        assert!(v["scanNotice"].as_str().unwrap().len() > 10);
+        assert_eq!(v["maxHosts"], 254);
+        assert!(v["minProbeGapMs"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn unreadable_input_is_a_failure_reply_not_a_panic() {
+        let v = evaluate_network_trust_json("not json");
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("network facts"));
+    }
+
+    #[test]
+    fn every_label_the_trust_gate_emits_is_accepted_by_the_sweep_gate() {
+        // The whole point of deriving the label in the engine: a scan must never be refused with
+        // UNKNOWN_NETWORK_KIND after the user already confirmed the network.
+        for facts in [
+            r#"{"hasIpv4Lan":true,"localAddress":"192.168.1.20","prefixLength":24,"gateway":"192.168.1.1","confirmedNetworkIds":["7cb8eaf7c7fee076"]}"#,
+            r#"{"hasIpv4Lan":true,"localAddress":"192.168.1.20","prefixLength":24,"gateway":"192.168.1.1","confirmedNetworkIds":[]}"#,
+            r#"{"hasIpv4Lan":true,"localAddress":"8.8.4.4","prefixLength":24,"gateway":"8.8.4.1","confirmedNetworkIds":[]}"#,
+        ] {
+            let v = evaluate_network_trust_json(facts);
+            let kind = v["sweepNetworkKind"].as_str().unwrap();
+            assert!(
+                crate::discovery::scan_policy::NetworkKind::from_label(kind).is_some(),
+                "{kind} is not a label the sweep gate accepts"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

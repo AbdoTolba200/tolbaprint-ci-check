@@ -6,9 +6,10 @@ import android.net.NetworkCapabilities
 import java.net.Inet4Address
 
 /**
- * The raw facts about the phone's current IPv4 network, from ConnectivityManager. The decision is made by
- * [NetworkTrustGate.evaluate]; this only gathers. [hasIpv4Lan] is false when there is no active network, no IPv4
- * address, or the only transport is cellular (nothing local to scan).
+ * The raw facts about the phone's current IPv4 network, from ConnectivityManager. The decision is made in the
+ * engine (native/printer_core/src/discovery/network_trust.rs, through RustNetBridge.evaluateNetworkTrust); this
+ * only gathers. [hasIpv4Lan] is false when there is no active network, no IPv4 address, or the only transport is
+ * cellular (nothing local to scan).
  */
 object ActiveNetworkInfo {
     data class Facts(val hasIpv4Lan: Boolean, val localAddress: String, val prefixLength: Int, val gateway: String)

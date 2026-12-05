@@ -1723,6 +1723,61 @@ object RustNetBridge {
         val detectedEndpoints: List<DetectedEndpoint> = emptyList()
     )
 
+    /**
+     * Spec 42.3: the trust decision for the phone's current network, made by Rust. [confirmedNetworkIds] are
+     * the ids the user has confirmed. A reply that is not ok is a failure, not an answer: this throws rather
+     * than inventing a decision, because a made-up ALLOW would start a scan nobody approved.
+     */
+    data class NetworkTrustEvaluation(
+        val evaluated: Boolean,
+        val decision: String,
+        val networkId: String,
+        val readable: Boolean,
+        val mayConnectAutomatically: Boolean,
+        /** "private" | "untrusted" | "public", the label nativeStartDiscovery takes. */
+        val sweepNetworkKind: String,
+        val networkConfirmed: Boolean,
+        val scanNotice: String,
+        val maxHosts: Int,
+        val minProbeGapMs: Long
+    )
+
+    fun evaluateNetworkTrust(
+        hasIpv4Lan: Boolean,
+        localAddress: String,
+        prefixLength: Int,
+        gateway: String,
+        confirmedNetworkIds: Set<String>
+    ): NetworkTrustEvaluation {
+        requireRuntimeActive()
+        val request = JSONObject()
+            .put("hasIpv4Lan", hasIpv4Lan)
+            .put("localAddress", localAddress)
+            .put("prefixLength", prefixLength)
+            .put("gateway", gateway)
+            .put("confirmedNetworkIds", JSONArray(confirmedNetworkIds.toList()))
+            .toString()
+        val reply = JSONObject(nativeEvaluateNetworkTrust(request))
+        if (!reply.optBoolean("ok", false)) {
+            throw IllegalStateException("Rust network trust evaluation failed: ${reply.optString("error")}")
+        }
+        return NetworkTrustEvaluation(
+            evaluated = reply.optBoolean("evaluated", false),
+            // Unknown reply values fail closed: anything but a clear ALLOW asks the user.
+            decision = reply.optString("decision", "ASK_USER"),
+            networkId = reply.optString("networkId", ""),
+            readable = reply.optBoolean("readable", false),
+            mayConnectAutomatically = reply.optBoolean("mayConnectAutomatically", false),
+            sweepNetworkKind = reply.optString("sweepNetworkKind", "untrusted"),
+            networkConfirmed = reply.optBoolean("networkConfirmed", false),
+            scanNotice = reply.optString("scanNotice", ""),
+            maxHosts = reply.optInt("maxHosts", 254),
+            minProbeGapMs = reply.optLong("minProbeGapMs", 5)
+        )
+    }
+
+    private external fun nativeEvaluateNetworkTrust(factsJson: String): String
+
     fun startDiscovery(
         subnet: String,
         startHost: Int,
@@ -1737,11 +1792,13 @@ object RustNetBridge {
         noticeAcknowledged: Boolean = false
     ): DiscoverySessionStart {
         if (!isRuntimeLoaded()) {
+            // Spec 42.4/C7: an engine that is not there is its own state, never "nothing found on the network".
             return DiscoverySessionStart(
                 ok = false,
                 sessionId = "",
                 hostsDiscovered = 0,
-                hosts = emptyList()
+                hosts = emptyList(),
+                refusalCode = "ENGINE_UNAVAILABLE"
             )
         }
 
@@ -1782,7 +1839,8 @@ object RustNetBridge {
                 ok = false,
                 sessionId = "",
                 hostsDiscovered = 0,
-                hosts = emptyList()
+                hosts = emptyList(),
+                refusalCode = "SWEEP_FAILED"
             )
         }
     }

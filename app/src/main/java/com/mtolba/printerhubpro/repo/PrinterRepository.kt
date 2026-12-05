@@ -236,6 +236,7 @@ class PrinterRepository(
     )
     private val plaintextAllowAttached = com.mtolba.printerhubpro.security.PlaintextAllowStore.attach(context)
     private val trustedNetworksAttached = com.mtolba.printerhubpro.security.TrustedNetworks.attach(context)
+    private val scanNoticeAttached = com.mtolba.printerhubpro.security.ScanNoticeStore.attach(context)
     private val printerDao = db.printerDao()
     private val jobDao = db.printJobDao()
     private val historyDao = db.historyDao()
@@ -1889,26 +1890,44 @@ class PrinterRepository(
         }
     }
 
-    /** Spec 42.3 bridge shape. evaluated=false means the phone's network could not be read, so nothing is gated. */
+    /**
+     * Spec 42.3 bridge shape. evaluated=false means there is no IPv4 LAN at all, so nothing is gated.
+     *
+     * Kotlin gathers the Android facts and the ids the user confirmed; the decision, the network id and the
+     * pre-scan notice all come from the engine. There is no Kotlin copy of the rule to disagree with it.
+     */
     fun getNetworkTrust(): Map<String, Any?> {
         val facts = com.mtolba.printerhubpro.network.ActiveNetworkInfo.read(context)
-        val e = com.mtolba.printerhubpro.network.NetworkTrustGate.evaluate(
-            facts.hasIpv4Lan, facts.localAddress, facts.prefixLength, facts.gateway,
-            com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
+        val e = RustNetBridge.evaluateNetworkTrust(
+            hasIpv4Lan = facts.hasIpv4Lan,
+            localAddress = facts.localAddress,
+            prefixLength = facts.prefixLength,
+            gateway = facts.gateway,
+            confirmedNetworkIds = com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
         )
         return mapOf(
             "ok" to true,
             "evaluated" to e.evaluated,
-            "decision" to e.decision.name,
+            "decision" to e.decision,
             "networkId" to e.networkId,
             "networkReadable" to e.readable,
             "scanBlocked" to scanBlockedByNetworkTrust,
-            // 42.4: the notice the UI shows before any sweep, and the bounds the sweep really uses (SweepPlan).
-            "scanNotice" to com.mtolba.printerhubpro.network.SweepPlan.SCAN_NOTICE,
-            "scanMaxHosts" to com.mtolba.printerhubpro.network.SweepPlan.MAX_HOSTS,
-            "scanMinIntervalMs" to com.mtolba.printerhubpro.network.SweepPlan.MIN_PROBE_INTERVAL_MS
+            // 42.4: the notice the UI shows before any sweep and the bounds the sweep really uses, both from
+            // the engine that enforces them (scan_policy.rs), never a second copy here.
+            "scanNotice" to e.scanNotice,
+            "scanMaxHosts" to e.maxHosts,
+            "scanMinIntervalMs" to e.minProbeGapMs
         )
     }
+
+    /**
+     * Spec 42.4: the UI showed the user the notice that the app is about to scan the local network, and they
+     * continued. The sweep is refused by the engine until this is recorded, so this is the only way a scan can
+     * start. Returns ok=false when the acknowledgement could not be stored: a scan that silently runs without
+     * the notice having been recorded is the thing this prevents.
+     */
+    fun acknowledgeScanNotice(): Map<String, Any?> =
+        mapOf("ok" to com.mtolba.printerhubpro.security.ScanNoticeStore.acknowledge())
 
     /** Explicit user confirmation of the network the phone is on now. Refused for a public network or a different id. */
     fun confirmTrustedNetwork(networkId: String): Map<String, Any?> {
@@ -2204,7 +2223,7 @@ class PrinterRepository(
     suspend fun applyCapabilityQueryReply(printerId: String, replyJson: String): String? =
         recordFirmwareVersion(printerId, com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(replyJson))
 
-    /** The firmware version to give analyzeIdentity(raw, allowJavaFallback, firmwareVersion): the stored one, or null when none was ever reported. */
+    /** The firmware version to give analyzeIdentity(raw, firmwareVersion): the stored one, or null when none was ever reported. */
     suspend fun savedFirmwareVersion(printerId: String): String? = printerDao.getById(printerId)?.firmwareVersion
 
     /**

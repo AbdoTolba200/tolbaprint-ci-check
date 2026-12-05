@@ -1065,6 +1065,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 42.4: records that the user was shown the scan notice and continued. The host refuses a sweep
+  /// without it, so this is called only after the notice dialog is accepted, never at bootstrap.
+  Future<void> acknowledgeScanNotice() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('acknowledgeScanNotice');
+    } catch (_) {
+      // A host without the method keeps its own rule; nothing here can pretend the notice was shown.
+    }
+  }
+
   /// Per-printer "send unencrypted anyway" choice (the Rust PLAINTEXT_DOCUMENT_BLOCKED rule).
   Future<PlaintextAllowanceVm> getPrinterPlaintextAllowance(String printerId) async {
     if (kIsWeb || printerId.isEmpty) return PlaintextAllowanceVm.unavailable;

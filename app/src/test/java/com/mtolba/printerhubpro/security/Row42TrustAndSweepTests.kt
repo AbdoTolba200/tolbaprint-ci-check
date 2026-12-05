@@ -1,7 +1,5 @@
 package com.mtolba.printerhubpro.security
 
-import com.mtolba.printerhubpro.network.NetworkTrustGate
-import com.mtolba.printerhubpro.network.SweepPlan
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,65 +45,6 @@ class Row42_2TrustOnFirstUsePolicyTest {
     fun pinsAreKeyedPerHostAndPortCaseInsensitively() {
         assertEquals("printer.local:443", TlsPinStore.key(" Printer.Local. ", 443))
         assertNotEquals(TlsPinStore.key("p", 443), TlsPinStore.key("p", 8443))
-    }
-}
-
-class Row42_3NoAutoConnectOnPublicOrUntrustedNetworkTest {
-    @Test
-    fun aPublicAddressIsBlockedAndAnUnconfirmedPrivateNetworkAsksTheUser() {
-        assertEquals(NetworkTrustGate.Decision.BLOCK_PUBLIC, NetworkTrustGate.decide("8.8.8.8", "id", setOf("id")))
-        assertEquals(NetworkTrustGate.Decision.BLOCK_PUBLIC, NetworkTrustGate.decide("", "id", setOf("id")))
-        assertEquals(NetworkTrustGate.Decision.ASK_USER, NetworkTrustGate.decide("192.168.1.5", "id", emptySet()))
-        assertEquals(NetworkTrustGate.Decision.ASK_USER, NetworkTrustGate.decide("192.168.1.5", "", setOf("id")))
-    }
-
-    @Test
-    fun onlyAConfirmedPrivateNetworkMayConnectAutomatically() {
-        assertEquals(NetworkTrustGate.Decision.ALLOW, NetworkTrustGate.decide("192.168.1.5", "id", setOf("id")))
-        assertTrue(NetworkTrustGate.mayConnectAutomatically("192.168.1.5", "id", setOf("id")))
-        assertFalse(NetworkTrustGate.mayConnectAutomatically("192.168.1.5", "other", setOf("id")))
-    }
-
-    @Test
-    fun anUnreadableGatewayFailsClosedToAsk() {
-        val e = NetworkTrustGate.evaluate(true, "192.168.1.5", 0, "", emptySet())
-        assertEquals(NetworkTrustGate.Decision.ASK_USER, e.decision)
-        assertFalse(e.readable)
-        assertEquals(NetworkTrustGate.Decision.BLOCK_PUBLIC, NetworkTrustGate.evaluate(true, "8.8.8.8", 24, "8.8.8.1", emptySet()).decision)
-    }
-
-    @Test
-    fun theNetworkIdIsStableAndDiffersAcrossNetworks() {
-        val a = NetworkTrustGate.networkId("192.168.1.5", 24, "192.168.1.1")
-        assertEquals(a, NetworkTrustGate.networkId("192.168.1.77", 24, "192.168.1.1"))
-        assertNotEquals(a, NetworkTrustGate.networkId("192.168.2.5", 24, "192.168.2.1"))
-        assertEquals("", NetworkTrustGate.networkId("not-an-ip", 24, "192.168.1.1"))
-    }
-}
-
-class Row42_4SubnetSweepBoundsTest {
-    @Test
-    fun aPrivateSlash24IsPlannedWithinTheHostRange() {
-        val p = SweepPlan.plan("192.168.1.", 0, 300)
-        assertEquals("", p.refusal)
-        assertEquals(1, p.hosts.first())
-        assertEquals(254, p.hosts.last())
-    }
-
-    @Test
-    fun aNonPrivateOrMalformedPrefixIsRefusedWithNoHosts() {
-        assertTrue(SweepPlan.plan("8.8.8", 1, 254).hosts.isEmpty())
-        assertTrue(SweepPlan.plan("8.8.8", 1, 254).refusal.isNotEmpty())
-        assertTrue(SweepPlan.plan("192.168", 1, 254).hosts.isEmpty())
-        assertTrue(SweepPlan.plan("192.168.1.", 200, 100).hosts.isEmpty())
-    }
-
-    @Test
-    fun theRequestRateIsLimitedAndTheUserIsToldBeforeTheSweep() {
-        assertEquals(32, SweepPlan.MAX_CONCURRENCY)
-        assertEquals(0L, SweepPlan.startOffsetMs(0))
-        assertEquals(10L * 253, SweepPlan.startOffsetMs(253))
-        assertTrue(SweepPlan.SCAN_NOTICE.contains("local network"))
     }
 }
 

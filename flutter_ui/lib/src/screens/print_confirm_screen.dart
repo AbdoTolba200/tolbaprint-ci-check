@@ -15,6 +15,7 @@ import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../widgets/printer_state_alert.dart';
 import '../widgets/interrupted_send_dialog.dart';
 import '../widgets/interrupted_send_strings.dart';
 import '../widgets/loading_pane.dart';
@@ -403,8 +404,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         previouslyNeedsConfirmation: memory.previouslyNeedsConfirmation,
       );
       if (!mounted) return false;
-      // No answer: make no claim and do not block.
-      if (check == null) return true;
+      // No answer: make no claim and do not block. The user is told the plan
+      // was not re-checked, so silence never reads as "compatible".
+      if (check == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const ValueKey('plan-recheck-unavailable'),
+            content: Text(AppLocalizations.of(context).planRecheckUnavailable),
+          ));
+        return true;
+      }
       if (check.valid == true && !check.mustReaskUser) return true;
       final changes = check.changes.isNotEmpty ? check.changes : check.warnings;
       final proceed = await showDecisionChangesDialog(context, changes);
@@ -1159,6 +1169,19 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   // Read-only print plan: printer, tray, why, and what was
                   // ruled out. It never switches anything; using a suggested
                   // printer is an explicit tap.
+                  // Row 36.3: the printer's reported state and the engine's
+                  // own alternatives, before the plan itself.
+                  if (printer != null)
+                    PrinterStateAlert(
+                      printer: printer,
+                      alternatives: (_shownDecision?.eligible ?? const <DecisionCandidate>[])
+                          .where((c) => c.printerId.isNotEmpty && c.printerId != printer.id)
+                          .toList(),
+                      onUsePrinter: (id) {
+                        widget.bridge.selectPrinter(id);
+                        setState(() {});
+                      },
+                    ),
                   PrintDecisionPanel(
                     key: ValueKey('decision-${_signature()}'),
                     load: () => _loadDecision(setup, draft),
@@ -1167,7 +1190,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       widget.bridge.selectPrinter(id);
                       setState(() {});
                     },
-                    onLoaded: (d) => _shownDecision = d,
+                    // The state alert above the panel reads the same answer, so a
+                    // loaded plan rebuilds the screen once.
+                    onLoaded: (d) {
+                      if (!mounted) return;
+                      setState(() => _shownDecision = d);
+                    },
                     showScores: widget.bridge.settings.simpleMode == false,
                   ),
                   if (widget.bridge.settings.simpleMode == false) ...[

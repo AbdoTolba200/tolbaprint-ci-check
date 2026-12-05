@@ -1220,6 +1220,13 @@ class MainActivity : ComponentActivity() {
                                 lastError = scanError,
                                 onSaveSettings = { scope.launch { repo.saveSettings(it) } },
                                 onScan = { scanSettings -> startDiscovery(scanSettings) },
+                                // 42.4: the engine's own notice text, and the acknowledgement recorded only when
+                                // the user answers it. A host that cannot answer shows no dialog and the sweep
+                                // is refused by the engine rather than started without the notice.
+                                scanNotice = remember {
+                                    runCatching { repo.getNetworkTrust()["scanNotice"] as? String ?: "" }.getOrDefault("")
+                                },
+                                onScanNoticeAcknowledged = { repo.acknowledgeScanNotice() },
                                 onPrepareEnvironment = { scanSettings -> ensureDiscoveryEnvironment(scanSettings, autoScanOnReady = false) },
                                 onOpenAppSettings = { openAppSettings() },
                                 onEnableBluetooth = { openBluetoothAccess() },

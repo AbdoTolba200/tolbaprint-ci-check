@@ -24,13 +24,11 @@ class Row3_1DiscoveryMethodsTest {
         assertEquals(setOf("LAN", "MDNS", "WIFI_DIRECT", "BLUETOOTH", "NFC", "USB"), names)
     }
 
-    @Test fun lanAndSubnetDiscoveryAreBoundedToAPrivateRange() {
-        val plan = SweepPlan.plan("192.168.1.", 1, 255)
-        assertEquals("", plan.refusal)
-        assertEquals(254, plan.hosts.size)
-        assertTrue(SweepPlan.plan("8.8.8", 1, 254).refusal.isNotEmpty())
-        assertTrue(SweepPlan.plan("8.8.8", 1, 254).hosts.isEmpty())
-    }
+    // The LAN/subnet bound this class used to assert through SweepPlan now lives in the engine
+    // (native/printer_core/src/discovery/scan_policy.rs and lib.rs sweep_gate_tests): a private prefix, 1..254,
+    // at most 254 hosts, and a refusal rather than a clamp. It cannot be asserted from a JVM test any more,
+    // because the rule runs behind JNI and the Rust library is not loaded in unit tests. A test here would pass
+    // for every input, which is worse than no test.
 
     @Test fun mdnsServiceTypesAreRecognised() {
         assertEquals("IPP", PrinterNetworkTools.parseMdnsProtocolGuess("_ipp._tcp."))

@@ -536,6 +536,10 @@
   "confirmEditSettings": "تعديل الإعدادات",
   "confirmSending": "جاري الإرسال...",
   "confirmStartPrint": "ابدأ الطباعة",
+  "printerStateReported": "الطابعة بلّغت:",
+  "printerStateNoAlternative": "محرك القرار مقلّش عن طابعة بديلة.",
+  "printerStateAlternatives": "بدائل بلّغ عنها المحرك:",
+  "planRecheckUnavailable": "مقدرناش نعيد فحص الخطة مع الطابعة.",
   "diagNoPrinter": "لا توجد طابعة لتشخيصها بعد.",
   "diagLoadFailed": "تعذر تحميل التشخيص: {error}",
   "@diagLoadFailed": {

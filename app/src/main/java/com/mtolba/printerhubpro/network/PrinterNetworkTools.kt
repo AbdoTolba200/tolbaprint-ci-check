@@ -126,6 +126,8 @@ object PrinterNetworkTools {
     private val adaptivePrinterPorts: List<Int> = listOf(
         631, 9100, 9101, 9102, 9103, 515, 80, 443, 8631, 10631, 18631
     )
+    /** How many hosts Kotlin probes at once. A bound on this file's own work, not a sweep rule. */
+    private const val PROBE_CONCURRENCY = 8
     private val adaptiveIppPorts: Set<Int> = setOf(631, 8631, 10631, 18631)
     private val adaptiveRawPorts: Set<Int> = setOf(9100, 9101, 9102, 9103)
 
@@ -290,31 +292,69 @@ object PrinterNetworkTools {
         }
     }
 
-    suspend fun scanSubnet(settings: AppSettings): List<PrinterDevice> = coroutineScope {
-        android.util.Log.d("PrinterNetworkTools", "Starting LAN scan: ${settings.defaultSubnet}.${settings.scanStart}-${settings.scanEnd}")
-        // Spec 42.5: bounded sweep. Private /24 only, hosts 1..254, at most SweepPlan.MAX_CONCURRENCY probes at once.
-        val sweep = SweepPlan.plan(settings.defaultSubnet, settings.scanStart, settings.scanEnd)
-        if (sweep.refusal.isNotEmpty()) android.util.Log.w("PrinterNetworkTools", "LAN scan skipped: ${sweep.refusal}")
-        val sweepGate = kotlinx.coroutines.sync.Semaphore(SweepPlan.MAX_CONCURRENCY)
-        val probed = sweep.hosts.mapIndexed { index, last ->
+    /**
+     * Spec 42.3 / 42.4: the LAN sweep belongs to the engine (`nativeStartDiscovery` -> `authorize_sweep` ->
+     * `NetworkScanner`). Kotlin supplies only what Android knows and the engine cannot: the network kind, whether
+     * the user confirmed that network, whether they were shown the scan notice, and the range the user configured.
+     *
+     * Rust decides whether the sweep may run, refuses a range it will not sweep (it does not clamp a bad request
+     * into a different sweep), bounds and paces the connections, and returns the hosts that answered. Kotlin then
+     * probes those hosts, which is the next thing to move. A refusal returns no devices and is logged with the
+     * engine's own code, so "nothing found" and "not allowed to look" stay different states.
+     */
+    suspend fun scanSubnet(
+        settings: AppSettings,
+        networkKind: String,
+        networkConfirmed: Boolean,
+        noticeAcknowledged: Boolean
+    ): List<PrinterDevice> = coroutineScope {
+        val subnet = settings.defaultSubnet.trim().trimEnd('.')
+        android.util.Log.d(
+            "PrinterNetworkTools",
+            "Starting LAN sweep: $subnet.${settings.scanStart}-${settings.scanEnd} kind=$networkKind confirmed=$networkConfirmed noticeAcknowledged=$noticeAcknowledged"
+        )
+        val sweep = RustNetBridge.startDiscovery(
+            subnet = subnet,
+            startHost = settings.scanStart,
+            endHost = settings.scanEnd,
+            timeoutMs = settings.timeoutMs,
+            profile = "balanced",
+            networkKind = networkKind,
+            networkConfirmed = networkConfirmed,
+            noticeAcknowledged = noticeAcknowledged
+        )
+        if (!sweep.ok) {
+            android.util.Log.w(
+                "PrinterNetworkTools",
+                "LAN sweep refused by the engine: ${sweep.refusalCode.ifBlank { "NO_SESSION" }}"
+            )
+            return@coroutineScope emptyList()
+        }
+        val reachable = sweep.hosts.filter { it.reachable }
+        android.util.Log.d(
+            "PrinterNetworkTools",
+            "LAN sweep: ${reachable.size} reachable host(s) of ${sweep.hostsDiscovered} answered"
+        )
+        // Bounds Kotlin's own probing work; the sweep's pacing is the engine's (ScanLimits per profile).
+        val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
+        val probed = reachable.map { host ->
             async(Dispatchers.IO) {
-                kotlinx.coroutines.delay(SweepPlan.startOffsetMs(index))
-                sweepGate.acquire()
+                probeGate.acquire()
                 try {
-                runCatching {
-                    probe(
-                        ip = "${settings.defaultSubnet}.$last",
-                        timeoutMs = settings.timeoutMs,
-                        snmpEnabled = settings.snmpEnabled,
-                        snmpCommunity = settings.snmpCommunity,
-                        aggressiveWebFingerprint = settings.advancedWebFingerprint,
-                        snmpV3 = snmpV3From(settings)
-                    )
-                }.onFailure { error ->
-                    android.util.Log.w("PrinterNetworkTools", "Probe error at ${settings.defaultSubnet}.$last: ${error.message}")
-                }.getOrNull()
+                    runCatching {
+                        probe(
+                            ip = host.ip,
+                            timeoutMs = settings.timeoutMs,
+                            snmpEnabled = settings.snmpEnabled,
+                            snmpCommunity = settings.snmpCommunity,
+                            aggressiveWebFingerprint = settings.advancedWebFingerprint,
+                            snmpV3 = snmpV3From(settings)
+                        )
+                    }.onFailure { error ->
+                        android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
+                    }.getOrNull()
                 } finally {
-                    sweepGate.release()
+                    probeGate.release()
                 }
             }
         }.awaitAll().filterNotNull()

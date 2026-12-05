@@ -339,6 +339,9 @@ object FlutterUiBridgeContract {
     // B4 network trust and per-printer plaintext choice. Results are B4's repo maps, unchanged.
     const val METHOD_GET_NETWORK_TRUST = "getNetworkTrust"
     const val METHOD_CONFIRM_TRUSTED_NETWORK = "confirmTrustedNetwork"
+
+    /** 42.4: the UI showed the scan notice and the user continued. The sweep is refused until this arrives. */
+    const val METHOD_ACKNOWLEDGE_SCAN_NOTICE = "acknowledgeScanNotice"
     const val METHOD_GET_PRINTER_PLAINTEXT_ALLOWANCE = "getPrinterPlaintextAllowance"
     /** Spec 19.14: getProfessionalPrintOptions(printerId) -> {ok, options:[{key,label,values,reported}]}. */
     const val METHOD_GET_PROFESSIONAL_PRINT_OPTIONS = "getProfessionalPrintOptions"

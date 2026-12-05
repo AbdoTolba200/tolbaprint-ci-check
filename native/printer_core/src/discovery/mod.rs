@@ -11,6 +11,7 @@ pub mod confidence_scorer;
 pub mod discovery_result;
 pub mod evidence_model;
 pub mod network_scanner;
+pub mod network_trust;
 pub mod port_prober;
 pub mod protocol_detector;
 pub mod scan_policy;

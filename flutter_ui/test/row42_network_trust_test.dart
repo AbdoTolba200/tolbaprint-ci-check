@@ -57,7 +57,7 @@ void main() {
       await tester.tap(find.text('I trust this network'));
     });
     expect(r, isTrue);
-    expect(calls, ['getNetworkTrust', 'confirmTrustedNetwork']);
+    expect(calls, ['getNetworkTrust', 'confirmTrustedNetwork', 'acknowledgeScanNotice']);
   });
 
   testWidgets('Row42_3DecliningNeverConfirmsAndNeverScans', (tester) async {

@@ -1888,6 +1888,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.confirmTrustedNetwork(networkId)
             }
 
+            FlutterUiBridgeContract.METHOD_ACKNOWLEDGE_SCAN_NOTICE -> respondAsync(result) {
+                repo.acknowledgeScanNotice()
+            }
+
             FlutterUiBridgeContract.METHOD_START_RECOVERY_PART -> respondAsync(result) {
                 val originalKey = call.argument<String>("originalKey") ?: error("originalKey is required")
                 val approval = call.argument<String>("approval")

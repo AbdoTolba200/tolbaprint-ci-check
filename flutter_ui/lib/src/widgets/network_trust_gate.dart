@@ -53,7 +53,10 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
           ],
         ),
       );
-      return seen == true;
+      if (seen != true) return false;
+      // 42.4: the notice was on screen and the user continued. The host refuses a sweep until this lands.
+      await bridge.acknowledgeScanNotice();
+      return true;
     case NetworkTrustDecision.blockPublic:
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -89,6 +92,8 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
       if (!saved && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(trustText(lang, 'confirmFailed'))));
       }
+      // The trust dialog carried the notice text, so a saved confirmation means the notice was seen.
+      if (saved) await bridge.acknowledgeScanNotice();
       return saved;
   }
 }
