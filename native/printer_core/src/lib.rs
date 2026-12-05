@@ -1107,6 +1107,7 @@ fn choose_subnet_json(
                     "endHost": range.end_host,
                     "source": range.source.label(),
                     "interfacePrefixIsNotA24": interface_prefix_is_not_a_24,
+                    "interfaceNetwork": range.interface_network,
                     "interface": range.interface.map(|chosen| json!({
                         "name": chosen.name,
                         "address": chosen.address,
@@ -1152,6 +1153,7 @@ mod subnet_bridge_tests {
         assert_eq!(v["range"]["prefix"], "10.0.2", "{v}");
         assert_eq!(v["range"]["source"], "derived", "{v}");
         assert_eq!(v["range"]["interfacePrefixIsNotA24"], false, "{v}");
+        assert_eq!(v["range"]["interfaceNetwork"], "10.0.2.0/24", "{v}");
         assert_eq!(v["range"]["interface"]["name"], "wlan0", "{v}");
         assert_eq!(v["range"]["startHost"], 1, "{v}");
         assert_eq!(v["range"]["endHost"], 254, "{v}");

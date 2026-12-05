@@ -30,6 +30,7 @@ class SweepCoveragePayloadTest {
         interfaceName = "wlan0",
         interfaceAddress = "10.0.2.15",
         interfacePrefixLength = prefixLength,
+        interfaceNetwork = if (narrowed) "10.0.0.0/16" else "10.0.2.0/24",
         narrowed = narrowed
     )
 
@@ -45,6 +46,7 @@ class SweepCoveragePayloadTest {
         assertEquals("derived", payload?.get("source"))
         assertEquals(false, payload?.get("truncated"))
         assertFalse(payload!!.containsKey("networkPrefixLength"))
+        assertFalse(payload.containsKey("networkPrefix"))
     }
 
     @Test
@@ -54,6 +56,7 @@ class SweepCoveragePayloadTest {
         )
         assertEquals("partial", payload?.get("kind"))
         assertEquals(16, payload?.get("networkPrefixLength"))
+        assertEquals("10.0.0.0/16", payload?.get("networkPrefix"))
         assertEquals("10.0.2.1-254", payload?.get("sweptPrefix"))
         assertEquals(254, payload?.get("sweptHosts"))
     }

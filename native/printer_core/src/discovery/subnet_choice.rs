@@ -101,6 +101,10 @@ pub struct SweepRange {
     /// `None` for an override or a stored range: the user's range is not tied to
     /// an interface, and claiming it came from one would hide that.
     pub interface: Option<ChosenInterface>,
+    /// The network the interface is on, address and mask together: "10.0.0.0/16" for
+    /// 10.0.2.15/16. The sweep is one /24 of it, and naming the network is what tells a
+    /// person where their printer might be. `None` when the range came from the user.
+    pub interface_network: Option<String>,
 }
 
 impl SweepRange {
@@ -185,6 +189,7 @@ fn user_range(prefix: &str, start_host: u8, end_host: u8, source: SubnetSource) 
         end_host,
         source,
         interface: None,
+        interface_network: None,
     }
 }
 
@@ -249,13 +254,17 @@ fn derive(interfaces: &[NetworkInterface]) -> SubnetChoice {
     });
 
     match candidates.into_iter().next() {
-        Some((chosen, octets)) => SubnetChoice::Sweep(SweepRange {
-            prefix: prefix_of(octets),
-            start_host: 1,
-            end_host: 254,
-            source: SubnetSource::Derived,
-            interface: Some(chosen),
-        }),
+        Some((chosen, octets)) => {
+            let interface_network = network_of(octets, chosen.prefix_len);
+            SubnetChoice::Sweep(SweepRange {
+                prefix: prefix_of(octets),
+                start_host: 1,
+                end_host: 254,
+                source: SubnetSource::Derived,
+                interface: Some(chosen),
+                interface_network: Some(interface_network),
+            })
+        }
         None => SubnetChoice::NoUsableInterface {
             reason: NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
                 name: active[0].name.clone(),
@@ -279,6 +288,23 @@ fn parse_ipv4(text: &str) -> Option<[u8; 4]> {
         return None;
     }
     Some(octets)
+}
+
+/// The interface's network, address and mask together, so the caller never has to
+/// compute one from the other.
+fn network_of(octets: [u8; 4], prefix_len: u8) -> String {
+    let bits = prefix_len.min(32) as u32;
+    let address = u32::from_be_bytes(octets);
+    let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+    let network = address & mask;
+    format!(
+        "{}.{}.{}.{}/{}",
+        network >> 24,
+        (network >> 16) & 0xff,
+        (network >> 8) & 0xff,
+        network & 0xff,
+        bits
+    )
 }
 
 fn prefix_of(octets: [u8; 4]) -> String {
@@ -353,6 +379,7 @@ mod tests {
             .expect("a derived range names its interface");
         assert_eq!(chosen.name, "wlan0");
         assert_eq!(chosen.address, "10.0.2.15");
+        assert_eq!(range.interface_network.as_deref(), Some("10.0.2.0/24"));
         assert!(!range.interface_prefix_is_not_a_24());
     }
 
@@ -399,6 +426,7 @@ mod tests {
             range.interface, None,
             "a stored range is not claimed to come from an interface"
         );
+        assert_eq!(range.interface_network, None, "a stored range has no interface network");
     }
 
     #[test]
@@ -452,6 +480,11 @@ mod tests {
             range.interface_prefix_is_not_a_24(),
             "a /16 interface must be reported as not a /24: the sweep is one /24 of it, not the network"
         );
+        assert_eq!(
+            range.interface_network.as_deref(),
+            Some("10.7.0.0/16"),
+            "the network must be named, address and mask together, so the caller computes nothing"
+        );
 
         let narrower = vec![interface("wlan0", true, true, "10.0.2.200", 25)];
         let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &narrower) else {
@@ -459,6 +492,11 @@ mod tests {
         };
         assert_eq!(range.prefix, "10.0.2");
         assert!(range.interface_prefix_is_not_a_24());
+        assert_eq!(
+            range.interface_network.as_deref(),
+            Some("10.0.2.128/25"),
+            "a /25 is not a /24 either, and its network is not the /24 that was swept"
+        );
     }
 
     #[test]
