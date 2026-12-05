@@ -114,7 +114,14 @@ object PrintRecoveryPlanner {
          * the clause's sentence - «اطبع الباقي على طابعة أخرى» - is only true in the second case. Default is empty
          * and means "not recorded": a plan that does not carry it must not be read as continuing elsewhere.
          */
-        val originalPrinterId: String = ""
+        val originalPrinterId: String = "",
+        /**
+         * 34.14: which sources answered when the evidence was collected ("journal", "printer"). Empty means the
+         * plan was built from units handed in directly, with no collection step.
+         */
+        val evidenceSources: List<String> = emptyList(),
+        /** 34.14: what could not be read, in the user's terms, carried from the evidence intake. */
+        val evidenceGaps: List<String> = emptyList()
     )
 
     /**
@@ -150,7 +157,9 @@ object PrintRecoveryPlanner {
         candidates: List<PrinterSnapshot>,
         policy: Policy = Policy(),
         nowMs: Long = System.currentTimeMillis(),
-        preferredPrinterId: String? = null
+        preferredPrinterId: String? = null,
+        evidenceSources: List<String> = emptyList(),
+        evidenceGaps: List<String> = emptyList()
     ): Plan {
         // Foreign records cannot establish either completion or work safe to resend for this job.
         val foreignRecords = progress.any { it.originJobId != null && it.originJobId != jobId }
@@ -361,6 +370,8 @@ object PrintRecoveryPlanner {
             add("splitAcrossPrinters=$splitAcrossPrinters orderPreserved=$orderPreserved duplicateRisk=$duplicateRisk")
             add("mismatches=${settingMismatches.joinToString("; ") { "${it.setting}:${it.material}" }}")
             add("approval=$needsApproval auto=$autoAllowed")
+            if (evidenceSources.isNotEmpty()) add("evidenceSources=${evidenceSources.joinToString(",")}")
+            evidenceGaps.forEach { add("evidenceGap=$it") }
         }
 
         return Plan(
@@ -382,7 +393,50 @@ object PrintRecoveryPlanner {
             mismatches = settingMismatches,
             reasons = reasons,
             audit = audit,
-            idempotencyKeys = (notPrinted + unknown).map { it.stableKey(jobId) }
+            idempotencyKeys = (notPrinted + unknown).map { it.stableKey(jobId) },
+            evidenceSources = evidenceSources,
+            evidenceGaps = evidenceGaps
+        )
+    }
+
+    /**
+     * 34.14: the plan path for a job the journal holds. Evidence is collected here, from the journal's three marks
+     * and the printer's report when one was read, and the intake's units, sources, gaps and
+     * originalMayStillBeRunning all go into [plan]. This is the one function recoveryPlanFor calls, so a plan can no
+     * longer be built from units that skipped collection, and the gaps it found can no longer be dropped on the way.
+     */
+    fun planFromJournal(
+        jobId: String,
+        needs: JobNeeds,
+        progress: JobProgress,
+        originalPrinterId: String,
+        candidates: List<PrinterSnapshot>,
+        policy: Policy = Policy(),
+        nowMs: Long = System.currentTimeMillis(),
+        preferredPrinterId: String? = null,
+        printerReport: PrinterJobReport? = null
+    ): Plan {
+        val intake = collectEvidence(
+            copies = progress.copies,
+            pagesPerCopy = progress.pagesPerCopy,
+            lastSubmittedUnit = progress.lastSubmittedUnit,
+            lastAcceptedUnit = progress.lastAcceptedUnit,
+            lastConfirmedUnit = progress.lastConfirmedUnit,
+            printer = printerReport,
+            originJobId = jobId
+        )
+        return plan(
+            jobId = jobId,
+            needs = needs,
+            progress = intake.units,
+            originalPrinterId = originalPrinterId,
+            originalMayStillBeRunning = intake.originalMayStillBeRunning,
+            candidates = candidates,
+            policy = policy,
+            nowMs = nowMs,
+            preferredPrinterId = preferredPrinterId,
+            evidenceSources = intake.sources,
+            evidenceGaps = intake.gaps
         )
     }
 

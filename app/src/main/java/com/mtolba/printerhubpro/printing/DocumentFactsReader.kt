@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.mtolba.printerhubpro.core.BlankPageDetector
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
@@ -65,9 +66,18 @@ data class DocumentReadResult(
 
 object DocumentFactsReader {
 
-    /** Rendering more pages than this to sample colour is not worth the time on a phone. */
-    private const val MAX_COLOUR_SAMPLED_PAGES = 40
-    private const val SAMPLE_SIZE_PX = 48
+    /**
+     * Rendering more pages than this to sample colour and blankness is not worth the time on a phone.
+     * 32.2: the same cap now governs both, so one render per page answers both questions.
+     */
+    private const val MAX_SAMPLED_PAGES = 20
+
+    /**
+     * 32.2: how wide a page is rendered for that sample. At 400 px across an A4 page one pixel is
+     * about half a millimetre, so a page number or a footer rule lands on a pixel and the page is not
+     * called blank. The old 48 px colour thumbnail erased whole lines of text.
+     */
+    private const val RENDER_WIDTH_PX = 400
     private const val MAX_PROBE_BYTES = 8 * 1024 * 1024
     private val FONT_MARKER = "/Font".toByteArray(Charsets.US_ASCII)
     private val OBJSTM_MARKER = "/ObjStm".toByteArray(Charsets.US_ASCII)
@@ -200,36 +210,46 @@ object DocumentFactsReader {
             val pageCount = renderer.pageCount
             if (pageCount <= 0) return unknown("الملف لا يحتوي صفحات.", notes)
 
-            val sizes = mutableListOf<String>()
+            // 32.2: the per-page sizes come from the pure classifier, one entry per page in order.
+            val measured = mutableListOf<Pair<Int, Int>>()
             for (index in 0 until pageCount) {
                 val page = renderer.openPage(index)
                 try {
-                    val name = PageSizeClassifier.classify(page.width, page.height)
-                    if (name == null) {
-                        // 7e P1: keep the unknown page in the list. Dropping it made a document of
-                        // mixed A4 and an unknown size look uniform, so the mixed-size warning vanished.
-                        notes += "الصفحة ${index + 1}: مقاس غير معروف (${page.width}×${page.height} نقطة)."
-                        sizes += UNKNOWN_PAGE_SIZE
-                    } else {
-                        sizes += name
-                    }
+                    measured += page.width to page.height
                 } finally {
                     page.close()
                 }
             }
+            val sizes = PageSizeList.of(measured)
+            sizes.forEachIndexed { index, name ->
+                if (name == UNKNOWN_PAGE_SIZE) {
+                    // 7e P1: keep the unknown page in the list. Dropping it made a document of mixed
+                    // A4 and an unknown size look uniform, so the mixed-size warning vanished.
+                    val (widthPt, heightPt) = measured[index]
+                    notes += "الصفحة ${index + 1}: مقاس غير معروف ($widthPt×$heightPt نقطة)."
+                }
+            }
 
-            val sampled = minOf(pageCount, MAX_COLOUR_SAMPLED_PAGES)
+            val sampled = minOf(pageCount, MAX_SAMPLED_PAGES)
             val colourPerPage = mutableListOf<Boolean?>()
+            val blankPerPage = mutableListOf<Boolean?>()
             for (index in 0 until sampled) {
-                colourPerPage += pageHasColour(renderer, index)
+                val (colour, blank) = renderSample(renderer, index)
+                colourPerPage += colour
+                blankPerPage += blank
             }
             if (sampled < pageCount) {
-                notes += "تم فحص لون $sampled صفحة من $pageCount؛ الباقي غير مفحوص، فالعدد الكلي غير معلن."
+                notes += "تم فحص $sampled صفحة من $pageCount؛ الباقي غير مفحوص، فالعدد الكلي غير معلن."
             }
             if (colourPerPage.any { it == null }) {
                 notes += "بعض الصفحات لم تُعرض، فلا يمكن الحكم على ألوانها."
             }
+            if (blankPerPage.any { it == null }) {
+                notes += "بعض الصفحات لم تُعرض، فلا يمكن الحكم على خلوّها."
+            }
             val colourPages = ColourSampleAggregator.colourPages(colourPerPage, sampled, pageCount)
+            // 32.2: the blank count is a fact the reader can now report, and only when it is whole.
+            val blankPages = BlankPageCount.of(blankPerPage, sampled, pageCount)
 
             // 7e P1: never claim "scanned". A vector page has no fonts and is not a scan, and fonts
             // inside object streams are invisible to a byte scan. Only a fully read file with no
@@ -259,7 +279,8 @@ object DocumentFactsReader {
                     duplex = false,
                     pageSizes = sizes,
                     scannedPages = scannedPages,
-                    colourPages = colourPages
+                    colourPages = colourPages,
+                    blankPages = blankPages
                 ),
                 notes = notes,
                 colourSeen = ColourSeenVerdict.of(colourPerPage, sampled, pageCount)
@@ -277,20 +298,35 @@ object DocumentFactsReader {
         return DocumentReadResult(facts = DocumentFacts(totalPages = null), notes = notes)
     }
 
-    private fun pageHasColour(renderer: PdfRenderer, index: Int): Boolean? {
+    /**
+     * 32.2: one render per page, two facts taken from it.
+     *
+     * The page is rendered at [RENDER_WIDTH_PX] rather than the old 48 px square, because blankness
+     * cannot be judged from a thumbnail that loses the ink. Colour keeps the rule it always had - any
+     * pixel that is clearly not grey makes the page coloured - and now sees more pixels, which only
+     * moves it in the safe direction the comment above describes.
+     *
+     * A page that will not render returns null for both: 7e P1, unknown is never grey, and unknown is
+     * never blank.
+     */
+    private fun renderSample(renderer: PdfRenderer, index: Int): Pair<Boolean?, Boolean?> {
         val page = renderer.openPage(index)
         return try {
-            val bitmap = Bitmap.createBitmap(SAMPLE_SIZE_PX, SAMPLE_SIZE_PX, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            val pixels = IntArray(SAMPLE_SIZE_PX * SAMPLE_SIZE_PX)
-            bitmap.getPixels(pixels, 0, SAMPLE_SIZE_PX, 0, 0, SAMPLE_SIZE_PX, SAMPLE_SIZE_PX)
-            bitmap.recycle()
-            ColourSampleDetector.isColour(pixels)
+            val width = RENDER_WIDTH_PX
+            val height = (RENDER_WIDTH_PX * page.height.toDouble() / page.width.coerceAtLeast(1))
+                .toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val pixels = IntArray(width * height)
+                bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                ColourSampleDetector.isColour(pixels) to BlankPageDetector.isBlank(pixels)
+            } finally {
+                bitmap.recycle()
+            }
         } catch (error: Throwable) {
-            // 7e P1: a page that will not render tells us nothing about its colour, so unknown, not
-            // grey. Returning false claimed a colour-free page we never looked at.
-            null
+            null to null
         } finally {
             page.close()
         }

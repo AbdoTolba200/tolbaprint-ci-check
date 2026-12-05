@@ -117,6 +117,40 @@ object ColourSampleAggregator {
 }
 
 /**
+ * 32.2: the per-page size list the reader hands on.
+ *
+ * One entry per page, in page order, and a page whose size is not a standard one keeps its place as
+ * [UNKNOWN_PAGE_SIZE]. Making the list distinct would let a document that mixes A4 with an unknown
+ * size look uniform, and the mixed-size warning would vanish with it.
+ */
+object PageSizeList {
+    fun of(pages: List<Pair<Int, Int>>): List<String> = pages.map { (widthPt, heightPt) ->
+        PageSizeClassifier.classify(widthPt, heightPt) ?: UNKNOWN_PAGE_SIZE
+    }
+}
+
+/**
+ * 32.2/38.7: how many pages are blank, or null when that cannot be said.
+ *
+ * The count is claimed only when every page was rendered and every render succeeded. One page that
+ * would not render, or one page past the sampling cap, makes the whole count unknown rather than a
+ * smaller number: "2 blank pages" out of 40 read pages would be a claim about a document nobody
+ * finished looking at.
+ */
+object BlankPageCount {
+    /**
+     * @param perPage one entry per rendered page: true = blank, false = carries ink, null = the page
+     *   did not render, so nothing is known about it.
+     */
+    fun of(perPage: List<Boolean?>, renderedPages: Int, totalPages: Int): Int? {
+        if (totalPages <= 0) return null
+        if (renderedPages < totalPages) return null
+        if (perPage.any { it == null }) return null
+        return perPage.count { it == true }
+    }
+}
+
+/**
  * Spec §8.23/§8.14-§8.16: how much of a photo to decode before printing it.
  *
  * A phone camera photo is 12 to 50 megapixels; decoding it at full size to draw it on one A4 page is

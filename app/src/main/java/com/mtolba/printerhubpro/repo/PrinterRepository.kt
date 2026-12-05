@@ -632,15 +632,6 @@ class PrinterRepository(
         val needs = cp.needs?.toJobNeeds() ?: return null
         val progress = cp.progress
         if (progress.totalUnits <= 0) return null
-        val intake = com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.collectEvidence(
-            copies = progress.copies,
-            pagesPerCopy = progress.pagesPerCopy,
-            lastSubmittedUnit = progress.lastSubmittedUnit,
-            lastAcceptedUnit = progress.lastAcceptedUnit,
-            lastConfirmedUnit = progress.lastConfirmedUnit,
-            printer = null,
-            originJobId = originalKey
-        )
         val saved = runBlocking { printerDao.getAllOnce() }
         val candidates = saved
             .filter { it.id == cp.printerId || !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
@@ -649,12 +640,12 @@ class PrinterRepository(
         // 50.45: the printer he picked goes to the planner, which may then target only that printer. Every candidate
         // is still passed in, the original included: its own failure belongs in the reasons beside the refusal, so
         // the card can tell him both why the first printer stopped and what happened to the one he picked.
-        val plan = com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
+        // 34.14: evidence collection and planning are one call, so the intake's sources and gaps reach the plan.
+        val plan = com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.planFromJournal(
             jobId = originalKey,
             needs = needs,
-            progress = intake.units,
+            progress = progress,
             originalPrinterId = cp.printerId,
-            originalMayStillBeRunning = intake.originalMayStillBeRunning,
             candidates = candidates,
             policy = policy,
             nowMs = nowMs,

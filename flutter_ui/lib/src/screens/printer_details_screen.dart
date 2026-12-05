@@ -23,6 +23,7 @@ import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/catalog_profile_card.dart';
+import '../widgets/classification_why_card.dart';
 import '../widgets/catalog_provenance_card.dart';
 import '../widgets/derived_identity_card.dart';
 import '../widgets/print_refusal.dart';
@@ -905,6 +906,14 @@ class _OverviewTab extends StatelessWidget {
         const SizedBox(height: 16),
         DerivedIdentityCard(
           key: ValueKey('identity-${printer.id}'),
+          bridge: bridge,
+          printerId: printer.id,
+          lang: Localizations.localeOf(context).languageCode,
+        ),
+        const SizedBox(height: 8),
+        // Row 51.22/51.3/51.17: why the core classified this device so. Hides itself when the host has no answer.
+        ClassificationWhyCard(
+          key: ValueKey('classification-why-${printer.id}'),
           bridge: bridge,
           printerId: printer.id,
           lang: Localizations.localeOf(context).languageCode,

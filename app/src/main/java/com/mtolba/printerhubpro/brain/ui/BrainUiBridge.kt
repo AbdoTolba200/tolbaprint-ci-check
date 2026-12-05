@@ -201,7 +201,10 @@ object BrainUiBridge {
         val ask = view.overwriteAsk
         // An ask with no proposed values is still an answer: it is the question, and dropping it here
         // would leave the user's chosen setting silently overwritten by nothing at all.
-        if (values.isEmpty() && ask == null) return fail("NONE")
+        // A reply to a question (PrinterAnswer) is an answer too: values are empty and there is no ask, but the
+        // user asked something and must be told. Blank counts as no answer.
+        val answer = view.answer?.takeIf { it.isNotBlank() }
+        if (values.isEmpty() && ask == null && answer == null) return fail("NONE")
         return mapOf(
             "ok" to true,
             "values" to values,
@@ -213,7 +216,7 @@ object BrainUiBridge {
                 ask.isEmpty() -> true
                 else -> mapOf("ask" to true, "keys" to ask)
             }
-        )
+        ) + (if (answer != null) mapOf("answer" to answer) else emptyMap())
     }
 
     /**

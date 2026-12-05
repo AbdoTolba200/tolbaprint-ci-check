@@ -422,6 +422,53 @@ void main() {
 
       bridge.dispose();
     });
+
+    // Row 20.3: the full backup is the kind that reaches exportBackup/restoreBackup on the native
+    // side; printersJson is a different call. The export half is asserted above ('backup' kind);
+    // this is the restore half, which nothing drove through the screen before.
+    testWidgets('the full backup row restores through importData and reports what came back',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          // Exactly what the native backup branch answers with: repo.restoreBackup's two counts.
+          'importData' => {'ok': true, 'importedPrinters': 2, 'importedJobs': 3},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // Same label in both halves of the section; the import copy is the later one.
+      await tester.tap(find.text('نسخة احتياطية كاملة').last);
+      await tester.pumpAndSettle();
+      expect(calls.containsKey('importData'), isFalse);
+      expect(find.textContaining('سيتم دمج بيانات الملف'), findsOneWidget);
+
+      await tester.tap(find.text('تأكيد'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(calls['importData']!['kind'], 'backup');
+      // 2 printers + 3 jobs: the screen reports the sum the engine returned, not one of the two.
+      expect(find.text('تم الاستيراد: 5 عنصرًا.'), findsOneWidget);
+
+      bridge.dispose();
+    });
   });
 
   group('diagnostics', () {
