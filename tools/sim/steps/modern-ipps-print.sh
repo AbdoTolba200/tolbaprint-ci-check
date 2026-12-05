@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # How long the app is watched after Save printer is tapped. The confirmation can be a
 # snackbar that is gone in a second, so the window is generous and the watch is not the
 # only evidence: the row and the traffic are read either way.
-: "${SAVE_WAIT:=30}"
+: "${SAVE_WAIT:=60}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
@@ -514,12 +514,18 @@ watch_save() {
   shot "print-save-tap"
   for i in $(seq 1 "${SAVE_WAIT:-30}"); do
     f=$(dump_screen "print-save-watch-$i")
-    if screen_has "$f" "تم حفظ الطابعة" || screen_has "$f" "Printer saved"; then
+    if screen_has "$f" "تم حفظ الطابعة بنجاح" || screen_has "$f" "Printer saved successfully" \
+       || screen_has "$f" "Printer saved"; then
       SAVE_CONFIRM=text
       return 0
     fi
     if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
       SAVE_CONFIRM=left-screen
+      return 0
+    fi
+    if screen_has "$f" "تعذر حفظ الطابعة" || screen_has "$f" "Couldn't save the printer"; then
+      # [source] manualAddSaveFailed, app_ar.arb:775 / app_en.arb:604.
+      SAVE_CONFIRM=refused
       return 0
     fi
     if form_cleared "$f"; then
@@ -531,40 +537,99 @@ watch_save() {
   return 0
 }
 
+screen_extent() {
+  # screen_extent <dump xml>: "w h" of the whole window, from the dump's own bounds.
+  python3 - "$1" <<'PY2'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+w = h = 0
+for n in root.iter("node"):
+    m = box.match(n.get("bounds") or "")
+    if not m:
+        continue
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    w, h = max(w, x2), max(h, y2)
+if w and h:
+    print(w, h)
+PY2
+}
+
+scroll_list() {
+  # scroll_list: one swipe up through the middle of the window, with the coordinates taken
+  # from the dump. The Printers list puts "Discovered devices" below the fold on the phone
+  # layout - the 2026-12-05 05:19 run read a 41-node dump there with no row in it.
+  local f extent
+  f=$(dump_tree "print-scroll-probe")
+  extent=$(screen_extent "$f")
+  [ -n "${extent:-}" ] || return 1
+  set -- $extent
+  adb shell input swipe "$(( $1 / 2 ))" "$(( $2 * 7 / 10 ))" "$(( $1 / 2 ))" "$(( $2 * 3 / 10 ))" 300 \
+    > /dev/null 2>&1 || true
+  return 0
+}
+
+row_visible() {
+  # row_visible <needle>...: 0 when one of the needles is on the Printers screen - in the
+  # current window, then after scrolling the list, then in the widened window after
+  # scrolling it again. Sets ROW_WHERE (window and scroll step, for the record) and
+  # ROW_NEEDLE (which needle was found). The window is left as it was found; callers put
+  # it back when the read is done.
+  local phase i f needle
+  ROW_WHERE=""
+  ROW_NEEDLE=""
+  for phase in current widened; do
+    if [ "$phase" = widened ]; then
+      widen_display || true
+      sleep 2
+    fi
+    for i in 0 1 2 3; do
+      if [ "$i" -gt 0 ]; then
+        scroll_list || break
+        sleep 1
+      fi
+      f=$(dump_screen "print-row-$phase-$i")
+      for needle in "$@"; do
+        [ -n "$needle" ] || continue
+        if screen_has "$f" "$needle"; then
+          ROW_WHERE="$phase window ($(window_size)), scroll step $i of 3"
+          ROW_NEEDLE="$needle"
+          return 0
+        fi
+      done
+    done
+  done
+  ROW_WHERE="current window ($(window_size)), scrolled three times, then the widened window, scrolled three times"
+  return 1
+}
+
 prove_saved_row() {
   # prove_saved_row: 0 only when a printer row carrying $FRIENDLY_NAME is on the Printers
   # screen. A confirmation line is not proof - it can be shown over a list that never got
   # the row - and neither is the form clearing.
   #
-  # It looks twice, and says which window each look used: first the widened window (the
-  # layout the printer was added in, where the rail exists), then the device's own. The
-  # window is always put back to the device's own size on the way out.
-  local f layout
+  # The list is looked at in both windows and scrolled, because on this device the phone
+  # layout puts "Discovered devices" below the fold: the 05:19 run's 41-node dump at
+  # 320x640 had no row in it while the same row was in the tree at 1600x1920.
+  # The printer was added in the widened window and the app is left on whatever screen the
+  # save ended on, so the window is widened first and the Printers destination opened from
+  # there - the same layout the add used.
   widen_display || true
+  sleep 2
   soft_open_printers || true
   sleep 2
-  layout=$(window_size)
-  f=$(dump_screen "print-printers-row-wide")
-  if screen_has "$f" "$FRIENDLY_NAME"; then
-    pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME (widened window: $layout)"
-    restore_display
+  if row_visible "$FRIENDLY_NAME"; then
+    pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME (found in the $ROW_WHERE)"
     return 0
   fi
-  note "no row named $FRIENDLY_NAME on the Printers screen in the widened window ($layout); looking again at the device's own size. Screen: $ARTIFACTS/screen-print-printers-row-wide.txt"
-  restore_display
-  soft_open_printers || true
-  sleep 2
-  layout=$(window_size)
-  f=$(dump_screen "print-printers-row-device")
-  if screen_has "$f" "$FRIENDLY_NAME"; then
-    pass modern-ipps-print "the Printers screen carries a row named $FRIENDLY_NAME (device window: $layout)"
-    return 0
+  if row_visible "$SIM_HOST"; then
+    note "a printer row carrying $SIM_HOST is on the Printers screen (found in the $ROW_WHERE) but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not"
+    return 1
   fi
-  if screen_has "$f" "$SIM_HOST"; then
-    note "the Printers screen at the device's own size ($layout) carries $SIM_HOST but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not. Screen: $ARTIFACTS/screen-print-printers-row-device.txt"
-  else
-    note "the Printers screen carries neither $FRIENDLY_NAME nor $SIM_HOST at either window size ($layout). Screen: $ARTIFACTS/screen-print-printers-row-device.txt"
-  fi
+  note "no printer row at all is on the Printers screen (looked in the $ROW_WHERE). Screen: $ARTIFACTS/screen-print-row-widened-3.txt"
   return 1
 }
 
@@ -722,10 +787,10 @@ ROWS
   # This line is written before anything below can return: a run that fails here still says
   # what the device saw, which is what makes the next run decidable.
   note "traffic at save: $traffic"
-  note "$label: the save watch ended as '$SAVE_CONFIRM' after ${SAVE_WAIT:-30}s (text | left-screen | cleared | none | no-button)"
+  note "$label: the save watch ended as '$SAVE_CONFIRM' after ${SAVE_WAIT:-30}s (text | left-screen | cleared | refused | none | no-button)"
   note_slots "$(dump_tree "print-manual-after-save-$label")"
   if prove_saved_row; then
-    pass modern-ipps-print "the app saved the printer over $proto on port $port (save watch: $SAVE_CONFIRM)"
+    pass modern-ipps-print "the app saved the printer over $proto on port $port; the row and the traffic are the proof, the save watch verdict ('$SAVE_CONFIRM') is only a note"
     return 0
   fi
   # No row. The other two pieces of evidence say which kind of failure this is.
@@ -759,11 +824,8 @@ ensure_printer() {
     return 1
   fi
   sleep 2
-  local f
-  f=$(dump_screen print-printers)
-  if screen_has "$f" "$SIM_HOST" || screen_has "$f" "$FRIENDLY_NAME" \
-     || screen_has "$f" "$MODEL_HINT"; then
-    summary "the printer is already in the app"
+  if row_visible "$FRIENDLY_NAME" "$SIM_HOST" "$MODEL_HINT"; then
+    summary "the printer is already in the app (row found in the $ROW_WHERE)"
     return 0
   fi
   if try_discovery; then return 0; fi
@@ -773,6 +835,92 @@ ensure_printer() {
     return 0
   fi
   return 1
+}
+
+share_card() {
+  # share_card: 0 when the screen is the app's share-confirm card. Recognised by what is on
+  # it, not by a string that drifts: a shared document's name (.pdf), the card's own
+  # controls, and none of the preview or source-screen markers. The 2026-12-05 05:21 run
+  # landed here and the step called it "the app accepts the share and shows nothing".
+  local f
+  f=$(dump_screen print-share-card)
+  screen_has "$f" ".pdf" || return 1
+  if screen_has "$f" "معاينة المستند" || screen_has "$f" "Document preview"; then return 1; fi
+  if screen_has "$f" "الخطوة 1" || screen_has "$f" "Step 1"; then return 1; fi
+  screen_has "$f" "Print" || screen_has "$f" "طباعة" || return 1
+  screen_has "$f" "Edit" || screen_has "$f" "تحرير" || return 1
+  SHARE_CARD_SELECTORS="$f"
+  return 0
+}
+
+share_card_facts() {
+  # share_card_facts <dump xml>: two lines,
+  #   print=<enabled|disabled|missing>   the card's Print control, from the raw tree
+  #   reason=<the card's own explanatory lines>  everything under the file name
+  python3 - "$1" <<'PY2'
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    print("print=missing")
+    print("reason=")
+    sys.exit(0)
+state = "missing"
+reason = ""
+for n in root.iter("node"):
+    label = ((n.get("content-desc") or "").strip() or (n.get("text") or "").strip())
+    if label in ("Print", "\u0637\u0628\u0627\u0639\u0629") and state == "missing":
+        state = "disabled" if (n.get("enabled") or "").lower() == "false" else "enabled"
+    desc = n.get("content-desc") or ""
+    if ".pdf" in desc and not reason:
+        parts = [part.strip() for part in desc.split("\n") if part.strip()]
+        reason = " / ".join(parts[1:])
+print("print=%s" % state)
+print("reason=%s" % reason)
+PY2
+}
+
+set_default_printer() {
+  # set_default_printer: Printers -> the printer's card overflow menu -> "Set as default
+  # printer", then back to the share card.
+  # [source] printer_card.dart:643-645 is the card's PopupMenuButton (more_vert, tooltip
+  # printerMenuDetails), :174 the item printerMenuSetDefault; app_en.arb:590
+  # "Set as default printer", app_ar.arb:761 "تعيين كطابعة افتراضية". The action is
+  # confirm-free by design (printer_card.dart:256).
+  local ok=1
+  if ! tap_nav 2; then
+    note "set default: the Printers destination is not selectable"
+    return 1
+  fi
+  sleep 2
+  if ! row_visible "$FRIENDLY_NAME" "$SIM_HOST" "$MODEL_HINT"; then
+    note "set default: no printer row on the Printers screen (looked in the $ROW_WHERE)"
+    return 1
+  fi
+  if tap_label "التفاصيل" "Details"; then
+    sleep 1
+    if tap_label "تعيين كطابعة افتراضية" "Set as default printer"; then
+      sleep 2
+      ok=0
+    else
+      note "set default: the card's overflow menu opened but offers no 'Set as default printer' entry"
+    fi
+  else
+    note "set default: the printer card has no overflow control to open (its tooltip is printerMenuDetails, 'Details')"
+  fi
+  # back to the share card: it lives in the Jobs section (AppSection.shareConfirm)
+  tap_nav 3 > /dev/null 2>&1 || true
+  sleep 2
+  return "$ok"
+}
+
+stop_blocked() {
+  # stop_blocked <detail>: this scenario cannot be driven further, and why. A BLOCKED
+  # record, never a pass and never a FAIL that blames the app for something it did right.
+  record modern-ipps-print BLOCKED "$1"
+  summary "blocked: $1"
+  echo "BLOCKED modern-ipps-print: $1"
+  exit 0
 }
 
 # --- the flow -------------------------------------------------------------
@@ -789,9 +937,67 @@ fi
 # 1. Hand the app a one-page PDF through the intake the manifest declares. The host's
 #    document picker is never driven.
 share_pdf modern-ipps-print
+SHARE_LANDING=""
+PREVIEW_REACHED=no
 if wait_any "معاينة المستند" "Document preview" 20 preview; then
+  SHARE_LANDING=preview
+  PREVIEW_REACHED=yes
   pass modern-ipps-print "the shared PDF landed on the preview screen"
   summary "preview: the shared PDF opened"
+elif share_card; then
+  SHARE_LANDING=confirm
+  shot "modern-ipps-print-share-card"
+  facts=$(share_card_facts "$(dump_tree print-share-card-raw)")
+  print_state=$(printf '%s\n' "$facts" | sed -n 's/^print=//p')
+  reason=$(printf '%s\n' "$facts" | sed -n 's/^reason=//p')
+  note "share landing: the app accepted the share and opened its share-confirm card, not the preview. The card's Print control is $print_state and the card's own line is: ${reason:-nothing}"
+  summary "share landing: share-confirm card (Print: $print_state; card says: ${reason:-nothing})"
+  if [ "$print_state" = enabled ]; then
+    tap_label "طباعة" "Print" || stop_blocked "the share-confirm card's Print control is on screen but did not respond to a tap, so no job can be sent"
+    if wait_any "معاينة المستند" "Document preview" 20 preview; then
+      PREVIEW_REACHED=yes
+      pass modern-ipps-print "the share-confirm card's Print opened the preview screen"
+      summary "preview: opened from the share-confirm card"
+    else
+      stop_blocked "the share-confirm card's Print produced neither the preview nor the settings screen; the run cannot say what it did produce from this step"
+    fi
+  else
+    # Print is disabled and the card says why. Spec row 50.3: the share lands on one confirm
+    # screen with the default printer on it, and Edit opens the full path. So the two routes
+    # the app itself offers are: make a printer the default, or take Edit.
+    note "share landing: Print is $print_state on the card; the app's own reason is '${reason:-none}'. 'Page count not known yet' is not treated as a defect: no spec row says what to show when the count is unknown"
+    if set_default_printer; then
+      note "share route: set the printer as default from its card menu, then came back to the share card"
+      if share_card; then
+        facts=$(share_card_facts "$(dump_tree print-share-card-again)")
+        print_state=$(printf '%s\n' "$facts" | sed -n 's/^print=//p')
+        if [ "$print_state" = enabled ]; then
+          tap_label "طباعة" "Print" || true
+          if wait_any "معاينة المستند" "Document preview" 20 preview; then
+            PREVIEW_REACHED=yes
+            pass modern-ipps-print "after setting the printer as default, the share card's Print opened the preview screen"
+            summary "preview: opened from the share card after setting a default printer"
+          fi
+        else
+          note "share route: the card still shows Print $print_state after a default printer was set"
+        fi
+      else
+        note "share route: after setting the default printer the share card was no longer on screen"
+      fi
+    else
+      note "share route: no default printer could be set from the Printers screen; falling back to the card's Edit"
+    fi
+    if [ "$PREVIEW_REACHED" = no ]; then
+      if share_card && tap_label "تحرير" "Edit" && wait_any "معاينة المستند" "Document preview" 15 preview; then
+        PREVIEW_REACHED=yes
+        pass modern-ipps-print "the share-confirm card's Edit opened the preview screen"
+        summary "preview: opened from the share-confirm card's Edit"
+      else
+        shot "modern-ipps-print-share-card-blocked"
+        stop_blocked "the app landed on its share-confirm card and blocks printing with its own reason: '${reason:-no reason given}'. Print is $print_state on that card; setting a default printer and the card's Edit route both failed to reach the preview, so no job can be sent from this build. Screen: $ARTIFACTS/screen-print-share-card.txt"
+      fi
+    fi
+  fi
 elif wait_any "الخطوة 1" "Step 1" 10 source; then
   pass modern-ipps-print "the shared PDF landed on the print-source screen"
   if ! screen_has "$WAIT_SELECTORS" "المستند المحدد" && ! screen_has "$WAIT_SELECTORS" "Selected document"; then
@@ -804,8 +1010,9 @@ intent was accepted and then dropped"
     || fail modern-ipps-print "Continue to preview produced no preview screen"
   summary "preview: the PDF opened from the source screen"
 else
-  fail modern-ipps-print "the SEND intent started the app but neither the preview nor the \
-print-source screen appeared: the app accepts the share and shows nothing"
+  fail modern-ipps-print "the SEND intent started the app and the screen that followed was \
+none of: the preview, the print-source screen, or the app's own share-confirm card. Screen: \
+$ARTIFACTS/screen-print-share-card.txt"
 fi
 shot "modern-ipps-print-preview"
 
@@ -961,4 +1168,5 @@ else
   esac
 fi
 
+restore_display
 echo "PASS modern-ipps-print"

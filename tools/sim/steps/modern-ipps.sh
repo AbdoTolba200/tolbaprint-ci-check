@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # How long the app is watched after Save printer is tapped. The confirmation can be a
 # snackbar that is gone in a second, so the window is generous and the watch is not the
 # only evidence: the row and the traffic are read either way.
-: "${SAVE_WAIT:=30}"
+: "${SAVE_WAIT:=60}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
@@ -504,12 +504,18 @@ watch_save() {
   shot "save-tap"
   for i in $(seq 1 "${SAVE_WAIT:-30}"); do
     f=$(dump_screen "save-watch-$i")
-    if screen_has "$f" "تم حفظ الطابعة" || screen_has "$f" "Printer saved"; then
+    if screen_has "$f" "تم حفظ الطابعة بنجاح" || screen_has "$f" "Printer saved successfully" \
+       || screen_has "$f" "Printer saved"; then
       SAVE_CONFIRM=text
       return 0
     fi
     if ! screen_has "$f" "إضافة طابعة يدويًا" && ! screen_has "$f" "Add a printer manually"; then
       SAVE_CONFIRM=left-screen
+      return 0
+    fi
+    if screen_has "$f" "تعذر حفظ الطابعة" || screen_has "$f" "Couldn't save the printer"; then
+      # [source] manualAddSaveFailed, app_ar.arb:775 / app_en.arb:604.
+      SAVE_CONFIRM=refused
       return 0
     fi
     if form_cleared "$f"; then
@@ -521,40 +527,99 @@ watch_save() {
   return 0
 }
 
+screen_extent() {
+  # screen_extent <dump xml>: "w h" of the whole window, from the dump's own bounds.
+  python3 - "$1" <<'PY2'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+box = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+w = h = 0
+for n in root.iter("node"):
+    m = box.match(n.get("bounds") or "")
+    if not m:
+        continue
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    w, h = max(w, x2), max(h, y2)
+if w and h:
+    print(w, h)
+PY2
+}
+
+scroll_list() {
+  # scroll_list: one swipe up through the middle of the window, with the coordinates taken
+  # from the dump. The Printers list puts "Discovered devices" below the fold on the phone
+  # layout - the 2026-12-05 05:19 run read a 41-node dump there with no row in it.
+  local f extent
+  f=$(dump_tree "scroll-probe")
+  extent=$(screen_extent "$f")
+  [ -n "${extent:-}" ] || return 1
+  set -- $extent
+  adb shell input swipe "$(( $1 / 2 ))" "$(( $2 * 7 / 10 ))" "$(( $1 / 2 ))" "$(( $2 * 3 / 10 ))" 300 \
+    > /dev/null 2>&1 || true
+  return 0
+}
+
+row_visible() {
+  # row_visible <needle>...: 0 when one of the needles is on the Printers screen - in the
+  # current window, then after scrolling the list, then in the widened window after
+  # scrolling it again. Sets ROW_WHERE (window and scroll step, for the record) and
+  # ROW_NEEDLE (which needle was found). The window is left as it was found; callers put
+  # it back when the read is done.
+  local phase i f needle
+  ROW_WHERE=""
+  ROW_NEEDLE=""
+  for phase in current widened; do
+    if [ "$phase" = widened ]; then
+      widen_display || true
+      sleep 2
+    fi
+    for i in 0 1 2 3; do
+      if [ "$i" -gt 0 ]; then
+        scroll_list || break
+        sleep 1
+      fi
+      f=$(dump_screen "row-$phase-$i")
+      for needle in "$@"; do
+        [ -n "$needle" ] || continue
+        if screen_has "$f" "$needle"; then
+          ROW_WHERE="$phase window ($(window_size)), scroll step $i of 3"
+          ROW_NEEDLE="$needle"
+          return 0
+        fi
+      done
+    done
+  done
+  ROW_WHERE="current window ($(window_size)), scrolled three times, then the widened window, scrolled three times"
+  return 1
+}
+
 prove_saved_row() {
   # prove_saved_row: 0 only when a printer row carrying $FRIENDLY_NAME is on the Printers
   # screen. A confirmation line is not proof - it can be shown over a list that never got
   # the row - and neither is the form clearing.
   #
-  # It looks twice, and says which window each look used: first the widened window (the
-  # layout the printer was added in, where the rail exists), then the device's own. The
-  # window is always put back to the device's own size on the way out.
-  local f layout
+  # The list is looked at in both windows and scrolled, because on this device the phone
+  # layout puts "Discovered devices" below the fold: the 05:19 run's 41-node dump at
+  # 320x640 had no row in it while the same row was in the tree at 1600x1920.
+  # The printer was added in the widened window and the app is left on whatever screen the
+  # save ended on, so the window is widened first and the Printers destination opened from
+  # there - the same layout the add used.
   widen_display || true
+  sleep 2
   soft_open_printers || true
   sleep 2
-  layout=$(window_size)
-  f=$(dump_screen "printers-row-wide")
-  if screen_has "$f" "$FRIENDLY_NAME"; then
-    pass modern-ipps "the Printers screen carries a row named $FRIENDLY_NAME (widened window: $layout)"
-    restore_display
+  if row_visible "$FRIENDLY_NAME"; then
+    pass modern-ipps "the Printers screen carries a row named $FRIENDLY_NAME (found in the $ROW_WHERE)"
     return 0
   fi
-  note_transport "no row named $FRIENDLY_NAME on the Printers screen in the widened window ($layout); looking again at the device's own size. Screen: $ARTIFACTS/screen-printers-row-wide.txt"
-  restore_display
-  soft_open_printers || true
-  sleep 2
-  layout=$(window_size)
-  f=$(dump_screen "printers-row-device")
-  if screen_has "$f" "$FRIENDLY_NAME"; then
-    pass modern-ipps "the Printers screen carries a row named $FRIENDLY_NAME (device window: $layout)"
-    return 0
+  if row_visible "$SIM_HOST"; then
+    note_transport "a printer row carrying $SIM_HOST is on the Printers screen (found in the $ROW_WHERE) but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not"
+    return 1
   fi
-  if screen_has "$f" "$SIM_HOST"; then
-    note_transport "the Printers screen at the device's own size ($layout) carries $SIM_HOST but not the name $FRIENDLY_NAME that was typed, so the printer was kept and its friendly name was not. Screen: $ARTIFACTS/screen-printers-row-device.txt"
-  else
-    note_transport "the Printers screen carries neither $FRIENDLY_NAME nor $SIM_HOST at either window size ($layout). Screen: $ARTIFACTS/screen-printers-row-device.txt"
-  fi
+  note_transport "no printer row at all is on the Printers screen (looked in the $ROW_WHERE). Screen: $ARTIFACTS/screen-row-widened-3.txt"
   return 1
 }
 
@@ -712,10 +777,10 @@ ROWS
   # This line is written before anything below can return: a run that fails here still says
   # what the device saw, which is what makes the next run decidable.
   note_transport "traffic at save: $traffic"
-  note_transport "$label: the save watch ended as '$SAVE_CONFIRM' after ${SAVE_WAIT:-30}s (text | left-screen | cleared | none | no-button)"
+  note_transport "$label: the save watch ended as '$SAVE_CONFIRM' after ${SAVE_WAIT:-30}s (text | left-screen | cleared | refused | none | no-button)"
   note_slots "$(dump_tree "manual-after-save-$label")"
   if prove_saved_row; then
-    pass modern-ipps "the app saved the printer over $proto on port $port (save watch: $SAVE_CONFIRM)"
+    pass modern-ipps "the app saved the printer over $proto on port $port; the row and the traffic are the proof, the save watch verdict ('$SAVE_CONFIRM') is only a note"
     return 0
   fi
   # No row. The other two pieces of evidence say which kind of failure this is.
@@ -836,20 +901,19 @@ fi
 shot "modern-ipps-after-add"
 soft_open_printers || fail modern-ipps "the Printers destination is not selectable after \
 the printer was saved, so the row that was just proved cannot be opened"
+# The list is read the same way the add proof reads it: current window, scrolled, then the
+# widened window - the phone layout puts the list below the fold.
+if ! row_visible "$FRIENDLY_NAME" "$SIM_HOST" "$MODEL_HINT"; then
+  fail modern-ipps "the saved printer is not on the Printers screen: none of $FRIENDLY_NAME, \
+$SIM_HOST or $MODEL_HINT was found (looked in the $ROW_WHERE), so its details, capabilities, \
+trays and supplies cannot be read"
+fi
 list=$(screen_selectors printers-list)
 shot "modern-ipps-printers-list"
-row=""
-if screen_has "$list" "$FRIENDLY_NAME"; then row="$FRIENDLY_NAME"
-elif screen_has "$list" "$SIM_HOST"; then row="$SIM_HOST"
-elif screen_has "$list" "$MODEL_HINT"; then row="$MODEL_HINT"
-fi
-if [ -z "$row" ]; then
-  fail modern-ipps "the saved printer is not on the Printers screen: neither $FRIENDLY_NAME, \
-$SIM_HOST nor $MODEL_HINT is there, so its details, capabilities, trays and supplies cannot \
-be read"
-fi
-tap_label "$row" "$row" || fail modern-ipps "the row '$row' is on the Printers screen but \
-did not respond to a tap, so the printer's own screens were never shown"
+row="$ROW_NEEDLE"
+tap_label "$row" "$row" || fail modern-ipps "the row '$row' is on the Printers screen \
+(found in the $ROW_WHERE) but did not respond to a tap, so the printer's own screens were \
+never shown"
 sleep 3
 details=$(screen_selectors details)
 shot "modern-ipps-details"
@@ -946,4 +1010,5 @@ pass modern-ipps "the Capabilities panel is not the empty note"
   printf '\n'
 } >> "$FIELDS" || true
 
+restore_display
 echo "PASS modern-ipps"
