@@ -261,8 +261,59 @@ class DiscoveryFingerprintTest {
         assertTrue(verdict.contradictions.any { it.contains("smart tv") })
         assertFalse(verdict.mayBeOfferedForPrinting)
     }
-}
 
+    @Test
+    fun aStoredProfileGivesBackTheEvidenceBehindItsClassification() {
+        // 51.22: the stored profile text is the only thing the "why did it show up" button has.
+        // It must read back into the same evidence, source and time that evaluate produced.
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.21",
+                observedAtMs = at,
+                openPorts = listOf(631),
+                respondingPorts = listOf(631),
+                ippAttributesAnswered = true,
+                snmpSysDescr = "HP LaserJet M404dn \"office\"",
+                snmpPrinterName = "HP LaserJet M404dn"
+            )
+        )
+        val stored = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.evidenceJson(verdict))
+        assertTrue("a stored verdict must be read back", stored != null)
+        assertEquals(verdict.band, stored!!.band)
+        assertEquals(verdict.confidence, stored.confidence)
+        assertEquals(verdict.evidence, stored.evidence)
+        assertEquals(verdict.contradictions, stored.contradictions)
+        val explanation = DiscoveryFingerprint.explainClassification(stored, java.util.TimeZone.getTimeZone("UTC"))
+        assertEquals(verdict.evidence.size, explanation.evidence.size)
+        assertTrue(explanation.evidence.all { it.source.isNotBlank() && it.readAtText.isNotBlank() })
+        assertTrue(explanation.evidence.any { it.claim.contains("\"office\"") })
+    }
+
+    @Test
+    fun aStoredContradictionAndANonPrinterLabelSurviveTheRoundTrip() {
+        val verdict = DiscoveryFingerprint.evaluate(
+            FingerprintSignals(
+                ip = "192.168.1.40",
+                observedAtMs = at,
+                openPorts = listOf(80, 443, 9100),
+                respondingPorts = listOf(80, 443),
+                httpTitle = "DiskStation Manager",
+                snmpSysDescr = "Synology NAS file server",
+                macVendor = "Synology"
+            )
+        )
+        val stored = DiscoveryFingerprint.storedVerdict(DiscoveryFingerprint.evidenceJson(verdict))!!
+        assertEquals(verdict.looksLikeNonPrinter, stored.looksLikeNonPrinter)
+        assertEquals(verdict.contradictions, stored.contradictions)
+        assertFalse(stored.mayBeOfferedForPrinting)
+    }
+
+    @Test
+    fun aProfileWithNoStoredVerdictHasNothingToExplain() {
+        assertEquals(null, DiscoveryFingerprint.storedVerdict(""))
+        assertEquals(null, DiscoveryFingerprint.storedVerdict("{\"note\":\"no band here\"}"))
+    }
+}
 /**
  * The probe-to-signal mapping (§51.5/§51.6) and the profile round-trip (§51.3) that the
  * LAN scan depends on. Kept next to the rules they feed so they run on the JVM.

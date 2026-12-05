@@ -1949,7 +1949,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                         diagnosticsJson = p.diagnosticsJson,
                         kindOverride = p.kindOverride,
                         kindOverrideAtMs = p.kindOverrideAt,
-                        verdict = null,
+                        verdict = com.mtolba.printerhubpro.core.DiscoveryFingerprint.storedVerdict(p.diagnosticsJson),
                         ignored = p.ignored
                     )
                 }
@@ -1957,7 +1957,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             // No verdict is stored, so there is no evidence to explain: the UI shows "no stored evidence".
-            "getClassificationExplanation" -> respondAsync(result) { null }
+            "getClassificationExplanation" -> respondAsync(result) {
+                val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
+                val verdict = repo.getPrinter(id)
+                    ?.let { com.mtolba.printerhubpro.core.DiscoveryFingerprint.storedVerdict(it.diagnosticsJson) }
+                if (verdict == null || verdict.evidence.isEmpty()) null
+                else com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.explanationPayload(id, verdict)
+            }
 
             // Needs repo.upsertPrinterRaw(PrinterDevice): a plain DAO upsert, which B7 says must not go
             // through savePrinter. That repo method does not exist yet; B4 owns PrinterRepository.

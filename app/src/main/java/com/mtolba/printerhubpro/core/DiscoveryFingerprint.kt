@@ -1057,6 +1057,46 @@ object DiscoveryFingerprint {
         return format.format(Date(observedAtMs))
     }
 
+    /**
+     * §51.22: the verdict a printer profile stored with [evidenceJson], read back. Without this
+     * the "why did it show up" list had nothing to read: a stored profile carries the evidence as
+     * text, and no code turned that text back into evidence. Returns null when the profile holds
+     * no stored verdict (no band), so the caller says "no stored evidence" and nothing is invented.
+     * An evidence line whose layer this build does not know is skipped, never guessed at.
+     */
+    fun storedVerdict(diagnosticsJson: String): FingerprintVerdict? {
+        val band = bandOf(diagnosticsJson) ?: return null
+        val evidence = EVIDENCE_ITEM.findAll(diagnosticsJson).mapNotNull { match ->
+            val layer = FingerprintLayer.values().firstOrNull { it.name == match.groupValues[1] }
+                ?: return@mapNotNull null
+            FingerprintEvidence(
+                layer = layer,
+                source = unescapeJson(match.groupValues[3]),
+                claim = unescapeJson(match.groupValues[4]),
+                weight = match.groupValues[5].toIntOrNull() ?: return@mapNotNull null,
+                observedAtMs = match.groupValues[6].toLongOrNull() ?: return@mapNotNull null
+            )
+        }.toList()
+        val confidence = STORED_CONFIDENCE.find(diagnosticsJson)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val contradictions = STORED_CONTRADICTIONS.find(diagnosticsJson)?.groupValues?.get(1)?.let { body ->
+            STORED_STRING.findAll(body).map { unescapeJson(it.groupValues[1]) }.toList()
+        }.orEmpty()
+        return FingerprintVerdict(
+            confidence = confidence.coerceIn(0, 100),
+            band = band,
+            evidence = evidence,
+            contradictions = contradictions,
+            looksLikeNonPrinter = diagnosticsJson.contains("\"label\":\"ليس طابعة\"")
+        )
+    }
+
+    private val STORED_CONFIDENCE = Regex("\"confidence\":(\\d+)")
+    private val STORED_CONTRADICTIONS = Regex("\"contradictions\":\\[((?:\"(?:[^\"\\\\]|\\\\.)*\",?)*)\\]")
+    private val STORED_STRING = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+    private fun unescapeJson(value: String): String =
+        Regex("\\\\(.)").replace(value) { it.groupValues[1] }
+
     private fun escape(value: String): String = value
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
