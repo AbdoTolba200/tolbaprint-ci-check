@@ -9,6 +9,11 @@ fail() { echo "::error title=$1::$2"; echo "$1: $2" > "$ARTIFACTS/FAILED_STEP.tx
 
 adb wait-for-device
 adb shell svc power stayon true || true
+# Under TCG the system UI misses its ANR deadline and a "System UI isn't responding" dialog covers the app.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
 adb shell input keyevent 224 || true
 adb shell df /data /data/local/tmp | tee "$ARTIFACTS/df-before.txt"
 ls -l "$APK" | tee "$ARTIFACTS/apk-size.txt"
@@ -35,10 +40,15 @@ adb shell df /data | tee "$ARTIFACTS/df-after.txt"
 adb shell pm path "$PKG" | tee "$ARTIFACTS/pm-path.txt"
 
 # Minimum walk that always leaves evidence: launch, wait, screenshot, logcat.
+# Let the boot-time churn finish before the app competes for the emulated CPU.
+sleep 90
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true
 adb shell pm clear "$PKG" || true
 adb logcat -c || true
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > "$ARTIFACTS/launch.txt" 2>&1
-sleep 45
+sleep 60
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true
+sleep 5
 adb exec-out screencap -p > "$ARTIFACTS/00-launch.png"
 adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" > "$ARTIFACTS/resumed.txt" || true
 adb shell pidof "$PKG" > "$ARTIFACTS/pid.txt" || true
