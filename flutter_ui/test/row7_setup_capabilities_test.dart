@@ -68,6 +68,8 @@ void main() {
   Map<String, dynamic> setupPayload({
     bool canSubmit = true,
     String colorSupport = 'available',
+    String scalingSupport = 'available',
+    List<String> scalingModes = const ['fit', 'actual'],
     List<int> selectedPages = const [1, 2],
     int pageCount = 10,
   }) =>
@@ -104,6 +106,7 @@ void main() {
         'mediaTypes': [
           {'id': 'Auto', 'label': 'Auto'},
         ],
+        'scalingModes': scalingModes,
         'support': {
           'copies': 'available',
           'paperSize': 'available',
@@ -111,7 +114,7 @@ void main() {
           'duplex': 'available',
           'color': colorSupport,
           'quality': 'available',
-          'scaling': 'available',
+          'scaling': scalingSupport,
           'pageRange': 'available',
         },
         'defaults': {
@@ -213,13 +216,16 @@ void main() {
   }
 
 
-  Future<void> pumpSetup(WidgetTester tester, Map<String, dynamic> payload) async {
+  Future<void> pumpSetup(WidgetTester tester, Map<String, dynamic> payload,
+      {bool advanced = false}) async {
     useTallViewport(tester);
     final bridge = await bootstrappedBridge(
       printers: [printerMap()],
       onMethod: (call) => call.method == 'getPrintSetupState' ? payload : null,
     );
     addTearDown(bridge.dispose);
+    // Advanced mode is where the scaling picker lives; simple mode hides that card entirely.
+    if (advanced) bridge.updateSimpleMode(false);
     bridge.selectPrinter('p1');
     await tester.pumpWidget(harness(bridge, (context) => PrintSetupScreen(bridge: bridge, setSection: (_) {})));
     await tester.pumpAndSettle();
@@ -254,5 +260,35 @@ void main() {
     expect(find.text('غير مدعوم من هذه الطابعة'), findsOneWidget);
     // a supported option keeps its live picker
     expect(tester.widget<DropdownButtonFormField<String>>(field('paperSize')).onChanged, isNotNull);
+  });
+
+  // 6.20: the scaling picker lists what the printer reported and nothing else. Before this, the
+  // screen hard-coded Fit / Fill / Actual for every IPP printer, so a printer that reported only
+  // fit was still offered the other two.
+  Future<void> openAdvanced(WidgetTester tester) async {
+    await tester.tap(find.byType(ExpansionTile));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Row6_20OnlyTheReportedScalingModesAreOffered', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: ['fit']), advanced: true);
+    await openAdvanced(tester);
+    final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
+    expect(dd.items!.map((e) => e.value).toList(), ['fit']);
+  });
+
+  testWidgets('Row6_20APrinterThatReportedNoScalingGetsNoPicker', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: []), advanced: true);
+    await openAdvanced(tester);
+    // No picker at all, not an empty one: an empty list a user can open reads as broken.
+    expect(field('scaling'), findsNothing);
+    expect(find.byKey(const ValueKey('setup-option-scaling')), findsNothing);
+  });
+
+  testWidgets('Row6_20APrinterThatReportedBothKeepsBoth', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: ['fit', 'actual']), advanced: true);
+    await openAdvanced(tester);
+    final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
+    expect(dd.items!.map((e) => e.value).toList(), ['fit', 'actual']);
   });
 }

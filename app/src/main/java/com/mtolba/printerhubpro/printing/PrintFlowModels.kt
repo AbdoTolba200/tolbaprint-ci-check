@@ -392,9 +392,16 @@ fun resolvePrintOptionSupport(
         duplex = duplexSupport,
         color = colorSupport,
         quality = qualitySupport,
-        // Nothing was read about these. Scaling is app-driven on IPP only; margins are not sent on
-        // any path. Unknown, not unsupported. Both stay unselectable, so behaviour is unchanged.
-        scaling = if (protocolPath == PrinterProtocol.IPP) OptionAvailability.LIMITED else OptionAvailability.UNKNOWN,
+        // 6.20: the scaling picker exists for what this printer reported and for nothing else.
+        // IppLayoutCapabilities.storedScalings returns null when the printer said nothing about
+        // print-scaling-supported, so silence leaves the option unknown and unselectable instead of
+        // offering fit/fill/actual to a printer that named none of them. Margins are not sent on any
+        // path, so nothing was read about them either and they stay unknown for the same reason.
+        scaling = when {
+            protocolPath != PrinterProtocol.IPP -> OptionAvailability.UNKNOWN
+            IppLayoutCapabilities.storedScalings(printer.capabilitiesJson) == null -> OptionAvailability.UNKNOWN
+            else -> OptionAvailability.LIMITED
+        },
         margins = OptionAvailability.UNKNOWN,
         pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
     )

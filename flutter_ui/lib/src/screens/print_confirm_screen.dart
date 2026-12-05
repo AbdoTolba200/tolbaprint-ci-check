@@ -342,6 +342,27 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return value;
   }
 
+  /// 6.20: the draft carries the engine's own scaling keyword ("fit", "actual"), because that is
+  /// what the job sends. The confirm screen shows a word a person reads, and shows the draft's own
+  /// value for anything else so nothing is renamed behind the user's back.
+  String _scalingText(Map<String, dynamic> draft) {
+    final value = _reportedValue(draft, 'scalingMode');
+    if (value == null) {
+      return pfs(AppLocalizations.of(context).localeName, 'setupValueNotReported');
+    }
+    final ar = AppLocalizations.of(context).localeName == 'ar';
+    switch (value.trim().toLowerCase()) {
+      case 'fit':
+        return ar ? 'ملاءمة (الصفحة كاملة)' : 'Fit (whole page)';
+      case 'actual':
+        return ar ? 'الحجم الفعلي' : 'Actual size';
+      case 'fill':
+        return ar ? 'تعبئة الصفحة' : 'Fill page';
+      default:
+        return _reportedText(draft, 'scalingMode');
+    }
+  }
+
   int _draftInt(Map<String, dynamic> draft, String key, int fallback) {
     final value = draft[key];
     if (value is int) return value;
@@ -1209,7 +1230,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                           InfoTile(label: l10n.setupPaperSource, value: _reportedText(draft, 'paperSource')),
                           InfoTile(label: l10n.setupQuality, value: _reportedLabel(setup.qualities, draft, 'quality')),
                           InfoTile(label: pfs(l10n.localeName, 'setupMediaTypeLegacy'), value: _reportedText(draft, 'mediaType')),
-                          InfoTile(label: pfs(l10n.localeName, 'setupScalingLegacy'), value: _reportedText(draft, 'scalingMode')),
+                          InfoTile(label: pfs(l10n.localeName, 'setupScalingLegacy'), value: _scalingText(draft)),
                         ],
                       ),
                     ),

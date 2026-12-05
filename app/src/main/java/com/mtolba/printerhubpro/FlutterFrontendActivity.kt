@@ -3112,6 +3112,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "label" to it
                 )
             },
+            // 6.20: the scaling modes this printer reported, in the engine's own vocabulary
+            // ("fit", "actual"). Empty means it reported none, so the setup step offers no picker
+            // at all rather than three modes nobody named.
+            "scalingModes" to (
+                com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                    .storedScalings(printer.capabilitiesJson)?.sorted() ?: emptyList()
+                ),
             "support" to mapOf(
                 "copies" to optionAvailability(capabilityState.support.copies),
                 "paperSize" to optionAvailability(capabilityState.support.paperSize),
@@ -4391,6 +4398,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_PICK_PRINTER_IMAGE = 42023
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
+        private const val REQUEST_IMPORT_SETTINGS_JSON = 42024
+        private const val REQUEST_IMPORT_PRINTER_PROFILES_JSON = 42025
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020
         private const val REQUEST_DOCUMENT_SCAN = 42030
         private const val UI_PREFS_NAME = "flutter_ui_prefs"

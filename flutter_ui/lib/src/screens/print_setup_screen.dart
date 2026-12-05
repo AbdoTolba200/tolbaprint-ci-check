@@ -385,6 +385,41 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
 
   bool _isAvailable(String? state) => state == 'available' || state == 'limited';
 
+  /// 6.20: the draft stores the picker's value as the engine's own keyword ("fit", "actual"); an
+  /// older draft may hold the display word it was shown ("Fit", "Actual size"). Map both onto the
+  /// keyword so the picker's values are the keywords and nothing else has to know the difference.
+  String _scalingKeyword(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'fit':
+      case 'fit to page':
+      case 'auto':
+        return 'fit';
+      case 'actual':
+      case 'actual size':
+      case 'none':
+        return 'actual';
+      default:
+        return '';
+    }
+  }
+
+  String _scalingResolved(String wanted, List<String> reported) {
+    if (wanted.isNotEmpty && reported.contains(wanted)) return wanted;
+    return reported.isEmpty ? '' : reported.first;
+  }
+
+  String _scalingLabel(String locale, String mode) {
+    final ar = locale == 'ar';
+    switch (mode) {
+      case 'fit':
+        return ar ? 'ملاءمة (الصفحة كاملة)' : 'Fit (whole page)';
+      case 'actual':
+        return ar ? 'الحجم الفعلي' : 'Actual size';
+      default:
+        return mode;
+    }
+  }
+
   /// The reported value for one option, or '' when the printer reported none.
   /// An empty option list means "not reported", never "use a default".
   String _defaultOrFirst(String? preferred, List<OptionItemVm> options) {
@@ -457,7 +492,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
     _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions);
     _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes);
-    _scalingMode = draft['scalingMode']?.toString() ?? '';
+    // 6.20: the picker's values are the printer's own keywords, so a stored display word from an
+    // older draft is mapped onto one; when nothing maps, the first mode the printer reported is
+    // used, so the screen never shows a mode the job will not send.
+    _scalingMode =
+        _scalingResolved(_scalingKeyword(draft['scalingMode']?.toString() ?? ''), setup.scalingModes);
     // Only overwrite the field when the core's range actually changed — a
     // rebuild (bridge tick) mid-edit must never clobber what the user typed.
     if (setup.pageRange != _appliedRange) {
@@ -995,27 +1034,26 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 widget.bridge.updatePrintDraftValue('mediaType', v);
                               },
                             ),
-                            if (_isAvailable(support['scaling']))
+                            // 6.20: the modes this printer reported, and only those. The host sends
+                            // the engine's own words ("fit", "actual"); the label is ours. Nothing
+                            // reported means no control at all - an empty picker the user can open
+                            // reads as broken, and three invented modes read as a promise.
+                            if (_isAvailable(support['scaling']) && setup.scalingModes.isNotEmpty)
                               DropdownButtonFormField<String>(
                                 key: const ValueKey('setup-option-scaling'),
                                 isExpanded: true,
-                                initialValue: _scalingMode,
+                                initialValue: setup.scalingModes.contains(_scalingMode)
+                                    ? _scalingMode
+                                    : setup.scalingModes.first,
                                 decoration: InputDecoration(
                                   labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
                                 ),
                                 items: [
-                                  DropdownMenuItem(
-                                    value: 'Fit',
-                                    child: Text(l10n.localeName == 'ar' ? 'ملاءمة (الصفحة كاملة)' : 'Fit (whole page)'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'Fill',
-                                    child: Text(l10n.localeName == 'ar' ? 'تعبئة الصفحة (قد تُقصّ الأطراف)' : 'Fill page (edges may crop)'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'Actual',
-                                    child: Text(l10n.localeName == 'ar' ? 'الحجم الفعلي' : 'Actual size'),
-                                  ),
+                                  for (final mode in setup.scalingModes)
+                                    DropdownMenuItem(
+                                      value: mode,
+                                      child: Text(_scalingLabel(l10n.localeName, mode)),
+                                    ),
                                 ],
                                 onChanged: (v) {
                                   if (v == null) return;

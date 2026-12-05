@@ -853,6 +853,7 @@ class PrintSetupVm {
     required this.inputTrays,
     required this.orientations,
     required this.mediaTypes,
+    this.scalingModes = const <String>[],
     required this.support,
     required this.defaults,
     required this.warnings,
@@ -879,6 +880,9 @@ class PrintSetupVm {
   final List<OptionItemVm> inputTrays;
   final List<OptionItemVm> orientations;
   final List<OptionItemVm> mediaTypes;
+  /// 6.20: the scaling modes this printer reported, in the engine's own vocabulary ("fit",
+  /// "actual"). Empty means it reported none - the setup step then offers no picker at all.
+  final List<String> scalingModes;
   final Map<String, String> support;
   final Map<String, dynamic> defaults;
   final List<String> warnings;
@@ -917,6 +921,10 @@ class PrintSetupVm {
       inputTrays: optionList(map['inputTrays']),
       orientations: optionList(map['orientations']),
       mediaTypes: optionList(map['mediaTypes']),
+      scalingModes: ((map['scalingModes'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false),
       support: supportRaw.map((key, value) => MapEntry(key.toString(), value.toString())),
       defaults: defaultsRaw.map((key, value) => MapEntry(key.toString(), value)),
       warnings: ((map['warnings'] as List?) ?? const [])
