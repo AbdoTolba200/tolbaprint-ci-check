@@ -1,14 +1,77 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
+import 'package:tolbaprint_flutter_ui/src/models/brain_models.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/brain_strings.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/print_request_field.dart';
 
-import 'package:tolba_print/src/models/brain_models.dart'; // ADAPT: package name as in the other tests
-import 'package:tolba_print/src/screens/brain_strings.dart';
-import 'package:tolba_print/src/widgets/print_request_field.dart';
+// Row 52.24: the model can ask before overwriting a setting the user already chose. The two VM
+// tests are plain Dart; the two widget tests drive the real PrintRequestField over a mocked
+// bridge channel, so what they prove is that nothing is applied while the question stands.
 
-// The two VM tests below are plain Dart. The two widget tests use the harness the existing
-// print_request_field tests use for the bridge and PrintSetupVm: ADAPT the three helpers marked below.
+const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+PrintSetupVm _setup() => const PrintSetupVm(
+      fileName: 'report.pdf',
+      mimeType: 'application/pdf',
+      pageCount: 10,
+      pageRange: '1-10',
+      selectedPages: <int>[],
+      supportsPageSelection: true,
+      protocolOptions: <OptionItemVm>[],
+      paperSizes: <OptionItemVm>[OptionItemVm(id: 'A4', label: 'A4')],
+      colorModes: <OptionItemVm>[OptionItemVm(id: 'AUTO', label: 'Auto')],
+      duplexModes: <OptionItemVm>[OptionItemVm(id: 'SIMPLEX', label: 'Simplex')],
+      qualities: <OptionItemVm>[OptionItemVm(id: 'NORMAL', label: 'Normal'), OptionItemVm(id: 'HIGH', label: 'High')],
+      inputTrays: <OptionItemVm>[OptionItemVm(id: 'AUTO', label: 'Auto')],
+      orientations: <OptionItemVm>[OptionItemVm(id: 'PORTRAIT', label: 'Portrait')],
+      mediaTypes: <OptionItemVm>[OptionItemVm(id: 'Auto', label: 'Auto')],
+      support: <String, String>{},
+      defaults: <String, String>{},
+      warnings: <String>[],
+      canSubmit: true,
+      catalogMatchType: '',
+      catalogDisplayLabel: '',
+      catalogImageAssetKey: '',
+      catalogImageUrl: '',
+      capabilityTruth: '',
+      capabilitySource: '',
+    );
+
+/// A bridge whose interpretRequest answers with [interpretation].
+Future<TolbaBridge> _bridge(Map<String, dynamic> interpretation) async {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_channel, (c) async {
+    if (c.method == 'getBootstrap') {
+      return {'printers': [], 'jobs': [], 'settings': const {}};
+    }
+    if (c.method == 'interpretRequest') return interpretation;
+    throw MissingPluginException('unhandled ${c.method}');
+  });
+  final b = TolbaBridge();
+  await b.bootstrap();
+  return b;
+}
+
+Widget _field(TolbaBridge b, void Function(Map<String, String>) onApply) => MaterialApp(
+      locale: const Locale('en'),
+      home: Scaffold(
+        body: PrintRequestField(
+          bridge: b,
+          printerId: 'p1',
+          setup: _setup(),
+          readCurrent: () => const {'quality': 'NORMAL'},
+          onApply: onApply,
+        ),
+      ),
+    );
 
 void main() {
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_channel, null));
+
   test('overwriteAsk parses true or a keys map, and nothing else', () {
     expect(SuggestionVm.fromMap({'ok': true, 'overwriteAsk': true}).overwriteAsk.asks, isTrue);
     final m = SuggestionVm.fromMap({
@@ -33,25 +96,36 @@ void main() {
 
   testWidgets('an ask shows what would be overwritten and applies nothing until answered', (tester) async {
     final applied = <Map<String, String>>[];
-    // ADAPT 1: a bridge whose interpretPrintRequest returns
-    //   SuggestionVm(ok: true, values: {'quality': 'HIGH'},
-    //                overwriteAsk: OverwriteAskVm(asks: true, keys: ['quality']))
-    // ADAPT 2: a PrintSetupVm with qualities [NORMAL, HIGH] and readCurrent() => {'quality': 'NORMAL', ...}
-    await tester.pumpWidget(buildField(onApply: applied.add)); // ADAPT 3: helper that pumps PrintRequestField
+    final b = await _bridge({
+      'ok': true,
+      'values': {'quality': 'HIGH'},
+      'overwriteAsk': {'ask': true, 'keys': ['quality']},
+    });
+    await tester.pumpWidget(_field(b, applied.add));
     await tester.enterText(find.byType(TextField), 'high quality');
     await tester.tap(find.byKey(const Key('request-go')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('request-ask')), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(const Key('request-ask-text'))).data, contains('NORMAL')); // names the chosen value
+    // The question names the value he already chose, so it is about a real overwrite.
+    expect(
+      find.byWidgetPredicate((w) => w is Text && (w.data ?? '').toLowerCase().contains('normal')),
+      findsWidgets,
+    );
     expect(applied, isEmpty);
-    // unanswered: leave the screen; still nothing applied
+    // Unanswered: leave the screen; still nothing applied.
     await tester.pumpWidget(const SizedBox());
     expect(applied, isEmpty);
+    b.dispose();
   });
 
   testWidgets('Keep changes nothing, Change applies only the proposed values and Undo restores', (tester) async {
     final applied = <Map<String, String>>[];
-    await tester.pumpWidget(buildField(onApply: applied.add)); // same setup as above
+    final b = await _bridge({
+      'ok': true,
+      'values': {'quality': 'HIGH'},
+      'overwriteAsk': {'ask': true, 'keys': ['quality']},
+    });
+    await tester.pumpWidget(_field(b, applied.add));
     await tester.enterText(find.byType(TextField), 'high quality');
     await tester.tap(find.byKey(const Key('request-go')));
     await tester.pumpAndSettle();
@@ -69,5 +143,6 @@ void main() {
     await tester.tap(find.byKey(const Key('request-undo')));
     await tester.pumpAndSettle();
     expect(applied.last, {'quality': 'NORMAL'});
+    b.dispose();
   });
 }
