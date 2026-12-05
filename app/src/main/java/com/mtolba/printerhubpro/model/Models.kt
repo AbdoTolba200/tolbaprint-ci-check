@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.model
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.Locale
@@ -413,6 +414,13 @@ data class PrinterDevice(
     // throw it away. Empty/zero means no correction was ever made on this printer.
     @ColumnInfo(defaultValue = "''") val kindOverride: String = "",
     @ColumnInfo(defaultValue = "0") val kindOverrideAt: Long = 0,
+    /**
+     * Not a column and never read from the database. Set only on the in-memory row the identity resolver returns when
+     * it has just removed stale catalog claims (StaleCatalogClaims.kt), so savePrinter can tell "the claim was
+     * withdrawn" from "the caller never knew" and does not put the stored name, links and image hint back on the row
+     * it is replacing.
+     */
+    @Ignore val catalogClaimsCleared: Boolean = false,
     /**
      * 31.7: storage for the consumables the printer reported, as JSON, for the per-device supply
      * view.

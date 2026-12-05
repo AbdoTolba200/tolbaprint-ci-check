@@ -14,12 +14,26 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-class OnlinePrinterIdentityResolver(
-    context: Context,
-    private val catalog: PrinterKnowledgeCatalog
+/**
+ * The catalog cache, as much of it as enrich uses. [cache] may be null, and [onlineLookup] may be supplied, so a test
+ * can run the real enrich with no Context, no SharedPreferences and no network.
+ */
+internal interface IdentityCache {
+    fun get(key: String): ResolvedCatalogEntry?
+    fun put(key: String, value: ResolvedCatalogEntry)
+}
+
+class OnlinePrinterIdentityResolver internal constructor(
+    private val catalog: PrinterKnowledgeCatalog,
+    private val cache: IdentityCache?,
+    private val onlineLookup: (suspend (PrinterDevice) -> ResolvedCatalogEntry?)?
 ) {
-    private val appContext = context.applicationContext
-    private val cache = OnlinePrinterIdentityCache(appContext)
+    constructor(context: Context, catalog: PrinterKnowledgeCatalog) : this(
+        catalog,
+        OnlinePrinterIdentityCache(context.applicationContext),
+        null
+    )
+
     private val tag = "OnlineIdentityResolver"
 
     suspend fun enrich(printer: PrinterDevice, timeoutMs: Int = 3200): PrinterDevice = withContext(Dispatchers.IO) {
@@ -36,17 +50,25 @@ class OnlinePrinterIdentityResolver(
         )
 
         val cacheKey = identityKey(base)
-        cache.get(cacheKey)?.let { cached ->
+        cache?.get(cacheKey)?.let { cached ->
             return@withContext applyResolved(base, cached)
         }
 
-        val resolved = withTimeoutOrNull(timeoutMs.toLong()) { resolveOnline(base) }
+        val resolved = if (onlineLookup != null) {
+            onlineLookup.invoke(base)
+        } else {
+            withTimeoutOrNull(timeoutMs.toLong()) { resolveOnline(base) }
+        }
         if (resolved != null) {
-            cache.put(cacheKey, resolved)
+            cache?.put(cacheKey, resolved)
             return@withContext applyResolved(base, resolved)
         }
 
-        applyCatalogFallback(base)
+        // Nothing matched and nothing was fetched. The row keeps only what its own evidence supports. There is no
+        // fallback label any more: the code that used to run here labelled the row FAMILY_MATCH or VENDOR_CLASS_MATCH
+        // from a substring of its own name, which is not evidence about the printer, and it ran on the row this pass
+        // had just cleared, so the clear was undone before it was saved.
+        base
     }
 
     private suspend fun resolveOnline(printer: PrinterDevice): ResolvedCatalogEntry? {
@@ -126,42 +148,6 @@ class OnlinePrinterIdentityResolver(
                 printer.compatibilityNotes,
                 entry.notes,
                 "Catalog source: ${entry.source}",
-                "Catalog match type: $matchType"
-            ).filter { it.isNotBlank() }.distinct().joinToString(" | ")
-        )
-    }
-    private fun applyCatalogFallback(printer: PrinterDevice): PrinterDevice {
-        val text = listOf(
-            printer.catalogModelName,
-            printer.modelHint,
-            printer.deviceKind,
-            printer.vendorProfile,
-            printer.brandHint,
-            printer.name
-        ).joinToString(" ").lowercase(Locale.US)
-        val hasModelLikeClue = listOf(
-            "laserjet", "officejet", "ecotank", "pixma", "imagerunner", "mfc", "hl-", "zd", "zt"
-        ).any { text.contains(it) }
-        val hasVendorClue = printer.vendorProfile.isNotBlank() || printer.brandHint.isNotBlank()
-        val matchType = when {
-            hasModelLikeClue -> "FAMILY_MATCH"
-            hasVendorClue -> "VENDOR_CLASS_MATCH"
-            else -> "GENERIC_FALLBACK"
-        }
-        val fallbackModel = printer.catalogModelName.ifBlank { printer.modelHint.ifBlank { printer.name } }
-        val imageHint = deriveImageHint(fallbackModel, printer).ifBlank { "generic" }
-        return printer.copy(
-            catalogSource = matchType,
-            catalogModelName = fallbackModel,
-            deviceImageHint = imageHint,
-            smartRecommendation = listOf(
-                printer.smartRecommendation,
-                "Online catalog lookup is unavailable right now; using deterministic local visual fallback.",
-                "Catalog match type: $matchType"
-            ).filter { it.isNotBlank() }.distinct().joinToString(" | "),
-            compatibilityNotes = listOf(
-                printer.compatibilityNotes,
-                "Catalog source: LOCAL_FALLBACK",
                 "Catalog match type: $matchType"
             ).filter { it.isNotBlank() }.distinct().joinToString(" | ")
         )
@@ -352,10 +338,10 @@ data class ResolvedCatalogEntry(
     val notes: String
 )
 
-private class OnlinePrinterIdentityCache(context: Context) {
+private class OnlinePrinterIdentityCache(context: Context) : IdentityCache {
     private val prefs = context.getSharedPreferences("tolbaprint_identity_cache", Context.MODE_PRIVATE)
 
-    fun get(key: String): ResolvedCatalogEntry? {
+    override fun get(key: String): ResolvedCatalogEntry? {
         val raw = prefs.getString(key, null) ?: return null
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         return ResolvedCatalogEntry(
@@ -371,7 +357,7 @@ private class OnlinePrinterIdentityCache(context: Context) {
         )
     }
 
-    fun put(key: String, value: ResolvedCatalogEntry) {
+    override fun put(key: String, value: ResolvedCatalogEntry) {
         val obj = JSONObject().apply {
             put("canonicalModel", value.canonicalModel)
             put("imageHint", value.imageHint)

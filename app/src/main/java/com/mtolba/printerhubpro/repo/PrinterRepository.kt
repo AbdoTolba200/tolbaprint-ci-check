@@ -26,6 +26,7 @@ import com.mtolba.printerhubpro.core.IppJobStateMapper
 import com.mtolba.printerhubpro.core.JobCancelMessages
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.core.OnlinePrinterIdentityResolver
+import com.mtolba.printerhubpro.core.mergeCatalogClaims
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.core.QueueHealthDigest
 import com.mtolba.printerhubpro.core.RuntimeCoreOrchestrator
@@ -1529,6 +1530,14 @@ class PrinterRepository(
             }
         )
         val resolvedIppUrl = endpointAware.resolvedIppUrl()
+        // The catalog block is one claim about one model, so it is merged as one: a row the resolver just cleared
+        // must not get its stored name, links and image hint back here.
+        val claims = mergeCatalogClaims(
+            incoming = printer,
+            stored = currentByIp,
+            defaultNotes = { buildCompatibilityNotes(printer) },
+            defaultRecommendation = { buildSmartRecommendation(printer) }
+        )
         val normalized = endpointAware.copy(
             id = currentByIp?.id ?: printer.id,
             ippUrl = printer.ippUrl.ifBlank { resolvedIppUrl }.ifBlank { currentByIp?.ippUrl.orEmpty() },
@@ -1575,13 +1584,13 @@ class PrinterRepository(
             },
             vendorProfile = printer.vendorProfile.ifBlank { currentByIp?.vendorProfile ?: deriveVendorProfile(printer) },
             modelProfileKey = printer.modelProfileKey.ifBlank { currentByIp?.modelProfileKey.orEmpty() },
-            catalogModelName = printer.catalogModelName.ifBlank { currentByIp?.catalogModelName.orEmpty() },
-            catalogImageUrl = printer.catalogImageUrl.ifBlank { currentByIp?.catalogImageUrl.orEmpty() },
-            catalogProductUrl = printer.catalogProductUrl.ifBlank { currentByIp?.catalogProductUrl.orEmpty() },
-            catalogDriverUrl = printer.catalogDriverUrl.ifBlank { currentByIp?.catalogDriverUrl.orEmpty() },
-            catalogSource = printer.catalogSource.ifBlank { currentByIp?.catalogSource.orEmpty().ifBlank { "UNRESOLVED" } },
-            catalogResolvedAt = maxOf(printer.catalogResolvedAt, currentByIp?.catalogResolvedAt ?: 0L),
-            deviceImageHint = printer.deviceImageHint.ifBlank { currentByIp?.deviceImageHint.orEmpty() },
+            catalogModelName = claims.catalogModelName,
+            catalogImageUrl = claims.catalogImageUrl,
+            catalogProductUrl = claims.catalogProductUrl,
+            catalogDriverUrl = claims.catalogDriverUrl,
+            catalogSource = claims.catalogSource,
+            catalogResolvedAt = claims.catalogResolvedAt,
+            deviceImageHint = claims.deviceImageHint,
             discoveryChannels = printer.discoveryChannels.ifBlank { currentByIp?.discoveryChannels ?: "LAN" },
             connectionAddress = printer.connectionAddress.ifBlank {
                 currentByIp?.connectionAddress.orEmpty().ifBlank {
@@ -1592,8 +1601,8 @@ class PrinterRepository(
                     }
                 }
             },
-            compatibilityNotes = printer.compatibilityNotes.ifBlank { currentByIp?.compatibilityNotes ?: buildCompatibilityNotes(printer) },
-            smartRecommendation = printer.smartRecommendation.ifBlank { currentByIp?.smartRecommendation ?: buildSmartRecommendation(printer) },
+            compatibilityNotes = claims.compatibilityNotes,
+            smartRecommendation = claims.smartRecommendation,
             tonerStatus = printer.tonerStatus.ifBlank { currentByIp?.tonerStatus ?: "Unknown" },
             paperStatus = printer.paperStatus.ifBlank { currentByIp?.paperStatus ?: "Unknown" },
             trayStatusJson = printer.trayStatusJson.ifBlank { currentByIp?.trayStatusJson ?: "[]" },

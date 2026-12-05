@@ -1,63 +1,134 @@
 package com.mtolba.printerhubpro.core
 
 import com.mtolba.printerhubpro.model.PrinterDevice
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * enrich's local step, on the real bundled catalog: the exact matcher, else clear the stored local-catalog claims.
- * `step` repeats the three lines at the top of OnlinePrinterIdentityResolver.enrich. enrich itself needs Context and
- * the network and is NOT run here. Written, not run under Gradle.
+ * enrich itself, not a copy of its first three lines: the resolver is built with the cache and the online lookup
+ * supplied, so these tests run the real enrich with no Context and no network. The local path is all they exercise:
+ * the exact matcher, then the clear, then a cache miss and an online lookup that finds nothing.
+ *
+ * The catalog is the bundled asset, parsed with PrinterKnowledgeCatalog.fromJson.
  */
 class StaleCatalogClaimsTest {
     private val cat = PrinterKnowledgeCatalog.fromJson(
         listOf("src/main/assets/catalog/printer_catalog.json", "app/src/main/assets/catalog/printer_catalog.json")
             .map(::File).first { it.exists() }.readText()
     )
-    /**
-     * applyLocalCatalogEntry appends its notes to the stored joined string on every call (listOf(existing, ...).distinct()
-     * compares whole strings, not segments), so compatibilityNotes grows on every enrich. That is the old behaviour and is
-     * moved unchanged; segments are compared as sets so this test is about the clear, not that growth.
-     */
-    private fun norm(p: PrinterDevice) = p.copy(
-        compatibilityNotes = p.compatibilityNotes.split(" | ").distinct().sorted().joinToString(" | "),
-        smartRecommendation = p.smartRecommendation.split(" | ").distinct().sorted().joinToString(" | ")
-    )
-
-    @Test fun notesGrowOnEveryLocalMatchWhichIsTheExistingBehaviour() {
-        val row0 = applyLocalCatalogEntry(PrinterDevice(name = "Office", ip = "1", modelHint = "HP LaserJet Pro M404dn"), entry("HP LaserJet Pro M404dn"), 1L)
-        val row1 = applyLocalCatalogEntry(row0, entry("HP LaserJet Pro M404dn"), 2L)
-        assertTrue(row1.compatibilityNotes.length > row0.compatibilityNotes.length)
-    }
 
     private fun entry(name: String) = cat.allModels().first { it.canonicalName == name }
 
-    private fun step(row: PrinterDevice, now: Long = 2000L): PrinterDevice {
-        val matched = row.copy(catalogResolvedAt = now)
-        cat.bestModelMatch(matched)?.let { return applyLocalCatalogEntry(matched, it, now) }
-        return clearStaleLocalCatalogClaims(matched, cat.allModels().firstOrNull { it.canonicalName == matched.catalogModelName })
-    }
+    /** The real enrich: no cache, and an online lookup that returns nothing. */
+    private fun enrich(row: PrinterDevice): PrinterDevice =
+        runBlocking { OnlinePrinterIdentityResolver(cat, null, { null }).enrich(row) }
+
+    /** enrich stamps catalogResolvedAt with the clock; every other field is what the test is about. */
+    private fun withoutStamp(row: PrinterDevice) = row.copy(catalogResolvedAt = 0L)
 
     /** What the old fuzzy matcher saved for an HP Smart Tank 7301: the LaserJet M404dn's claims, labelled EXACT_MODEL. */
     private fun wrongRow() = applyLocalCatalogEntry(
-        PrinterDevice(name = "HP Smart Tank 7301", ip = "10.0.0.7", brandHint = "HP", modelHint = "HP Smart Tank 7301", vendorProfile = "Unknown"),
+        PrinterDevice(
+            name = "HP Smart Tank 7301",
+            ip = "10.0.0.7",
+            brandHint = "HP",
+            modelHint = "HP Smart Tank 7301",
+            vendorProfile = "Unknown"
+        ),
         entry("HP LaserJet Pro M404dn"), 1000L
     )
 
-    @Test fun theStoredWrongRowIsClearedTogetherWithItsLabel() {
+    /**
+     * The old write appended its notes to the stored joined string (listOf(existing, new).distinct() compares whole
+     * strings, not segments), so compatibilityNotes grew on every enrich. Enriching the same printer twice must leave
+     * the notes exactly as the first pass wrote them.
+     */
+    @Test fun enrichingTheSameMatchedPrinterTwiceLeavesItsNotesIdentical() {
+        val row = PrinterDevice(name = "Office", ip = "10.0.0.8", brandHint = "HP", modelHint = "HP LaserJet Pro M404dn")
+        val once = enrich(row)
+        val twice = enrich(once)
+        assertEquals(once.compatibilityNotes, twice.compatibilityNotes)
+        assertEquals(once.smartRecommendation, twice.smartRecommendation)
+        assertEquals("HP LaserJet Pro M404dn", twice.catalogModelName)
+        assertTrue(once.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE))
+    }
+
+    /**
+     * The score is the catalog's claim and is withdrawn with the rest of it. deviceKind is not: applyLocalCatalogEntry
+     * only writes it when the stored kind looks unknown, and that guard compares against a mojibake literal the entity's
+     * Arabic default never contains, so the catalog has never written the kind and there is nothing here to take back.
+     */
+    @Test fun theClearResetsTheScoreAndLeavesTheDeviceKindThePrinterHas() {
         val before = wrongRow()
-        assertEquals("HP LaserJet Pro M404dn", before.catalogModelName); assertEquals("EXACT_MODEL", before.catalogSource)
-        val after = step(before)
-        assertEquals("", after.catalogModelName); assertEquals("", after.catalogProductUrl)
-        assertEquals("", after.catalogDriverUrl); assertEquals("", after.catalogImageUrl); assertEquals("", after.deviceImageHint)
-        assertEquals("a cleared row must not keep the label", "UNRESOLVED", after.catalogSource)
-        assertFalse(after.compatibilityNotes.contains("EXACT_MODEL")); assertFalse(after.compatibilityNotes.contains("LOCAL_CATALOG"))
-        assertFalse(after.smartRecommendation.contains(LOCAL_CATALOG_MATCH_NOTE))
+        assertEquals("the catalog raised the score to 92", 92, before.compatibilityScore)
+        assertEquals("the catalog never writes the kind", unknownKind(), before.deviceKind)
+        val after = enrich(before)
+        assertEquals("the score was the catalog's claim, so it is unknown, not 92", 0, after.compatibilityScore)
+        assertEquals("the kind was never the catalog's, so the row keeps it", before.deviceKind, after.deviceKind)
+    }
+
+    private fun unknownKind() = PrinterDevice(name = "", ip = "").deviceKind
+
+    /**
+     * The case the clear exists for: an HP Smart Tank 7301 whose stored row says it is a LaserJet M404dn, labelled
+     * EXACT_MODEL with the M404dn's links and image hint. The exact matcher finds nothing for 7301 (the catalog has no
+     * such model), and nothing may label the row afterwards.
+     */
+    @Test fun aSmartTankStoredAsAnM404dnComesBackWithNoCatalogClaims() {
+        val before = wrongRow()
+        assertEquals("HP LaserJet Pro M404dn", before.catalogModelName)
+        assertEquals("EXACT_MODEL", before.catalogSource)
+        assertTrue(before.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE))
+
+        val after = enrich(before)
+
+        assertEquals("no catalog name", "", after.catalogModelName)
+        assertEquals("no product link", "", after.catalogProductUrl)
+        assertEquals("no driver link", "", after.catalogDriverUrl)
+        assertEquals("no image url", "", after.catalogImageUrl)
+        assertEquals("no image hint", "", after.deviceImageHint)
+        assertEquals("no label", UNRESOLVED_SOURCE, after.catalogSource)
+        assertFalse("EXACT_MODEL", after.compatibilityNotes.contains("EXACT_MODEL"))
+        assertFalse("FAMILY_MATCH", after.compatibilityNotes.contains("FAMILY_MATCH"))
+        assertFalse("VENDOR_CLASS_MATCH", after.compatibilityNotes.contains("VENDOR_CLASS_MATCH"))
+        assertFalse("LOCAL_FALLBACK", after.compatibilityNotes.contains("LOCAL_FALLBACK"))
+        assertFalse("LOCAL_CATALOG", after.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE))
+        assertFalse("the catalog note", after.smartRecommendation.contains(LOCAL_CATALOG_MATCH_NOTE))
+        assertNotEquals("the catalog's 92", 92, after.compatibilityScore)
         assertEquals("the printer's own reported model is untouched", "HP Smart Tank 7301", after.modelHint)
-        assertFalse(hasLocalCatalogClaims(after))
+        assertTrue("savePrinter has to see that the blanks are deliberate", after.catalogClaimsCleared)
+    }
+
+    /**
+     * savePrinter fills a blank incoming field from the stored row. For a cleared row that would put the stale name,
+     * links and hint straight back, so the merge has to take the cleared values as they are - and keep doing the old
+     * thing for every row that was not cleared.
+     */
+    @Test fun theSaveMergeKeepsAClearedRowClearAndStillInheritsForAnUnmarkedRow() {
+        val stored = wrongRow()
+        val cleared = enrich(stored)
+
+        val merged = mergeCatalogClaims(cleared, stored, { "notes" }, { "recommendation" })
+        assertEquals("", merged.catalogModelName)
+        assertEquals("", merged.catalogImageUrl)
+        assertEquals("", merged.catalogProductUrl)
+        assertEquals("", merged.catalogDriverUrl)
+        assertEquals("", merged.deviceImageHint)
+        assertEquals(UNRESOLVED_SOURCE, merged.catalogSource)
+        assertEquals(0L, merged.catalogResolvedAt)
+        assertFalse(merged.compatibilityNotes.contains(LOCAL_CATALOG_SOURCE_NOTE))
+
+        // A discovery row is not marked: the stored catalog values still fill it in, as they always did.
+        val discovered = PrinterDevice(name = "HP Smart Tank 7301", ip = "10.0.0.7")
+        val inherited = mergeCatalogClaims(discovered, stored, { "notes" }, { "recommendation" })
+        assertEquals("HP LaserJet Pro M404dn", inherited.catalogModelName)
+        assertEquals(entry("HP LaserJet Pro M404dn").imageHint, inherited.deviceImageHint)
+        assertEquals(1000L, inherited.catalogResolvedAt)
     }
 
     @Test fun aStoredCorrectExactRowComesBackWithTheSameValues() {
@@ -65,37 +136,44 @@ class StaleCatalogClaimsTest {
             PrinterDevice(name = "Office", ip = "10.0.0.8", brandHint = "HP", modelHint = "HP LaserJet Pro M404dn"),
             entry("HP LaserJet Pro M404dn"), 1000L
         )
-        val after = step(row0)
-        assertEquals(norm(row0.copy(catalogResolvedAt = 2000L)), norm(after))
+        assertEquals(withoutStamp(row0), withoutStamp(enrich(row0)))
     }
 
     @Test fun aCorrectRowStillComesBackWhenTheNameHasNoiseWords() {
         val row0 = applyLocalCatalogEntry(
-            PrinterDevice(name = "HP LaserJet Pro M404dn Network Printer", ip = "10.0.0.9", brandHint = "HP", modelHint = "HP LaserJet Pro M404dn Series"),
+            PrinterDevice(
+                name = "HP LaserJet Pro M404dn Network Printer",
+                ip = "10.0.0.9",
+                brandHint = "HP",
+                modelHint = "HP LaserJet Pro M404dn Series"
+            ),
             entry("HP LaserJet Pro M404dn"), 1000L
         )
-        assertEquals(norm(row0.copy(catalogResolvedAt = 2000L)), norm(step(row0)))
+        assertEquals(withoutStamp(row0), withoutStamp(enrich(row0)))
     }
 
-    @Test fun theCostARowThatWasRightOnlyBecauseOfFuzzyMatchingIsClearedForOneCycle() {
+    @Test fun aRowThatWasRightOnlyBecauseOfFuzzyMatchingIsClearedForOneCycle() {
         // modelHint is a vague "LaserJet": the old matcher said M404dn and may have been right; the exact one cannot know.
         val row0 = applyLocalCatalogEntry(
             PrinterDevice(name = "Office LaserJet", ip = "10.0.0.10", brandHint = "HP", modelHint = "LaserJet"),
             entry("HP LaserJet Pro M404dn"), 1000L
         )
-        assertEquals("", step(row0).catalogModelName)
+        assertEquals("", enrich(row0).catalogModelName)
     }
 
     @Test fun anOnlineDerivedExactRowIsLeftAlone() {
-        val online = PrinterDevice(name = "X", ip = "1", catalogModelName = "Some Model", catalogSource = "EXACT_MODEL",
-            catalogProductUrl = "https://v.example/p", compatibilityNotes = "Catalog source: ONLINE | Catalog match type: EXACT_MODEL")
-        assertEquals(online.copy(catalogResolvedAt = 2000L), step(online))
+        val online = PrinterDevice(
+            name = "X", ip = "1", catalogModelName = "Some Model", catalogSource = "EXACT_MODEL",
+            catalogProductUrl = "https://v.example/p",
+            compatibilityNotes = "Catalog source: ONLINE | Catalog match type: EXACT_MODEL"
+        )
+        assertEquals(withoutStamp(online), withoutStamp(enrich(online)))
     }
 
     @Test fun vendorProfileIsResetOnlyWhenItCameFromTheStaleEntryAndNotFromTheBrand() {
-        val fromEntry = step(wrongRow().copy(brandHint = ""))
+        val fromEntry = enrich(wrongRow().copy(brandHint = ""))
         assertEquals("\u0639\u0627\u0645", fromEntry.vendorProfile)
-        val own = step(wrongRow())
+        val own = enrich(wrongRow())
         assertEquals("HP", own.vendorProfile)
     }
 }

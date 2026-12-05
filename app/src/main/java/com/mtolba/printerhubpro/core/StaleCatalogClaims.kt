@@ -20,6 +20,20 @@ const val EXACT_MODEL_TYPE_NOTE = "Catalog match type: EXACT_MODEL"
 const val UNRESOLVED_SOURCE = "UNRESOLVED"
 private const val GENERIC_VENDOR_PROFILE = "\u0639\u0627\u0645"
 
+/**
+ * Joins note segments, keeping the first occurrence of each. The notes are one " | "-joined string, so appending to it
+ * with listOf(existing, new).distinct() compares whole strings: the second call writes "a | b | b" and the third
+ * "a | b | b | b", which is how the stored notes grew on every enrich. Splitting both sides into segments and comparing
+ * those makes the write idempotent, so re-enriching the same printer leaves its notes exactly as they were.
+ */
+internal fun mergeNoteSegments(existing: String, vararg extra: String): String =
+    (listOf(existing) + extra.toList())
+        .flatMap { it.split(" | ") }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" | ")
+
 internal fun applyLocalCatalogEntry(printer: PrinterDevice, entry: PrinterKnowledgeCatalog.ModelEntry, now: Long): PrinterDevice {
     val confidence = maxOf(printer.compatibilityScore, 92)
     return printer.copy(
@@ -33,16 +47,13 @@ internal fun applyLocalCatalogEntry(printer: PrinterDevice, entry: PrinterKnowle
         catalogSource = "EXACT_MODEL",
         catalogResolvedAt = now,
         compatibilityScore = confidence,
-        smartRecommendation = listOf(
-            printer.smartRecommendation,
-            LOCAL_CATALOG_MATCH_NOTE
-        ).filter { it.isNotBlank() }.distinct().joinToString(" | "),
-        compatibilityNotes = listOf(
+        smartRecommendation = mergeNoteSegments(printer.smartRecommendation, LOCAL_CATALOG_MATCH_NOTE),
+        compatibilityNotes = mergeNoteSegments(
             printer.compatibilityNotes,
             entry.notes,
             LOCAL_CATALOG_SOURCE_NOTE,
             EXACT_MODEL_TYPE_NOTE
-        ).filter { it.isNotBlank() }.distinct().joinToString(" | ")
+        )
     )
 }
 
@@ -56,8 +67,15 @@ internal fun hasLocalCatalogClaims(printer: PrinterDevice): Boolean =
  * (which reads catalogModelName) sees it. [staleEntry] is the catalog entry the stored catalogModelName names, if
  * the catalog still has it; it is used to drop that entry's own note and to tell whether vendorProfile came from it.
  *
- * NOT restored (the old value was overwritten and is unknown): deviceKind (only replaced when it was Unknown) and
- * compatibilityScore (raised to at least 92). modelHintInferred is cleared only when it equals the stale model name.
+ * Restored: everything the entry wrote is removed, the label goes back to UNRESOLVED and the row is marked
+ * catalogClaimsCleared so savePrinter does not merge the stored copy back in.
+ * What cannot be restored, and is left unknown instead of guessed: compatibilityScore. The entry raised it to at least
+ * 92 and the value it replaced was never recorded, so it becomes 0. modelHintInferred is cleared only when it equals
+ * the stale model name; the printer's own modelHint, which the device reported, is never touched.
+ * deviceKind is deliberately NOT touched. applyLocalCatalogEntry only writes it when the stored kind looks unknown, and
+ * that guard compares against a mojibake literal that the entity's Arabic default never contains, so the catalog has
+ * never actually written deviceKind. Resetting it here would erase the kind discovery put there, which is the printer's
+ * own evidence, not the catalog's claim.
  */
 internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: PrinterKnowledgeCatalog.ModelEntry?): PrinterDevice {
     if (!hasLocalCatalogClaims(printer)) return printer
@@ -79,6 +97,13 @@ internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: Pr
         vendorProfile = if (vendorCameFromEntry) printer.brandHint.ifBlank { GENERIC_VENDOR_PROFILE } else printer.vendorProfile,
         catalogSource = UNRESOLVED_SOURCE,
         catalogResolvedAt = 0,
+        // The score was the catalog's claim (at least 92), not evidence the printer reported. With the claim gone the
+        // score is unknown, and 0 is the entity's own "not scored" value. The pass that clears also drops a keyword
+        // profile score, because PrinterProfileEngine runs before enrich; the next probe scores the row again.
+        compatibilityScore = 0,
+        // savePrinter keeps the stored value whenever the incoming one is blank, which would put the cleared name,
+        // links and hint straight back. This flag is how the save knows the blanks are deliberate. Not a column.
+        catalogClaimsCleared = true,
         smartRecommendation = scrub(printer.smartRecommendation),
         compatibilityNotes = scrub(printer.compatibilityNotes)
     )
