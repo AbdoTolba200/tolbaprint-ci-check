@@ -4246,24 +4246,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _scheduleNotify();
   }
 
-  Future<void> submitPrintJob(
-      String filePath, int copies, String pageRange) async {
-    final printerId = _selectedPrinterId;
-    if (printerId == null || printerId.isEmpty || kIsWeb) return;
-
-    try {
-      await _channel.invokeMethod<Map<dynamic, dynamic>>('submitPrint', {
-        'printerId': printerId,
-        'filePath': filePath,
-        'copies': copies,
-        'pageRange': pageRange,
-      });
-      await _tick();
-    } catch (_) {
-      // The UI can read updated jobs stream on the next tick.
-    }
-  }
-
   void selectPrintSource(String source) {
     _selectedPrintSource = source;
     _scheduleNotify();

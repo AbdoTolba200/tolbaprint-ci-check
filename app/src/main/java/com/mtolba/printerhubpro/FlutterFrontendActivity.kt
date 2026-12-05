@@ -3909,6 +3909,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         // apply it to every document. Per-document ranges are a separate row.
         val requestedRange = pageRangeOverride
             ?: call.argument<String>(FlutterUiBridgeContract.ARG_PAGE_RANGE).orEmpty()
+        // Spec 8.47: the requirement the pick named is checked again here, in the same words, so a
+        // file cannot go out on a phone that cannot honour it.
+        com.mtolba.printerhubpro.printing.SubmitRequirementGate.refusal(session.unmetRequirements)
+            ?.let { error(it) }
         val (selectedPages, normalizedRange) = resolveSelectionForSubmit(session, requestedRange)
         session.selectedPages = selectedPages
         session.pageRange = normalizedRange
