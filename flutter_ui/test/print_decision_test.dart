@@ -254,12 +254,28 @@ void main() {
     expect(used, isNull);
   });
 
-  testWidgets('a different suggestion is offered, never applied', (tester) async {
+  testWidgets('a different suggestion is offered, never applied (the user\'s own eligible choice is kept)', (tester) async {
     String? used;
     await pumpPanel(
       tester,
       load: () async => decision(printerId: 'p2', name: 'Brother'),
       selected: 'p1',
+      onUse: (id) => used = id,
+    );
+    // p1 is in the eligible list, so since 30.6 the panel says the choice is kept, not that it differs.
+    expect(find.byKey(const ValueKey('decision-choice-kept')), findsOneWidget);
+    expect(used, isNull); // nothing happened on its own
+    await tester.tap(find.byKey(const ValueKey('decision-use-chosen')));
+    await tester.pumpAndSettle();
+    expect(used, 'p2');
+  });
+
+  testWidgets('a selection in neither list: the suggestion differs, and nothing is applied', (tester) async {
+    String? used;
+    await pumpPanel(
+      tester,
+      load: () async => decision(printerId: 'p2', name: 'Brother'),
+      selected: 'p9',
       onUse: (id) => used = id,
     );
     expect(find.byKey(const ValueKey('decision-differs')), findsOneWidget);

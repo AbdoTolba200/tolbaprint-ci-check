@@ -130,8 +130,10 @@ void main() {
     await t.pump();
     // Under reduced motion the steps are there on the first frame, fully opaque.
     expect(find.byKey(const Key('fault-web-step-2')), findsOneWidget);
-    expect(find.ancestor(of: find.byKey(const Key('fault-web-step-2')), matching: find.byType(FaultWebReveal)),
+    // FaultWebReveal stays in the tree but returns its child as it is: no animation and no opacity above the line.
+    expect(find.ancestor(of: find.byKey(const Key('fault-web-step-2')), matching: find.byType(TweenAnimationBuilder<double>)),
         findsNothing);
+    expect(find.ancestor(of: find.byKey(const Key('fault-web-step-2')), matching: find.byType(Opacity)), findsNothing);
     expect(_marker, findsOneWidget);
   });
 

@@ -56,9 +56,9 @@ void main() {
 
     // Tap the bottom-nav "الوظائف" tab cell. NavigationDestination exists as
     // configuration only (never in the element tree) and its label Text is
-    // not hit-testable directly, so tap the bar's 3rd-of-5 cell geometry.
+    // not hit-testable directly, so tap the bar's 3rd-of-6 cell geometry.
     final bar = tester.getRect(find.byType(NavigationBar));
-    final cellWidth = bar.width / 5;
+    final cellWidth = bar.width / 6;
     await tester.tapAt(Offset(bar.left + cellWidth * 2.5, bar.center.dy));
     await tester.pumpAndSettle();
 

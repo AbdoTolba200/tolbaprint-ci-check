@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/brain_models.dart';
-import 'package:tolbaprint_flutter_ui/src/screens/brain_strings.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/print_request_field.dart';
 
 // A question about the printer gets the app's own sentence on screen. The widget tests drive the

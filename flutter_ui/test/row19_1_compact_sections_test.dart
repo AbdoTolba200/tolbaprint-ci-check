@@ -54,6 +54,19 @@ void main() {
       AppDestination.defaultSet.where((d) => d.group == 'secondary').toList(growable: false);
   final int primaryCount = AppDestination.defaultSet.where((d) => d.group == 'main').length;
 
+  // Scrolls the bottom sheet's list until [target] is built, down first, then back up.
+  Future<void> _reveal(WidgetTester tester, Finder target) async {
+    final scrollable = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    for (final dy in <double>[-100, 100]) {
+      for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
+        await tester.drag(scrollable, Offset(0, dy));
+        await tester.pumpAndSettle();
+      }
+    }
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('on a phone every secondary destination opens from the bar', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -69,18 +82,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-more-sections')));
     await tester.pumpAndSettle();
 
-    // Every secondary destination is listed, under the same label the wide rail uses.
+    // Every secondary destination is listed, under the same label the wide rail uses. The sheet scrolls by
+    // design on a phone, so each tile is scrolled to before it is asserted (not all are built at once).
     for (final d in secondary) {
-      expect(
-        find.byKey(ValueKey<String>('all-sections-${d.section.name}')),
-        findsOneWidget,
-        reason: 'missing ${d.section.name}',
-      );
+      final tile = find.byKey(ValueKey<String>('all-sections-${d.section.name}'));
+      await _reveal(tester, tile);
+      expect(tile, findsOneWidget, reason: 'missing ${d.section.name}');
       expect(find.text(destinationLabel(l, d)), findsWidgets, reason: 'label for ${d.section.name}');
     }
 
     // And picking Presets opens that section.
-    await tester.tap(find.byKey(const ValueKey('all-sections-presets')));
+    final presetsTile = find.byKey(const ValueKey('all-sections-presets'));
+    await _reveal(tester, presetsTile);
+    await tester.tap(presetsTile);
     await tester.pumpAndSettle();
     expect(find.text('page:presets'), findsOneWidget);
   });
