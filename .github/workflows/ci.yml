@@ -407,6 +407,93 @@ jobs:
         if: always()
         run: sudo pkill -f 'printer-sim/fleet.py' || true
 
+  # The same rig on a runner with a hypervisor. macos-13 is an Intel Mac, and there the Android
+  # emulator gets real hardware acceleration instead of refusing to start. The Linux job stays as the
+  # fallback: both report, and whichever produces a walk first is the one we use. Nothing here changes
+  # what the walk proves - it is the same scripts against the same APK.
+  emulator-rig-macos:
+    needs: android-unit-tests
+    if: always()
+    runs-on: macos-13
+    timeout-minutes: 60
+    env:
+      ARTIFACTS: /tmp/artifacts
+      DISCOVERY_WAIT: '90'
+      SIM_HOST: 10.0.2.2
+      FLEET_LOG_DIR: /tmp/sim-fleet
+      SETTLE_TIMEOUT: '60'
+      ADB_TIMEOUT: '60'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download the debug APK this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+          path: /tmp/apk
+      - name: Check the rig's own preconditions before anything runs
+        run: |
+          set -euo pipefail
+          ls -l /tmp/apk
+          apk=$(ls /tmp/apk/app-debug-*-x86_64-*.apk 2>/dev/null | head -1 || true)
+          if [ -z "${apk:-}" ]; then
+            echo "::error title=No x86_64 APK to install::the artifact has no app-debug-*-x86_64-*.apk, so this rig cannot run. Files: $(ls /tmp/apk)"
+            exit 1
+          fi
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "apk: $apk ($(stat -f%z "$apk") bytes)"
+      - name: Start the printer fleet on the runner host
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sim-fleet /tmp/artifacts
+          sudo python3 tools/printer-sim/fleet.py run --config tools/printer-sim/fleet.json --log-dir /tmp/sim-fleet > /tmp/sim-fleet/fleet.log 2>&1 &
+          for i in $(seq 1 30); do
+            if sudo python3 tools/printer-sim/fleet.py status --config tools/printer-sim/fleet.json; then
+              echo "fleet answered status after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error title=The fleet did not come up::fleet.py status never exited 0 within 30s; see the uploaded /tmp/sim-fleet/fleet.log"
+          exit 1
+      - name: Boot the emulator, install the APK and run the sweep
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            mkdir -p "$ARTIFACTS"
+            adb install -r "$APK"
+            adb shell pm clear com.mtolba.printerhubpro
+            adb shell ip -4 addr show wlan0 | tee "$ARTIFACTS/wlan0.txt"
+            if ! adb shell ip -4 addr show wlan0 | grep -q '10.0.2.15/24'; then
+              echo "::error title=The emulator is not on 10.0.2.15/24::without that address the sweep cannot reach the fleet and every later result is meaningless"
+              exit 1
+            fi
+            rc=0
+            bash tools/sim/steps/discovery-sweep.sh || rc=$?
+            bash tools/sim/steps/screen-walk.sh || rc=$?
+            exit $rc
+      - name: Upload what the rig saw, pass or fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-rig-macos-${{ github.sha }}
+          path: |
+            /tmp/artifacts
+            /tmp/sim-fleet
+          if-no-files-found: warn
+      - name: Stop the fleet
+        if: always()
+        run: sudo pkill -f 'printer-sim/fleet.py' || true
+
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:
   #   runs-on: ubuntu-latest
