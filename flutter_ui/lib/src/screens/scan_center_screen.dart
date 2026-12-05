@@ -31,6 +31,9 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   // A partial scan or a timeout stays on screen until dismissed.
   String? _notice;
   bool _cameraBusy = false;
+  // Why the last camera attempt did not produce a photo, as a string key so a
+  // language change never leaves a stale-language explanation on screen.
+  String? _cameraNoticeKey;
   // Error is stored as a key (+ optional detail) and localized in build(), so a
   // language change never leaves a stale-language message on screen.
   String? _errorKey;
@@ -190,7 +193,11 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
 
   Future<void> _captureCamera() async {
     if (_cameraBusy) return;
-    setState(() => _cameraBusy = true);
+    setState(() {
+      _cameraBusy = true;
+      // A new attempt replaces whatever the last one explained.
+      _cameraNoticeKey = null;
+    });
     final result = await widget.bridge.captureCameraScan();
     if (!mounted) return;
     setState(() => _cameraBusy = false);
@@ -199,10 +206,41 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_t('cameraAdded'))),
       );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('cameraFailed'))),
-      );
+      return;
+    }
+    // The host answers with one code per cause, so a denied permission is not
+    // shown as a broken camera. A denial keeps the file picker on screen as a
+    // real way forward instead of a dead end.
+    final code = result?['errorCode'] as String?;
+    switch (code) {
+      case 'camera_cancelled':
+      case 'camera_in_progress':
+        // The user backed out, or a capture was already running: nothing broke.
+        return;
+      case 'camera_permission_denied':
+        setState(() => _cameraNoticeKey = 'cameraPermissionDenied');
+        return;
+      case 'camera_permission_denied_permanently':
+        // The host already opened the app's permission page; the notice stays
+        // until the next attempt so the picker route is still visible.
+        setState(() => _cameraNoticeKey = 'cameraPermissionOff');
+        return;
+      case 'camera_unavailable':
+        setState(() => _cameraNoticeKey = 'cameraUnavailable');
+        return;
+      default:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_t('cameraFailed'))),
+        );
+    }
+  }
+
+  Future<void> _pickFileInsteadOfCamera() async {
+    final picked = await widget.bridge.pickPrintSource();
+    if (!mounted) return;
+    if (picked) {
+      setState(() => _cameraNoticeKey = null);
+      widget.setSection(AppSection.printSource);
     }
   }
 
@@ -231,6 +269,16 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                 message: _notice!,
                 actionLabel: Localizations.localeOf(context).languageCode == 'ar' ? 'إخفاء' : 'Dismiss',
                 onAction: () => setState(() => _notice = null),
+              ),
+            ],
+            if (_cameraNoticeKey != null) ...[
+              const SizedBox(height: TolbaSpacing.lg),
+              InlineBanner(
+                key: const ValueKey('scan-camera-notice'),
+                variant: InlineBannerVariant.warning,
+                message: _t(_cameraNoticeKey!),
+                actionLabel: _t('chooseFileInstead'),
+                onAction: _pickFileInsteadOfCamera,
               ),
             ],
             const SizedBox(height: TolbaSpacing.xl),

@@ -1347,14 +1347,35 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Returns the captured photo's map on success. A failure comes back as
+  /// `{ok: false, errorCode: ..., errorMessage: ...}` so the caller can tell a
+  /// permission denial from a missing camera app or a cancelled capture. The
+  /// host already answers with distinct codes; swallowing every error here was
+  /// what turned all of them into the same generic message.
   Future<Map<String, dynamic>?> captureCameraScan() async {
     if (kIsWeb) return null;
     try {
       final raw = await _channel
           .invokeMethod<Map<dynamic, dynamic>>('captureCameraScan');
       return raw?.cast<String, dynamic>();
-    } catch (_) {
-      return null;
+    } on PlatformException catch (e) {
+      return <String, dynamic>{
+        'ok': false,
+        'errorCode': e.code,
+        'errorMessage': e.message,
+      };
+    } on MissingPluginException {
+      return <String, dynamic>{
+        'ok': false,
+        'errorCode': 'camera_unavailable',
+        'errorMessage': 'Camera capture is available only in Android host mode.',
+      };
+    } catch (e) {
+      return <String, dynamic>{
+        'ok': false,
+        'errorCode': 'camera_failed',
+        'errorMessage': '$e',
+      };
     }
   }
 

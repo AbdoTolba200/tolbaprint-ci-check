@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
 import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -184,6 +185,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var pendingPrinterImageId: String? = null
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
+    private var pendingCameraPermissionResult: MethodChannel.Result? = null
 
     // V2 importData: SAF continuations keyed by requestCode (FlutterActivity is not a
     // ComponentActivity, so the legacy startActivityForResult/onActivityResult pair is used).
@@ -2372,7 +2374,120 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Asks for the camera permission on the tap that takes the photo, so the
+     * system dialog arrives with the user's own intent behind it. Asking at app
+     * start got denied because nothing on screen explained it. A grant goes on
+     * to the capture intent; a denial answers with its own code so the UI can
+     * offer the file picker instead of dead-ending.
+     */
     private fun captureCameraScan(result: MethodChannel.Result) {
+        if (pendingCameraResult != null || pendingCameraPermissionResult != null) {
+            result.error("camera_in_progress", "A camera capture is already in progress.", null)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            if (cameraPermissionPermanentlyDenied()) {
+                // A "don't ask again" denial cannot show a dialog any more, so a
+                // repeat request would silently do nothing. Point at the app's
+                // own permission page instead of looping the request.
+                android.util.Log.w(
+                    "CameraCapture",
+                    "CAMERA permanently denied; sending the user to app permission settings"
+                )
+                result.error(
+                    "camera_permission_denied_permanently",
+                    "Camera permission is turned off for this app in system settings.",
+                    null
+                )
+                openAppPermissionSettings()
+                return
+            }
+            pendingCameraPermissionResult = result
+            getSharedPreferences("tolba_runtime_flags", Context.MODE_PRIVATE)
+                .edit().putBoolean("camera_permission_asked", true).apply()
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CAMERA),
+                REQUEST_CAMERA_PERMISSION
+            )
+            return
+        }
+        launchCameraCapture(result)
+    }
+
+    /**
+     * True when the permission was asked before and Android will no longer show
+     * the dialog: not granted, the rationale is gone, and the ask already
+     * happened. Before the first ask the flag is false, so the request goes out.
+     */
+    private fun cameraPermissionPermanentlyDenied(): Boolean {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return false
+        val asked = getSharedPreferences("tolba_runtime_flags", Context.MODE_PRIVATE)
+            .getBoolean("camera_permission_asked", false)
+        if (!asked) return false
+        return !ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.CAMERA
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_CAMERA_PERMISSION) return
+        val result = pendingCameraPermissionResult ?: return
+        pendingCameraPermissionResult = null
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraCapture(result)
+            return
+        }
+        if (cameraPermissionPermanentlyDenied()) {
+            android.util.Log.w(
+                "CameraCapture",
+                "CAMERA denied with don't-ask-again; capture not started"
+            )
+            result.error(
+                "camera_permission_denied_permanently",
+                "Camera permission is turned off for this app in system settings.",
+                null
+            )
+            openAppPermissionSettings()
+        } else {
+            android.util.Log.w(
+                "CameraCapture",
+                "CAMERA permission denied by the user; capture not started"
+            )
+            result.error("camera_permission_denied", "Camera permission was denied.", null)
+        }
+    }
+
+    private fun openAppPermissionSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+        } catch (error: Throwable) {
+            android.util.Log.w(
+                "CameraCapture",
+                "could not open app permission settings: ${error.javaClass.simpleName}"
+            )
+        }
+    }
+
+    private fun launchCameraCapture(result: MethodChannel.Result) {
         if (pendingCameraResult != null) {
             result.error("camera_in_progress", "A camera capture is already in progress.", null)
             return
@@ -2401,10 +2516,34 @@ class FlutterFrontendActivity : FlutterActivity() {
         } catch (error: ActivityNotFoundException) {
             pendingCameraResult = null
             pendingCameraUri = null
+            android.util.Log.w(
+                "CameraCapture",
+                "no installed activity handles ACTION_IMAGE_CAPTURE"
+            )
             result.error("camera_unavailable", "No camera application is available.", error.message)
+        } catch (error: SecurityException) {
+            // The system refused the capture intent itself: a permission or
+            // provider problem, not a missing camera app.
+            pendingCameraResult = null
+            pendingCameraUri = null
+            android.util.Log.e(
+                "CameraCapture",
+                "capture intent rejected: ${error.javaClass.simpleName}",
+                error
+            )
+            result.error(
+                "camera_failed",
+                error.message ?: "The camera app was not allowed to open.",
+                null
+            )
         } catch (error: Throwable) {
             pendingCameraResult = null
             pendingCameraUri = null
+            android.util.Log.e(
+                "CameraCapture",
+                "opening the camera failed: ${error.javaClass.simpleName}",
+                error
+            )
             result.error("camera_failed", error.message ?: "Failed to open camera", null)
         }
     }
@@ -2415,6 +2554,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         pendingCameraResult = null
         pendingCameraUri = null
         if (resultCode != Activity.RESULT_OK || uri == null) {
+            android.util.Log.w(
+                "CameraCapture",
+                "capture finished with no image: resultCode=$resultCode uri=${if (uri == null) "none" else "set"}"
+            )
             result.error("camera_cancelled", "Camera capture was cancelled.", null)
             return
         }
@@ -4227,6 +4370,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
         private const val REQUEST_POST_NOTIFICATIONS = 42022
         private const val REQUEST_CAMERA_SCAN = 42021
+        private const val REQUEST_CAMERA_PERMISSION = 42040
         private const val REQUEST_PICK_PRINTER_IMAGE = 42022
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019

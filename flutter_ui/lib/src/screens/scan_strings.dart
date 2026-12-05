@@ -41,8 +41,24 @@ const Map<String, Map<String, String>> _scan = {
     'en': 'Photo captured and added to the files flow.',
   },
   'cameraFailed': {
-    'ar': 'تعذر التقاط الصورة أو تم إلغاء الكاميرا.',
-    'en': 'Could not capture the photo, or the camera was cancelled.',
+    'ar': 'تعذر التقاط الصورة. تطبيق الكاميرا لم يُرجع صورة.',
+    'en': 'Could not capture the photo. The camera app did not return an image.',
+  },
+  'cameraPermissionDenied': {
+    'ar': 'لم يُسمح بالوصول إلى الكاميرا. اسمح به أو اختر ملفًا بدلًا من التصوير.',
+    'en': 'Camera access is not allowed. Allow it, or choose a file instead of taking a photo.',
+  },
+  'cameraPermissionOff': {
+    'ar': 'الكاميرا موقوفة لهذا التطبيق من إعدادات النظام. فعّلها من إعدادات التطبيق، أو اختر ملفًا بدلًا من التصوير.',
+    'en': 'The camera is turned off for this app in system settings. Turn it on from the app\'s settings, or choose a file instead of taking a photo.',
+  },
+  'cameraUnavailable': {
+    'ar': 'لا يوجد تطبيق كاميرا على هذا الجهاز. اختر ملفًا بدلًا من التصوير.',
+    'en': 'No camera app is available on this device. Choose a file instead of taking a photo.',
+  },
+  'chooseFileInstead': {
+    'ar': 'اختيار ملف بدلًا منها',
+    'en': 'Choose a file instead',
   },
   'storageNote': {
     'ar': 'يتم حفظ المستند الناتج في مساحة التطبيق المحلية. إدارة المستندات متعددة الصفحات المتقدمة ما زالت تحتاج مسارًا مستقلًا.',
