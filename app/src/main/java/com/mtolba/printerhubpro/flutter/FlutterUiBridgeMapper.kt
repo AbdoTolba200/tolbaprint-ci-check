@@ -256,8 +256,11 @@ object FlutterUiBridgeMapper {
             "source" to coverage.source
         )
         if (coverage.narrowed) {
-            // The interface's own prefix length. The network address itself is not returned by the
-            // engine yet, and computing it here would be range arithmetic in Kotlin.
+            // The engine's own words: the interface's network, address and mask together. Kotlin
+            // computes nothing here.
+            if (coverage.interfaceNetwork.isNotBlank()) {
+                payload["networkPrefix"] = coverage.interfaceNetwork
+            }
             payload["networkPrefixLength"] = coverage.interfacePrefixLength
         }
         return payload

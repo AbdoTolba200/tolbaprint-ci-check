@@ -1798,7 +1798,9 @@ object RustNetBridge {
         val interfacePrefixIsNotA24: Boolean,
         val interfaceName: String,
         val interfaceAddress: String,
-        val interfacePrefixLength: Int
+        val interfacePrefixLength: Int,
+        /** The interface's network, address and mask together, e.g. "10.0.0.0/16". Blank for a user range. */
+        val interfaceNetwork: String
     )
 
     /**
@@ -1869,7 +1871,12 @@ object RustNetBridge {
                 interfacePrefixIsNotA24 = rangeJson.optBoolean("interfacePrefixIsNotA24", false),
                 interfaceName = iface?.optString("name", "").orEmpty(),
                 interfaceAddress = iface?.optString("address", "").orEmpty(),
-                interfacePrefixLength = iface?.optInt("prefixLen", 0) ?: 0
+                interfacePrefixLength = iface?.optInt("prefixLen", 0) ?: 0,
+                interfaceNetwork = if (rangeJson.isNull("interfaceNetwork")) {
+                    ""
+                } else {
+                    rangeJson.optString("interfaceNetwork", "")
+                }
             )
         )
     }
