@@ -7,6 +7,10 @@
 // 5. Multi-protocol awareness (IPP, SNMP, mDNS, WS-Discovery, SSDP, etc.)
 
 pub mod adaptive_probe;
+// Doc 12 step 4. Unreachable until the Kotlin row path calls it: no FFI entry is
+// registered. Delete this attribute in the commit that registers it.
+#[allow(dead_code)]
+pub mod adoption;
 // Doc 10 section 4, facts-in direction. Unreachable until Kotlin calls it: no FFI
 // entry is registered, so nothing can reach it by accident. Delete this attribute in
 // the commit that registers the entry point.
