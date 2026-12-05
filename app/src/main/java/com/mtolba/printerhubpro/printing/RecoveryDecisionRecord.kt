@@ -36,7 +36,7 @@ object RecoveryDecisionRecord {
             "reasonCount" to plan.reasons.size.toString()
         )
         plan.reasons.forEachIndexed { index, reason ->
-            val source = reason.source.trim().ifBlank { UNNAMED_SOURCE }
+            val source = reason.source?.trim()?.ifBlank { UNNAMED_SOURCE } ?: UNNAMED_SOURCE
             data["reason.$index"] = "${reason.code} (source=$source)"
         }
         return Line("recovery plan built", data)
