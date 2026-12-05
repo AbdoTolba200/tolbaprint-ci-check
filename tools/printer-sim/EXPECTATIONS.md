@@ -7,6 +7,14 @@ Every line here is a behaviour a person can check on the phone. "Must not claim"
 is the important half: most of these scenarios exist because a plausible app
 would state something it has not established.
 
+Six keys in the workflow matrix are UI flows with no scenario of their own
+(file-preview, print-options, queue-duplicate, recovery-after-kill,
+settings-export, language-locale). The workflow serves them against `healthy`,
+because a step file needs a printer to talk to and none of those six is about a
+misbehaving device. A green run of one of them means the UI flow passed against
+a healthy simulated printer, and says nothing about what the app does when a
+printer misbehaves - that is what the scenarios below are for.
+
 
 ## `answers-nothing` - Ports accept connections, nothing ever answers
 
