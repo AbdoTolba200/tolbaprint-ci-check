@@ -2,6 +2,8 @@ package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.transportOrProtocolLabel
+import com.mtolba.printerhubpro.model.transportOrProtocolLabelAr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,7 +33,7 @@ object JobCentre {
             line("مقاس الورق", job.paperSize),
             line("اللون", job.colorMode),
             line("الوجهان", job.duplex?.let { if (it) "نعم" else "لا" }),
-            line("البروتوكول", job.protocolUsed),
+            line(job.transportOrProtocolLabelAr(), job.transportOrProtocolLabel()),
             line("رقم المهمة", job.ippJobId?.toString() ?: job.traceId),
             line("نتيجة الإرسال", job.message),
             line("الحالة الحالية", "${reading.phase} / ${reading.confirmation.labelAr}"),

@@ -11,6 +11,58 @@ enum class PrinterProtocol(val label: String) {
     AUTO("تلقائي"), RAW("RAW 9100"), IPP("IPP 631"), LPD("LPD 515")
 }
 
+/**
+ * 34.1: which channel actually carried a job's bytes.
+ *
+ * This is a separate fact from [PrinterProtocol] because USB and Bluetooth are not protocols: the send dispatch
+ * picks them from the printer's connection before it ever looks at a protocol, so a job can be carried over a
+ * cable while its protocol column says IPP. One fact, one field.
+ */
+enum class JobTransport {
+    NETWORK, USB, BLUETOOTH;
+
+    companion object {
+        /**
+         * Reads the stored value. null means not recorded: a row written before the column existed, or a path
+         * that never classified the transport. A value this build cannot name also reads null, because an
+         * unknown transport cannot be assumed to be the network.
+         */
+        fun storedOrNull(raw: String?): JobTransport? {
+            val value = raw?.trim().orEmpty()
+            if (value.isEmpty()) return null
+            return JobTransport.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+        }
+    }
+}
+
+/**
+ * 34.1: can anything report this job's own state after it left the app?
+ *
+ * Only an IPP job carried over the network can: Get-Job-Attributes answers with the job's state, which is what a
+ * cancel or a completion claim has to rest on. RAW, LPD and AUTO have no status channel, and neither does USB or
+ * Bluetooth - no transport but the network has one, whatever protocol column the row carries.
+ *
+ * Both `when`s are exhaustive expressions over their enums with no else branch, so adding a [PrinterProtocol] or
+ * a [JobTransport] member later does not compile until someone decides which side it falls on. Neither can
+ * inherit "true" by accident, and an unknown or blank stored value is false: a channel this build cannot name is
+ * not a channel it can promise.
+ */
+fun protocolReportsJobState(protocolUsed: String?, transport: String?): Boolean {
+    return when (JobTransport.storedOrNull(transport)) {
+        JobTransport.USB, JobTransport.BLUETOOTH -> false
+        JobTransport.NETWORK, null -> {
+            val protocol = PrinterProtocol.entries.firstOrNull {
+                it.name.equals(protocolUsed?.trim().orEmpty(), ignoreCase = true)
+            }
+            when (protocol) {
+                PrinterProtocol.IPP -> true
+                PrinterProtocol.RAW, PrinterProtocol.LPD, PrinterProtocol.AUTO -> false
+                null -> false
+            }
+        }
+    }
+}
+
 enum class PaperSource(val label: String) {
     AUTO("تلقائي"), TRAY1("الدرج 1"), TRAY2("الدرج 2"), MP("درج متعدد الأغراض")
 }
@@ -444,7 +496,16 @@ data class PrintJob(
      */
     val presetAdjustmentsJson: String? = null,
     /** 11.2: a structured error code for a failed job (e.g. an IPP status keyword). null = none was reported; the readable text stays in [message] and [diagnosticLog]. */
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    /**
+     * 34.1: which channel carried this job, from [JobTransport], or null when it was not recorded.
+     *
+     * null is not a default and not "the network": it means this row never recorded a transport, which is true
+     * of every row written before v22, and [protocolReportsJobState] falls back to the protocol for those rows
+     * exactly as the app behaved before. One honest limit: a row registered for a failure that happened before
+     * any bytes were sent carries the printer's connection, not a transport that carried a job.
+     */
+    val transport: String? = null
 )
 
 @Entity(
@@ -684,6 +745,55 @@ fun PrinterDevice.resolveRequestedProtocol(requested: PrinterProtocol): PrinterP
         supportsProtocol(requested) -> requested
         else -> resolveAutoProtocol()
     }
+}
+
+/**
+ * 34.1: true when this printer is reached over USB: its connection type or its discovery channels say so.
+ * The one definition of that test; the repository's isUsbPrinter delegates here so the send dispatch and the
+ * job write cannot disagree about it.
+ */
+fun PrinterDevice.isUsbConnected(): Boolean =
+    connectionType.contains("USB", true) || discoveryChannels.contains("USB", true)
+
+/**
+ * 34.1: which channel a send to this printer will use, in the order the send dispatch checks them: USB first,
+ * then Bluetooth, then the network. The order is the dispatch's order (PrinterRepository.sendTextByProtocol), so
+ * a printer that offers both USB and IPP classifies as USB - the branch that would really run.
+ */
+fun PrinterDevice.jobTransport(): JobTransport = when {
+    isUsbConnected() -> JobTransport.USB
+    connectionType.contains("Bluetooth", true) -> JobTransport.BLUETOOTH
+    else -> JobTransport.NETWORK
+}
+
+/**
+ * 34.1: what actually carried this job, for display. USB and Bluetooth have no protocol in the job's sense, so
+ * the transport is the fact; a network job's protocol (IPP, RAW, LPD) is the fact. A row with no recorded
+ * transport shows its protocol, which is what it showed before the column existed.
+ */
+fun PrintJob.transportOrProtocolLabel(): String = when (JobTransport.storedOrNull(transport)) {
+    JobTransport.USB -> "USB"
+    JobTransport.BLUETOOTH -> "Bluetooth"
+    JobTransport.NETWORK, null -> protocolUsed
+}
+
+/**
+ * 34.1: the Arabic phrase for what carried a send, for a message body: the protocol when it went over the
+ * network, the transport otherwise. The same decision [transportOrProtocolLabel] makes, phrased for a sentence.
+ */
+fun carrierLabelAr(protocolUsed: String, transport: JobTransport): String = when (transport) {
+    JobTransport.NETWORK -> "بروتوكول $protocolUsed"
+    JobTransport.USB -> "النقل USB"
+    JobTransport.BLUETOOTH -> "النقل Bluetooth"
+}
+
+/**
+ * 34.1: the Arabic label for what [transportOrProtocolLabel] returns. A USB or Bluetooth row is showing a
+ * transport, so calling it a protocol would be a second lie on the same line.
+ */
+fun PrintJob.transportOrProtocolLabelAr(): String = when (JobTransport.storedOrNull(transport)) {
+    JobTransport.USB, JobTransport.BLUETOOTH -> "النقل"
+    JobTransport.NETWORK, null -> "البروتوكول"
 }
 
 fun PrinterDevice.supportedProtocolsOrdered(): List<PrinterProtocol> {

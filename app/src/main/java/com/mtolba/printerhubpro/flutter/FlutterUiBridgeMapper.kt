@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.protocolReportsJobState
 import com.mtolba.printerhubpro.printing.CapabilityConfidence
 import com.mtolba.printerhubpro.printing.CapabilityInputs
 import com.mtolba.printerhubpro.network.LanSweep
@@ -144,6 +145,9 @@ object FlutterUiBridgeMapper {
             "printerName" to job.printerName,
             "status" to normalizedStatus,
             "protocol" to job.protocolUsed,
+            // 34.1: the transport that carried it, null when not recorded. The UX layer needs this to show what
+            // actually carried a USB or Bluetooth job instead of a protocol name that was never used.
+            "transport" to job.transport,
             "createdAtText" to formatJobTimestamp(job.createdAt),
             "pagesPrinted" to pagesPrinted,
             "totalPages" to totalPages,
@@ -153,6 +157,9 @@ object FlutterUiBridgeMapper {
             "failureReason" to if (normalizedStatus == "failed") job.message else "",
             "canRetry" to (normalizedStatus == "failed"),
             "canCancel" to canCancel,
+            // 34.1: whether anything can report this job's state after it left the app. Dart decides when a
+            // cancel is real from the stage; this is the protocol-and-transport fact it must not copy.
+            "protocolReportsJobState" to protocolReportsJobState(job.protocolUsed, job.transport),
             "truthfulEstimate" to job.truthfulEstimate,
             "statusSource" to job.statusSource
         )

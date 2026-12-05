@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 21
+const val DATABASE_VERSION = 22
 
 @Database(
     entities = [
@@ -302,6 +302,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v21 -> v22: print_jobs gains transport, which channel actually carried the job.
+         *
+         * Nullable with no default and no backfill: NULL means the row never recorded a transport, which is
+         * every row written before this version, and the app treats it exactly as it treated those rows before
+         * (the protocol decides). A backfill is impossible without inventing: the stored data cannot tell a LAN
+         * IPP job from a job sent over a cable that recorded IPP.
+         */
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN transport TEXT")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -333,7 +347,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_17_18,
             MIGRATION_18_19,
             MIGRATION_19_20,
-            MIGRATION_20_21
+            MIGRATION_20_21,
+            MIGRATION_21_22
         )
 
         @Volatile

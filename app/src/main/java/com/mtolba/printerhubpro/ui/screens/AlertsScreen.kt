@@ -21,6 +21,8 @@ import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.ai.SmartAdvisor
 import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.transportOrProtocolLabel
+import com.mtolba.printerhubpro.model.transportOrProtocolLabelAr
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.ui.components.DashboardHero
 import com.mtolba.printerhubpro.ui.components.GoogleCard
@@ -89,7 +91,7 @@ fun AlertsScreen(
                             title = "${job.documentName} • ${job.printerName}",
                             message = buildString {
                                 appendLine("الحالة: ${job.lifecycleState.ifBlank { job.status }}")
-                                appendLine("البروتوكول: ${job.protocolUsed}")
+                                appendLine("${job.transportOrProtocolLabelAr()}: ${job.transportOrProtocolLabel()}")
                                 appendLine("النطاق: ${job.pageRange}")
                                 append(job.message.ifBlank { "لا توجد رسالة تفصيلية" })
                             }

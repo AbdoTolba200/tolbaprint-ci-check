@@ -47,6 +47,7 @@ import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.JobStatus
+import com.mtolba.printerhubpro.model.JobTransport
 import com.mtolba.printerhubpro.model.PageOrientation
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
@@ -59,6 +60,10 @@ import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.ReachabilityTruth
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.model.carrierLabelAr
+import com.mtolba.printerhubpro.model.isUsbConnected
+import com.mtolba.printerhubpro.model.jobTransport
+import com.mtolba.printerhubpro.model.protocolReportsJobState
 import com.mtolba.printerhubpro.model.SupplySnapshotEntity
 import com.mtolba.printerhubpro.model.TrayTelemetryState
 import com.mtolba.printerhubpro.model.endpointHostResolved
@@ -3132,7 +3137,9 @@ class PrinterRepository(
             val tracked = job.traceId.takeIf { it.isNotBlank() }?.let { JobTrackingEngine.snapshot(it) }
             val trackedFallback = tracked?.let { JobTrackingEngine.apply(job, it) }
             val ippTracking = if (ippPollingEnabled) peekIppJobTracking(job.traceId) else null
-            val isIppJob = job.protocolUsed.equals("IPP", true)
+            // 34.1: an IPP name on a row carried over a cable is not an IPP job. Only a network IPP job has a
+            // printer-side handle to poll, so only that one is frozen instead of estimated.
+            val isIppJob = protocolReportsJobState(job.protocolUsed, job.transport)
             val reconciled = when {
                 ippTracking != null && ippTracking.jobId > 0 ->
                     pollIppJobState(job, ippTracking, now) ?: trackedFallback
@@ -4771,7 +4778,8 @@ class PrinterRepository(
             else "طلب إلغاء للمهمة (لا يوجد إرسال نشط بهذا المعرف)."
         )
         val tracking = peekIppJobTracking(job.traceId)
-        val isIppJob = job.protocolUsed.equals("IPP", ignoreCase = true)
+        // 34.1: a cable or Bluetooth job cannot have an IPP handle, whatever its protocol column says.
+        val isIppJob = protocolReportsJobState(job.protocolUsed, job.transport)
         val attemptedIppCancel = isIppJob && tracking != null && tracking.jobId > 0
 
         // Real IPP Cancel-Job (op 0x0008) against the submission-time endpoint — the proven one,
@@ -4807,6 +4815,7 @@ class PrinterRepository(
             cancelAttempted = attemptedIppCancel,
             jobId = tracking?.jobId ?: -1,
             protocolUsed = job.protocolUsed,
+            transport = job.transport,
             reason = reason
         )
         if (cancelResult != null) {
@@ -5033,11 +5042,16 @@ class PrinterRepository(
         diagnosticLog: String
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 34.1: the same classifier the send dispatch used, on the same printer row.
+        val transport = printer.jobTransport()
         // IPP acceptance is not completion: when the printer returned a job-id we keep the
         // job non-terminal and reconcileLiveJobs polls Get-Job-Attributes for the real state.
         val ippTracking = if (protocol == PrinterProtocol.IPP) peekIppJobTracking(traceId) else null
         val awaitingPrinterConfirmation = ippTracking != null && ippTracking.jobId > 0
-        val ippAcceptedWithoutHandle = protocol == PrinterProtocol.IPP && !awaitingPrinterConfirmation
+        // 34.1: only a network IPP send can have been accepted over IPP. A cable job whose protocol column
+        // says IPP never spoke IPP, so it must not claim an IPP acceptance it cannot have.
+        val ippAcceptedWithoutHandle = protocolReportsJobState(protocol.name, transport.name) &&
+            !awaitingPrinterConfirmation
         val effectiveMessage = if (awaitingPrinterConfirmation) {
             // Verifiable printer acceptance: IPP job-id captured; reconciliation polls
             // Get-Job-Attributes for the real state.
@@ -5055,7 +5069,7 @@ class PrinterRepository(
                 when {
                     ippAcceptedWithoutHandle ->
                         "قبلت الطابعة المهمة عبر IPP دون إرجاع job-id، لذا لا يمكن التحقق التلقائي من الاكتمال."
-                    else -> "$message (تأكيد التسليم عبر المسار فقط؛ بروتوكول ${protocol.name} لا يوفر إشارة اكتمال من الطابعة)"
+                    else -> "$message (تأكيد التسليم عبر المسار فقط؛ ${carrierLabelAr(protocol.name, transport)} لا يوفر إشارة اكتمال من الطابعة)"
                 }
             )
         }.message
@@ -5095,6 +5109,7 @@ class PrinterRepository(
                 printerIp = printer.ip,
                 documentName = documentName,
                 protocolUsed = protocol.name,
+                transport = transport.name,
                 createdAt = System.currentTimeMillis(),
                 status = if (awaitingPrinterConfirmation) JobStatus.SUBMITTED.name else JobStatus.UNKNOWN.name,
                 lifecycleState = completedEvent?.state?.name ?: JobStatus.UNKNOWN.name,
@@ -5148,6 +5163,8 @@ class PrinterRepository(
         diagnosticLog: String
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 34.1: the same classifier the send dispatch used, on the same printer row.
+        val transport = printer.jobTransport()
         // 11.2: the structured code is the IPP status keyword the printer itself answered with, read from the failure
         // text the send path wrote ("ipp=<code>:<keyword>"). No keyword in the text means null, never a guess.
         val errorCode = IppErrorCode.fromFailureText(message) ?: IppErrorCode.fromFailureText(diagnosticLog)
@@ -5184,6 +5201,7 @@ class PrinterRepository(
                 printerIp = printer.ip,
                 documentName = documentName,
                 protocolUsed = protocol?.name.orEmpty(),
+                transport = transport.name,
                 createdAt = System.currentTimeMillis(),
                 status = JobStatus.FAILED.name,
                 lifecycleState = failedEvent?.state?.name ?: JobStatus.FAILED.name,
@@ -5238,12 +5256,16 @@ class PrinterRepository(
         fileSizeBytes: Long
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 34.1: the same classifier the send dispatch used, on the same printer row.
+        val transport = printer.jobTransport()
         val tracking = peekIppJobTracking(traceId)
         val cancelMessage = JobCancelMessages.build(
             printerConfirmed = false,
-            cancelAttempted = protocol == PrinterProtocol.IPP && tracking != null && tracking.jobId > 0,
+            cancelAttempted = protocolReportsJobState(protocol.name, transport.name) &&
+                tracking != null && tracking.jobId > 0,
             jobId = tracking?.jobId ?: -1,
             protocolUsed = protocol.name,
+            transport = transport.name,
             reason = "أُلغيت المهمة أثناء الإرسال — توقف دفع البيانات قبل اكتمالها."
         )
         JobTrackingEngine.markCanceled(traceId, cancelMessage)
@@ -5259,6 +5281,7 @@ class PrinterRepository(
                 printerIp = printer.ip,
                 documentName = documentName,
                 protocolUsed = protocol.name,
+                transport = transport.name,
                 createdAt = System.currentTimeMillis(),
                 status = JobStatus.CANCELED.name,
                 lifecycleState = JobStatus.CANCELED.name,
@@ -5310,6 +5333,8 @@ class PrinterRepository(
         payload: PrintPayload
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 34.1: the same classifier the send dispatch used, on the same printer row.
+        val transport = printer.jobTransport()
         JobTrackingEngine.markStatusUnavailable(traceId, message)
         val uncertainEvent = JobTrackingEngine.snapshot(traceId)
         jobDao.upsert(
@@ -5320,6 +5345,7 @@ class PrinterRepository(
                 printerIp = printer.ip,
                 documentName = documentName,
                 protocolUsed = protocol.name,
+                transport = transport.name,
                 createdAt = System.currentTimeMillis(),
                 status = JobStatus.UNKNOWN.name,
                 lifecycleState = JobStatus.UNKNOWN.name,
@@ -6076,7 +6102,11 @@ class PrinterRepository(
             "تم قبول الإلغاء محليًا قبل إرسال أي بيانات لهذه المهمة."
         )
 
-        if (isUsbPrinter(printer)) {
+        // 34.1: one classifier for the dispatch and for the job write. USB wins over Bluetooth wins over the
+        // network, exactly the order these branches run in, so the transport recorded on the job is the branch
+        // that carried the bytes.
+        val transport = printer.jobTransport()
+        if (transport == JobTransport.USB) {
             android.util.Log.d("PrinterRepository", "USB printer detected")
             val target = extractUsbTarget(printer)
                 ?: throw IllegalStateException("USB printer identity is missing. Re-discover the printer from the USB scan tab.")
@@ -6112,7 +6142,7 @@ class PrinterRepository(
             stopServiceProgress()
             return
         }
-        if (printer.connectionType.contains("Bluetooth", true)) {
+        if (transport == JobTransport.BLUETOOTH) {
             android.util.Log.d("PrinterRepository", "Bluetooth printer detected")
             if (!hasBluetoothPermissions()) {
                 throw IllegalStateException("Bluetooth permissions not granted. Required: BLUETOOTH_CONNECT${if (Build.VERSION.SDK_INT >= 31) " and BLUETOOTH_SCAN" else ""}")
@@ -7644,9 +7674,7 @@ class PrinterRepository(
         return regex.find(raw)?.groupValues?.getOrNull(1) ?: error("Bluetooth address is missing for printer ${printer.customName.ifBlank { printer.name }}")
     }
 
-    private fun isUsbPrinter(printer: PrinterDevice): Boolean {
-        return printer.connectionType.contains("USB", true) || printer.discoveryChannels.contains("USB", true)
-    }
+    private fun isUsbPrinter(printer: PrinterDevice): Boolean = printer.isUsbConnected()
 
     private fun extractUsbTarget(printer: PrinterDevice): UsbTarget? {
         val raw = listOf(printer.connectionAddress, printer.notes, printer.lastStatusDetails).joinToString(" ")
@@ -7956,6 +7984,7 @@ class PrinterRepository(
             put("printerIp", printerIp)
             put("documentName", documentName)
             put("protocolUsed", protocolUsed)
+            put("transport", transport)
             put("createdAt", createdAt)
             put("status", status)
             put("lifecycleState", lifecycleState)
@@ -8174,6 +8203,7 @@ class PrinterRepository(
             printerIp = optString("printerIp", "0.0.0.0"),
             documentName = optString("documentName", "Untitled"),
             protocolUsed = optString("protocolUsed", PrinterProtocol.AUTO.name),
+            transport = optString("transport").takeIf { it.isNotBlank() },
             createdAt = optLong("createdAt", System.currentTimeMillis()),
             status = optString("status", JobStatus.PENDING.name),
             lifecycleState = optString("lifecycleState", optString("status", JobStatus.PENDING.name)),

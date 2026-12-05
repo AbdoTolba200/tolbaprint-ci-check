@@ -369,8 +369,116 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrationChainCoversEveryVersionFromEightToCurrent() {
+        assertEquals(
+            "DATABASE_VERSION must equal the number of registered migrations plus the v8 base",
+            DATABASE_VERSION,
+            AppDatabase.MIGRATIONS.size + 8
+        )
+        AppDatabase.MIGRATIONS.forEachIndexed { index, migration ->
+            assertEquals(
+                "migration ${index + 1} must start where the previous one ended",
+                8 + index,
+                migration.startVersion
+            )
+            assertEquals(
+                "migration ${index + 1} must end exactly one version later",
+                9 + index,
+                migration.endVersion
+            )
+        }
+        assertEquals(
+            "the last migration must end at the current version, or Room throws on open",
+            DATABASE_VERSION,
+            AppDatabase.MIGRATIONS.last().endVersion
+        )
+    }
+
+    /**
+     * 21 -> 22 adds print_jobs.transport. The migration only ALTERs, so it needs no exported v21 bundle and no
+     * full v21 fixture: this test builds a v21-shaped print_jobs table, seeds a row, runs the migration, and
+     * asserts the three things the app relies on. The column exists, it is nullable with no default, and a row
+     * written before it reads as not recorded rather than as a value.
+     */
+    @Test
+    fun migration21to22AddsTransportAsNotRecordedForExistingRows() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TRANSPORT_TEST_DB)
+
+        val fixture = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TRANSPORT_TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(21) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE IF NOT EXISTS `print_jobs` (`id` TEXT NOT NULL, " +
+                                "`protocolUsed` TEXT NOT NULL, PRIMARY KEY(`id`))"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        // The fixture is already v21; nothing to upgrade.
+                    }
+                })
+                .build()
+        ).writableDatabase
+        try {
+            fixture.execSQL("INSERT INTO `print_jobs` (`id`, `protocolUsed`) VALUES ('job-1', 'IPP')")
+        } finally {
+            fixture.close()
+        }
+
+        val migrated = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TRANSPORT_TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        error("the v21 fixture must already exist; unexpected fresh create")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        assertEquals("the fixture must migrate from v21", 21, oldVersion)
+                        AppDatabase.MIGRATION_21_22.migrate(db)
+                    }
+                })
+                .build()
+        ).writableDatabase
+        try {
+            var found = false
+            var nullable = false
+            var defaultValue: String? = "sentinel"
+            migrated.query("PRAGMA table_info(`print_jobs`)").use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                val notNullIdx = cursor.getColumnIndex("notnull")
+                val defaultIdx = cursor.getColumnIndex("dflt_value")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIdx) == "transport") {
+                        found = true
+                        nullable = cursor.getInt(notNullIdx) == 0
+                        defaultValue = if (cursor.isNull(defaultIdx)) null else cursor.getString(defaultIdx)
+                    }
+                }
+            }
+            assertTrue("print_jobs.transport must exist after 21 -> 22", found)
+            assertTrue("transport must be nullable: not recorded is a real state", nullable)
+            assertNull("transport must have no SQL default, or old rows would claim a value", defaultValue)
+
+            migrated.query("SELECT `transport` FROM `print_jobs` WHERE `id` = 'job-1'").use { cursor ->
+                assertTrue("the seeded v21 row must survive the migration", cursor.moveToFirst())
+                assertTrue(
+                    "a row written before the column existed must read as not recorded, never as the network",
+                    cursor.isNull(0)
+                )
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
     companion object {
         private const val TEST_DB = "migration-test.db"
+        private const val TRANSPORT_TEST_DB = "migration-transport-test.db"
         private const val V8_VERSION = 8
         private const val TARGET_VERSION = 9
         private const val SEED_PRINTER_ID = "seed-printer-1"

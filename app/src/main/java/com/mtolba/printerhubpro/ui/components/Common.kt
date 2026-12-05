@@ -43,6 +43,7 @@ import com.mtolba.printerhubpro.model.ConsumableState
 import com.mtolba.printerhubpro.model.PaperTelemetryState
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.transportOrProtocolLabel
 import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.ReachabilityTruth
@@ -577,7 +578,7 @@ fun JobCard(job: PrintJob, onClick: (() -> Unit)? = null) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(job.documentName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "${fmt.format(Date(job.createdAt))} | ${job.protocolUsed} | ${job.fileType.ifBlank { stringResource(R.string.common_unknown) }}",
+                    "${fmt.format(Date(job.createdAt))} | ${job.transportOrProtocolLabel()} | ${job.fileType.ifBlank { stringResource(R.string.common_unknown) }}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
