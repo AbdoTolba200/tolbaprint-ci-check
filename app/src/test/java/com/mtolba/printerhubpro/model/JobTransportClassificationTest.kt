@@ -82,7 +82,14 @@ class JobTransportClassificationTest {
             protocolReportsJobState("IPP", null)
         )
         assertFalse(protocolReportsJobState("RAW", null))
-        assertFalse("a blank stored value is not a channel", protocolReportsJobState("IPP", "  "))
+        assertTrue(
+            "a blank transport is not recorded, so an IPP row keeps the pre-v22 fallback and still reports state",
+            protocolReportsJobState("IPP", "  ")
+        )
+        assertFalse(
+            "a blank transport cannot turn a protocol without a channel into one",
+            protocolReportsJobState("RAW", "  ")
+        )
         assertFalse("an unnamed protocol is not a channel", protocolReportsJobState(null, "NETWORK"))
     }
 
