@@ -371,7 +371,22 @@ jobs:
           script: |
             set -euo pipefail
             mkdir -p "$ARTIFACTS"
-            adb install -r "$APK"
+            # The device is up here: the runner only runs this script once boot_completed returned 1, and
+            # recording that is what stops a later failure being reported as a boot timeout.
+            echo "boot_completed=1" > "$ARTIFACTS/boot-completed.txt"
+            adb wait-for-device
+            adb shell svc power stayon true || true
+            adb shell input keyevent 224 || true
+            # Non-streaming install. The streamed path failed on this rig with
+            # "Failure calling service package: Broken pipe (32)" after the device sat idle, so the APK is
+            # pushed and installed by pm, which keeps the package service out of the stream.
+            echo "::group::Install the APK (non-streaming)"
+            adb push "$APK" /data/local/tmp/rig.apk
+            if ! timeout 600 adb shell pm install -r -t /data/local/tmp/rig.apk; then
+              echo "::error title=INSTALL_FAILED::the APK did not install on the emulator. The device booted, so this is an install failure, not a boot failure."
+              exit 1
+            fi
+            echo "::endgroup::"
             # Clear the app before anything else: a stored printer from an earlier attempt makes "nothing is
             # stored" false and turns the discovery case into a different one.
             adb shell pm clear com.mtolba.printerhubpro
@@ -393,7 +408,11 @@ jobs:
       - name: Name a rig that never got an emulator
         if: failure()
         run: |
-          echo "::error title=TCG_TIMEOUT::the emulator rig did not finish. Under TCG the most likely cause is a boot that never reached boot_completed inside the 1500s bound; the step above says which. If it reached the device and failed later, this marker is wrong and the step name is the truth."
+          if [ -f "$ARTIFACTS/boot-completed.txt" ]; then
+            echo "The emulator booted (boot_completed=1 was recorded). The failure was later, and the failing step above is the truth - this is not a boot timeout."
+          else
+            echo "::error title=TCG_TIMEOUT::the emulator never reached boot_completed inside the 1500s bound under TCG. Nothing after the boot was attempted."
+          fi
       - name: Upload what the rig saw, pass or fail
         if: always()
         uses: actions/upload-artifact@v4
@@ -466,7 +485,16 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+            # Non-streaming install: the streamed path failed on the Linux rig with a broken pipe to the
+            # package service, and this job installs the same APK with the same steps.
+            echo "boot_completed=1" > "$ARTIFACTS/boot-completed.txt"
+            echo "::group::Install the APK (non-streaming)"
+            adb push "$APK" /data/local/tmp/rig.apk
+            if ! adb shell pm install -r -t /data/local/tmp/rig.apk; then
+              echo "::error title=INSTALL_FAILED::the APK did not install on the emulator. The device booted, so this is an install failure, not a boot failure."
+              exit 1
+            fi
+            echo "::endgroup::"
           script: |
             set -euo pipefail
             mkdir -p "$ARTIFACTS"
