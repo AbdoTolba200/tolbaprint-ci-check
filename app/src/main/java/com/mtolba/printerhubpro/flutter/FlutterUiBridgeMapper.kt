@@ -140,6 +140,9 @@ object FlutterUiBridgeMapper {
         return mapOf(
             "id" to job.id,
             "traceId" to job.traceId,
+            // 50.45: the key the job was journaled under. The failure block hands it to getRecoveryPlan, so the
+            // plan it opens is this job's own; empty means the row recorded none and the surface is not offered.
+            "submissionKey" to job.submissionKey,
             "documentName" to job.documentName,
             "fileType" to job.fileType,
             "printerName" to job.printerName,

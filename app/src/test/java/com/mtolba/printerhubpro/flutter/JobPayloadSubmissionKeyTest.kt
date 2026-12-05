@@ -1,0 +1,38 @@
+package com.mtolba.printerhubpro.flutter
+
+import com.mtolba.printerhubpro.model.PrintJob
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * 50.45: the job payload carries the key the job was journaled under, and never invents one.
+ *
+ * The failure block opens the recovery plan with this value, so an empty or substituted key would either hide a
+ * plan that exists or open a plan belonging to another job.
+ *
+ * Written against the real signatures; not compiled or run by the author.
+ */
+class JobPayloadSubmissionKeyTest {
+
+    private fun job(key: String) = PrintJob(
+        printerName = "Printer One",
+        printerIp = "10.0.0.5",
+        documentName = "doc.pdf",
+        protocolUsed = "IPP",
+        // 0 keeps the payload's timestamp formatting out of a JVM test that has no Android DateUtils.
+        createdAt = 0L,
+        submissionKey = key
+    )
+
+    @Test
+    fun thePayloadCarriesTheKeyTheJobWasJournaledUnder() {
+        assertEquals("key-1", FlutterUiBridgeMapper.jobFullSummary(job("key-1"))["submissionKey"])
+    }
+
+    @Test
+    fun aRowThatRecordedNoKeySaysSoInsteadOfBorrowingOne() {
+        // Empty stays empty across the bridge: the surface then offers nothing rather than opening a plan
+        // that may belong to another job.
+        assertEquals("", FlutterUiBridgeMapper.jobFullSummary(job(""))["submissionKey"])
+    }
+}

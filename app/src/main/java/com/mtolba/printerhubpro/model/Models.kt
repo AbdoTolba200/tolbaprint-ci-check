@@ -476,6 +476,17 @@ data class PrintJob(
     val completedAt: Long = 0,
     val statusSource: String = "",
     val traceId: String = "",
+    /**
+     * 50.45: the submission key this job was journaled under - JobCheckpoint.idempotencyKey, the same value the
+     * recovery journal is keyed by, so the failure block can open the recovery plan for THIS job instead of
+     * matching a job to a checkpoint on printer and time, which is a guess.
+     *
+     * Empty means this row never recorded one: every row written before v23, and any row whose send path had no
+     * key in hand. Empty is not a default and must not be read as "the journal has it under some other name" -
+     * the recovery surface is simply not offered for such a row.
+     */
+    @ColumnInfo(defaultValue = "")
+    val submissionKey: String = "",
     val message: String = "",
     val fileType: String = "",
     val copies: Int = 1,

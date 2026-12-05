@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
+
+/// Row 50.45: the one button the clause names, on the failure block, opening the recovery sheet for THIS job.
+///
+/// This is the reach proof, not a render check: remove the button from the failure block and this test fails,
+/// because nothing then carries the key the job recorded to getRecoveryPlan. The key it must pass is the job's
+/// own - a job matched to a journal entry by printer and time is a guess, and a guess here spends paper.
+///
+/// Written, not run: there is no Dart toolchain where this was written, so the first execution is CI's.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+  final calls = <MethodCall>[];
+
+  Map<String, Object?> jobs = const <String, Object?>{};
+
+  List<Map<String, Object?>> units(int count, String prefix) => [
+        for (var i = 0; i < count; i++)
+          {
+            'copyIndex': 0,
+            'pageIndex': i,
+            'sequenceIndex': i,
+            'side': 0,
+            'stableKey': '$prefix-$i',
+          },
+      ];
+
+  Map<String, Object?> failedJob({String submissionKey = 'key-1'}) => {
+        'id': 'job-1',
+        'traceId': 'trace-1',
+        'submissionKey': submissionKey,
+        'documentName': 'doc.pdf',
+        'printerName': 'Printer One',
+        'status': 'failed',
+        'lifecycleState': 'FAILED',
+        'protocolUsed': 'IPP',
+        'createdAt': 0,
+        'pageCount': 4,
+        'progressPercent': -1,
+        'message': 'انقطع الإرسال',
+        'explanation': 'The connection dropped while sending.',
+      };
+
+  Map<String, Object?> planFor(String key) => {
+        'ok': true,
+        'plan': {
+          'jobId': key,
+          'originalPrinterId': 'prn-1',
+          'targetPrinterId': 'prn-1',
+          'targetPrinterName': 'Printer One',
+          'toResend': units(2, 'resend'),
+          'confirmed': units(1, 'confirmed'),
+          'unknown': units(1, 'unknown'),
+          'duplicateRisk': true,
+          'needsUserApproval': true,
+          'evidenceLevel': 'JOB',
+          'reasons': <Object?>[],
+        },
+      };
+
+  setUp(() {
+    calls.clear();
+    jobs = failedJob();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'getJobs':
+          return [jobs];
+        case 'getPrinters':
+          return [
+            {'id': 'prn-1', 'displayName': 'Printer One'},
+          ];
+        case 'getDiscoveryState':
+          return <String, Object?>{};
+        case 'getRecoveryPlan':
+          final args = call.arguments as Map<dynamic, dynamic>;
+          return planFor(args['originalKey']?.toString() ?? '');
+        case 'answerRecoveryPlan':
+          return <String, Object?>{'ok': true};
+        default:
+          return null;
+      }
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  Future<TolbaBridge> pumpLiveJob(WidgetTester tester) async {
+    final bridge = TolbaBridge();
+    await bridge.refreshData();
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: LiveJobScreen(bridge: bridge),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    return bridge;
+  }
+
+  testWidgets('a failed job with a key shows the button and it opens that job\'s plan', (tester) async {
+    await pumpLiveJob(tester);
+    final door = find.byKey(const ValueKey('recovery-open-job-1'));
+    expect(door, findsOneWidget, reason: 'the failure block must carry the recovery button');
+    // The clause's own words on the door, not a shorter paraphrase of them.
+    expect(find.text('Print the rest on another printer'), findsOneWidget);
+
+    await tester.tap(door);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final asked = calls.where((c) => c.method == 'getRecoveryPlan').toList();
+    expect(asked, isNotEmpty, reason: 'the button must open the sheet, which asks for the plan');
+    // The key the job carried, not one derived from printer and time.
+    expect((asked.first.arguments as Map<dynamic, dynamic>)['originalKey'], 'key-1');
+    expect(find.byKey(const Key('recovery-approve')), findsOneWidget);
+  });
+
+  testWidgets('a failed job that recorded no key is not offered a recovery surface', (tester) async {
+    jobs = failedJob(submissionKey: '');
+    await pumpLiveJob(tester);
+    expect(find.byKey(const ValueKey('recovery-open-job-1')), findsNothing);
+    expect(calls.where((c) => c.method == 'getRecoveryPlan'), isEmpty);
+  });
+}

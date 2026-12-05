@@ -20,6 +20,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
+import 'recovery_plan_screen.dart';
 import 'print_readiness.dart';
 
 /// Step 5 of the print journey: live job monitor.
@@ -401,6 +402,29 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                             bridge: widget.bridge,
                             jobId: active.id,
                           ),
+                          // 50.45: the clause's button, in the clause's own words - it is his sentence, and the
+                          // app matching the document matters more than the app being more precise one tap early.
+                          // It opens the recovery sheet for THIS job, under the key the job carried, never a job
+                          // matched to a checkpoint by printer and time. The sheet's own button then states the
+                          // fact with its conditional label, once a plan exists to be accurate about. No surface
+                          // is offered when the row recorded no key: there is nothing to open.
+                          if (active.submissionKey.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            FilledButton.icon(
+                              key: ValueKey('recovery-open-${active.id}'),
+                              onPressed: () => showRecoveryPlanSheet(
+                                context,
+                                bridge: widget.bridge,
+                                submissionKey: active.submissionKey,
+                              ),
+                              icon: const Icon(Icons.print_rounded),
+                              label: Text(
+                                l10n.localeName == 'ar'
+                                    ? 'اطبع الباقي على طابعة أخرى'
+                                    : 'Print the rest on another printer',
+                              ),
+                            ),
+                          ],
                           // 50.49: the sentence above explains the failure; this
                           // opens the full diagnostics for whoever wants the detail.
                           if (widget.setSection != null) ...[

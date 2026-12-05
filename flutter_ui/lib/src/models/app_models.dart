@@ -662,6 +662,7 @@ class JobVm {
     required this.progress,
     required this.explanation,
     required this.failureReason,
+    this.submissionKey = '',
     this.canRetry = false,
     this.canCancel = false,
     this.truthfulEstimate = false,
@@ -683,6 +684,12 @@ class JobVm {
   final double? progress;
   final String explanation;
   final String failureReason;
+
+  /// 50.45: the key this job was journaled under, as the host recorded it. The failure block hands it to
+  /// getRecoveryPlan, so the plan it opens is this job's own. Empty means the row recorded none: no recovery
+  /// surface is offered, because there is no journal entry to open and a plan built from a guess is worse
+  /// than no button.
+  final String submissionKey;
   final bool canRetry;
   final bool canCancel;
   final bool truthfulEstimate;

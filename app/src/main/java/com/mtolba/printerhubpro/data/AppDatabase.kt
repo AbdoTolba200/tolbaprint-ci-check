@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 22
+const val DATABASE_VERSION = 23
 
 @Database(
     entities = [
@@ -316,6 +316,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 50.45: the submission key a job was journaled under, carried on the row.
+         *
+         * Additive and defaulted, so every existing row reads as "not recorded" rather than as a key that was never
+         * checked: the recovery surface is not offered for those rows.
+         */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN submissionKey TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -348,7 +360,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
-            MIGRATION_21_22
+            MIGRATION_21_22,
+            MIGRATION_22_23
         )
 
         @Volatile

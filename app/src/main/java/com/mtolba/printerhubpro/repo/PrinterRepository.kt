@@ -3984,6 +3984,7 @@ class PrinterRepository(
                 }
                 val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                 registerSuccess(
+                    submissionKey = submissionKey,
                     printer,
                     "Text",
                     finalProtocol,
@@ -4006,6 +4007,7 @@ class PrinterRepository(
                     is PrintJobCanceledSignal -> {
                         logPipeline(submissionId, "submission finished status=CANCELLED mid-send")
                         registerCanceled(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Text",
                             protocol = protocols.first(),
@@ -4020,6 +4022,7 @@ class PrinterRepository(
                     is PrintOutcomeUncertainException -> {
                         logPipeline(submissionId, "submission finished status=UNCERTAIN error=${cause.message ?: "uncertain"}")
                         registerUncertainOutcome(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Text",
                             protocol = protocols.first(),
@@ -4033,6 +4036,7 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
+                            submissionKey = submissionKey,
                             printer,
                             "Text",
                             protocols.firstOrNull(),
@@ -4277,6 +4281,7 @@ class PrinterRepository(
                     }
                     val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                     registerSuccess(
+                        submissionKey = submissionKey,
                         printer = printer,
                         documentName = file.displayName,
                         protocol = finalProtocol,
@@ -4298,6 +4303,7 @@ class PrinterRepository(
                     is PrintJobCanceledSignal -> {
                         logPipeline(submissionId, "submission finished status=CANCELLED mid-send")
                         registerCanceled(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Prepared files",
                             protocol = protocols.first(),
@@ -4310,6 +4316,7 @@ class PrinterRepository(
                     is PrintOutcomeUncertainException -> {
                         logPipeline(submissionId, "submission finished status=UNCERTAIN error=${cause.message ?: "uncertain"}")
                         registerUncertainOutcome(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Prepared files",
                             protocol = protocols.first(),
@@ -4323,6 +4330,7 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
+                            submissionKey = submissionKey,
                             printer,
                             "Prepared files",
                             protocols.firstOrNull(),
@@ -4434,6 +4442,7 @@ class PrinterRepository(
                     }
                     val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                     registerSuccess(
+                        submissionKey = submissionKey,
                         printer,
                         name,
                         finalProtocol,
@@ -4455,6 +4464,7 @@ class PrinterRepository(
                     is PrintJobCanceledSignal -> {
                         logPipeline(submissionId, "submission finished status=CANCELLED mid-send")
                         registerCanceled(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Files",
                             protocol = protocols.first(),
@@ -4467,6 +4477,7 @@ class PrinterRepository(
                     is PrintOutcomeUncertainException -> {
                         logPipeline(submissionId, "submission finished status=UNCERTAIN error=${cause.message ?: "uncertain"}")
                         registerUncertainOutcome(
+                            submissionKey = submissionKey,
                             printer = printer,
                             documentName = "Files",
                             protocol = protocols.first(),
@@ -4480,6 +4491,7 @@ class PrinterRepository(
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
+                            submissionKey = submissionKey,
                             printer,
                             "Files",
                             protocols.firstOrNull(),
@@ -5144,7 +5156,13 @@ class PrinterRepository(
         pageCount: Int,
         payload: PrintPayload,
         retried: Boolean,
-        diagnosticLog: String
+        diagnosticLog: String,
+        /**
+         * 50.45: the journal key this send was made under, carried onto the row so the failure block can
+         * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
+         * surface is then not offered rather than guessing at a key.
+         */
+        submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -5224,6 +5242,7 @@ class PrinterRepository(
                 completedAt = 0L,
                 statusSource = completedEvent?.statusSource ?: "PRINTER",
                 traceId = traceId,
+                submissionKey = submissionKey,
                 message = effectiveMessage,
                 fileType = fileType,
                 copies = copies,
@@ -5265,7 +5284,13 @@ class PrinterRepository(
         pageCount: Int,
         payload: PrintPayload,
         retried: Boolean,
-        diagnosticLog: String
+        diagnosticLog: String,
+        /**
+         * 50.45: the journal key this send was made under, carried onto the row so the failure block can
+         * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
+         * surface is then not offered rather than guessing at a key.
+         */
+        submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -5316,6 +5341,7 @@ class PrinterRepository(
                 completedAt = System.currentTimeMillis(),
                 statusSource = failedEvent?.statusSource ?: "PRINTER",
                 traceId = traceId,
+                submissionKey = submissionKey,
                 message = message,
                 fileType = fileType,
                 copies = copies,
@@ -5395,7 +5421,13 @@ class PrinterRepository(
         fileType: String,
         copies: Int,
         payload: PrintPayload,
-        fileSizeBytes: Long
+        fileSizeBytes: Long,
+        /**
+         * 50.45: the journal key this send was made under, carried onto the row so the failure block can
+         * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
+         * surface is then not offered rather than guessing at a key.
+         */
+        submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -5433,6 +5465,7 @@ class PrinterRepository(
                 completedAt = System.currentTimeMillis(),
                 statusSource = canceledEvent?.statusSource ?: JobTrackingEngine.SOURCE_USER,
                 traceId = traceId,
+                submissionKey = submissionKey,
                 message = cancelMessage,
                 fileType = fileType,
                 copies = copies,
@@ -5472,7 +5505,13 @@ class PrinterRepository(
         copies: Int,
         message: String,
         fileSizeBytes: Long,
-        payload: PrintPayload
+        payload: PrintPayload,
+        /**
+         * 50.45: the journal key this send was made under, carried onto the row so the failure block can
+         * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
+         * surface is then not offered rather than guessing at a key.
+         */
+        submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -5497,6 +5536,7 @@ class PrinterRepository(
                 completedAt = 0L,
                 statusSource = uncertainEvent?.statusSource ?: JobTrackingEngine.SOURCE_UNKNOWN,
                 traceId = traceId,
+                submissionKey = submissionKey,
                 message = message,
                 fileType = fileType,
                 copies = copies,
@@ -8141,6 +8181,7 @@ class PrinterRepository(
             put("completedAt", completedAt)
             put("statusSource", statusSource)
             put("traceId", traceId)
+            put("submissionKey", submissionKey)
             put("message", message)
             put("fileType", fileType)
             put("copies", copies)
@@ -8360,6 +8401,7 @@ class PrinterRepository(
             completedAt = optLong("completedAt", 0),
             statusSource = optString("statusSource", ""),
             traceId = optString("traceId", ""),
+            submissionKey = optString("submissionKey", ""),
             message = optString("message", ""),
             fileType = optString("fileType", ""),
             copies = optInt("copies", 1),

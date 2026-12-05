@@ -660,6 +660,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return JobVm(
       id: map['id']?.toString() ?? '',
       traceId: map['traceId']?.toString() ?? '',
+      submissionKey: map['submissionKey']?.toString() ?? '',
       documentName: map['documentName']?.toString() ?? 'Document',
       printerName: map['printerName']?.toString() ?? 'Printer',
       status: normalized,
