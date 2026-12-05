@@ -691,7 +691,7 @@ fn a_printer_that_refuses_the_attribute_list_is_asked_again_without_one() {
 
 /// Row 4.5 both ways. The retry is a success only when the unfiltered reply carries attributes.
 #[test]
-fn a_refusal_followed_by_a_populated_unfiltered_reply_succeeds_and_notes_the_refusal() {
+fn a_printer_that_cannot_filter_attributes_but_answers_the_full_request_is_a_working_printer() {
     let refusal = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1));
     let full = http_ipp_ok(&printer_attributes_body(2));
     let mut server = support::spawn_fake_http_server_sequence(vec![refusal, full]);
@@ -704,8 +704,27 @@ fn a_refusal_followed_by_a_populated_unfiltered_reply_succeeds_and_notes_the_ref
     assert!(!contains_bytes(&second.body, b"requested-attributes"));
 }
 
+/// The case the original strict-refusal test protected: a device that refuses both requests is never a success.
 #[test]
-fn a_refusal_followed_by_an_attribute_less_reply_stays_a_failure() {
+fn a_printer_that_refuses_both_the_filtered_and_the_full_request_is_a_failure_naming_both_refusals() {
+    let first = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1));
+    let second = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 2));
+    let mut server = support::spawn_fake_http_server_sequence(vec![first, second]);
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(!result.ok, "a device that refuses everything must not be reported as success. reason={}", result.reason);
+    assert_eq!(result.ipp_status_code, 0x040B);
+    assert!(result.reason.contains("0x040B"), "reason: {}", result.reason);
+    assert!(result.reason.contains("Both attempts were refused"), "reason: {}", result.reason);
+    assert!(result.error.contains("Both attempts were refused"), "error: {}", result.error);
+    assert!(
+        !result.attributes.iter().any(|a| a.group == "printer-attributes"),
+        "no printer attribute is invented"
+    );
+}
+
+#[test]
+fn a_printer_that_refuses_the_filter_and_answers_the_full_request_with_nothing_is_a_failure() {
     let refusal = http_ipp_ok(&ipp_error_body(IPP_CLIENT_ERROR_ATTRS_NOT_SUPPORTED, 1));
     // successful-ok with no printer attributes at all
     let empty = http_ipp_ok(&support::build_ipp_body(0, 2, &support::standard_operation_attrs()));

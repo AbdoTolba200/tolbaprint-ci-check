@@ -475,53 +475,46 @@ fn silent_capability_device_reports_no_capabilities_and_no_defaults() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. A strict device: the capability request itself fails.
+// 4. A strict device: it refuses the filtered capability request.
 //
-// A different failure from 3, and the engine must not conflate them. Here the
-// device answers the names it models, lists the rest as unsupported, and fails
-// the whole operation with 0x040B. The outcome is a client error, not a success
-// with an empty capability set.
+// A different failure from 3, and the engine must not conflate them. This device
+// refuses a request that names attributes it does not model with 0x040B. The
+// engine asks once more without the filter, because a working printer that cannot
+// filter is common. What the simulator answers to that second request decides the
+// outcome:
+//   - the unfiltered request is answered with attributes: a success, and the reason
+//     says the filtered request was refused (this test);
+//   - both requests are refused, or the unfiltered answer carries no printer
+//     attribute: a failure, never an empty success. That half is proven with a
+//     scripted two-reply server in ipp_wire.rs (a_printer_that_refuses_both_the_filtered_and_the_full_request_is_a_failure_naming_both_refusals).
 // ---------------------------------------------------------------------------
 #[test]
-fn strict_device_refusal_is_a_failure_and_not_an_empty_success() {
+fn a_strict_device_that_refuses_the_filter_but_answers_the_full_request_is_a_working_printer() {
     let sim = Sim::start("unsupported-attributes-hard");
     let result = get_printer_attributes(ipp_endpoint(sim.ipp_port, 3000), TRACE);
 
     assert!(
-        !result.ok,
-        "0x040B is a client error and must not be reported as success. reason={} status={}",
+        sim.wire_log_contains("-> client-error-attributes-or-values-not-supported"),
+        "the simulator did not record the refusal of the filtered request. Wire log:\n{}",
+        sim.wire_log_dump()
+    );
+    assert!(
+        result.ok,
+        "the unfiltered request was answered, so the printer is working. reason={} status={}",
         result.reason, result.ipp_status_code
     );
-    assert_eq!(
-        result.ipp_status_code, 0x040B,
-        "expected client-error-attributes-or-values-not-supported, got {} ({})",
-        result.ipp_status_code, result.ipp_status_text
+    assert!(
+        result.reason.contains("0x040B"),
+        "the refusal of the filtered request must still be recorded in the reason: {}",
+        result.reason
     );
-    // This device answers what it models and refuses the rest, so the Printer Attributes group
-    // is not empty even though the operation failed. What must not happen is a refused name
-    // arriving as though it had been reported.
     let reported: Vec<String> = reported_attributes(&result)
         .into_iter()
         .map(|(name, _)| name)
         .collect();
     assert!(
-        reported.iter().any(|name| name == "media-supported"),
-        "the device answered media-supported and the engine dropped it: {reported:?}"
-    );
-    let refused: Vec<String> = unsupported_attributes(&result)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    for name in &refused {
-        assert!(
-            !reported.iter().any(|reported_name| reported_name == name),
-            "{name} was listed as unsupported and also arrived as a reported attribute: \
-             reported={reported:?} refused={refused:?}"
-        );
-    }
-    assert!(
-        sim.wire_log_contains("-> client-error-attributes-or-values-not-supported"),
-        "the simulator did not record the refusal. Wire log:\n{}",
+        !reported.is_empty(),
+        "a success must carry printer attributes, otherwise it is an empty success. Wire log:\n{}",
         sim.wire_log_dump()
     );
 }

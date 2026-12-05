@@ -770,11 +770,19 @@ pub fn get_printer_attributes(
         // The retry is only a success when it actually brought attributes back. An empty
         // answer is a printer that refused the filtered request and gave nothing unfiltered:
         // that stays a failure (an empty success would read as a printer with no capabilities).
+        let both_refused = second.ipp_status_code == IPP_STATUS_ATTRIBUTES_NOT_SUPPORTED;
         let mut failed = first;
-        failed.reason = format!(
-            "{} The printer refused the filtered attribute request and returned no attributes when asked unfiltered.",
-            failed.reason
-        );
+        failed.reason = if both_refused {
+            format!(
+                "{} Both attempts were refused with 0x040B: the printer refused the filtered attribute request and the unfiltered one.",
+                failed.reason
+            )
+        } else {
+            format!(
+                "{} The printer refused the filtered attribute request and returned no attributes when asked unfiltered.",
+                failed.reason
+            )
+        };
         failed.error = failed.reason.clone();
         return failed;
     }
