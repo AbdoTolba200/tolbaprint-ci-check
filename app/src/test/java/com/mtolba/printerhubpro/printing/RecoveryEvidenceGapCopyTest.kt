@@ -42,10 +42,13 @@ class RecoveryEvidenceGapCopyTest {
         for (count in listOf(1, 2, 3, 10, 11, 120)) {
             val phrase = PrintRecoveryPlanner.completedUnitsPhraseAr(count)
             val digits = Regex("\\d+").find(phrase)?.value
-            if (count == 1) {
-                assertEquals("وحدة واحدة مكتملة", phrase)
-            } else {
-                assertEquals("count $count is missing from: $phrase", "$count", digits)
+            // The dual says two as precisely as a digit does, so it is asserted by name like the singular
+            // rather than skipped. From three up the digit stays, because that is where Arabic would
+            // otherwise turn the number into a vague plural - the case this rule exists for.
+            when (count) {
+                1 -> assertEquals("وحدة واحدة مكتملة", phrase)
+                2 -> assertEquals("وحدتين مكتملتين", phrase)
+                else -> assertEquals("count $count is missing from: $phrase", "$count", digits)
             }
         }
     }
