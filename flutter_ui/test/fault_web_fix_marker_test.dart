@@ -154,7 +154,7 @@ void main() {
         home: Scaffold(
           body: SingleChildScrollView(
             child: FaultExplanationLine(
-              key: ObjectKey(_withTable),
+              key: const ObjectKey(_withTable),
               bridge: _FakeBridge(_withTable, _next('web')),
               printerId: 'p1',
             ),
