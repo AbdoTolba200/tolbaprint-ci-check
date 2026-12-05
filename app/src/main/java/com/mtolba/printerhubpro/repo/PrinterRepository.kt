@@ -8252,7 +8252,8 @@ class PrinterRepository(
     private fun JSONObject.toSettings(): AppSettings {
         return AppSettings(
             darkMode = optBoolean("darkMode", false),
-            defaultSubnet = optString("defaultSubnet", "192.168.1"),
+            // Blank, not "192.168.1": an unset subnet is derived from the live network by the engine.
+            defaultSubnet = optString("defaultSubnet", ""),
             scanStart = optInt("scanStart", 1),
             scanEnd = optInt("scanEnd", 254),
             timeoutMs = optInt("timeoutMs", 350),
