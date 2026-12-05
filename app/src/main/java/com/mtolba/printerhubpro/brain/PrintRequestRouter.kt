@@ -103,7 +103,8 @@ object PrintRequestRouter {
         return containsAny(RulesTextInterpreter.normalize(raw), QUESTION_CUES)
     }
 
-    private fun isAboutJob(raw: String): Boolean {
+    /** True when a question starts with a print verb: it asks about the job in hand, not about settings. */
+    fun isAboutJob(raw: String): Boolean {
         val first = RulesTextInterpreter.normalize(raw).substringBefore(' ')
         return first in JOB_VERBS
     }

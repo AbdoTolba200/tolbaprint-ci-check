@@ -487,7 +487,12 @@ data class TextInterpretationView(
      * chose. The list names the keys it would change (empty when it kept every setting as it was).
      * [values] carries the proposed values so the sheet can say what would change; nothing is applied.
      */
-    val overwriteAsk: List<String>? = null
+    val overwriteAsk: List<String>? = null,
+    /**
+     * Non-null when the typed text was a question. A rule-authored reply built from the printer's own
+     * states (PrinterAnswer): no model, no number, nothing applied. [values] is empty then.
+     */
+    val answer: String? = null
 )
 
 data class FaultView(val faultKey: String, val actionKeys: List<String>)

@@ -13,6 +13,7 @@ import com.mtolba.printerhubpro.brain.FileFormat
 import com.mtolba.printerhubpro.brain.FileKindReader
 import com.mtolba.printerhubpro.brain.JobFaultMapper
 import com.mtolba.printerhubpro.brain.PrintOptionsGuide
+import com.mtolba.printerhubpro.brain.PrinterAnswer
 import com.mtolba.printerhubpro.brain.PrintRequestRouter
 import com.mtolba.printerhubpro.brain.PrinterStatusSummary
 import com.mtolba.printerhubpro.brain.PrinterFacts
@@ -323,8 +324,27 @@ class BrainUiAdapter private constructor(
         val hint = if (fileFormat == null && pageCount == null && kind == null) null else DocHint(fileFormat, pageCount, kind)
         return withContext(Dispatchers.Default) {
             val request = TextRequestReader.request(BrainFacts.printer(printer), docFacts(hint), draft, text)
-            // A question returns nothing: no values, and no learned-phrase overlay either.
-            if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) return@withContext null
+            // A question gets a rule-authored reply from the printer's own states: no values, no model, and
+            // no learned-phrase overlay either.
+            if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) {
+                val reply = if (PrintRequestRouter.isAboutJob(text)) {
+                    PrinterAnswer.forJob(text)
+                } else {
+                    PrinterAnswer.compose(
+                        raw = text,
+                        status = PrinterStatusSummary.StatusFacts(
+                            online = printer.onlineState(),
+                            paper = printer.paperState(),
+                            toner = printer.tonerState(),
+                            error = printer.errorState()
+                        ),
+                        guide = PrintOptionsGuide.explain(request.printer),
+                        modelReported = printer.modelHint,
+                        modelInferred = printer.modelHintInferred
+                    )
+                }
+                return@withContext TextInterpretationView(values = emptyMap(), reason = "question", answer = reply)
+            }
             val result = try {
                 handles.router.routeTextOrAsk(request, gate)
             } catch (e: CancellationException) {

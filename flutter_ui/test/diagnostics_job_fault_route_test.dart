@@ -247,5 +247,14 @@ class _Recording extends TolbaBridge {
   Future<Map<String, dynamic>> getPrinterDiagnostics(String printerId) async => <String, dynamic>{};
 
   @override
-  Future<PrinterDetailsVm?> detailsFor(String printerId) async => null;
+  Future<PrinterDetailsVm> detailsFor(String printerId) async => PrinterDetailsVm(
+        printer: printerById(printerId)!,
+        summaryRows: const <DiagnosticVm>[],
+        capabilities: const <DiagnosticVm>[],
+        trays: const <DiagnosticVm>[],
+        consumables: const <DiagnosticVm>[],
+        diagnostics: const <DiagnosticVm>[],
+        history: const <JobVm>[],
+        networkRows: const <DiagnosticVm>[],
+      );
 }
