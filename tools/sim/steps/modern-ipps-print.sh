@@ -77,7 +77,29 @@ tap_label() {
   return 1
 }
 
-tap_nav() { ui tap-desc "Tab $1 of 5" > /dev/null 2>&1; }
+tap_nav() {
+  # tap_nav <index>: the bottom bar. Two builds ship differently here: at ad4ed689 the
+  # items carry "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5" as descriptions, and on the
+  # current build they are plain text nodes with an empty description (screenshot
+  # 2026-12-05: الرئيسية, الطابعات, طباعة, المهام, المزيد). Description first, then the exact
+  # text label in both languages. Exact, because a substring would hit "اكتشف الطابعات"
+  # before it reached the bar.
+  local index="$1" ar en
+  case "$index" in
+    1) ar="الرئيسية"; en="Home" ;;
+    2) ar="الطابعات"; en="Printers" ;;
+    3) ar="طباعة"; en="Print" ;;
+    4) ar="المهام"; en="Jobs" ;;
+    5) ar="المزيد"; en="More" ;;
+    *) return 1 ;;
+  esac
+  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
+  ui tap-text "$ar" --exact > /dev/null 2>&1 && return 0
+  ui tap-text "$en" --exact > /dev/null 2>&1 && return 0
+  ui tap-desc "$ar" --exact > /dev/null 2>&1 && return 0
+  ui tap-desc "$en" --exact > /dev/null 2>&1 && return 0
+  return 1
+}
 
 wait_any() {
   # wait_any <ar> <en> <seconds> <label>: 0 once either string is on screen. One dump per
@@ -187,7 +209,7 @@ ensure_printer() {
   # then plain IPP on the same device so the print path can still be exercised while the
   # certificate is not pinned.
   if ! tap_nav 2; then
-    note "the Printers destination is not selectable"
+    note "the Printers destination is not selectable: no 'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched"
     return 1
   fi
   sleep 2

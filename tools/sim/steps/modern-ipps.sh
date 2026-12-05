@@ -103,10 +103,33 @@ tap_label() {
 }
 
 tap_nav() {
-  # tap_nav <index>: the bottom bar, by position. [evidence] the items carry
-  # "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5", so "Tab N of 5" is one handle that
-  # works in either language and cannot collide with a section title.
-  ui tap-desc "Tab $1 of 5" > /dev/null 2>&1
+  # tap_nav <index>: the bottom bar.
+  #
+  # Two builds have shipped here, and the bar is drawn differently in each:
+  #   [evidence] at ad4ed689 the five items carry "Home\nTab 1 of 5" ...
+  #     "Settings\nTab 5 of 5" as descriptions, so the position is a language-proof
+  #     handle that cannot collide with a section title;
+  #   [evidence] on the current build the five items are plain text nodes with an EMPTY
+  #     description (screenshot 2026-12-05: الرئيسية, الطابعات, طباعة, المهام, المزيد),
+  #     so the position handle does not exist and the label is the only handle left.
+  # The description is tried first, then the exact text label in Arabic and English. An
+  # exact match is required: a substring would hit "اكتشف الطابعات" or a section title
+  # before it ever reaches the bar.
+  local index="$1" ar en
+  case "$index" in
+    1) ar="الرئيسية"; en="Home" ;;
+    2) ar="الطابعات"; en="Printers" ;;
+    3) ar="طباعة"; en="Print" ;;
+    4) ar="المهام"; en="Jobs" ;;
+    5) ar="المزيد"; en="More" ;;
+    *) return 1 ;;
+  esac
+  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
+  ui tap-text "$ar" --exact > /dev/null 2>&1 && return 0
+  ui tap-text "$en" --exact > /dev/null 2>&1 && return 0
+  ui tap-desc "$ar" --exact > /dev/null 2>&1 && return 0
+  ui tap-desc "$en" --exact > /dev/null 2>&1 && return 0
+  return 1
 }
 
 # --- soft actions ---------------------------------------------------------
@@ -288,8 +311,9 @@ preflight
 
 # 1. Discovery first: it needs no typing, and the core sweeps the private /24 the
 #    emulator sits in, so 10.0.2.2 is a candidate without any address being entered.
-soft_open_printers || fail modern-ipps "the Printers destination is not selectable: the \
-bottom bar has no 'Tab 2 of 5' item on screen"
+soft_open_printers || fail modern-ipps "the Printers destination is not selectable: no \
+'Tab 2 of 5' description and no exact 'الطابعات' / 'Printers' label matched anywhere on \
+screen, so the bar could not be reached"
 if ! try_discovery; then
   # 2. Manual add over IPPS, the transport this scenario is named for.
   if ! try_add_and_save ipps "$IPPS_PORT" IPPS; then
