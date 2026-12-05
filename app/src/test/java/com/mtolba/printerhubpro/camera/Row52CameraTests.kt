@@ -21,7 +21,7 @@ class Row52_10PhotographDeviceTest {
 }
 
 class Row52_11VisualMatchTest {
-    @Ignore("needs the model image database and an on-device image matcher; neither is in this patch")
+    @Ignore("52.11 is a visual match (the model from how the printer looks): there is no model image database and no on-device image matcher. Identification from the label text is a different route: flutter_ui/lib/src/models/label_model_matcher.dart, tested in flutter_ui/test/label_model_matcher_test.dart. It does not satisfy this row.")
     @Test
     fun visualMatchFindsTheModel() {}
 }

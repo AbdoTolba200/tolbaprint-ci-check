@@ -513,6 +513,77 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     }
   }
 
+  /// The scaling control (rows 6.20, 8.12, 8.21). Three answers from the printer, three readings:
+  /// - the printer reported modes and the state is available or limited: a picker of exactly those modes;
+  /// - the printer reported modes but the state is neither available nor unsupported (unknown): the same
+  ///   picker, marked as a request the app cannot confirm, so nothing is presented as a printer fact;
+  /// - the printer reported no modes, or says it does not support scaling: no picker, a read-only line with
+  ///   the reason ("not reported" or "not supported"), and nothing is sent.
+  /// No mode is hard-coded here, "fill" included: whatever the host lists is offered.
+  Widget _scalingField(AppLocalizations l10n, PrintSetupVm setup, String? supportState) {
+    final modes = setup.scalingModes;
+    final unsupported = supportState == 'unsupported';
+    final label = pfs(l10n.localeName, 'setupScalingLegacy');
+    if (unsupported || modes.isEmpty) {
+      return Padding(
+        key: const ValueKey('setup-option-scaling-readonly'),
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            _SupportMark(
+              label: pfs(l10n.localeName, unsupported ? 'setupOptionUnsupported' : 'setupValueNotReported'),
+              warn: unsupported,
+            ),
+          ],
+        ),
+      );
+    }
+    final confirmed = _isAvailable(supportState);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const ValueKey('setup-option-scaling'),
+            isExpanded: true,
+            // No selection when the user has not chosen and the printer
+            // reported more than one mode: the hint says who decides.
+            initialValue: setup.scalingModes.contains(_scalingMode)
+                ? _scalingMode
+                : null,
+            hint: Text(pfs(l10n.localeName, 'setupPrinterDefault')),
+            decoration: InputDecoration(
+              labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
+            ),
+            items: [
+              for (final mode in setup.scalingModes)
+                DropdownMenuItem(
+                  value: mode,
+                  child: Text(_scalingLabel(l10n.localeName, mode)),
+                ),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => _scalingMode = v);
+              widget.bridge.updatePrintDraftValue('scalingMode', v);
+            },
+          ),
+          if (!confirmed) ...[
+            const SizedBox(height: 4),
+            KeyedSubtree(
+              key: const ValueKey('setup-option-scaling-unconfirmed'),
+              child: _SupportMark(label: pfs(l10n.localeName, 'setupOptionRequestHint'), warn: false),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _optionDropdown({
     required String label,
     required String optionKey,
@@ -1059,36 +1130,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 widget.bridge.updatePrintDraftValue('mediaType', v);
                               },
                             ),
-                            // 6.20: the modes this printer reported, and only those. The host sends
-                            // the engine's own words ("fit", "actual"); the label is ours. Nothing
-                            // reported means no control at all - an empty picker the user can open
-                            // reads as broken, and three invented modes read as a promise.
-                            if (_isAvailable(support['scaling']) && setup.scalingModes.isNotEmpty)
-                              DropdownButtonFormField<String>(
-                                key: const ValueKey('setup-option-scaling'),
-                                isExpanded: true,
-                                // No selection when the user has not chosen and the printer
-                                // reported more than one mode: the hint says who decides.
-                                initialValue: setup.scalingModes.contains(_scalingMode)
-                                    ? _scalingMode
-                                    : null,
-                                hint: Text(pfs(l10n.localeName, 'setupPrinterDefault')),
-                                decoration: InputDecoration(
-                                  labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
-                                ),
-                                items: [
-                                  for (final mode in setup.scalingModes)
-                                    DropdownMenuItem(
-                                      value: mode,
-                                      child: Text(_scalingLabel(l10n.localeName, mode)),
-                                    ),
-                                ],
-                                onChanged: (v) {
-                                  if (v == null) return;
-                                  setState(() => _scalingMode = v);
-                                  widget.bridge.updatePrintDraftValue('scalingMode', v);
-                                },
-                              ),
+                            // 6.20 / 8.12 / 8.21: the scaling control. The modes are the printer's own list and
+                            // nothing is invented; each state of the printer's answer reads differently
+                            // (see _scalingField).
+                            _scalingField(l10n, setup, support['scaling']),
                             // Row 19.14: what the printer itself reported as professional options (Advanced only).
                             if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
                               ProfessionalOptionsBlock(

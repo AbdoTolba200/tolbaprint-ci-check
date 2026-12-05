@@ -340,4 +340,45 @@ void main() {
     expect(dd.initialValue, isNull);
     disposeActiveBridge();
   });
+
+  // 8.12 / 8.21: the three answers a printer can give about scaling, each read for what it is.
+  testWidgets('Row8_12APrinterThatReportedFillAndFitIsOfferedBoth', (tester) async {
+    // "fill" must never be treated as unavailable: whatever the host lists is offered.
+    await pumpSetup(tester, setupPayload(scalingModes: ['fit', 'fill']), advanced: true);
+    await openAdvanced(tester);
+    expect(offeredScalingModes(tester), ['fit', 'fill']);
+    expect(find.byKey(const ValueKey('setup-option-scaling-unconfirmed')), findsNothing);
+    expect(find.byKey(const ValueKey('setup-option-scaling-readonly')), findsNothing);
+    disposeActiveBridge();
+  });
+
+  testWidgets('Row8_12ReportedNothingShowsNotReportedAndNoPicker', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: [], scalingSupport: 'unknown'), advanced: true);
+    await openAdvanced(tester);
+    expect(field('scaling'), findsNothing);
+    final line = find.byKey(const ValueKey('setup-option-scaling-readonly'));
+    expect(line, findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('لم تُبلّغ الطابعة')), findsOneWidget);
+    disposeActiveBridge();
+  });
+
+  testWidgets('Row8_12AnUnsupportedAnswerShowsTheReasonNotAGreyBox', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: ['fit'], scalingSupport: 'unsupported'), advanced: true);
+    await openAdvanced(tester);
+    // Even with a mode in the list, an unsupported answer means no picker; the reason is on screen.
+    expect(field('scaling'), findsNothing);
+    final line = find.byKey(const ValueKey('setup-option-scaling-readonly'));
+    expect(line, findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('غير مدعوم من هذه الطابعة')), findsOneWidget);
+    disposeActiveBridge();
+  });
+
+  testWidgets('Row8_12AnUnknownAnswerKeepsThePickerButSaysItIsOnlyARequest', (tester) async {
+    await pumpSetup(tester, setupPayload(scalingModes: ['fit', 'actual'], scalingSupport: 'unknown'), advanced: true);
+    await openAdvanced(tester);
+    expect(offeredScalingModes(tester), ['fit', 'actual']);
+    expect(find.byKey(const ValueKey('setup-option-scaling-unconfirmed')), findsOneWidget);
+    // not presented as a printer fact: a confirmed printer shows no such mark (see the tests above)
+    disposeActiveBridge();
+  });
 }

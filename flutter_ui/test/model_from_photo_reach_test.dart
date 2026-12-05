@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -101,7 +100,7 @@ void main() {
 
   // Shipped path: no matcher injected. The screen reads the saved photo with the
   // host's text reader and matches it against the host's catalog list.
-  Map<String, Object? Function(MethodCall)> _shipped(String path, {Object? read, Object? catalog, List<Object?>? readArgs, List<Object?>? bound}) => {
+  Map<String, Object? Function(MethodCall)> shipped(String path, {Object? read, Object? catalog, List<Object?>? readArgs, List<Object?>? bound}) => {
         'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
         'readScreenText': (c) {
           readArgs?.add(c.arguments);
@@ -129,7 +128,7 @@ void main() {
     final readArgs = <Object?>[];
     final bound = <Object?>[];
     await pumpPrinterDetails(tester,
-        answers: _shipped(path,
+        answers: shipped(path,
             read: {'ok': true, 'outcome': 'read', 'text': 'EPSON\nModel: L3250\nS/N: X5L3250ABC'},
             catalog: catalogAnswer,
             readArgs: readArgs,
@@ -157,7 +156,7 @@ void main() {
     final path = await _photoFile(tester);
     final bound = <Object?>[];
     await pumpPrinterDetails(tester,
-        answers: _shipped(path,
+        answers: shipped(path,
             read: {'ok': true, 'outcome': 'read', 'text': 'Made in China\nInput 12V 2A'}, catalog: catalogAnswer, bound: bound));
     await _openEntry(tester);
     await _takePhoto(tester);
@@ -171,7 +170,7 @@ void main() {
   testWidgets('shipped matcher: a reader failure is not shown as "not in the catalog"', (tester) async {
     final path = await _photoFile(tester);
     await pumpPrinterDetails(tester,
-        answers: _shipped(path, read: {'ok': false, 'errorCode': 'ocr_model_unavailable'}, catalog: catalogAnswer));
+        answers: shipped(path, read: {'ok': false, 'errorCode': 'ocr_model_unavailable'}, catalog: catalogAnswer));
     await _openEntry(tester);
     await _takePhoto(tester);
     expect(find.byKey(const Key('mfp-read-failed')), findsOneWidget);
@@ -184,7 +183,7 @@ void main() {
   testWidgets('shipped matcher: a host with no catalog list says the list is missing, not "not in the catalog"', (tester) async {
     final path = await _photoFile(tester);
     await pumpPrinterDetails(tester,
-        answers: _shipped(path, read: {'ok': true, 'outcome': 'read', 'text': 'Model: L3250'}));
+        answers: shipped(path, read: {'ok': true, 'outcome': 'read', 'text': 'Model: L3250'}));
     await _openEntry(tester);
     await _takePhoto(tester);
     expect(find.byKey(const Key('mfp-catalog-unavailable')), findsOneWidget);

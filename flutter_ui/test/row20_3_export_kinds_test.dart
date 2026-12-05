@@ -25,7 +25,7 @@ void main() {
     messenger.setMockMethodCallHandler(_events, (c) async => null); // listen/cancel answer null: the bridge stays on polling
     messenger.setMockMethodCallHandler(_channel, (call) async {
       if (call.method == 'importData') {
-        kinds.add('import:' + ((call.arguments as Map)['kind'] as String));
+        kinds.add('import:${(call.arguments as Map)['kind'] as String}');
         return onExport(call);
       }
       if (call.method == 'exportData') {
