@@ -13,6 +13,13 @@
 # emulator problem. Do not edit, disable or delete any of those files to make this green: they are
 # the only proof those rows can ever have.
 #
+#
+# What a green run here means, and does not mean: it catches compile regressions in the acceptance files and it
+# runs the ones that are not @Ignore. It does not prove the rows. Nine of the ten files are @Ignore with their
+# hardware requirement named in the annotation, so on an emulator they are inert by design and a green androidtest
+# says nothing about rows 38.16 to 38.23. Reading a green here as "those rows are proven" is the one expensive
+# mistake this file can cause. Do not remove or weaken an @Ignore to make the suite look busier.
+#
 # It does not run on every push. It runs when app/src/androidTest changes, when this file changes,
 # and on workflow_dispatch, which is how a batch run asks for it. A flaky job that runs constantly
 # teaches everyone to ignore red, which is worse than no job.
@@ -115,38 +122,61 @@ jobs:
         if: always()
         run: |
           python3 - <<'PYEOF'
-          import glob, os, sys, xml.etree.ElementTree as ET
-          files = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
-          lines = []
-          total_t = total_f = total_e = total_s = 0
-          for f in files:
-              try:
-                  r = ET.parse(f).getroot()
-              except Exception as exc:
-                  lines.append(f'| {os.path.basename(f)} | unreadable: {exc} |  |  |')
-                  continue
-              # A single suite or a <testsuites> wrapper, depending on the AGP version.
-              suites = [r] if r.tag == 'testsuite' else list(r)
-              for s in suites:
-                  if s.tag != 'testsuite':
+          import glob, os, sys, traceback, xml.etree.ElementTree as ET
+
+          summary = os.environ['GITHUB_STEP_SUMMARY']
+
+          def write(lines):
+              with open(summary, 'a') as fh:
+                  fh.write('\n'.join(lines) + '\n')
+
+          try:
+              files = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
+              rows = []
+              total_t = total_f = total_e = total_s = 0
+              for f in files:
+                  try:
+                      root = ET.parse(f).getroot()
+                  except Exception as exc:
+                      rows.append(f'| {os.path.basename(f)} | UNREADABLE | - | - | - |')
                       continue
-                  t = int(s.get('tests', 0)); fl = int(s.get('failures', 0))
-                  er = int(s.get('errors', 0)); sk = int(s.get('skipped', 0))
-                  total_t += t; total_f += fl; total_e += er; total_s += sk
-                  verdict = 'PASS' if (fl + er) == 0 else 'FAIL'
-                  lines.append(f'| {s.get("name", os.path.basename(f))} | {verdict} | {t} | {fl + er} | {sk} |')
+                  # A single <testsuite> or a <testsuites> wrapper, depending on the AGP version.
+                  suites = [root] if root.tag == 'testsuite' else list(root)
+                  for suite in suites:
+                      if suite.tag != 'testsuite':
+                          continue
+                      t = int(suite.get('tests', 0)); fl = int(suite.get('failures', 0))
+                      er = int(suite.get('errors', 0)); sk = int(suite.get('skipped', 0))
+                      total_t += t; total_f += fl; total_e += er; total_s += sk
+                      rows.append(f'| {suite.get("name", os.path.basename(f))} | {"PASS" if (fl + er) == 0 else "FAIL"} | {t} | {fl + er} | {sk} |')
+          except Exception:
+              # The tests may have passed or failed; this step could not read them. Say that in those words,
+              # so nobody reads a reporting bug as a test failure or, worse, as a pass.
+              write(['### Instrumented tests: REPORTING STEP FAILED', '',
+                     '**This is not a test result.** The instrumented run may have passed or failed - this step '
+                     'could not read its output. Fix the reporting step before reading anything into this run.', '',
+                     '```', traceback.format_exc().strip(), '```'])
+              print('::error title=Instrumented reporting step failed::The per-class parser failed. This is a '
+                    'reporting failure, not a test failure. See the job summary.')
+              raise
+
           out = ['### Instrumented tests (connectedDebugAndroidTest)', '',
-                 '| class | verdict | tests | failed | skipped |', '|---|---|---|---|---|'] + lines
+                 'Every row here comes from the result XML the tests wrote. A FAIL row is a test failure in that class.',
+                 '', '| class | verdict | tests | failed | skipped |', '|---|---|---|---|---|'] + rows
           out += ['', f'**{len(files)} result files, {total_t} tests, {total_f + total_e} failed, {total_s} skipped.**']
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as fh:
-              fh.write('\n'.join(out) + '\n')
+          if total_t == 0:
+              out += ['', '**No test executed.** 0 results is not a pass and not a test failure: the compile or the '
+                          'emulator step failed before anything ran.']
+          write(out)
           print('\n'.join(out))
           if total_t == 0:
-              print('::error title=No instrumented test executed::0 tests executed - connectedAndroidTest '
-                    'produced no result XML, so this job proves nothing about androidTest. This is NOT a '
-                    'pass and NOT a test failure. Check the compile step and the emulator step.')
+              print('::error title=No instrumented test executed::0 tests executed - connectedAndroidTest produced '
+                    'no result XML, so this job proves nothing about androidTest. This is NOT a pass and NOT a test '
+                    'failure. Check the compile step and the emulator step.')
               sys.exit(1)
           if total_f + total_e > 0:
+              print(f'::error title=Instrumented test failures::{total_f + total_e} of {total_t} instrumented tests '
+                    'failed. The classes are named in the job summary above.')
               sys.exit(1)
           PYEOF
 

@@ -37,9 +37,16 @@ class AiPromptBuilderChatLanguageTest {
     fun arabicIsOnlyTheFallbackForAnUnclearMessage() {
         val built = prompt()
         assertTrue(built.contains("If the message is ambiguous or mixed, answer in Arabic."))
-        // One mention of Arabic in the whole prompt, and it is the fallback clause.
-        assertEquals(1, Regex("Arabic").findAll(built).count())
         assertFalse(built.contains("clearly in Arabic"))
+        // Count only the language lines. The literal-placement rule (ArabicAnswerLayout) names
+        // Arabic twice on purpose, so a count over the whole prompt would be counting two rules
+        // and would go red as soon as both rules are in the same prompt.
+        val languageLines = built.lines().filter {
+            it.startsWith("Answer the user's latest message") ||
+                it.startsWith("If the message is ambiguous or mixed")
+        }
+        assertEquals("expected the two language lines", 2, languageLines.size)
+        assertEquals(1, Regex("Arabic").findAll(languageLines.joinToString("\n")).count())
     }
 
     @Test
