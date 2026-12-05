@@ -1920,9 +1920,16 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_GET_RECOVERY_PLAN -> respondAsync(result) {
                 val originalKey = call.argument<String>("originalKey") ?: error("originalKey is required")
+                // 50.45: the printer the user picked on the reroute card, when there is one. It narrows the plan to
+                // that printer and never widens it; the payload echoes it back so the card can say whether the plan
+                // honoured the pick or came back with no target.
+                val preferredTargetPrinterId = call.argument<String>(
+                    FlutterUiBridgeContract.ARG_PREFERRED_TARGET_PRINTER_ID
+                )
                 com.mtolba.printerhubpro.flutter.RecoveryPlanPayload.of(
-                    repo.recoveryPlanFor(originalKey),
-                    repo.recoveryEvidenceGaps(originalKey)
+                    repo.recoveryPlanFor(originalKey, preferredTargetPrinterId = preferredTargetPrinterId),
+                    repo.recoveryEvidenceGaps(originalKey),
+                    preferredTargetPrinterId = preferredTargetPrinterId
                 )
             }
 

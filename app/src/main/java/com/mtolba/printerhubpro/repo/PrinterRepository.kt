@@ -606,13 +606,17 @@ class PrinterRepository(
      * "journal only" and a submitted-but-unconfirmed unit stays UNKNOWN, never resent. Candidates are the saved,
      * visible printers the app currently believes reachable, plus the original (always present so the planner can
      * check it). The default policy asks the user; automatic continuation and splitting across printers stay off.
+     * [preferredTargetPrinterId] is the printer the user picked on the reroute card, when he picked one: it narrows
+     * the candidate list to that printer alone (see RecoveryTargetPreference), so an unmet preference yields a plan
+     * with no target and its reasons rather than a continuation on a machine he did not choose.
      * Written, not compiled, not run.
      */
     fun recoveryPlanFor(
         originalKey: String,
         policy: com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Policy =
             com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Policy(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        preferredTargetPrinterId: String? = null
     ): com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.Plan? {
         val cp = jobJournal.get(originalKey) ?: return null
         val needs = cp.needs?.toJobNeeds() ?: return null
@@ -632,13 +636,21 @@ class PrinterRepository(
             .filter { it.id == cp.printerId || !com.mtolba.printerhubpro.core.DeviceOverrides.hiddenFromPrinterLists(it) }
             .map { PrintDecisionInputs.snapshot(it, nowMs) }
             .filter { it.printerId == cp.printerId || it.reachable == true }
+        // 50.45: a printer the user named on the reroute card narrows the plan to that printer alone. The list is
+        // filtered, not reordered, and nothing is added to it - the original drops out when he chose another
+        // printer - so the planner has no other candidate to fall back to. An unmet preference therefore ends as a
+        // plan with no target and the planner's own NO_ALTERNATIVE reason, which is what the card shows.
+        val narrowed = com.mtolba.printerhubpro.printing.RecoveryTargetPreference.narrow(
+            candidates,
+            preferredTargetPrinterId
+        ) { it.printerId }
         return com.mtolba.printerhubpro.printing.PrintRecoveryPlanner.plan(
             jobId = originalKey,
             needs = needs,
             progress = intake.units,
             originalPrinterId = cp.printerId,
             originalMayStillBeRunning = intake.originalMayStillBeRunning,
-            candidates = candidates,
+            candidates = narrowed,
             policy = policy,
             nowMs = nowMs
         )

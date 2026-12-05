@@ -408,5 +408,9 @@ object FlutterUiBridgeContract {
     // delete/apply identify the preset by its name.
     const val ARG_PRESET = "preset"
     const val ARG_PRESET_NAME = "presetName"
+    // 50.45: getRecoveryPlan's optional preferredTargetPrinterId - the printer the user picked on the reroute
+    // card. When present the plan is narrowed to that printer and to nothing else: an unmet preference comes back
+    // as a plan with no target and its reasons, never as a continuation on a different printer.
+    const val ARG_PREFERRED_TARGET_PRINTER_ID = "preferredTargetPrinterId"
     // Suggestion layer methods live in brain.ui.BrainUiBridge (one source of truth).
 }
