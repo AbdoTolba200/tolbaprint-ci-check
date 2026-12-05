@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.ai
 
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.carriedProtocolOrEmpty
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.util.UUID
 import org.json.JSONArray
@@ -74,13 +75,19 @@ data class DiagnosticSnapshot(
 
 data class PrintAttemptSnapshot(
     val requestId: String,
+    /**
+     * 34.1: the network protocol that carried the attempt, empty when it went over USB or Bluetooth. The column
+     * keeps its candidate value; this snapshot is built at send time, so it can be truthful without moving it.
+     */
     val protocol: String,
     val status: String,
     val message: String,
     val createdAt: Long,
     val completedAt: Long,
     val pageRange: String,
-    val copies: Int
+    val copies: Int,
+    /** 34.1: which channel carried the attempt (JobTransport name), or null when it was not recorded. */
+    val transport: String? = null
 )
 
 data class AiExplainRequest(
@@ -247,13 +254,14 @@ fun PrinterDevice.toDiagnosticSnapshot(traceId: String): DiagnosticSnapshot {
 fun PrintJob.toAttemptSnapshot(): PrintAttemptSnapshot {
     return PrintAttemptSnapshot(
         requestId = traceId.ifBlank { "JOB-${id.take(8)}" },
-        protocol = protocolUsed,
+        protocol = carriedProtocolOrEmpty(),
         status = status,
         message = message,
         createdAt = createdAt,
         completedAt = completedAt,
         pageRange = pageRange,
-        copies = copies
+        copies = copies,
+        transport = transport
     )
 }
 
@@ -354,10 +362,13 @@ private fun DiagnosticSnapshot.toJson(): JSONObject {
     }
 }
 
-private fun PrintAttemptSnapshot.toJson(): JSONObject {
+internal fun PrintAttemptSnapshot.toJson(): JSONObject {
     return JSONObject().apply {
         put("requestId", requestId)
-        put("protocol", protocol)
+        // 34.1: absent rather than empty, so the model is not handed a field with nothing in it, and the
+        // transport is there for a job that never spoke a protocol.
+        if (protocol.isNotBlank()) put("protocol", protocol)
+        if (!transport.isNullOrBlank()) put("transport", transport)
         put("status", status)
         put("message", message)
         put("createdAt", createdAt)

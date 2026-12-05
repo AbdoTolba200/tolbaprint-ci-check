@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.core.web
 import android.content.Context
 import com.mtolba.printerhubpro.core.DiagnosticsEngine
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.carriedProtocolOrEmpty
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -845,13 +846,16 @@ private fun PrinterDevice.toWebJson(): JSONObject {
     }
 }
 
-private fun PrintJob.toWebJson(): JSONObject {
+internal fun PrintJob.toWebJson(): JSONObject {
     return JSONObject().apply {
         put("id", id)
         put("printerId", printerId)
         put("printerName", printerName)
         put("documentName", documentName)
-        put("protocol", protocolUsed)
+        // 34.1: a machine-readable field is a statement to software, so it may not claim a protocol that did not
+        // carry the job. "protocol" is empty for a cable or Bluetooth job and "transport" says what did carry it.
+        put("protocol", carriedProtocolOrEmpty())
+        put("transport", transport.orEmpty())
         put("status", status)
         put("lifecycleState", lifecycleState)
         put("progressPercent", progressPercent)

@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.model.PrintJob
+import com.mtolba.printerhubpro.model.carriedProtocolOrEmpty
 import com.mtolba.printerhubpro.model.transportOrProtocolLabel
 import com.mtolba.printerhubpro.model.transportOrProtocolLabelAr
 import org.json.JSONArray
@@ -68,7 +69,7 @@ object JobCentre {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return true
         return listOf(
-            job.documentName, job.printerName, job.printerIp, job.protocolUsed, job.traceId,
+            job.documentName, job.printerName, job.printerIp, job.protocolUsed, job.transport.orEmpty(), job.traceId,
             job.message, job.paperSize.orEmpty(), job.colorMode.orEmpty(), job.ippJobId?.toString().orEmpty()
         ).any { it.lowercase().contains(q) }
     }
@@ -102,7 +103,7 @@ object JobCentre {
     // ---- 11.2 export, all fields ----
 
     private val COLUMNS = listOf(
-        "document_name", "printer_name", "printer_ip", "protocol", "status", "lifecycle_state", "phase", "confirmation",
+        "document_name", "printer_name", "printer_ip", "protocol", "transport", "status", "lifecycle_state", "phase", "confirmation",
         "progress_percent", "truthful_estimate", "trace_id", "ipp_job_id", "status_source", "submitted_at", "completed_at",
         "message", "created_at", "file_type", "copies", "duration_ms", "file_size_bytes", "page_count", "confirmed_pages",
         "paper_size", "color_mode", "duplex", "preset_name", "retried", "page_range", "scaling_mode", "target_group"
@@ -113,7 +114,8 @@ object JobCentre {
     private fun values(j: PrintJob): List<String> {
         val r = JobStateModel.read(j)
         return listOf(
-            j.documentName, j.printerName, j.printerIp, j.protocolUsed, j.status, j.lifecycleState, r.phase.name, r.confirmation.name,
+            j.documentName, j.printerName, j.printerIp, j.carriedProtocolOrEmpty(), j.transport.orEmpty(), j.status,
+            j.lifecycleState, r.phase.name, r.confirmation.name,
             j.progressPercent.toString(), j.truthfulEstimate.toString(), j.traceId, j.ippJobId?.toString().orEmpty(), j.statusSource,
             j.submittedAt.toString(), j.completedAt.toString(), j.message, j.createdAt.toString(), j.fileType, j.copies.toString(),
             j.durationMs.toString(), j.fileSizeBytes.toString(), j.pageCount.toString(), j.confirmedPages?.toString().orEmpty(),
@@ -134,7 +136,7 @@ object JobCentre {
             jobs.forEach { j ->
                 val o = JSONObject()
                 COLUMNS.zip(values(j)).forEach { (k, v) ->
-                    val nullable = k in setOf("ipp_job_id", "confirmed_pages", "paper_size", "color_mode", "duplex")
+                    val nullable = k in setOf("ipp_job_id", "confirmed_pages", "paper_size", "color_mode", "duplex", "transport")
                     o.put(k, if (nullable && v.isEmpty()) JSONObject.NULL else v)
                 }
                 put(o)

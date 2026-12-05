@@ -796,6 +796,17 @@ fun carrierLabelAr(protocolUsed: String, transport: JobTransport): String = when
 }
 
 /**
+ * 34.1: the network protocol that carried this job, for a field named "protocol" in something another program or
+ * the on-device model reads. Empty when the job went over USB or Bluetooth, because then no protocol carried it:
+ * the protocol column still holds the candidate the dispatch chose, and this is the value that must not claim it
+ * was used. A row with no recorded transport keeps its stored value, which is the pre-v22 behaviour.
+ */
+fun PrintJob.carriedProtocolOrEmpty(): String = when (JobTransport.storedOrNull(transport)) {
+    JobTransport.USB, JobTransport.BLUETOOTH -> ""
+    JobTransport.NETWORK, null -> protocolUsed
+}
+
+/**
  * 34.1: the Arabic label for what [transportOrProtocolLabel] returns. A USB or Bluetooth row is showing a
  * transport, so calling it a protocol would be a second lie on the same line.
  */
