@@ -36,6 +36,8 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
         val vendor: String,
         val canonicalName: String,
         val aliases: List<String>,
+        /** Names that are NOT proven to be this exact model (sibling SKU, unverified, prefix). Match = `alias`. */
+        val closestAliases: List<String>,
         val family: String,
         val technology: String,
         val colorCapability: String,
@@ -67,11 +69,18 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
      * ambiguity gives no profile. There is no fallback to "same vendor and technology": that is not an identity.
      *
      * Methods:
-     *  - `exact`   a field equals the profile's canonical model name.
+     *  - `exact`   a field equals the canonical model name or one of `aliases` (other spellings of THIS model).
      *  - `catalog` the knowledge catalog resolved one exact entry whose canonical name is this profile's.
-     *  - `alias`   a field equals a listed alias only. An alias can be a sibling SKU (M404dw under M404dn), so this
-     *              is the CLOSEST profile, not proof of the printer's own model. No part numbers.
+     *  - `alias`   a field equals one of `closestAliases` only. That is the CLOSEST profile, not proof of the
+     *              printer's own model. No part numbers.
      *  - `none`    no profile (matched=false): generic layout, list-only components.
+     *
+     * RULE for editing model_profiles.json (read this before adding an alias): a part number is a claim about a
+     * physical object a person will buy. `aliases` is ONLY for another spelling or shorthand of the SAME model
+     * ("M404dn", "OJP 9020", "iR2425"). A different SKU (M404dw), an unverified model (G3411), or a prefix that could
+     * be several models (MS421) goes in `closestAliases`. A model whose consumable differs (ET-2810 uses bottle
+     * 104/522, L3250 uses 103) is in neither: leave it out, or give it its own verified profile. When unsure, use
+     * `closestAliases`. Do not show a part number from a retailer page.
      */
     fun match(
         printer: PrinterDevice,
@@ -102,7 +111,8 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
         val canonical = canonicalName.identityKey()
         val noVendor = canonical.removePrefix(vendor.identityKey()).trim()
         if (key == canonical || (noVendor.isNotBlank() && key == noVendor)) add(EXACT_NAME)
-        if (aliases.any { it.identityKey() == key }) add(ALIAS_NAME)
+        if (aliases.any { it.identityKey() == key }) add(EXACT_NAME)
+        if (closestAliases.any { it.identityKey() == key }) add(ALIAS_NAME)
     }
 
     companion object {
@@ -154,6 +164,7 @@ class ModelProfilesCatalog private constructor(private val profiles: List<Profil
                 vendor = item.optString("vendor", "Generic"),
                 canonicalName = item.optString("canonicalName", id),
                 aliases = item.optJSONArray("aliases").stringList().ifEmpty { listOf(item.optString("canonicalName", id)) },
+                closestAliases = item.optJSONArray("closestAliases").stringList(),
                 family = item.optString("family", ""),
                 technology = item.optString("technology", ""),
                 colorCapability = item.optString("colorCapability", ""),
