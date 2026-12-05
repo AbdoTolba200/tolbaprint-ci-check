@@ -82,7 +82,8 @@ internal fun hasLocalCatalogClaims(printer: PrinterDevice): Boolean =
  * deviceKind is deliberately NOT touched. applyLocalCatalogEntry only writes it when the stored kind looks unknown, and
  * that guard compares against a mojibake literal that the entity's Arabic default never contains, so the catalog has
  * never actually written deviceKind. Resetting it here would erase the kind discovery put there, which is the printer's
- * own evidence, not the catalog's claim.
+ * own evidence, not the catalog's claim. If that guard is ever revived, the catalog may only write deviceKind on an
+ * EXACT_MODEL match.
  */
 internal fun clearStaleLocalCatalogClaims(printer: PrinterDevice, staleEntry: PrinterKnowledgeCatalog.ModelEntry?): PrinterDevice {
     if (!hasLocalCatalogClaims(printer)) return printer
