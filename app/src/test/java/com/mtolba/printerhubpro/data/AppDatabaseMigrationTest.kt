@@ -377,16 +377,26 @@ class AppDatabaseMigrationTest {
      */
     private fun locateSchemaFile(version: Int): File {
         val relative = "schemas/com.mtolba.printerhubpro.data.AppDatabase/$version.json"
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        val workingDirectory = File(System.getProperty("user.dir")).absoluteFile
+        val tried = mutableListOf<String>()
+        var dir: File? = workingDirectory
         repeat(6) {
-            val candidate = File(dir, relative)
-            if (candidate.isFile) return candidate
-            dir = dir?.parentFile
+            val base = dir ?: return@repeat
+            // Two candidates per level: the module directory, which is where Gradle runs local unit tests, and
+            // the repository root's app/ directory, for a run from anywhere else. A locator that only resolves
+            // from one working directory fails quietly and sends the next reader to regenerate a file that
+            // already exists one level down.
+            listOf(File(base, relative), File(base, "app/$relative")).forEach { candidate ->
+                tried += candidate.path
+                if (candidate.isFile) return candidate
+            }
+            dir = base.parentFile
         }
         error(
-            "Exported schema not found: $relative. The v21 -> v22 migration has no proof without it. " +
+            "Exported schema not found for version $version, so the v21 -> v22 migration has no proof. " +
                 "Run :app:kaptDebugKotlin (or the CI android job) so Room exports it, commit the emitted file " +
-                "unmodified, and rerun this test."
+                "unmodified, and rerun this test. Working directory: ${workingDirectory.path}. " +
+                "Paths tried: ${tried.joinToString(", ")}"
         )
     }
 
