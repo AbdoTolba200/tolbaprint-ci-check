@@ -72,8 +72,14 @@ jobs:
       # The runner has no Gradle cache, so every run re-downloads the Kotlin/AGP toolchain
       # and a Maven Central 429 turns the whole job into zero tests. Cache the dependency
       # cache and the wrapper, keyed on the build files and the pinned toolchain versions.
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
+      # Restored here, saved at the end of the job by a step that runs even when the tests fail.
+      # actions/cache@v4 saves only when the job succeeds, and every android job that failed today -
+      # on a compile error, on four test failures, on a 429 - therefore saved nothing, so the next job
+      # found no cache and re-downloaded kotlin-stdlib from Maven Central. That is the whole 429 loop:
+      # the cache was configured and never once populated. Restore and save are split for that reason.
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
@@ -144,6 +150,16 @@ jobs:
           if-no-files-found: warn
       - name: Assemble debug APK (verify integrations build)
         run: ./gradlew :app:assembleDebug --console=plain --no-daemon
+      # Runs even when a step above failed, so a red test suite still leaves the dependencies cached
+      # and the next job does not go back to Maven Central for them.
+      - name: Save Gradle dependencies
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:
