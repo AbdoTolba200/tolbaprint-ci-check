@@ -8,6 +8,7 @@ import '../models/app_models.dart';
 import '../models/brain_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/gradient_hero.dart';
@@ -465,7 +466,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l10n.exportSuccess(result.path))));
+        ..showSnackBar(SnackBar(content: Text(l10n.exportSuccess(isolateValue(result.path)))));
     } else {
       setState(() {
         _busyTransfer = false;
@@ -1361,7 +1362,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     } else if (health.available) {
       statusLine = Text(
         l10n.aiHealthReady(
-          health.providerId.isEmpty ? 'AI' : health.providerId.toUpperCase(),
+          isolateValue(health.providerId.isEmpty ? 'AI' : health.providerId.toUpperCase()),
         ),
         style: const TextStyle(
           color: TolbaColors.success,
@@ -1371,7 +1372,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       );
     } else {
       statusLine = Text(
-        l10n.aiHealthUnavailable(health.reason.isEmpty ? l10n.aiUnknownReason : health.reason),
+        l10n.aiHealthUnavailable(isolateValue(health.reason.isEmpty ? l10n.aiUnknownReason : health.reason)),
         style: TextStyle(
           color: Theme.of(context).colorScheme.error,
           fontWeight: FontWeight.w700,

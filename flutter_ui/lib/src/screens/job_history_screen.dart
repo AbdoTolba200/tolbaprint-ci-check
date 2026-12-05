@@ -1,3 +1,4 @@
+import '../widgets/bidi_text.dart';
 import '../widgets/history_tiles.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
@@ -332,7 +333,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(result.ok ? l10n.exportSuccess(result.path) : l10n.exportFailed(result.error)),
+        content: Text(result.ok ? l10n.exportSuccess(isolateValue(result.path)) : l10n.exportFailed(isolateValue(result.error))),
       ));
   }
 

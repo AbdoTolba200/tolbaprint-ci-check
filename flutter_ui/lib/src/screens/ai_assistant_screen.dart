@@ -286,7 +286,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     var dotColor = Theme.of(context).colorScheme.outline;
     StatusBadgeVariant badge = StatusBadgeVariant.unknown;
     if (_healthError != null) {
-      statusText = l10n.aiHealthCheckFailed(_healthError!);
+      statusText = l10n.aiHealthCheckFailed(isolateValue(_healthError!));
       dotColor = Theme.of(context).colorScheme.error;
       badge = StatusBadgeVariant.offline;
     } else if (_checkingHealth && health == null) {
@@ -295,13 +295,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       statusText = l10n.aiHealthNotChecked;
     } else if (health.available) {
       statusText = l10n.aiHealthReady(
-        health.providerId.isEmpty ? 'AI' : health.providerId.toUpperCase(),
+        isolateValue(health.providerId.isEmpty ? 'AI' : health.providerId.toUpperCase()),
       );
       dotColor = TolbaColors.success;
       badge = StatusBadgeVariant.ok;
     } else {
       statusText = l10n.aiHealthUnavailable(
-        health.reason.isEmpty ? l10n.aiUnknownReason : health.reason,
+        isolateValue(health.reason.isEmpty ? l10n.aiUnknownReason : health.reason),
       );
       dotColor = TolbaColors.warning;
       badge = StatusBadgeVariant.warning;
@@ -609,7 +609,7 @@ class _ExplanationCard extends StatelessWidget {
           if (explanation.caution.isNotEmpty) ...[
             InlineBanner(
               variant: InlineBannerVariant.warning,
-              message: l10n.aiCaution(explanation.caution),
+              message: l10n.aiCaution(isolateValue(explanation.caution)),
               icon: Icons.report_problem_rounded,
             ),
             const SizedBox(height: 10),

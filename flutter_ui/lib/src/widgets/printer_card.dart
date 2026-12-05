@@ -543,8 +543,8 @@ class PrinterCard extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     printer.visualRepresentative
-                        ? l10n.pcVisualIdentityRepresentative(printer.catalogDisplayLabel)
-                        : l10n.pcVisualIdentityPrecise(printer.catalogDisplayLabel),
+                        ? l10n.pcVisualIdentityRepresentative(isolateValue(printer.catalogDisplayLabel))
+                        : l10n.pcVisualIdentityPrecise(isolateValue(printer.catalogDisplayLabel)),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),

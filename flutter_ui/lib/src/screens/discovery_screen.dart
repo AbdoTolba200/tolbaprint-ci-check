@@ -8,6 +8,7 @@ import '../models/app_models.dart';
 import '../models/numeral_style.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/gradient_hero.dart';
 import '../widgets/motion.dart';
@@ -256,7 +257,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: Text(
-                    l10n.discCurrentPhase(progress.phase),
+                    l10n.discCurrentPhase(isolateValue(progress.phase)),
                     style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -277,7 +278,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                 if (progress.currentTarget.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    l10n.discCurrentTarget(progress.currentTarget),
+                    l10n.discCurrentTarget(isolateValue(progress.currentTarget)),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.75),
                       fontSize: 12,
@@ -400,7 +401,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           if (stages != null && stages.isNotEmpty) ...[
             SectionCard(
               title: PrintersClusterStrings.of(context, 'stageTrackerTitle'),
-              subtitle: l10n.discCurrentPhase(progress.phase),
+              subtitle: l10n.discCurrentPhase(isolateValue(progress.phase)),
               accentHairline: true,
               child: Column(
                 children: [

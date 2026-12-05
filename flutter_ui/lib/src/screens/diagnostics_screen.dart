@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../models/diagnostic_test.dart';
 import '../widgets/diagnostic_row.dart';
@@ -259,7 +260,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
               if (_error != null) ...[
                 InlineBanner(
                   variant: InlineBannerVariant.critical,
-                  message: l10n.diagLoadFailed(_error!),
+                  message: l10n.diagLoadFailed(isolateValue(_error!)),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -412,7 +413,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  l10n.diagLikelyCause(cause),
+                  l10n.diagLikelyCause(isolateValue(cause)),
                   style: TextStyle(
                     color: causeUnspecified
                         ? Theme.of(context).colorScheme.outline

@@ -8,6 +8,7 @@ import '../models/print_service_nfc.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/printer_card.dart';
@@ -217,7 +218,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
         if (result.error.trim().isNotEmpty) result.error,
         if (result.message.trim().isNotEmpty) result.message,
       ].where((e) => e.trim().isNotEmpty).join(' — ');
-      setState(() => _saveError = detail.isEmpty ? l10n.bridgeFeatureUnavailable : l10n.manualAddSaveFailed(detail));
+      setState(() => _saveError = detail.isEmpty ? l10n.bridgeFeatureUnavailable : l10n.manualAddSaveFailed(isolateValue(detail)));
       return;
     }
 

@@ -7,6 +7,7 @@ import '../bridge/tolba_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/info_tile.dart';
 import '../widgets/motion.dart';
@@ -102,8 +103,8 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
     } else if (!result.ok) {
       _showSnack(
         enable
-            ? l10n.webStartFailed(result.error.isEmpty ? result.message : result.error)
-            : l10n.webStopFailed(result.error.isEmpty ? result.message : result.error),
+            ? l10n.webStartFailed(isolateValue(result.error.isEmpty ? result.message : result.error))
+            : l10n.webStopFailed(isolateValue(result.error.isEmpty ? result.message : result.error)),
       );
     } else {
       _showSnack(enable ? l10n.webRunning : l10n.webStopped);
