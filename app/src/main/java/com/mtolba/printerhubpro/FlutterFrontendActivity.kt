@@ -3164,8 +3164,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "mediaType" to "Auto"
             ),
             "catalog" to mapOf(
-                "matchType" to (summary["catalogMatchType"] ?: "generic_fallback"),
-                "matchConfidence" to (summary["catalogMatchConfidence"] ?: 0.55),
+                // Absent is unknown, not a plausible answer: no match type and no confidence, never "generic_fallback"
+                // and never 55%. The mapper always sends both keys, so this is the shape a caller with no summary
+                // gets, not a value anybody measured.
+                "matchType" to (summary["catalogMatchType"] ?: "unresolved"),
+                "matchConfidence" to (summary["catalogMatchConfidence"] ?: 0.0),
                 "displayLabel" to (summary["catalogDisplayLabel"] ?: printer.name),
                 "imageAssetKey" to (summary["imageAssetKey"] ?: "generic"),
                 "imageUrl" to (summary["imageUrl"] ?: "")

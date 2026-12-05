@@ -360,25 +360,22 @@ object FlutterUiBridgeMapper {
         "lastJobFilePath" to settings.lastJobFilePath,
     )
 
+    /**
+     * The match type the bridge reports. A row that matched nothing is "unresolved", not "generic_fallback": it is not
+     * a match of some kind, and the old name borrowed the label of the substring fallback that used to relabel these
+     * rows. A stored source that really was a fallback still says so, because the source carries the word.
+     */
     private fun resolveCatalogMatchType(catalogSource: String): String {
         val source = catalogSource.trim().lowercase(Locale.US)
         return when {
+            source.isBlank() || source == "unresolved" -> "unresolved"
             source.contains("exact") -> "exact_model"
             source.contains("family") -> "family_match"
             source.contains("vendor") -> "vendor_class_match"
             source.contains("fallback") -> "generic_fallback"
             source.contains("local_catalog") -> "exact_model"
             source.contains("online") -> "family_match"
-            else -> "generic_fallback"
-        }
-    }
-
-    private fun catalogMatchConfidence(matchType: String): Double {
-        return when (matchType) {
-            "exact_model" -> 0.96
-            "family_match" -> 0.82
-            "vendor_class_match" -> 0.7
-            else -> 0.55
+            else -> "unresolved"
         }
     }
 
