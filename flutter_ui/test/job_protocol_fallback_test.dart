@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tolbaprint_flutter_ui/models/app_models.dart';
+import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 
 /// 34.1: the label a job row shows for what carried it.
 ///
