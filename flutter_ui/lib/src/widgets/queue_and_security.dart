@@ -88,10 +88,12 @@ class _QueuePanelState extends State<QueuePanel> {
       if (mounted) setState(() => _rows = r);
     });
     widget.bridge.getQueueHealth().then((h) {
-      if (mounted) setState(() {
-        _health = h;
-        _healthAsked = true;
-      });
+      if (mounted) {
+        setState(() {
+          _health = h;
+          _healthAsked = true;
+        });
+      }
     });
     widget.bridge.getQueueDistribution().then((d) {
       if (mounted) setState(() => _distribution = d);
