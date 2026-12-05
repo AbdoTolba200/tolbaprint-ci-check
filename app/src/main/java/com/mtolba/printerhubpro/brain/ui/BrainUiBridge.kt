@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.brain.AmbiguousDuplex
 import com.mtolba.printerhubpro.brain.DiagnosticsReading
 import com.mtolba.printerhubpro.brain.LocalText
 import com.mtolba.printerhubpro.brain.UnsupportedFinishing
+import com.mtolba.printerhubpro.faults.text.FaultDbPort
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -72,6 +73,13 @@ object BrainUiBridge {
     @Volatile
     var port: BrainUiPort? = null
 
+    /**
+     * The vendor error-code database, when the app has installed it. Absent or failing, every method
+     * answers exactly as it does today.
+     */
+    @Volatile
+    var faultDb: FaultDbPort? = null
+
     private val ID_REGEX = Regex("^[A-Za-z0-9_.:-]{1,128}$")
 
     suspend fun handle(method: String, args: Map<*, *>): Map<String, Any?> {
@@ -116,17 +124,23 @@ object BrainUiBridge {
 
     private suspend fun explain(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
         val id = plainId(args["printerId"]) ?: return fail("BAD_ARGUMENT")
+        val db = faultDb?.faultDetail(id) ?: emptyMap()
         val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainFault(id) }
             ?: return fail("NONE")
-        return faultReply(view)
+        val reply = LinkedHashMap<String, Any?>(faultReply(view))
+        reply.putAll(db)
+        return reply
     }
 
     /** Why a failed job failed, from that job's own words. Same reply shape as explainFault. */
     private suspend fun explainJob(p: BrainUiPort, args: Map<*, *>): Map<String, Any?> {
         val id = plainId(args["jobId"]) ?: return fail("BAD_ARGUMENT")
+        val db = faultDb?.jobFailureDetail(id) ?: emptyMap()
         val view = withTimeoutOrNull(SUGGEST_BUDGET_MS) { p.explainJobFailure(id) }
             ?: return fail("NONE")
-        return faultReply(view)
+        val reply = LinkedHashMap<String, Any?>(faultReply(view))
+        reply.putAll(db)
+        return reply
     }
 
     /**

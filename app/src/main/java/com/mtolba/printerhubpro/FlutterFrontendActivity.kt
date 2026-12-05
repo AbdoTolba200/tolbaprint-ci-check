@@ -284,6 +284,7 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.install(applicationContext, repo)
+        com.mtolba.printerhubpro.faults.text.FaultDbAnswers.install(applicationContext, repo)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             FlutterUiBridgeContract.CHANNEL
