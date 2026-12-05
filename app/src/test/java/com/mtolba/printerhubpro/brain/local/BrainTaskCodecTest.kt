@@ -300,7 +300,7 @@ class BrainTaskCodecTest {
     @Test fun faultAndClassifyStayStrictWithAsk() {
         val fault = BrainRequest.ExplainFault(FaultCode.PAPER_JAMMED, testPrinter())
         assertNull(codec.decode(fault, "{\"actions\": [\"RETRY_LATER\"],\"ask\":true}"))
-        assertNull(codec.decode(BrainRequest.ClassifyDocument(testDoc()), "{\"kind\": \"FORM\",\"ask\":true}"))
+        assertNull(codec.decode(BrainRequest.ClassifyDocument(testDoc), "{\"kind\": \"FORM\",\"ask\":true}"))
     }
 
     @Test fun optionalFieldsMustComeLast() {
