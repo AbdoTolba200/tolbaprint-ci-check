@@ -1936,8 +1936,9 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_GET_FROZEN_PRINTERS -> respondAsync(result) { repo.getFrozenPrinters() }
 
-            // B7 batch 5/7 (written, not compiled, not run). No stored verdict exists, so every row is built
-            // without one: it shows the stored band or the user's correction, and offers verify, never print.
+            // B7 batch 5/7 (written, not compiled, not run). Every row carries the verdict its own stored
+            // profile was classified with, so the panel can offer the evidence behind it. A profile with
+            // nothing stored yields a row without one: the stored band or the user's correction, verify, never print.
             "getDeviceClassifications" -> respondAsync(result) {
                 // repo.printers excludes devices classified as not-a-printer; allDevices excludes nothing, so the
                 // user can still see such a device and undo the correction. Needs D27's allDevices flow.
@@ -1956,7 +1957,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 mapOf("devices" to rows, "count" to rows.size)
             }
 
-            // No verdict is stored, so there is no evidence to explain: the UI shows "no stored evidence".
+            // Reads the stored profile back into the verdict it was classified with and returns the evidence
+            // behind it. A profile with nothing to explain answers null, and the UI says "no stored evidence"
+            // instead of inventing one.
             "getClassificationExplanation" -> respondAsync(result) {
                 val id = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 val verdict = repo.getPrinter(id)

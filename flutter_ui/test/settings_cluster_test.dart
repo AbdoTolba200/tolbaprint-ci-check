@@ -767,7 +767,15 @@ void main() {
       expect(find.text('توصيات'), findsOneWidget);
       expect(find.textContaining('state'), findsWidgets);
       expect(find.textContaining('ONLINE'), findsWidgets);
-      expect(find.textContaining('(المصدر: ipp)'), findsOneWidget);
+      // The row is a BidiText, so the Latin source value arrives wrapped in
+      // FIRST STRONG ISOLATE ... POP DIRECTIONAL ISOLATE. The line on screen is
+      // correct; the plain substring is not in it. Strip the marks, keep the claim.
+      final sourceLines = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => (t.data ?? '').replaceAll('\u2068', '').replaceAll('\u2069', ''))
+          .where((s) => s.contains('(المصدر: ipp)'))
+          .toList();
+      expect(sourceLines, hasLength(1));
       expect(find.textContaining('مستوى الورق'), findsOneWidget);
       // The caution banner carries the real caution text.
       final banner = tester.widget<InlineBanner>(
