@@ -23,14 +23,7 @@
   "navSecondaryTitle": "أقسام متقدمة",
   "aiTitle": "اسأل عن الطباعة",
   "aiSubtitle": "شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط",
-  "aiHealthCheckFailed": "تعذر فحص الاتصال: {error}",
-  "@aiHealthCheckFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "aiHealthCheckFailed": "تعذر فحص الاتصال.",
   "aiHealthChecking": "جارٍ فحص الاتصال بمزود الذكاء الاصطناعي…",
   "aiHealthNotChecked": "لم يتم الفحص بعد",
   "aiHealthReady": "الاتصال جاهز عبر {provider}",
@@ -420,14 +413,7 @@
   "previewTitle": "معاينة المستند",
   "previewSubtitle": "تأكد من كل التفاصيل قبل الطباعة",
   "previewNoFileSelected": "لا يوجد ملف محدد",
-  "previewErrorPrefix": "خطأ: {error}",
-  "@previewErrorPrefix": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "previewErrorPrefix": "تعذر تجهيز المعاينة.",
   "credClearConfirmTitle": "مسح بيانات الدخول المحفوظة؟",
   "credClearConfirmBody": "تُحذف كلمة المرور المحفوظة من هذا الجهاز، ولا يمكن عرضها أو استعادتها بعد ذلك. ستحتاج إلى كتابتها من جديد.",
   "credClearCancel": "إلغاء",
@@ -543,15 +529,9 @@
   "printerStateAlternatives": "بدائل بلّغ عنها المحرك:",
   "planRecheckUnavailable": "مقدرناش نعيد فحص الخطة مع الطابعة.",
   "diagNoPrinter": "لا توجد طابعة لتشخيصها بعد.",
-  "diagLoadFailed": "تعذر تحميل التشخيص: {error}",
-  "@diagLoadFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "diagLoadFailed": "تعذر تحميل التشخيص.",
   "diagLoadFailedGeneric": "تعذر تحميل التشخيص.",
+  "diagTechnicalDetail": "التفاصيل التقنية",
   "diagNoUserMessage": "لا توجد رسالة تشخيص مبسطة.",
   "diagCauseUnspecified": "غير محدد",
   "diagTitle": "التشخيص",
@@ -781,14 +761,7 @@
   "manualAddSave": "حفظ الطابعة",
   "manualAddSaving": "جارٍ الحفظ…",
   "manualAddSaved": "تم حفظ الطابعة بنجاح.",
-  "manualAddSaveFailed": "تعذر حفظ الطابعة: {error}",
-  "@manualAddSaveFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "manualAddSaveFailed": "تعذر حفظ الطابعة.",
   "manualAddProbeResult": "نتيجة الفحص",
   "exportTitle": "تصدير البيانات",
   "importTitle": "استيراد البيانات",
@@ -805,14 +778,7 @@
       }
     }
   },
-  "exportFailed": "تعذر التصدير: {error}",
-  "@exportFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "exportFailed": "تعذر التصدير.",
   "importSuccess": "تم الاستيراد: {count} عنصرًا.",
   "@importSuccess": {
     "placeholders": {
@@ -852,22 +818,8 @@
   "webUrlLabel": "الرابط",
   "webPortLabel": "المنفذ",
   "webPairingHint": "افتح الرابط على أي جهاز في نفس شبكة الواي فاي لطباعة الملفات من متصفحه.",
-  "webStartFailed": "تعذر تشغيل الخدمة: {error}",
-  "@webStartFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "webStopFailed": "تعذر إيقاف الخدمة: {error}",
-  "@webStopFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "webStartFailed": "تعذر تشغيل الخدمة.",
+  "webStopFailed": "تعذر إيقاف الخدمة.",
   "pviApproximatePosition": "موضع تقريبي",
   "pviRepresentativeImage": "صورة تمثيلية",
   "pviDataQualityDocumented": "بيانات موثقة",

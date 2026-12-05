@@ -260,7 +260,25 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
               if (_error != null) ...[
                 InlineBanner(
                   variant: InlineBannerVariant.critical,
-                  message: l10n.diagLoadFailed(isolateValue(_error!)),
+                  message: l10n.diagLoadFailed,
+                ),
+                const SizedBox(height: 8),
+                // This screen exists to show what the host said, so the technical text stays: as its own labelled
+                // line under the sentence, never inside it.
+                Text(
+                  l10n.diagTechnicalDetail,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.outline,
+                    fontSize: TolbaType.secondary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                BidiText(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.outline,
+                    fontSize: TolbaType.secondary,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(

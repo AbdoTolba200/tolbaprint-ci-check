@@ -37,6 +37,10 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
   /// Last structured op result — null when only the ambient VM was read.
   WebServiceOpResult? _lastResult;
 
+  /// The translated sentence for the last failed operation. The banner and the snackbar both show this, so the host's
+  /// own error text never reaches either of them.
+  String? _lastFailedText;
+
   /// Channel calls that gate a button (start/stop, refresh) must never
   /// outlive this budget — a wedged native call otherwise keeps the toggle
   /// or the refresh spinner disabled forever.
@@ -93,19 +97,18 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
       result = WebServiceOpResult(available: true, ok: false, message: s1(lang, 'opTimeout'));
     }
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _busy = false;
       _lastResult = result;
+      _lastFailedText = result.available && !result.ok
+          ? (enable ? l10n.webStartFailed : l10n.webStopFailed)
+          : null;
     });
-    final l10n = AppLocalizations.of(context);
     if (!result.available) {
       _showSnack(l10n.bridgeFeatureUnavailable);
     } else if (!result.ok) {
-      _showSnack(
-        enable
-            ? l10n.webStartFailed(isolateValue(result.error.isEmpty ? result.message : result.error))
-            : l10n.webStopFailed(isolateValue(result.error.isEmpty ? result.message : result.error)),
-      );
+      _showSnack(enable ? l10n.webStartFailed : l10n.webStopFailed);
     } else {
       _showSnack(enable ? l10n.webRunning : l10n.webStopped);
     }
@@ -224,9 +227,7 @@ class _WebServiceScreenState extends State<WebServiceScreen> {
             const SizedBox(height: 12),
             InlineBanner(
               variant: InlineBannerVariant.critical,
-              message: _lastResult!.error.isEmpty
-                  ? _lastResult!.message
-                  : _lastResult!.error,
+              message: _lastFailedText ?? l10n.webStartFailed,
             ),
           ],
           const SizedBox(height: 16),

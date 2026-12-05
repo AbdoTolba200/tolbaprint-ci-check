@@ -868,7 +868,7 @@ void main() {
     });
 
     testWidgets('unreachable probe keeps save available ("add anyway"); '
-        'backend failure shows the real error', (tester) async {
+        'backend failure says the save failed, with no backend text', (tester) async {
       useTallViewport(tester);
       final calls = <String, Map<Object?, Object?>>{};
       final sections = <AppSection>[];
@@ -912,7 +912,8 @@ void main() {
       await tapText(tester, 'حفظ الطابعة');
       await tester.pumpAndSettle();
       expect(calls['saveManualPrinter'], isNotNull);
-      expect(find.textContaining('HOST_SAVE_REJECTED'), findsOneWidget);
+      // The backend's code stays off the screen: the user reads the translated sentence.
+      expect(find.text('تعذر حفظ الطابعة.'), findsOneWidget);
       expect(sections, isEmpty);
       expect(bridge.selectedPrinterId, isNull);
 
@@ -1054,8 +1055,8 @@ void main() {
         ).onPressed,
         isNotNull,
       );
-      // The timeout lands in the honest save-failure banner.
-      expect(find.textContaining('أُلغيت محليًا'), findsOneWidget);
+      // The timeout lands in the same translated sentence, with no timeout text on screen.
+      expect(find.text('تعذر حفظ الطابعة.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
 

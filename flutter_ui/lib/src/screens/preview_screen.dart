@@ -265,7 +265,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                       const SizedBox(height: 12),
                       InlineBanner(
                         variant: InlineBannerVariant.critical,
-                        message: l10n.previewErrorPrefix(isolateValue(preview.error!)),
+                        message: l10n.previewErrorPrefix,
                         dense: true,
                       ),
                     ],

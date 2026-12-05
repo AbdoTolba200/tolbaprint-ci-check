@@ -286,7 +286,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     var dotColor = Theme.of(context).colorScheme.outline;
     StatusBadgeVariant badge = StatusBadgeVariant.unknown;
     if (_healthError != null) {
-      statusText = l10n.aiHealthCheckFailed(isolateValue(_healthError!));
+      statusText = l10n.aiHealthCheckFailed;
       dotColor = Theme.of(context).colorScheme.error;
       badge = StatusBadgeVariant.offline;
     } else if (_checkingHealth && health == null) {

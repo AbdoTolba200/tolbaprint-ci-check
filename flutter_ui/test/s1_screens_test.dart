@@ -472,7 +472,8 @@ void main() {
       await tester.pump();
       final refreshAfter = tester.widget<IconButton>(find.byKey(const Key('web-refresh')));
       expect(refreshAfter.onPressed, isNotNull);
-      expect(find.textContaining('أُلغيت محليًا'), findsOneWidget);
+      // The banner carries the translated sentence, not the timeout text.
+      expect(find.textContaining('تعذر'), findsOneWidget);
       // Drain late-mounted entrance timers so no timer lingers.
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
@@ -499,9 +500,9 @@ void main() {
 
       final toggleAfter = tester.widget<PremiumButton>(find.byKey(const Key('web-toggle')));
       expect(toggleAfter.onPressed, isNotNull); // never stuck again
-      // The timeout text surfaces twice honestly: the critical banner AND the
-      // webStartFailed snackbar.
-      expect(find.textContaining('أُلغيت محليًا'), findsNWidgets(2));
+      // The translated sentence surfaces twice: the critical banner AND the webStartFailed snackbar. The timeout
+      // text itself is a developer detail and stays off the screen.
+      expect(find.text('تعذر تشغيل الخدمة.'), findsNWidgets(2));
       // Drain the snackbar lifecycle (4s dismiss + exit animation) and the
       // late-mounted entrance timers — no timer may linger at test end.
       await tester.pump(const Duration(seconds: 6));

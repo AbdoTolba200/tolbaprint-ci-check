@@ -213,12 +213,9 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     setState(() => _saving = false);
 
     if (!result.ok) {
-      // Honest failure: the real backend error text goes into the banner.
-      final detail = [
-        if (result.error.trim().isNotEmpty) result.error,
-        if (result.message.trim().isNotEmpty) result.message,
-      ].where((e) => e.trim().isNotEmpty).join(' — ');
-      setState(() => _saveError = detail.isEmpty ? l10n.bridgeFeatureUnavailable : l10n.manualAddSaveFailed(isolateValue(detail)));
+      // A translated sentence with no host text in it: the backend's error string is a developer detail, and a
+      // user reading this screen cannot act on it. An old host without the save method keeps its own sentence.
+      setState(() => _saveError = result.available ? l10n.manualAddSaveFailed : l10n.bridgeFeatureUnavailable);
       return;
     }
 

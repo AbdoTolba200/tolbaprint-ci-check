@@ -206,9 +206,8 @@ void main() {
       await tester.pump(const Duration(seconds: 31));
       await tester.pump();
       expect(tester.takeException(), isNull);
-      // A REAL error surfaces (timeout message inside the honest banner copy).
-      expect(find.textContaining('AI request timed out'), findsOneWidget);
-      expect(find.textContaining('تعذر فحص الاتصال'), findsOneWidget);
+      // The sentence is app copy with nothing appended: the timeout text is a developer detail, not user copy.
+      expect(find.text('تعذر فحص الاتصال.'), findsOneWidget);
       // Buttons came back to life — spinner gone, refresh icon restored and
       // the button is enabled again (busy flag no longer stuck true).
       expect(find.byType(CircularProgressIndicator), findsNothing);
