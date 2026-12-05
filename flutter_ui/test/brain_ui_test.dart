@@ -542,6 +542,9 @@ void main() {
       final (bridge, calls) = boot(respond);
       await bridge.bootstrap();
       await openSettings(tester, bridge);
+      // Opening the screen reads the consent status to draw its row. That is not the save
+      // flow: what this test guards is that a tap on save neither asks for consent nor saves.
+      calls.clear();
       await tester.enterText(find.widgetWithText(TextField, 'الصق مفتاح المزود هنا'), 'k-123');
       await tester.pump();
       await tester.tap(find.text('حفظ المفتاح'));

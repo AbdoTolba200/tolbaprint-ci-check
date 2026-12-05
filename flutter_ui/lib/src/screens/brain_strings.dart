@@ -225,7 +225,7 @@ const Map<String, Map<String, String>> _brainStrings = {
         'محتوى الملفات ولا أسماءها ولا نص المستندات أبدًا.',
   },
   'consent.assistant': {
-    'en': 'When you ask the assistant a question, it also sends the printer\'s '
+    'en': 'When you type a question, it also sends the printer\'s '
         'name and model, its current status and diagnostics, the last few print '
         'attempts, and the words you typed. The printer\'s network address is '
         'removed before anything is sent.',
