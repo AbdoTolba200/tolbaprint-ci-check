@@ -322,19 +322,32 @@ class BrainUiAdapter private constructor(
         return withContext(Dispatchers.Default) {
             val request = TextRequestReader.request(BrainFacts.printer(printer), docFacts(hint), draft, text)
             val result = try {
-                handles.router.routeText(request, gate)
+                handles.router.routeTextOrAsk(request, gate)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 return@withContext null
             }
+            // The model wants to ask before overwriting a setting the user already chose. Nothing is
+            // applied and the learned-phrase overlay is skipped: there is no reading to fill in, and
+            // the question is about the reading the user just made. The proposed values travel with
+            // it only so the sheet can say what would change.
+            if (result is BrainResult.Ask) {
+                val proposed = result.proposed?.let { TextRequestReader.changedValues(draft, it) }.orEmpty()
+                return@withContext TextInterpretationView(
+                    values = proposed,
+                    reason = "request",
+                    overwriteAsk = proposed.keys.toList()
+                )
+            }
+            val settings = result as? BrainResult.Settings ?: return@withContext null
             // Learned phrases (local, opt-out, kill switch): fill only fields the reading left alone, each through the same gate.
-            val merged = phrases.overlay(printerId, request, result, gate)
+            val merged = phrases.overlay(printerId, request, settings, gate)
             val changed = TextRequestReader.changedValues(draft, merged.suggestion)
             if (changed.isEmpty()) return@withContext null
             TextInterpretationView(
                 values = changed,
-                reason = if (result.meta.reason == ReasonKey.FROM_REQUEST) "request" else "printer"
+                reason = if (settings.meta.reason == ReasonKey.FROM_REQUEST) "request" else "printer"
             )
         }
     }

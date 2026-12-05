@@ -143,6 +143,9 @@ object BrainCodec {
             is BrainResult.Fault -> kv("fault" to r.fault.name, "actions" to r.actions.joinToString(",") { it.name }, *tail)
             is BrainResult.Classification -> kv("kind" to r.kind.name, *tail)
             is BrainResult.ScanName -> null
+            // A question is not an accepted answer: remembering it would teach the model that asking
+            // was the answer to that request.
+            is BrainResult.Ask -> null
         }
     }
 

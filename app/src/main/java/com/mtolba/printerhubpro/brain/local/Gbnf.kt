@@ -28,17 +28,27 @@ object Gbnf {
     /** `"key": 7` with 1 or 2 digits, first digit not zero. Range is checked by the decoder. */
     data class SmallInt(override val key: String) : Field
 
+    /**
+     * `,"key":true`, written exactly like that (no spaces), present or absent. It is an optional tail, so
+     * it must come after every other field, and an object without it stays a valid answer.
+     */
+    data class OptionalTrue(override val key: String) : Field
+
     fun obj(vararg fields: Field): String {
         require(fields.isNotEmpty())
+        val firstTail = fields.indexOfFirst { it is OptionalTrue }.let { if (it < 0) fields.size else it }
+        require(firstTail > 0 && fields.drop(firstTail).all { it is OptionalTrue }) { "optional fields go last" }
         val sb = StringBuilder()
-        val body = fields.mapIndexed { i, f -> "ws " + lit(f.key) + " ws \":\" ws v$i" }.joinToString(" ws \",\" ")
-        sb.append("root ::= \"{\" ").append(body).append(" ws \"}\"\n")
-        fields.forEachIndexed { i, f ->
+        val body = fields.take(firstTail).mapIndexed { i, f -> "ws " + lit(f.key) + " ws \":\" ws v$i" }.joinToString(" ws \",\" ")
+        val tail = fields.drop(firstTail).joinToString("") { " (\",\\\"" + check(it.key) + "\\\":true\")?" }
+        sb.append("root ::= \"{\" ").append(body).append(tail).append(" ws \"}\"\n")
+        fields.take(firstTail).forEachIndexed { i, f ->
             when (f) {
                 is Choice -> {
                     require(f.values.isNotEmpty())
                     sb.append("v$i ::= ").append(f.values.joinToString(" | ") { lit(it) }).append('\n')
                 }
+                is OptionalTrue -> error("unreachable")
                 is SmallInt -> sb.append("v$i ::= [1-9] [0-9]?\n")
                 is Choices -> {
                     require(f.values.isNotEmpty() && f.maxItems in 1..8)

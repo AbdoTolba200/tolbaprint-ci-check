@@ -237,4 +237,80 @@ class BrainTaskCodecTest {
         assertNotNull(task.prompt)
         assertEquals(PrinterOnlineState.ONLINE, testPrinter().online)
     }
+
+    // ---- ask (text job) -----------------------------------------------------------------------
+
+    private val cur = suggestRequest().current   // A4 / AUTO / AUTO / NORMAL / AUTO, copies 1
+
+    private fun textAnswer(extra: String, copies: Int = cur.copies) =
+        FlatJson.parse(
+            "{\"paperSize\": \"${cur.paperSize.name}\", \"colorMode\": \"${cur.colorMode.name}\", " +
+                "\"duplexMode\": \"${cur.duplexMode.name}\", \"quality\": \"${cur.quality.name}\", " +
+                "\"paperSource\": \"${cur.paperSource.name}\", \"copies\": $copies$extra}"
+        )!!
+
+    private fun readText(m: Map<String, Any>) =
+        BrainTaskCodec.decodeSettingsOrAsk(cur, m, ReasonKey.FROM_REQUEST, 0.75f, allowCopies = true)
+
+    @Test fun textAnswerEqualToCurrentPlusAskDecodesAsAskNotNull() {
+        val r = readText(textAnswer(",\"ask\":true")) as BrainResult.Ask
+        assertEquals(cur, r.current)
+        assertNull(r.proposed)
+        assertEquals(BrainSource.LOCAL_MODEL, r.meta.source)
+        assertEquals(ReasonKey.FROM_REQUEST, r.meta.reason)
+    }
+
+    @Test fun textAskWithAChangedValueKeepsItAsProposedAndIsNotAChange() {
+        val r = readText(textAnswer(",\"ask\":true", copies = 5))
+        assertTrue(r is BrainResult.Ask)
+        assertFalse(r is BrainResult.Settings)
+        assertEquals(5, (r as BrainResult.Ask).proposed!!.copies)
+    }
+
+    @Test fun textAskIsClosed() {
+        assertNull(readText(textAnswer(",\"ask\":false")))
+        assertNull(readText(textAnswer(",\"ask\":\"true\"")))
+        assertNull(readText(textAnswer(",\"ask\":true,\"why\":\"x\"")))
+        assertNull(readText(textAnswer(",\"ask\":true,\"ask\":true")))     // duplicate
+        assertNull(readText(textAnswer(",\"ask\":true", copies = 120)))
+        assertNull(readText(mapOf("ask" to true)))
+    }
+
+    @Test fun textAnswerWithoutAskIsUnchanged() {
+        assertNull(readText(textAnswer("")))                                           // still abstains
+        assertTrue(readText(textAnswer("", copies = 3)) is BrainResult.Settings)
+    }
+
+    @Test fun structuredJobStillRejectsAskAndKeepsItsGrammar() {
+        val req = suggestRequest()
+        assertNull(codec.decode(req, settingsJson(quality = "NORMAL").dropLast(1) + ",\"ask\":true}"))
+        assertNull(codec.decode(req, settingsJson(quality = "HIGH").dropLast(1) + ",\"ask\":true}"))
+        assertEquals(BrainTaskCodec.SETTINGS_GRAMMAR, codec.encode(req, emptyList())!!.grammar)
+    }
+
+    @Test fun textGrammarIsTheCopiesGrammarPlusOneOptionalAskTail() {
+        val tail = " (\",\\\"ask\\\":true\")?"
+        val g = BrainTaskCodec.SETTINGS_WITH_COPIES_ASK_GRAMMAR
+        assertTrue(g.contains(tail))
+        assertEquals(BrainTaskCodec.SETTINGS_WITH_COPIES_GRAMMAR, g.replace(tail, ""))
+        listOf(BrainTaskCodec.SETTINGS_GRAMMAR, BrainTaskCodec.SETTINGS_WITH_COPIES_GRAMMAR,
+            BrainTaskCodec.FAULT_GRAMMAR, BrainTaskCodec.CLASSIFY_GRAMMAR).forEach { assertFalse(it.contains("ask")) }
+    }
+
+    @Test fun faultAndClassifyStayStrictWithAsk() {
+        val fault = BrainRequest.ExplainFault(FaultCode.PAPER_JAMMED, testPrinter())
+        assertNull(codec.decode(fault, "{\"actions\": [\"RETRY_LATER\"],\"ask\":true}"))
+        assertNull(codec.decode(BrainRequest.ClassifyDocument(testDoc()), "{\"kind\": \"FORM\",\"ask\":true}"))
+    }
+
+    @Test fun optionalFieldsMustComeLast() {
+        assertTrue(runCatching { Gbnf.obj(Gbnf.OptionalTrue("ask"), Gbnf.Choice("a", listOf("X"))) }.isFailure)
+    }
+
+    @Test fun flatJsonReadsTrueAndNothingElseBoolean() {
+        assertEquals(true, FlatJson.parse("{\"ask\":true}")!!["ask"])
+        assertNull(FlatJson.parse("{\"ask\":false}"))
+        assertNull(FlatJson.parse("{\"ask\":True}"))
+        assertNull(FlatJson.parse("{\"ask\":truex}"))
+    }
 }

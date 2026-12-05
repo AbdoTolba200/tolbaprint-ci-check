@@ -144,6 +144,20 @@ sealed interface BrainResult {
         override val task: TaskType get() = TaskType.SUGGEST_SETTINGS
     }
 
+    /**
+     * The model wants to ask before changing a setting the user already chose. This is never a
+     * settings change: nothing may apply it, and a consumer that does not handle it must not compile
+     * (every `when` over BrainResult is exhaustive on purpose). [proposed] is null when the model kept
+     * every setting as it was, which is what it normally does when it asks.
+     */
+    data class Ask(
+        val current: SettingsChoice,
+        val proposed: SettingsChoice?,
+        override val meta: BrainMeta
+    ) : BrainResult {
+        override val task: TaskType get() = TaskType.SUGGEST_SETTINGS
+    }
+
     data class Fault(
         val fault: FaultCode,
         val actions: List<ActionKey>,

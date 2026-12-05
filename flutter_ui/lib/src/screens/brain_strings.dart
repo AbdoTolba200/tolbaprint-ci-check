@@ -361,6 +361,15 @@ const Map<String, Map<String, String>> _brainStrings = {
   // ---- settings tile text ----
   'ask.tile': {'en': 'Ask about printing', 'ar': 'اسأل عن الطباعة'},
 
+  // ---- one question before overwriting settings the user chose ----
+  // NATIVE REVIEW REQUIRED (UX layer owns these): {what} is "setting value" pairs, e.g. "paper size A4".
+  'overwrite.ask': {
+    'en': 'You set {what}. Change it?',
+    'ar': 'انت مختار {what}. أغيّره؟',
+  },
+  'overwrite.keep': {'en': 'Keep it', 'ar': 'سيبه زي ما هو'},
+  'overwrite.change': {'en': 'Change it', 'ar': 'غيّره'},
+
   // ---- one question when the request left a value open ----
   'clarify.paperSize': {'en': 'Which paper size?', 'ar': 'أنهي مقاس ورق تحب؟'},
   'clarify.colorMode': {

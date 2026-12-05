@@ -209,6 +209,37 @@ class BrainConsentVm {
       );
 }
 
+/// The host asks before overwriting settings the user already chose. Nothing in a
+/// [SuggestionVm] that carries this may be applied until the user answers. The
+/// question's wording is always the app's: host text never reaches the screen.
+class OverwriteAskVm {
+  const OverwriteAskVm({required this.asks, this.keys = const <String>[]});
+
+  const OverwriteAskVm.none()
+      : asks = false,
+        keys = const <String>[];
+
+  final bool asks;
+
+  /// Which of [kSettingKeys] the request would change, when the host knows. Empty means it does not.
+  final List<String> keys;
+
+  /// Tolerant like [ClarificationVm.fromMap]: `true`, or a map with `keys`. Anything else is no ask.
+  factory OverwriteAskVm.fromMap(Object? raw) {
+    if (raw == true) return const OverwriteAskVm(asks: true);
+    if (raw is Map && raw['ask'] == true) {
+      final k = raw['keys'];
+      final out = <String>[
+        if (k is List)
+          for (final e in k)
+            if (kSettingKeys.contains(e?.toString())) e.toString(),
+      ];
+      return OverwriteAskVm(asks: true, keys: out.toSet().toList(growable: false));
+    }
+    return const OverwriteAskVm.none();
+  }
+}
+
 class SuggestionVm {
   const SuggestionVm({
     required this.ok,
@@ -217,6 +248,7 @@ class SuggestionVm {
     this.docKind = '',
     this.clarification = const ClarificationVm.none(),
     this.refusals = const <RefusalVm>[],
+    this.overwriteAsk = const OverwriteAskVm.none(),
   });
 
   const SuggestionVm.none()
@@ -225,7 +257,8 @@ class SuggestionVm {
         reason = '',
         docKind = '',
         clarification = const ClarificationVm.none(),
-        refusals = const <RefusalVm>[];
+        refusals = const <RefusalVm>[],
+        overwriteAsk = const OverwriteAskVm.none();
 
   final bool ok;
 
@@ -244,6 +277,10 @@ class SuggestionVm {
 
   /// Settings the host narrowed or refused, with the reason it gave.
   final List<RefusalVm> refusals;
+
+  /// Set when the host wants to ask before changing settings the user chose.
+  /// [values] then holds only what the host would change, and none of it is applied.
+  final OverwriteAskVm overwriteAsk;
 
   bool get hasValues => ok && values.isNotEmpty;
 
@@ -266,6 +303,7 @@ class SuggestionVm {
       clarification: ClarificationVm.fromMap(
           map?['clarify'] ?? map?['clarification'] ?? map?['ask']),
       refusals: _refusalsOf(map?['refusals'] ?? map?['narrowed']),
+      overwriteAsk: OverwriteAskVm.fromMap(map?['overwriteAsk']),
     );
   }
 }

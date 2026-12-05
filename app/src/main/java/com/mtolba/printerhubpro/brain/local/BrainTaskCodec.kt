@@ -168,6 +168,14 @@ class BrainTaskCodec(
 
         internal val SETTINGS_GRAMMAR: String = Gbnf.obj(*settingsFields(false))
         internal val SETTINGS_WITH_COPIES_GRAMMAR: String = Gbnf.obj(*settingsFields(true))
+
+        /**
+         * The text job's grammar: the six settings plus an optional trailing `,"ask":true`. Only
+         * LocalTextInterpreter uses it. The structured settings job keeps [SETTINGS_GRAMMAR], because
+         * the model was not trained to ask on that prompt.
+         */
+        internal val SETTINGS_WITH_COPIES_ASK_GRAMMAR: String =
+            Gbnf.obj(*settingsFields(true), Gbnf.OptionalTrue("ask"))
         internal val FAULT_GRAMMAR: String =
             Gbnf.obj(Gbnf.Choices("actions", names(ActionKey.values()), MAX_ACTIONS))
         internal val CLASSIFY_GRAMMAR: String = Gbnf.obj(Gbnf.Choice("kind", names(DocKind.values())))
@@ -183,6 +191,43 @@ class BrainTaskCodec(
             "You decide what kind of document a file is from its format and size. Reply with one JSON object only."
 
         /**
+         * The text job: the settings keys, optionally followed by `"ask": true`. With ask the answer is a
+         * question, never a change, so it is returned as [BrainResult.Ask] even when the settings equal
+         * [current] (which is how the model normally asks). Without ask this is exactly [decodeSettings].
+         * Any other key, or ask with any value but true, is null.
+         */
+        internal fun decodeSettingsOrAsk(
+            current: SettingsChoice,
+            m: Map<String, Any>,
+            reason: ReasonKey,
+            confidence: Float,
+            allowCopies: Boolean,
+        ): BrainResult? {
+            if (!m.containsKey("ask")) return decodeSettings(current, m, reason, confidence, allowCopies)
+            if (m["ask"] != true) return null
+            val choice = readChoice(current, m - "ask", allowCopies) ?: return null
+            return BrainResult.Ask(
+                current = current,
+                proposed = choice.takeIf { it != current },
+                meta = BrainMeta(confidence, BrainSource.LOCAL_MODEL, reason),
+            )
+        }
+
+        private fun readChoice(current: SettingsChoice, m: Map<String, Any>, allowCopies: Boolean): SettingsChoice? {
+            val keys = mutableSetOf("paperSize", "colorMode", "duplexMode", "quality", "paperSource")
+            if (allowCopies) keys.add("copies")
+            if (m.keys != keys) return null
+            return SettingsChoice(
+                paperSize = enumOrNull<PaperSize>(m["paperSize"] as? String ?: return null) ?: return null,
+                colorMode = enumOrNull<ColorMode>(m["colorMode"] as? String ?: return null) ?: return null,
+                duplexMode = enumOrNull<DuplexMode>(m["duplexMode"] as? String ?: return null) ?: return null,
+                quality = enumOrNull<PrintQuality>(m["quality"] as? String ?: return null) ?: return null,
+                paperSource = enumOrNull<PaperSource>(m["paperSource"] as? String ?: return null) ?: return null,
+                copies = if (allowCopies) ((m["copies"] as? Int)?.takeIf { it in 1..99 } ?: return null) else current.copies,
+            )
+        }
+
+        /**
          * Reads a settings answer. Shared with the free-text reader. [m] must hold exactly the five settings keys
          * (plus "copies" only when [allowCopies]). Returns null for anything else, including an answer
          * that changes nothing.
@@ -194,17 +239,7 @@ class BrainTaskCodec(
             confidence: Float,
             allowCopies: Boolean = false,
         ): BrainResult.Settings? {
-            val keys = mutableSetOf("paperSize", "colorMode", "duplexMode", "quality", "paperSource")
-            if (allowCopies) keys.add("copies")
-            if (m.keys != keys) return null
-            val choice = SettingsChoice(
-                paperSize = enumOrNull<PaperSize>(m["paperSize"] as? String ?: return null) ?: return null,
-                colorMode = enumOrNull<ColorMode>(m["colorMode"] as? String ?: return null) ?: return null,
-                duplexMode = enumOrNull<DuplexMode>(m["duplexMode"] as? String ?: return null) ?: return null,
-                quality = enumOrNull<PrintQuality>(m["quality"] as? String ?: return null) ?: return null,
-                paperSource = enumOrNull<PaperSource>(m["paperSource"] as? String ?: return null) ?: return null,
-                copies = if (allowCopies) ((m["copies"] as? Int)?.takeIf { it in 1..99 } ?: return null) else current.copies,
-            )
+            val choice = readChoice(current, m, allowCopies) ?: return null
             if (choice == current) return null
             return BrainResult.Settings(choice, BrainMeta(confidence, BrainSource.LOCAL_MODEL, reason))
         }

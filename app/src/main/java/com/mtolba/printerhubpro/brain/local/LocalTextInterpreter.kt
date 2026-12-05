@@ -22,7 +22,11 @@ class LocalTextInterpreter(
     private val maxPromptChars: Int = MAX_PROMPT_CHARS,
 ) : LocalTextProvider {
 
-    override suspend fun interpret(request: LocalTextRequest): BrainResult.Settings? {
+    /** A change only. An ask is not a change, so it reads as no answer here; [interpretOrAsk] carries it. */
+    override suspend fun interpret(request: LocalTextRequest): BrainResult.Settings? =
+        interpretOrAsk(request) as? BrainResult.Settings
+
+    override suspend fun interpretOrAsk(request: LocalTextRequest): BrainResult? {
         if (request.text.isBlank) return null
         val task = try {
             buildTask(request)
@@ -39,7 +43,7 @@ class LocalTextInterpreter(
         if (out !is LocalOutcome.Output || !out.complete) return null
         return try {
             val m = FlatJson.parse(out.text) ?: return null
-            BrainTaskCodec.decodeSettings(
+            BrainTaskCodec.decodeSettingsOrAsk(
                 request.current,
                 m,
                 ReasonKey.FROM_REQUEST,
@@ -59,7 +63,7 @@ class LocalTextInterpreter(
         // line needs new training rows first. The print gate still clamps unsupported values.
         val prompt = JaisPrompt.build(SYSTEM, userBlock(request.current, said))
         if (prompt.length > maxPromptChars) return null
-        return LocalTask("read_request", prompt, BrainTaskCodec.SETTINGS_WITH_COPIES_GRAMMAR, 72, budgetMs)
+        return LocalTask("read_request", prompt, BrainTaskCodec.SETTINGS_WITH_COPIES_ASK_GRAMMAR, 80, budgetMs)
     }
 
     internal fun userBlock(c: SettingsChoice, said: String): String =

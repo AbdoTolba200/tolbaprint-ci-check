@@ -200,11 +200,21 @@ object BrainUiBridge {
         val values = view.values
             .filterKeys { it in TEXT_KEYS }
             .filterValues { it.isNotBlank() && it.length <= 32 }
-        if (values.isEmpty()) return fail("NONE")
+        val ask = view.overwriteAsk
+        // An ask with no proposed values is still an answer: it is the question, and dropping it here
+        // would leave the user's chosen setting silently overwritten by nothing at all.
+        if (values.isEmpty() && ask == null) return fail("NONE")
         return mapOf(
             "ok" to true,
             "values" to values,
-            "reason" to (if (view.reason == "request") "request" else "printer")
+            "reason" to (if (view.reason == "request") "request" else "printer"),
+            // Shape read by SuggestionVm: true for a plain ask, or {ask: true, keys: [...]} when it
+            // names what it would overwrite. false (absent) keeps the old behaviour exactly.
+            "overwriteAsk" to when {
+                ask == null -> false
+                ask.isEmpty() -> true
+                else -> mapOf("ask" to true, "keys" to ask)
+            }
         )
     }
 
@@ -471,7 +481,16 @@ interface BrainUiPort {
 data class SuggestionView(val values: Map<String, String>, val reason: String, val docKind: String? = null)
 
 /** Only enum names and the fields that changed. The request text never comes back. */
-data class TextInterpretationView(val values: Map<String, String>, val reason: String)
+data class TextInterpretationView(
+    val values: Map<String, String>,
+    val reason: String,
+    /**
+     * Non-null when the on-device model wants to ask before overwriting a setting the user already
+     * chose. The list names the keys it would change (empty when it kept every setting as it was).
+     * [values] carries the proposed values so the sheet can say what would change; nothing is applied.
+     */
+    val overwriteAsk: List<String>? = null
+)
 
 data class FaultView(val faultKey: String, val actionKeys: List<String>)
 

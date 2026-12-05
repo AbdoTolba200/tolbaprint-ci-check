@@ -2,7 +2,7 @@ package com.mtolba.printerhubpro.brain.local
 
 /**
  * Strict reader for the one JSON shape the model is allowed to produce: a flat object whose values are
- * plain strings (no escapes), small integers, or arrays of plain strings. Anything else returns null.
+ * plain strings (no escapes), small integers, the literal true, or arrays of plain strings. Anything else returns null.
  * Written by hand so it runs in plain JVM unit tests (android.jar's org.json is stubbed there) and so it
  * rejects duplicates and trailing text instead of guessing.
  */
@@ -54,6 +54,7 @@ object FlatJson {
                     }
                     items
                 }
+                s.startsWith("true", i) -> { i += 4; true }
                 s[i] in '0'..'9' -> {
                     val start = i
                     while (i < s.length && s[i] in '0'..'9') i++

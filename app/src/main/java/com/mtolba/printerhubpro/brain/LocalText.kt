@@ -58,6 +58,13 @@ class LocalTextRequest(
 /** An on-device model that reads [LocalTextRequest]. Must never use the network. Null = abstain. */
 interface LocalTextProvider {
     suspend fun interpret(request: LocalTextRequest): BrainResult.Settings?
+
+    /**
+     * Like [interpret], but may answer with [BrainResult.Ask] (a question about a setting the user already
+     * chose). The default never asks, so a provider that predates ask behaves exactly as before. An Ask must
+     * never be applied as a change.
+     */
+    suspend fun interpretOrAsk(request: LocalTextRequest): BrainResult? = interpret(request)
 }
 
 /**

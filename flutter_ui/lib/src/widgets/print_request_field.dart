@@ -76,6 +76,10 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
   _Outcome _outcome = _Outcome.none;
   List<RefusalVm> _refusals = const <RefusalVm>[];
   ClarificationVm _clarify = const ClarificationVm.none();
+  // An open question about overwriting settings the user chose. While it is set
+  // nothing is applied; Keep, or leaving it unanswered, changes nothing.
+  OverwriteAskVm _ask = const OverwriteAskVm.none();
+  Map<String, String> _askProposed = const <String, String>{};
   bool _busy = false;
   TextDirection? _dir;
 
@@ -95,6 +99,8 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       _outcome = _Outcome.none;
       _refusals = const <RefusalVm>[];
       _clarify = const ClarificationVm.none();
+      _ask = const OverwriteAskVm.none();
+      _askProposed = const <String, String>{};
     }
   }
 
@@ -132,6 +138,8 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       // A new request replaces the last one: its Undo must not outlive it.
       _previous = const <String, String>{};
       _applied = const <String, String>{};
+      _ask = const OverwriteAskVm.none();
+      _askProposed = const <String, String>{};
     });
     SuggestionVm s;
     try {
@@ -151,6 +159,23 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
       return;
     }
     final current = widget.readCurrent();
+    if (s.overwriteAsk.asks) {
+      // The host is asking, not answering: apply nothing, whatever values came with it.
+      final proposed = <String, String>{
+        for (final e in s.values.entries)
+          if (e.key != 'copies' && current[e.key] != e.value && _optionsFor(e.key).any((o) => o.id == e.value))
+            e.key: e.value,
+      };
+      setState(() {
+        _busy = false;
+        _refusals = const <RefusalVm>[];
+        _clarify = const ClarificationVm.none();
+        _outcome = _Outcome.none;
+        _ask = s.overwriteAsk;
+        _askProposed = proposed;
+      });
+      return;
+    }
     final diff = <String, String>{};
     final refusals = <RefusalVm>[];
     var offeredAny = false;
@@ -231,6 +256,42 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
     }).toList(growable: false);
     if (offered.isEmpty) return const ClarificationVm.none();
     return ClarificationVm(key: c.key, options: offered);
+  }
+
+  /// "Keep": the settings stay as they are. Nothing was applied, so there is nothing to undo.
+  void _keep() {
+    setState(() {
+      _ask = const OverwriteAskVm.none();
+      _askProposed = const <String, String>{};
+    });
+  }
+
+  /// "Change": the only way an ask applies anything, and only the values the host proposed
+  /// that this printer offers. Undo puts the old values back.
+  void _change() {
+    if (!_ask.asks || _askProposed.isEmpty) return;
+    final current = widget.readCurrent();
+    final diff = Map<String, String>.of(_askProposed);
+    _previous = {for (final k in diff.keys) k: current[k] ?? ''};
+    _applied = Map<String, String>.of(diff);
+    widget.onApply(diff);
+    setState(() {
+      _ask = const OverwriteAskVm.none();
+      _askProposed = const <String, String>{};
+      _outcome = _Outcome.applied;
+    });
+  }
+
+  /// What would be overwritten, in the user's own words: the setting and the value they chose.
+  /// When the host named no setting, all of them, so nothing is hidden.
+  String _askWhat(String lang, Map<String, String> current) {
+    final keys = _ask.keys.isNotEmpty ? _ask.keys : kSettingKeys.where((k) => (current[k] ?? '').isNotEmpty).toList();
+    return keys.map((k) {
+      final name = settingText(lang, k);
+      final v = current[k] ?? '';
+      final label = _optionsFor(k).where((o) => o.id == v).map((o) => o.label).firstOrNull ?? v;
+      return '${name.isEmpty ? k : name} $label';
+    }).join(' · ');
   }
 
   /// One tap on an answer: set the value the user picked and put the question
@@ -340,6 +401,39 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
           ),
           if (_refusals.isNotEmpty)
             RefusalLine(languageCode: lang, refusals: _refusals),
+          if (_ask.asks)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                child: Column(
+                  key: const Key('request-ask'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bs(lang, 'overwrite.ask').replaceAll('{what}', _askWhat(lang, widget.readCurrent())),
+                      key: const Key('request-ask-text'),
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      TextButton(
+                        key: const Key('request-ask-keep'),
+                        onPressed: _keep,
+                        child: Text(bs(lang, 'overwrite.keep')),
+                      ),
+                      if (_askProposed.isNotEmpty)
+                        TextButton(
+                          key: const Key('request-ask-change'),
+                          onPressed: _change,
+                          child: Text(bs(lang, 'overwrite.change')),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
           if (_clarify.asks)
             ClarifyQuestion(
               languageCode: lang,

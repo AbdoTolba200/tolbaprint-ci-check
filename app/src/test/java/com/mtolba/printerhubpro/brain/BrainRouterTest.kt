@@ -179,4 +179,60 @@ class BrainRouterTest {
         runBlocking { r.route(req) }
         assertEquals(1, cloud.calls)
     }
+
+    // ---- ask (text path) ----------------------------------------------------------------------
+    // ADAPT: textRequest() is whatever the existing text-route tests use to build a LocalTextRequest
+    // that the rules reader does not understand (so rules stay below the bar and the model is read).
+
+    private fun askProvider(result: BrainResult?) = object : LocalTextProvider {
+        override suspend fun interpret(request: LocalTextRequest): BrainResult.Settings? = result as? BrainResult.Settings
+        override suspend fun interpretOrAsk(request: LocalTextRequest): BrainResult? = result
+    }
+
+    private fun textRouter(p: LocalTextProvider, gate: SuggestionGate = PASS_ALL) =
+        BrainRouter(RulesProvider(), null, null, gate, consent, memory, env, Budgets(300, 300, 1000), localText = p)
+
+    private fun askFor(r: LocalTextRequest, source: BrainSource = BrainSource.LOCAL_MODEL, current: SettingsChoice = r.current) =
+        BrainResult.Ask(current, null, BrainMeta(0.75f, source, ReasonKey.FROM_REQUEST))
+
+    @Test fun routeTextOrAskReturnsTheQuestionInsteadOfNoChange() {
+        val r = textRequest()
+        val out = runBlocking { textRouter(askProvider(askFor(r))).routeTextOrAsk(r) }
+        assertTrue(out is BrainResult.Ask)
+    }
+
+    @Test fun routeTextNeverAppliesAnAsk() {
+        val r = textRequest()
+        val out = runBlocking { textRouter(askProvider(askFor(r))).routeText(r) }
+        assertEquals(r.current, out.suggestion)
+        assertEquals(ReasonKey.NO_CHANGE, out.meta.reason)
+    }
+
+    @Test fun askBypassesTheGateButNeedsTheRequestsOwnBaselineAndTheDevice() {
+        val r = textRequest()
+        val rejectAll = SuggestionGate { _, _ -> null }
+        assertTrue(runBlocking { textRouter(askProvider(askFor(r)), rejectAll).routeTextOrAsk(r) } is BrainResult.Ask)
+        val other = r.current.copy(quality = com.mtolba.printerhubpro.model.PrintQuality.DRAFT)
+        assertTrue(runBlocking { textRouter(askProvider(askFor(r, current = other))).routeTextOrAsk(r) } !is BrainResult.Ask)
+        assertTrue(runBlocking { textRouter(askProvider(askFor(r, source = BrainSource.CLOUD))).routeTextOrAsk(r) } !is BrainResult.Ask)
+    }
+
+    @Test fun textRouteWithoutAskIsUnchanged() {
+        val r = textRequest()
+        val change = BrainResult.Settings(r.current.copy(copies = 4), BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST))
+        val out = runBlocking { textRouter(askProvider(change)).routeText(r) }
+        assertEquals(4, out.suggestion.copies)
+    }
+
+    @Test fun providerWithoutAskSupportNeverAsks() {
+        val legacy = object : LocalTextProvider {
+            override suspend fun interpret(request: LocalTextRequest): BrainResult.Settings? = null
+        }
+        assertTrue(runBlocking { legacy.interpretOrAsk(textRequest()) } == null)
+    }
+
+    @Test fun structuredRouteDropsAnAsk() {
+        val local = FakeProvider(BrainSource.LOCAL_MODEL) { BrainResult.Ask(req.current, null, BrainMeta(0.7f, BrainSource.LOCAL_MODEL, ReasonKey.DOC_TYPE_DEFAULT)) }
+        assertTrue(route(router(local = local)) is BrainResult.Settings)
+    }
 }

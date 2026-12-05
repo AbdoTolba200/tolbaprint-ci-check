@@ -83,7 +83,19 @@ class BrainRouter(
      * and nothing is remembered, so the text is not stored anywhere. The answer goes through the
      * same gate as any settings suggestion. Silent fallback: worst case is "no change".
      */
-    suspend fun routeText(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult.Settings {
+    suspend fun routeText(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult.Settings =
+        routeTextOrAsk(request, callGate) as? BrainResult.Settings
+            // An Ask is not a change: this entry point can only say "no change", so nothing is applied.
+            ?: BrainResult.Settings(request.current, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE))
+
+    /**
+     * [routeText], except that an on-device ask comes back as [BrainResult.Ask] instead of being read as
+     * "no change". The ask ends the route and outranks a weaker rules change, so a chosen setting is not
+     * overwritten without the user being asked. It skips [SuggestionGate] (nothing to apply); instead it
+     * must be on-device and carry the request's own current settings as its baseline.
+     * Rules with confidence at or above [sufficientConfidence] still return before the model is read.
+     */
+    suspend fun routeTextOrAsk(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult {
         val structured = request.structuredRequest()
         val noChange = BrainResult.Settings(request.current, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE))
         if (request.text.isBlank) return noChange
@@ -103,13 +115,16 @@ class BrainRouter(
         val timeoutMs = minOf(budgets.localMs, budgets.totalMs - (env.nowMs() - start))
         if (timeoutMs <= 0L) return best
         val answer = try {
-            withTimeoutOrNull(timeoutMs) { model.interpret(request) }
+            withTimeoutOrNull(timeoutMs) { model.interpretOrAsk(request) }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
             null
         } catch (e: Exception) {
             null
         } ?: return best
+        if (answer is BrainResult.Ask) {
+            return if (answer.meta.source == BrainSource.LOCAL_MODEL && answer.current == request.current) answer else best
+        }
         if (answer.meta.source != BrainSource.LOCAL_MODEL) return best
         val gated = try {
             callGate.validate(structured, answer) as? BrainResult.Settings
@@ -208,6 +223,9 @@ class BrainRouter(
         } ?: return null
         // A provider may not claim another source or answer another task.
         if (answer.meta.source != provider.source || answer.task != request.task) return null
+        // The structured job is not trained to ask and has nothing chosen to protect (its baseline is the
+        // default draft). An Ask here is dropped: it is never applied and never reaches the gate.
+        if (answer is BrainResult.Ask) return null
         return try {
             callGate.validate(request, answer)
         } catch (e: Exception) {

@@ -15,6 +15,8 @@ object StructuralGate : SuggestionGate {
             is BrainResult.Classification -> result
             // Settings are never accepted here: only a gate that runs the print validators may pass them.
             is BrainResult.Settings -> null
+            // An ask is a question, not an answer to validate. Nothing to pass on, nothing to apply.
+            is BrainResult.Ask -> null
         }
     }
 }
