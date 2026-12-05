@@ -125,27 +125,64 @@ private fun looksLikePlainText(bytes: ByteArray): Boolean {
  * Spec 42.4/H9: what the LAN channel did, so the caller can tell "nothing is on this network"
  * apart from "the search stopped early" and "the search never ran".
  */
+/**
+ * What the sweep actually covered.
+ *
+ * A range derived from a network that is not a /24 is the /24 that contains the phone's address, so the
+ * sweep is narrower than the network (a /16) or reaches past it (a /25). A partial scan must not read as
+ * a full one, so the result carries the range and whether it was narrowed.
+ */
+data class SweepCoverage(
+    val prefix: String,
+    val startHost: Int,
+    val endHost: Int,
+    /** "override" | "stored" | "derived" — where the range came from. */
+    val source: String,
+    /** The interface the range was derived from; blank for an override or a stored range. */
+    val interfaceName: String,
+    val interfaceAddress: String,
+    /** The interface's own prefix length (24 for a /24). 0 when the range was not derived. */
+    val interfacePrefixLength: Int,
+    /** True when the interface is not a /24: this sweep covers part of its network, or more than it. */
+    val narrowed: Boolean
+)
+
 data class LanSweep(
     val devices: List<PrinterDevice>,
-    /** The engine refused the sweep; nothing was scanned. */
+    /** The sweep did not run; nothing was scanned. */
     val refused: Boolean = false,
-    /** The engine's refusal code (NETWORK_NEEDS_CONFIRMATION, NOTICE_NOT_ACKNOWLEDGED, ...). */
+    /** Why it did not run: the engine's refusal code, or NO_USABLE_INTERFACE / ENGINE_UNAVAILABLE / SUBNET_CHOICE_FAILED. */
     val refusalCode: String = "",
     /** The sweep's deadline stopped it before every host in range was checked. */
     val truncated: Boolean = false,
     val hostsInRange: Int = 0,
-    val hostsNotReached: Int = 0
+    val hostsNotReached: Int = 0,
+    /** The engine's own detail for a refusal (for NO_USABLE_INTERFACE: why there was no range). */
+    val refusalDetail: String = "",
+    /** What the sweep covered. Null only when no sweep ran. */
+    val coverage: SweepCoverage? = null
 )
 
-/** The Compose screen's sentence for a sweep that did not run or did not finish (Arabic UI). */
+/** The Compose screen's sentence for a sweep that did not run or did not cover the whole network (Arabic UI). */
 fun sweepSentenceSuffix(report: LanSweep?): String {
     if (report == null) return ""
-    if (report.refused) return "\nلم يبدأ البحث (${report.refusalCode.ifBlank { "NO_SESSION" }})."
-    if (report.truncated) {
-        return "\nتوقف البحث قبل فحص ${report.hostsNotReached} من ${report.hostsInRange} عنوانًا؛ قد تكون بعض الطابعات غير ظاهرة."
+    if (report.refused) {
+        val detail = report.refusalDetail.ifBlank { report.refusalCode.ifBlank { "NO_SESSION" } }
+        return "\nلم يبدأ البحث ($detail)."
     }
-    return ""
+    val parts = mutableListOf<String>()
+    if (report.truncated) {
+        parts += "توقف البحث قبل فحص ${report.hostsNotReached} من ${report.hostsInRange} عنوانًا؛ قد تكون بعض الطابعات غير ظاهرة."
+    }
+    val coverage = report.coverage
+    if (coverage != null && coverage.narrowed) {
+        // A /16 network is swept one /24 at a time: the sentence says which, whether or not anything
+        // was found, so a partial scan never reads as "no printers on the network".
+        parts += "فُحص ${coverage.prefix}.${coverage.startHost}-${coverage.endHost} فقط من شبكة /${coverage.interfacePrefixLength} على ${coverage.interfaceName}؛ قد تكون بعض الطابعات خارج هذا النطاق."
+    }
+    return if (parts.isEmpty()) "" else "\n" + parts.joinToString(" ")
 }
+
 
 object PrinterNetworkTools {
     private val bluetoothSppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -327,28 +364,75 @@ object PrinterNetworkTools {
      * into a different sweep), bounds and paces the connections, and returns the hosts that answered. Kotlin then
      * probes those hosts, which is the next thing to move. A refusal returns no devices and is logged with the
      * engine's own code, so "nothing found" and "not allowed to look" stay different states.
+     *
+     * The range itself is not Kotlin's: `RustNetBridge.chooseSubnet` answers it from the settings and the
+     * interface list Android reports. No range means no sweep, with a code that says which.
      */
     suspend fun scanSubnet(
+        context: Context,
         settings: AppSettings,
         networkKind: String,
         networkConfirmed: Boolean,
         noticeAcknowledged: Boolean
     ): LanSweep = coroutineScope {
-        val subnet = settings.defaultSubnet.trim().trimEnd('.')
-        android.util.Log.d(
-            "PrinterNetworkTools",
-            "Starting LAN sweep: $subnet.${settings.scanStart}-${settings.scanEnd} kind=$networkKind confirmed=$networkConfirmed noticeAcknowledged=$noticeAcknowledged"
-        )
-        val sweep = RustNetBridge.startDiscovery(
-            subnet = subnet,
+        // 42.4: which range to sweep is the engine's decision (discovery::subnet_choice). Kotlin
+        // enumerates the interfaces and passes them with the settings; it does no range arithmetic of
+        // its own, because a second answer here is the defect this replaces.
+        val interfacesJson = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
+        val choice = RustNetBridge.chooseSubnet(
+            overridePrefix = "",
+            storedPrefix = settings.defaultSubnet,
             startHost = settings.scanStart,
             endHost = settings.scanEnd,
+            interfacesJson = interfacesJson
+        )
+        val range = choice.range
+        if (range == null) {
+            // "There is no network to scan" is an answer, and a refusal keeps it different from an
+            // empty network on screen.
+            val code = when {
+                choice.engineUnavailable -> "ENGINE_UNAVAILABLE"
+                choice.failure.isNotBlank() -> "SUBNET_CHOICE_FAILED"
+                else -> "NO_USABLE_INTERFACE"
+            }
+            android.util.Log.w(
+                "PrinterNetworkTools",
+                "LAN sweep not started: $code ${choice.noRangeReason} ${choice.noRangeInterface}".trim()
+            )
+            return@coroutineScope LanSweep(
+                devices = emptyList(),
+                refused = true,
+                refusalCode = code,
+                refusalDetail = choice.noRangeReason
+            )
+        }
+        android.util.Log.d(
+            "PrinterNetworkTools",
+            "Starting LAN sweep: ${range.prefix}.${range.startHost}-${range.endHost} source=${range.source}" +
+                " interface=${range.interfaceName} notA24=${range.interfacePrefixIsNotA24}" +
+                " kind=$networkKind confirmed=$networkConfirmed noticeAcknowledged=$noticeAcknowledged"
+        )
+        val coverage = SweepCoverage(
+            prefix = range.prefix,
+            startHost = range.startHost,
+            endHost = range.endHost,
+            source = range.source,
+            interfaceName = range.interfaceName,
+            interfaceAddress = range.interfaceAddress,
+            interfacePrefixLength = range.interfacePrefixLength,
+            narrowed = range.interfacePrefixIsNotA24
+        )
+        val sweep = RustNetBridge.startDiscovery(
+            subnet = range.prefix,
+            startHost = range.startHost,
+            endHost = range.endHost,
             timeoutMs = settings.timeoutMs,
             profile = "balanced",
             networkKind = networkKind,
             networkConfirmed = networkConfirmed,
             noticeAcknowledged = noticeAcknowledged
         )
+
         if (!sweep.ok) {
             val code = sweep.refusalCode.ifBlank { "NO_SESSION" }
             android.util.Log.w("PrinterNetworkTools", "LAN sweep refused by the engine: $code")
@@ -433,7 +517,8 @@ object PrinterNetworkTools {
                 .sortedBy { it.ip },
             truncated = sweep.truncated,
             hostsInRange = sweep.hostsInRange,
-            hostsNotReached = sweep.hostsNotReached
+            hostsNotReached = sweep.hostsNotReached,
+            coverage = coverage
         )
     }
 

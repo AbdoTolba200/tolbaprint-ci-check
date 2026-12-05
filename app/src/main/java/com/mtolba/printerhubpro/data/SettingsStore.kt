@@ -362,7 +362,8 @@ class SettingsStore(private val context: Context) {
     private fun Preferences.toSettings(): AppSettings {
         return AppSettings(
             darkMode = this[Keys.darkMode] ?: false,
-            defaultSubnet = this[Keys.defaultSubnet] ?: "192.168.1",
+            // Blank, not "192.168.1": an unset subnet is derived from the live network by the engine.
+            defaultSubnet = this[Keys.defaultSubnet] ?: "",
             scanStart = repairedScanStart(this[Keys.scanStart]),
             scanEnd = repairedScanEnd(this[Keys.scanEnd]),
             timeoutMs = this[Keys.timeoutMs] ?: 350,

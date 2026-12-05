@@ -73,6 +73,7 @@ object AndroidDiscoveryTools {
             addAll(safeDiscover("LAN") {
                 if (settings.lanDiscoveryEnabled) {
                     val sweep = PrinterNetworkTools.scanSubnet(
+                        context = context,
                         settings = settings,
                         networkKind = trust.sweepNetworkKind,
                         networkConfirmed = trust.networkConfirmed,
