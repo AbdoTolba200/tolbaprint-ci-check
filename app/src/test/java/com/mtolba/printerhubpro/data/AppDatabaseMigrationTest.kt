@@ -410,7 +410,13 @@ class AppDatabaseMigrationTest {
         val statements = mutableListOf<String>()
         for (i in 0 until entities.length()) {
             val entity = entities.getJSONObject(i)
-            statements += entity.getString("createSql")
+            // The table's own createSql carries the placeholder too: CREATE TABLE IF NOT EXISTS `${TABLE_NAME}`.
+            // Without this substitution the fixture creates a table literally named ${TABLE_NAME} and every
+            // index on the real table then fails with "no such table: main.print_jobs".
+            statements += entity.getString("createSql").replace(
+                "\${TABLE_NAME}",
+                entity.getString("tableName"),
+            )
             val indices = entity.optJSONArray("indices") ?: continue
             for (j in 0 until indices.length()) {
                 val index = indices.getJSONObject(j)
