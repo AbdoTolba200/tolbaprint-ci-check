@@ -17,8 +17,13 @@ import 'package:flutter/material.dart';
 /// gets no animation either. It is shown with its unconfirmed marker instead, which is the honest thing
 /// to draw about a fix that has not been verified.
 ///
-/// Accessibility: when the platform asks for reduced motion the widget draws the finished frame and
-/// does not move. The text of the fix is always complete without this widget, so nothing is lost.
+/// Accessibility: when the platform asks for reduced motion nothing moves. That is enforced twice, on
+/// purpose: the controller is never started and is stopped if it was already running, and the moving
+/// branch is not built at all. A controller that runs behind a still frame is a widget that starts
+/// animating the moment someone forgets the guard, and a built [AnimatedBuilder] is a frame source
+/// whether or not it currently changes anything.
+///
+/// The text of the fix is always complete without this widget, so nothing is lost in either mode.
 class FaultFixAnimation extends StatefulWidget {
   const FaultFixAnimation({
     super.key,
@@ -40,6 +45,12 @@ class FaultFixAnimation extends StatefulWidget {
     'service',
   };
 
+  /// The widget's own frame, present in both modes so a caller can find it either way.
+  static const Key frameKey = Key('fault-fix-animation');
+
+  /// The still frame drawn under reduced motion. Absent while the animation moves.
+  static const Key stillKey = Key('fault-fix-still');
+
   @override
   State<FaultFixAnimation> createState() => _FaultFixAnimationState();
 }
@@ -50,25 +61,44 @@ class _FaultFixAnimationState extends State<FaultFixAnimation> with SingleTicker
     duration: const Duration(milliseconds: 2600),
   );
 
-  @override
-  void initState() {
-    super.initState();
-    if (FaultFixAnimation.drawable.contains(widget.appAction)) {
-      // Played once and then held. An animation that loops under a five-step fix competes with the
-      // text the user is reading, and the fix is the text, not the picture.
+  /// Whether the platform asked for reduced motion. Known only after the first dependency change, because
+  /// [MediaQuery] is not available in [initState].
+  bool _still = false;
+
+  bool get _drawable => FaultFixAnimation.drawable.contains(widget.appAction);
+
+  /// Starts, stops or parks the controller to match what is on screen right now.
+  ///
+  /// Called from [didChangeDependencies] as well as [initState]'s replacement below, so a settings change
+  /// while the panel is open takes effect: reduced motion turned on stops a running animation, and turned
+  /// off starts one that had never run.
+  void _syncMotion() {
+    if (_still || !_drawable) {
+      if (_controller.isAnimating) _controller.stop();
+      return;
+    }
+    if (!_controller.isAnimating && _controller.value == 0) {
+      // Played once and then held. An animation that loops under a five-step fix competes with the text
+      // the user is reading, and the fix is the text, not the picture.
       _controller.forward();
     }
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncMotion();
+  }
+
+  @override
   void didUpdateWidget(FaultFixAnimation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final drawable = FaultFixAnimation.drawable.contains(widget.appAction);
-    if (!drawable) {
+    if (oldWidget.appAction != widget.appAction) {
       _controller.stop();
-    } else if (oldWidget.appAction != widget.appAction) {
-      _controller.forward(from: 0);
+      _controller.value = 0;
     }
+    _syncMotion();
   }
 
   @override
@@ -79,32 +109,49 @@ class _FaultFixAnimationState extends State<FaultFixAnimation> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    if (!FaultFixAnimation.drawable.contains(widget.appAction)) {
+    if (!_drawable) {
+      // Nothing at all: no frame, no painter, no controller driving anything.
       return const SizedBox.shrink();
     }
     final scheme = Theme.of(context).colorScheme;
-    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final painter = _FixPainter(
-      action: widget.appAction,
-      color: scheme.primary,
-      muted: scheme.onSurfaceVariant,
-    );
+    final Widget frame;
+    if (_still) {
+      // The finished frame, drawn once. No AnimatedBuilder in this branch: a builder that exists is a
+      // frame source, and the point of reduced motion is that nothing here is one.
+      frame = CustomPaint(
+        key: FaultFixAnimation.stillKey,
+        painter: _FixPainter(
+          action: widget.appAction,
+          color: scheme.primary,
+          muted: scheme.onSurfaceVariant,
+          progress: 1,
+        ),
+      );
+    } else {
+      frame = AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => CustomPaint(
+          painter: _FixPainter(
+            action: widget.appAction,
+            color: scheme.primary,
+            muted: scheme.onSurfaceVariant,
+            progress: _controller.value,
+          ),
+        ),
+      );
+    }
     return Semantics(
       label: widget.appAction,
       child: GestureDetector(
-        key: const Key('fault-fix-animation'),
+        key: FaultFixAnimation.frameKey,
         behavior: HitTestBehavior.opaque,
         // Tapping replays it. That is the only way it ever moves a second time: it never loops on its own.
-        onTap: still ? null : () => _controller.forward(from: 0),
+        // Under reduced motion there is no tap target at all, so nothing can start it.
+        onTap: _still ? null : () => _controller.forward(from: 0),
         child: SizedBox(
           height: widget.height,
           width: double.infinity,
-          child: still
-              ? CustomPaint(painter: painter..progress = 0.75)
-              : AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) => CustomPaint(painter: painter..progress = _controller.value),
-                ),
+          child: frame,
         ),
       ),
     );
@@ -112,12 +159,17 @@ class _FaultFixAnimationState extends State<FaultFixAnimation> with SingleTicker
 }
 
 class _FixPainter extends CustomPainter {
-  _FixPainter({required this.action, required this.color, required this.muted});
+  const _FixPainter({
+    required this.action,
+    required this.color,
+    required this.muted,
+    required this.progress,
+  });
 
   final String action;
   final Color color;
   final Color muted;
-  double progress = 0;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -200,5 +252,8 @@ class _FixPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FixPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.action != action || oldDelegate.color != color;
+      oldDelegate.progress != progress ||
+      oldDelegate.action != action ||
+      oldDelegate.color != color ||
+      oldDelegate.muted != muted;
 }

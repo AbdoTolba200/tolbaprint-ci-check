@@ -145,17 +145,6 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                 ),
               ],
             ],
-            // What to offer after the first fix: "that did not work", the fixes already tried, and the
-            // web answer marked unconfirmed once the maker's table has nothing left. The first fix above
-            // stays drawn: this block adds below it and never replaces it.
-            if (_result.hasDbAnswer)
-              FaultEscalationBlock(
-                key: const Key('fault-escalation'),
-                bridge: widget.bridge,
-                jobId: widget.jobId,
-                printerId: widget.printerId,
-                firstFixKey: _result.dbRecordRef,
-              ),
             if (guideForFault(
               _result.faultKey,
               category: _printer == null
@@ -175,6 +164,24 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                 ),
               ),
             ],
+            // What to offer after the first fix: "that did not work", the fixes already tried, and the
+            // web answer marked unconfirmed once the maker's table has nothing left. The first fix above
+            // stays drawn: this block adds below it and never replaces it.
+            //
+            // It sits last, after the steps and after the guide button, because of what the button says.
+            // "That did not work" is only true of something he has already tried, so nothing that offers
+            // it may appear above the fix it refers to - an action that says the fix failed before it was
+            // attempted is a fake state, and it also invites him to skip the fix and go straight to the
+            // next one. Reading order is: the brain's line, the maker's words, the maker's steps, the
+            // guide, and only then the offer to move on.
+            if (_result.hasDbAnswer)
+              FaultEscalationBlock(
+                key: const Key('fault-escalation'),
+                bridge: widget.bridge,
+                jobId: widget.jobId,
+                printerId: widget.printerId,
+                firstFixKey: _result.dbRecordRef,
+              ),
           ],
         ),
       ),
