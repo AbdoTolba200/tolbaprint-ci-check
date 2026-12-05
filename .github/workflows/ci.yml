@@ -237,11 +237,20 @@ jobs:
             status=red
           fi
           found=0
+          # ABI splits are on (app/build.gradle: splits.abi includes armeabi-v7a, arm64-v8a and x86_64),
+          # so assembleDebug writes one APK per ABI. This loop used to copy every one of them onto the same
+          # name, so the last alphabetically - x86_64 - overwrote the others and the run published an
+          # emulator-only APK as if it were the app. The ABI now stays in the name.
           for apk in app/build/outputs/apk/debug/*.apk; do
             [ -e "$apk" ] || continue
             found=1
-            cp "$apk" "/tmp/app-debug-${GITHUB_SHA::8}-${status}.apk"
-            echo "$apk -> /tmp/app-debug-${GITHUB_SHA::8}-${status}.apk"
+            base=$(basename "$apk" .apk)
+            abi=${base#app-}
+            abi=${abi%-debug}
+            if [ "$abi" = "$base" ] || [ "$abi" = "debug" ]; then abi=universal; fi
+            dest="/tmp/app-debug-${GITHUB_SHA::8}-${abi}-${status}.apk"
+            cp "$apk" "$dest"
+            echo "$apk -> $dest"
           done
           [ "$found" = 1 ] || echo "::warning title=No debug APK built::the assemble step produced no apk, so there is nothing to install on the rig"
       - name: Upload debug APK
@@ -289,7 +298,12 @@ jobs:
         run: |
           set -euo pipefail
           ls -l /tmp/apk
-          apk=$(ls /tmp/apk/app-debug-*.apk | head -1)
+          # The emulator is x86_64, so the rig installs the x86_64 split and not whichever file sorts first.
+          apk=$(ls /tmp/apk/app-debug-*-x86_64-*.apk 2>/dev/null | head -1 || true)
+          if [ -z "${apk:-}" ]; then
+            echo "::error title=No x86_64 APK to install::the artifact has no app-debug-*-x86_64-*.apk, so the rig cannot run. Files: $(ls /tmp/apk)"
+            exit 1
+          fi
           echo "APK=$apk" >> "$GITHUB_ENV"
           echo "apk: $apk ($(stat -c%s "$apk") bytes)"
           # Fail loudly rather than sweep an empty network: a rig with no printers produces a discovery
