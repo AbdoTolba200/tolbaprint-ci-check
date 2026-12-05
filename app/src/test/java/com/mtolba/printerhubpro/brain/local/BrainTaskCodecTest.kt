@@ -271,7 +271,8 @@ class BrainTaskCodecTest {
         assertNull(readText(textAnswer(",\"ask\":false")))
         assertNull(readText(textAnswer(",\"ask\":\"true\"")))
         assertNull(readText(textAnswer(",\"ask\":true,\"why\":\"x\"")))
-        assertNull(readText(textAnswer(",\"ask\":true,\"ask\":true")))     // duplicate
+        // A duplicate ask cannot be a Map (and textAnswer parses with FlatJson, which rejects it), so the closure is at parse.
+        assertNull(FlatJson.parse("{\"ask\":true,\"ask\":true}"))
         assertNull(readText(textAnswer(",\"ask\":true", copies = 120)))
         assertNull(readText(mapOf("ask" to true)))
     }

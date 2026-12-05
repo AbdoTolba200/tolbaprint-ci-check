@@ -20,6 +20,9 @@ import com.mtolba.printerhubpro.faults.web.WebFixStatus
  *     printer's own reachability: those are different facts and the panel must not confuse them.
  *  3. If it does not and the phone is online, the web is asked once. A web answer is marked `web` and
  *     carries only the steps a person can act on; a note on the page stays a note.
+ *  4. If the user then says the web fix did not work (its key, [WEB_PREFIX] + the record ref, is in `tried`),
+ *     the answer is `exhausted`: nothing is fetched again and the panel hands off to the maker's support.
+ *     Without this step the same web fix is offered again on every press and the flow never ends.
  *
  * It never throws and never invents: an answer it cannot build is `no_fix` or `unsupported`, both of
  * which the panel shows as "no fix found" beside the support hand-off.
@@ -50,6 +53,10 @@ class FaultNextFix(
 
         if (answer == null) return reply(status = UNSUPPORTED, moreLocalFixes = false)
 
+        // The web fix for this record was offered and the user said it did not work. This is checked before
+        // the connection on purpose: being offline now does not change that every fix has been tried.
+        if (WEB_PREFIX + answer.recordRef in triedRefs) return reply(status = EXHAUSTED, moreLocalFixes = false)
+
         if (!online()) return reply(status = OFFLINE, moreLocalFixes = false)
 
         val query = queryOf(answer.record)
@@ -71,7 +78,7 @@ class FaultNextFix(
                     reply(
                         status = FOUND,
                         source = SOURCE_WEB,
-                        fixKey = "web|" + answer.recordRef,
+                        fixKey = WEB_PREFIX + answer.recordRef,
                         meaningEn = result.detail.orEmpty(),
                         meaningAr = result.detail.orEmpty(),
                         stepsEn = actionable,
@@ -124,6 +131,22 @@ class FaultNextFix(
         const val NO_FIX = "no_fix"
         const val OFFLINE = "offline"
         const val UNSUPPORTED = "unsupported"
+        const val EXHAUSTED = "exhausted"
+        const val WEB_PREFIX = "web|"
+        private const val MAX_KEYS = 32
+        private const val MAX_KEY_LENGTH = 256
+
+        /**
+         * The `tried` list from the channel. Fix keys are the table's own refs ("vendor|family|kind|value"),
+         * which contain '|' and often spaces, so the id pattern the bridge uses for printer and job ids would
+         * drop every one of them and the flow would never leave the first fix. A key is only compared for
+         * equality against a ref the host computed itself, so an unrecognised one cannot select or skip
+         * anything: this only has to keep real keys and drop what is not text.
+         */
+        fun parseTried(raw: Any?): List<String> = (raw as? List<*>).orEmpty()
+            .mapNotNull { (it as? String)?.trim() }
+            .filter { it.isNotEmpty() && it.length <= MAX_KEY_LENGTH && it.none { c -> c.isISOControl() } }
+            .take(MAX_KEYS)
         const val SOURCE_DB = "db"
         const val SOURCE_WEB = "web"
     }

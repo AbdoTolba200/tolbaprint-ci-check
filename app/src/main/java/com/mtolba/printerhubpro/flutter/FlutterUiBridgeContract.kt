@@ -358,6 +358,8 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PROFESSIONAL_PRINT_OPTIONS = "getProfessionalPrintOptions"
     /** Spec 33.1: getQueueRows() -> {ok, rows:[{id, printerId, state, priority, percent?, progressSource, printerFrozen, frozenReason?}]}. */
     const val METHOD_GET_QUEUE_ROWS = "getQueueRows"
+    const val METHOD_GET_QUEUE_HEALTH = "getQueueHealth"
+    const val METHOD_GET_QUEUE_DISTRIBUTION = "getQueueDistribution"
     /** Spec 34: getRecoveryPlan(originalKey) -> {ok, plan:{...}, evidenceGaps:[String]}; ok=false + error when no plan can be built. */
     const val METHOD_GET_RECOVERY_PLAN = "getRecoveryPlan"
     /**

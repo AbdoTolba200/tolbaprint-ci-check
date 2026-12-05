@@ -148,10 +148,8 @@ object BrainUiBridge {
         val port = faultNext ?: return emptyMap()
         val jobId = plainId(args["jobId"])
         val printerId = plainId(args["printerId"]) ?: ""
-        val tried = (args["tried"] as? List<*>)
-            ?.mapNotNull { plainId(it) }
-            ?.take(32)
-            .orEmpty()
+        // Fix keys are table refs with '|' and spaces; plainId would drop them. See FaultNextFix.parseTried.
+        val tried = com.mtolba.printerhubpro.faults.flow.FaultNextFix.parseTried(args["tried"])
         if (jobId == null && printerId.isEmpty()) return emptyMap()
         return port.nextFix(jobId, printerId, tried)
     }

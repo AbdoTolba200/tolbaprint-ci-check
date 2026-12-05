@@ -126,6 +126,7 @@ import com.mtolba.printerhubpro.printing.RetryRecord
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
 import com.mtolba.printerhubpro.printing.RecordedJobNeeds
+import com.mtolba.printerhubpro.printing.readNeeds
 import com.mtolba.printerhubpro.printing.writeNeeds
 import com.mtolba.printerhubpro.printing.PrintTurnScheduler
 import com.mtolba.printerhubpro.printing.PrintJobQueue
@@ -3356,6 +3357,35 @@ class PrinterRepository(
         }
     )
 
+    /**
+     * 33.4: the needs recorded for each queued submission. Journal checkpoint first; for a key with none, the newest
+     * decision record for that submission key, decoded by the one existing decoder (readNeeds). A key with neither,
+     * or whose stored needs are unusable (toJobNeeds() is null), is absent from the map, so the caller reports
+     * "needs not recorded" instead of guessing an empty JobNeeds. The queue id is the submission key.
+     */
+    suspend fun recordedNeedsFor(submissionKeys: List<String>): Map<String, com.mtolba.printerhubpro.printing.JobNeeds> {
+        if (submissionKeys.isEmpty()) return emptyMap()
+        val fromJournal = submissionKeys.mapNotNull { key ->
+            jobJournal.get(key)?.needs?.toJobNeeds()?.let { key to it }
+        }.toMap()
+        val missing = submissionKeys.filter { it !in fromJournal }
+        if (missing.isEmpty()) return fromJournal
+        val fromDecisions = printDecisionHistory(limit = 500, printerId = null)
+            .filter { it.submissionKey in missing }
+            .sortedByDescending { it.createdAt }
+            .distinctBy { it.submissionKey }
+            .mapNotNull { rec ->
+                decodeRecordedNeeds(rec.needsJson)?.let { rec.submissionKey!! to it }
+            }.toMap()
+        return fromJournal + fromDecisions
+    }
+
+    // The single decoder for the stored needs shape is readNeeds (JobCheckpointJournal.kt); no second parser here.
+    private fun decodeRecordedNeeds(json: String?): com.mtolba.printerhubpro.printing.JobNeeds? {
+        val o = runCatching { org.json.JSONObject(json ?: return null) }.getOrNull() ?: return null
+        return readNeeds(o)?.toJobNeeds()
+    }
+
     private fun reportQueueHealth(
         printersById: Map<String, PrinterDevice>,
         probeUnreachable: Set<String>,
@@ -3387,6 +3417,20 @@ class PrinterRepository(
             activeCheckpoints = jobJournal.active(),
             nowMs = nowMs,
             neverReportedPrinters = pollUnreachable
+        )
+        // 33.5: keep the pass, not only the log, so the queue screen can read it through getQueueHealth.
+        com.mtolba.printerhubpro.printing.QueueRuntime.publishHealth(
+            atMs = nowMs,
+            lines = lines.map {
+                com.mtolba.printerhubpro.printing.QueueRuntime.HealthLine(
+                    jobId = it.jobId,
+                    printerId = it.printerId,
+                    kind = it.kind.name,
+                    health = it.health?.name,
+                    detail = it.detail
+                )
+            },
+            attemptsUnknown = report.attemptsUnknown
         )
         lines.forEach { line ->
             if (line.kind == QueueHealthDigest.Kind.MOVING) return@forEach

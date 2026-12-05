@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.testpage
 
+import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,7 +39,13 @@ object TestPageDataBuilder {
         printer: PrinterDevice,
         image: TestPageImageData,
         appVersion: String,
-        generatedAtMs: Long
+        generatedAtMs: Long,
+        /**
+         * This printer's jobs from the app's own print_jobs log. null = the
+         * caller did not load the log (rendered as Not reported); an empty
+         * list = the log is loaded and holds no jobs for this printer.
+         */
+        jobHistory: List<PrintJob>? = null
     ): TestPageData {
         val colorConfirmed = colorSupportConfirmed(printer)
         return TestPageData(
@@ -55,6 +62,8 @@ object TestPageDataBuilder {
             consumableComponents = buildConsumableComponents(printer),
             trays = buildTrays(printer),
             diagnostics = buildDiagnostics(printer, colorConfirmed),
+            jobHistory = buildJobHistory(jobHistory, generatedAtMs),
+            jobHistoryLoaded = jobHistory != null,
             visuals = visualPlan(variant),
             variantLabelAr = variantLabelAr(variant),
             variantLabelEn = variantLabelEn(variant)
@@ -86,28 +95,51 @@ object TestPageDataBuilder {
             else -> ""
         }
         val protocols = supportedProtocols(printer)
+        // Source rule: the serial and the firmware string are read from the
+        // printer's own responses; the hints (brand/model) and the endpoint
+        // are resolved by the app (catalog/web/mDNS inference), and the status
+        // and last-seen are the app's own probe records — all tagged APP.
         return listOf(
             row(
                 "manufacturer", "الشركة المصنعة", "Manufacturer",
-                manufacturer.orEmpty()
+                manufacturer.orEmpty(),
+                source = TestPageSource.APP
             ),
-            row("model", "الطراز", "Model", model.orEmpty()),
-            row("userName", "اسم الطابعة", "Printer name", printer.customName.ifBlank { printer.name }),
-            row("serial", "الرقم التسلسلي", "Serial", printer.serialHint.trim()),
-            row("connection", "عنوان الاتصال", "Connection", endpoint),
+            row("model", "الطراز", "Model", model.orEmpty(), source = TestPageSource.APP),
+            row(
+                "userName", "اسم الطابعة", "Printer name",
+                printer.customName.ifBlank { printer.name },
+                source = TestPageSource.APP
+            ),
+            row(
+                "serial", "الرقم التسلسلي", "Serial",
+                printer.serialHint.trim(),
+                source = TestPageSource.PRINTER
+            ),
+            row("connection", "عنوان الاتصال", "Connection", endpoint, source = TestPageSource.APP),
             row(
                 "protocols", "البروتوكولات", "Protocols",
-                if (protocols.isEmpty()) "" else protocols.joinToString(" · ")
+                if (protocols.isEmpty()) "" else protocols.joinToString(" · "),
+                source = TestPageSource.APP
             ),
-            row("firmware", "إصدار البرنامج الثابت", "Firmware", printer.webServer.trim()),
+            row(
+                "firmware", "إصدار البرنامج الثابت", "Firmware",
+                printer.webServer.trim(),
+                source = TestPageSource.PRINTER
+            ),
             row(
                 "status", "الحالة", "Status",
                 when (printer.onlineTruth.uppercase(Locale.US)) {
                     "ONLINE", "OFFLINE", "BUSY" -> printer.onlineTruth
                     else -> ""
-                }
+                },
+                source = TestPageSource.APP
             ),
-            row("lastSeen", "آخر ظهور", "Last seen", formatDateTime(generatedAtMs, printer.lastSeen))
+            row(
+                "lastSeen", "آخر ظهور", "Last seen",
+                formatDateTime(generatedAtMs, printer.lastSeen),
+                source = TestPageSource.APP
+            )
         )
     }
 
@@ -134,6 +166,9 @@ object TestPageDataBuilder {
             colorSupportConfirmed(printer) -> "Color"
             else -> "Monochrome"
         }
+        // Source rule: capability evidence comes out of the printer's own
+        // responses (IPP/SNMP), so those rows are PRINTER; the responding-
+        // protocols list is the app's probe summary, tagged APP.
         return listOf(
             row(
                 "colorMode", "اللون", "Color capability",
@@ -142,18 +177,33 @@ object TestPageDataBuilder {
                     "Monochrome" -> "أحادية اللون"
                     "Color" -> "ملونة"
                     else -> ""
-                }
+                },
+                source = TestPageSource.PRINTER
             ),
             row(
                 "resolution", "الدقة", "Resolution",
-                csvOf(printer.supportedResolutions)
+                csvOf(printer.supportedResolutions),
+                source = TestPageSource.PRINTER
             ),
-            row("paperSizes", "أحجام الورق", "Paper sizes", csvOf(printer.supportedPaperSizes)),
-            row("duplex", "الطباعة على الوجهين", "Duplex", duplexLabel(printer.supportedDuplexModes)),
-            row("mediaTypes", "أنواع الوسائط", "Media types", csvOf(printer.supportedMediaTypes)),
+            row(
+                "paperSizes", "أحجام الورق", "Paper sizes",
+                csvOf(printer.supportedPaperSizes),
+                source = TestPageSource.PRINTER
+            ),
+            row(
+                "duplex", "الطباعة على الوجهين", "Duplex",
+                duplexLabel(printer.supportedDuplexModes),
+                source = TestPageSource.PRINTER
+            ),
+            row(
+                "mediaTypes", "أنواع الوسائط", "Media types",
+                csvOf(printer.supportedMediaTypes),
+                source = TestPageSource.PRINTER
+            ),
             row(
                 "protocols", "البروتوكولات", "Protocols",
-                supportedProtocols(printer).joinToString(" · ")
+                supportedProtocols(printer).joinToString(" · "),
+                source = TestPageSource.APP
             )
         )
     }
@@ -250,7 +300,7 @@ object TestPageDataBuilder {
                 val name = item.optString("name").trim()
                 if (name.isBlank()) continue
                 val state = item.optString("state", item.optString("status", "")).trim()
-                add(row("comp-$name", name, name, state))
+                add(row("comp-$name", name, name, state, source = TestPageSource.PRINTER))
             }
         }
     }
@@ -302,30 +352,36 @@ object TestPageDataBuilder {
                     "BUSY" -> "يستجيب (مشغولة)"
                     "OFFLINE" -> "لا يستجيب"
                     else -> ""
-                }
+                },
+                source = TestPageSource.APP
             ),
             row(
                 "respondingProtocols", "بروتوكولات مستجيبة", "Responding protocols",
-                supportedProtocols(printer).joinToString(" · ")
+                supportedProtocols(printer).joinToString(" · "),
+                source = TestPageSource.APP
             ),
             row(
                 "reachability", "قابلية الوصول", "Reachability",
-                if (reachability in setOf("REACHABLE", "UNREACHABLE", "TIMEOUT")) printer.reachabilityTruth else ""
+                if (reachability in setOf("REACHABLE", "UNREACHABLE", "TIMEOUT")) printer.reachabilityTruth else "",
+                source = TestPageSource.APP
             ),
             row(
                 "capabilityTruth", "موثوقية المميزات", "Capability evidence",
-                if (capability in setOf("AVAILABLE", "PARTIAL", "UNKNOWN")) printer.capabilityTruth else ""
+                if (capability in setOf("AVAILABLE", "PARTIAL", "UNKNOWN")) printer.capabilityTruth else "",
+                source = TestPageSource.APP
             ),
             row(
                 "responseTime", "زمن الاستجابة", "Response time",
-                if (printer.responseTimeMs > 0) "${printer.responseTimeMs} ms" else ""
+                if (printer.responseTimeMs > 0) "${printer.responseTimeMs} ms" else "",
+                source = TestPageSource.APP
             ),
             row(
                 "errorState", "حالة الأخطاء المُبلَّغة", "Reported errors",
                 when (printer.errorTruth.uppercase(Locale.US)) {
                     "NONE", "NOT_REPORTED", "UNKNOWN" -> ""
                     else -> printer.errorTruth
-                }
+                },
+                source = TestPageSource.PRINTER
             )
         ).filter { it.valueAr.isNotBlank() }
 
@@ -355,6 +411,50 @@ object TestPageDataBuilder {
         return TestPageDiagnostics(
             verifiedRows = verified,
             unverifiedRows = unverified
+        )
+    }
+
+    // --------------------------------------------------------- job history
+
+    /**
+     * Summary of the app's OWN job log for this printer. Every row is tagged
+     * [TestPageSource.APP]: the printer never reports this. Counts and the
+     * last job come straight from the print_jobs rows the caller loaded —
+     * nothing is estimated, and an empty log renders as "No jobs recorded",
+     * never as zero-looking fabricated history.
+     */
+    private fun buildJobHistory(jobs: List<PrintJob>?, generatedAtMs: Long): List<TestPageRow> {
+        if (jobs.isNullOrEmpty()) return emptyList()
+        val sorted = jobs.sortedByDescending { it.createdAt }
+        val completed = sorted.count {
+            it.lifecycleState == "COMPLETED" || it.status == "COMPLETED" || it.status == "SUCCESS"
+        }
+        val failed = sorted.count { it.lifecycleState == "FAILED" || it.status == "FAILED" }
+        val last = sorted.first()
+        val lastLabel = listOf(last.documentName.ifBlank { last.fileType }, last.status)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        return listOf(
+            row(
+                "jobsTotal", "المهام المسجلة", "Jobs recorded",
+                sorted.size.toString(),
+                source = TestPageSource.APP
+            ),
+            row(
+                "jobsCompleted", "مهام مكتملة", "Completed",
+                completed.toString(),
+                source = TestPageSource.APP
+            ),
+            row(
+                "jobsFailed", "مهام فاشلة", "Failed",
+                failed.toString(),
+                source = TestPageSource.APP
+            ),
+            row(
+                "lastJob", "آخر مهمة", "Last job",
+                valueEn = (lastLabel + " · " + formatDateTime(generatedAtMs, last.createdAt)).trim(),
+                source = TestPageSource.APP
+            )
         )
     }
 
@@ -442,16 +542,20 @@ object TestPageDataBuilder {
         labelAr: String,
         labelEn: String,
         valueEn: String,
-        valueAr: String? = null
+        valueAr: String? = null,
+        source: TestPageSource = TestPageSource.NONE
     ): TestPageRow {
         val en = valueEn.trim().ifBlank { TestPageTruth.NOT_REPORTED_EN }
         val ar = (valueAr ?: valueEn).trim().ifBlank { TestPageTruth.NOT_REPORTED_AR }
+        // A missing value has no producer to attribute — the tag drops to NONE.
+        val resolvedSource = if (en == TestPageTruth.NOT_REPORTED_EN) TestPageSource.NONE else source
         return TestPageRow(
             key = key,
             labelAr = labelAr,
             labelEn = labelEn,
             valueAr = ar,
-            valueEn = en
+            valueEn = en,
+            source = resolvedSource
         )
     }
 

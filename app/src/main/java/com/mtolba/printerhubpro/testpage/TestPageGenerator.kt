@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
+import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.io.File
 import java.text.SimpleDateFormat
@@ -49,9 +50,14 @@ object TestPageGenerator {
         variant: TestPageVariant,
         appVersion: String,
         knowledgeCatalog: PrinterKnowledgeCatalog?,
-        profilesCatalog: ModelProfilesCatalog
+        profilesCatalog: ModelProfilesCatalog,
+        /** This printer's jobs from the app's own log; null = not loaded. */
+        recentJobs: List<PrintJob>? = null
     ): Generated {
-        return generate(context, printer, variant, appVersion, knowledgeCatalog, profilesCatalog, withPreview = true)
+        return generate(
+            context, printer, variant, appVersion, knowledgeCatalog, profilesCatalog,
+            recentJobs = recentJobs, withPreview = true
+        )
     }
 
     /** PDF only (channel: printBrandedTestPage — the PDF is what gets printed). */
@@ -61,9 +67,14 @@ object TestPageGenerator {
         variant: TestPageVariant,
         appVersion: String,
         knowledgeCatalog: PrinterKnowledgeCatalog?,
-        profilesCatalog: ModelProfilesCatalog
+        profilesCatalog: ModelProfilesCatalog,
+        /** This printer's jobs from the app's own log; null = not loaded. */
+        recentJobs: List<PrintJob>? = null
     ): Generated {
-        return generate(context, printer, variant, appVersion, knowledgeCatalog, profilesCatalog, withPreview = false)
+        return generate(
+            context, printer, variant, appVersion, knowledgeCatalog, profilesCatalog,
+            recentJobs = recentJobs, withPreview = false
+        )
     }
 
     private fun generate(
@@ -73,11 +84,14 @@ object TestPageGenerator {
         appVersion: String,
         knowledgeCatalog: PrinterKnowledgeCatalog?,
         profilesCatalog: ModelProfilesCatalog,
+        recentJobs: List<PrintJob>?,
         withPreview: Boolean
     ): Generated {
         val imageData = resolveImageData(context, printer, knowledgeCatalog, profilesCatalog)
         val generatedAt = System.currentTimeMillis()
-        val data = TestPageDataBuilder.build(variant, printer, imageData, appVersion, generatedAt)
+        val data = TestPageDataBuilder.build(
+            variant, printer, imageData, appVersion, generatedAt, jobHistory = recentJobs
+        )
 
         val dir = File(context.cacheDir, OUTPUT_DIR_NAME).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(generatedAt))

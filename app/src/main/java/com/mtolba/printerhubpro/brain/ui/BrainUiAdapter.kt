@@ -13,9 +13,11 @@ import com.mtolba.printerhubpro.brain.FileFormat
 import com.mtolba.printerhubpro.brain.FileKindReader
 import com.mtolba.printerhubpro.brain.JobFaultMapper
 import com.mtolba.printerhubpro.brain.PrintOptionsGuide
+import com.mtolba.printerhubpro.brain.PrintRequestRouter
 import com.mtolba.printerhubpro.brain.PrinterStatusSummary
 import com.mtolba.printerhubpro.brain.PrinterFacts
 import com.mtolba.printerhubpro.brain.ReasonKey
+import com.mtolba.printerhubpro.brain.RequestFamily
 import com.mtolba.printerhubpro.brain.RulesProvider
 import com.mtolba.printerhubpro.brain.SettingsChoice
 import com.mtolba.printerhubpro.brain.StructuralGate
@@ -321,6 +323,8 @@ class BrainUiAdapter private constructor(
         val hint = if (fileFormat == null && pageCount == null && kind == null) null else DocHint(fileFormat, pageCount, kind)
         return withContext(Dispatchers.Default) {
             val request = TextRequestReader.request(BrainFacts.printer(printer), docFacts(hint), draft, text)
+            // A question returns nothing: no values, and no learned-phrase overlay either.
+            if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) return@withContext null
             val result = try {
                 handles.router.routeTextOrAsk(request, gate)
             } catch (e: CancellationException) {

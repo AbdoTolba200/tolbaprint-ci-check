@@ -31,6 +31,7 @@ import '../models/print_presets.dart';
 import '../models/professional_options.dart';
 import '../widgets/derived_identity_card.dart' show DerivedIdentityVm;
 import '../models/print_service_nfc.dart';
+import '../models/queue_health.dart';
 import '../models/queue_rows.dart';
 import '../models/quick_print.dart' show FinishedPrint, SharedFileVm;
 import '../models/print_decision.dart';
@@ -1318,6 +1319,26 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Row 33.5: what the host's last queue health pass said. Null means the host could not be asked, which is not
+  /// the same as a healthy queue; an answer with ok=false means no pass has run yet.
+  Future<QueueHealthVm?> getQueueHealth() async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('getQueueHealth');
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null) return null;
+    return QueueHealthVm.fromMap(payload);
+  }
+
+  /// Row 33.4: which printer the host would send each waiting job to. A suggestion: nothing is moved. Null means
+  /// the host could not be asked.
+  Future<QueueDistributionVm?> getQueueDistribution() async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('getQueueDistribution');
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null || payload['ok'] != true) return null;
+    return QueueDistributionVm.fromMap(payload);
   }
 
   /// Row 34: the recovery plan the host builds for a job that stopped. [originalKey] is the

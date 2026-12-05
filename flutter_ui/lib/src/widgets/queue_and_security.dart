@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
+import '../models/queue_health.dart';
 import '../models/queue_rows.dart';
 
 const Map<String, Map<String, String>> _qs = {
@@ -15,6 +16,21 @@ const Map<String, Map<String, String>> _qs = {
   'startsIn': {'ar': 'تبدأ بعد', 'en': 'Starts in'},
   'finishesIn': {'ar': 'تنتهي بعد', 'en': 'Finishes in'},
   'minutes': {'ar': 'دقيقة', 'en': 'min'},
+  'waitUnknown': {'ar': 'لم يُقدَّر وقت الانتظار', 'en': 'Wait not estimated'},
+  'holdFrozen': {'ar': 'ينتظر: الطابعة مجمّدة', 'en': 'Waiting: the printer is frozen'},
+  'holdPaused': {'ar': 'ينتظر: الطابعة متوقفة مؤقتًا', 'en': 'Waiting: the printer is paused'},
+  'suggest': {'ar': 'اقتراح: طابعة أنسب لهذه المهمة', 'en': 'Suggestion: a better-fitting printer for this job'},
+  'suggestNote': {'ar': 'لم يُنقل شيء.', 'en': 'Nothing was moved.'},
+  'needsMissing': {'ar': 'متطلبات المهمة غير مسجلة؛ لا اقتراح.', 'en': 'The job\'s needs were not recorded; no suggestion.'},
+  'healthTitle': {'ar': 'صحة الطابور', 'en': 'Queue health'},
+  'healthUnreadable': {'ar': 'تعذّرت قراءة صحة الطابور.', 'en': 'Queue health could not be read.'},
+  'healthNotYet': {'ar': 'لم يُجرَ فحص لصحة الطابور بعد.', 'en': 'No queue health check has run yet.'},
+  'healthNone': {'ar': 'لا مهام لقياسها.', 'en': 'No jobs to measure.'},
+  'kMoving': {'ar': 'تتقدم', 'en': 'moving'},
+  'kNotMoved': {'ar': 'لا تتقدم', 'en': 'not moving'},
+  'kNotStarted': {'ar': 'لم تبدأ', 'en': 'not started'},
+  'kUnmeasured': {'ar': 'غير مقاسة', 'en': 'not measured'},
+  'kOrphan': {'ar': 'سجل بلا مدخل في الطابور', 'en': 'record with no queue entry'},
   'secTitle': {'ar': 'الأمان والخصوصية', 'en': 'Security and privacy'},
   'tlsExport': {'ar': 'نسخ سجل قرارات الشهادات', 'en': 'Copy the certificate decisions log'},
   'tlsCopied': {'ar': 'نُسخ السجل.', 'en': 'Log copied.'},
@@ -25,6 +41,16 @@ const Map<String, Map<String, String>> _qs = {
   },
 };
 String qsText(String lang, String key) => _qs[key]![lang == 'en' ? 'en' : 'ar']!;
+
+String healthKindText(String lang, String kind) => qsText(
+    lang,
+    switch (kind) {
+      'MOVING' => 'kMoving',
+      'NOT_MOVED' => 'kNotMoved',
+      'NOT_STARTED' => 'kNotStarted',
+      'UNMEASURED' => 'kUnmeasured',
+      _ => 'kOrphan',
+    });
 
 String confidenceText(String lang, EstimateConfidence c) => qsText(
     lang,
@@ -52,12 +78,68 @@ class QueuePanel extends StatefulWidget {
 
 class _QueuePanelState extends State<QueuePanel> {
   List<QueueRowVm>? _rows;
+  QueueHealthVm? _health;
+  bool _healthAsked = false;
+  QueueDistributionVm? _distribution;
   @override
   void initState() {
     super.initState();
     widget.bridge.getQueueRows().then((r) {
       if (mounted) setState(() => _rows = r);
     });
+    widget.bridge.getQueueHealth().then((h) {
+      if (mounted) setState(() {
+        _health = h;
+        _healthAsked = true;
+      });
+    });
+    widget.bridge.getQueueDistribution().then((d) {
+      if (mounted) setState(() => _distribution = d);
+    });
+  }
+
+  Widget _healthSection(String lang) {
+    if (!_healthAsked) return const SizedBox.shrink();
+    final h = _health;
+    final String? note = h == null
+        ? qsText(lang, 'healthUnreadable')
+        : !h.ok
+            ? qsText(lang, 'healthNotYet')
+            : h.lines.isEmpty
+                ? qsText(lang, 'healthNone')
+                : null;
+    return Column(
+      key: const ValueKey('queue-health'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(qsText(lang, 'healthTitle'), style: Theme.of(context).textTheme.titleSmall),
+        if (note != null) Text(note, key: const ValueKey('queue-health-note')),
+        if (h != null && h.ok)
+          for (final l in h.lines)
+            Text(
+              '${l.jobId}: ${healthKindText(lang, l.kind)}${l.detail.isEmpty ? '' : ' - ${l.detail}'}',
+              key: ValueKey('queue-health-${l.jobId}'),
+            ),
+      ],
+    );
+  }
+
+  /// 33.4: the host's suggestion for a queued job, only when it names a printer other than the job's own, and
+  /// only ever as words: the screen moves nothing. A job whose needs were never recorded says so.
+  List<Widget> _suggestionFor(String lang, QueueRowVm r) {
+    final d = _distribution;
+    if (d == null || r.state != 'QUEUED') return const [];
+    if (d.needsNotRecorded.contains(r.jobId)) {
+      return [Text(qsText(lang, 'needsMissing'), key: ValueKey('queue-needs-missing-${r.jobId}'))];
+    }
+    final s = d.suggestions[r.jobId];
+    if (s == null || s.printerId == r.printerId) return const [];
+    return [
+      Text(
+        '${qsText(lang, 'suggest')}: ${s.printerName}. ${qsText(lang, 'suggestNote')}',
+        key: ValueKey('queue-suggestion-${r.jobId}'),
+      ),
+    ];
   }
 
   @override
@@ -71,6 +153,7 @@ class _QueuePanelState extends State<QueuePanel> {
       children: [
         Semantics(header: true, child: Text(qsText(lang, 'queueTitle'), style: Theme.of(context).textTheme.titleMedium)),
         if (rows.isEmpty) Text(qsText(lang, 'queueEmpty')),
+        _healthSection(lang),
         for (final r in rows)
           ListTile(
             key: ValueKey('queue-${r.jobId}'),
@@ -82,8 +165,22 @@ class _QueuePanelState extends State<QueuePanel> {
                   LinearProgressIndicator(value: r.progressPercent! / 100)
                 else
                   Text(qsText(lang, 'progressUnknown')),
-                if (etaLine(lang, 'startsIn', r.startsInMs, r.confidence) != null) Text(etaLine(lang, 'startsIn', r.startsInMs, r.confidence)!),
-                if (etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence) != null) Text(etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence)!),
+                // A queued job whose wait the host could not estimate says so; a number from nothing is not shown.
+                if (r.state == 'QUEUED' && r.confidence == EstimateConfidence.unknown)
+                  Text(qsText(lang, 'waitUnknown'), key: ValueKey('queue-wait-unknown-${r.jobId}'))
+                else ...[
+                  if (etaLine(lang, 'startsIn', r.startsInMs, r.confidence) != null) Text(etaLine(lang, 'startsIn', r.startsInMs, r.confidence)!),
+                  if (etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence) != null) Text(etaLine(lang, 'finishesIn', r.finishesInMs, r.confidence)!),
+                ],
+                // Why a queued job is not starting, in words, so a wait is never unexplained.
+                if (r.state == 'QUEUED' && r.holdKind == 'FROZEN')
+                  Text(
+                    '${qsText(lang, 'holdFrozen')}${r.holdReason.isEmpty ? '' : ' (${r.holdReason})'}',
+                    key: ValueKey('queue-hold-${r.jobId}'),
+                  )
+                else if (r.state == 'QUEUED' && r.holdKind == 'PAUSED')
+                  Text(qsText(lang, 'holdPaused'), key: ValueKey('queue-hold-${r.jobId}')),
+                ..._suggestionFor(lang, r),
               ],
             ),
           ),

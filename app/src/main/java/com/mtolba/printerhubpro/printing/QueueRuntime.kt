@@ -27,6 +27,19 @@ object QueueRuntime {
      */
     val supportedOperations: Set<PrintQueueScheduler.Operation> = setOf(PrintQueueScheduler.Operation.CANCEL)
 
+    /** Why a printer's queued jobs are not starting. [reason] is the text the freezer gave, or null. */
+    data class PrinterHold(val kind: String, val reason: String?)
+
+    /** Frozen beats paused; a printer with neither is absent from the map. */
+    fun holdsFor(queue: PrintJobQueue, jobs: List<QueuedJob>): Map<String, PrinterHold> =
+        jobs.map { it.printerId }.distinct().mapNotNull { printerId ->
+            when {
+                queue.isPrinterFrozen(printerId) -> printerId to PrinterHold("FROZEN", queue.freezeReason(printerId))
+                queue.isPrinterPaused(printerId) -> printerId to PrinterHold("PAUSED", null)
+                else -> null
+            }
+        }.toMap()
+
     fun recordDuration(jobId: String, durationMs: Long) {
         if (jobId.isNotBlank() && durationMs > 0L) durationsMs[jobId] = durationMs
     }
@@ -59,10 +72,16 @@ object QueueRuntime {
         jobs: List<QueuedJob>,
         printerNames: Map<String, String>,
         percents: Map<String, Int>,
-        nowMs: Long
+        nowMs: Long,
+        holds: Map<String, PrinterHold> = emptyMap()
     ): Map<String, Any?> = mapOf(
         "ok" to true,
-        "rows" to QueueRowsBridge.toMaps(rows(jobs, printerNames, percents, nowMs)),
+        // holdKind/holdReason say why a queued job is not starting (34.13): the printer is frozen or paused.
+        // Null means no hold is recorded, never "no reason".
+        "rows" to QueueRowsBridge.toMaps(rows(jobs, printerNames, percents, nowMs)).map { row ->
+            val hold = holds[row["printerId"]]
+            row + mapOf("holdKind" to hold?.kind, "holdReason" to hold?.reason)
+        },
         "unsupportedOperations" to PrintQueueScheduler.Operation.values().mapNotNull { op ->
             scheduler.canPerform(op, supportedOperations)?.let { reason ->
                 mapOf("operation" to op.name, "code" to reason.code)
@@ -85,5 +104,90 @@ object QueueRuntime {
             out[id] = percent
         }
         return out
+    }
+
+    // ---- 33.5 queue health ---------------------------------------------------------------------
+
+    /** One health line as the digest produced it, kept as plain strings so this owner depends on no digest type. */
+    data class HealthLine(
+        val jobId: String,
+        val printerId: String,
+        val kind: String,
+        val health: String?,
+        val detail: String
+    )
+
+    /** What the last health pass said, and when. Immutable: readers never see a half-written pass. */
+    data class HealthSnapshot(val atMs: Long, val lines: List<HealthLine>, val attemptsUnknown: Set<String>)
+
+    @Volatile
+    private var lastHealth: HealthSnapshot? = null
+
+    /** Called by the repository's health pass each cycle, so the report is kept and not only logged. */
+    fun publishHealth(atMs: Long, lines: List<HealthLine>, attemptsUnknown: Set<String>) {
+        lastHealth = HealthSnapshot(atMs, lines.toList(), attemptsUnknown.toSet())
+    }
+
+    internal fun resetHealth() {
+        lastHealth = null
+    }
+
+    /**
+     * The getQueueHealth answer. Before the first pass it is ok=false with NOT_MEASURED_YET: no pass has run, which is
+     * not the same as a healthy queue and is never worded as one.
+     */
+    fun healthPayload(): Map<String, Any?> {
+        val snap = lastHealth ?: return mapOf(
+            "ok" to false,
+            "code" to "NOT_MEASURED_YET",
+            "message" to "No queue health pass has run yet."
+        )
+        return mapOf(
+            "ok" to true,
+            "atMs" to snap.atMs,
+            "lines" to snap.lines.map {
+                mapOf(
+                    "jobId" to it.jobId,
+                    "printerId" to it.printerId,
+                    "kind" to it.kind,
+                    "health" to it.health,
+                    "detail" to it.detail
+                )
+            },
+            "attemptsUnknown" to snap.attemptsUnknown.toList()
+        )
+    }
+
+    // ---- 33.4 distribution (a suggestion, never a move) ----------------------------------------
+
+    /**
+     * Which printer each waiting job would go to under [PrintQueueScheduler.distribute]. Only jobs whose needs were
+     * recorded are distributed; a job with no recorded needs is listed in `needsNotRecorded` and given no printer,
+     * because an empty JobNeeds constrains nothing and would suggest, say, a colour job to a mono printer.
+     * Nothing is moved or sent: this answers a question and the queue is untouched.
+     */
+    fun distributionPayload(
+        waiting: List<QueuedJob>,
+        printers: List<PrinterSnapshot>,
+        needsByJob: Map<String, JobNeeds>
+    ): Map<String, Any?> {
+        val queued = waiting.filter { it.state == QueuedJobState.QUEUED }
+        val known = queued.filter { it.id in needsByJob }
+        val missing = queued.filter { it.id !in needsByJob }.map { it.id }
+        val names = printers.associate { it.printerId to it.displayName }
+        val distribution = scheduler.distribute(known, printers, needsByJob)
+        return mapOf(
+            "ok" to true,
+            "assignments" to distribution.assignments.map {
+                mapOf(
+                    "jobId" to it.jobId,
+                    "printerId" to it.printerId,
+                    "printerName" to names[it.printerId],
+                    "finishInMs" to it.finishInMs
+                )
+            },
+            "unassigned" to distribution.unassigned,
+            "needsNotRecorded" to missing
+        )
     }
 }

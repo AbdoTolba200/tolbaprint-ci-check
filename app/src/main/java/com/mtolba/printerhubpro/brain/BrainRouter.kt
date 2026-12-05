@@ -99,6 +99,13 @@ class BrainRouter(
         val structured = request.structuredRequest()
         val noChange = BrainResult.Settings(request.current, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE))
         if (request.text.isBlank) return noChange
+        // Pre-model routing rule (PrintRequestRouter), question family only. A question is answered by the rule
+        // itself, at a confidence that ends the route: the model is never read, so a model that would also ask
+        // cannot produce a second question, by rule and not because the confidence bar happens to hold. The
+        // answer is "no change"; it is never an Ask and never a proposal.
+        if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) {
+            return BrainResult.Settings(request.current, BrainMeta(sufficientConfidence, BrainSource.RULES, ReasonKey.NO_CHANGE))
+        }
         val start = env.nowMs()
         var best: BrainResult.Settings = try {
             val r = RulesTextInterpreter.interpret(request)
@@ -131,7 +138,10 @@ class BrainRouter(
         } catch (e: Exception) {
             null
         } ?: return best
-        if (gated.meta.confidence > best.meta.confidence) best = gated
+        // Copies come only from the user's typed request, never from the model's guess.
+        val typedCopies = RulesTextInterpreter.interpret(request).suggestion.copies
+        val guarded = gated.copy(suggestion = gated.suggestion.copy(copies = typedCopies))
+        if (guarded.meta.confidence > best.meta.confidence) best = guarded
         return best
     }
 

@@ -663,6 +663,8 @@ class JobVm {
     required this.explanation,
     required this.failureReason,
     this.submissionKey = '',
+    this.printerId = '',
+    this.createdAtMs = 0,
     this.canRetry = false,
     this.canCancel = false,
     this.truthfulEstimate = false,
@@ -693,6 +695,13 @@ class JobVm {
   /// surface is offered, because there is no journal entry to open and a plan built from a guess is worse
   /// than no button.
   final String submissionKey;
+
+  /// The id of the printer this job was submitted to. Empty when the host recorded none. It is the only
+  /// way to tie a job to a printer: [printerName] is a display label and two printers can share it.
+  final String printerId;
+
+  /// Epoch milliseconds the job was created, 0 when the host did not send it.
+  final int createdAtMs;
   final bool canRetry;
   final bool canCancel;
   final bool truthfulEstimate;
@@ -747,6 +756,8 @@ class JobVm {
         // 50.45: the key the host journaled this job under. Without this the field stayed empty for every job and
         // the failure block never offered the recovery button, because it is gated on the key being present.
         submissionKey: map['submissionKey']?.toString() ?? '',
+        printerId: map['printerId']?.toString() ?? '',
+        createdAtMs: (map['createdAtMs'] as num?)?.toInt() ?? 0,
         canRetry: map['canRetry'] == true,
         canCancel: map['canCancel'] == true,
         truthfulEstimate: map['truthfulEstimate'] == true,

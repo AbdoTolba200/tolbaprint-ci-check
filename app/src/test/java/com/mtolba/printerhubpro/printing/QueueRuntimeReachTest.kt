@@ -73,7 +73,7 @@ class QueueRuntimeReachTest {
         q.enqueue(running, printer); q.enqueue(next, printer); q.enqueue(unknown, printer)
         QueueRuntime.recordDuration(running, 10_000L)
         QueueRuntime.recordDuration(next, 20_000L)
-        assertEquals(running, q.takeNext(printer)!!.id)
+        assertEquals(running, q.takeNext(printer)!!.id) 
         val jobs = q.snapshot(printer)
 
         val payload = QueueRuntime.queueRowsPayload(jobs, mapOf(printer to "Office"), mapOf(running to 40), 0L)
@@ -82,7 +82,7 @@ class QueueRuntimeReachTest {
         @Suppress("UNCHECKED_CAST")
         val rows = payload["rows"] as List<Map<String, Any?>>
         assertEquals(3, rows.size)
-        rows.forEach { assertEquals(QueueRowsBridge.KEYS, it.keys.toList()) }
+        rows.forEach { assertEquals(QueueRowsBridge.KEYS + listOf("holdKind", "holdReason"), it.keys.toList()) }
         val byId = rows.associateBy { it["jobId"] }
         assertEquals("Office", byId[running]!!["printerName"])
         assertEquals(40, byId[running]!!["progressPercent"])

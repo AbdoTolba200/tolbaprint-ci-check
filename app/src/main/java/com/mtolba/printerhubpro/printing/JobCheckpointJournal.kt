@@ -351,7 +351,7 @@ private fun readProgress(o: JSONObject?): JobProgress {
  * [PrintRecoveryPlanBridge] reports as NeedsNotRecorded. A field the writer did not know is absent
  * too, and reads as unknown rather than as a default.
  */
-private fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
+internal fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
     if (o == null) return null
     return RecordedJobNeeds(
         pages = o.intOrNull("pages"),

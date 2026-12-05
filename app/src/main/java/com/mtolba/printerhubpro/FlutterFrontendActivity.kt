@@ -2073,11 +2073,32 @@ class FlutterFrontendActivity : FlutterActivity() {
             // still comes from the repository's own rows, the one place that computes it.
             FlutterUiBridgeContract.METHOD_GET_QUEUE_ROWS -> respondAsync(result) {
                 val names = repo.printers.first().associate { it.id to it.name }
+                val queue = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue
+                val jobs = queue.snapshot()
                 com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
-                    jobs = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue.snapshot(),
+                    jobs = jobs,
                     printerNames = names,
                     percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
-                    nowMs = System.currentTimeMillis()
+                    nowMs = System.currentTimeMillis(),
+                    holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs)
+                )
+            }
+
+            // 33.5: what the last health pass said, or ok=false NOT_MEASURED_YET when none has run. Never "healthy" by absence.
+            FlutterUiBridgeContract.METHOD_GET_QUEUE_HEALTH -> respondAsync(result) {
+                com.mtolba.printerhubpro.printing.QueueRuntime.healthPayload()
+            }
+
+            // 33.4: read-only suggestion. Printer snapshots come from the one builder, PrintDecisionInputs.snapshot;
+            // needs come from the journal checkpoint, and a job without them is reported, not guessed.
+            FlutterUiBridgeContract.METHOD_GET_QUEUE_DISTRIBUTION -> respondAsync(result) {
+                val waiting = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue.snapshot()
+                    .filter { it.state == com.mtolba.printerhubpro.printing.QueuedJobState.QUEUED }
+                val snapshots = repo.printers.first().map { com.mtolba.printerhubpro.printing.PrintDecisionInputs.snapshot(it) }
+                com.mtolba.printerhubpro.printing.QueueRuntime.distributionPayload(
+                    waiting = waiting,
+                    printers = snapshots,
+                    needsByJob = repo.recordedNeedsFor(waiting.map { it.id })
                 )
             }
 
@@ -2407,13 +2428,20 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val variant = TestPageVariant.parse(call.argument<String>("variant"))
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("PRINTER_NOT_FOUND")
+                // The report's job-history section reads the app's own log
+                // (print_jobs) for THIS printer; a read failure means the
+                // section renders "Not reported", never fabricated history.
+                val printerJobs = runCatching {
+                    repo.jobs.first().filter { it.printerId == printer.id }
+                }.getOrNull()
                 val generated = TestPageGenerator.generateWithPreview(
                     context = applicationContext,
                     printer = printer,
                     variant = variant,
                     appVersion = appVersionName(),
                     knowledgeCatalog = knowledgeCatalog,
-                    profilesCatalog = modelProfilesCatalog
+                    profilesCatalog = modelProfilesCatalog,
+                    recentJobs = printerJobs
                 )
                 mapOf(
                     "ok" to true,
@@ -2434,13 +2462,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
                 val printer = repo.printers.first().firstOrNull { it.id == printerId }
                     ?: error("PRINTER_NOT_FOUND")
+                val printerJobs = runCatching {
+                    repo.jobs.first().filter { it.printerId == printer.id }
+                }.getOrNull()
                 val generated = TestPageGenerator.generatePdfOnly(
                     context = applicationContext,
                     printer = printer,
                     variant = variant,
                     appVersion = appVersionName(),
                     knowledgeCatalog = knowledgeCatalog,
-                    profilesCatalog = modelProfilesCatalog
+                    profilesCatalog = modelProfilesCatalog,
+                    recentJobs = printerJobs
                 )
                 // The generated PDF is submitted through the SAME canonical path as
                 // normal documents (guarded, job-tracked, truthful states). No

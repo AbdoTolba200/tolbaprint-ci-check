@@ -43,8 +43,8 @@ class LocalTextInterpreterTest {
         assertEquals(LocalTextInterpreter.CONFIDENCE, r.meta.confidence, 0f)
         assertTrue(LocalTextInterpreter.CONFIDENCE < 0.9f)
         assertEquals("read_request", fake.lastTask!!.kind)
-        assertEquals(BrainTaskCodec.SETTINGS_WITH_COPIES_GRAMMAR, fake.lastTask!!.grammar)
-        assertEquals(72, fake.lastTask!!.maxNewTokens)
+        assertEquals(BrainTaskCodec.SETTINGS_WITH_COPIES_ASK_GRAMMAR, fake.lastTask!!.grammar)
+        assertEquals(80, fake.lastTask!!.maxNewTokens)
     }
 
     @Test fun thePromptCarriesTheWordsAndTheCurrentSettings() = runBlocking {

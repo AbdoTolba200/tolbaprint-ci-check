@@ -21,7 +21,7 @@ class FaultNextFixVm {
 
   const FaultNextFixVm.none() : this(status: 'none');
 
-  /// `searching`, `found`, `no_fix`, `offline`, `unsupported`, or `none` when the host said nothing.
+  /// `searching`, `found`, `no_fix`, `offline`, `unsupported`, `exhausted`, or `none` when the host said nothing.
   final String status;
 
   final String fixKey;
@@ -40,6 +40,9 @@ class FaultNextFixVm {
   bool get isSearching => status == 'searching';
   bool get isFound => status == 'found';
   bool get isOffline => status == 'offline';
+
+  /// Every fix, the web one included, was offered and the user said none worked. Not "no fix found".
+  bool get isExhausted => status == 'exhausted';
   bool get isNoFix => status == 'no_fix' || status == 'unsupported';
 
   /// A web fix is unconfirmed by definition: it was read off a page, not from the maker's own table.

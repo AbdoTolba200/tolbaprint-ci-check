@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/failed_job_pick.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
@@ -301,11 +302,20 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   child: _buildProblemCard(context, l10n, diag),
                 ),
                 const SizedBox(height: 16),
-                FaultExplanationLine(
-                  key: ValueKey('fault-$effectiveId-${_lastRun?.millisecondsSinceEpoch}'),
-                  bridge: widget.bridge,
-                  printerId: effectiveId,
-                ),
+                // When this printer has a failed job, the line explains that job, with the job's own row id.
+                // With none, it is the printer variant exactly as before. No id is made up either way: the id
+                // comes from a job row whose printerId is this printer's.
+                Builder(builder: (context) {
+                  final failedJobId = newestFailedJobIdFor(effectiveId, widget.bridge.jobs);
+                  return FaultExplanationLine(
+                    key: ValueKey(failedJobId == null
+                        ? 'fault-$effectiveId-${_lastRun?.millisecondsSinceEpoch}'
+                        : 'fault-$effectiveId-job-$failedJobId-${_lastRun?.millisecondsSinceEpoch}'),
+                    bridge: widget.bridge,
+                    printerId: effectiveId,
+                    jobId: failedJobId,
+                  );
+                }),
                 // Row 13.3: what this run means, from the statuses the app already
                 // assigned. Local only; the line changes nothing.
                 if (DiagnosticTestVm.listFrom(diag?['tests']).isNotEmpty)

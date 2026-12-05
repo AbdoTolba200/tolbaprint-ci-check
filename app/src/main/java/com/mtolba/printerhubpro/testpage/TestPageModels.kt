@@ -21,6 +21,29 @@ object TestPageTruth {
 
     const val REPRESENTATIVE_AR = "صورة تمثيلية"
     const val REPRESENTATIVE_EN = "Representative image"
+
+    /** Short bilingual tags naming WHO produced a value on the report. */
+    const val SOURCE_PRINTER_AR = "الطابعة"
+    const val SOURCE_PRINTER_EN = "Printer"
+    const val SOURCE_APP_AR = "التطبيق"
+    const val SOURCE_APP_EN = "App"
+}
+
+/**
+ * Who produced a value shown on the report. Every data row carries one so the
+ * reader can tell printer-reported facts from the app's own probing, records
+ * and catalog inference. Absent values ("Not reported"/"Unknown") carry NONE —
+ * there is no value to attribute.
+ */
+enum class TestPageSource {
+    /** The printer reported this in its own responses (SNMP/IPP/web telemetry). */
+    PRINTER,
+
+    /** The app produced this: its probes, its job log, or its catalog inference. */
+    APP,
+
+    /** No source tag — used for "Not reported"/"Unknown" placeholders. */
+    NONE
 }
 
 /** The five real report variants — section subsets of the same renderer. */
@@ -46,7 +69,9 @@ data class TestPageRow(
     val labelAr: String,
     val labelEn: String,
     val valueAr: String,
-    val valueEn: String
+    val valueEn: String,
+    /** Who produced [valueAr]/[valueEn]; NONE for Not-reported placeholders. */
+    val source: TestPageSource = TestPageSource.NONE
 ) {
     val isReported: Boolean get() = valueAr != TestPageTruth.NOT_REPORTED_AR && valueAr != TestPageTruth.UNKNOWN_AR
 }
@@ -121,6 +146,13 @@ data class TestPageData(
     val consumableComponents: List<TestPageRow>,
     val trays: List<TestPageTray>,
     val diagnostics: TestPageDiagnostics,
+    /**
+     * The app's OWN job log for this printer (never printer-reported). Empty
+     * when no jobs are recorded OR when the caller did not load the log —
+     * [jobHistoryLoaded] tells those two apart so the report stays honest.
+     */
+    val jobHistory: List<TestPageRow>,
+    val jobHistoryLoaded: Boolean,
     val visuals: TestPageVisualPlan,
     val variantLabelAr: String,
     val variantLabelEn: String
@@ -133,6 +165,8 @@ data class TestPageData(
     val includeTrays: Boolean get() = variant == TestPageVariant.FULL
     val includeDiagnostics: Boolean
         get() = variant in setOf(TestPageVariant.FULL, TestPageVariant.SHORT, TestPageVariant.CONNECTIVITY)
+    val includeJobHistory: Boolean
+        get() = variant in setOf(TestPageVariant.FULL, TestPageVariant.SHORT)
     val includeImage: Boolean get() = image.localPath != null
 }
 

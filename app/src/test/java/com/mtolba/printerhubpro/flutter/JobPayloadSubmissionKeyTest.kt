@@ -27,6 +27,8 @@ class JobPayloadSubmissionKeyTest {
     @Test
     fun thePayloadCarriesTheKeyTheJobWasJournaledUnder() {
         assertEquals("key-1", FlutterUiBridgeMapper.jobFullSummary(job("key-1"))["submissionKey"])
+        // Diag job route: the two new keys ride the same payload (job() has no printerId and createdAt 0).
+        assertEquals(listOf(null, 0L), FlutterUiBridgeMapper.jobFullSummary(job("key-1")).let { listOf(it["printerId"], it["createdAtMs"]) })
     }
 
     @Test

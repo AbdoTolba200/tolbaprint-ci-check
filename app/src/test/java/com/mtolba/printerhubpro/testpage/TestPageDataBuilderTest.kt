@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.testpage
 
+import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,13 +46,29 @@ class TestPageDataBuilderTest {
 
     private fun build(
         variant: TestPageVariant = TestPageVariant.FULL,
-        printer: PrinterDevice = printer()
+        printer: PrinterDevice = printer(),
+        jobHistory: List<PrintJob>? = null
     ) = TestPageDataBuilder.build(
         variant = variant,
         printer = printer,
         image = TestPageImageData.NONE,
         appVersion = "1.2.3",
-        generatedAtMs = 1_700_000_000_000L
+        generatedAtMs = 1_700_000_000_000L,
+        jobHistory = jobHistory
+    )
+
+    private fun job(
+        status: String,
+        createdAt: Long,
+        documentName: String = "doc.pdf"
+    ) = PrintJob(
+        printerName = "Office Printer",
+        printerIp = "192.168.1.50",
+        documentName = documentName,
+        protocolUsed = "IPP",
+        status = status,
+        lifecycleState = status,
+        createdAt = createdAt
     )
 
     // ---- sentinel mapping ----
@@ -289,5 +306,91 @@ class TestPageDataBuilderTest {
         val data = build(printer = printer().copy(onlineTruth = "ONLINE"))
         val connTest = data.diagnostics.verifiedRows.first { it.key == "connTest" }
         assertEquals("Responding", connTest.valueEn)
+    }
+
+    // ---- job-history summary (app's own log) ----
+
+    @Test
+    fun jobHistoryCountsRealStatusesOnly() {
+        val jobs = listOf(
+            job("COMPLETED", 1_699_999_000_000L, "a.pdf"),
+            job("SUCCESS", 1_699_999_500_000L, "b.pdf"),
+            job("FAILED", 1_700_000_000_000L, "c.pdf"),
+            job("PRINTING", 1_699_999_800_000L, "d.pdf")
+        )
+        val data = build(jobHistory = jobs)
+        assertTrue(data.jobHistoryLoaded)
+        val byKey = data.jobHistory.associateBy { it.key }
+        assertEquals("4", byKey.getValue("jobsTotal").valueEn)
+        assertEquals("2", byKey.getValue("jobsCompleted").valueEn)
+        assertEquals("1", byKey.getValue("jobsFailed").valueEn)
+        val last = byKey.getValue("lastJob")
+        assertTrue("last job is the newest row, not an invented one", last.valueEn.contains("c.pdf"))
+        assertTrue(last.valueEn.contains("FAILED"))
+    }
+
+    @Test
+    fun jobHistoryRowsAreAlwaysAppSourced() {
+        val data = build(jobHistory = listOf(job("COMPLETED", 1_699_999_000_000L)))
+        assertTrue(data.jobHistory.isNotEmpty())
+        data.jobHistory.forEach { row ->
+            assertEquals("job history is the app's log, never printer-reported", TestPageSource.APP, row.source)
+        }
+    }
+
+    @Test
+    fun nullJobHistoryMeansNotLoaded() {
+        val data = build(jobHistory = null)
+        assertFalse(data.jobHistoryLoaded)
+        assertTrue(data.jobHistory.isEmpty())
+    }
+
+    @Test
+    fun emptyJobHistoryIsLoadedButEmpty() {
+        val data = build(jobHistory = emptyList())
+        assertTrue("an empty log is still a loaded log", data.jobHistoryLoaded)
+        assertTrue(data.jobHistory.isEmpty())
+    }
+
+    @Test
+    fun jobHistorySectionFollowsVariantSubset() {
+        assertTrue(build(variant = TestPageVariant.FULL).includeJobHistory)
+        assertTrue(build(variant = TestPageVariant.SHORT).includeJobHistory)
+        assertFalse(build(variant = TestPageVariant.COLOR).includeJobHistory)
+        assertFalse(build(variant = TestPageVariant.MONO).includeJobHistory)
+        assertFalse(build(variant = TestPageVariant.CONNECTIVITY).includeJobHistory)
+    }
+
+    // ---- per-field reported-vs-inferred source tags ----
+
+    @Test
+    fun serialIsPrinterSourced() {
+        val data = build(printer = printer(serialHint = "CNB1X23456"))
+        assertEquals(TestPageSource.PRINTER, data.identity.first { it.key == "serial" }.source)
+    }
+
+    @Test
+    fun appProducedFieldsAreAppSourced() {
+        val data = build(printer = printer().copy(onlineTruth = "ONLINE"))
+        assertEquals(TestPageSource.APP, data.identity.first { it.key == "status" }.source)
+        assertEquals(TestPageSource.APP, data.identity.first { it.key == "manufacturer" }.source)
+        assertEquals(
+            TestPageSource.APP,
+            data.diagnostics.verifiedRows.first { it.key == "connTest" }.source
+        )
+    }
+
+    @Test
+    fun capabilityRowsArePrinterSourced() {
+        val data = build()
+        assertEquals(TestPageSource.PRINTER, data.capabilities.first { it.key == "colorMode" }.source)
+    }
+
+    @Test
+    fun notReportedValuesCarryNoSourceTag() {
+        val data = build(printer = printer(serialHint = ""))
+        val serial = data.identity.first { it.key == "serial" }
+        assertEquals(TestPageTruth.NOT_REPORTED_EN, serial.valueEn)
+        assertEquals("a missing value has no producer to attribute", TestPageSource.NONE, serial.source)
     }
 }

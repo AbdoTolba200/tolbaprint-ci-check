@@ -30,6 +30,8 @@ class QueueRowVm {
     this.startsInMs,
     this.finishesInMs,
     required this.confidence,
+    this.holdKind = '',
+    this.holdReason = '',
   });
   final String jobId;
   final String printerId;
@@ -43,6 +45,10 @@ class QueueRowVm {
   final int? startsInMs;
   final int? finishesInMs;
   final EstimateConfidence confidence;
+
+  /// Why a queued job is not starting: FROZEN or PAUSED (the printer), or empty when the host recorded no hold.
+  final String holdKind;
+  final String holdReason;
 
   static int? _i(Object? v) => v is num ? v.toInt() : null;
 
@@ -62,6 +68,8 @@ class QueueRowVm {
       startsInMs: _i(m['startsInMs']),
       finishesInMs: _i(m['finishesInMs']),
       confidence: estimateConfidenceFrom(m['estimateConfidence']),
+      holdKind: '${m['holdKind'] ?? ''}',
+      holdReason: '${m['holdReason'] ?? ''}',
     );
   }
 }

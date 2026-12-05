@@ -9,6 +9,26 @@ const _ch = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 void _host(Future<Object?> Function(MethodCall) h) =>
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, h);
 
+void _hostBy(Map<String, Object?> answers) => _host((c) async => answers[c.method]);
+
+Future<void> _pumpQueue(WidgetTester t, Map<String, Object?> answers) async {
+  _hostBy(answers);
+  await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: QueuePanel(key: UniqueKey(), bridge: TolbaBridge(), lang: 'en')))));
+  await t.pumpAndSettle();
+}
+
+Map<String, Object?> _row(String id, {String state = 'QUEUED', String conf = 'UNKNOWN', String printer = 'p1', Object? starts, Object? finishes, Object? holdKind, Object? holdReason}) => {
+      'jobId': id,
+      'printerId': printer,
+      'printerName': 'Office',
+      'state': state,
+      'estimateConfidence': conf,
+      'startsInMs': starts,
+      'finishesInMs': finishes,
+      'holdKind': holdKind,
+      'holdReason': holdReason,
+    };
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, null));
@@ -76,5 +96,96 @@ void main() {
     await t.pumpAndSettle();
     expect(clip, 'line1\nline2');
     expect(find.text('Log copied.'), findsOneWidget);
+  });
+
+  testWidgets('Row33_2QueuedJobWithNoEstimateSaysWaitNotEstimatedAndShowsNoNumber', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {'rows': [_row('j1', starts: 0)]},
+    });
+    // Fixture guard: the row itself must have rendered.
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsOneWidget);
+    expect(find.text('Wait not estimated'), findsOneWidget);
+    expect(find.textContaining('Starts in'), findsNothing);
+  });
+
+  testWidgets('Row33_2QueuedJobWithAnEstimateShowsItLabelledAndNoUnknownLine', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {'rows': [_row('j1', conf: 'ESTIMATED', starts: 60000, finishes: 180000)]},
+    });
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    expect(find.text('Finishes in 3 min (estimate)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsNothing);
+  });
+
+  testWidgets('Row34_13QueuedJobSaysWhyItWaitsWhenItsPrinterIsFrozenOrPaused', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {
+        'rows': [
+          _row('f1', holdKind: 'FROZEN', holdReason: 'printer did not answer'),
+          _row('p1x', holdKind: 'PAUSED'),
+          _row('n1'),
+        ]
+      },
+    });
+    expect(find.byKey(const ValueKey('queue-n1')), findsOneWidget);
+    expect(find.text('Waiting: the printer is frozen (printer did not answer)'), findsOneWidget);
+    expect(find.text('Waiting: the printer is paused'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-hold-n1')), findsNothing);
+  });
+
+  testWidgets('Row33_5HealthShowsWhatThePassSaidAndNeverReadsMissingAsHealthy', (t) async {
+    final rows = {'rows': [_row('j1')]};
+    await _pumpQueue(t, {
+      'getQueueRows': rows,
+      'getQueueHealth': {
+        'ok': true,
+        'atMs': 5,
+        'lines': [
+          {'jobId': 'j1', 'printerId': 'p1', 'kind': 'NOT_MOVED', 'health': 'LOST_CONNECTION', 'detail': 'connection lost'},
+        ],
+      },
+    });
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    expect(find.text('j1: not moving - connection lost'), findsOneWidget);
+
+    await _pumpQueue(t, {'getQueueRows': rows}); // host does not answer getQueueHealth
+    expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
+    expect(find.text('Queue health could not be read.'), findsOneWidget);
+    expect(find.text('No jobs to measure.'), findsNothing);
+
+    await _pumpQueue(t, {'getQueueRows': rows, 'getQueueHealth': {'ok': false, 'code': 'NOT_MEASURED_YET'}});
+    expect(find.text('No queue health check has run yet.'), findsOneWidget);
+  });
+
+  testWidgets('Row33_4SuggestionNamesAnotherPrinterWithoutMovingAnythingAndMissingNeedsGetNone', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {'rows': [_row('a'), _row('b'), _row('c')]},
+      'getQueueDistribution': {
+        'ok': true,
+        'assignments': [
+          {'jobId': 'a', 'printerId': 'p2', 'printerName': 'Lobby', 'finishInMs': null},
+          {'jobId': 'b', 'printerId': 'p1', 'printerName': 'Office', 'finishInMs': null},
+        ],
+        'unassigned': [],
+        'needsNotRecorded': ['c'],
+      },
+    });
+    expect(find.byKey(const ValueKey('queue-a')), findsOneWidget);
+    expect(find.text('Suggestion: a better-fitting printer for this job: Lobby. Nothing was moved.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-suggestion-b')), findsNothing); // same printer: nothing to say
+    expect(find.byKey(const ValueKey('queue-needs-missing-c')), findsOneWidget);
+  });
+
+  testWidgets('Row33_4QueueScreenAsksTheHostForBothAndNothingElseSends', (t) async {
+    final asked = <String>[];
+    _host((c) async {
+      asked.add(c.method);
+      return c.method == 'getQueueRows' ? {'rows': [_row('j1')]} : null;
+    });
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: QueuePanel(bridge: TolbaBridge(), lang: 'en'))));
+    await t.pumpAndSettle();
+    expect(asked, containsAll(['getQueueRows', 'getQueueHealth', 'getQueueDistribution']));
+    expect(asked.where((m) => m.startsWith('cancel') || m.startsWith('submit') || m.startsWith('startRecovery')), isEmpty);
   });
 }

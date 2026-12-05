@@ -67,6 +67,7 @@ object TestPagePdfRenderer {
             if (data.includeConsumables) drawConsumables(cursor, data)
             if (data.includeTrays) drawTrays(cursor, data)
             if (data.includeDiagnostics) drawDiagnostics(cursor, data)
+            if (data.includeJobHistory) drawJobHistory(cursor, data)
             drawVisualElements(cursor, data)
             cursor.finishAll(data)
         } finally {
@@ -113,8 +114,10 @@ object TestPagePdfRenderer {
         /** Footer + honest page numbers on every opened page, then they close on write. */
         fun finishAll(data: TestPageData) {
             canvases.forEachIndexed { index, pageCanvas ->
-                val label = "TolbaPrint · ${data.variantLabelEn} · generated from real printer data"
-                pageCanvas.drawText(label, MARGIN, PAGE_HEIGHT - MARGIN / 2f, textPaint(7f, INK_MUTED))
+                // Provenance on EVERY page: this report was collected by the app.
+                val label = "TolbaPrint · ${data.variantLabelEn} · " +
+                    "جُمع هذا التقرير بواسطة تطبيق TolbaPrint · Collected by the TolbaPrint app"
+                pageCanvas.drawText(label, MARGIN, PAGE_HEIGHT - MARGIN / 2f, arabicPaint(7f, INK_MUTED))
                 pageCanvas.drawText(
                     "Page ${index + 1}/${canvases.size}",
                     PAGE_WIDTH - MARGIN, PAGE_HEIGHT - MARGIN / 2f,
@@ -163,8 +166,17 @@ object TestPagePdfRenderer {
         val meta = "$version · ${TestPageDataBuilder.variantLabelEn(data.variant)} variant · " +
             "generated ${formatStamp(data.generatedAtMs)}"
         c.drawText(meta, textX, cursor.y + 108f, textPaint(8f, INK_MUTED))
+        // Legend for the per-field source tags drawn on the data rows.
+        c.drawText(
+            "وسوم المصدر: الطابعة = أبلغت عنها الطابعة · التطبيق = سجّله التطبيق أو استنتجه",
+            textX, cursor.y + 128f, arabicPaint(7.5f, INK_MUTED)
+        )
+        c.drawText(
+            "Source tags: Printer = reported by the printer · App = the app's own record or inference",
+            textX, cursor.y + 142f, textPaint(6.5f, INK_MUTED)
+        )
 
-        cursor.y = logoBox.bottom + 26f
+        cursor.y = maxOf(logoBox.bottom, cursor.y + 150f) + 12f
         divider(cursor)
     }
 
@@ -261,6 +273,20 @@ object TestPagePdfRenderer {
             val y = cursor.y + line * rowHeight
             cursor.canvas.drawText(row.labelAr, x, y + 11f, arabicPaint(9f, INK_MUTED))
             cursor.canvas.drawText(row.valueAr, x, y + 27f, arabicPaint(10f, INK_DARK, bold = true))
+            if (row.source != TestPageSource.NONE) {
+                // Who produced the value, right-aligned inside the column.
+                val tag = when (row.source) {
+                    TestPageSource.PRINTER ->
+                        "${TestPageTruth.SOURCE_PRINTER_AR} · ${TestPageTruth.SOURCE_PRINTER_EN}"
+                    TestPageSource.APP ->
+                        "${TestPageTruth.SOURCE_APP_AR} · ${TestPageTruth.SOURCE_APP_EN}"
+                    TestPageSource.NONE -> ""
+                }
+                cursor.canvas.drawText(
+                    tag, x + columnWidth - 16f, y + 11f,
+                    arabicPaint(6.5f, BRAND_BLUE, alignRight = true)
+                )
+            }
         }
         cursor.y += linesUsed * rowHeight + 4f
     }
@@ -390,6 +416,30 @@ object TestPagePdfRenderer {
                 cursor.y += 56f
             }
             cursor.y = box.bottom + 16f
+        }
+        divider(cursor)
+    }
+
+    // ---------------------------------------------------------- job history
+
+    /**
+     * The app's own job log for this printer. Never mixed into diagnostics:
+     * it is app-recorded history, and the section says so on its face.
+     */
+    private fun drawJobHistory(cursor: PageCursor, data: TestPageData) {
+        sectionTitle(cursor, "سجل المهام", "Job history (app log)")
+        cursor.ensureSpace(34f)
+        cursor.canvas.drawText(
+            "من سجل التطبيق على هذا الجهاز، لا من الطابعة · From the app's own log on this device, not the printer",
+            MARGIN, cursor.y + 14f, arabicPaint(7.5f, INK_MUTED)
+        )
+        cursor.y += 26f
+        when {
+            !data.jobHistoryLoaded ->
+                honestEmpty(cursor, "لم يُحمَّل سجل المهام لهذا التقرير (Not reported).")
+            data.jobHistory.isEmpty() ->
+                honestEmpty(cursor, "لا توجد مهام مسجلة لهذه الطابعة بعد (No jobs recorded).")
+            else -> drawRowGrid(cursor, data.jobHistory, MARGIN, cursor.usableWidth, columns = 2)
         }
         divider(cursor)
     }
@@ -651,11 +701,17 @@ object TestPagePdfRenderer {
     }
 
     /** Arabic runs use the system default paint so shaping/bidi come from ICU. */
-    private fun arabicPaint(sizePt: Float, color: Int, bold: Boolean = false): Paint {
+    private fun arabicPaint(
+        sizePt: Float,
+        color: Int,
+        bold: Boolean = false,
+        alignRight: Boolean = false
+    ): Paint {
         return Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             textSize = pt(sizePt)
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            if (alignRight) textAlign = Paint.Align.RIGHT
         }
     }
 

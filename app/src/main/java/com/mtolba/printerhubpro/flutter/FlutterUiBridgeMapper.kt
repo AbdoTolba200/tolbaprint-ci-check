@@ -152,6 +152,11 @@ object FlutterUiBridgeMapper {
             // actually carried a USB or Bluetooth job instead of a protocol name that was never used.
             "transport" to job.transport,
             "createdAtText" to formatJobTimestamp(job.createdAt),
+            // The printer this job was submitted to, as the row holds it (null when none was recorded). Dart
+            // matches a job to a printer by this id and never by printerName, which two printers can share.
+            "printerId" to job.printerId,
+            // Epoch ms of job.createdAt, so "newest" does not depend on list order or on createdAtText.
+            "createdAtMs" to job.createdAt,
             "pagesPrinted" to pagesPrinted,
             "totalPages" to totalPages,
             "progress" to percent?.let { it / 100.0 },
