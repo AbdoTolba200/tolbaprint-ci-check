@@ -2275,7 +2275,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
     final result = PrinterMutationResult.fromMap(outcome.payload);
-    if (result.ok) await _tick();
+    if (result.ok) {
+      // The host's answer is the save's truth. The saved printer the host
+      // returned goes into the list first so the details screen can find it
+      // immediately; the refresh is bounded, because three more channel reads
+      // must not hold the answer hostage. Unbounded, a slow read pushed the
+      // manual-add screen past its own 20s budget, so a stored printer showed
+      // no confirmation at all.
+      final saved = result.printer;
+      if (saved != null && saved.id.isNotEmpty && printerById(saved.id) == null) {
+        _printers = [..._printers, saved];
+      }
+      try {
+        await _tick().timeout(const Duration(seconds: 6));
+      } catch (_) {
+        // The periodic tick catches the list up; the save is already stored.
+      }
+    }
     return result;
   }
 

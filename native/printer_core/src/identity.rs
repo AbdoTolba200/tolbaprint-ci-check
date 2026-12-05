@@ -116,7 +116,7 @@ pub fn detect_vendor(normalized: &str) -> String {
         return String::new();
     }
     for (vendor, tokens) in VENDORS {
-        if tokens.iter().any(|token| normalized.contains(token)) {
+        if tokens.iter().any(|token| token_hit(normalized, token)) {
             return vendor.to_string();
         }
     }
@@ -128,11 +128,64 @@ pub fn detect_model_family(normalized: &str) -> String {
         return "generic_network".to_string();
     }
     for (family, tokens) in FAMILY_RULES {
-        if tokens.iter().any(|token| normalized.contains(token)) {
+        if tokens.iter().any(|token| token_hit(normalized, token)) {
             return family.to_string();
         }
     }
     "generic_network".to_string()
+}
+
+/// A token hit has to start and end at a word edge, so a category word cannot
+/// fire inside an unrelated word: "label" no longer matches inside
+/// "supportslabels" or "labelled". A plain plural ("labels" for "label") is
+/// still a hit. A token that itself starts or ends with a non-word character
+/// ("mfc-", "sp ") keeps that side open, because that edge is what it means.
+pub fn token_hit(source: &str, token: &str) -> bool {
+    if source.is_empty() || token.is_empty() {
+        return false;
+    }
+    let open_start = !token.chars().next().map(is_word_char).unwrap_or(true);
+    let open_end = !token.chars().last().map(is_word_char).unwrap_or(true);
+    let mut from = 0usize;
+    while let Some(offset) = source[from..].find(token) {
+        let at = from + offset;
+        let end = at + token.len();
+        let start_ok = at == 0
+            || open_start
+            || source[..at]
+                .chars()
+                .next_back()
+                .map(|prev| !is_word_char(prev))
+                .unwrap_or(true);
+        let mut end_ok = end >= source.len()
+            || open_end
+            || source[end..]
+                .chars()
+                .next()
+                .map(|next| !is_word_char(next))
+                .unwrap_or(true);
+        if !end_ok {
+            // A plain plural is the same word: "labels" still means label.
+            let rest = &source[end..];
+            if rest.starts_with('s') {
+                end_ok = rest.len() == 1
+                    || rest[1..]
+                        .chars()
+                        .next()
+                        .map(|next| !is_word_char(next))
+                        .unwrap_or(true);
+            }
+        }
+        if start_ok && end_ok {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric()
 }
 
 pub fn detect_device_class(normalized: &str, family: &str) -> String {
@@ -285,6 +338,56 @@ pub fn analyze_identity(raw: &str) -> IdentityAnalysis {
     }
 }
 
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn a_category_word_inside_another_word_does_not_claim_the_category() {
+        // The shape that mislabelled a modern A4 toner device: an app-side
+        // capability key ("supportsLabels"), never a word the device used.
+        let analysis = analyze_identity(
+            "tolbasim-ipp tolbasim ipp printer supportslabels false media-a4 media-letter",
+        );
+        assert_ne!(analysis.model_family, "label_printer");
+        assert_eq!(analysis.device_class, "Printer");
+    }
+
+    #[test]
+    fn real_label_devices_still_match() {
+        assert_eq!(
+            detect_model_family(&normalize_identity("DYMO LabelWriter 450")),
+            "label_printer"
+        );
+        assert_eq!(
+            detect_model_family(&normalize_identity("Zebra ZT411 ZPL")),
+            "label_printer"
+        );
+        assert_eq!(
+            detect_model_family(&normalize_identity("labels only")),
+            "label_printer"
+        );
+    }
+
+    #[test]
+    fn an_office_device_is_not_a_label_printer() {
+        let analysis =
+            analyze_identity("tolbasim ipp printer iso_a4_210x297mm na_letter 24 ipm toner");
+        assert_ne!(analysis.model_family, "label_printer");
+        assert_ne!(analysis.device_class, "LabelOrThermal");
+    }
+
+    #[test]
+    fn tokens_do_not_fire_inside_unrelated_words() {
+        assert!(!token_hit("supportslabels", "label"));
+        assert!(!token_hit("labelled", "label"));
+        assert!(!token_hit("xhp400", "hp"));
+        assert!(token_hit("label", "label"));
+        assert!(token_hit("labels", "label"));
+        assert!(token_hit("mfc-9340cdw", "mfc-"));
+        assert!(token_hit("hp laserjet 400", "hp"));
+    }
+}
 fn contains_any(source: &str, words: &[&str]) -> bool {
     words.iter().any(|w| source.contains(w))
 }

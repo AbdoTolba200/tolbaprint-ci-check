@@ -15,6 +15,7 @@ class ShareConfirmCard extends StatelessWidget {
     required this.onEdit,
     this.printEnabled = true,
     this.printOverride,
+    this.printerAction,
   });
 
   final ShareConfirm data;
@@ -29,6 +30,10 @@ class ShareConfirmCard extends StatelessWidget {
   /// When set, decides Print by itself. Used before the shared file is opened,
   /// when the page count is not known yet but the file and printer are.
   final bool? printOverride;
+
+  /// 19.12: "pick one first" has to lead somewhere, so the screen passes the
+  /// action that sets a default (or adds a printer) and it sits on this card.
+  final Widget? printerAction;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +60,13 @@ class ShareConfirmCard extends StatelessWidget {
                     ? data.printerName
                     : quickPrintText(l, 'noPrinter'),
                 key: const Key('share-printer')),
+            if (printerAction != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: printerAction,
+              ),
+            ],
             if (data.settingsSummary.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(data.settingsSummary, key: const Key('share-settings')),

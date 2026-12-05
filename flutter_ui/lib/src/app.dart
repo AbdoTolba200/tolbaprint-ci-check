@@ -240,7 +240,10 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       case AppSection.savedPrinters:
         return SavedPrintersScreen(bridge: _bridge);
       case AppSection.manualAdd:
-        return ManualAddPrinterScreen(bridge: _bridge);
+        // The shell's own section setter has to go in: the screen's success
+        // path calls setSection to open the saved printer, so without it a
+        // successful add had nowhere to send the user.
+        return ManualAddPrinterScreen(bridge: _bridge, setSection: setSection);
       case AppSection.settings:
         return SettingsScreen(
           bridge: _bridge,

@@ -5,19 +5,24 @@ import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 object PrinterProfileEngine {
     private val tag = "PrinterProfileEngine"
 
     fun apply(printer: PrinterDevice): PrinterDevice = runCatching {
         android.util.Log.d(tag, "Applying profile to ${printer.name} (${printer.ip}) from ${printer.discoveryChannels}")
+        // Only what the DEVICE said about itself. capabilitiesJson is a JSON
+        // document this app builds (its keys are ours) and lastStatusDetails is
+        // a sentence this app writes, so either can carry a category word the
+        // device never used - that is how a modern A4 toner device got profiled
+        // as a label printer. brandHint/modelHint/webTitle/webServer are the
+        // device's own answers (SNMP, its web UI, its Server header).
         val rawIdentity = listOf(
             printer.brandHint,
             printer.modelHint,
             printer.webTitle,
-            printer.webServer,
-            printer.capabilitiesJson,
-            printer.lastStatusDetails
+            printer.webServer
         ).joinToString(" ")
         android.util.Log.v(tag, "Raw identity: $rawIdentity")
         val allowJavaFallback = !BuildConfig.RUST_CORE_REQUIRED
@@ -55,7 +60,7 @@ object PrinterProfileEngine {
             "ricoh_mp" -> ricohProfile()
             "kyocera_ecosys" -> kyoceraProfile()
             "lexmark_ms_cx" -> lexmarkProfile()
-            "label_printer" -> labelProfile()
+            "label_printer" -> labelProfile(printer)
             "samsung_legacy" -> samsungLegacyProfile()
             else -> genericProfile(printer)
         }
@@ -180,13 +185,50 @@ object PrinterProfileEngine {
         deviceImageHint = "lexmark-office"
     )
 
-    private fun labelProfile() = ModelProfile(
-        key = "label_printer",
-        vendorProfile = "Label/Receipt Printer",
-        recommendation = "طابعات الملصقات غالبًا Mono + Simplex فقط. اختر MediaType=Labels.",
-        notes = "تأكد من مقاس الليبل الفعلي لتجنب القص الخاطئ.",
-        deviceImageHint = "label-thermal"
-    )
+    private fun labelProfile(printer: PrinterDevice): ModelProfile {
+        // The recommendation may only say what the device itself reports: a
+        // MediaType=Labels hint next to a device that lists A4/Letter/Legal is
+        // a contradiction, so the hint is offered only when the device's own
+        // media list mentions labels.
+        val labelMedia = reportsLabelMedia(printer)
+        return ModelProfile(
+            key = "label_printer",
+            vendorProfile = "Label/Receipt Printer",
+            recommendation = if (labelMedia) {
+                "طابعات الملصقات غالبًا Mono + Simplex فقط. اختر MediaType=Labels."
+            } else {
+                "لم يبلّغ الجهاز عن وسائط ملصقات، لذلك لا يُفرض MediaType=Labels، استخدم الوسائط التي يعلنها الجهاز."
+            },
+            notes = "تأكد من مقاس الليبل الفعلي لتجنب القص الخاطئ.",
+            deviceImageHint = "label-thermal"
+        )
+    }
+
+    /**
+     * True only when the media the device itself reported mentions labels.
+     * Reads supportedMediaTypes (the device's own list), never a string this
+     * app composed, and matches whole words so a key name or "labelled" cannot
+     * stand in for a label media type.
+     */
+    private fun reportsLabelMedia(printer: PrinterDevice): Boolean {
+        val media = printer.supportedMediaTypes
+        if (media.isBlank()) return false
+        return mentionsWord(media, "label") || mentionsWord(media, "labels")
+    }
+
+    private fun mentionsWord(text: String, word: String): Boolean {
+        val lower = text.lowercase(Locale.US)
+        var from = 0
+        while (true) {
+            val at = lower.indexOf(word, from)
+            if (at < 0) return false
+            val beforeOk = at == 0 || !lower[at - 1].isLetterOrDigit()
+            val end = at + word.length
+            val afterOk = end >= lower.length || !lower[end].isLetterOrDigit()
+            if (beforeOk && afterOk) return true
+            from = at + 1
+        }
+    }
 
     private fun samsungLegacyProfile() = ModelProfile(
         key = "samsung_legacy",

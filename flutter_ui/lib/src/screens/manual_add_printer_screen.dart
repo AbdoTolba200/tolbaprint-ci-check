@@ -185,14 +185,24 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
             notes: _notesController.text.trim(),
           )
           .timeout(_opTimeout, onTimeout: () => throw TimeoutException('saveManualPrinter timed out'));
-    } catch (_) {
-      // try/catch guarantees `_saving` resets on EVERY path — a hung save
-      // must not leave the save button disabled forever.
+    } on TimeoutException {
+      // A wedged call still resets `_saving` — a hung save must not leave the
+      // save button disabled forever.
       if (!mounted) return;
       result = PrinterMutationResult(
         available: true,
         ok: false,
         message: s1(l10n.localeName, 'opTimeout'),
+      );
+    } catch (error) {
+      // Every other failure keeps its own words. Reporting a bridge error as a
+      // timeout told the user the wrong thing about a save that may in fact
+      // have reached the host.
+      if (!mounted) return;
+      result = PrinterMutationResult(
+        available: true,
+        ok: false,
+        message: error.toString(),
       );
     }
     if (!mounted) return;
@@ -244,52 +254,70 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
             key: _formKey,
             child: Column(
               children: [
-                TextFormField(
-                  controller: _nameController,
-                  validator: _validateName,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(labelText: l10n.friendlyNameLabel),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _hostController,
-                  validator: _validateHost,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(labelText: l10n.hostLabel),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _protocolController,
-                  validator: _validateProtocol,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: l10n.protocolLabel,
-                    helperText: l10n.protocolHelper,
+                // 19.12 / accessibility: the field's own label is drawn by the
+                // decorator and is not exposed as the editable node's name, so
+                // the name is set here too.
+                Semantics(
+                  label: l10n.friendlyNameLabel,
+                  child: TextFormField(
+                    controller: _nameController,
+                    validator: _validateName,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(labelText: l10n.friendlyNameLabel),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _portController,
-                  validator: _validatePort,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: false),
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: l10n.portLabel,
-                    helperText: l10n.portHelper,
+                Semantics(
+                  label: l10n.hostLabel,
+                  child: TextFormField(
+                    controller: _hostController,
+                    validator: _validateHost,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(labelText: l10n.hostLabel),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _notesController,
-                  maxLines: 2,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    labelText: PrintersClusterStrings.of(context, 'notesLabel'),
+                Semantics(
+                  label: l10n.protocolLabel,
+                  child: TextFormField(
+                    controller: _protocolController,
+                    validator: _validateProtocol,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: l10n.protocolLabel,
+                      helperText: l10n.protocolHelper,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  label: l10n.portLabel,
+                  child: TextFormField(
+                    controller: _portController,
+                    validator: _validatePort,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: l10n.portLabel,
+                      helperText: l10n.portHelper,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  label: PrintersClusterStrings.of(context, 'notesLabel'),
+                  child: TextFormField(
+                    controller: _notesController,
+                    maxLines: 2,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      labelText: PrintersClusterStrings.of(context, 'notesLabel'),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),

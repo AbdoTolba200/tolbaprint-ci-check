@@ -63,6 +63,63 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
     }
   }
 
+  /// 19.12: the card says "pick one first", so the picker opens from the card.
+  /// It lists the app's real saved printers and sets the chosen one as the
+  /// default through the same bridge call the printer card's menu uses. No
+  /// printer is auto-assigned: a silent default would be a surprise the spec
+  /// never asked for.
+  Future<void> _pickPrinter() async {
+    if (_working) return;
+    final printers = _bridge.printers;
+    if (printers.isEmpty) return;
+    final chosen = await showModalBottomSheet<PrinterSummaryVm>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Text(
+                _t('pickPrinterTitle'),
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final p in printers)
+                    ListTile(
+                      key: Key('share-pick-${p.id}'),
+                      leading: const Icon(Icons.print_outlined),
+                      title: Text(p.displayName),
+                      subtitle: p.ipAddress.isEmpty ? null : Text(p.ipAddress),
+                      trailing: p.isDefault ? const Icon(Icons.push_pin_rounded) : null,
+                      onTap: () => Navigator.of(sheetContext).pop(p),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    final result = await _bridge.setDefaultPrinter(chosen.id);
+    if (!mounted) return;
+    if (!result.ok) {
+      // The host's own reason, or the app's own words when it sent none.
+      final detail = result.message.trim().isNotEmpty ? result.message.trim() : _t('setDefaultFailed');
+      setState(() => _localError = detail);
+      return;
+    }
+    _bridge.selectPrinter(chosen.id);
+    setState(() => _localError = null);
+  }
+
   String _t(String key, [Map<String, String> args = const {}]) =>
       quickPrintText(Localizations.localeOf(context).languageCode, key, args);
 
@@ -173,6 +230,26 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
                     printOverride: printOn && !_working,
                     onPrint: _print,
                     onEdit: _edit,
+                    // With a default printer the card shows it and needs no
+                    // action. Without one, the action that fixes it is here:
+                    // pick from the saved printers, or add one when none exist.
+                    printerAction: _defaultPrinter != null
+                        ? null
+                        : (_bridge.printers.isEmpty
+                            ? OutlinedButton.icon(
+                                key: const Key('share-add-printer'),
+                                onPressed: _working
+                                    ? null
+                                    : () => widget.setSection(AppSection.manualAdd),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: Text(_t('addPrinter')),
+                              )
+                            : FilledButton.icon(
+                                key: const Key('share-pick-printer'),
+                                onPressed: _working ? null : _pickPrinter,
+                                icon: const Icon(Icons.print_outlined, size: 18),
+                                label: Text(_t('choosePrinter')),
+                              )),
                   ),
                   if (pending != null && !loaded && pending.opensFirstOnly && pending.count > 1) ...[
                     const SizedBox(height: 8),

@@ -46,6 +46,9 @@ class PrintersClusterStrings {
           ? 'عيّن طابعة كافتراضية من قائمتها لتظهر هنا.'
           : 'Pin a printer as default from its menu and it shows up here.',
       'detailsOpening' => ar ? 'فتح التفاصيل…' : 'Opening details…',
+      // The overflow menu holds details, favorite, set default, rescan, test
+      // page and delete, so it is announced by what it is, not by one item.
+      'printerMenuTooltip' => ar ? 'إجراءات الطابعة' : 'Printer actions',
       _ => key,
     };
   }
@@ -642,7 +645,7 @@ class _CardMenu extends StatelessWidget {
     }
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert_rounded),
-      tooltip: AppLocalizations.of(context).printerMenuDetails,
+      tooltip: PrintersClusterStrings.of(context, 'printerMenuTooltip'),
       onSelected: (value) => actions.handleSelection(
         context,
         value: value,
