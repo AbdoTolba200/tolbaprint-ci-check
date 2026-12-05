@@ -74,6 +74,14 @@ class ArticleFetchRulesTest {
     }
 
     @Test
+    fun `a name that resolves to this device is refused by resolution`() {
+        // fetchHtml calls this after the text check on every hop, the same call the print path makes.
+        // The mechanism is what is tested here: a name whose resolution is this device is refused.
+        assertEquals("URL_HOST_NOT_ALLOWED", UrlPrintFetcher.resolvedHostRejectReason("localhost"))
+        // The wiring itself (a public name that resolves locally) needs a resolver and a device.
+    }
+
+    @Test
     fun `only html and xhtml are accepted`() {
         assertTrue(UrlPrintFetcher.isHtmlContentType("text/html; charset=utf-8"))
         assertTrue(UrlPrintFetcher.isHtmlContentType("application/xhtml+xml"))

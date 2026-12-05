@@ -10,10 +10,12 @@
 // returns maps onto one [ArticleFetchProblem]. A code this file does not know
 // is a named [ArticleFetchProblem.network] failure, never an empty success.
 //
-// Limits (stated, not hidden): the host check looks at the host text only. A
-// public name that resolves to a private address is NOT caught (no DNS lookup
-// is made). The charset comes from the response header only; a page that
-// declares its charset only inside the HTML is decoded as UTF-8.
+// Limits (stated, not hidden): the host is checked as text and then resolved,
+// and a name that resolves to loopback, link-local, any-local or multicast is
+// refused. A public name that resolves into a private range (10/8, 192.168/16,
+// 172.16/12, CGNAT) is not caught - the same gap the print path in that file
+// has. The charset comes from the response header only; a page that declares
+// its charset only inside the HTML is decoded as UTF-8.
 
 import '../bridge/tolba_bridge.dart';
 

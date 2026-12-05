@@ -287,6 +287,15 @@ object UrlPrintFetcher {
         val timeout = timeoutMs.coerceIn(1_000, 60_000)
         repeat(ARTICLE_MAX_REDIRECTS + 1) { hop ->
             articleRejectReason(current)?.let { return HtmlResult(false, it) }
+            // The resolved-address check the print path makes, on this hop too: a public name that
+            // resolves to loopback, link-local, any-local or multicast is refused before connecting.
+            runCatching { URI(current).host }.getOrNull()?.let { h ->
+                when (resolvedHostRejectReason(h)) {
+                    null -> Unit
+                    "URL_HOST_NOT_ALLOWED" -> return HtmlResult(false, ARTICLE_HOST_NOT_ALLOWED)
+                    else -> return HtmlResult(false, ARTICLE_NETWORK)
+                }
+            }
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeout
                 readTimeout = timeout
