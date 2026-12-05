@@ -222,7 +222,8 @@ object UrlPrintFetcher {
      * name that cannot be a public site. Same list the Dart fetcher enforced before the move.
      */
     fun articleHostBlocked(host: String): Boolean {
-        val h = host.lowercase(Locale.US)
+        // java.net.URI keeps the brackets on an IPv6 literal ("[::1]"), so strip them here.
+        val h = host.lowercase(Locale.US).removeSurrounding("[", "]")
         if (h.isEmpty()) return true
         if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
             h.endsWith(".internal") || h.endsWith(".lan")

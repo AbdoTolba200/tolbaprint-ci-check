@@ -51,10 +51,13 @@ class ArticleFetchRulesTest {
                 UrlPrintFetcher.articleRejectReason("https://$h/a")
             )
         }
+        // A bracketed literal is how an IPv6 host actually arrives from java.net.URI, which keeps
+        // the brackets; both spellings are refused.
         assertEquals(
             UrlPrintFetcher.ARTICLE_HOST_NOT_ALLOWED,
             UrlPrintFetcher.articleRejectReason("https://[::1]/a")
         )
+        assertTrue(UrlPrintFetcher.articleHostBlocked("[::1]"))
     }
 
     @Test
