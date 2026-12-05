@@ -1187,3 +1187,92 @@ fn escl_never_claims_no_answer_when_the_time_budget_stopped_the_asking() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// The GET stage's half-window cap, and the stage it exists for
+// ---------------------------------------------------------------------------
+
+/// A channel that is silent on connect and silent to the GET, closes at once on an RFC 1179 op 03
+/// request, and answers a read-only PJL INFO ID query. That is the shape of a raw print channel: it
+/// says nothing to HTTP, nothing to LPD, and everything to PJL.
+fn spawn_pjl_after_slow_get() -> u16 {
+    let listener = bind_listener("127.0.0.1:0");
+    let port = listener.local_addr().expect("local_addr").port();
+    std::thread::spawn(move || {
+        for _ in 0..8 {
+            let (mut stream, _peer) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(_) => break,
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = [0u8; 512];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            if n == 0 {
+                // The passive banner connection: no bytes were sent, the probe gave up and dropped it.
+                continue;
+            }
+            let bytes = &buf[..n];
+            if bytes.starts_with(b"GET ") {
+                // Silent for the GET stage's whole window. The probe drops the connection when it
+                // gives up, and that is what this read waits for: the stage must spend its window,
+                // not be told the server hung up (Eof is a different answer from Silence).
+                let mut sink = [0u8; 64];
+                let _ = stream.read(&mut sink);
+                continue;
+            }
+            if bytes[0] == 0x04 {
+                // RFC 1179 op 03: close at once. The LPD stage ends on an empty reply instead of
+                // spending its own window, so the budget the test is about is the GET stage's.
+                continue;
+            }
+            if bytes.windows(b"@PJL INFO ID".len()).any(|window| window == b"@PJL INFO ID") {
+                let _ = stream.write_all(b"@PJL INFO ID\r\nHP LaserJet 4000\r\n");
+                let _ = stream.flush();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    });
+    port
+}
+
+/// The claim the half-window cap was added for, and the one the patch was for: after the GET stage
+/// has spent its half of the budget on a silent channel, the PJL stage still runs and still asks.
+///
+/// The numbers, so this test cannot pass for the wrong reason. Timeout 100ms gives a budget of
+/// 100 + BUDGET_GRACE(600) = 700ms, and the passive banner window takes the first 350ms of it.
+/// Before the cap the GET window was min(remaining, max(timeout, 400)) = the whole 350ms that was
+/// left, so stage 6 found the budget gone and wrote "pjl: INFO ID probe skipped (time budget
+/// exhausted)". With the cap the GET takes min(remaining, 400, remaining/2) = 175ms and leaves the
+/// same again, which is where the PJL query goes out. The stage-6 skip line is asserted absent, so a
+/// PJL stage that did not run cannot pass this by finding nothing.
+#[test]
+fn pjl_is_still_asked_after_the_get_stage_spends_its_half_of_the_budget() {
+    let port = spawn_pjl_after_slow_get();
+    let started = Instant::now();
+    let report = adaptive_probe("127.0.0.1", port as i32, 100);
+    let evidence = report.evidence.join("\n");
+
+    // The GET stage ran and got silence, so this channel was judged raw-open and stage 6 applies.
+    assert!(
+        !evidence.contains("http: GET / → HTTP"),
+        "the GET stage must not have produced a view on a silent channel: {evidence}"
+    );
+    // The stage was reached, not skipped: this is the line that used to appear instead of a query.
+    assert!(
+        !evidence.contains("pjl: INFO ID probe skipped"),
+        "the PJL stage was skipped for want of budget, which is the defect the cap removes: {evidence}"
+    );
+    assert!(
+        evidence.contains("pjl: @PJL INFO ID → \"HP LaserJet 4000\""),
+        "the PJL stage did not get its reply: {evidence}"
+    );
+    assert!(
+        report.supports_pjl,
+        "a device that stated its model must set supports_pjl: {evidence}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the probe overran its budget: {:?}",
+        started.elapsed()
+    );
+}
