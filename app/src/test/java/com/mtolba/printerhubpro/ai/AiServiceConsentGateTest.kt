@@ -6,6 +6,7 @@ import com.mtolba.printerhubpro.brain.consent.ConsentPolicy
 import com.mtolba.printerhubpro.brain.consent.ConsentRecord
 import com.mtolba.printerhubpro.model.AppSettings
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -127,6 +128,34 @@ class AiServiceConsentGateTest {
 
         assertFalse(result.isSuccess)
         verify(provider, never()).complete(any(), any(), any(), any(), any())
+        verify(settingsRepository, never()).readApiKey(any())
+    }
+
+    /**
+     * The key-only health check has its own gate, at AiService.kt:23, before the key is read and
+     * before provider.healthCheck. It is a third place the check could be moved or dropped from,
+     * so it gets its own case: the snapshot must come back unavailable with the consent reason,
+     * and the provider must never have been asked.
+     */
+    @Test
+    fun theHealthCheckRefusesBeforeItAsksTheProvider() = runBlocking {
+        val preliminary = AiAvailabilitySnapshot(
+            enabled = true,
+            optedIn = true,
+            providerId = "gemini",
+            hasApiKey = true,
+            healthy = false,
+            available = false,
+            reason = ""
+        )
+        whenever(availabilityService.evaluate(any(), any())).thenReturn(preliminary)
+
+        val snapshot = serviceFor(staleRecord()).checkHealth(settings)
+
+        assertFalse(snapshot.available)
+        assertFalse(snapshot.healthy)
+        assertEquals("Cloud consent is required.", snapshot.reason)
+        verify(provider, never()).healthCheck(any(), any(), any())
         verify(settingsRepository, never()).readApiKey(any())
     }
 
