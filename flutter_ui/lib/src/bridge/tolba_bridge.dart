@@ -2827,6 +2827,32 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return payload?['error']?.toString() ?? 'UNKNOWN';
   }
 
+  /// Row 43.1: what the printer itself declared about held release and job accounting. The host
+  /// asks the printer and answers from that reply, so this is the printer's statement, not the
+  /// screen's. Null when the host has not answered or the printer is not saved; the caller shows
+  /// nothing rather than a guessed description.
+  Future<ReleaseDescriptionVm?> describeRelease({
+    required String printerId,
+    required bool holdForRelease,
+    required bool accountingRequired,
+    String pin = '',
+    String accountId = '',
+    String accountingUserId = '',
+  }) async {
+    final outcome = await _invokeOp('describeRelease', <String, dynamic>{
+      'printerId': printerId,
+      'holdForRelease': holdForRelease,
+      'accountingRequired': accountingRequired,
+      'pin': pin,
+      'accountId': accountId,
+      'accountingUserId': accountingUserId,
+    });
+    if (!outcome.available || outcome.payload == null) return null;
+    final payload = outcome.payload!;
+    if (payload['ok'] != true) return null;
+    return ReleaseDescriptionVm.fromMap(payload);
+  }
+
   /// `pickPrinterImage` — opens the system photo picker and stores the chosen
   /// image as this printer's photo (spec §5.1). Returns `ok`, `cancelled`, or an
   /// error code (IMAGE_TOO_LARGE, NOT_AN_IMAGE, ...).

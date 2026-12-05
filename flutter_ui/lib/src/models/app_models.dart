@@ -1903,3 +1903,29 @@ class PrinterAccountingVm {
         accountingUserId: map['accountingUserId']?.toString(),
       );
 }
+
+/// Row 43.1: what the printer itself declared about held release and job accounting, and what the
+/// job would do. [declaredByPrinter] is always true on a host answer: the description is built from
+/// the printer's own Get-Printer-Attributes reply, never from what the screen asked for. [missing]
+/// lists the fields the job still needs (PIN, ACCOUNT_ID, ACCOUNTING_USER_ID) and is empty when
+/// nothing is missing.
+class ReleaseDescriptionVm {
+  const ReleaseDescriptionVm({
+    required this.waitsForRelease,
+    required this.missing,
+    required this.message,
+    required this.declaredByPrinter,
+  });
+
+  final bool waitsForRelease;
+  final List<String> missing;
+  final String message;
+  final bool declaredByPrinter;
+
+  factory ReleaseDescriptionVm.fromMap(Map<dynamic, dynamic> map) => ReleaseDescriptionVm(
+        waitsForRelease: map['waitsForRelease'] == true,
+        missing: (map['missing'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[],
+        message: map['message']?.toString() ?? '',
+        declaredByPrinter: map['declaredByPrinter'] == true,
+      );
+}

@@ -169,6 +169,33 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     // Seeded, not left empty: the first build must not look like a change of
     // printer or document, or it would wipe an acknowledgement that was just set.
     _ackKey = _ackIdentity() ?? '';
+    _pinController.addListener(_onSecurePinChanged);
+    _refreshReleaseDescription();
+  }
+
+  void _onSecurePinChanged() {
+    final hasPin = _pinController.text.isNotEmpty;
+    if (hasPin == _lastPinState) return;
+    _lastPinState = hasPin;
+    _refreshReleaseDescription();
+  }
+
+  /// Row 43.1: asks the host what the printer declares about this secure job. The host reads the
+  /// printer's own Get-Printer-Attributes reply, so the sentence below is the printer's statement
+  /// and not the screen's guess about it.
+  Future<void> _refreshReleaseDescription() async {
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    if (printerId.isEmpty) {
+      if (mounted && _release != null) setState(() => _release = null);
+      return;
+    }
+    final vm = await widget.bridge.describeRelease(
+      printerId: printerId,
+      holdForRelease: _pinController.text.isNotEmpty,
+      accountingRequired: false,
+    );
+    if (!mounted) return;
+    setState(() => _release = vm);
   }
 
   @override
@@ -178,6 +205,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     // per screen: leaving the screen hands the decision back to the engine's
     // legacy path instead of leaving the flag set app-wide.
     if (_flags.interruptedSendChoice) widget.bridge.setInterruptedSendDialogAvailable(false);
+    _pinController.removeListener(_onSecurePinChanged);
     _pinController.clear();
     _pinController.dispose();
     super.dispose();
@@ -511,6 +539,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   }
 
   bool _lastAttemptHadPin = false;
+  /// Row 43.1: the printer's own description of this secure job. Null until the host answers, and
+  /// refreshed only when the PIN field goes from empty to filled or back, so typing does not ask
+  /// the printer a question per keystroke.
+  ReleaseDescriptionVm? _release;
+  bool _lastPinState = false;
 
   /// After a failed or timed-out send: if the engine recorded an uncertain
   /// send for this printer a moment ago, ask what to do. Never guesses pages.
@@ -1337,6 +1370,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       SecurePrintCard(controller: _pinController, enabled: !_submitting)
                     else
                       const SecurePrintNeedsIppNote(),
+                    if ((_release?.message ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _release!.message,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                   // Real submit failure — retry-safe, button stays enabled.
                   if ((_submitError ?? '').isNotEmpty) ...[
