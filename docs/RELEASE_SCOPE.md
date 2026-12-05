@@ -42,3 +42,47 @@ Each V1 item must pass Implementation, Integration, Verification, with evidence 
 
 "Code exists" is from file names and matrix notes, not from running anything. The Verification
 column stays "none" until docs/TEST_MATRIX.md section 24.36 has real rows.
+
+## The gate in code (40.6)
+
+`data/ReleaseScope.kt` holds the same three lists, one item per spec clause (a compound clause such as "IPP وRAW" is one
+item, not split), and `Row40_ReleaseScopeTest` asserts them against the spec text. It refuses; it does not measure.
+
+- An item is DONE only when implement, integrate and verify each carry an evidence reference someone can open: a test
+  class and method, a CI run number, a log file, a report row. Placeholders (todo, tbd, n/a, done, ok, "-") are not evidence.
+  Evidence recorded for one item does not count for another.
+- V1.1, V2 and out-of-scope items never reach DONE, however much evidence they collect. They are reported as not in V1.
+- An item that is in none of the three lists is UNDECLARED: not complete, and it needs a scope decision.
+- V1 is release-ready only when every V1 item is DONE and 3 to 4 distinct real printers are named. Fewer than 3 or more than
+  4 blocks the release, as the spec says "3 to 4".
+
+The evidence the stages table above names (file and symbol; a test or screen; a recorded run) is what goes into each of the
+three evidence references. The gate checks that a reference exists, not that it is true.
+
+## The gate against today's status table
+
+Every V1 item is IN_PROGRESS under the gate. "code exists" in the table above is a note from file names and matrix notes. It
+carries no evidence reference, so the gate counts none of the three stages as evidenced yet.
+
+| V1 item (gate id) | implement | integrate | verify |
+|---|---|---|---|
+| Wi-Fi/LAN discovery and Manual IP (`v1.discovery`) | no reference | no reference | no reference |
+| Model identification (`v1.model-identification`) | no reference | no reference | no reference |
+| Capabilities from IPP, SNMP, Device ID (`v1.capabilities`) | no reference | no reference | no reference |
+| Dynamic print settings (`v1.dynamic-settings`) | no reference | no reference | no reference |
+| PDF preview with page selection (`v1.pdf-preview`) | no reference | no reference | no reference |
+| Send over IPP and RAW (`v1.send`) | no reference | no reference | no reference |
+| Job status tracking (`v1.job-status`) | no reference | no reference | no reference |
+| Basic diagnostics (`v1.basic-diagnostics`) | no reference | no reference | no reference |
+
+"no reference" means nothing is recorded here, not "n/a". The real printers V1 is proven on are **not named yet**; the owner
+names them. The gate stays red until all of this is filled with references that exist.
+
+## V1.1 and V2, declared not in V1 (40.4, 40.5)
+
+| Scope | Items (spec clauses) | Status |
+|---|---|---|
+| V1.1 | الصورة التفاعلية للطابعة، الأدراج والمستهلكات، مساعد الذكاء الاصطناعي، Presets، الإشعارات | out of scope for the first release |
+| V2 | الاستكمال متعدد الطابعات، مركز المسح الضوئي، تقدير التكلفة، الطباعة السحابية | out of scope for the first release |
+
+Code may exist for some of these. That does not move them into V1 and does not make them complete.
