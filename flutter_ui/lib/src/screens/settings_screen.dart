@@ -1,3 +1,5 @@
+import '../widgets/job_retention_card.dart';
+import '../widgets/scan_settings_card.dart';
 import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -898,6 +900,12 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               ),
             ),
             _divider(),
+            ScanSettingsCard(
+              settings: settings,
+              languageCode: lang,
+              onSave: widget.bridge.saveScanSettings,
+            ),
+            _divider(),
             _toggleRow(
               busyKey: 'wifiDirectEnabled',
               title: sc(lang, 'wifiDirectTitle'),
@@ -1446,6 +1454,12 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            JobRetentionCard(
+              settings: widget.bridge.settings,
+              languageCode: lang,
+              onSave: widget.bridge.saveJobRetention,
+            ),
+            const SizedBox(height: 12),
             Text(l10n.exportTitle, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(sc(lang, 'dataExportSub'),

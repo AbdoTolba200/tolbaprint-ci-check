@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
+import '../models/job_group_status.dart';
 import '../navigation/app_destinations.dart';
 import '../models/brain_models.dart';
 import '../models/fault_next_fix_vm.dart';
@@ -1468,6 +1469,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final payload = outcome.payload;
     if (!outcome.available || payload == null) return null;
     return RecoveryPlanOutcome.fromMap(payload);
+  }
+
+  /// Row 36.4: the recorded parts of a job that was split across printers.
+  ///
+  /// [submissionKey] is the job's own journal key, the same one `getRecoveryPlan` takes. Null is the
+  /// only answer for a job the host does not record as split: a job that was not split, a host that
+  /// cannot be asked, and a record holding a single part all come back null, because one part is not
+  /// a split and must never be shown as one.
+  Future<JobGroupStatusVm?> getJobGroupStatus(String submissionKey) async {
+    if (kIsWeb || submissionKey.isEmpty) return null;
+    final outcome = await _invokeOp('getJobGroupStatus', <String, dynamic>{
+      'submissionKey': submissionKey,
+    });
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null || payload['ok'] != true) return null;
+    final status = JobGroupStatusVm.fromMap(payload);
+    return status.isSplit ? status : null;
   }
 
   /// Row 34.25: the user's answer to the plan the screen showed. [expectedTargetPrinterId] is the

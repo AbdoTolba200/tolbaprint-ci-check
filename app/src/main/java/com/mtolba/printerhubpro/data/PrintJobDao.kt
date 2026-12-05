@@ -49,4 +49,20 @@ interface PrintJobDao {
 
     @Query("DELETE FROM print_jobs")
     suspend fun clearAll()
+
+    /**
+     * 20.2 retention. Only jobs that have finished are ever counted or deleted: a queued, spooling,
+     * printing, submitted or pending job is never pruned however old it is.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM print_jobs WHERE createdAt < :cutoff " +
+            "AND status IN ('COMPLETED', 'SUCCESS', 'FAILED', 'CANCELED', 'UNKNOWN')"
+    )
+    suspend fun countFinishedOlderThan(cutoff: Long): Int
+
+    @Query(
+        "DELETE FROM print_jobs WHERE createdAt < :cutoff " +
+            "AND status IN ('COMPLETED', 'SUCCESS', 'FAILED', 'CANCELED', 'UNKNOWN')"
+    )
+    suspend fun deleteFinishedOlderThan(cutoff: Long): Int
 }

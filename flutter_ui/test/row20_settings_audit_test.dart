@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
 
 const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
@@ -97,10 +98,37 @@ void main() {
     expect(calls, ['p2']);
   });
 
-  // Items in the 20.2 list that the screen has no control for today. Each needs a host setting
-  // that does not exist in the bridge contract, so no control is invented for it.
-  test('Row20_2GapsDefaultPrinterNetworkScanJobRetentionDiagnosticsEntry', () {},
-      skip: 'Not on the settings screen: network scan settings, job retention (no bridge method found), diagnostics entry (it is an app-shell destination)');
+  testWidgets('Row20_2DiagnosticsEntryIsOnTheSettingsScreenAndOpensDiagnostics', (t) async {
+    AppSection? opened;
+    t.view.physicalSize = const Size(800, 9000);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (c) async => throw MissingPluginException('${c.method}'));
+    final bridge = TolbaBridge();
+    try {
+      await t.pumpWidget(MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SettingsScreen(bridge: bridge, onSimpleModeChanged: (_) async {}, onReplayOnboarding: () {}, setSection: (s) => opened = s)),
+      ));
+      await t.pump(const Duration(seconds: 2));
+      final l = AppLocalizations.of(t.element(find.byType(SettingsScreen)));
+      await t.ensureVisible(find.text(l.settingsDiagnosticsTile));
+      await t.tap(find.text(l.settingsDiagnosticsTile));
+      await t.pump();
+      expect(opened, AppSection.diagnostics);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      bridge.dispose();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    }
+  });
+
+  // Network scan settings: row20_scan_settings_card_test.dart. Job retention: row20_job_retention_card_test.dart.
+  // The diagnostics entry was never missing: see the test above.
   test('Row20_3GapSeparateExportSettingsImportSettingsAndPrinterProfilesFiles', () {},
       skip: 'Host exportData kinds today: printersJson, jobsCsv, jobsJson, jobsHtml, backup. No settings-only or profiles-only kind; secret-free export is a host guarantee not provable in Dart');
 }

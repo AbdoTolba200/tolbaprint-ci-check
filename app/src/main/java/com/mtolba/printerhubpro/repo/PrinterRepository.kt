@@ -35,6 +35,7 @@ import com.mtolba.printerhubpro.core.web.LocalWebServiceBackend
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.data.DecisionStamp
 import com.mtolba.printerhubpro.data.HistoryRecordMapper
+import com.mtolba.printerhubpro.data.JobRetentionRules
 import com.mtolba.printerhubpro.data.NotificationPrefs
 import com.mtolba.printerhubpro.data.PrinterPreset
 import com.mtolba.printerhubpro.data.PrinterPresetStore
@@ -125,6 +126,7 @@ import com.mtolba.printerhubpro.printing.RetryCache
 import com.mtolba.printerhubpro.printing.RetryRecord
 import com.mtolba.printerhubpro.printing.InterruptedChoice
 import com.mtolba.printerhubpro.printing.JobCheckpoint
+import com.mtolba.printerhubpro.printing.GroupStatus
 import com.mtolba.printerhubpro.printing.RecordedJobNeeds
 import com.mtolba.printerhubpro.printing.readNeeds
 import com.mtolba.printerhubpro.printing.writeNeeds
@@ -1048,6 +1050,17 @@ class PrinterRepository(
     fun pendingInterruptedSends(): List<JobCheckpoint> = jobJournal.pendingUserDecisions()
 
     /**
+     * 36.4: every recorded part of the job journaled under [submissionKey], or null when that job was
+     * not split across printers. Nothing is inferred: the group key comes from the job's own
+     * checkpoint, and a checkpoint with no group key is a job that ran on one printer.
+     */
+    fun jobGroupStatus(submissionKey: String): GroupStatus? {
+        val checkpoint = jobJournal.get(submissionKey) ?: return null
+        val groupKey = checkpoint.groupKey?.takeIf { it.isNotBlank() } ?: return null
+        return jobJournal.groupStatus(groupKey)
+    }
+
+    /**
      * Spec 7.3: what the app changed in the stored defaults for the job [jobId], because the printer
      * does not list them. Per job: the adjustments travel with the payload and are written on the job row.
      * Empty = the job was built with no change. null = no such job, or a job from before v18 that never
@@ -1191,6 +1204,7 @@ class PrinterRepository(
                 val initialSettings = settingsStore.settings.first()
                 purgeUnconfirmedCapabilitySnapshots()
                 pruneHistoryOlderThan30Days()
+                pruneJobsByRetention()
                 if (initialSettings.localWebServiceEnabled) {
                     startLocalWebService(
                         port = initialSettings.localWebServicePort,
@@ -1208,6 +1222,20 @@ class PrinterRepository(
         runCatching { historyDao.pruneSupplySnapshotsOlderThan(cutoff) }
         runCatching { historyDao.pruneDiagnosticRunsOlderThan(cutoff) }
         runCatching { historyDao.pruneDiscoveryRecordsOlderThan(cutoff) }
+    }
+
+    /**
+     * 20.2: deletes finished jobs older than the user's retention choice. Returns how many rows went,
+     * 0 when retention is "keep everything" (nothing is touched), and -1 when it refused: the delete
+     * reported a count that the count taken just before cannot account for, so nothing further is
+     * pruned and the caller must not treat it as success.
+     */
+    suspend fun pruneJobsByRetention(now: Long = System.currentTimeMillis()): Int {
+        val days = settingsStore.settings.first().jobRetentionDays
+        val cutoff = JobRetentionRules.cutoffMillis(now, days) ?: return 0
+        val before = jobDao.countFinishedOlderThan(cutoff)
+        val deleted = jobDao.deleteFinishedOlderThan(cutoff)
+        return if (JobRetentionRules.accounted(before, deleted)) deleted else -1
     }
 
     private fun hasConfirmedCapabilityTruth(printer: PrinterDevice?): Boolean {

@@ -297,6 +297,10 @@ data class AppSettings(
     val pageCost: Double = 0.0,
     val colorSurchargePerPage: Double = 0.0,
     val tonerCostPerPercent: Double = 0.0,
+    // 20.2: finished jobs older than this many days are deleted. 0 keeps everything and is the default
+    // on purpose: WAVE4_CONTRACT line 21 said 30, but that would delete a user's history on update
+    // without their choosing it. Allowed values are in JobRetentionRules.
+    val jobRetentionDays: Int = 0,
     val lastJobPrinterId: String? = null,
     val lastJobProtocol: String? = null,
     val lastJobType: String? = null,

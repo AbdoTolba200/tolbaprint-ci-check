@@ -15,6 +15,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/fault_explanation_line.dart';
 import '../widgets/job_adjustments_block.dart';
 import '../widgets/job_progress_strings.dart';
+import '../widgets/job_group_parts_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/retry_flow.dart';
@@ -324,6 +325,23 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 ),
 
                 const SizedBox(height: 24),
+
+                // Row 36.4: when this job was split across printers, every part
+                // with its own printer and its own recorded counts. The loader
+                // renders nothing for a job the host does not record as split.
+                if (active.submissionKey.isNotEmpty) ...[
+                  JobGroupPartsLoader(
+                    bridge: widget.bridge,
+                    submissionKey: active.submissionKey,
+                    localeName: l10n.localeName,
+                    printerName: (id) {
+                      for (final p in widget.bridge.printers) {
+                        if (p.id == id) return p.displayName;
+                      }
+                      return '';
+                    },
+                  ),
+                ],
 
                 // Document identity card.
                 GlassCard(

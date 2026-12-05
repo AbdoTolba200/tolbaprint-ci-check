@@ -30,6 +30,8 @@ import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
+import com.mtolba.printerhubpro.data.JobRetentionRules
+import com.mtolba.printerhubpro.data.ScanSettingsRules
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.endpointPortResolved
 import com.mtolba.printerhubpro.model.ColorMode
@@ -1227,8 +1229,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val pageCost = call.argument<Double>("pageCost")
                 val colorSurchargePerPage = call.argument<Double>("colorSurchargePerPage")
                 val tonerCostPerPercent = call.argument<Double>("tonerCostPerPercent")
+                val defaultSubnet = call.argument<String>("defaultSubnet")
+                val scanStart = call.argument<Int>("scanStart")
+                val scanEnd = call.argument<Int>("scanEnd")
+                val scanTimeoutMs = call.argument<Int>("timeoutMs")
+                val jobRetentionDays = call.argument<Int>("jobRetentionDays")
                 val current = repo.settings.first()
-                val updated = current.copy(
+                val updated = ScanSettingsRules.apply(current, defaultSubnet, scanStart, scanEnd, scanTimeoutMs)
+                    .copy(jobRetentionDays = JobRetentionRules.apply(current.jobRetentionDays, jobRetentionDays)).copy(
                     aiProviderId = aiProviderId ?: current.aiProviderId,
                     aiEnabled = aiEnabled ?: current.aiEnabled,
                     ippJobPollingEnabled = ippJobPollingEnabled ?: current.ippJobPollingEnabled,
@@ -1254,7 +1262,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                     tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent
                 )
                 repo.saveSettings(updated)
-                FlutterUiBridgeMapper.settingsSnapshot(updated, webService = webServiceStateMap())
+                // A newly chosen retention takes effect now, after the user confirmed it on screen.
+                // If the prune refuses, the choice is put back so the screen reports it was not kept.
+                val kept = if (updated.jobRetentionDays != current.jobRetentionDays && repo.pruneJobsByRetention() < 0) {
+                    repo.saveSettings(updated.copy(jobRetentionDays = current.jobRetentionDays))
+                    updated.copy(jobRetentionDays = current.jobRetentionDays)
+                } else {
+                    updated
+                }
+                FlutterUiBridgeMapper.settingsSnapshot(kept, webService = webServiceStateMap())
             }
 
             FlutterUiBridgeContract.METHOD_AI_HEALTH_CHECK -> respondAsync(result) {
@@ -1490,6 +1506,37 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "ok" to true,
                     "thumbnailRemoved" to thumbRemoved.isSuccess,
                     "thumbnailError" to thumbRemoved.exceptionOrNull()?.message
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_JOB_GROUP_STATUS -> respondAsync(result) {
+                val submissionKey = call.argument<String>(FlutterUiBridgeContract.ARG_SUBMISSION_KEY)
+                    ?.trim().orEmpty()
+                if (submissionKey.isBlank()) error("submissionKey is required")
+                val status = repo.jobGroupStatus(submissionKey)
+                    ?: return@respondAsync mapOf(
+                        "ok" to false,
+                        "available" to true,
+                        "reason" to "JOB_NOT_SPLIT"
+                    )
+                mapOf(
+                    "ok" to true,
+                    "available" to true,
+                    "groupKey" to status.groupKey,
+                    "finished" to status.finished,
+                    "parts" to status.parts.map { part ->
+                        mapOf(
+                            "printerId" to part.printerId,
+                            "partIndex" to part.partIndex,
+                            "stage" to part.stage.name,
+                            // The plan's size, so a part whose plan was never recorded reports no
+                            // counts instead of a zero the user would read as "already printed".
+                            "totalUnits" to part.progress.totalUnits,
+                            "confirmedUnits" to part.progress.lastConfirmedUnit,
+                            "uncertainUnits" to part.progress.uncertainUnits,
+                            "remainingUnits" to part.progress.remainingUnits
+                        )
+                    }
                 )
             }
 

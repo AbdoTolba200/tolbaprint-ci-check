@@ -114,6 +114,7 @@ class SettingsStore(private val context: Context) {
         val scanStart = intPreferencesKey("scanStart")
         val scanEnd = intPreferencesKey("scanEnd")
         val timeoutMs = intPreferencesKey("timeoutMs")
+        val jobRetentionDays = intPreferencesKey("jobRetentionDays")
         val lanDiscoveryEnabled = booleanPreferencesKey("lanDiscoveryEnabled")
         val mdnsEnabled = booleanPreferencesKey("mdnsEnabled")
         val wifiDirectEnabled = booleanPreferencesKey("wifiDirectEnabled")
@@ -306,6 +307,7 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.scanStart] = settings.scanStart
         prefs[Keys.scanEnd] = settings.scanEnd
         prefs[Keys.timeoutMs] = settings.timeoutMs
+        prefs[Keys.jobRetentionDays] = settings.jobRetentionDays
         prefs[Keys.lanDiscoveryEnabled] = settings.lanDiscoveryEnabled
         prefs[Keys.mdnsEnabled] = settings.mdnsEnabled
         prefs[Keys.wifiDirectEnabled] = settings.wifiDirectEnabled
@@ -367,6 +369,8 @@ class SettingsStore(private val context: Context) {
             scanStart = repairedScanStart(this[Keys.scanStart]),
             scanEnd = repairedScanEnd(this[Keys.scanEnd]),
             timeoutMs = this[Keys.timeoutMs] ?: 350,
+            // A stored value that is not an allowed choice reads as "keep everything", never as a prune.
+            jobRetentionDays = JobRetentionRules.repaired(this[Keys.jobRetentionDays]),
             lanDiscoveryEnabled = this[Keys.lanDiscoveryEnabled] ?: true,
             mdnsEnabled = this[Keys.mdnsEnabled] ?: true,
             // Rescue fix: read-path fallbacks were false while Models.kt said

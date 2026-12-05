@@ -7,6 +7,9 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_BOOTSTRAP = "getBootstrap"
     const val METHOD_GET_PRINTERS = "getPrinters"
     const val METHOD_GET_JOBS = "getJobs"
+
+    /** 36.4: the recorded parts of a job split across printers, keyed by its submission key. */
+    const val METHOD_GET_JOB_GROUP_STATUS = "getJobGroupStatus"
     const val METHOD_GET_UI_PREFS = "getUiPrefs"
     const val METHOD_SET_UI_PREFS = "setUiPrefs"
     const val METHOD_GET_DISCOVERY_STATE = "getDiscoveryState"

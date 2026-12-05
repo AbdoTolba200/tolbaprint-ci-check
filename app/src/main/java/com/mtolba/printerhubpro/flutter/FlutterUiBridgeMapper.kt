@@ -318,6 +318,7 @@ object FlutterUiBridgeMapper {
         "scanStart" to settings.scanStart,
         "scanEnd" to settings.scanEnd,
         "timeoutMs" to settings.timeoutMs,
+        "jobRetentionDays" to settings.jobRetentionDays,
         "lanDiscoveryEnabled" to settings.lanDiscoveryEnabled,
         "mdnsEnabled" to settings.mdnsEnabled,
         "wifiDirectEnabled" to settings.wifiDirectEnabled,
