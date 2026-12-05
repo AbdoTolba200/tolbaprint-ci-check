@@ -575,6 +575,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               const SizedBox(height: 20),
               _buildThemeSection(context, l10n, settings),
               const SizedBox(height: 20),
+              ..._buildDefaultPrinterSection(lang),
               if (_settingsError != null) ...[
                 InlineBanner(variant: InlineBannerVariant.critical, message: _settingsError!),
                 const SizedBox(height: 16),
@@ -736,6 +737,42 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         ),
       ),
     );
+  }
+
+
+  // Row 20.2 Default Printer: the host flag, set through setDefaultPrinter. Shown only when
+  // the host reported printers; the selection is the printer the host marks default, and
+  // nothing is selected when none is marked.
+  List<Widget> _buildDefaultPrinterSection(String lang) {
+    final printers = widget.bridge.printers;
+    if (printers.isEmpty) return const [];
+    String? current;
+    for (final p in printers) {
+      if (p.isDefault) current = p.id;
+    }
+    return [
+      SectionCard(
+        key: const ValueKey('settings-default-printer'),
+        title: sc(lang, 'defaultPrinterTitle'),
+        child: DropdownButtonFormField<String>(
+          key: ValueKey('settings-default-printer-field-${current ?? 'none'}'),
+          initialValue: current,
+          isExpanded: true,
+          hint: Text(sc(lang, 'defaultPrinterNone')),
+          items: [
+            for (final p in printers)
+              DropdownMenuItem(value: p.id, child: Text(p.displayName, overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (id) async {
+            if (id == null || id == current) return;
+            final r = await widget.bridge.setDefaultPrinter(id);
+            if (!mounted) return;
+            setState(() => _settingsError = r.ok ? null : (r.message.isNotEmpty ? r.message : sc(lang, 'defaultPrinterFailed')));
+          },
+        ),
+      ),
+      const SizedBox(height: 20),
+    ];
   }
 
   Widget _buildThemeSection(
@@ -1752,6 +1789,9 @@ const Map<String, Map<String, String>> _clusterStrings = {
     'ar': 'سيتم دمج بيانات الملف مع بياناتك الحالية عبر النواة.',
     'en': 'File data will be merged into your current data by the core.',
   },
+  'defaultPrinterTitle': {'ar': 'الطابعة الافتراضية', 'en': 'Default printer'},
+  'defaultPrinterNone': {'ar': 'لم تُحدَّد طابعة افتراضية', 'en': 'No default printer set'},
+  'defaultPrinterFailed': {'ar': 'تعذر حفظ الطابعة الافتراضية', 'en': 'Could not save the default printer'},
   'savedPathLabel': {'ar': 'مسار الملف', 'en': 'File path'},
   'aiKeyFieldHint': {'ar': 'الصق مفتاح المزود هنا', 'en': 'Paste your provider key here'},
   'aiEnableTitle': {'ar': 'تشغيل الذكاء الاصطناعي', 'en': 'Turn on AI'},

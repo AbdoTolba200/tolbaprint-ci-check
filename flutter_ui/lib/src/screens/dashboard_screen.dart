@@ -723,6 +723,23 @@ class _StatsStrip extends StatelessWidget {
         value: stats.onlineCount,
         suffix: '/${stats.totalPrinters}',
       ),
+      // 19.11: printers that are not available are counted on their own. A printer whose state
+      // was never read is counted as unknown, never folded into unavailable.
+      _StatTile(
+        key: const ValueKey('dash-stat-unavailable'),
+        label: l10n.dashStatUnavailable,
+        icon: Icons.portable_wifi_off_rounded,
+        numerals: numerals,
+        value: stats.unavailableCount,
+      ),
+      if (stats.unknownCount > 0)
+        _StatTile(
+          key: const ValueKey('dash-stat-unknown'),
+          label: l10n.dashStatUnknown,
+          icon: Icons.help_outline_rounded,
+          numerals: numerals,
+          value: stats.unknownCount,
+        ),
       _StatTile(
         label: l10n.dashStatActiveJobs,
         icon: Icons.bolt_rounded,
@@ -778,6 +795,7 @@ class _StatsStrip extends StatelessWidget {
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
+    super.key,
     required this.label,
     required this.value,
     required this.icon,
@@ -932,6 +950,17 @@ class _JobsSections extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Current jobs keep their own section with a reason when there is nothing (spec 19.12).
+          _SectionHeader(title: l10n.dashActiveJobsTitle, onViewAll: onOpenJobs),
+          const SizedBox(height: 12),
+          EmptyState(
+            key: const ValueKey('dash-active-empty'),
+            compact: true,
+            icon: Icons.print_outlined,
+            title: l10n.dashNoActiveJobsTitle,
+            message: l10n.dashNoActiveJobsBody,
+          ),
+          const SizedBox(height: 12),
           _SectionHeader(title: l10n.dashSectionRecentJobs, onViewAll: onOpenJobs),
           const SizedBox(height: 12),
           EmptyState(
@@ -957,6 +986,18 @@ class _JobsSections extends StatelessWidget {
                 child: _ActiveJobCard(
                     job: job, numerals: numerals, onTap: () => onOpenLiveJob(job)),
               )),
+          const SizedBox(height: 12),
+        ] else ...[
+          // Current jobs must not vanish when there are none: say so (spec 19.12).
+          _SectionHeader(title: l10n.dashActiveJobsTitle, onViewAll: onOpenJobs),
+          const SizedBox(height: 12),
+          EmptyState(
+            key: const ValueKey('dash-active-empty'),
+            compact: true,
+            icon: Icons.print_outlined,
+            title: l10n.dashNoActiveJobsTitle,
+            message: l10n.dashNoActiveJobsBody,
+          ),
           const SizedBox(height: 12),
         ],
         _SectionHeader(title: l10n.dashSectionRecentJobs, onViewAll: onOpenJobs),

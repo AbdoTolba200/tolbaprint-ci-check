@@ -1,0 +1,51 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/dashboard_screen.dart';
+
+const _ch = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<void> pump(WidgetTester t, List<Map<String, dynamic>> printers) async {
+    t.view.physicalSize = const Size(800, 2600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async {
+      if (c.method == 'getBootstrap') {
+        return {'printers': printers, 'jobs': <dynamic>[], 'settings': const {}};
+      }
+      throw MissingPluginException(c.method);
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, null));
+    final bridge = TolbaBridge();
+    addTearDown(bridge.dispose);
+    await bridge.bootstrap();
+    await t.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: DashboardScreen(bridge: bridge, setSection: (AppSection _) {}),
+    ));
+    await t.pump(const Duration(seconds: 2));
+  }
+
+  Map<String, dynamic> p(String id, String state) => {'id': id, 'displayName': id, 'onlineState': state};
+
+  testWidgets('Row19_11UnavailableCountIsItsOwnTile', (t) async {
+    await pump(t, [p('a', 'ONLINE'), p('b', 'OFFLINE'), p('c', 'UNREACHABLE')]);
+    expect(find.byKey(const ValueKey('dash-stat-unavailable')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unavailable')), matching: find.text('2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dash-stat-unknown')), findsNothing);
+  });
+
+  testWidgets('Row19_11NeverReadPrinterShowsAsUnknownNotUnavailable', (t) async {
+    await pump(t, [p('a', 'ONLINE'), p('c', 'unknown')]);
+    expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unavailable')), matching: find.text('0')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unknown')), matching: find.text('1')), findsOneWidget);
+  });
+}

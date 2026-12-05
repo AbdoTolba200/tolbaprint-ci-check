@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.repo
 import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
 import com.mtolba.printerhubpro.printing.JobSettingsValidator
 import com.mtolba.printerhubpro.printing.JobSettingViolation
@@ -3678,6 +3679,7 @@ class PrinterRepository(
         return runWithSubmissionGuard(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
+            scalingMode = safePayload.scalingMode,
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
@@ -3946,6 +3948,7 @@ class PrinterRepository(
             submissionKey,
             decisionId = decisionId,
             settings = safePayload.toJobSettingsRequest(),
+            scalingMode = safePayload.scalingMode,
             needs = needs,
             groupKey = groupKey,
             partIndex = partIndex
@@ -4122,6 +4125,7 @@ class PrinterRepository(
         return runWithSubmissionGuard(
             submissionKey,
             settings = safePayload.toJobSettingsRequest(),
+            scalingMode = safePayload.scalingMode,
             needs = needs
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
@@ -5572,6 +5576,18 @@ class PrinterRepository(
      * put that on the payload as presetAdjustments), so the guard refuses only what is still unsupported.
      * Output bin is not checked: the printer reports no list for it and none is stored.
      */
+    /**
+     * 32.3: the engine's name ("fit" or "actual") for the payload's scaling text, or null when it has no
+     * name there ("fill", blank, anything else), so nothing is checked and nothing is guessed.
+     * JobNeeds.scaling for a payload is this value.
+     */
+    internal fun scalingNeedFor(scalingMode: String?): String? =
+        when (scalingMode?.trim()?.lowercase(java.util.Locale.US)) {
+            "fit to page", "fit", "auto" -> "fit"
+            "actual size", "actual", "none" -> "actual"
+            else -> null
+        }
+
     private fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
         copies = copies,
         pagesPerSheet = 1,
@@ -5598,6 +5614,11 @@ class PrinterRepository(
          * has none to check; every print path passes the payload's copies.
          */
         settings: JobSettingsRequest? = null,
+        /**
+         * 32.3: the scaling choice the user made (the payload's own text). Checked below against the
+         * scaling modes this printer reported, because JobNeeds.scaling is not built on the send path.
+         */
+        scalingMode: String? = null,
         /** Spec 32/34: stored on the journal checkpoint between begin and markSending. Null records nothing. */
         needs: RecordedJobNeeds? = null,
         /** 36.4: the group and position of a recovery part, forwarded to the journal. Null for an ordinary job. */
@@ -5642,6 +5663,25 @@ class PrinterRepository(
                 val first = violations.first()
                 logPipeline(key, "send refused: job settings not supported field=${first.field}")
                 return Result.failure<T>(JobSettingsRefused(first.field, first.reason))
+            }
+        }
+        // 32.3: a scaling mode the printer did not report is refused here, not shipped blind. The same rule
+        // as PrintDecisionEngine's SCALING_UNSUPPORTED (refuse only when the printer listed its modes and
+        // the wanted one is not among them), applied to the mode the user actually chose. A printer that
+        // reported no modes, and a mode with no name in the engine's vocabulary, refuse nothing.
+        // Only for a job requested over IPP: on RAW and LPD the bytes ship unchanged, print-scaling is never sent,
+        // and the payload is normalised to "Fit" there, so refusing it would be refusing a setting that is not used.
+        // An AUTO request is not checked (its protocol is only chosen later); that is a known gap.
+        val requestedProtocolName = key.split("|").getOrNull(2).orEmpty()
+        val wantedScaling = if (requestedProtocolName.equals("IPP", ignoreCase = true)) scalingNeedFor(scalingMode) else null
+        if (wantedScaling != null) {
+            val reportedScalings = printerDao.getAllOnce().firstOrNull { it.id == printerId }
+                ?.let { IppLayoutCapabilities.storedScalings(it.capabilitiesJson) }
+            if (reportedScalings != null && reportedScalings.none { it.equals(wantedScaling, ignoreCase = true) }) {
+                logPipeline(key, "send refused: scaling not supported wanted=$wantedScaling")
+                return Result.failure<T>(
+                    JobSettingsRefused("scaling", "SCALING_UNSUPPORTED: the printer did not report the $wantedScaling scaling mode.")
+                )
             }
         }
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).

@@ -140,7 +140,7 @@ class _SecurityPrivacyCardState extends State<SecurityPrivacyCard> {
         TextButton.icon(
           key: const ValueKey('export-tls-decisions'),
           onPressed: _export,
-          icon: const Icon(Icons.copy_rounded),
+          icon: const Icon(Icons.upload_file_rounded),
           label: Text(qsText(widget.lang, 'tlsExport')),
         ),
       ],
