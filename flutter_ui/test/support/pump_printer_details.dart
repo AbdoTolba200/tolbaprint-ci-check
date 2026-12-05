@@ -42,7 +42,14 @@ Future<PumpedPrinterDetails> pumpPrinterDetails(
   // subscription silent and leaves the bridge on its polling fallback, which is what a test wants.
   const MethodChannel eventsChannel = MethodChannel('com.mtolba.printerhubpro/events');
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(eventsChannel, (MethodCall call) async => null);
+      .setMockMethodCallHandler(eventsChannel, (MethodCall call) async {
+    // Only the two methods the event channel itself uses are answered. Anything else must still
+    // fail the way it would with no host behind it: a double that answers everything is how a
+    // suite stops testing.
+    if (call.method == 'listen' || call.method == 'cancel') return null;
+    throw MissingPluginException(
+        'No implementation found for method ${call.method} on channel ${eventsChannel.name}');
+  });
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (c) async {
     calls.add(c.method);
     final custom = answers[c.method];

@@ -1,0 +1,62 @@
+package com.mtolba.printerhubpro.printing
+
+import com.mtolba.printerhubpro.core.JobCancelMessages
+import com.mtolba.printerhubpro.core.JobTrackingEngine
+import com.mtolba.printerhubpro.model.resolveAutoProtocol
+import com.mtolba.printerhubpro.model.resolveRequestedProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 10.3: the engine carries every component the row names, and the job state model is the ten states.
+ * Naming a component here is a compile-time proof that it exists: deleting one breaks this test
+ * before it can break a screen. The "never resend a job whose send is unconfirmed" clause is
+ * enforced in Rust and proven there by ipp.rs a_key_whose_attempt_is_unknown_blocks_the_same_printer.
+ */
+class Row10_3EngineComponentsTest {
+
+    @Test
+    fun everyComponentTheRowNamesIsInTheEngine() {
+        val components: List<Any> = listOf(
+            // Protocol Selection
+            ::resolveAutoProtocol,
+            ::resolveRequestedProtocol,
+            // Capability Validation
+            ::resolveCapabilityState,
+            // Print Job Preparation
+            PrintJobArgs::class,
+            // Document Conversion
+            DocxTextExtractor::class,
+            ArticlePdfRenderer::class,
+            HeicToJpegConverter::class,
+            // Job Submission
+            PrintFlowController::class,
+            // Retry Policy
+            RetryGatePolicy::class,
+            // Duplicate Submission Protection (the Rust gate is the enforcement; this is its journal)
+            JobCheckpointJournal::class,
+            // Error Classification
+            PrintErrorClassifier::class,
+            // Job Tracking
+            JobTrackingEngine::class,
+            // Cancellation Support
+            JobCancelMessages::class,
+            // Job State Model
+            JobStateModel::class
+        )
+        assertEquals(14, components.size)
+        assertTrue(components.none { it.toString().isBlank() })
+    }
+
+    @Test
+    fun theJobStateModelCarriesTheTenStatesTheRowLists() {
+        assertEquals(
+            listOf(
+                "PREPARING", "QUEUED", "SENDING", "TRANSPORT_ACCEPTED", "PRINTER_ACCEPTED",
+                "PRINTING", "COMPLETED", "FAILED", "CANCELLED", "UNKNOWN"
+            ),
+            JobPhase.entries.map { it.name }
+        )
+    }
+}
