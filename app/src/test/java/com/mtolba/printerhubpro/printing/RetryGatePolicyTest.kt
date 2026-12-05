@@ -53,7 +53,9 @@ class RetryGatePolicyTest {
     }
 
     @Test fun anOldStoredInterruptedStageStillLoadsAndStillAsksTheUser() {
-        val f = java.io.File.createTempFile("cp", ".json"); f.deleteOnExit()
+        // A JVM temp-file prefix must be at least three characters. "cp" threw here before any assertion ran,
+        // so this test never tested anything: the old stored stage and the user question it names were unverified.
+        val f = java.io.File.createTempFile("cp-store", ".json"); f.deleteOnExit()
         f.writeText("""[{"key":"k1","printerId":"p1","stage":"INTERRUPTED_UNCERTAIN","attempt":1,"updatedAtMs":0}]""")
         val loaded = FileCheckpointStore(f).load()
         assertEquals(1, loaded.size)
