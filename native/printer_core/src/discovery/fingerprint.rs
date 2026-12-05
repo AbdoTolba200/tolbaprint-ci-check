@@ -200,6 +200,7 @@ const AR_BAND_CONFIRMED: &str = "طابعة مؤكدة";
 const AR_BAND_CANDIDATE: &str = "جهاز محتمل";
 const AR_BAND_UNKNOWN: &str = "جهاز غير معروف";
 const AR_MANUAL_SOURCE: &str = "طراز أدخله المستخدم";
+const AR_NOT_A_PRINTER: &str = "ليس طابعة";
 const AR_MANUAL_CLAIM_PREFIX: &str = "المستخدم ذكر أن الطراز: ";
 
 /// Independent signal families from spec §51.2, each tied to its own row.
@@ -230,6 +231,25 @@ pub enum Layer {
 }
 
 impl Layer {
+    /// The name the stored format writes. These are the Kotlin enum names, because they
+    /// are already in rows on phones: renaming them here would make every stored row
+    /// unreadable, and a stored name is a data key, not an identifier of ours.
+    pub fn stored_name(self) -> &'static str {
+        match self {
+            Layer::MacOui => "MAC_OUI",
+            Layer::Protocol => "PROTOCOL",
+            Layer::Banner => "BANNER",
+            Layer::Http => "HTTP",
+            Layer::Tls => "TLS",
+            Layer::Snmp => "SNMP",
+            Layer::Mdns => "MDNS",
+            Layer::Ssdp => "SSDP",
+            Layer::Naming => "NAMING",
+            Layer::Favicon => "FAVICON",
+            Layer::UserCorrection => "USER_CORRECTION",
+        }
+    }
+
     pub fn spec_row(self) -> &'static str {
         match self {
             Layer::MacOui => "51.4",
@@ -256,6 +276,16 @@ pub enum Band {
 }
 
 impl Band {
+    /// The name the stored format writes. The Kotlin enum names, for the same reason the
+    /// layer names are: they are already in stored rows.
+    pub fn stored_name(self) -> &'static str {
+        match self {
+            Band::ConfirmedPrinter => "CONFIRMED_PRINTER",
+            Band::PrinterCandidate => "PRINTER_CANDIDATE",
+            Band::UnknownDevice => "UNKNOWN_DEVICE",
+        }
+    }
+
     pub fn arabic_label(self) -> &'static str {
         match self {
             Band::ConfirmedPrinter => AR_BAND_CONFIRMED,
@@ -1201,6 +1231,98 @@ fn mdns_txt_note(records: &[String]) -> String {
     mdns_txt_value(records, &MDNS_NOTE_KEYS).unwrap_or_default()
 }
 
+// ---------------------------------------------------------------------------
+// The stored form
+// ---------------------------------------------------------------------------
+
+/// The version of the stored verdict format this writer produces.
+///
+/// Rows written before the field existed carry no version and are version 1 by
+/// implication: they are read by the same lenient scanner that reads these, and the
+/// field is additive so an old row still reads. A change that is not additive bumps
+/// this, and the reader is expected to refuse a version it does not know rather than
+/// guess at the fields.
+pub const STORED_FORMAT_VERSION: u32 = 2;
+
+/// §51.3/§51.22: the evidence is stored in the printer profile with its source and time,
+/// so it can be shown on request and never re-collected blindly.
+///
+/// The bytes are the Kotlin writer's, character for character, with the format version
+/// added as the first key. That is deliberate and it is the owner's ruling: rows already
+/// exist on phones, they are read back with regexes rather than a parser, and a writer
+/// that improves the format makes every stored row unreadable unless the reader handles
+/// both. `escape` in particular is reproduced as it is, tab defect included: the tab is
+/// written raw, inside the JSON string, because the Kotlin writes it raw. Fixing it is a
+/// format change with its own reader, not a tidy-up inside a port.
+pub fn stored_verdict_json(verdict: &Verdict) -> String {
+    let mut out = String::with_capacity(512);
+    out.push_str("{\"formatVersion\":");
+    out.push_str(&STORED_FORMAT_VERSION.to_string());
+    out.push_str(",\"confidence\":");
+    out.push_str(&verdict.confidence.to_string());
+    out.push_str(",\"band\":\"");
+    out.push_str(verdict.band.stored_name());
+    out.push_str("\",\"label\":\"");
+    out.push_str(&escape_json(stored_label(verdict)));
+    out.push_str("\",\"evidence\":[");
+    for (index, item) in verdict.evidence.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"layer\":\"");
+        out.push_str(&escape_json(item.layer.stored_name()));
+        out.push_str("\",\"specRow\":\"");
+        out.push_str(&escape_json(item.layer.spec_row()));
+        out.push_str("\",\"source\":\"");
+        out.push_str(&escape_json(&item.source));
+        out.push_str("\",\"claim\":\"");
+        out.push_str(&escape_json(&item.claim));
+        out.push_str("\",\"weight\":");
+        out.push_str(&item.weight.to_string());
+        out.push_str(",\"observedAtMs\":");
+        out.push_str(&item.observed_at_ms.to_string());
+        out.push('}');
+    }
+    out.push_str("],\"contradictions\":[");
+    for (index, item) in verdict.contradictions.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        out.push_str(&escape_json(item));
+        out.push('"');
+    }
+    out.push_str("]}");
+    out
+}
+
+/// §51.21/§51.28: the label stored with the row. A device identified as something else
+/// reads as "not a printer" whatever its band says.
+pub fn stored_label(verdict: &Verdict) -> &'static str {
+    if verdict.looks_like_non_printer {
+        AR_NOT_A_PRINTER
+    } else {
+        verdict.band.arabic_label()
+    }
+}
+
+/// The Kotlin encoder, reproduced exactly: backslash first, then the quote, then a
+/// newline or a carriage return each become one space. Everything else, the tab included,
+/// is written as it is.
+fn escape_json(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push(' '),
+            '\r' => out.push(' '),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1632,4 +1754,87 @@ mod tests {
         assert!(!verdict.is_confirmed_printer());
         assert_ne!(listing_for(&verdict, true), DeviceListing::Hidden);
     }
+    const KOTLIN_GOLDEN_CONFIRMED: &str = "{\"confidence\":100,\"band\":\"CONFIRMED_PRINTER\",\"label\":\"طابعة مؤكدة\",\"evidence\":[{\"layer\":\"PROTOCOL\",\"specRow\":\"51.5\",\"source\":\"TCP connect on 631\",\"claim\":\"Print-range ports accept a connection and answered\",\"weight\":30,\"observedAtMs\":1764000000000},{\"layer\":\"PROTOCOL\",\"specRow\":\"51.5\",\"source\":\"IPP Get-Printer-Attributes (read-only)\",\"claim\":\"Device answered IPP printer attributes\",\"weight\":55,\"observedAtMs\":1764000000000},{\"layer\":\"SNMP\",\"specRow\":\"51.9\",\"source\":\"SNMP sysDescr/hrDeviceDescr/prtGeneralPrinterName\",\"claim\":\"Device reports printer identity: HP LaserJet M404dn\",\"weight\":30,\"observedAtMs\":1764000000000}],\"contradictions\":[]}";
+    const KOTLIN_GOLDEN_SILENT: &str = "{\"confidence\":0,\"band\":\"UNKNOWN_DEVICE\",\"label\":\"جهاز غير معروف\",\"evidence\":[],\"contradictions\":[]}";
+    const KOTLIN_GOLDEN_CONTRADICTION: &str = "{\"confidence\":0,\"band\":\"UNKNOWN_DEVICE\",\"label\":\"ليس طابعة\",\"evidence\":[{\"layer\":\"MAC_OUI\",\"specRow\":\"51.4\",\"source\":\"MAC OUI 3C:52:82:AA:BB:CC\",\"claim\":\"Vendor HP owns this MAC prefix (printer vendor)\",\"weight\":30,\"observedAtMs\":1764000000000}],\"contradictions\":[\"Contradiction: the identity text says \\\"router\\\", and nothing on the printer side answered\"]}";
+    const KOTLIN_GOLDEN_ESCAPES: &str = "{\"confidence\":28,\"band\":\"UNKNOWN_DEVICE\",\"label\":\"جهاز غير معروف\",\"evidence\":[{\"layer\":\"HTTP\",\"specRow\":\"51.7\",\"source\":\"HTTP page title\",\"claim\":\"Title \\\"HP \\\"LaserJet\\\" \\\\ test\tTab NL العربية\\\" names a printer family\",\"weight\":18,\"observedAtMs\":1764000000000},{\"layer\":\"USER_CORRECTION\",\"specRow\":\"51.24\",\"source\":\"طراز أدخله المستخدم\",\"claim\":\"المستخدم ذكر أن الطراز: طابعة HP\",\"weight\":10,\"observedAtMs\":1764000000000}],\"contradictions\":[]}";
+
+    // Every golden string above was written by hand in the Kotlin test from the encoder's
+    // template, not copied from a run: EvidenceJsonGoldenTest.kt says so at the top and
+    // requires a port to reproduce them character for character. They are extracted from
+    // that file by script rather than retyped, for the same reason the marker tables are.
+
+    fn assert_matches_kotlin_golden(verdict: &Verdict, golden: &str) {
+        let written = stored_verdict_json(verdict);
+        // The only difference this writer is allowed to make: the version, as the first key.
+        let expected = format!("{{\"formatVersion\":{},{}", STORED_FORMAT_VERSION, &golden[1..]);
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn stored_format_reproduces_the_kotlin_golden_for_a_confirmed_printer() {
+        let mut built = signals(&[631]);
+        built.responding_ports = vec![631];
+        built.ipp_attributes_answered = true;
+        built.snmp_sys_descr = "HP LaserJet M404dn".to_string();
+        built.snmp_printer_name = "HP LaserJet M404dn".to_string();
+        assert_matches_kotlin_golden(&evaluate(&built), KOTLIN_GOLDEN_CONFIRMED);
+    }
+
+    #[test]
+    fn stored_format_reproduces_the_kotlin_golden_for_a_silent_device() {
+        let built = Signals {
+            ip: "192.168.1.32".to_string(),
+            observed_at_ms: AT,
+            ..Default::default()
+        };
+        let verdict = evaluate(&built);
+        assert_matches_kotlin_golden(&verdict, KOTLIN_GOLDEN_SILENT);
+        // The Arabic is written as plain UTF-8, never as a unicode escape.
+        let written = stored_verdict_json(&verdict);
+        assert!(written.contains(AR_BAND_UNKNOWN));
+        assert!(!written.contains("\\u"));
+    }
+
+    #[test]
+    fn stored_format_reproduces_the_kotlin_golden_with_a_contradiction() {
+        let mut built = signals(&[80]);
+        built.responding_ports = vec![80];
+        built.mac_vendor = "HP".to_string();
+        built.mac_address = "3C:52:82:AA:BB:CC".to_string();
+        built.http_title = "Router Admin Console".to_string();
+        let verdict = evaluate(&built);
+        assert!(verdict.looks_like_non_printer);
+        assert_matches_kotlin_golden(&verdict, KOTLIN_GOLDEN_CONTRADICTION);
+    }
+
+    #[test]
+    fn stored_format_reproduces_the_kotlin_golden_with_quotes_backslash_tab_and_arabic() {
+        // quote -> backslash quote, backslash -> doubled, newline -> one space, tab ->
+        // written raw (the open defect), Arabic -> raw UTF-8, claim cut to 60 first.
+        let mut built = signals(&[80]);
+        built.responding_ports = vec![80];
+        built.http_title = "HP \"LaserJet\" \\ test\tTab\nNL العربية".to_string();
+        built.manual_model = "طابعة HP".to_string();
+        let verdict = evaluate(&built);
+        assert_eq!(verdict.confidence, 28);
+        assert_matches_kotlin_golden(&verdict, KOTLIN_GOLDEN_ESCAPES);
+    }
+
+    #[test]
+    fn stored_format_names_the_band_and_the_layers_as_the_stored_rows_already_do() {
+        // A stored name is a data key: these are the Kotlin enum names, and renaming one
+        // would make every row already on a phone unreadable.
+        assert_eq!(Band::ConfirmedPrinter.stored_name(), "CONFIRMED_PRINTER");
+        assert_eq!(Band::PrinterCandidate.stored_name(), "PRINTER_CANDIDATE");
+        assert_eq!(Band::UnknownDevice.stored_name(), "UNKNOWN_DEVICE");
+        assert_eq!(Layer::MacOui.stored_name(), "MAC_OUI");
+        assert_eq!(Layer::UserCorrection.stored_name(), "USER_CORRECTION");
+        let mut built = signals(&[]);
+        built.mac_vendor = "HP".to_string();
+        let written = stored_verdict_json(&evaluate(&built));
+        assert!(written.starts_with("{\"formatVersion\":2,\"confidence\":30,\"band\":\"UNKNOWN_DEVICE\",\"label\":"));
+        assert!(written.contains("\"layer\":\"MAC_OUI\",\"specRow\":\"51.4\""));
+    }
+
 }
