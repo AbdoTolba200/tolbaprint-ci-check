@@ -29,6 +29,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${SETTLE_TIMEOUT:=20}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
 mkdir -p "$ARTIFACTS"
+
+# The tree this run is about. Every artifact carries it, because a walk on a different sha
+# than the APK is not proof of the APK.
+: "${REPO_ROOT:=$PWD}"
+RIG_SHA="${RIG_SHA:-${GITHUB_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}}"
+printf '%s\n' "$RIG_SHA" > "$ARTIFACTS/rig-sha.txt"
 . "$LIB"
 . "$HERE/_common.sh"
 
@@ -173,15 +179,15 @@ walk_one help             "المساعدة"        "Help"           "المسا
 walk_one about            "عن التطبيق"      "About"          "عن التطبيق والنظام"        ""
 
 summary_line="screens opened: $opened, rendered with their own title: $rendered, opened but unverified: $unverified, failed: $failed, unreachable: $unreached"
-note "screen walk: $summary_line"
+note "screen walk: tree $RIG_SHA - $summary_line"
 note "screen walk: not walked by this step, because they need a flow to reach them: shareConfirm (share intake), liveJob and jobDetails (need a job), aiAssistant (needs a saved cloud key). Panels inside printerDetails - capabilities, supplies, trays, network, diagnostics - are covered only as far as the panel the details screen opens on."
 note "screen walk: an empty state that rendered counts as opened; it says nothing about that screen with a printer saved or a file chosen."
 
 if [ "$failed" -gt 0 ]; then
-  record screen-walk FAIL "$summary_line. Failures:$fail_list"
+  record screen-walk FAIL "tree $RIG_SHA - $summary_line. Failures:$fail_list"
   echo "FAIL screen-walk"
   exit 1
 fi
-record screen-walk PASS "$summary_line"
+record screen-walk PASS "tree $RIG_SHA - $summary_line"
 echo "PASS screen-walk"
 exit 0

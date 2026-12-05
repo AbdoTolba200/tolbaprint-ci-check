@@ -337,12 +337,16 @@ jobs:
               echo "::error title=The emulator is not on 10.0.2.15/24::without that address the sweep cannot reach the fleet and every later result is meaningless"
               exit 1
             fi
-            bash tools/sim/steps/discovery-sweep.sh
+            # Discovery failing must not cost us the walk: the sweep exits 1 on FAIL and 3 on BLOCKED,
+            # and the walk is the result he actually asked for, so keep the code and carry on.
+            rc=0
+            bash tools/sim/steps/discovery-sweep.sh || rc=$?
             # Then walk every destination. PASS only when the screen's own title string appears,
             # OPENED-UNVERIFIED when it settles with text but no title, FAIL when the process dies or never
             # settles inside the timeout. Unverified is reported as its own number: a screen that opens onto
             # something we cannot identify is not a screen we have proven.
-            bash tools/sim/steps/screen-walk.sh
+            bash tools/sim/steps/screen-walk.sh || rc=$?
+            exit $rc
       - name: Upload what the rig saw, pass or fail
         if: always()
         uses: actions/upload-artifact@v4

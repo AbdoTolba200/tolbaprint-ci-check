@@ -15,6 +15,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
 mkdir -p "$ARTIFACTS"
+
+# The tree this run is about. Every artifact carries it, because a walk on a different sha
+# than the APK is not proof of the APK.
+: "${REPO_ROOT:=$PWD}"
+RIG_SHA="${RIG_SHA:-${GITHUB_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}}"
+printf '%s\n' "$RIG_SHA" > "$ARTIFACTS/rig-sha.txt"
 . "$LIB"
 . "$HERE/_common.sh"
 
@@ -323,7 +329,7 @@ swept=""
 if [ -n "${sweep_line:-}" ]; then
   swept=$(printf '%s' "$sweep_line" | sed -n 's/.*Starting LAN sweep: \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\..*/\1/p')
 fi
-summary "sweep case: $SWEEP_CASE (device $DEVICE_IP/${DEVICE_PREFIXLEN:-?}, stored '${APP_PREFIX}', swept '${swept:-nothing}')"
+summary "sweep case: $SWEEP_CASE (device $DEVICE_IP/${DEVICE_PREFIXLEN:-?}, stored '${APP_PREFIX}', swept '${swept:-nothing}') tree=$RIG_SHA"
 if [ "$SWEEP_CASE" = derived ] && [ -n "$swept" ] && [ "$swept" != "$DEVICE_PREFIX" ]; then
   note "discovery: nothing was stored, so the app had to derive the range, and it swept $swept while the device is on $DEVICE_PREFIX - refusing the run as evidence about discovery"
   record discovery-sweep BLOCKED "nothing was stored, so the range had to be derived from the interface, but the app swept $swept and the device is on $DEVICE_PREFIX (${DEVICE_IP}). A sweep of $swept reaches nothing here, so finding nothing proves nothing about discovery. Logcat: $LOGCAT"
@@ -355,7 +361,7 @@ summary "count line at the end: $(count_line "$ARTIFACTS/screen-discovery-final.
 if [ -n "$found_at" ]; then
   summary "the printer at $SIM_HOST appeared $found_at s after the scan started, without its address being typed"
   note "discovery: $SIM_HOST appeared after ${found_at}s"
-  pass discovery-sweep "the app discovered the printer at $SIM_HOST by its own sweep in ${found_at}s; no address was typed into the app"
+  pass discovery-sweep "the app discovered the printer at $SIM_HOST by its own sweep in ${found_at}s; no address was typed into the app. Tree: $RIG_SHA"
   wire_check
   echo "PASS discovery-sweep"
 elif [ -n "${refused_line:-}" ]; then
