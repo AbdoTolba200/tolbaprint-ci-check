@@ -75,6 +75,19 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
     });
   }
 
+  /// The continue button's label. It only renders when there is at least one unit to send, so the count
+  /// is never zero; the forms are written out because Arabic does not take a substituted "unit(s)".
+  String _approveLabel(bool arabic, int count) {
+    if (!arabic) {
+      return count == 1
+          ? 'Continue the 1 unit that did not print'
+          : 'Continue the $count units that did not print';
+    }
+    if (count == 1) return 'استكمال وحدة واحدة لم تُطبع';
+    if (count == 2) return 'استكمال وحدتين لم تُطبعا';
+    return 'استكمال ${UnitCountText.arCounted(count)} لم تُطبع';
+  }
+
   String _noticeFor(RecoveryAnswerOutcome outcome) {
     final arabic = Localizations.localeOf(context).languageCode == 'ar';
     switch (outcome.code) {
@@ -194,11 +207,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                       key: const Key('recovery-approve'),
                       onPressed: _busy ? null : () => _answer(plan, approved: true),
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(
-                        arabic
-                            ? 'استكمال ${plan.toResend.length} وحدة لم تُطبع'
-                            : 'Continue the ${plan.toResend.length} unit(s) that did not print',
-                      ),
+                      label: Text(_approveLabel(arabic, plan.toResend.length)),
                     ),
                   const SizedBox(height: TolbaSpacing.sm),
                   OutlinedButton(

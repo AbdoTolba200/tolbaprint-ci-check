@@ -127,12 +127,28 @@ class RecoveryPlanVm {
   bool get pageLevelEvidenceMissing => evidenceLevel.toUpperCase() != 'PAGE';
 
   /// The sentence the surface leads with. It says what may already be on paper before it offers
-  /// anything, because that is the fact a wrong suggestion costs a print on.
+  /// anything, because that is the fact a wrong suggestion costs a print on (34.4).
+  ///
+  /// The count is written out, not substituted into a "(s)" template: a recovery card with one uncertain
+  /// unit is the first thing a user sees, and "1 unit(s)" reads as unfinished. duplicateRisk is true only
+  /// when [unknown] is not empty (the planner sets it that way), so there is no zero case to word here.
   String leadText({required bool arabic}) {
     if (duplicateRisk) {
-      return arabic
-          ? '${unknown.length} وحدة قد تكون خرجت من الطابعة ولم يتأكد طبعها. لن يُعاد إرسالها إلا إذا اخترت ذلك.'
-          : '${unknown.length} unit(s) may already have printed and were never confirmed. They will not be resent unless you choose that.';
+      final count = unknown.length;
+      if (arabic) {
+        if (count == 2) {
+          // Dual subject takes a dual verb: "وحدتان قد تكونان خرجتا".
+          return 'وحدتان قد تكونان خرجتا من الطابعة ولم يتأكد طبعهما. لن تُعادا إلا إذا اخترت ذلك.';
+        }
+        return '${UnitCountText.arSubject(count)} قد تكون خرجت من الطابعة ولم يتأكد طبعها. '
+            'لن تُعاد إلا إذا اخترت ذلك.';
+      }
+      if (count == 1) {
+        return '1 unit may already have printed and was never confirmed. '
+            'It will not be resent unless you choose that.';
+      }
+      return '$count units may already have printed and were never confirmed. '
+          'They will not be resent unless you choose that.';
     }
     if (toResend.isNotEmpty) {
       return arabic
@@ -210,6 +226,32 @@ class RecoveryAnswerOutcome {
         code: _string(map['code']),
         message: _string(map['message']),
       );
+}
+
+/// How a unit count is written.
+///
+/// Arabic does not take a bare "unit(s)": the counted noun changes with the number, and the case changes
+/// with where it sits in the sentence, so each form is written out rather than a number dropped into one
+/// template. [arSubject] is the nominative form used when the units are the subject of the sentence;
+/// [arCounted] is the form that follows a verb such as "استكمال".
+class UnitCountText {
+  const UnitCountText._();
+
+  static String en(int count) => count == 1 ? '1 unit' : '$count units';
+
+  static String arSubject(int count) {
+    if (count == 1) return 'وحدة واحدة';
+    if (count == 2) return 'وحدتان';
+    if (count >= 3 && count <= 10) return '$count وحدات';
+    return '$count وحدة';
+  }
+
+  static String arCounted(int count) {
+    if (count == 1) return 'وحدة واحدة';
+    if (count == 2) return 'وحدتين';
+    if (count >= 3 && count <= 10) return '$count وحدات';
+    return '$count وحدة';
+  }
 }
 
 int? _int(Object? value) {

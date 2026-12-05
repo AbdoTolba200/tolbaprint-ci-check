@@ -200,7 +200,20 @@ void main() {
 
     final nothingSafe = RecoveryPlanVm.fromMap(planPayload(resend: 0));
     expect(nothingSafe.canContinue, isFalse);
-    expect(nothingSafe.leadText(arabic: false), contains('nothing is safe to resend'));
+    // 34.4: "if a page is Unknown, do not resend it automatically; show the user the possibility of a
+    // duplicate copy if they choose to reprint it." With an uncertain unit in the plan the lead has to
+    // be that possibility, not a claim that nothing is safe - so this asserts the duplicate sentence.
+    final lead = nothingSafe.leadText(arabic: false).toLowerCase();
+    expect(lead, contains('may already have printed'));
+    expect(lead, contains('will not be resent unless you choose'));
+
+    // The third branch is not dead: with no uncertain unit and nothing safe to send, that is the lead.
+    final noUnitsAtAll = RecoveryPlanVm.fromMap(planPayload(resend: 0, unknown: 0));
+    expect(noUnitsAtAll.canContinue, isFalse);
+    expect(
+      noUnitsAtAll.leadText(arabic: false).toLowerCase(),
+      contains('nothing is safe to resend'),
+    );
 
     final noTarget = RecoveryPlanVm.fromMap(planPayload(targetPrinterId: null));
     expect(noTarget.canContinue, isFalse);
