@@ -14,9 +14,22 @@ class DiscoveryCoreEngine(
     private val catalog: PrinterKnowledgeCatalog
 ) {
 
+    /**
+     * Identity, endpoint classification and the catalog are Rust decisions, so a missing core is a hard
+     * failure here (the same rule PrinterProfileEngine applies) rather than devices coming out of discovery
+     * carrying claims nothing verified. A single device the engine cannot read keeps its discovery facts and
+     * gains nothing; that is logged, not silent.
+     */
     fun harden(discovered: List<PrinterDevice>): List<PrinterDevice> {
+        RustNetBridge.requireRuntimeActive()
         return discovered.map { printer ->
-            runCatching { hardenSingle(printer) }.getOrElse { printer }
+            runCatching { hardenSingle(printer) }.getOrElse { error ->
+                android.util.Log.w(
+                    "DiscoveryCoreEngine",
+                    "Harden failed for ${printer.ip}: ${error.message}. The device keeps its discovery facts only."
+                )
+                printer
+            }
         }
     }
 
@@ -33,7 +46,7 @@ class DiscoveryCoreEngine(
             printer.deviceKind
         ).filter { it.isNotBlank() }.joinToString(" ")
 
-        val analysis = RustNetBridge.analyzeIdentity(identityBlob, allowJavaFallback = true)
+        val analysis = RustNetBridge.analyzeIdentity(identityBlob)
         val catalogEntry = catalog.findByVendor(analysis.vendor).let { exact ->
             exact ?: catalog.bestMatch(identityBlob)
         }

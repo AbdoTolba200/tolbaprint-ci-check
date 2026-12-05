@@ -41,7 +41,7 @@ class IdentityNetworkInfoTest {
     }
 
     @Test fun identityAnalysisDefaultsMeanUnknown() {
-        val a = RustNetBridge.IdentityAnalysis("n", "v", "m", 1, backend = RustNetBridge.Backend.JAVA_FALLBACK)
+        val a = RustNetBridge.IdentityAnalysis("n", "v", "m", 1, backend = RustNetBridge.Backend.RUST)
         assertNull(a.deviceIdentity); assertNull(a.unknownIdentityFields); assertEquals("unknown", a.modelBasis)
     }
 

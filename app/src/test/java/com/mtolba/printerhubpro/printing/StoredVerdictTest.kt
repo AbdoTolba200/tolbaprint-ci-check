@@ -109,4 +109,36 @@ class StoredVerdictTest {
         )
         assertTrue(verdict.evidence.none { it.source.contains("MAC") })
     }
+
+    @Test
+    fun aModelHintOnARowWhereSnmpNeverAnsweredIsNotSnmpEvidence() {
+        val row = PrinterDevice(id = "p9", name = "Typed", ip = "192.168.1.98", lastSeen = at, modelHint = "LaserJet M404", snmpSupported = false)
+        assertNull(row.storedVerdict())
+    }
+
+    @Test
+    fun aModelHintNextToRealEvidenceAddsNoSnmpLayerWithoutAnSnmpAnswer() {
+        val row = PrinterDevice(
+            id = "p10",
+            name = "Announced",
+            ip = "192.168.1.99",
+            lastSeen = at,
+            modelHint = "LaserJet M404",
+            snmpSupported = false,
+            endpointServiceType = "_ipp._tcp.",
+            endpointTxtRecords = "ty=OfficeJet",
+            discoveryChannels = "MDNS"
+        )
+        val verdict = row.storedVerdict()!!
+        assertTrue(verdict.evidence.none { it.layer == com.mtolba.printerhubpro.core.FingerprintLayer.SNMP })
+        assertTrue(verdict.evidence.none { it.source.contains("SNMP") })
+    }
+
+    @Test
+    fun aModelHintOnARowThatRecordsAnSnmpAnswerStillCountsAsSnmpIdentity() {
+        // The scan writes modelHint from the SNMP reply and sets snmpSupported at the same time.
+        val row = PrinterDevice(id = "p11", name = "Scanned", ip = "192.168.1.100", lastSeen = at, modelHint = "LaserJet M404", snmpSupported = true)
+        val verdict = row.storedVerdict()!!
+        assertTrue(verdict.evidence.any { it.layer == com.mtolba.printerhubpro.core.FingerprintLayer.SNMP })
+    }
 }

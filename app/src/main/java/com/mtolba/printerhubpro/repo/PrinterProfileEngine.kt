@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.repo
 
-import com.mtolba.printerhubpro.BuildConfig
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
@@ -25,24 +24,10 @@ object PrinterProfileEngine {
             printer.webServer
         ).joinToString(" ")
         android.util.Log.v(tag, "Raw identity: $rawIdentity")
-        val allowJavaFallback = !BuildConfig.RUST_CORE_REQUIRED
-        if (BuildConfig.RUST_CORE_REQUIRED) {
-            RustNetBridge.requireRuntimeActive()
-        }
-        val analysis = runCatching {
-            RustNetBridge.analyzeIdentity(rawIdentity, allowJavaFallback = allowJavaFallback)
-        }.getOrElse {
-            val runtimeStatus = RustNetBridge.runtimeStatus()
-            android.util.Log.e(tag, "Identity analysis failed. runtime=$runtimeStatus error=${it.message}", it)
-            RustNetBridge.IdentityAnalysis(
-                normalizedIdentity = "",
-                vendor = "",
-                modelFamily = "generic_network",
-                confidenceScore = 0,
-                backend = RustNetBridge.Backend.JAVA_FALLBACK,
-                error = "runtime=$runtimeStatus; ${it.message}"
-            )
-        }
+        // One identity implementation, and it is Rust: no core means no identity, never a second
+        // matcher's guess. This throws, and apply() reports the printer as unprofiled below.
+        RustNetBridge.requireRuntimeActive()
+        val analysis = RustNetBridge.analyzeIdentity(rawIdentity)
         val vendor = listOf(printer.brandHint, analysis.vendor).firstOrNull { it.isNotBlank() }.orEmpty()
         val confidence = analysis.confidenceScore.coerceIn(0, 100)
         android.util.Log.d(

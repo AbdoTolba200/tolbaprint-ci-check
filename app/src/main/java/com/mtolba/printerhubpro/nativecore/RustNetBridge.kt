@@ -1,7 +1,6 @@
 package com.mtolba.printerhubpro.nativecore
 
 import android.util.Log
-import com.mtolba.printerhubpro.util.ModelIdentityJava
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,8 +8,8 @@ object RustNetBridge {
     private const val tag = "RustNetBridge"
 
     enum class Backend {
-        RUST,
-        JAVA_FALLBACK
+        /** The one identity implementation. There is no second one to fall back to. */
+        RUST
     }
 
     data class IdentityAnalysis(
@@ -654,39 +653,22 @@ object RustNetBridge {
         return runCatching { parseNetworkInfo(nativeNetworkInfo(networkFactsJson(facts))) }.getOrNull()
     }
 
-    /** [firmwareVersion] (from the printer's capability query) goes to Rust as a "FWVER=" line; null or blank = one-argument call. */
-    fun analyzeIdentity(rawInput: String, allowJavaFallback: Boolean = false, firmwareVersion: String?): IdentityAnalysis =
-        analyzeIdentityInternal(rawInput, allowJavaFallback, pjlConfigFor(firmwareVersion))
+    /**
+     * [firmwareVersion] (from the printer's capability query) goes to Rust as a "FWVER=" line; null or blank = one-argument call.
+     *
+     * One identity implementation, and it is Rust. When the core is not loaded, or the call fails, this throws:
+     * a second Kotlin matcher would decide identity on exactly the devices the engine could not read, and nothing
+     * downstream could tell its guesses from the engine's answers.
+     */
+    fun analyzeIdentity(rawInput: String, firmwareVersion: String?): IdentityAnalysis =
+        analyzeIdentityInternal(rawInput, pjlConfigFor(firmwareVersion))
 
-    fun analyzeIdentity(rawInput: String, allowJavaFallback: Boolean = false): IdentityAnalysis =
-        analyzeIdentityInternal(rawInput, allowJavaFallback, "")
+    fun analyzeIdentity(rawInput: String): IdentityAnalysis =
+        analyzeIdentityInternal(rawInput, "")
 
-    private fun analyzeIdentityInternal(rawInput: String, allowJavaFallback: Boolean, pjlConfig: String): IdentityAnalysis {
+    private fun analyzeIdentityInternal(rawInput: String, pjlConfig: String): IdentityAnalysis {
+        requireRuntimeActive()
         val input = rawInput.trim()
-
-        fun javaFallback(error: Throwable?): IdentityAnalysis {
-            val normalized = ModelIdentityJava.normalizeIdentity(input)
-            val vendor = ModelIdentityJava.detectVendor(normalized)
-            val modelFamily = ModelIdentityJava.detectModelFamily(normalized)
-            val confidence = ModelIdentityJava.confidenceScore(normalized).coerceIn(0, 100)
-            val errorText = error?.message ?: if (loadState.loaded) null else loadState.reason
-            if (!errorText.isNullOrBlank()) {
-                Log.w(tag, "Using Java fallback for identity analysis: $errorText")
-            }
-            return IdentityAnalysis(
-                normalizedIdentity = normalized,
-                vendor = vendor,
-                modelFamily = modelFamily,
-                confidenceScore = confidence,
-                backend = Backend.JAVA_FALLBACK,
-                error = errorText
-            )
-        }
-
-        if (!loadState.loaded) {
-            if (allowJavaFallback) return javaFallback(null)
-            throw IllegalStateException("Rust core unavailable: ${loadState.reason}")
-        }
 
         return runCatching {
             val rich = runCatching { JSONObject(if (pjlConfig.isEmpty()) nativeAnalyzeIdentity(input) else nativeAnalyzeIdentityWithPjl(input, pjlConfig)) }.getOrNull()
@@ -712,29 +694,17 @@ object RustNetBridge {
                 modelBasis = parseModelBasis(rich?.optString("modelBasis"))
             )
         }.getOrElse { error ->
-            if (allowJavaFallback) {
-                javaFallback(error)
-            } else {
-                throw IllegalStateException("Rust identity analysis failed: ${error.message}", error)
-            }
+            throw IllegalStateException("Rust identity analysis failed: ${error.message}", error)
         }
     }
 
-    fun normalizeIdentity(input: String, allowJavaFallback: Boolean = false): String {
-        return analyzeIdentity(input, allowJavaFallback).normalizedIdentity
-    }
+    fun normalizeIdentity(input: String): String = analyzeIdentity(input).normalizedIdentity
 
-    fun confidenceScore(normalizedInput: String, allowJavaFallback: Boolean = false): Int {
-        return analyzeIdentity(normalizedInput, allowJavaFallback).confidenceScore
-    }
+    fun confidenceScore(normalizedInput: String): Int = analyzeIdentity(normalizedInput).confidenceScore
 
-    fun detectVendor(normalizedInput: String, allowJavaFallback: Boolean = false): String {
-        return analyzeIdentity(normalizedInput, allowJavaFallback).vendor
-    }
+    fun detectVendor(normalizedInput: String): String = analyzeIdentity(normalizedInput).vendor
 
-    fun detectModelFamily(normalizedInput: String, allowJavaFallback: Boolean = false): String {
-        return analyzeIdentity(normalizedInput, allowJavaFallback).modelFamily
-    }
+    fun detectModelFamily(normalizedInput: String): String = analyzeIdentity(normalizedInput).modelFamily
 
     fun classifyEndpoint(
         host: String,

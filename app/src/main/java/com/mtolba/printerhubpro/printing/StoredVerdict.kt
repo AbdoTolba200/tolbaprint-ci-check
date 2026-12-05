@@ -40,7 +40,10 @@ fun PrinterDevice.storedVerdict(): FingerprintVerdict? {
         httpServer = webServer,
         httpBody = "",
         snmpSysDescr = "",
-        snmpModel = modelHint,
+        // modelHint is written by the SNMP reply on a scan, but also from other sources (health data, an
+        // import, a user edit). Without a source flag on the row, it counts as an SNMP model only when the
+        // row also records that SNMP answered. A hint on a row where SNMP never answered is not SNMP evidence.
+        snmpModel = if (snmpSupported) modelHint else "",
         snmpPrinterName = "",
         macAddress = "",
         // A brand hint can come from IPP, a device name or the user's own edit. It is not a MAC

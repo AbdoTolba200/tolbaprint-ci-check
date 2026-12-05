@@ -211,10 +211,22 @@ void main() {
 
   testWidgets('Row7_1ASettingThePrinterDoesNotHaveIsDisabledNotInvented', (tester) async {
     await pumpSetup(tester, setupPayload(qualities: [], duplex: [], colors: ['AUTO'], qualitySupport: 'unavailable'));
-    expect(offered(tester, 'duplexMode'), isEmpty);
-    expect(field(tester, 'duplexMode').onChanged, isNull);
-    expect(offered(tester, 'quality'), isEmpty);
-    expect(field(tester, 'quality').onChanged, isNull);
+    // 7.2: an option the printer did not report is a read-only line with its
+    // reason, not a dropdown holding nothing. An empty list has exactly one
+    // correct shape, so this asserts that shape instead of accepting either one.
+    for (final optionKey in ['duplexMode', 'quality']) {
+      expect(
+        find.byKey(ValueKey('setup-option-$optionKey-readonly')),
+        findsOneWidget,
+        reason: '$optionKey must read as a read-only line when the printer reported nothing',
+      );
+      expect(
+        fieldFinder(optionKey),
+        findsNothing,
+        reason: '$optionKey must not build a picker with nothing in it',
+      );
+    }
+    // A list the printer did report stays a real picker.
     expect(field(tester, 'colorMode').onChanged, isNotNull);
     await finish(tester);
   });

@@ -1112,6 +1112,194 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// The bound on one whole capability query. `CapabilityConfig::query_timeout_ms` is 5 s per source and
+/// `query_printer_capabilities` tries up to five sources in sequence (IPP, PPD, SNMP, PJL, HTTP), so the
+/// engine's own worst case is 25 s. This is that plus one more source budget as margin for assembling the
+/// reply; it is derived from the budget the probe path already runs under, not a new number.
+const CAPABILITY_QUERY_DEADLINE_MS: u64 = 30_000;
+
+/// Runs `work` on a worker thread and returns its reply, or the failure shape the Kotlin caller already
+/// handles when it has not finished inside `deadline_ms`.
+///
+/// `nativeQueryCapabilities` is a blocking JNI call, so no coroutine timeout on the Kotlin side can cancel
+/// it: a printer that accepts the connection and then goes quiet used to hold the calling thread for as long
+/// as the extractor's socket read took. The worker still owns the sockets, so a query that overruns is left
+/// to finish on its own and its late reply is dropped; the caller gets an answer inside the bound either way.
+fn bounded_query<F>(deadline_ms: u64, work: F) -> Value
+where
+    F: FnOnce() -> Value + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    match rx.recv_timeout(std::time::Duration::from_millis(deadline_ms)) {
+        Ok(reply) => reply,
+        Err(_) => json!({
+            "ok": false,
+            "error": format!(
+                "Capability query did not finish within {} ms; the printer accepted a connection and did not answer.",
+                deadline_ms
+            )
+        }),
+    }
+}
+
+/// The whole query, bounded. See `CAPABILITY_QUERY_DEADLINE_MS`.
+fn capability_query_with_deadline(printer: PrinterDevice, deadline_ms: u64) -> Value {
+    bounded_query(deadline_ms, move || capability_query_reply(printer))
+}
+
+/// The query and the reply shape it has always had, unchanged: moved out of the JNI body so the deadline
+/// wrapper can run it off the calling thread.
+fn capability_query_reply(printer: PrinterDevice) -> Value {
+    // Query capabilities
+    let engine = CapabilityEngine::new();
+    let result = engine.query_printer_capabilities(&printer);
+
+    // Convert result to JSON
+    let firmware_version = result.firmware_version.clone();
+    let response = if let Some(capabilities) = result.capabilities {
+        json!({
+            "ok": true,
+            "firmwareVersion": firmware_version,
+            "printer": {
+                "ip": result.printer.ip,
+                "hostname": result.printer.hostname,
+                "model": result.printer.model,
+                "vendor": result.printer.vendor
+            },
+            "capabilities": {
+                "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
+                    json!({
+                        "name": s.name,
+                        "widthMm": s.width_mm,
+                        "heightMm": s.height_mm,
+                        "isCustom": s.is_custom
+                    })
+                }).collect::<Vec<_>>(),
+                "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| t.bridge_label()).collect::<Vec<_>>(),
+                "colorSupported": capabilities.is_color_supported(),
+                "duplexSupported": capabilities.is_duplex_supported(),
+                "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
+                    match p {
+                        crate::capabilities::models::Protocol::IPP => "IPP",
+                        crate::capabilities::models::Protocol::RAW => "RAW",
+                        crate::capabilities::models::Protocol::LPD => "LPD",
+                        crate::capabilities::models::Protocol::SNMP => "SNMP",
+                        crate::capabilities::models::Protocol::PJL => "PJL",
+                        crate::capabilities::models::Protocol::HTTP => "HTTP",
+                        crate::capabilities::models::Protocol::HTTPS => "HTTPS",
+                        crate::capabilities::models::Protocol::FTP => "FTP",
+                        crate::capabilities::models::Protocol::SMB => "SMB",
+                        crate::capabilities::models::Protocol::WSPrint => "WS-Print",
+                        crate::capabilities::models::Protocol::Custom(s) => s,
+                    }
+                }).collect::<Vec<_>>(),
+                "confidence": capabilities.confidence,
+                "sourceProtocols": capabilities.source_protocols,
+                // §6.13: the trays the device named, with the kind read from its own
+                // keyword, the attribute they came from, and a paper state that is
+                // "unknown" unless the device reported a level. The tray card needs all
+                // three; without them it can only show a list of names.
+                "inputTrays": capabilities.input_trays.iter().map(|t| {
+                    json!({
+                        "id": t.id,
+                        "name": t.name,
+                        "kind": t.kind,
+                        "source": t.source,
+                        "paperState": t.paper_state,
+                        "capacity": t.capacity,
+                        "currentLevel": t.current_level
+                    })
+                }).collect::<Vec<_>>(),
+                "outputTrays": capabilities.output_trays.iter().map(|t| {
+                    json!({
+                        "id": t.id,
+                        "name": t.name,
+                        "capacity": t.capacity
+                    })
+                }).collect::<Vec<_>>()
+            },
+            "queryTimeMs": result.query_time_ms,
+            "protocolsUsed": result.protocols_used,
+            "errors": result.errors
+        })
+    } else {
+        json!({
+            "ok": false,
+            "printer": {
+                "ip": result.printer.ip,
+                "hostname": result.printer.hostname
+            },
+            "error": "No capabilities discovered",
+            "protocolsUsed": result.protocols_used,
+            "errors": result.errors,
+            "queryTimeMs": result.query_time_ms
+        })
+    };
+    response
+}
+
+#[cfg(test)]
+mod capability_query_deadline_tests {
+    use super::{bounded_query, CAPABILITY_QUERY_DEADLINE_MS};
+    use serde_json::json;
+
+    #[test]
+    fn a_printer_that_accepts_and_never_answers_returns_inside_the_bound() {
+        // A server that answers the TCP handshake and then says nothing: the shape that used to hold
+        // the JNI thread. The extractors dial fixed ports (631, 9100, ...) that an unprivileged test
+        // cannot bind, so the silent server is driven through the same wrapper with a worker that
+        // blocks on it exactly as an extractor's read does.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback listener");
+        let addr = listener.local_addr().expect("local addr");
+        std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1];
+                let _ = std::io::Read::read(&mut &stream, &mut buf);
+            }
+        });
+
+        let started = std::time::Instant::now();
+        let reply = bounded_query(300, move || {
+            use std::io::Read;
+            let mut stream = std::net::TcpStream::connect(addr).expect("connect to the silent server");
+            let mut buf = [0u8; 16];
+            let _ = stream.read(&mut buf);
+            json!({ "ok": true })
+        });
+        let elapsed = started.elapsed();
+
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(
+            reply["error"].as_str().unwrap_or("").contains("did not finish"),
+            "the reply must say the query was cut off: {reply}"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "the call returned after {elapsed:?}, not inside the 300 ms bound"
+        );
+    }
+
+    #[test]
+    fn a_query_that_finishes_inside_the_bound_keeps_its_own_reply() {
+        let reply = bounded_query(5_000, || json!({ "ok": true, "firmwareVersion": "1.2.3" }));
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["firmwareVersion"], "1.2.3");
+    }
+
+    #[test]
+    fn the_bound_covers_every_source_the_engine_tries_in_one_pass() {
+        let per_source = crate::capabilities::CapabilityConfig::default().query_timeout_ms;
+        assert!(
+            CAPABILITY_QUERY_DEADLINE_MS >= per_source * 5,
+            "the whole query must cover IPP, PPD, SNMP, PJL and HTTP at {per_source} ms each"
+        );
+        assert!(CAPABILITY_QUERY_DEADLINE_MS <= 60_000, "a JNI call must not hold a thread for a minute");
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeQueryCapabilities(
     mut env: JNIEnv,
@@ -1166,91 +1354,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             confidence_score: 1.0,
         };
 
-        // Query capabilities
-        let engine = CapabilityEngine::new();
-        let result = engine.query_printer_capabilities(&printer);
-
-        // Convert result to JSON
-        let firmware_version = result.firmware_version.clone();
-        let response = if let Some(capabilities) = result.capabilities {
-            json!({
-                "ok": true,
-                "firmwareVersion": firmware_version,
-                "printer": {
-                    "ip": result.printer.ip,
-                    "hostname": result.printer.hostname,
-                    "model": result.printer.model,
-                    "vendor": result.printer.vendor
-                },
-                "capabilities": {
-                    "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
-                        json!({
-                            "name": s.name,
-                            "widthMm": s.width_mm,
-                            "heightMm": s.height_mm,
-                            "isCustom": s.is_custom
-                        })
-                    }).collect::<Vec<_>>(),
-                    "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| t.bridge_label()).collect::<Vec<_>>(),
-                    "colorSupported": capabilities.is_color_supported(),
-                    "duplexSupported": capabilities.is_duplex_supported(),
-                    "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
-                        match p {
-                            crate::capabilities::models::Protocol::IPP => "IPP",
-                            crate::capabilities::models::Protocol::RAW => "RAW",
-                            crate::capabilities::models::Protocol::LPD => "LPD",
-                            crate::capabilities::models::Protocol::SNMP => "SNMP",
-                            crate::capabilities::models::Protocol::PJL => "PJL",
-                            crate::capabilities::models::Protocol::HTTP => "HTTP",
-                            crate::capabilities::models::Protocol::HTTPS => "HTTPS",
-                            crate::capabilities::models::Protocol::FTP => "FTP",
-                            crate::capabilities::models::Protocol::SMB => "SMB",
-                            crate::capabilities::models::Protocol::WSPrint => "WS-Print",
-                            crate::capabilities::models::Protocol::Custom(s) => s,
-                        }
-                    }).collect::<Vec<_>>(),
-                    "confidence": capabilities.confidence,
-                    "sourceProtocols": capabilities.source_protocols,
-                    // §6.13: the trays the device named, with the kind read from its own
-                    // keyword, the attribute they came from, and a paper state that is
-                    // "unknown" unless the device reported a level. The tray card needs all
-                    // three; without them it can only show a list of names.
-                    "inputTrays": capabilities.input_trays.iter().map(|t| {
-                        json!({
-                            "id": t.id,
-                            "name": t.name,
-                            "kind": t.kind,
-                            "source": t.source,
-                            "paperState": t.paper_state,
-                            "capacity": t.capacity,
-                            "currentLevel": t.current_level
-                        })
-                    }).collect::<Vec<_>>(),
-                    "outputTrays": capabilities.output_trays.iter().map(|t| {
-                        json!({
-                            "id": t.id,
-                            "name": t.name,
-                            "capacity": t.capacity
-                        })
-                    }).collect::<Vec<_>>()
-                },
-                "queryTimeMs": result.query_time_ms,
-                "protocolsUsed": result.protocols_used,
-                "errors": result.errors
-            })
-        } else {
-            json!({
-                "ok": false,
-                "printer": {
-                    "ip": result.printer.ip,
-                    "hostname": result.printer.hostname
-                },
-                "error": "No capabilities discovered",
-                "protocolsUsed": result.protocols_used,
-                "errors": result.errors,
-                "queryTimeMs": result.query_time_ms
-            })
-        };
+        let response = capability_query_with_deadline(printer, CAPABILITY_QUERY_DEADLINE_MS);
 
         let json_str = serde_json::to_string(&response).unwrap_or_else(|_| {
             safe_json_string(json!({
