@@ -151,6 +151,28 @@ class PrinterKnowledgeCatalog private constructor(
         return bestModelMatch(identityBlob, printer.brandHint)
     }
 
+    /**
+     * 46.2: the catalog is keyed by company, model and Device ID. This looks a model up by the Device ID the printer
+     * itself reported (IEEE 1284 string). Comparison ignores case, runs of white space and a trailing ';'. Returns the
+     * entry only when exactly one model carries that Device ID; none or several gives null, never a guess.
+     */
+    fun findByDeviceId(reportedDeviceId: String): ModelEntry? {
+        val key = reportedDeviceId.normalizeDeviceId()
+        if (key.isBlank()) return null
+        val hits = allModels().filter { it.deviceId?.normalizeDeviceId() == key }
+        return hits.singleOrNull()
+    }
+
+    /** 46.2: exact lookup by company + model name + Device ID. All three must match (company and name ignoring case). */
+    fun findExact(vendor: String, canonicalName: String, deviceId: String): ModelEntry? {
+        val key = deviceId.normalizeDeviceId()
+        if (key.isBlank() || vendor.isBlank() || canonicalName.isBlank()) return null
+        return allModels().firstOrNull {
+            it.vendor.equals(vendor.trim(), true) && it.canonicalName.equals(canonicalName.trim(), true) &&
+                it.deviceId?.normalizeDeviceId() == key
+        }
+    }
+
     fun troubleshooting(topic: String): List<String> {
         val table = root.optJSONObject("troubleshooting") ?: return emptyList()
         return table.optJSONArray(topic).stringList()
@@ -250,6 +272,9 @@ private fun JSONArray?.stringList(): List<String> {
         }
     }
 }
+
+private fun String.normalizeDeviceId(): String =
+    trim().trimEnd(';').lowercase(Locale.US).replace(Regex("""\s+"""), " ").trim()
 
 private fun String.normalizeIdentityKey(): String =
     lowercase(Locale.US)
