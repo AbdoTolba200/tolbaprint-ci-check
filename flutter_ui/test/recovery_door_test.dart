@@ -120,6 +120,11 @@ void main() {
     // test below passes for the wrong reason. Assert the fixture actually arrived before asserting on widgets.
     expect(bridge.jobs, isNotEmpty, reason: 'the mocked job list never reached the bridge');
     final door = find.byKey(const ValueKey('recovery-open-job-1'));
+    // The live job screen is a ListView, so the failure block is built only when it comes into view. Drag it in
+    // rather than raise the viewport: a viewport tall enough to build it says nothing about a real phone.
+    // scrollUntilVisible throws if it never appears, so a missing block still fails here, for its own reason.
+    await tester.scrollUntilVisible(door, 200, scrollable: find.byType(Scrollable).first);
+    await tester.pump();
     expect(door, findsOneWidget, reason: 'the failure block must carry the recovery button');
     // The clause's own words on the door, not a shorter paraphrase of them.
     expect(find.text('Print the rest on another printer'), findsOneWidget);

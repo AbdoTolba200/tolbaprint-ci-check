@@ -156,10 +156,16 @@ void main() {
     final picker = tester.widget<InkWell>(find.byKey(const Key('recovery-pick-prn-2')));
     expect(picker.onTap, isNotNull,
         reason: 'the picker was still disabled when the test tapped it');
+    final planCallsBefore = calls.where((c) => c.method == 'getRecoveryPlan').length;
     await tester.tap(find.byKey(const Key('recovery-pick-prn-2')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    final asked = calls.lastWhere((c) => c.method == 'getRecoveryPlan');
+    // Count the call the pick makes, rather than taking the last one in the list: lastWhere was reading whichever
+    // getRecoveryPlan happened to come last, which is not the same thing as the one this tap caused.
+    final planCalls = calls.where((c) => c.method == 'getRecoveryPlan').toList();
+    expect(planCalls.length, planCallsBefore + 1,
+        reason: 'the pick must rebuild the plan exactly once');
+    final asked = planCalls.last;
     expect((asked.arguments as Map<dynamic, dynamic>)['preferredTargetPrinterId'], 'prn-2');
 
     await tester.tap(find.byKey(const Key('recovery-approve')));
