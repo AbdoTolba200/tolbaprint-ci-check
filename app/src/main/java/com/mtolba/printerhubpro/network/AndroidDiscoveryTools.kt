@@ -44,19 +44,27 @@ object AndroidDiscoveryTools {
     suspend fun discoverAll(
         context: Context,
         settings: AppSettings,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        /**
+         * The network-trust decision for this sweep. Production passes nothing and the engine
+         * answers; a JVM test passes a fixed decision, because the native runtime does not exist
+         * under Robolectric and what such a test is about is which channels run, not the gate.
+         */
+        trustDecision: RustNetBridge.NetworkTrustEvaluation? = null
     ): DiscoveryResult {
         android.util.Log.d("AndroidDiscoveryTools", "=== DISCOVERY PIPELINE START ===")
         // Spec 42.3/42.4: the three facts the sweep gate needs and Android owns. The decision itself is the
         // engine's (nativeEvaluateNetworkTrust); this only gathers and forwards.
-        val networkFacts = ActiveNetworkInfo.read(context)
-        val trust = RustNetBridge.evaluateNetworkTrust(
-            hasIpv4Lan = networkFacts.hasIpv4Lan,
-            localAddress = networkFacts.localAddress,
-            prefixLength = networkFacts.prefixLength,
-            gateway = networkFacts.gateway,
-            confirmedNetworkIds = com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
-        )
+        val trust = trustDecision ?: run {
+            val networkFacts = ActiveNetworkInfo.read(context)
+            RustNetBridge.evaluateNetworkTrust(
+                hasIpv4Lan = networkFacts.hasIpv4Lan,
+                localAddress = networkFacts.localAddress,
+                prefixLength = networkFacts.prefixLength,
+                gateway = networkFacts.gateway,
+                confirmedNetworkIds = com.mtolba.printerhubpro.security.TrustedNetworks.confirmed()
+            )
+        }
         val noticeAcknowledged = com.mtolba.printerhubpro.security.ScanNoticeStore.acknowledged(context)
         var lanSweep: LanSweep? = null
         val all = buildList {

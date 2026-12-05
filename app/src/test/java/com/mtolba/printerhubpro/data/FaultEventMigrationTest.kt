@@ -106,7 +106,14 @@ class FaultEventMigrationTest {
             assertTrue("the table must not exist before the migration", columns(db, "fault_events").isEmpty())
             MIGRATION_20_21.migrate(db)
             assertEquals(expectedColumns, columns(db, "fault_events"))
-            assertEquals(expectedIndices, indexNames(db, "fault_events"))
+            // SQLite builds its own index for a TEXT PRIMARY KEY (sqlite_autoindex_fault_events_1):
+            // an INTEGER rowid alias would not need one, a TEXT key does. It is the engine's, not the
+            // migration's, so it is excluded by name here rather than by widening the expected set,
+            // which would hide a genuinely missing index.
+            assertEquals(
+                expectedIndices,
+                indexNames(db, "fault_events").filterNot { it.startsWith("sqlite_autoindex_") }.toSet()
+            )
         } finally {
             db.close()
         }

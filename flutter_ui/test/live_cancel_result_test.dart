@@ -9,6 +9,14 @@ import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 /// Row 50.12: after a cancel the screen says what the engine answered. An
 /// accepted request says only that it was sent; a refusal shows the failure.
 void main() {
+  // The bridge owns a periodic polling Timer, and flutter_test checks for pending timers
+  // before tearDowns run, so the bridge is disposed at the END OF THE TEST BODY, not in
+  // addTearDown (see printers_cluster_test.dart for the same idiom).
+  TolbaBridge? _activeBridge;
+  void disposeActiveBridge() {
+    _activeBridge?.dispose();
+    _activeBridge = null;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -39,11 +47,12 @@ void main() {
     });
     final b = TolbaBridge();
     await b.bootstrap();
+    _activeBridge = b;
     b.selectJob('j1');
     return b;
   }
 
-  Future<TolbaBridge> run(WidgetTester t, bool ok) async {
+  Future<void> run(WidgetTester t, bool ok) async {
     t.view.physicalSize = const Size(800, 2800);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
@@ -60,33 +69,19 @@ void main() {
     // The confirm sheet repeats the action label on its confirm button.
     await t.tap(find.text(AppLocalizationsAr().liveCancelAction).last);
     await t.pumpAndSettle();
-    return b;
-  }
-
-  /// The bridge owns a 15s polling Timer: dispose it inside the test body, after the screen that
-  /// listens to it is gone, or the framework reports a pending Timer.
-  Future<void> finish(WidgetTester t, TolbaBridge b) async {
-    await t.pumpWidget(const SizedBox());
-    b.dispose();
   }
 
   testWidgets('accepted cancel says the request was sent, not that it stopped', (t) async {
-    final b = await run(t, true);
-    try {
-      expect(find.byKey(const Key('live-cancel-note')), findsOneWidget);
-      expect(find.textContaining('أُرسل طلب الإلغاء'), findsOneWidget);
-    } finally {
-      await finish(t, b);
-    }
+    await run(t, true);
+    expect(find.byKey(const Key('live-cancel-note')), findsOneWidget);
+    expect(find.textContaining('أُرسل طلب الإلغاء'), findsOneWidget);
+    disposeActiveBridge();
   });
 
   testWidgets('a refused cancel shows the failure and no success note', (t) async {
-    final b = await run(t, false);
-    try {
-      expect(find.byKey(const Key('live-cancel-note')), findsNothing);
-      expect(find.text('تعذر إلغاء المهمة.'), findsOneWidget);
-    } finally {
-      await finish(t, b);
-    }
+    await run(t, false);
+    expect(find.byKey(const Key('live-cancel-note')), findsNothing);
+    expect(find.text('تعذر إلغاء المهمة.'), findsOneWidget);
+    disposeActiveBridge();
   });
 }

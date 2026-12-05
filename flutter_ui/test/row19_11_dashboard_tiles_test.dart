@@ -9,6 +9,14 @@ import 'package:tolbaprint_flutter_ui/src/screens/dashboard_screen.dart';
 const _ch = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 
 void main() {
+  // The bridge owns a periodic polling Timer, and flutter_test checks for pending timers
+  // before tearDowns run, so the bridge is disposed at the END OF THE TEST BODY, not in
+  // addTearDown (see printers_cluster_test.dart for the same idiom).
+  TolbaBridge? _activeBridge;
+  void disposeActiveBridge() {
+    _activeBridge?.dispose();
+    _activeBridge = null;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<void> pump(WidgetTester t, List<Map<String, dynamic>> printers) async {
@@ -23,8 +31,8 @@ void main() {
     });
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, null));
     final bridge = TolbaBridge();
-    addTearDown(bridge.dispose);
     await bridge.bootstrap();
+    _activeBridge = bridge;
     await t.pumpWidget(MaterialApp(
       locale: const Locale('en'),
       supportedLocales: AppLocalizations.supportedLocales,
@@ -41,11 +49,13 @@ void main() {
     expect(find.byKey(const ValueKey('dash-stat-unavailable')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unavailable')), matching: find.text('2')), findsOneWidget);
     expect(find.byKey(const ValueKey('dash-stat-unknown')), findsNothing);
+    disposeActiveBridge();
   });
 
   testWidgets('Row19_11NeverReadPrinterShowsAsUnknownNotUnavailable', (t) async {
     await pump(t, [p('a', 'ONLINE'), p('c', 'unknown')]);
     expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unavailable')), matching: find.text('0')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('dash-stat-unknown')), matching: find.text('1')), findsOneWidget);
+    disposeActiveBridge();
   });
 }

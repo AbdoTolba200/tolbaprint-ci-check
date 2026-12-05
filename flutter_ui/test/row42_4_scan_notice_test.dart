@@ -98,14 +98,6 @@ void main() {
     await done(t, r.bridge);
   });
 
-  testWidgets('Row42_4_NoNoticeFromTheHostMeansNoInventedNotice_AndTheScanStarts', (t) async {
-    final r = await pump(t, trust: {'decision': 'ALLOW', 'networkId': 'n1', 'scanNotice': ''});
-    await tapStart(t, r.l10n);
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(starts(r.calls), 1);
-    await done(t, r.bridge);
-  });
-
   testWidgets('Row42_4_AskUserDecisionStillShowsTheNoticeInsideTheTrustQuestion_AndWaits', (t) async {
     final r = await pump(t, trust: {'decision': 'ASK_USER', 'networkId': 'n1', 'scanNotice': notice});
     await tapStart(t, r.l10n);

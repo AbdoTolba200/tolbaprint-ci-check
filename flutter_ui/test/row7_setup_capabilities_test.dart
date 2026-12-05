@@ -30,6 +30,14 @@ import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_strings.dart';
 /// NOTE: the bridge owns a periodic polling Timer, so it must be disposed
 /// INSIDE the test body (see printers_cluster_test.dart).
 void main() {
+  // The bridge owns a periodic polling Timer, and flutter_test checks for pending timers
+  // before tearDowns run, so the bridge is disposed at the END OF THE TEST BODY, not in
+  // addTearDown (see printers_cluster_test.dart for the same idiom).
+  TolbaBridge? _activeBridge;
+  void disposeActiveBridge() {
+    _activeBridge?.dispose();
+    _activeBridge = null;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
@@ -196,6 +204,7 @@ void main() {
     setHandler(printers: printers, jobs: jobs, onMethod: onMethod);
     final bridge = TolbaBridge();
     await bridge.bootstrap();
+    _activeBridge = bridge;
     return bridge;
   }
 
@@ -224,7 +233,6 @@ void main() {
       printers: [printerMap()],
       onMethod: (call) => call.method == 'getPrintSetupState' ? payload : null,
     );
-    addTearDown(bridge.dispose);
     // Advanced mode is where the scaling picker lives; simple mode hides that card entirely.
     if (advanced) bridge.updateSimpleMode(false);
     bridge.selectPrinter('p1');
@@ -246,12 +254,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Letter'), findsWidgets);
     expect(find.text('A3'), findsNothing);
+    disposeActiveBridge();
   });
 
   testWidgets('Row7_1CanSubmitFalseKeepsTheContinueButtonOff', (tester) async {
     await pumpSetup(tester, setupPayload(canSubmit: false));
     final b = tester.widget<PremiumButton>(find.ancestor(of: find.text('تأكيد الطباعة'), matching: find.byType(PremiumButton)));
     expect(b.onPressed, isNull);
+    disposeActiveBridge();
   });
 
   testWidgets('Row7_2UnsupportedOptionIsAReadOnlyLineWithReasonAndNoPicker', (tester) async {
@@ -261,6 +271,7 @@ void main() {
     expect(find.text('غير مدعوم من هذه الطابعة'), findsOneWidget);
     // a supported option keeps its live picker
     expect(tester.widget<DropdownButtonFormField<String>>(field('paperSize')).onChanged, isNotNull);
+    disposeActiveBridge();
   });
 
   // 6.20: the scaling picker lists what the printer reported and nothing else. Before this, the
@@ -271,14 +282,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // Flutter 3.47 no longer exposes the form field's items on the widget, so read the modes from
-  // the button's own item widgets: the same list the picker offers, asserted the same way.
-  List<String?> offeredScalingModes(WidgetTester tester) => tester
-      .widgetList<DropdownMenuItem<String>>(
-        find.descendant(of: field('scaling'), matching: find.byType(DropdownMenuItem<String>)),
-      )
-      .map((e) => e.value)
-      .toList();
+  // Flutter 3.47 no longer exposes the form field's items, so read them from the DropdownButton
+  // the form field builds: that is the list the picker renders, still on the widget that owns it.
+  // Reading the rendered DropdownMenuItem widgets instead does NOT work: closed, the button keeps
+  // only the selected item in the tree (a two-mode list reads as one), and open, the button's own
+  // copy is still mounted beside the menu, so the list comes back with a duplicate.
+  List<String?> offeredScalingModes(WidgetTester tester) {
+    final button = tester.widget<DropdownButton<String>>(
+      find.descendant(of: field('scaling'), matching: find.byType(DropdownButton<String>)),
+    );
+    return button.items!.map((e) => e.value).toList();
+  }
 
   testWidgets('Row6_20OnlyTheReportedScalingModesAreOffered', (tester) async {
     await pumpSetup(tester, setupPayload(scalingModes: ['fit']), advanced: true);
@@ -287,6 +301,7 @@ void main() {
     expect(offeredScalingModes(tester), ['fit']);
     // One reported mode is the only answer there is, so the picker shows it.
     expect(dd.initialValue, 'fit');
+    disposeActiveBridge();
   });
 
   testWidgets('Row6_20APrinterThatReportedNoScalingGetsNoPicker', (tester) async {
@@ -295,6 +310,7 @@ void main() {
     // No picker at all, not an empty one: an empty list a user can open reads as broken.
     expect(field('scaling'), findsNothing);
     expect(find.byKey(const ValueKey('setup-option-scaling')), findsNothing);
+    disposeActiveBridge();
   });
 
   testWidgets('Row6_20APrinterThatReportedBothKeepsBoth', (tester) async {
@@ -305,6 +321,7 @@ void main() {
     // The host default is Fit and that is what the job sends, so the picker shows it rather than
     // pretending nothing has been chosen.
     expect(dd.initialValue, 'fit');
+    disposeActiveBridge();
   });
 
   testWidgets('Row6_20TwoReportedModesWithNoStoredChoiceShowNoSelection', (tester) async {
@@ -321,5 +338,6 @@ void main() {
     final dd = tester.widget<DropdownButtonFormField<String>>(field('scaling'));
     expect(offeredScalingModes(tester), ['fit', 'actual']);
     expect(dd.initialValue, isNull);
+    disposeActiveBridge();
   });
 }

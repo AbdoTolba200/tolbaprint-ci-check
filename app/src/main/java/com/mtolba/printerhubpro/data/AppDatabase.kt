@@ -41,6 +41,12 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * usable through Room after the migration. Schema export (exportSchema = true)
  * MUST stay enabled so every future version bump is testable the same way.
  */
+/**
+ * The database version, in one place: the annotation reads it, and the migration-chain tests
+ * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
+ */
+const val DATABASE_VERSION = 21
+
 @Database(
     entities = [
         PrinterDevice::class,
@@ -55,7 +61,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
         PrinterProfileEntity::class,
         FaultEventEntity::class
     ],
-    version = 21,
+    version = DATABASE_VERSION,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

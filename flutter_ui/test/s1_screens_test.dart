@@ -424,9 +424,15 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      // Honest empty states (hero + alerts preview + jobs section) with the
-      // hero's Discover CTA — no fake printer, no fabricated data.
-      expect(find.byType(EmptyState), findsNWidgets(3));
+      // Honest empty states, asserted one section at a time by what that
+      // section says rather than by how many EmptyState widgets exist. A count
+      // breaks when a new section is added, which is not a regression, and it
+      // cannot say which section lost its empty state.
+      final l = AppLocalizations.of(tester.element(find.byType(DashboardScreen)));
+      expect(find.text(l.dashEmptyPrintersTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey('dash-active-empty')), findsOneWidget);
+      expect(find.text(l.dashNoJobsTitle), findsOneWidget);
+      expect(find.text(l.alertsEmpty), findsOneWidget);
       expect(find.text('اكتشف الطابعات'), findsOneWidget);
 
       // Quick Print with an empty printers list must still be a plain,

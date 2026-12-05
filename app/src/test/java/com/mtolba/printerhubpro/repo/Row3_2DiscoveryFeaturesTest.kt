@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
 import com.mtolba.printerhubpro.network.DiscoveryIdentityMerge
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -111,9 +112,23 @@ class Row3_2DiscoveryFeaturesTest {
             nfcDiscoveryEnabled = false,
             usbDiscoveryEnabled = false,
         )
-        assertTrue(AndroidDiscoveryTools.discoverAll(context, allOff).devices.isEmpty())
+        // The gate is the engine's answer, and the engine is not on a JVM: pass the decision it
+        // would give on a confirmed private network. This test is about which channels run.
+        val trust = RustNetBridge.NetworkTrustEvaluation(
+            evaluated = true,
+            decision = "ALLOW",
+            networkId = "test-private-net",
+            readable = true,
+            mayConnectAutomatically = true,
+            sweepNetworkKind = "private",
+            networkConfirmed = true,
+            scanNotice = "",
+            maxHosts = 254,
+            minProbeGapMs = 5
+        )
+        assertTrue(AndroidDiscoveryTools.discoverAll(context, allOff, trustDecision = trust).devices.isEmpty())
         // Cancelled before the first channel: nothing runs and nothing is returned.
-        assertTrue(AndroidDiscoveryTools.discoverAll(context, AppSettings(), isCancelled = { true }).devices.isEmpty())
+        assertTrue(AndroidDiscoveryTools.discoverAll(context, AppSettings(), isCancelled = { true }, trustDecision = trust).devices.isEmpty())
     }
 
     @Test fun rescanClearsAStaleCancelAndReportsOnlyARealCancel() {

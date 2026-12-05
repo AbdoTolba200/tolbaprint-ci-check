@@ -30,6 +30,14 @@ import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_strings.dart';
 /// NOTE: the bridge owns a periodic polling Timer, so it must be disposed
 /// INSIDE the test body (see printers_cluster_test.dart).
 void main() {
+  // The bridge owns a periodic polling Timer, and flutter_test checks for pending timers
+  // before tearDowns run, so the bridge is disposed at the END OF THE TEST BODY, not in
+  // addTearDown (see printers_cluster_test.dart for the same idiom).
+  TolbaBridge? _activeBridge;
+  void disposeActiveBridge() {
+    _activeBridge?.dispose();
+    _activeBridge = null;
+  }
   var previewCanSubmit = true;
   setUp(() => previewCanSubmit = true);
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -194,6 +202,7 @@ void main() {
     setHandler(printers: printers, jobs: jobs, onMethod: onMethod);
     final bridge = TolbaBridge();
     await bridge.bootstrap();
+    _activeBridge = bridge;
     return bridge;
   }
 
@@ -218,7 +227,6 @@ void main() {
   Future<AppLocalizations> pumpPreview(WidgetTester tester) async {
     useTallViewport(tester);
     final bridge = await bootstrappedBridge(printers: [printerMap()]);
-    addTearDown(bridge.dispose);
     await tester.pumpWidget(harness(bridge, (context) => PreviewScreen(bridge: bridge, setSection: (_) {})));
     await tester.pump(const Duration(seconds: 1));
     return AppLocalizations.of(tester.element(find.byType(PreviewScreen)));
@@ -228,6 +236,7 @@ void main() {
     final l = await pumpPreview(tester);
     expect(find.text(l.previewSelectedCount(2)), findsOneWidget);
     expect(find.text(l.previewCurrentlySelected('1-2')), findsOneWidget);
+    disposeActiveBridge();
   });
 
   testWidgets('Row9_1ChoosePrinterIsOffWhenTheHostSaysNoValidPagesSelected', (tester) async {
@@ -235,12 +244,14 @@ void main() {
     final l = await pumpPreview(tester);
     final b = tester.widget<PremiumButton>(find.ancestor(of: find.text(l.previewChoosePrinter), matching: find.byType(PremiumButton)));
     expect(b.onPressed, isNull);
+    disposeActiveBridge();
   });
 
   testWidgets('Row9_1ChoosePrinterIsOnWhenTheHostAllowsSubmit', (tester) async {
     final l = await pumpPreview(tester);
     final b = tester.widget<PremiumButton>(find.ancestor(of: find.text(l.previewChoosePrinter), matching: find.byType(PremiumButton)));
     expect(b.onPressed, isNotNull);
+    disposeActiveBridge();
   });
 
   testWidgets('Row9_1PreviousAndNextButtonsStepThroughPagesAndStopAtTheEnds', (tester) async {
@@ -260,5 +271,6 @@ void main() {
     }
     expect(find.text(l.previewPageOf(10, 10)), findsOneWidget);
     expect(btn('preview-next-page').onPressed, isNull); // nothing after the last page
+    disposeActiveBridge();
   });
 }

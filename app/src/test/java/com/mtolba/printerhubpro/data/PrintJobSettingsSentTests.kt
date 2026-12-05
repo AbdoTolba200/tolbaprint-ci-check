@@ -67,10 +67,12 @@ class PrintJobSettingsSentTests {
     @Test fun migrationsFrom14AreRegisteredInOrder() {
         // 14->15 TLS pins, 15->16 settings-sent columns, 16->17 printer profiles, 17->18 per-job preset adjustments,
         // 18->19 print_jobs.errorCode, 19->20 printers.firmwareVersion.
-        assertEquals(
-            listOf(14 to 15, 15 to 16, 16 to 17, 17 to 18, 18 to 19, 19 to 20),
-            AppDatabase.MIGRATIONS.filter { it.startVersion >= 14 }.map { it.startVersion to it.endVersion }
-        )
+        // Contiguous from 14 to the current version, one step per version, in order. The end is
+        // read from the database's own version so a new migration extends this test instead of
+        // breaking it - hard-coding 20 here is what made it red when fault_events landed.
+        val steps = AppDatabase.MIGRATIONS.filter { it.startVersion >= 14 }
+            .map { it.startVersion to it.endVersion }
+        assertEquals((14 until DATABASE_VERSION).map { it to it + 1 }, steps)
     }
 
     @Test fun lastConfirmedJobCountsOnlyConfirmedCompletionOfThisKindOnThisPrinter() {

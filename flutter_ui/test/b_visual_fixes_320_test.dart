@@ -90,16 +90,27 @@ void main() {
         await pump(t, lang, br, DashboardScreen(bridge: b, setSection: (AppSection _) {}));
         final scheme = Theme.of(t.element(find.byType(DashboardScreen))).colorScheme;
         // The strip is a lazy list item: scroll down until it is built.
-        for (var k = 0; k < 20 && find.byKey(const Key('dash-stat-value')).evaluate().length < 4; k++) {
+        for (var k = 0; k < 20 && find.byKey(const Key('dash-stat-value')).evaluate().length < 5; k++) {
           await t.drag(find.byType(Scrollable).first, const Offset(0, -150));
           await t.pump();
         }
         await t.pump(const Duration(seconds: 1));
         final values = find.byKey(const Key('dash-stat-value'));
         final labels = find.byKey(const Key('dash-stat-label'));
-        expect(values, findsNWidgets(4));
-        expect(labels, findsNWidgets(4));
-        for (var i = 0; i < 4; i++) {
+        // 19.11 names five tiles for a dashboard with no printers: connected, unavailable,
+        // active jobs, alerts, completed. The unknown tile is conditional and is absent here.
+        // Asserted by name as well as by count, so a tile added later fails by naming itself
+        // instead of by quietly changing a number nobody was told about.
+        expect(values, findsNWidgets(5));
+        expect(labels, findsNWidgets(5));
+        final l = AppLocalizations.of(t.element(find.byType(DashboardScreen)));
+        expect(find.text(l.dashStatConnected), findsOneWidget);
+        expect(find.text(l.dashStatUnavailable), findsOneWidget);
+        expect(find.text(l.dashStatActiveJobs), findsOneWidget);
+        expect(find.text(l.navAlerts), findsOneWidget);
+        expect(find.text(l.dashStatCompleted), findsOneWidget);
+        expect(find.byKey(const ValueKey('dash-stat-unknown')), findsNothing);
+        for (var i = 0; i < 5; i++) {
           final v = t.widget<CountUpText>(values.at(i)).style!;
           expect(v.fontSize, greaterThanOrEqualTo(22));
           expect(v.fontWeight, FontWeight.w900);

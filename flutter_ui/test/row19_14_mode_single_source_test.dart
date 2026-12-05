@@ -30,6 +30,14 @@ import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_strings.dart';
 /// NOTE: the bridge owns a periodic polling Timer, so it must be disposed
 /// INSIDE the test body (see printers_cluster_test.dart).
 void main() {
+  // The bridge owns a periodic polling Timer, and flutter_test checks for pending timers
+  // before tearDowns run, so the bridge is disposed at the END OF THE TEST BODY, not in
+  // addTearDown (see printers_cluster_test.dart for the same idiom).
+  TolbaBridge? _activeBridge;
+  void disposeActiveBridge() {
+    _activeBridge?.dispose();
+    _activeBridge = null;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
@@ -192,6 +200,7 @@ void main() {
     setHandler(printers: printers, jobs: jobs, onMethod: onMethod);
     final bridge = TolbaBridge();
     await bridge.bootstrap();
+    _activeBridge = bridge;
     return bridge;
   }
 
@@ -222,7 +231,6 @@ void main() {
         return call.method == 'getPrintSetupState' ? payload : null;
       },
     );
-    addTearDown(bridge.dispose);
     bridge.selectPrinter('p1');
     await tester.pumpWidget(harness(bridge, (context) => AnimatedBuilder(animation: bridge, builder: (context, _) => PrintSetupScreen(bridge: bridge, setSection: (_) {}))));
     await tester.pumpAndSettle();
@@ -272,5 +280,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(optionKeys(tester), simpleKeys);
     expect(find.byType(ExpansionTile), findsNothing);
+    disposeActiveBridge();
   });
 }
