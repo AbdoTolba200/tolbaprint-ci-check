@@ -1,0 +1,16 @@
+# Mirror-only trigger. This file exists only in tolbaprint-ci-check and is never copied from the product
+# repo, so mirroring .github/workflows/ci.yml over the mirror's copy cannot delete the ci-scratch trigger
+# again - which is what happened on fd8edf6d and cost seven commits' worth of CI.
+#
+# The jobs themselves are not duplicated here: ci.yml carries `workflow_call` and this file calls it. If you
+# ever sync the mirror wholesale from the product branch, this file is the one to keep.
+name: TolbaPrint CI (mirror)
+
+on:
+  push:
+    branches: [ ci-scratch ]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
