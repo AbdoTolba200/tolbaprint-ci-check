@@ -475,6 +475,16 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 7.2: a picker lists what the printer supports and nothing else. An option the
+          // printer does not support, or reported nothing for, is a read-only line with
+          // its reason below instead of a disabled item that still reads as a choice.
+          if (!enabled)
+            Padding(
+              key: ValueKey('setup-option-$optionKey-readonly'),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+            )
+          else
           DropdownButtonFormField<String>(
             // The key carries the payload signature so a refreshed setup
             // (new option lists / clamped value) rebuilds the field fresh.

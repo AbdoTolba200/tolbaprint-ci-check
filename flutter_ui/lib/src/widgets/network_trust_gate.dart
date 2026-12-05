@@ -15,6 +15,8 @@ const Map<String, Map<String, String>> _trustStrings = {
     'ar': 'الشبكة الحالية عامة، والبحث عن الطابعات متوقف عليها.',
     'en': 'This looks like a public network, so printer search is off on it.',
   },
+  'noticeTitle': {'ar': 'قبل بدء البحث', 'en': 'Before the search starts'},
+  'noticeContinue': {'ar': 'فهمت، ابدأ البحث', 'en': 'Understood, start the search'},
   'confirmFailed': {'ar': 'تعذر حفظ تأكيدك. لم يبدأ البحث.', 'en': 'Your confirmation could not be saved. The search did not start.'},
 };
 
@@ -24,12 +26,34 @@ String trustText(String lang, String key) => _trustStrings[key]![lang == 'en' ? 
 ///
 /// Returns true when the scan may start. A host that does not answer (older host) does not block:
 /// the host enforces its own rule and returns no results, and that is shown by its own state.
+///
+/// Row 42.4: when the host sends a scan notice, it is on screen before the scan starts and the scan
+/// waits for the user's answer. The text is the host's own, never one written here.
 Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, String lang) async {
   final trust = await bridge.getNetworkTrust();
   switch (trust.decision) {
-    case NetworkTrustDecision.allow:
     case NetworkTrustDecision.unavailable:
       return true;
+    case NetworkTrustDecision.allow:
+      if (trust.scanNotice.isEmpty) return true;
+      if (!context.mounted) return false;
+      final seen = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: Text(trustText(lang, 'noticeTitle')),
+          content: SingleChildScrollView(child: Text(trust.scanNotice, key: const ValueKey('scan-notice-text'))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trustText(lang, 'cancel'))),
+            FilledButton(
+              key: const ValueKey('scan-notice-continue'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(trustText(lang, 'noticeContinue')),
+            ),
+          ],
+        ),
+      );
+      return seen == true;
     case NetworkTrustDecision.blockPublic:
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(

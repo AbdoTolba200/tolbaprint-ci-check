@@ -524,7 +524,15 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
   // -------------------------------------------------------------------------
 
   Widget _buildLegacy(BuildContext context, {VisualProfileVm? profileUnavailable}) {
-    final hotspots = _hasRealImage ? widget.printer.hotspots : const <ComponentHotspotVm>[];
+    // Only dots whose position lies on the image (0..1 on both axes) are drawn: a position
+    // outside it is not a verified position, and an Alignment outside -1..1 draws off-canvas.
+    // The component list below still names every component, dot or not.
+    final hotspots = _hasRealImage
+        ? [
+            for (final h in widget.printer.hotspots)
+              if (h.x.isFinite && h.y.isFinite && h.x >= 0 && h.x <= 1 && h.y >= 0 && h.y <= 1) h,
+          ]
+        : const <ComponentHotspotVm>[];
     final dark = Theme.of(context).brightness == Brightness.dark;
     final inks = parseInkLevels(widget.printer.inkLevelsJson);
     final trays = parseTrays(widget.printer.trayStatusJson);

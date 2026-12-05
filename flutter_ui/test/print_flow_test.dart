@@ -272,7 +272,7 @@ void main() {
   });
 
   group('print setup: capability gating', () {
-    testWidgets('unsupported option renders disabled with its reason',
+    testWidgets('unsupported option is a read-only line with its reason, not a picker',
         (tester) async {
       useTallViewport(tester);
       final bridge = await bootstrappedBridge(
@@ -289,17 +289,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The color dropdown is present but disabled (onChanged == null).
-      final colorField = tester.widget<DropdownButtonFormField<String>>(
+      // 7.2: an unsupported option is a read-only line, not a picker (even a disabled one).
+      expect(
         find.byWidgetPredicate((w) =>
             w is DropdownButtonFormField<String> &&
             w.key is ValueKey &&
-            (w.key as ValueKey)
-                .value
-                .toString()
-                .startsWith('setup-option-colorMode')),
+            (w.key as ValueKey).value.toString().startsWith('setup-option-colorMode')),
+        findsNothing,
       );
-      expect(colorField.onChanged, isNull);
+      expect(find.byKey(const ValueKey('setup-option-colorMode-readonly')), findsOneWidget);
       // Reason surfaced honestly.
       expect(find.text('غير مدعوم من هذه الطابعة'), findsOneWidget);
 

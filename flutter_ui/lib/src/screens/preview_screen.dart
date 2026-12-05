@@ -302,7 +302,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     children: [
                       Row(
                         children: [
-                          IconButton.filledTonal(tooltip: a11yLabel(context, 'previous'), 
+                          IconButton.filledTonal(
+                            key: const Key('preview-prev-page'),
+                            tooltip: a11yLabel(context, 'previous'),
                             onPressed: _currentPage > 1
                                 ? () async {
                                     setState(() => _currentPage--);
@@ -317,7 +319,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                           ),
                           const Spacer(),
-                          IconButton.filledTonal(tooltip: a11yLabel(context, 'next'), 
+                          IconButton.filledTonal(
+                            key: const Key('preview-next-page'),
+                            tooltip: a11yLabel(context, 'next'),
                             onPressed: _currentPage < preview.totalPages
                                 ? () async {
                                     setState(() => _currentPage++);
