@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -54,14 +55,24 @@ class AiServiceConsentGateTest {
     private val responseSanitizer: AiResponseSanitizer = mock()
     private val auditLogger: AiAuditLogger = mock()
 
-    private fun serviceFor(record: ConsentRecord?): AiService {
+    private fun serviceFor(record: ConsentRecord?): AiService = runBlocking {
         whenever(provider.id).thenReturn("gemini")
         whenever(availabilityService.runtimeConfig(any())).thenReturn(runtime)
         whenever(settingsRepository.readApiKey(any())).thenReturn("key")
         whenever(promptBuilder.chat(any())).thenReturn("prompt")
         whenever(responseSanitizer.chat(any(), any(), any(), any()))
             .thenReturn(AiChatResponse("local answer", "gemini", "trace", 1L))
-        return AiService(
+        // A real provider always builds a completion; a bare mock answers null, and AiService
+        // reads completion.ok on the way out. So the fake carries a completion, not a null.
+        whenever(provider.complete(any(), any(), any(), any(), any())).thenReturn(
+            AiProviderCompletion(
+                ok = true,
+                statusCode = 200,
+                latencyMs = 1L,
+                content = "answer"
+            )
+        )
+        AiService(
             providers = mapOf("gemini" to provider),
             settingsRepository = settingsRepository,
             availabilityService = availabilityService,
@@ -154,7 +165,9 @@ class AiServiceConsentGateTest {
             available = false,
             reason = ""
         )
-        whenever(availabilityService.evaluate(any(), any())).thenReturn(preliminary)
+        // checkHealth asks with health = null on purpose; any() does not match null, so the
+        // matcher has to say so or the stub never fires and the fake answers null.
+        whenever(availabilityService.evaluate(any(), anyOrNull())).thenReturn(preliminary)
 
         val snapshot = serviceFor(staleRecord()).checkHealth(settings)
 
