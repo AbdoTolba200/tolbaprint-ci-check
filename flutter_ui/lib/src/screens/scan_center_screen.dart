@@ -310,7 +310,19 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     final available = _capabilities?['available'] == true;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(_t('title'))),
+      appBar: AppBar(
+        title: Text(_t('title')),
+        actions: [
+          // Row 52.26: several camera pages, arranged and sent as one job. The screen owns the page list
+          // and the print call; this is only the door to it, with the printer the user already chose.
+          IconButton(
+            key: const ValueKey('scan-copy-button'),
+            tooltip: _t('copyFromCamera'),
+            icon: const Icon(Icons.copy_all_outlined),
+            onPressed: _openCopy,
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -434,15 +446,6 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.camera_alt_outlined),
               label: Text(_cameraBusy ? _t('cameraBusy') : _t('camera')),
-            ),
-            const SizedBox(height: 10),
-            // Row 52.26: several camera pages, arranged and sent as one job. The screen owns the page
-            // list and the print call; this is only the door to it, with the printer the user already chose.
-            OutlinedButton.icon(
-              key: const ValueKey('scan-copy-button'),
-              onPressed: _openCopy,
-              icon: const Icon(Icons.copy_all_outlined),
-              label: Text(_t('copyFromCamera')),
             ),
           ],
         ),

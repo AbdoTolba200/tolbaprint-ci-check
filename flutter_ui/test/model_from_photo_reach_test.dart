@@ -23,6 +23,22 @@ class _TwoCandidates extends ModelMatcher {
       );
 }
 
+/// Four scored models, so the screen has to choose: the row's sentence is the best three, each with a
+/// confidence, and the fourth must not be offered at all.
+class _FourCandidates extends ModelMatcher {
+  const _FourCandidates();
+  @override
+  Future<ModelMatchResult> match(Uint8List photo) async => const ModelMatchResult(
+        status: ModelMatchStatus.matched,
+        candidates: [
+          ModelCandidate(modelName: 'Acme X100', confidence: 0.9),
+          ModelCandidate(modelName: 'Acme X200', confidence: 0.6),
+          ModelCandidate(modelName: 'Acme X300', confidence: 0.4),
+          ModelCandidate(modelName: 'Acme X400', confidence: 0.2),
+        ],
+      );
+}
+
 const _entry = ValueKey('overview-model-from-photo');
 
 Future<void> _openEntry(WidgetTester tester) async {
@@ -92,6 +108,26 @@ void main() {
     expect((shown[0] as Map)['confidence'], 0.8);
     expect(find.byKey(const Key('confirm-model-title')), findsNothing);
     expect(find.byKey(const Key('mfp-bound')), findsOneWidget);
+  });
+
+  testWidgets('REMOVAL PROOF: exactly three candidates are shown, each carrying its confidence', (tester) async {
+    final path = await _photoFile(tester);
+    await pumpPrinterDetails(tester, modelMatcher: const _FourCandidates(), answers: {
+      'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
+      'bindPrinterModel': (_) => {'ok': true, 'boundModel': 'Acme X100'},
+    });
+    await _openEntry(tester);
+    await _takePhoto(tester);
+    // The row's sentence: the best three, and the fourth is not offered.
+    expect(find.byKey(const Key('mfp-candidate-0')), findsOneWidget);
+    expect(find.byKey(const Key('mfp-candidate-1')), findsOneWidget);
+    expect(find.byKey(const Key('mfp-candidate-2')), findsOneWidget);
+    expect(find.byKey(const Key('mfp-candidate-3')), findsNothing);
+    // Each of the three carries its own confidence, in the number the user reads.
+    expect(find.text('90%'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+    expect(find.text('20%'), findsNothing);
   });
 
   testWidgets('a refused bind keeps the sheet open with the reason and shows no saved model', (tester) async {

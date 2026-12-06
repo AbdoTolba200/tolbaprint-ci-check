@@ -84,7 +84,7 @@ void main() {
   }
 
   Future<void> openCopy(WidgetTester tester) async {
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('scan-copy-button')), 200);
+    // The entry is an app-bar action, so it is on screen without scrolling.
     await tester.tap(find.byKey(const ValueKey('scan-copy-button')));
     await tester.pumpAndSettle();
   }
