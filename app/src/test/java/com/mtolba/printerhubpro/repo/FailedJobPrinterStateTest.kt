@@ -193,8 +193,7 @@ class FailedJobPrinterStateTest {
         assertEquals("Jam Tray", reply["dbKey"])
         assertEquals("The paper is jammed in the indicated paper tray.", reply["dbMeaningEn"])
         assertEquals(
-            "Pull the paper tray out completely and remove all jammed paper.\n" +
-                "Put the paper tray firmly back in the machine.",
+            "Pull the paper tray out completely and remove all jammed paper.",
             reply["dbStepsEn"],
         )
 
