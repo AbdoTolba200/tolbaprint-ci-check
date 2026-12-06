@@ -150,11 +150,27 @@ object PrintDecisionRevalidation {
         reportedTraySources: Set<String>?,
         shownWarnings: List<ShownWarning> = emptyList()
     ): Revalidation {
-        val base = compare(fromSend(plan, shownWarnings), fresh)
-        if (reportedTraySources == null) return base
+        // The tray on the previous side is taken from the fresh decision so compare() can never report it:
+        // fromSend carries no tray on purpose (two vocabularies), and leaving it null would read as "the tray
+        // changed" on every single send. The one-directional check below is the only tray judgement here.
+        val base = compare(fromSend(plan, shownWarnings).copy(tray = fresh.tray), fresh)
+        // A warning can only be called NEW against a record of what the user was shown. Without that record
+        // (no card in this process, no persisted row) every material warning on the printer would read as a
+        // change and every send to a printer that is merely low on paper would be refused - the guard crying
+        // wolf, which is how a guard gets switched off. So with no record the refusal is limited to the
+        // settings that were actually recomputed: the printer, the duplex and the colour.
+        val settingsOnly = setOf("NO_PREVIOUS_DECISION", "PRINTER_CHANGED", "DUPLEX_CHANGED", "COLOR_CHANGED")
+        val considered = if (shownWarnings.isEmpty()) base.changes.filter { it.code in settingsOnly } else base.changes
+        if (reportedTraySources == null) {
+            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+        }
         // AUTO asks the printer to choose, so no particular source has to be present for the plan to hold.
-        if (plan.tray == com.mtolba.printerhubpro.model.PaperSource.AUTO) return base
-        if (plan.tray.name in reportedTraySources) return base
+        if (plan.tray == com.mtolba.printerhubpro.model.PaperSource.AUTO) {
+            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+        }
+        if (plan.tray.name in reportedTraySources) {
+            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+        }
         val trayChange = Reason(
             "TRAY_CHANGED",
             "الدرج المطلوب لم يعد معلنًا من الطابعة: ${plan.tray.label}. لن تُرسل المهمة الآن؛ اختر درجًا متاحًا أو أعد المحاولة.",
@@ -163,7 +179,7 @@ object PrintDecisionRevalidation {
         return Revalidation(
             valid = false,
             mustReaskUser = true,
-            changes = base.changes + trayChange
+            changes = considered + trayChange
         )
     }
 
