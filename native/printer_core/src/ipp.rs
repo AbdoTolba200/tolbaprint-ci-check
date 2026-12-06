@@ -1700,6 +1700,11 @@ fn build_get_printer_attributes_request_with(
         "media-size-supported",
         "media-ready",
         "media-type-supported",
+        // Spec 8.30 media-default: the printer's own default media, asked for so a size is only
+        // ever called the printer's default when the printer said so. A printer that does not
+        // support the attribute leaves it out, and the answer is then NOT_REPORTED, not a guess.
+        "media-default",
+        "media-col-default",
         "color-supported",
         "printer-resolution-supported",
         "printer-resolution",
@@ -3126,6 +3131,20 @@ mod tests {
         // A truncated value is not a resolution.
         assert_eq!(decode_ipp_value(TAG_RESOLUTION, &[0x00, 0x02, 0x58]), "");
     }
+    /// Spec 8.30 media-default: the request asks for the printer's own default media. A printer
+    /// that honours requested-attributes returns only the names listed, so an attribute missing
+    /// here can never be reported, and every size would look like a chosen one.
+    #[test]
+    fn get_printer_attributes_asks_for_the_printers_default_media() {
+        let request = build_get_printer_attributes_request("ipp://printer.local/ipp/print", 1);
+        let text = String::from_utf8_lossy(&request);
+        assert!(text.contains("media-default"), "media-default not requested");
+        assert!(text.contains("media-col-default"), "media-col-default not requested");
+        // The supported list is still asked for alongside it: the default is a claim about one
+        // of these sizes, and the two are read together.
+        assert!(text.contains("media-supported"));
+    }
+
     #[test]
     fn tls_fingerprint_normalization_and_sha256() {
         // SHA-256 of empty input (well-known vector).

@@ -44,6 +44,12 @@ pub struct CapabilityModel {
     pub color_modes: Vec<String>,
     pub quality_modes: Vec<String>,
     pub media_types: Vec<String>,
+    /// The printer's own default media (IPP media-default), exactly as it answered. Empty when
+    /// the printer did not report one; empty is "not reported", never "pick a supported size".
+    pub media_default: String,
+    /// The same default in IPP's collection form (media-col-default) when the printer answered
+    /// with one. Empty when it could not be read, which stays unreported.
+    pub media_col_default: String,
     pub capability_truth: String,
 }
 
@@ -96,6 +102,10 @@ pub fn merge_capability_status(
     let color_modes = values_of(&ipp_attributes, "print-color-mode-supported");
     let quality_modes = values_of(&ipp_attributes, "print-quality-supported");
     let media_types = values_of(&ipp_attributes, "media-type-supported");
+    // The printer's own default media. Empty means it did not report one: that stays
+    // NOT_REPORTED and is never filled in with a supported size.
+    let media_default = first_of(&ipp_attributes, "media-default");
+    let media_col_default = first_of(&ipp_attributes, "media-col-default");
 
     let ipp_printer_state = first_of(&ipp_attributes, "printer-state");
     let ipp_state_reasons = values_of(&ipp_attributes, "printer-state-reasons");
@@ -265,6 +275,8 @@ pub fn merge_capability_status(
             color_modes: uniq(color_modes),
             quality_modes: uniq(quality_modes),
             media_types: uniq(media_types),
+            media_default,
+            media_col_default,
             capability_truth,
         },
         trays,
@@ -904,5 +916,45 @@ mod tests {
         let merged = merge_capability_status("", &snmp_only, "", "trace-snmp");
         assert_eq!(merged.current_operation, "NOT_REPORTED");
         assert_eq!(merged.online_truth, "BUSY");
+    }
+
+    /// Spec 8.30 media-default: the printer's own default media is carried through as it was
+    /// answered. A printer that did not report one leaves it empty - the merge must not fill it
+    /// in from the supported list, because that would turn a chosen size into a claimed default.
+    #[test]
+    fn media_default_is_carried_only_when_the_printer_reported_it() {
+        let ipp = serde_json::json!({"attributes": [
+            {"name": "media-supported", "value": "iso_a4_210x297mm"},
+            {"name": "media-supported", "value": "na_letter_8.5x11in"},
+            {"name": "media-default", "value": "na_letter_8.5x11in"},
+            {"name": "media-col-default", "value": "na_letter_8.5x11in"}
+        ]})
+        .to_string();
+        let merged = merge_capability_status(&ipp, "", "", "trace-media-default");
+        assert_eq!(merged.capabilities.media_default, "na_letter_8.5x11in");
+        assert_eq!(merged.capabilities.media_col_default, "na_letter_8.5x11in");
+
+        // A default the printer reported that is not in its own supported list is still the
+        // default it reported; the merge does not swap it for a supported size.
+        let odd = serde_json::json!({"attributes": [
+            {"name": "media-supported", "value": "iso_a4_210x297mm"},
+            {"name": "media-default", "value": "na_legal_8.5x14in"}
+        ]})
+        .to_string();
+        let odd_merged = merge_capability_status(&odd, "", "", "trace-media-default-odd");
+        assert_eq!(odd_merged.capabilities.media_default, "na_legal_8.5x14in");
+
+        // Supported sizes with no default reported stay empty.
+        let silent = serde_json::json!({"attributes": [
+            {"name": "media-supported", "value": "iso_a4_210x297mm"}
+        ]})
+        .to_string();
+        let silent_merged = merge_capability_status(&silent, "", "", "trace-media-default-none");
+        assert_eq!(silent_merged.capabilities.media_default, "");
+        assert_eq!(silent_merged.capabilities.media_col_default, "");
+        assert_eq!(
+            silent_merged.capabilities.paper_sizes,
+            vec!["iso_a4_210x297mm".to_string()]
+        );
     }
 }
