@@ -77,14 +77,6 @@ fn ipp_endpoint(port: u16, timeout_ms: i32) -> IppEndpointInput {
     }
 }
 
-/// A loopback port with (almost certainly) nothing on it.
-fn find_closed_loopback_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind to find a free port");
-    let port = listener.local_addr().expect("local_addr").port();
-    drop(listener);
-    port
-}
-
 
 const TRACE: &str = "sim-wire-test";
 const READY_DEADLINE: Duration = Duration::from_secs(20);
@@ -115,10 +107,15 @@ impl Sim {
         // this same process, can take it; the readiness check then succeeds against that other
         // test's listener, and when that simulator dies every request is refused with nothing in
         // our own log. That is what happened in printer_sim_wire before this change.
+        // Every port is 0 on purpose, for every listener, not only ipp. The simulator binds the socket
+        // and reports the number it actually got, so nothing here has to find a free port by binding one
+        // and dropping it - that leaves a window in which another process takes the number, and the
+        // simulator then dies with "Address already in use" before it can serve anything. Three of those
+        // windows per test is how this harness failed one test in a full run.
         let ipp_port: u16 = 0;
-        let snmp_port = find_closed_loopback_port();
-        let lpd_port = find_closed_loopback_port();
-        let raw_port = find_closed_loopback_port();
+        let snmp_port: u16 = 0;
+        let lpd_port: u16 = 0;
+        let raw_port: u16 = 0;
         // One directory per Sim, not per scenario: two tests in this process start "healthy"
         // in parallel, and `wire_log` reads the newest .jsonl in the directory. Sharing a
         // directory let one test read the other simulator's (empty) log.

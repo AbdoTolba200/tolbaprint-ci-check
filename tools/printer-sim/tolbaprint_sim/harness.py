@@ -225,6 +225,13 @@ class Harness:
         )
         self.raw.start()
 
+        # Every listener now reports the port its socket actually holds, so a caller can ask for 0 and
+        # let the kernel choose. The manifest, the mDNS records and anything built from self.ports follow
+        # the sockets rather than the request - otherwise a device started on port 0 would advertise
+        # tcp/0 to whatever reads this.
+        for key, server in (("snmp", self.agent), ("lpd", self.lpd), ("raw", self.raw)):
+            self.ports[key] = getattr(server, "port", self.ports[key])
+
         mdns_spec = self.scenario.get("mdns") if self.mdns_enabled else None
         if mdns_spec:
             services = []

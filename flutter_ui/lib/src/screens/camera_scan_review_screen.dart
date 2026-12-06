@@ -43,7 +43,7 @@ class CameraScanReviewScreen extends StatefulWidget {
 }
 
 class _CameraScanReviewScreenState extends State<CameraScanReviewScreen> {
-  final List<CameraScannedPage> _pages = List<CameraScannedPage>.of(widget.pages);
+  late final List<CameraScannedPage> _pages = List<CameraScannedPage>.of(widget.pages);
 
   /// True once a page has been removed here. It is what decides whether the caller rebuilds at all, and it is
   /// what makes leaving without confirming a real question instead of a silent drop.

@@ -73,6 +73,11 @@ class LpdServer:
                 "cannot bind LPD port %d: ports below 1024 need root/admin. "
                 "The app's LPD client connects to 515 only, so run the harness "
                 "elevated, or use a scenario without LPD." % self.port)
+        # The port the socket actually holds, not the one we were asked for: with port 0 the kernel
+        # picks it for the process that owns the socket, and the log line below is how a caller learns
+        # which one it got. Same rule as the IPP server, and the reason a caller never has to find a
+        # free port by binding and dropping one - that leaves a window for anything else on the box.
+        self.port = sock.getsockname()[1]
         sock.listen(8)
         sock.settimeout(0.3)
         self._sock = sock
@@ -254,6 +259,9 @@ class RawServer:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((self.host, self.port))
+        # Same rule as lpd above: report the port the socket holds, so port 0 is usable and nothing
+        # has to guess a free number.
+        self.port = sock.getsockname()[1]
         sock.listen(8)
         sock.settimeout(0.3)
         self._sock = sock

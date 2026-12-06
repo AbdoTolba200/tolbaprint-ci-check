@@ -27,6 +27,7 @@ MIRROR_ONLY=(
 # audit/report docs are not code and not tooling.
 BRANCH_ONLY_PREFIXES=(
   '_rendered_spec/'
+  'remote_nitg/'   # a foreign PHP project that is not TolbaPrint: not his code to publish
 )
 
 allow_branch_only() {
