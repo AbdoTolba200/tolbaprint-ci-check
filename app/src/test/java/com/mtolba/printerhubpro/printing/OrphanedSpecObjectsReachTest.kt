@@ -68,7 +68,9 @@ class OrphanedSpecObjectsReachTest {
         // 33.1's shape object stays unwired: the runtime payload keeps its own nulls, and its reach test pins that.
         assertFalse(text.contains("QueueRowsPayload.of("))
         val repo = File(root(), "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt").readText()
-        assertTrue(repo.contains("OfficePrintPath.choose("))
+        // The Office route is one decision now (printing/OfficePrintPlan.prepare); the DOCX special case
+        // and the OfficePrintPath.choose call it used to make are gone from the host.
+        assertTrue(repo.contains("OfficePrintPlan.prepare("))
         assertTrue(repo.contains("office refused file="))
         // 9.1: the preview's own canSubmit now comes from the gate, not from an inline expression.
         assertTrue(text.contains("\"canSubmit\" to selectionGate.canSend"))

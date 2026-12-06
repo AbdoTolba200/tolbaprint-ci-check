@@ -163,7 +163,6 @@ import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.PrintSubmissionGuard
 import com.mtolba.printerhubpro.printing.TransportFallbackPolicy
 import com.mtolba.printerhubpro.printing.TransportPayloadLimits
-import com.mtolba.printerhubpro.printing.UnsupportedOfficeFormat
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.buildIppJobAttributePlan
 import com.mtolba.printerhubpro.printing.effectivePageRange
@@ -6850,67 +6849,37 @@ class PrinterRepository(
         /** 34.2: see [sendTextByProtocol]; true only when this document is the whole submission. */
         unitsAreWholeSubmission: Boolean
     ) {
-        // Honest DOCX/.doc handling before any protocol dispatch: raw .docx bytes are not a
-        // printable format for any transport (printers render them as garbage pages), and the
-        // legacy binary .doc (OLE2) has no extractor at all — both are refused or converted
-        // openly instead of being sent silently.
-        if (DocxTextExtractor.isDocx(name, null)) {
-            // 8.30: with no converter in the app the chosen path is text-only, and the job says the layout is lost
-            // instead of implying the file printed as it looks.
-            val officePath = com.mtolba.printerhubpro.document.OfficePrintPath.choose(
-                com.mtolba.printerhubpro.document.OfficeKind.DOCX,
-                converterAvailable = false,
-                conversionSucceeded = null
-            )
-            check(officePath is com.mtolba.printerhubpro.document.OfficePath.TextOnly) {
-                "DOCX without a converter must take the text-only path"
+        // Office files: one decision (printing/OfficePrintPlan), from the file and from the
+        // document-format-supported list the printer itself reported. Native bytes when the printer
+        // advertised the MIME, extracted text otherwise, refusal only when neither exists. The job
+        // message says which route ran.
+        var nativeMime: String? = null
+        when (val officePlan = com.mtolba.printerhubpro.printing.OfficePrintPlan.prepare(
+            name = name,
+            bytes = bytes,
+            protocol = protocol,
+            isNetwork = printer.jobTransport() == JobTransport.NETWORK,
+            advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson)
+        )) {
+            is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.NotOffice -> Unit
+            is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Native -> {
+                nativeMime = officePlan.mime
+                logPipeline(submissionId, "office route=native file=$name mime=${officePlan.mime} advertised=true")
+                JobTrackingEngine.markSpooling(submissionId, 10, truthfulEstimate = false, message = officePlan.jobMessage)
             }
-            val extraction = DocxTextExtractor.extractText(bytes)
-            if (!extraction.success) {
-                throw IllegalStateException("تعذّر تحويل مستند DOCX للطباعة: ${extraction.reason}")
-            }
-            logPipeline(
-                submissionId,
-                "docx converted to plain text before dispatch file=$name paragraphs=${extraction.paragraphs} chars=${extraction.text.length} mimeBefore=application/vnd.openxmlformats-officedocument.wordprocessingml.document mimeAfter=text/plain"
-            )
-            JobTrackingEngine.markSpooling(
-                submissionId,
-                10,
-                truthfulEstimate = false,
-                message = "تم استخراج النص من مستند DOCX (بدون تنسيق) لأن الطابعات لا تقبله مباشرة."
-            )
-            // Existing text path: builds (text + "\n\u000c") bytes, text/plain, job record
-            // keeps the original document name.
-            sendTextByProtocol(
-                printer, protocol, extraction.text, payload, submissionId, submissionKey,
-                unitsAreWholeSubmission = unitsAreWholeSubmission
-            )
-            return
-        }
-        if (name.trim().lowercase(Locale.US).endsWith(".doc")) {
-            throw IllegalStateException("تنسيق .doc القديم غير مدعوم — احفظ الملف بصيغة .docx أو PDF.")
-        }
-        // Honest Office gating (spec §8): spreadsheets/presentations cannot be faithfully
-        // printed as raw bytes, and there is no converter in-app — refuse openly instead of
-        // sending garbage pages. TXT/PDF/images/DOCX(→text) remain the supported set.
-        UnsupportedOfficeFormat.parse(name)?.let { format ->
-            // 8.30: the refusal comes from the path rule, and its reason is logged so a report can say which
-            // format had no converter rather than a generic refusal.
-            val kind = when (name.trim().lowercase(Locale.US).substringAfterLast('.', "")) {
-                "xlsx", "xlsm", "xls", "ods" -> com.mtolba.printerhubpro.document.OfficeKind.XLSX
-                "pptx", "ppt", "odp" -> com.mtolba.printerhubpro.document.OfficeKind.PPTX
-                else -> null
-            }
-            val officePath = kind?.let {
-                com.mtolba.printerhubpro.document.OfficePrintPath.choose(
-                    it, converterAvailable = false, conversionSucceeded = null
+            is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Text -> {
+                logPipeline(submissionId, "office route=text file=$name chars=${officePlan.text.length} mimeAfter=text/plain")
+                JobTrackingEngine.markSpooling(submissionId, 10, truthfulEstimate = false, message = officePlan.jobMessage)
+                sendTextByProtocol(
+                    printer, protocol, officePlan.text, payload, submissionId, submissionKey,
+                    unitsAreWholeSubmission = unitsAreWholeSubmission
                 )
-            } ?: com.mtolba.printerhubpro.document.OfficePath.Refused("NO_CONVERTER")
-            val reason = (officePath as? com.mtolba.printerhubpro.document.OfficePath.Refused)?.reason ?: "NO_CONVERTER"
-            logPipeline(submissionId, "office refused file=$name reason=$reason")
-            throw IllegalStateException(
-                "${format.arabicLabel} غير مدعوم للطباعة المباشرة داخل التطبيق — أرسل الملف بصيغة PDF أو احفظه كـ DOCX/نص."
-            )
+                return
+            }
+            is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Refused -> {
+                logPipeline(submissionId, "office refused file=$name reason=${officePlan.reason}")
+                throw IllegalStateException(officePlan.message)
+            }
         }
         JobTrackingEngine.markPreparing(submissionId, 12, message = "Preparing file payload for ${protocol.name}")
         val copies = sanitizeCopies(payload.copies)
@@ -7007,7 +6976,7 @@ class PrinterRepository(
             PrinterProtocol.IPP -> {
                 val endpoint = resolveIppEndpointConfig(printer)
                     ?: throw IllegalStateException("IPP endpoint is missing for ${printer.customName.ifBlank { printer.name }}")
-                val mimeType = guessMimeType(name, bytes)
+                val mimeType = nativeMime ?: guessMimeType(name, bytes)
                 val result = sendIppPrintJob(
                     printer = printer,
                     endpoint = endpoint,
