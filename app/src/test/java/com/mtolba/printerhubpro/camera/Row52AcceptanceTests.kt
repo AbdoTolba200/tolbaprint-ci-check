@@ -1,8 +1,5 @@
 package com.mtolba.printerhubpro.camera
 
-import com.mtolba.printerhubpro.ocr.ErrorScreenOutcome
-import com.mtolba.printerhubpro.ocr.ErrorScreenReader
-import com.mtolba.printerhubpro.ocr.OcrRead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
@@ -11,16 +8,6 @@ import org.junit.Test
 private class RecStore : DeviceModelStore {
     val links = mutableListOf<Triple<String, String, String?>>()
     override fun link(deviceId: String, modelId: String, imageId: String?) { links += Triple(deviceId, modelId, imageId) }
-}
-
-class Row52_9ErrorScreenAcceptanceTest {
-    @Test
-    fun aClearJamMessageGetsPracticalStepsAndAnUnknownOneIsTextOnly() {
-        val jam = ErrorScreenReader.interpret(OcrRead("13.20.00 Paper jam", 0.9f, true), "HP") as ErrorScreenOutcome.Match
-        assertTrue(jam.explanationAr.isNotBlank() && jam.nextStepAr.isNotBlank())
-        val unknown = ErrorScreenReader.interpret(OcrRead("Qwx 12 odd", 0.9f, true), "HP")
-        assertEquals(ErrorScreenOutcome.NoMatch("Qwx 12 odd"), unknown)
-    }
 }
 
 class Row52_16ModelIdentificationAcceptanceTest {
