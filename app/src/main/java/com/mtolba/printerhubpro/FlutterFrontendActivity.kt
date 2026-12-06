@@ -4273,9 +4273,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             "qualities" to enumOptions(capabilityState.qualities, { it.name }, { it.label }),
             // 6.13-6.18: the choices are what this printer reported, and each one carries the
             // media-source keyword itself as its id, so the user's pick needs no translation later.
+            // The automatic choice keeps the screen's own "AUTO" id: an empty id is what the
+            // dropdown reads as "nothing selected", and the screen translates that one entry's
+            // label per locale. It never reaches the wire - PaperSourceCatalog.resolve maps it to
+            // no choice, which is what sends no media-source attribute at all.
             "inputTrays" to com.mtolba.printerhubpro.printing.PaperSourceCatalog
                 .choices(printer.capabilitiesJson, printer.supportedPaperSources)
-                .map { mapOf("id" to it.wire, "label" to it.label) },
+                .map { mapOf("id" to it.wire.ifEmpty { "AUTO" }, "label" to it.label) },
             "orientations" to enumOptions(
                 PageOrientation.entries,
                 { it.name },
@@ -4330,9 +4334,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "paperSize" to safePaperSize(printer.defaultPaperSize)
                     .takeIf { it in capabilityState.paperSizes && it != PaperSize.UNKNOWN }
                     .let { it ?: PaperSize.UNKNOWN }.name,
-                // The list above is keyed by keyword, so the current value is the keyword too.
+                // The list above is keyed by keyword, so the current value is the keyword too -
+                // and the automatic source is the screen's own "AUTO", never an empty id.
                 "paperSource" to com.mtolba.printerhubpro.printing.PaperSourceCatalog
-                    .wire(safePaperSource(printer.defaultPaperSource)),
+                    .wire(safePaperSource(printer.defaultPaperSource)).ifEmpty { "AUTO" },
                 "quality" to safeQuality(printer.defaultQuality)
                     .takeIf { it in capabilityState.qualities && it != PrintQuality.UNKNOWN }
                     .let { it ?: PrintQuality.UNKNOWN }.name,

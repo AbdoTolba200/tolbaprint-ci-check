@@ -82,7 +82,7 @@ void main() {
           {'id': 'HIGH', 'label': 'High'},
         ],
         'inputTrays': [
-          {'id': 'TRAY1', 'label': 'Tray 1'},
+          {'id': 'tray-1', 'label': 'Tray 1'},
         ],
       });
 

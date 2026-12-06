@@ -500,7 +500,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
     _paperSource = _defaultOrPrinterChoice(
-        paperSourceId(draft['paperSource']?.toString() ?? ''), setup.inputTrays, '');
+        paperSourceId(draft['paperSource']?.toString() ?? ''), setup.inputTrays, 'AUTO');
     _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities);
     _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes);
     _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
@@ -1319,7 +1319,8 @@ class _SupportMark extends StatelessWidget {
 String paperSourceId(String raw) {
   switch (raw.trim().toUpperCase()) {
     case 'AUTO':
-      return '';
+      // The screen's own id for "let the printer decide"; it never reaches the wire.
+      return 'AUTO';
     case 'TRAY1':
       return 'tray-1';
     case 'TRAY2':
