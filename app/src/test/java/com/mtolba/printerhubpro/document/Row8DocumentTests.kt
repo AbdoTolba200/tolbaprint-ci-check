@@ -96,16 +96,4 @@ class Row8_25FontPreservationTest {
     }
 }
 
-class Row8_30ConversionOrLayoutPathTest {
-    @Test
-    fun layoutIsKeptOnlyWhenAConverterActuallySucceeded() {
-        assertEquals(OfficePath.ConvertedToPdf, OfficePrintPath.choose(OfficeKind.DOCX, true, true))
-        assertEquals(OfficePath.Refused("CONVERSION_NOT_RUN"), OfficePrintPath.choose(OfficeKind.DOCX, true, null))
-    }
 
-    @Test
-    fun withoutAConverterWordIsTextOnlyAndTheRestAreRefused() {
-        assertEquals(OfficePath.TextOnly(OfficeKind.DOCX), OfficePrintPath.choose(OfficeKind.DOCX, false, null))
-        assertEquals(OfficePath.Refused("NO_CONVERTER_FOR_PPTX"), OfficePrintPath.choose(OfficeKind.PPTX, false, null))
-    }
-}

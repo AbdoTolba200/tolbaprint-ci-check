@@ -1,8 +1,5 @@
 package com.mtolba.printerhubpro.printing
 
-import com.mtolba.printerhubpro.document.OfficeKind
-import com.mtolba.printerhubpro.document.OfficePath
-import com.mtolba.printerhubpro.document.OfficePrintPath
 import com.mtolba.printerhubpro.document.PageSelection
 import com.mtolba.printerhubpro.document.PrintSelectionGate
 import com.mtolba.printerhubpro.flutter.QueueRowsPayload
@@ -55,12 +52,6 @@ class OrphanedSpecObjectsReachTest {
         assertEquals(2, valid.estimate?.impressions)
     }
 
-    @Test fun officePrintPathKeepsLayoutOnlyWhenAConverterRan() {
-        assertEquals(OfficePath.ConvertedToPdf, OfficePrintPath.choose(OfficeKind.DOCX, true, true))
-        assertEquals("CONVERSION_NOT_RUN", (OfficePrintPath.choose(OfficeKind.DOCX, true, null) as OfficePath.Refused).reason)
-        assertEquals(OfficePath.TextOnly(OfficeKind.DOCX), OfficePrintPath.choose(OfficeKind.DOCX, false, null))
-        assertEquals("NO_CONVERTER_FOR_XLSX", (OfficePrintPath.choose(OfficeKind.XLSX, false, null) as OfficePath.Refused).reason)
-    }
 
     @Test fun theHostStillCallsAllThree() {
         val text = host()
@@ -69,7 +60,7 @@ class OrphanedSpecObjectsReachTest {
         assertFalse(text.contains("QueueRowsPayload.of("))
         val repo = File(root(), "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt").readText()
         // The Office route is one decision now (printing/OfficePrintPlan.prepare); the DOCX special case
-        // and the OfficePrintPath.choose call it used to make are gone from the host.
+        // and the OfficePrintPath object it used to call are gone.
         assertTrue(repo.contains("OfficePrintPlan.prepare("))
         assertTrue(repo.contains("office refused file="))
         // 9.1: the preview's own canSubmit now comes from the gate, not from an inline expression.
