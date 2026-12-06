@@ -93,9 +93,54 @@ class PrinterErrorMatch {
 /// and the text untouched.
 PrinterErrorMatch matchPrinterErrorText(
   String rawText, {
-  List<PrinterErrorCode> table = kPrinterErrorCodes,
+  List<PrinterErrorCode>? table,
 }) {
-  final tokens = _codeTokens(_normalizeText(rawText));
+  final rows = table ?? kPrinterErrorCodes;
+  final normalized = _normalizeText(rawText);
+  final tokens = _codeTokens(normalized);
+  // The database includes display messages as well as codes. Light states
+  // are deliberately excluded: text alone is not evidence of a light pattern.
+  final databaseHits = <({int at, String seen, PrinterErrorCode row, bool repaired})>[];
+  for (final row in rows) {
+    if (row.kind == 'light_pattern' || row.sourceUrl.isEmpty) continue;
+    final phrases = row.kind == 'display_message'
+        ? <String>[row.code, ...row.displayTexts]
+        : row.code.split(' / ').where((p) => p.contains(' ')).toList();
+    for (final phrase in phrases) {
+      final normalizedPhrase = _normalizeText(phrase);
+      if (_phrasePresent(normalized, normalizedPhrase)) {
+        databaseHits.add((at: normalized.indexOf(normalizedPhrase), seen: phrase, row: row, repaired: false));
+      }
+    }
+    if (row.kind != 'printed_error_code') continue;
+    for (final pattern in row.code.split(' / ').where((p) => !p.contains(' '))) {
+      for (final token in tokens) {
+        final exact = _databaseCodeFits(pattern, token);
+        final repaired = !exact && _databaseCodeFits(pattern, _foldOcrDigits(token));
+        if (exact || repaired) {
+          databaseHits.add((at: normalized.indexOf(token), seen: token, row: row, repaired: repaired));
+        }
+      }
+    }
+  }
+  if (databaseHits.isNotEmpty) {
+    databaseHits.sort((a, b) {
+      final order = a.at.compareTo(b.at);
+      return order != 0 ? order : b.seen.length.compareTo(a.seen.length);
+    });
+    final first = databaseHits.first;
+    final samePhrase = databaseHits.where((h) => h.at == first.at && h.seen.length == first.seen.length);
+    final answers = samePhrase.map((h) => '${h.row.explanationAr}\n${h.row.nextStepAr}').toSet();
+    // Repeated model-specific phrases with conflicting advice cannot be
+    // selected without the model. Do not choose the first vendor by row order.
+    if (answers.length > 1) return PrinterErrorMatch(rawText: rawText);
+    return PrinterErrorMatch(
+      rawText: rawText, entry: first.row, seenCode: first.seen,
+      repairedOcrDigits: first.repaired,
+      otherMatches: databaseHits.where((h) => h.at > first.at && h.row != first.row)
+          .map((h) => h.row).toSet().toList(growable: false),
+    );
+  }
   PrinterErrorCode? entry;
   String? seenCode;
   var repaired = false;
@@ -103,7 +148,8 @@ PrinterErrorMatch matchPrinterErrorText(
   final others = <PrinterErrorCode>[];
 
   for (final token in tokens) {
-    final hit = _resolve(token, table);
+    final hit = _resolve(token, rows.where((r) =>
+        r.kind == 'printed_error_code' && r.sourceUrl.isEmpty).toList());
     if (hit == null) {
       if (!_looksLikeModelName(token)) unrecognized.add(token);
       continue;
@@ -145,7 +191,7 @@ const Map<String, String> _letterForDigit = <String, String>{
   'B': '8',
 };
 
-final RegExp _tokenPattern = RegExp(r'[A-Z0-9]+(?:[.\-][A-Z0-9]+)*');
+final RegExp _tokenPattern = RegExp(r'[#]?[A-Z0-9]+(?:[.\-][A-Z0-9#]+)*');
 final RegExp _separatorPattern = RegExp(r'[.\-]');
 
 /// `M404DN`, `HL2325DW`: a product name, not an error code.
@@ -263,4 +309,29 @@ bool _looksLikeCode(String token) {
   }
   if (!hasDigit) return false;
   return hasLetter || hasSeparator;
+}
+
+// Only whole display phrases match. Arabic meanings are never searched.
+bool _phrasePresent(String text, String phrase) {
+  if (phrase.trim().isEmpty) return false;
+  return RegExp('(?<![A-Z0-9])${RegExp.escape(phrase)}(?![A-Z0-9])').hasMatch(text);
+}
+
+// x/y/z/# in vendor code templates are one position, never an open-ended
+// family. Literal leading # is part of Canon codes and must be present.
+bool _databaseCodeFits(String pattern, String token) {
+  final normalized = _normalizeText(pattern);
+  final key = _keyOf(normalized);
+  final candidate = _keyOf(token);
+  final out = StringBuffer('^');
+  for (var i = 0; i < key.length; i++) {
+    final c = key[i];
+    if ('XYZ'.contains(c) || (c == '#' && i > 0)) {
+      out.write('[A-Z0-9]');
+    } else {
+      out.write(RegExp.escape(c));
+    }
+  }
+  out.write(r'$');
+  return RegExp(out.toString()).hasMatch(candidate);
 }

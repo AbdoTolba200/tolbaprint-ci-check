@@ -56,28 +56,28 @@ void main() {
       .setMockMethodCallHandler(_channel, null));
 
   testWidgets('52.2: the read never runs before a crop', (tester) async {
-    final order = await _run(tester, _read('13.10', 0.9));
+    final order = await _run(tester, _read('E03', 0.9));
     expect(order, ['captureStillPhoto', 'crop', 'readScreenText']);
   });
 
   testWidgets('52.4: a code the table carries gets its explanation and next step', (tester) async {
-    await _run(tester, _read('13.10', 0.9));
+    await _run(tester, _read('E03', 0.9));
     expect(find.byKey(const Key('faultRead.explanation')), findsOneWidget);
     expect(find.byKey(const Key('faultRead.nextStep')), findsOneWidget);
     expect(find.byKey(const Key('faultRead.unknown')), findsNothing);
   });
 
   testWidgets('52.5: no diagnostic link is offered for a table match', (tester) async {
-    await _run(tester, _read('13.10', 0.9));
+    await _run(tester, _read('E03', 0.9));
     // The Dart table carries no diagnostic kinds, so the panel draws no button
     // rather than a button that cannot open anything.
     expect(find.byKey(const Key('faultRead.diagnostic')), findsNothing);
   });
 
   testWidgets('52.6: the text is shown as it was read', (tester) async {
-    await _run(tester, _read('13.10 paper jam in tray 2', 0.9));
+    await _run(tester, _read('E03 paper jam in tray 2', 0.9));
     expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data,
-        '13.10 paper jam in tray 2');
+        'E03 paper jam in tray 2');
   });
 
   testWidgets('52.7: a message the table does not carry is text only', (tester) async {
@@ -88,14 +88,14 @@ void main() {
   });
 
   testWidgets('52.8: a read below the threshold is not interpreted', (tester) async {
-    await _run(tester, _read('13.10', 0.3));
+    await _run(tester, _read('E03', 0.3));
     expect(find.byKey(const Key('faultRead.unclear')), findsOneWidget);
     expect(find.byKey(const Key('faultRead.explanation')), findsNothing);
   });
 
   testWidgets('52.9 acceptance: a clear jam gets practical steps, an unknown one is text only',
       (tester) async {
-    await _run(tester, _read('13.10 Paper jam', 0.9));
+    await _run(tester, _read('E03 Paper jam', 0.9));
     final explanation =
         tester.widget<Text>(find.byKey(const Key('faultRead.explanation'))).data ?? '';
     final step = tester.widget<Text>(find.byKey(const Key('faultRead.nextStep'))).data ?? '';

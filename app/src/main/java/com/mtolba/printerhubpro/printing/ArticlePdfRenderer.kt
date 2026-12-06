@@ -25,7 +25,7 @@ object ArticlePdfRenderer {
     private const val MARGIN = 48
     private const val PARAGRAPH_GAP = 8f
 
-    fun render(title: String, paragraphs: List<String>, outputDir: File): Result {
+    fun render(title: String, paragraphs: List<String>, outputDir: File, typeface: Typeface): Result {
         require(paragraphs.isNotEmpty()) { "No article text to render" }
         outputDir.mkdirs()
         val width = PAGE_W - 2 * MARGIN
@@ -34,13 +34,13 @@ object ArticlePdfRenderer {
         val titlePaint = TextPaint().apply {
             isAntiAlias = true
             textSize = 20f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            this.typeface = Typeface.create(typeface, Typeface.BOLD)
             color = 0xFF000000.toInt()
         }
         val bodyPaint = TextPaint().apply {
             isAntiAlias = true
             textSize = 12f
-            typeface = Typeface.DEFAULT
+            this.typeface = typeface
             color = 0xFF000000.toInt()
         }
 

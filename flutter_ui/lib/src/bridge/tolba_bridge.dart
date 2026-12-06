@@ -2020,6 +2020,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Rows 32.5/32.7: host-generated sheet and compatibility findings for the live draft.
+  Future<Map<String, dynamic>?> documentPlanReview() async {
+    if (kIsWeb || _selectedPrinterId == null) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getDocumentPlanReview', {
+        ...printDraft,
+        'printerId': _selectedPrinterId,
+      });
+      return raw?.map((k, v) => MapEntry(k.toString(), v));
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<PrintSetupVm> currentPrintSetup() async {
     // A setup request must always be tied to the printer the user explicitly
     // chose.  Falling back to the first discovered printer made a missing

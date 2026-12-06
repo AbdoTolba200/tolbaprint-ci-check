@@ -1,0 +1,4908 @@
+{
+  "schema": "tolbaprint.error_code_db/v1",
+  "generated": "2026-12-05",
+  "app_action_values": {
+    "guide_fix": "Show the meaning and ordered steps to the user to fix now",
+    "order_supplies": "Supply is running low; prompt the user to order a replacement",
+    "replace_supplies": "Supply is exhausted; printing is blocked until replacement",
+    "wait": "Transient state; the printer recovers by itself",
+    "service": "Vendor service / technician required",
+    "refuse": "No vendor source; the app must say it cannot diagnose rather than guess"
+  },
+  "records": [
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Paper",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Paper",
+        "en": "No Paper",
+        "ar": null
+      },
+      "meaning_ar": "درج الورق فاضي أو الورق مش مركّب صح.",
+      "meaning_en": "The machine is out of paper, or paper is not loaded correctly in the paper tray.",
+      "steps_ar": [
+        "حط ورق في الدرج وتأكد إن الموجهات مضبوطة على مقاس الورق.",
+        "لو في ورق بالفعل، شيله وركّبه تاني وتأكد إن الموجهات مظبوطة على المقاس الصحيح.",
+        "متملاش الدرج فوق الحد الأقصى."
+      ],
+      "steps_en": [
+        "Refill paper in the paper tray and make sure the paper guides are set to the correct size.",
+        "If paper is in the tray, remove it and load it again, and make sure the paper guides are set to the correct size.",
+        "Do not overfill the paper tray."
+      ],
+      "stop_condition": "لو الرسالة لسه ظاهرة بعد إعادة تركيب الورق، راجع دعم Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Tray",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Tray",
+        "en": "Jam Tray",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج الورق المكتوب على الشاشة.",
+      "meaning_en": "The paper is jammed in the indicated paper tray.",
+      "steps_ar": [
+        "اسحب الدرج المكتوب على الشاشة لآخره وشيل كل الورق المتعطل.",
+        "ركّب الدرج تاني بإحكام في مكانه."
+      ],
+      "steps_en": [
+        "Pull the paper tray out completely and remove all jammed paper.",
+        "Put the paper tray firmly back in the machine."
+      ],
+      "stop_condition": "لو الرسالة لسه ظاهرة، تأكد إن مفيش بقايا ورق صغيرة جوه مكان الدرج.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Inside",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Inside",
+        "en": "Jam Inside",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه جسم الطابعة.",
+      "meaning_en": "The paper is jammed inside the machine.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي واطلع وحدة الأسطوانة مع خرطوشة الحبر.",
+        "اسحب كل الورق المتعطل برفق لبره.",
+        "ركّب الوحدة تاني واقفل الغطاء الأمامي.",
+        "لو الرسالة لسه موجودة، اضغط Start."
+      ],
+      "steps_en": [
+        "Open the front cover and remove the toner cartridge and drum unit assembly.",
+        "Pull out all jammed paper.",
+        "Reinstall the toner cartridge and drum unit assembly and close the front cover.",
+        "If the error message remains, press Start."
+      ],
+      "stop_condition": "لو الرسالة مستمرة بعد إزالة كل الورق وبقاياه، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Rear",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Rear",
+        "en": "Jam Rear",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في ظهر الطابعة.",
+      "meaning_en": "The paper is jammed in the back of the machine.",
+      "steps_ar": [
+        "افتح غطاء المثبت (الفيوزر) من ظهر الطابعة وشيل كل الورق المتعطل.",
+        "اقفل غطاء المثبت كويس.",
+        "لو الرسالة لسه موجودة، اضغط Start."
+      ],
+      "steps_en": [
+        "Open the fuser cover and remove all jammed paper.",
+        "Close the fuser cover.",
+        "If the error message remains, press Start."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam 2-sided",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam 2-sided",
+        "en": "Jam 2-sided",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في وحدة الطباعة على الوجهين.",
+      "meaning_en": "The paper is jammed in the 2-sided paper tray.",
+      "steps_ar": [
+        "اسحب درج الورق ودرج الوجهين لآخرهم بره الطابعة.",
+        "افتح الغطاء الخلفي وشيل كل الورق المتعطل.",
+        "اقفل الغطاء الخلفي وركّب الدرجين تاني بإحكام."
+      ],
+      "steps_en": [
+        "Pull the paper tray and the 2-sided tray out completely.",
+        "Open the back cover and remove all jammed paper.",
+        "Close the back cover, and put the paper tray and the 2-sided tray firmly back in the machine."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Document Jam",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Document Jam",
+        "en": "Document Jam",
+        "ar": null
+      },
+      "meaning_ar": "المستند متعطل في مغذي المستندات الأوتوماتيك (ADF).",
+      "meaning_en": "The document was not inserted or fed correctly, or the document scanned from the ADF was too long.",
+      "steps_ar": [
+        "شيل المستند المتعطل من وحدة المغذي.",
+        "شيل أي بقايا ورق أو أتربة من مسار المغذي.",
+        "اضغط Stop/Exit."
+      ],
+      "steps_en": [
+        "Remove the jammed document from the ADF unit.",
+        "Clear any debris or scraps of paper from the ADF unit paper path.",
+        "Press Stop/Exit."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cover is Open",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cover is Open",
+        "en": "Cover is Open",
+        "ar": null
+      },
+      "meaning_ar": "غطاء من أغطية الطابعة مش مقفول كويس.",
+      "meaning_en": "A cover on the machine is not completely closed.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي واقفله تاني بإحكام.",
+        "تأكد إن غطاء المثبت جوه الغطاء الخلفي مقفول تمامًا.",
+        "لو الطابعة فيها مغذي مستندات، تأكد إن غطاءه مقفول وبعدين اضغط Stop/Exit لو الرسالة لسه موجودة."
+      ],
+      "steps_en": [
+        "Open and then firmly close the front cover of the machine.",
+        "Close the fuser cover located inside the back cover of the machine.",
+        "If the machine has an ADF, make sure the ADF cover is closed, then press Stop/Exit if the error message remains."
+      ],
+      "stop_condition": "لو الرسالة مستمرة بعد قفل كل الأغطية، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Toner",
+        "en": "No Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر مش مركبة صح في الطابعة.",
+      "meaning_en": "The toner cartridge, or the toner cartridge and drum unit assembly, is not installed correctly.",
+      "steps_ar": [
+        "اطلع وحدة الأسطوانة مع خرطوشة الحبر من الطابعة.",
+        "فك الخرطوشة من وحدة الأسطوانة وركّبها تاني في مكانها الصح.",
+        "ركّب الوحدة كاملة تاني في الطابعة.",
+        "لو المشكلة مستمرة، ركّب خرطوشة حبر جديدة."
+      ],
+      "steps_en": [
+        "Remove the toner cartridge and drum unit assembly from the machine.",
+        "Remove the toner cartridge from the drum unit, and reinstall the toner cartridge back in the drum unit.",
+        "Reinstall the toner cartridge and drum unit assembly back in the machine.",
+        "If the problem continues, replace the toner cartridge with a new one."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد تركيب خرطوشة جديدة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cartridge Error",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cartridge Error",
+        "en": "Cartridge Error",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر مش مركبة صح.",
+      "meaning_en": "The toner cartridge is not installed correctly.",
+      "steps_ar": [
+        "اطلع وحدة الأسطوانة مع الخرطوشة، فك الخرطوشة وركّبها تاني في وحدة الأسطوانة.",
+        "ركّب الوحدة كاملة تاني في الطابعة."
+      ],
+      "steps_en": [
+        "Pull out the drum unit and toner cartridge assembly, take out the toner cartridge, and put it back in the drum unit again.",
+        "Put the drum unit and toner cartridge assembly back in the machine."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، كلم خدمة عملاء Brother أو الموزع المعتمد.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Replace Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Replace Toner",
+        "en": "Replace Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر خلصت والطابعة وقفت كل عمليات الطباعة.",
+      "meaning_en": "The toner cartridge is at the end of its life and the machine stops all print operations.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة."
+      ],
+      "steps_en": [
+        "Replace the toner cartridge with a new one."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Toner Ended",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Toner Ended",
+        "en": "Toner Ended",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر خلصت خالص.",
+      "meaning_en": "The toner cartridge is at the end of its life.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة."
+      ],
+      "steps_en": [
+        "Replace the toner cartridge with a new one."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Toner Low",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Toner Low",
+        "en": "Toner Low",
+        "ar": null
+      },
+      "meaning_ar": "الحبر قرب يخلص لكن لسه تقدر تطبع.",
+      "meaning_en": "The toner cartridge is near the end of its life, but you can still print.",
+      "steps_ar": [
+        "اطلب خرطوشة حبر جديدة من دلوقتي عشان تكون جاهزة لما تظهر رسالة Replace Toner."
+      ],
+      "steps_en": [
+        "Order a new toner cartridge now so a replacement toner cartridge is available when the LCD displays Replace Toner."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Drum !",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Drum !",
+        "en": "Drum !",
+        "ar": null
+      },
+      "meaning_ar": "وحدة الأسطوانة محتاجة تنضيف سلك الكورونا أو مش مركبة صح.",
+      "meaning_en": "The corona wire on the drum unit must be cleaned, or the drum unit or the toner cartridge and drum unit assembly is not installed correctly.",
+      "steps_ar": [
+        "نضّف سلك الكورونا جوه وحدة الأسطوانة.",
+        "لو المشكلة مستمرة، فك الخرطوشة من وحدة الأسطوانة وركّبها تاني، وبعدين ركّب الوحدة في الطابعة."
+      ],
+      "steps_en": [
+        "Clean the corona wire on the drum unit.",
+        "If the problem continues, put the toner cartridge in the drum unit, then reinstall the toner cartridge and drum unit assembly in the machine."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد التنضيف وإعادة التركيب، ممكن تحتاج وحدة أسطوانة جديدة أو دعم Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Drum End Soon",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Drum End Soon",
+        "en": "Drum End Soon",
+        "ar": null
+      },
+      "meaning_ar": "وحدة الأسطوانة قربت توصل لآخر عمرها.",
+      "meaning_en": "The drum unit is near the end of its life.",
+      "steps_ar": [
+        "اطلب وحدة أسطوانة جديدة قبل ما تظهر رسالة Replace Drum."
+      ],
+      "steps_en": [
+        "Order a new drum unit before you get the Replace Drum message."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Replace Drum",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Replace Drum",
+        "en": "Replace Drum",
+        "ar": null
+      },
+      "meaning_ar": "لازم تغيير وحدة الأسطوانة، أو عدادها اتنسى يتصفّر بعد التغيير.",
+      "meaning_en": "It is time to replace the drum unit, or the drum unit counter was not reset when a new drum was installed.",
+      "steps_ar": [
+        "ركّب وحدة أسطوانة جديدة.",
+        "صفّر عداد وحدة الأسطوانة بعد التركيب."
+      ],
+      "steps_en": [
+        "Replace the drum unit with a new one.",
+        "Reset the drum unit counter after installing it."
+      ],
+      "stop_condition": "لو الرسالة مستمرة بعد التغيير وتصفير العداد، كلم خدمة عملاء Brother.",
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Print Unable XX",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Print Unable XX",
+        "en": "Print Unable XX (XX varies)",
+        "ar": null
+      },
+      "meaning_ar": "عطل ميكانيكي في الطابعة (XX رقم بيتغير حسب العطل).",
+      "meaning_en": "The machine has a mechanical problem (XX is a number that changes with the fault).",
+      "steps_ar": [
+        "اطفي الطابعة من زرار التشغيل واستنى دقايق وبعدين شغّلها تاني."
+      ],
+      "steps_en": [
+        "Press and hold the power button to turn off the machine, wait a few minutes, and then turn it on again."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد إعادة التشغيل، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Scan Unable XX",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Scan Unable XX",
+        "en": "Scan Unable XX (XX varies)",
+        "ar": null
+      },
+      "meaning_ar": "عطل ميكانيكي في وحدة السكانر (XX رقم بيتغير حسب العطل).",
+      "meaning_en": "The machine has a mechanical problem in the scanner (XX is a number that changes with the fault).",
+      "steps_ar": [
+        "اطفي الطابعة من زرار التشغيل واستنى دقايق وبعدين شغّلها تاني."
+      ],
+      "steps_en": [
+        "Press and hold the power button to turn off the machine, wait a few minutes, and then turn it on again."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد إعادة التشغيل، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Self-Diagnostic",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Self-Diagnostic",
+        "en": "Self-Diagnostic",
+        "ar": null
+      },
+      "meaning_ar": "وحدة المثبت (الفيوزر) مش بتوصل للحرارة المطلوبة أو سخنة زيادة عن اللازم.",
+      "meaning_en": "The temperature of the fuser unit does not rise to the specified temperature within the specified time, or the fuser unit is too hot.",
+      "steps_ar": [
+        "اطفي الطابعة واستنى ثواني وبعدين شغّلها تاني.",
+        "سيب الطابعة شغالة من غير أي شغل حوالي ربع ساعة."
+      ],
+      "steps_en": [
+        "Press and hold the power button to turn off the machine, wait a few seconds, and then turn it on again.",
+        "Leave the machine idle for 15 minutes with the power on."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Out of Memory",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Out of Memory",
+        "en": "Out of Memory",
+        "ar": null
+      },
+      "meaning_ar": "ذاكرة الطابعة مليانة.",
+      "meaning_en": "The machine's memory is full.",
+      "steps_ar": [
+        "لو بتطبع، قلل دقة الطباعة من إعدادات الطباعة وحاول تاني.",
+        "لو في فاكسات محفوظة في الذاكرة، اطبعها أو امسحها عشان تفضي مكان."
+      ],
+      "steps_en": [
+        "If a print operation is in process, reduce the Resolution.",
+        "If faxes are stored in the memory, print them or clear the data in the memory."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، قسّم مهمة الطباعة لأجزاء أصغر.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Size Mismatch",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Size Mismatch",
+        "en": "Size Mismatch",
+        "ar": null
+      },
+      "meaning_ar": "مقاس الورق اللي في الدرج مش هو المقاس المطلوب للمهمة.",
+      "meaning_en": "The paper in the tray is not the correct size.",
+      "steps_ar": [
+        "حط ورق بالمقاس الصحيح في الدرج واضبط إعداد مقاس الورق للدرج."
+      ],
+      "steps_en": [
+        "Load the correct size of paper in the tray and set the size of paper to the tray."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Size Error DX",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Size Error DX",
+        "en": "Size Error DX",
+        "ar": null
+      },
+      "meaning_ar": "مقاس الورق الحالي مش بيدعم الطباعة الأوتوماتيك على الوجهين.",
+      "meaning_en": "The paper size specified in the printer driver and the machine's paper size setting are not available for automatic 2-sided printing.",
+      "steps_ar": [
+        "حط ورق بمقاس بيدعم الطباعة على الوجهين (Letter أو Legal أو Folio) واضبط إعداد الدرج عليه."
+      ],
+      "steps_en": [
+        "Load the correct size of paper in the tray and set the tray for that paper size. Paper sizes available for automatic 2-sided printing are Letter, Legal and Folio."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Manual Feed",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Manual Feed",
+        "en": "Manual Feed",
+        "ar": null
+      },
+      "meaning_ar": "مصدر الورق المختار هو التغذية اليدوية ومفيش ورق في فتحة التغذية اليدوية.",
+      "meaning_en": "Manual was selected as the paper source in the printer driver, but there is no paper in the manual feed slot.",
+      "steps_ar": [
+        "حط ورق في فتحة التغذية اليدوية."
+      ],
+      "steps_en": [
+        "Place paper in the manual feed slot."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "2-sided Disabled",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "2-sided Disabled",
+        "en": "2-sided Disabled",
+        "ar": null
+      },
+      "meaning_ar": "الغطاء الخلفي أو درج الوجهين مش مركب كويس فالطباعة على الوجهين متعطلة.",
+      "meaning_en": "The back cover of the machine is not closed completely, or the 2-sided tray is not installed completely, so 2-sided printing is disabled.",
+      "steps_ar": [
+        "اقفل الغطاء الخلفي لحد ما يتقفل في مكانه.",
+        "ركّب درج الوجهين بإحكام في الطابعة."
+      ],
+      "steps_en": [
+        "Close the back cover of the machine until it locks in the closed position.",
+        "Install the 2-sided tray firmly in the machine."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-mfc-l2710dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Wait for a while",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Wait for a while",
+        "en": "Wait for a while",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة سخنة جوه ووقفت مؤقتًا عشان تبرّد نفسها وهتكمل لوحدها.",
+      "meaning_en": "The temperature inside the machine is too hot, so the machine pauses its current print job and goes into cooling down mode.",
+      "steps_ar": [
+        "استنى لما الطابعة تخلص تبريد وهترجع تكمل الطباعة لوحدها.",
+        "تأكد إن فتحات التهوية بتاعة الطابعة مش مسدودة."
+      ],
+      "steps_en": [
+        "Wait until the machine has finished cooling down; when it has cooled down, it will resume printing.",
+        "Make sure all vents on the machine are clear of obstructions."
+      ],
+      "stop_condition": "لو المروحة مش شغالة، افصل الطابعة من الكهرباء دقايق وبعدين وصّلها تاني.",
+      "app_action": "wait",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/mfc/cv_mfcl2750dw/use/html/GUID-8FFDB66A-4F2F-4590-95E9-4ABFBD051B2E_336.html",
+        "section": "Error and Maintenance Messages (table for HL-L2390DW/DCP-L2550DW/MFC-L2690DW/MFC-L2710DW/MFC-L2717DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Paper",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Paper",
+        "en": "No Paper",
+        "ar": null
+      },
+      "meaning_ar": "درج الورق فاضي أو الورق مش مركّب صح.",
+      "meaning_en": "The machine is out of paper, or paper is not loaded correctly in the paper tray.",
+      "steps_ar": [
+        "حط ورق في الدرج وتأكد إن الموجهات مضبوطة على مقاس الورق.",
+        "لو في ورق بالفعل، شيله وركّبه تاني وتأكد إن الموجهات مظبوطة على المقاس الصحيح.",
+        "متملاش الدرج فوق الحد الأقصى."
+      ],
+      "steps_en": [
+        "Refill paper in the paper tray and make sure the paper guides are set to the correct size.",
+        "If paper is in the tray, remove it and load it again, and make sure the paper guides are set to the correct size.",
+        "Do not overfill the paper tray."
+      ],
+      "stop_condition": "لو الرسالة لسه ظاهرة بعد إعادة تركيب الورق، راجع دعم Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Paper T1",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Paper T1",
+        "en": "No Paper T1",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش قادرة تسحب ورق من الدرج.",
+      "meaning_en": "The machine failed to feed paper from the indicated paper tray.",
+      "steps_ar": [
+        "حط ورق في الدرج المكتوب على الشاشة وتأكد إن الموجهات مضبوطة على المقاس الصحيح.",
+        "لو في ورق بالفعل، شيله وركّبه تاني من غير ما تملى الدرج زيادة."
+      ],
+      "steps_en": [
+        "Refill paper in the paper tray indicated on the LCD and make sure the paper guides are set to the correct size.",
+        "If paper is in the tray, remove it and load it again, and do not overfill the paper tray."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، راجع دعم Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Tray 1",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Tray 1",
+        "en": "Jam Tray 1",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج الورق.",
+      "meaning_en": "The paper is jammed in the indicated paper tray.",
+      "steps_ar": [
+        "اسحب درج الورق المكتوب على الشاشة لآخره وشيل كل الورق المتعطل.",
+        "ركّب الدرج تاني بإحكام."
+      ],
+      "steps_en": [
+        "Pull out the paper tray indicated on the LCD and remove all jammed paper.",
+        "Put the paper tray back in the machine."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق صغيرة جوه مكان الدرج.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Inside",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Inside",
+        "en": "Jam Inside",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه جسم الطابعة.",
+      "meaning_en": "The paper is jammed inside the machine.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي واطلع وحدة الأسطوانة مع خرطوشة الحبر.",
+        "اسحب كل الورق المتعطل برفق لبره.",
+        "ركّب الوحدة تاني واقفل الغطاء الأمامي."
+      ],
+      "steps_en": [
+        "Open the front cover and remove the toner cartridge and drum unit assembly.",
+        "Pull out all jammed paper.",
+        "Reinstall the toner cartridge and drum unit assembly and close the front cover."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam Rear",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam Rear",
+        "en": "Jam Rear",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في ظهر الطابعة.",
+      "meaning_en": "The paper is jammed in the back of the machine.",
+      "steps_ar": [
+        "افتح غطاء المثبت (الفيوزر) من ظهر الطابعة وشيل كل الورق المتعطل.",
+        "اقفل غطاء المثبت كويس."
+      ],
+      "steps_en": [
+        "Open the fuser cover and remove all jammed paper.",
+        "Close the fuser cover."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Jam 2-sided",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Jam 2-sided",
+        "en": "Jam 2-sided",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج الوجهين أو جوه الغطاء الخلفي.",
+      "meaning_en": "The paper is jammed in the 2-sided tray or inside the back cover.",
+      "steps_ar": [
+        "شيل درج الوجهين وافتح الغطاء الخلفي واسحب كل الورق المتعطل."
+      ],
+      "steps_en": [
+        "Remove the 2-sided tray and open the back cover to pull out all jammed paper."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cover is Open (front cover)",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cover is Open (front cover)",
+        "en": "Cover is Open (front cover)",
+        "ar": null
+      },
+      "meaning_ar": "الغطاء الأمامي مش مقفول كويس.",
+      "meaning_en": "The front cover is not completely closed.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي واقفله تاني بإحكام."
+      ],
+      "steps_en": [
+        "Open and then firmly close the front cover of the machine."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cover is Open (fuser cover)",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cover is Open (fuser cover)",
+        "en": "Cover is Open (fuser cover)",
+        "ar": null
+      },
+      "meaning_ar": "غطاء المثبت (الفيوزر) جوه الغطاء الخلفي مش مقفول كويس.",
+      "meaning_en": "The fuser cover is not completely closed.",
+      "steps_ar": [
+        "اقفل غطاء المثبت الموجود جوه الغطاء الخلفي للطابعة."
+      ],
+      "steps_en": [
+        "Close the fuser cover located inside the back cover of the machine."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Toner",
+        "en": "No Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر مش مركبة صح في الطابعة.",
+      "meaning_en": "The toner cartridge, or the toner cartridge and drum unit assembly, is not installed correctly.",
+      "steps_ar": [
+        "اطلع وحدة الأسطوانة مع الخرطوشة من الطابعة.",
+        "فك الخرطوشة من وحدة الأسطوانة وركّبها تاني في مكانها الصح.",
+        "ركّب الوحدة كاملة تاني في الطابعة.",
+        "لو المشكلة مستمرة، ركّب خرطوشة حبر جديدة."
+      ],
+      "steps_en": [
+        "Remove the toner cartridge and drum unit assembly from the machine.",
+        "Remove the toner cartridge from the drum unit, and reinstall the toner cartridge back in the drum unit.",
+        "Reinstall the toner cartridge and drum unit assembly back in the machine.",
+        "If the problem continues, replace the toner cartridge with a new one."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد تركيب خرطوشة جديدة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "No Drum Unit",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "No Drum Unit",
+        "en": "No Drum Unit",
+        "ar": null
+      },
+      "meaning_ar": "وحدة الأسطوانة مش مركبة صح.",
+      "meaning_en": "The drum unit is not installed correctly.",
+      "steps_ar": [
+        "ركّب وحدة الأسطوانة مع خرطوشة الحبر تاني في مكانها الصح."
+      ],
+      "steps_en": [
+        "Reinstall the toner cartridge and drum unit assembly."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cartridge Error",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cartridge Error",
+        "en": "Cartridge Error",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر مش مركبة صح.",
+      "meaning_en": "The toner cartridge is not installed correctly.",
+      "steps_ar": [
+        "اطلع وحدة الأسطوانة مع الخرطوشة، فك الخرطوشة وركّبها تاني في وحدة الأسطوانة.",
+        "ركّب الوحدة كاملة تاني في الطابعة."
+      ],
+      "steps_en": [
+        "Remove the toner cartridge and drum unit assembly, take out the toner cartridge, and put it back in the drum unit again.",
+        "Reinstall the toner cartridge and drum unit assembly in the machine."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، كلم خدمة عملاء Brother أو الموزع المعتمد.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Replace Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Replace Toner",
+        "en": "Replace Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر خلصت والطابعة وقفت كل عمليات الطباعة.",
+      "meaning_en": "The toner cartridge is at the end of its life and the machine stops all print operations.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة."
+      ],
+      "steps_en": [
+        "Replace the toner cartridge with a new one."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Toner Ended",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Toner Ended",
+        "en": "Toner Ended",
+        "ar": null
+      },
+      "meaning_ar": "لازم تغيير خرطوشة الحبر.",
+      "meaning_en": "It is time to replace the toner cartridge.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة."
+      ],
+      "steps_en": [
+        "Replace the toner cartridge with a new one."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Toner Low",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Toner Low",
+        "en": "Toner Low",
+        "ar": null
+      },
+      "meaning_ar": "الحبر قرب يخلص لكن لسه تقدر تطبع.",
+      "meaning_en": "The toner cartridge is near the end of its life, but you can still print.",
+      "steps_ar": [
+        "اطلب خرطوشة حبر جديدة من دلوقتي عشان تكون جاهزة لما تظهر رسالة Replace Toner."
+      ],
+      "steps_en": [
+        "Order a new toner cartridge now so you have it ready when the LCD displays Replace Toner."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Drum !",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Drum !",
+        "en": "Drum !",
+        "ar": null
+      },
+      "meaning_ar": "سلك الكورونا في وحدة الأسطوانة محتاج تنضيف أو الوحدة مش مركبة صح.",
+      "meaning_en": "The corona wire on the drum unit must be cleaned, or the drum unit or the toner cartridge and drum unit assembly is not installed correctly.",
+      "steps_ar": [
+        "نضّف سلك الكورونا جوه وحدة الأسطوانة.",
+        "لو المشكلة مستمرة، فك الخرطوشة من وحدة الأسطوانة وركّبها تاني، وبعدين ركّب الوحدة في الطابعة."
+      ],
+      "steps_en": [
+        "Clean the corona wire on the drum unit.",
+        "If the problem continues, remove the toner cartridge from the drum unit and put the toner cartridge back into the drum unit, then reinstall the drum unit in the machine."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، غيّر وحدة الأسطوانة بواحدة جديدة.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Drum End Soon",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Drum End Soon",
+        "en": "Drum End Soon",
+        "ar": null
+      },
+      "meaning_ar": "وحدة الأسطوانة قربت توصل لآخر عمرها.",
+      "meaning_en": "The drum unit is near the end of its life.",
+      "steps_ar": [
+        "اطلب وحدة أسطوانة جديدة قبل ما تظهر رسالة Replace Drum."
+      ],
+      "steps_en": [
+        "Order a new drum unit before the LCD displays Replace Drum."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Replace Drum",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Replace Drum",
+        "en": "Replace Drum",
+        "ar": null
+      },
+      "meaning_ar": "لازم تغيير وحدة الأسطوانة، أو عدادها اتنسى يتصفّر بعد التغيير.",
+      "meaning_en": "It is time to replace the drum unit, or the drum unit counter was not reset when a new drum was installed.",
+      "steps_ar": [
+        "ركّب وحدة أسطوانة جديدة.",
+        "صفّر عداد وحدة الأسطوانة حسب التعليمات المرفقة مع الوحدة الجديدة."
+      ],
+      "steps_en": [
+        "Replace the drum unit with a new one.",
+        "Reset the drum unit counter as described in the instructions included with the new drum unit."
+      ],
+      "stop_condition": "لو الرسالة مستمرة بعد التغيير وتصفير العداد، كلم خدمة عملاء Brother.",
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Print Unable ##",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Print Unable ##",
+        "en": "Print Unable ## (## varies)",
+        "ar": null
+      },
+      "meaning_ar": "عطل ميكانيكي في الطابعة (## رقم بيتغير حسب العطل).",
+      "meaning_en": "The machine has a mechanical problem (## is a number that changes with the fault).",
+      "steps_ar": [
+        "اطفي الطابعة من زرار التشغيل واستنى دقايق وبعدين شغّلها تاني."
+      ],
+      "steps_en": [
+        "Press and hold the power button to turn off the machine, wait a few minutes, and then turn it on again."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد إعادة التشغيل، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Self-Diagnostic",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Self-Diagnostic",
+        "en": "Self-Diagnostic",
+        "ar": null
+      },
+      "meaning_ar": "وحدة المثبت (الفيوزر) مش بتوصل للحرارة المطلوبة أو سخنة زيادة عن اللازم.",
+      "meaning_en": "The temperature of the fuser unit does not rise to the specified temperature within the specified time, or the fuser unit is too hot.",
+      "steps_ar": [
+        "اطفي الطابعة واستنى ثواني وبعدين شغّلها تاني.",
+        "سيب الطابعة شغالة من غير أي شغل حوالي ربع ساعة."
+      ],
+      "steps_en": [
+        "Press and hold the power button to turn off the machine, wait a few seconds, and then turn it on again.",
+        "Leave the machine idle for 15 minutes with the power on."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، كلم خدمة عملاء Brother.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cooling Down",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cooling Down",
+        "en": "Cooling Down",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة سخنة جوه ووقفت مؤقتًا عشان تبرّد نفسها وهتكمل لوحدها.",
+      "meaning_en": "The temperature inside the machine is too hot, so the machine pauses its current print job and goes into cooling down mode.",
+      "steps_ar": [
+        "استنى لما الطابعة تخلص تبريد وهترجع تكمل الطباعة لوحدها.",
+        "تأكد إن فتحات التهوية بتاعة الطابعة مش مسدودة."
+      ],
+      "steps_en": [
+        "Wait until the machine has finished cooling down; when it has cooled down, it will resume printing.",
+        "Make sure all vents on the machine are clear of obstructions."
+      ],
+      "stop_condition": "لو المروحة مش شغالة، افصل الطابعة من الكهرباء دقايق وبعدين وصّلها تاني.",
+      "app_action": "wait",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Out of Memory",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Out of Memory",
+        "en": "Out of Memory",
+        "ar": null
+      },
+      "meaning_ar": "ذاكرة الطابعة مليانة.",
+      "meaning_en": "The machine's memory is full.",
+      "steps_ar": [
+        "اضغط مطولًا على زرار Go حوالي ثانيتين وقلل دقة الطباعة."
+      ],
+      "steps_en": [
+        "Press and hold Go for about two seconds and reduce the print resolution."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، قسّم مهمة الطباعة لأجزاء أصغر.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Print Data Full",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Print Data Full",
+        "en": "Print Data Full",
+        "ar": null
+      },
+      "meaning_ar": "ذاكرة الطابعة مليانة ببيانات طباعة متخزنة.",
+      "meaning_en": "The machine's memory is full.",
+      "steps_ar": [
+        "اضغط مطولًا على زرار Go حوالي ثانيتين وامسح بيانات الطباعة المتخزنة."
+      ],
+      "steps_en": [
+        "Press and hold Go for about two seconds and delete the previously stored print data."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Size Mismatch",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Size Mismatch",
+        "en": "Size Mismatch",
+        "ar": null
+      },
+      "meaning_ar": "مقاس الورق اللي في الدرج مش هو المقاس المطلوب للمهمة.",
+      "meaning_en": "The paper in the tray is not the correct size.",
+      "steps_ar": [
+        "حط ورق بالمقاس الصحيح في الدرج المكتوب على الشاشة واضبط مقاس الورق للدرج وبعدين اضغط Go."
+      ],
+      "steps_en": [
+        "Load the correct size of paper in the tray indicated on the LCD and set the size of paper for the tray, then press Go."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Size Error",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Size Error",
+        "en": "Size Error",
+        "ar": null
+      },
+      "meaning_ar": "مقاس الورق المحدد في برنامج الطباعة مش مدعوم من الدرج المختار.",
+      "meaning_en": "The paper size defined in the printer driver is not supported by the defined tray.",
+      "steps_ar": [
+        "اختار مقاس ورق بيدعمه الدرج المحدد."
+      ],
+      "steps_en": [
+        "Choose a paper size supported by the defined tray."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Size Error DX",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Size Error DX",
+        "en": "Size Error DX",
+        "ar": null
+      },
+      "meaning_ar": "مقاس الورق الحالي مش بيدعم الطباعة الأوتوماتيك على الوجهين.",
+      "meaning_en": "The paper size specified in the machine's paper size setting is not available for automatic 2-sided printing.",
+      "steps_ar": [
+        "حط ورق بمقاس بيدعم الطباعة على الوجهين (Letter أو Legal أو Folio) واضبط إعداد الدرج عليه.",
+        "لو مطلوب، اضغط مطولًا على Go حوالي ثانيتين."
+      ],
+      "steps_en": [
+        "Load the correct size of paper in the tray and set the tray for that paper size. Paper sizes available for automatic 2-sided printing are Letter, Legal and Folio.",
+        "If required, press and hold Go for about two seconds."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Media Mismatch",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Media Mismatch",
+        "en": "Media Mismatch",
+        "ar": null
+      },
+      "meaning_ar": "نوع الورق المحدد في برنامج الطباعة مختلف عن النوع المحدد في إعدادات الطابعة.",
+      "meaning_en": "The media type specified in the printer driver differs from the paper type specified in the machine's menu.",
+      "steps_ar": [
+        "حط النوع الصحيح من الورق في الدرج المكتوب على الشاشة واختار النوع الصحيح من إعداد Paper Type في الطابعة."
+      ],
+      "steps_en": [
+        "Load the correct type of paper in the tray indicated on the LCD, and then select the correct media type in the Paper Type setting on the machine."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Manual Feed",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Manual Feed",
+        "en": "Manual Feed",
+        "ar": null
+      },
+      "meaning_ar": "مصدر الورق المختار هو التغذية اليدوية ومفيش ورق في فتحة التغذية اليدوية.",
+      "meaning_en": "Manual was selected as the paper source in the printer driver, but there is no paper in the manual feed slot.",
+      "steps_ar": [
+        "حط ورق في فتحة التغذية اليدوية."
+      ],
+      "steps_en": [
+        "Place paper in the manual feed slot."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "brother",
+      "model_families": [
+        "brother-hl-l2350dw"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "2-sided Disabled",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "2-sided Disabled",
+        "en": "2-sided Disabled",
+        "ar": null
+      },
+      "meaning_ar": "الغطاء الخلفي أو درج الوجهين مش مركب كويس فالطباعة على الوجهين متعطلة.",
+      "meaning_en": "The back cover of the machine is not closed completely, or the 2-sided tray is not installed completely, so 2-sided printing is disabled.",
+      "steps_ar": [
+        "اقفل الغطاء الخلفي لحد ما يتقفل في مكانه.",
+        "ركّب درج الوجهين بإحكام في الطابعة."
+      ],
+      "steps_en": [
+        "Close the back cover of the machine until it locks in the closed position.",
+        "Install the 2-sided tray firmly in the machine."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.brother.com/g/s/id/htmldoc/printer/cv_hll2310d/use/html/GUID-D508418E-CC5B-42EE-8001-EFFA0AFD6A51_118.html",
+        "section": "Error and Maintenance Messages (HL-L2325DW/HL-L2350DW/HL-L2370DW/HL-L2379DW)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power light flashing",
+        "en": "Power light flashing",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مشغولة دلوقتي.",
+      "meaning_en": "The product is busy.",
+      "steps_ar": [
+        "استنى لما لمبة التشغيل تبطل ترمش قبل ما تقفل الطابعة."
+      ],
+      "steps_en": [
+        "Wait for the power light to stop flashing before turning off the product."
+      ],
+      "stop_condition": null,
+      "app_action": "wait",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink light on",
+        "en": "Ink light on",
+        "ar": null
+      },
+      "meaning_ar": "شحن الحبر الأولي ممكن يكون لسه مخلصش.",
+      "meaning_en": "Initial ink charging may not be complete.",
+      "steps_ar": [
+        "كمّل خطوات شحن الحبر الأولي المكتوبة في ورقة البدء (Start Here) اللي جات مع الطابعة."
+      ],
+      "steps_en": [
+        "See the Start Here sheet for the initial ink charging instructions."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "paper on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Paper light on",
+        "en": "Paper light on",
+        "ar": null
+      },
+      "meaning_ar": "مفيش ورق في الطابعة أو أكتر من ورقة دخلوا مع بعض.",
+      "meaning_en": "No paper is loaded or multiple sheets fed at one time.",
+      "steps_ar": [
+        "حط ورق في الطابعة.",
+        "اضغط زرار النسخ الأبيض والأسود أو زرار النسخ الملون عشان تمسح الخطأ."
+      ],
+      "steps_en": [
+        "Load paper in the product.",
+        "Press the B&W copy button or the color copy button to clear the error."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "paper flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Paper light flashing",
+        "en": "Paper light flashing",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه الطابعة.",
+      "meaning_en": "Paper is jammed in the product.",
+      "steps_ar": [
+        "شيل الورق المتعطل من الطابعة.",
+        "اضغط زرار النسخ الأبيض والأسود أو زرار النسخ الملون عشان تمسح الخطأ."
+      ],
+      "steps_en": [
+        "Remove the jammed paper.",
+        "Press the B&W copy button or the color copy button to clear the error."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink+paper flashing simultaneously",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink and paper lights flashing simultaneously",
+        "en": "Ink and paper lights flashing simultaneously",
+        "ar": null
+      },
+      "meaning_ar": "وسادة الحبر المستعمل قربت أو وصلت لآخر عمرها.",
+      "meaning_en": "An ink pad is nearing or at the end of its service life.",
+      "steps_ar": [
+        "كلم دعم Epson عشان صيانة الوسادة لأنها مش قطعة المستخدم بيغيرها بنفسه.",
+        "لو ظهرت رسالة على الكمبيوتر بتسمح باستكمال الطباعة، اضغط زرار النسخ الأبيض والأسود أو الملون للمتابعة مؤقتًا."
+      ],
+      "steps_en": [
+        "Contact Epson for support; the ink pad is not a user-replaceable part.",
+        "If a message to continue printing appears on your computer, press the B&W copy button or the color copy button to continue printing."
+      ],
+      "stop_condition": null,
+      "app_action": "service",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink+paper flashing alternately",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink and paper lights flashing alternately",
+        "en": "Ink and paper lights flashing alternately",
+        "ar": null
+      },
+      "meaning_ar": "وسادة حبر الطباعة بدون حدود قربت أو وصلت لآخر عمرها.",
+      "meaning_en": "A borderless printing ink pad is nearing or at the end of its service life.",
+      "steps_ar": [
+        "كلم دعم Epson عشان صيانة الوسادة.",
+        "لو ظهرت رسالة على الكمبيوتر بتسمح بالاستكمال، اضغط زرار النسخ للمتابعة مؤقتًا.",
+        "الطباعة بدون حدود مش هتشتغل لحد ما الوسادة تتغير."
+      ],
+      "steps_en": [
+        "Contact Epson for support.",
+        "If a message to continue printing appears on your computer, press the copy button to continue printing.",
+        "Borderless printing is not available until the ink pad is replaced."
+      ],
+      "stop_condition": null,
+      "app_action": "service",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "all lights flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "All lights flashing",
+        "en": "All lights flashing",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ في الطابعة وغالبًا في ورق أو مادة تغليف عالقة جوه.",
+      "meaning_en": "A printer error has occurred; paper or protective material is stuck inside the product.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي وشيل أي ورق متعطل أو مواد تغليف عالقة.",
+        "اطفي الطابعة وشغّلها تاني."
+      ],
+      "steps_en": [
+        "Open the front cover and remove any jammed paper or protective materials.",
+        "Turn the product off and then back on again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم دعم Epson.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "wifi+wifi-direct flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Wi-Fi and Wi-Fi Direct lights flashing",
+        "en": "Wi-Fi and Wi-Fi Direct lights flashing",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ في الاتصال بالواي فاي.",
+      "meaning_en": "A Wi-Fi connection error has occurred.",
+      "steps_ar": [
+        "اضغط زرار Wi-Fi عشان تمسح الخطأ وحاول الاتصال تاني."
+      ],
+      "steps_en": [
+        "Press the Wi-Fi button to clear the error and try again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، راجع إعدادات الراوتر أو دعم Epson.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink on + paper on + wifi on + wifi-direct on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink on, paper on, Wi-Fi and Wi-Fi Direct on",
+        "en": "Ink on, paper on, Wi-Fi and Wi-Fi Direct on",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ أثناء تحديث الفيرموير.",
+      "meaning_en": "An error has occurred during firmware updating.",
+      "steps_ar": [
+        "وصّل الطابعة بالكمبيوتر بكابل USB وحاول تحديث الفيرموير تاني."
+      ],
+      "steps_en": [
+        "Connect your product using a USB cable and try updating the firmware again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم دعم Epson.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-ecotank-l3250"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink on + paper on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink light on and paper light on",
+        "en": "Ink light on and paper light on",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة اتقفلت قبل كده بطريقة غلط (مش من زرار التشغيل).",
+      "meaning_en": "The product was not turned off correctly.",
+      "steps_ar": [
+        "اضغط زرار النسخ الأبيض والأسود أو الملون عشان تمسح الخطأ.",
+        "اعمل فحص فوهات (nozzle check) وامسح أي مهام طباعة معلقة.",
+        "دايمًا اقفل الطابعة من زرار التشغيل مش من الفيشة."
+      ],
+      "steps_en": [
+        "Press the B&W copy button or the color copy button to clear the error.",
+        "Run a nozzle check and cancel any pending print jobs.",
+        "Always use the power button to turn off the product."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd6/cpd62154/source/troubleshooting/reference/l3250/problem_light_status_l3250.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power light flashing",
+        "en": "Power light flashing",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مشغولة دلوقتي.",
+      "meaning_en": "The product is busy.",
+      "steps_ar": [
+        "استنى لما لمبة التشغيل تبطل ترمش قبل ما تقفل الطابعة."
+      ],
+      "steps_en": [
+        "Wait for the power light to stop flashing before turning off the product."
+      ],
+      "stop_condition": null,
+      "app_action": "wait",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "ink on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Ink light on",
+        "en": "Ink light on",
+        "ar": null
+      },
+      "meaning_ar": "شحن الحبر الأولي ممكن يكون لسه مخلصش.",
+      "meaning_en": "Initial ink charging may not be complete.",
+      "steps_ar": [
+        "كمّل خطوات شحن الحبر الأولي المكتوبة في ورقة البدء (Start Here) اللي جات مع الطابعة."
+      ],
+      "steps_en": [
+        "See the Start Here sheet for the initial ink charging instructions."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "paper on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Paper light on",
+        "en": "Paper light on",
+        "ar": null
+      },
+      "meaning_ar": "مفيش ورق في الطابعة أو أكتر من ورقة دخلوا مع بعض.",
+      "meaning_en": "No paper is loaded or multiple sheets fed at one time.",
+      "steps_ar": [
+        "حط ورق في الطابعة.",
+        "اضغط زرار النسخ الأبيض والأسود أو زرار النسخ الملون عشان تمسح الخطأ."
+      ],
+      "steps_en": [
+        "Load paper in the product.",
+        "Press the B&W copy button or the color copy button to clear the error."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "paper flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Paper light flashing",
+        "en": "Paper light flashing",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه الطابعة.",
+      "meaning_en": "Paper is jammed in the product.",
+      "steps_ar": [
+        "شيل الورق المتعطل من الطابعة.",
+        "اضغط زرار النسخ الأبيض والأسود أو زرار النسخ الملون عشان تمسح الخطأ."
+      ],
+      "steps_en": [
+        "Remove the jammed paper.",
+        "Press the B&W copy button or the color copy button to clear the error."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power+paper flashing simultaneously",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power and paper lights flashing simultaneously",
+        "en": "Power and paper lights flashing simultaneously",
+        "ar": null
+      },
+      "meaning_ar": "وسادة الحبر المستعمل قربت أو وصلت لآخر عمرها.",
+      "meaning_en": "An ink pad is nearing or at the end of its service life.",
+      "steps_ar": [
+        "كلم دعم Epson عشان صيانة الوسادة لأنها مش قطعة المستخدم بيغيرها بنفسه.",
+        "لو ظهرت رسالة على الكمبيوتر بتسمح باستكمال الطباعة، اضغط زرار النسخ الأبيض والأسود أو الملون للمتابعة مؤقتًا."
+      ],
+      "steps_en": [
+        "Contact Epson for support; the ink pad is not a user-replaceable part.",
+        "If a message to continue printing appears on your computer, press the B&W copy button or the color copy button to continue printing."
+      ],
+      "stop_condition": null,
+      "app_action": "service",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power+paper flashing alternately",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power and paper lights flashing alternately",
+        "en": "Power and paper lights flashing alternately",
+        "ar": null
+      },
+      "meaning_ar": "وسادة حبر الطباعة بدون حدود قربت أو وصلت لآخر عمرها.",
+      "meaning_en": "A borderless printing ink pad is nearing or at the end of its service life.",
+      "steps_ar": [
+        "كلم دعم Epson عشان صيانة الوسادة.",
+        "لو ظهرت رسالة على الكمبيوتر بتسمح بالاستكمال، اضغط زرار النسخ للمتابعة مؤقتًا.",
+        "الطباعة بدون حدود مش هتشتغل لحد ما الوسادة تتغير."
+      ],
+      "steps_en": [
+        "Contact Epson for support.",
+        "If a message to continue printing appears on your computer, press the copy button to continue printing.",
+        "Borderless printing is not available until the ink pad is replaced."
+      ],
+      "stop_condition": null,
+      "app_action": "service",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "all lights flashing",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "All lights flashing",
+        "en": "All lights flashing",
+        "ar": null
+      },
+      "meaning_ar": "في ورق أو مادة تغليف عالقة جوه الطابعة.",
+      "meaning_en": "Paper or protective material is stuck inside the product.",
+      "steps_ar": [
+        "افتح الغطاء الأمامي وشيل أي ورق متعطل أو مواد تغليف عالقة.",
+        "اطفي الطابعة وشغّلها تاني."
+      ],
+      "steps_en": [
+        "Open the front cover and remove any jammed paper or protective materials.",
+        "Turn the product off and then back on again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم دعم Epson.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power off + ink on + paper on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power off, ink on, paper on",
+        "en": "Power off, ink on, paper on",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ أثناء تحديث الفيرموير.",
+      "meaning_en": "An error has occurred during firmware updating.",
+      "steps_ar": [
+        "حاول تحديث الفيرموير تاني."
+      ],
+      "steps_en": [
+        "Try updating the firmware again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم دعم Epson.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "epson",
+      "model_families": [
+        "epson-l3110"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "power on/flashing + ink on + paper on",
+        "note": "Visual light state, not a code: Epson publishes light patterns, not numeric error codes, for this model."
+      },
+      "display_text_variants": {
+        "raw": "Power on or flashing, ink on, paper on",
+        "en": "Power on or flashing, ink on, paper on",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة اتقفلت قبل كده بطريقة غلط (مش من زرار التشغيل).",
+      "meaning_en": "The product was not turned off correctly.",
+      "steps_ar": [
+        "اضغط زرار النسخ الأبيض والأسود أو الملون عشان تمسح الخطأ.",
+        "اعمل فحص فوهات (nozzle check) وامسح أي مهام طباعة معلقة.",
+        "دايمًا اقفل الطابعة من زرار التشغيل مش من الفيشة."
+      ],
+      "steps_en": [
+        "Press the B&W copy button or the color copy button to clear the error.",
+        "Perform a nozzle check and cancel any pending print jobs.",
+        "Use the power button to turn the product off."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://files.support.epson.com/docid/cpd5/cpd55457/source/troubleshooting/reference/l3110/problem_light_status_l3110.html",
+        "section": "Product Light Status"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E02",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E02",
+        "en": "E02 (support code 1000 / 3442-3445)",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة فاضية من الورق، أو خلصت طباعة الوش الأول في الطباعة اليدوية على الوجهين.",
+      "meaning_en": "Printer is out of paper. Printing one side is complete if you are performing manual duplex printing.",
+      "steps_ar": [
+        "لو الطابعة فاضية، حط ورق فيها.",
+        "لو بتطبع على الوجهين يدويًا، جهّز الورق لطباعة الوش التاني حسب التعليمات على شاشة الكمبيوتر."
+      ],
+      "steps_en": [
+        "If the printer is out of paper, follow the instructions shown on the computer screen for support code 1000.",
+        "If you are performing manual duplex printing, prepare to print the other side following the instructions on the computer screen."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E03",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E03",
+        "en": "E03 (support code 1300)",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه الطابعة.",
+      "meaning_en": "Paper is jammed.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء اللي بتظهر على شاشة الكمبيوتر (كود الدعم 1300) عشان تشيل الورق المتعطل."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1300."
+      ],
+      "stop_condition": "لو الخطأ مستمر بعد إزالة كل الورق، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E04",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E04",
+        "en": "E04 (support code 1470)",
+        "ar": null
+      },
+      "meaning_ar": "رأس الطباعة (الكارتريدج) مش مركّب صح.",
+      "meaning_en": "Print head (cartridge) is not installed properly.",
+      "steps_ar": [
+        "ركّب رأس الطباعة تاني بشكل صحيح حسب الرسالة اللي على شاشة الكمبيوتر (كود الدعم 1470)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1470."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E05",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E05",
+        "en": "E05 (support code 1403 / 1430 / 1471 / 1476)",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش قادرة تتعرف على رأس الطباعة (الكارتريدج).",
+      "meaning_en": "Print head (cartridge) cannot be recognized.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء على شاشة الكمبيوتر (كود الدعم 1403 أو 1430 أو 1471 أو 1476)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1403, 1430, 1471 or 1476."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E07",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E07",
+        "en": "E07 (support code 1474 / 1475)",
+        "ar": null
+      },
+      "meaning_ar": "رأس الطباعة المركّب مش النوع المناسب للطابعة.",
+      "meaning_en": "Appropriate print head (cartridge) is not installed.",
+      "steps_ar": [
+        "ركّب رأس الطباعة المناسب للموديل حسب الرسالة اللي على شاشة الكمبيوتر (كود الدعم 1474 أو 1475)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1474 or 1475."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E08",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E08",
+        "en": "E08 (support code 1700 / 1701)",
+        "ar": null
+      },
+      "meaning_ar": "ممتص الحبر المستعمل قرب يمتلئ.",
+      "meaning_en": "Ink absorber is almost full.",
+      "steps_ar": [
+        "اتبع الرسالة اللي بتظهر على شاشة الكمبيوتر (كود الدعم 1700 أو 1701)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1700 or 1701."
+      ],
+      "stop_condition": "لو الممتص اتملى خالص، هتحتاج مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E09",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E09",
+        "en": "E09 (support code 1890)",
+        "ar": null
+      },
+      "meaning_ar": "ممكن يكون لسه في مادة حماية أو شريط لاصق على حامل رأس الطباعة.",
+      "meaning_en": "Protective material or tape may still be attached to FINE print head (cartridge) holder.",
+      "steps_ar": [
+        "افتح الطابعة وتأكد إنك شيلت كل مواد الحماية والشريط اللاصق من على حامل رأس الطباعة (كود الدعم 1890)."
+      ],
+      "steps_en": [
+        "Check that the protective material and tape have been removed from the FINE print head (cartridge) holder (support code 1890)."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E11",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E11",
+        "en": "E11",
+        "ar": null
+      },
+      "meaning_ar": "الطباعة مش ممكنة بإعدادات الطباعة الحالية.",
+      "meaning_en": "Cannot perform printing with current print settings.",
+      "steps_ar": [
+        "غيّر إعدادات الطباعة وبعدين حاول الطباعة تاني."
+      ],
+      "steps_en": [
+        "Perform printing after you have changed print settings."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E14",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E14",
+        "en": "E14 (support code 1473)",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش قادرة تتعرف على رأس الطباعة (الكارتريدج).",
+      "meaning_en": "Print head (cartridge) cannot be recognized.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء على شاشة الكمبيوتر (كود الدعم 1473)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1473."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E15",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E15",
+        "en": "E15 (support code 1472)",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش قادرة تتعرف على رأس الطباعة (الكارتريدج).",
+      "meaning_en": "Print head (cartridge) cannot be recognized.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء على شاشة الكمبيوتر (كود الدعم 1472)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1472."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E57",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E57",
+        "en": "E57 (support code 2900)",
+        "ar": null
+      },
+      "meaning_ar": "فشل مسح ورقة محاذاة رأس الطباعة.",
+      "meaning_en": "Scanning print head alignment sheet failed.",
+      "steps_ar": [
+        "اتبع الرسالة اللي على شاشة الكمبيوتر (كود الدعم 2900) وحط ورقة المحاذاة صح على زجاج المسح وحاول تاني."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 2900."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E60",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E60",
+        "en": "E60 (support code 1640)",
+        "ar": null
+      },
+      "meaning_ar": "مستوى الحبر في واحدة من العبوات ممكن يكون وصل لخط الحد الأدنى.",
+      "meaning_en": "The remaining ink level in one of the ink tanks may have reached the lower limit line shown on the ink tank.",
+      "steps_ar": [
+        "اتبع الرسالة اللي على شاشة الكمبيوتر (كود الدعم 1640) وجهّز حبر للتعبئة."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 1640."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "E62",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "E62",
+        "en": "E62",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ غير متوقع أثناء المسح (السكان).",
+      "meaning_en": "Unexpected error occurred while scanning is in progress.",
+      "steps_ar": [
+        "اضغط زرار Black أو Color على الطابعة عشان تمسح الخطأ.",
+        "غيّر الإعدادات وحاول العملية تاني."
+      ],
+      "steps_en": [
+        "Press the printer's Black or Color button to resolve the error.",
+        "Change settings and perform operations again."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "P02",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "P02",
+        "en": "P02 (support code 5100)",
+        "ar": null
+      },
+      "meaning_ar": "خطأ في الطابعة.",
+      "meaning_en": "Printer error has occurred.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء اللي بتظهر على شاشة الكمبيوتر (كود الدعم 5100)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 5100."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "P07",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "P07",
+        "en": "P07 (support code 5B00 / 5B01)",
+        "ar": null
+      },
+      "meaning_ar": "خطأ في الطابعة بيحتاج صيانة.",
+      "meaning_en": "Printer error has occurred.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء اللي بتظهر على شاشة الكمبيوتر (كود الدعم 5B00 أو 5B01)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 5B00 or 5B01."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "service",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "P08",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "P08",
+        "en": "P08 (support code 5200 / 5205 / 5206)",
+        "ar": null
+      },
+      "meaning_ar": "خطأ في الطابعة.",
+      "meaning_en": "Printer error has occurred.",
+      "steps_ar": [
+        "اتبع رسالة استكشاف الأخطاء اللي بتظهر على شاشة الكمبيوتر (كود الدعم 5200 أو 5205 أو 5206)."
+      ],
+      "steps_en": [
+        "Follow the instructions shown on the computer screen for support code 5200, 5205 or 5206."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم أقرب مركز صيانة Canon.",
+      "app_action": "service",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "P03 / P05 / P06 / P09 / P22 / P26 / P27 / P28 / P29",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "P03 / P05 / P06 / P09 / P22 / P26 / P27 / P28 / P29",
+        "en": "P03 / P05 / P06 / P09 / P22 / P26 / P27 / P28 / P29 (support code 50xx / 54xx / 57xx / 60xx / 68xx / 69xx)",
+        "ar": null
+      },
+      "meaning_ar": "خطأ في الطابعة بيحتاج إعادة تشغيل وممكن يحتاج صيانة.",
+      "meaning_en": "Printer error has occurred.",
+      "steps_ar": [
+        "اطفي الطابعة وافصل كابل الكهرباء.",
+        "وصّل الكابل تاني وشغّل الطابعة."
+      ],
+      "steps_en": [
+        "Turn off printer and unplug it.",
+        "Plug in the printer again and turn it back on."
+      ],
+      "stop_condition": "لو المشكلة متحلتش، كلم أقرب مركز صيانة Canon لطلب إصلاح.",
+      "app_action": "service",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-pixma-g3410"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "P10",
+        "note": "Printed error code shown on the printer LCD; the linked support code appears on the computer screen."
+      },
+      "display_text_variants": {
+        "raw": "P10",
+        "en": "P10 (support code B202 / B203 / B204 / B205)",
+        "ar": null
+      },
+      "meaning_ar": "خطأ في الطابعة بيحتاج صيانة.",
+      "meaning_en": "Printer error has occurred.",
+      "steps_ar": [
+        "اطفي الطابعة وافصل كابل الكهرباء.",
+        "كلم أقرب مركز صيانة Canon لطلب إصلاح."
+      ],
+      "steps_en": [
+        "Turn off printer and unplug it.",
+        "Contact your nearest Canon service center to request a repair."
+      ],
+      "stop_condition": null,
+      "app_action": "service",
+      "source": {
+        "url": "https://ij.manual.canon/ij/webmanual/Manual/All/G3010%20series/EN/NTR/ntr_t_07_01_c.html",
+        "section": "G3010 series - An Error Occurs (error code / support code table)"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#001",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#001",
+        "en": "#001",
+        "ar": null
+      },
+      "meaning_ar": "اتمسحت أوراق بمقاسات مختلفة من غير تفعيل وضع Different Size Originals، أو حصل انحشار ورق أثناء المسح.",
+      "meaning_en": "Different size originals were scanned without setting the Different Size Originals mode, or a paper jam occurred.",
+      "steps_ar": [
+        "راجع الأوراق والإعدادات وامسحهم تاني.",
+        "لو في ورق متعطل، شيله الأول وبعدين راجع المستندات والإعدادات وامسح تاني."
+      ],
+      "steps_en": [
+        "Check the originals and the settings and scan the originals again.",
+        "After removing the paper jam, check the documents and the settings, and then scan again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 966"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#009",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#009",
+        "en": "#009",
+        "ar": null
+      },
+      "meaning_ar": "الورق خلص، أو درج الورق مش مدفوع لآخره.",
+      "meaning_en": "Paper has run out, or the paper deck/paper drawer is not inserted correctly.",
+      "steps_ar": [
+        "حط ورق في الجهاز.",
+        "ادفع درج الورق أو الدرج الكبير (paper deck) لآخره."
+      ],
+      "steps_en": [
+        "Load paper.",
+        "Insert the paper deck/paper drawer in all the way."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 966"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#010",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#010",
+        "en": "#010",
+        "ar": null
+      },
+      "meaning_ar": "الورق خلص.",
+      "meaning_en": "Paper has run out.",
+      "steps_ar": [
+        "حط ورق في الجهاز."
+      ],
+      "steps_en": [
+        "Load paper."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 966"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#701",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#701",
+        "en": "#701",
+        "ar": null
+      },
+      "meaning_ar": "كود القسم (Department ID) مش موجود أو اتغير، أو مهام الطباعة والمسح من أجهزة غير معروفة مقفولة من الإعدادات.",
+      "meaning_en": "The Department ID does not exist or the PIN was changed, or the reception setting in <Allow Printer Jobs with Unknown IDs> or <Allow Remote Scan Jobs with Unknown IDs> is set to <Off>.",
+      "steps_ar": [
+        "سجّل دخولك بكود القسم الجديد الصحيح.",
+        "لو الإعداد مقفول من الإدارة، كلم مسؤول النظام."
+      ],
+      "steps_en": [
+        "If you are using DepartmentID Authentication, enter the new Department ID and PIN to log in again.",
+        "Set <Allow Printer Jobs with Unknown IDs> and <Allow Remote Scan Jobs with Unknown IDs> in <Department ID Management> to <On>."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 972"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#749",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#749",
+        "en": "#749",
+        "ar": null
+      },
+      "meaning_ar": "في رسالة استدعاء صيانة (service call) ظاهرة على الجهاز.",
+      "meaning_en": "The operation could not be performed because a service call message is displayed.",
+      "steps_ar": [
+        "اطفي الجهاز من مفتاح الكهرباء الرئيسي وشغّله تاني."
+      ],
+      "steps_en": [
+        "Turn the main power OFF, and turn the main power ON again."
+      ],
+      "stop_condition": "لو العملية لسه مش شغالة، اطفي الجهاز وافصل فيشة الكهرباء وكلم وكيل Canon المعتمد.",
+      "app_action": "service",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 974"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#851",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#851",
+        "en": "#851",
+        "ar": null
+      },
+      "meaning_ar": "مهمة الطباعة ماتخزنتش لأن الذاكرة مليانة.",
+      "meaning_en": "The printer job could not be stored because the memory is full.",
+      "steps_ar": [
+        "راجع المساحة المتاحة في الذاكرة ونفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Check the amount of available memory, and execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#852",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#852",
+        "en": "#852",
+        "ar": null
+      },
+      "meaning_ar": "الكهرباء اتفصلت أثناء تنفيذ المهمة.",
+      "meaning_en": "The power was turned OFF while the job was being executed.",
+      "steps_ar": [
+        "تأكد إن كابل الكهرباء والفيشة مركبين كويس ونفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Check that the power cable and plug are securely connected, and execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#853",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#853",
+        "en": "#853",
+        "ar": null
+      },
+      "meaning_ar": "الذاكرة مليانة.",
+      "meaning_en": "The memory is full.",
+      "steps_ar": [
+        "قلل عدد الصفحات أو استنى لما عدد المهام المعلقة يقل وبعدين نفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Reduce the number of pages or check that the number of jobs waiting to be processed has decreased, and execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#856",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#856",
+        "en": "#856",
+        "ar": null
+      },
+      "meaning_ar": "العملية اتلغت لأن مساحة الذاكرة المؤقتة لحفظ البيانات اتملت.",
+      "meaning_en": "The executed operation was canceled because the memory area for temporarily saving data became full.",
+      "steps_ar": [
+        "كلم مسؤول النظام."
+      ],
+      "steps_en": [
+        "Contact your administrator."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#857",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#857",
+        "en": "#857",
+        "ar": null
+      },
+      "meaning_ar": "الطباعة اتلغت بسبب إلغاء المهمة أثناء الاستلام أو بسبب انتهاء المهلة.",
+      "meaning_en": "Printing was canceled due to the job being canceled while being received, or due to timeout.",
+      "steps_ar": [
+        "لو السبب انتهاء المهلة، راجع حالة الشبكة ونفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "If timeout has occurred, check the status of the network and execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#858",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#858",
+        "en": "#858",
+        "ar": null
+      },
+      "meaning_ar": "البيانات المرسلة مش صالحة.",
+      "meaning_en": "The data is invalid.",
+      "steps_ar": [
+        "تأكد إن بروتوكول الطباعة مدعوم من الجهاز وراجع إعدادات الطباعة."
+      ],
+      "steps_en": [
+        "Check that the print protocol is supported by the machine, as well as the print settings."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 984"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#859",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#859",
+        "en": "#859",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ ضغط في بيانات الصورة أثناء المسح.",
+      "meaning_en": "A compression error occurred with the image data.",
+      "steps_ar": [
+        "راجع المستند والإعدادات وحاول المسح تاني."
+      ],
+      "steps_en": [
+        "Check the original and the settings, and then try scanning again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#860",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#860",
+        "en": "#860",
+        "ar": null
+      },
+      "meaning_ar": "فشل الاسترجاع بعد انحشار ورق، أو المهمة فيها لغة وصف صفحات أو إعدادات مش متوافقة.",
+      "meaning_en": "Recovery failed after a paper jam, or an incompatible page description language or settings which cannot be combined were included.",
+      "steps_ar": [
+        "راجع الورق وإعدادات المهمة."
+      ],
+      "steps_en": [
+        "Check the paper or job settings."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#861",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#861",
+        "en": "#861",
+        "ar": null
+      },
+      "meaning_ar": "حصل خطأ أثناء معالجة بيانات الطباعة أو بيانات الصورة.",
+      "meaning_en": "An error occurred while processing the print data or image data.",
+      "steps_ar": [
+        "راجع مقاس الصورة ومقاس الورق وإعدادات الألوان."
+      ],
+      "steps_en": [
+        "Check the image size and paper size, as well as the color specification settings."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#862",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#862",
+        "en": "#862",
+        "ar": null
+      },
+      "meaning_ar": "المهمة فيها إعدادات مش مدعومة أو مش ممكن تتجمع مع بعض أو بتتخطى حدود الجهاز.",
+      "meaning_en": "Settings are included which are not supported, cannot be combined, or otherwise exceed the limits of the machine.",
+      "steps_ar": [
+        "راجع إعدادات المهمة."
+      ],
+      "steps_en": [
+        "Check the job settings."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#863",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#863",
+        "en": "#863",
+        "ar": null
+      },
+      "meaning_ar": "المهمة اتلغت لأن الجهاز عمل عمليات تهيئة أثناء معالجة بيانات الطباعة.",
+      "meaning_en": "The job was canceled because initialization operations were performed while the print data was being processed.",
+      "steps_ar": [
+        "نفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#864",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#864",
+        "en": "#864",
+        "ar": null
+      },
+      "meaning_ar": "الجهاز مش قادر يتعرف على المتحكم الخارجي صح، أو حصل خطأ أثناء تمرير بيانات الطباعة.",
+      "meaning_en": "Could not correctly recognize the external controller, or an error occurred while forwarding print data.",
+      "steps_ar": [
+        "راجع المتحكم وبيانات الطباعة."
+      ],
+      "steps_en": [
+        "Check the controller and the print data."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#865",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#865",
+        "en": "#865",
+        "ar": null
+      },
+      "meaning_ar": "وظائف الطباعة المطلوبة مقيدة حاليًا على الجهاز.",
+      "meaning_en": "The required functions for printing are currently restricted.",
+      "steps_ar": [
+        "راجع إعدادات الجهاز وإعدادات المهمة أو كلم مسؤول النظام."
+      ],
+      "steps_en": [
+        "Check the machine and the job settings, or contact your administrator."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 985"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#889",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#889",
+        "en": "#889",
+        "ar": null
+      },
+      "meaning_ar": "المستند مش ممكن يتمسح أو يتطبع لأنه متضمّن معلومات تقييد مهام.",
+      "meaning_en": "The original could not be scanned or printed because it was embedded with job restriction information.",
+      "steps_ar": [
+        "راجع معلومات تقييد المهام أو كلم مسؤول النظام."
+      ],
+      "steps_en": [
+        "Check the job restriction information or contact your administrator."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 989"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#919",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#919",
+        "en": "#919",
+        "ar": null
+      },
+      "meaning_ar": "اتكشف خطأ صياغة أو خطأ PostScript بيتخطى قيود الجهاز.",
+      "meaning_en": "A syntax error or a PostScript error that exceeds device restrictions, etc. was detected.",
+      "steps_ar": [
+        "فعّل إعداد Print PS Errors من إعدادات الجهاز وأعد إرسال المهمة عشان تعرف محتوى خطأ الـ PostScript.",
+        "بعد ما تحل الخطأ، نفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Set <Print PS Errors> (Settings/Registration) to <On>, submit the job again, and confirm the contents of the PostScript error.",
+        "After resolving the error, execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 989"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#923",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#923",
+        "en": "#923",
+        "ar": null
+      },
+      "meaning_ar": "مش ممكن الطباعة على الجهة المحددة من الغلاف أو المتن.",
+      "meaning_en": "Could not print on the specified side of the cover, or body.",
+      "steps_ar": [
+        "غيّر لنوع ورق بيدعم الطباعة على الوجهين ونفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Change to a paper type that is compatible with two-sided printing, and execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 989"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#934",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#934",
+        "en": "#934",
+        "ar": null
+      },
+      "meaning_ar": "مهمة الطباعة اتمسحت لأن خطأ حصل وعدّى الفترة الزمنية المحددة من غير حل.",
+      "meaning_en": "An error occurred for a print job, and the job was deleted because the specified time period elapsed.",
+      "steps_ar": [
+        "حل الخطأ ونفّذ المهمة تاني.",
+        "تقدر تغيّر مدة الحذف التلقائي أو توقفها من إعداد Auto Delete Suspended Jobs في الجهاز."
+      ],
+      "steps_en": [
+        "Resolve the error and execute the job again.",
+        "You can also change the time period before deletion or disable automatic deletion from <Auto Delete Suspended Jobs> (Settings/Registration)."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 990"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "canon",
+      "model_families": [
+        "canon-ir-2425"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "#939",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "#939",
+        "en": "#939",
+        "ar": null
+      },
+      "meaning_ar": "الطباعة اتلغت بسبب خطأ حصل أثناء معالجة بيانات الصورة.",
+      "meaning_en": "Printing was canceled due to an error that occurred while processing the image data.",
+      "steps_ar": [
+        "نفّذ المهمة تاني."
+      ],
+      "steps_en": [
+        "Execute the job again."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://gdlp01.c-wss.com/gds/7/0300038877/03/iR2425i_UsersGuide_EN_2.pdf",
+        "section": "User's Guide, List of Error Codes without Messages (Troubleshooting), p. 990"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.02.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.02.yz Paper is jammed in Tray 1",
+        "en": "13.02.yz Paper is jammed in Tray 1",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج 1 (التغذية متعددة الأغراض).",
+      "meaning_en": "Paper is jammed in Tray 1.",
+      "steps_ar": [
+        "اسحب الورق المتعطل ببطء لبره درج 1."
+      ],
+      "steps_en": [
+        "Slowly pull the jammed paper out of the printer."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق جوه فتحة الدرج 1.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06393098",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 88"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.03.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.03.yz Paper is jammed in Tray 2",
+        "en": "13.03.yz Paper is jammed in Tray 2",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في مسار درج 2.",
+      "meaning_en": "Paper is jammed in Tray 2.",
+      "steps_ar": [
+        "شيل درج 2 من الطابعة.",
+        "شيل الورق من الدرج وارمي أي ورق تالف.",
+        "تأكد إن الموجه الخلفي مضبوط على مقاس الورق الصحيح.",
+        "رص الورق تاني بحيث يكون مفرود من الأربع كناف وتحت علامة الحد الأقصى، وركّب الدرج.",
+        "اضغط زرار فتح الباب الأمامي وافتحه، شيل خرطوشة الحبر، وارفع غطاء الوصول للانحشار.",
+        "شيل أي ورق متعطل، وبعدين ركّب الخرطوشة واقفل الباب الأمامي."
+      ],
+      "steps_en": [
+        "Remove the tray from the printer.",
+        "Remove the paper from the tray, and discard any damaged paper.",
+        "Verify that the rear paper guide is adjusted to the indentation for the correct paper size.",
+        "Load the paper into the tray so that the stack is flat at all four corners and the top of the stack is below the maximum-height indicators, then reinsert and close the tray.",
+        "Press the front door release button, open the front door, remove the toner cartridge, and lift the jam-access cover.",
+        "Remove any jammed paper, then install the toner cartridge and close the front door."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق صغيرة في المسار.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06393159",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 88-92"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.04.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.04.yz Paper is jammed in Tray 3",
+        "en": "13.04.yz Paper is jammed in Tray 3",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في مسار درج 3 (الدرج الإضافي).",
+      "meaning_en": "Paper is jammed in Tray 3.",
+      "steps_ar": [
+        "شيل درج 3 من الطابعة.",
+        "شيل الورق من الدرج وارمي أي ورق تالف.",
+        "تأكد إن الموجه الخلفي مضبوط على مقاس الورق الصحيح.",
+        "رص الورق تاني بحيث يكون مفرود من الأربع كناف وتحت علامة الحد الأقصى، وركّب الدرج.",
+        "اضغط زرار فتح الباب الأمامي وافتحه، شيل خرطوشة الحبر، وارفع غطاء الوصول للانحشار.",
+        "شيل أي ورق متعطل، وبعدين ركّب الخرطوشة واقفل الباب الأمامي."
+      ],
+      "steps_en": [
+        "Remove the tray from the printer.",
+        "Remove the paper from the tray, and discard any damaged paper.",
+        "Verify that the rear paper guide is adjusted to the indentation for the correct paper size.",
+        "Load the paper into the tray so that the stack is flat at all four corners and the top of the stack is below the maximum-height indicators, then reinsert and close the tray.",
+        "Press the front door release button, open the front door, remove the toner cartridge, and lift the jam-access cover.",
+        "Remove any jammed paper, then install the toner cartridge and close the front door."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق صغيرة في المسار.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06393553",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 92-95"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.08.yz / 13.09.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.08.yz / 13.09.yz Paper is jammed in the cartridge area",
+        "en": "13.08.yz / 13.09.yz Paper is jammed in the cartridge area",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في منطقة خرطوشة الحبر أو المثبت (الفيوزر).",
+      "meaning_en": "Paper is jammed in the toner cartridge or fuser area.",
+      "steps_ar": [
+        "اضغط زرار فتح الباب الأمامي وافتح الباب.",
+        "شيل خرطوشة الحبر وارفع غطاء الوصول للانحشار.",
+        "لو في ورق متعطل ظاهر، شيله برفق.",
+        "ركّب الخرطوشة تاني واقفل الباب الأمامي.",
+        "لو مفيش ورق ظاهر في منطقة الخرطوشة، افتح الباب الخلفي وشيل أي ورق متعطل منه وبعدين اقفل البابين."
+      ],
+      "steps_en": [
+        "Press the front door release button and open the front door.",
+        "Remove the toner cartridge and lift the jam-access cover.",
+        "If jammed paper is visible, remove any jammed paper.",
+        "Install the toner cartridge and close the front door.",
+        "If no paper was jammed inside the print cartridge door, press the front door release button and open the front door, then open the rear door, remove any jammed paper from the rear door area, and close the rear door and the front door."
+      ],
+      "stop_condition": "خد بالك: جوه الطابعة ممكن يكون سخن، استنى يبرد شوية قبل ما تدخل إيدك.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06393918",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 96-99"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.10.yz / 13.11.yz / 13.13.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.10.yz / 13.11.yz / 13.13.yz Paper is jammed in the output bin",
+        "en": "13.10.yz / 13.11.yz / 13.13.yz Paper is jammed in the output bin",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج الإخراج.",
+      "meaning_en": "Paper is jammed in the output bin.",
+      "steps_ar": [
+        "لو في ورق ظاهر في درج الإخراج، امسكه من الطرف واسحبه برفق.",
+        "اضغط زرار فتح الباب الأمامي وافتحه، وبعدين افتح الباب الخلفي.",
+        "شيل أي ورق متعطل من منطقة الباب الخلفي واقفل البابين."
+      ],
+      "steps_en": [
+        "If paper is visible in the output bin, grasp the leading edge and remove it.",
+        "Press the front door release button and open the front door, and then open the rear door.",
+        "Remove any jammed paper from the rear door area, and close the rear door and the front door."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق في مسار الإخراج.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06394195",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 100-101"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "13.14.yz / 13.15.yz",
+        "note": "yz suffix varies by exact jam sensor; match on the 13.xx prefix and the location text."
+      },
+      "display_text_variants": {
+        "raw": "13.14.yz / 13.15.yz Paper is jammed inside the printer",
+        "en": "13.14.yz / 13.15.yz Paper is jammed inside the printer",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في وحدة الطباعة على الوجهين (الدوبلكس).",
+      "meaning_en": "Paper is jammed inside the printer, in the automatic duplexer.",
+      "steps_ar": [
+        "اسحب درج 2 لبره الطابعة خالص.",
+        "اضغط الزرار الأخضر عشان تحرر صينية الدوبلكس.",
+        "شيل أي ورق متعطل وبعدين اقفل صينية الدوبلكس.",
+        "ركّب درج 2 تاني، وافتح الباب الأمامي واقفله."
+      ],
+      "steps_en": [
+        "Completely remove Tray 2 from the printer.",
+        "Push the green button to release the duplex pan.",
+        "Remove any jammed paper, and then close the duplex pan.",
+        "Reinsert Tray 2, then open the front door and close the front door."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق في مسار الدوبلكس.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06394371",
+        "section": "HP support article + User Guide (c06177490), Clear paper jams, p. 102-103"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cartridge is low",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cartridge is low",
+        "en": "Cartridge is low",
+        "ar": null
+      },
+      "meaning_ar": "الحبر في الخرطوشة قرب يخلص، لكن الطباعة لسه شغالة.",
+      "meaning_en": "The printer indicates when a toner cartridge level is low.",
+      "steps_ar": [
+        "جهّز خرطوشة حبر جديدة للوقت اللي الجودة تقل فيه أو توصل رسالة Cartridge is very low.",
+        "مش لازم تغيّر الخرطوشة دلوقتي طالما جودة الطباعة كويسة."
+      ],
+      "steps_en": [
+        "Consider having a replacement toner cartridge available to install when print quality is no longer acceptable.",
+        "The toner cartridge does not need to be replaced now."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://h10032.www1.hp.com/ctg/Manual/c06177490.pdf",
+        "section": "User Guide, Solve problems - A 'Cartridge is low' or 'Cartridge is very low' message displays, p. 79"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-laserjet-pro-m404dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cartridge is very low",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Cartridge is very low",
+        "en": "Cartridge is very low",
+        "ar": null
+      },
+      "meaning_ar": "الحبر في الخرطوشة أوشك يخلص خالص.",
+      "meaning_en": "The printer indicates when the toner cartridge level is very low.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة، أو كمّل لحد ما تخلص لو إعداد الطابعة مسموح بكده وجودة الطباعة لسه مقبولة."
+      ],
+      "steps_en": [
+        "The toner cartridge does not need to be replaced now unless the print quality is no longer acceptable."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://h10032.www1.hp.com/ctg/Manual/c06177490.pdf",
+        "section": "User Guide, Solve problems - A 'Cartridge is low' or 'Cartridge is very low' message displays, p. 79"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-officejet-pro-9020"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper Jam",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper Jam",
+        "en": "Paper Jam",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة وقفت سحب الورق وبتبلغ عن انحشار ورق جوه، وممكن يكون الانحشار حقيقي أو إنذار كاذب.",
+      "meaning_en": "The printer stops feeding pages and reports a paper jam; jams can be real or false, and the printer might report a paper jam even when there is no jammed paper.",
+      "steps_ar": [
+        "افتح الباب الأمامي وارفع باب الوصول لخراطيش الحبر واستنى لما عربية الطباعة توقف خالص.",
+        "افصل كابل الكهرباء والطابعة شغالة قبل ما تدخل إيدك جوه الطابعة.",
+        "حرّك العربية يمين وشمال وشيل أي ورق متعطل أو مقطوع.",
+        "شيل غطاء مسار الورق وشيل أي ورق أو بقايا ورق من المسار بإيديك الاتنين برفق.",
+        "ركّب غطاء مسار الورق تاني واقفل باب الخراطيش والباب الأمامي.",
+        "وصّل كابل الكهرباء وشغّل الطابعة.",
+        "لو مفيش ورق ظاهر جوه، راجع درج الإدخال ودرج الإخراج ومغذي المستندات (ADF) وشيل أي ورق متعطل منهم."
+      ],
+      "steps_en": [
+        "Open the front door, and then lift the ink cartridge access door, and wait until the carriage stops moving before you continue.",
+        "With the printer turned on, disconnect the power cord before reaching inside the printer.",
+        "Move the carriage to the far left and far right, and then remove any jammed or torn pieces of paper.",
+        "Remove the paper path cover, and gently remove any jammed paper and bits of torn paper from the paper path area, pulling the paper with both hands.",
+        "Align the sides of the paper path cover to the guides inside the printer and slide it in, then close the ink cartridge access door and front door.",
+        "Reconnect the power cord, and then turn on the printer.",
+        "If you cannot find the paper jam in one area, continue to the next area: remove all paper from the input tray, remove the output tray, pull out the input tray and gently remove any jammed paper, then lift the ADF cover and remove any jammed paper."
+      ],
+      "stop_condition": "لو الخطأ مستمر بعد كل الخطوات، كلم دعم HP.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/ish_9022798-9087825-16",
+        "section": "HP OfficeJet Pro 9010, 9020 printers - Paper Jam error"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "hp",
+      "model_families": [
+        "hp-officejet-pro-9020"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "71.A2.## / Out of Paper / Load Paper in Tray",
+        "note": "Control panel shows Load Paper in Tray with event code 71.A2.##, or the computer shows Out of Paper."
+      },
+      "display_text_variants": {
+        "raw": "Load Paper in Tray (Event Code 71.A2.##) / Out of Paper",
+        "en": "Load Paper in Tray (Event Code 71.A2.##) or Out of Paper",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش بتسحب ورق من الدرج رغم إن في مهمة شغالة.",
+      "meaning_en": "During a print, copy, fax, or scan job, the printer does not feed paper from the input tray or photo tray, and displays Load Paper in Tray, Event Code 71.A2.##.",
+      "steps_ar": [
+        "شيل الورق من درج الإدخال واتخلص من أي ورق معوج أو مقطوع أو متكتل.",
+        "تأكد إن مفيش أي حاجة جوه الدرج بتمنع الورق من الوصول للبكرات.",
+        "رص الورق كويس بإيديك الاتنين ودق طرفه على سطح مستوي لحد ما يبقى متساوي.",
+        "حط الورق في الدرج وادفعه لآخره، وظبط موجهات العرض بحيث تلمس حواف الورق بخفة من غير ما تضغط عليه.",
+        "جرب الطباعة تاني."
+      ],
+      "steps_en": [
+        "Remove any paper from the input tray or photo tray, and remove any severely bent, wrinkled, or torn paper from the stack.",
+        "Check for obstructions inside the input tray or photo tray, and make sure nothing blocks the paper from engaging with the rollers.",
+        "With both hands, hold the stack of paper, and then tap the bottom edge of the stack on a flat surface so that the stack is even on all sides.",
+        "Insert the stack of paper into the input tray or photo tray, push it toward the rear until the paper stops, and then slide the paper width guides until they lightly rest against the edges of the paper.",
+        "Try printing again."
+      ],
+      "stop_condition": "لو الطابعة لسه مش بتسحب ورق، كمّل خطوات مستند HP (تنضيف البكرات وإعادة ضبط الطابعة) أو كلم دعم HP.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.hp.com/us-en/document/c06200227",
+        "section": "HP OfficeJet Pro 9010, 9020 - 'Out of Paper' Displays, Printer Does Not Pick Up Paper"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "printed_error_code",
+        "value": "42.xy",
+        "note": "x is the printer region digit, y is the cartridge region digit (0 worldwide, 5 Middle East/Africa)."
+      },
+      "display_text_variants": {
+        "raw": "Replace cartridge, printer region mismatch (42.xy)",
+        "en": "42.xy Replace cartridge, printer region mismatch",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر مش مطابقة لمنطقة الطابعة الجغرافية.",
+      "meaning_en": "Replace [color] toner cartridge, printer region mismatch: the region of the cartridge does not match the region of the printer.",
+      "steps_ar": [
+        "اشتري خرطوشة بنفس رقم منطقة الطابعة أو خرطوشة عالمية (worldwide).",
+        "الرقم الأول بعد 42 هو منطقة الطابعة والرقم التاني هو منطقة الخرطوشة.",
+        "اعرف منطقة الطابعة والخرطوشة بطباعة صفحات اختبار الجودة من قائمة Settings ثم Troubleshooting ثم Print Quality Test Pages."
+      ],
+      "steps_en": [
+        "Purchase a cartridge with the correct region that matches the printer region, or purchase a worldwide cartridge.",
+        "The first number in the message after 42 indicates the region of the printer, and the second number indicates the region of the cartridge.",
+        "To find the region settings of the printer and toner cartridge, print the print quality test pages: navigate to Settings > Troubleshooting > Print Quality Test Pages."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Troubleshooting - Issues with supplies, p. 86"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in door A",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in door A",
+        "en": "Paper jam in door A",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل جوه باب A (منطقة الخرطوشة ووحدة التصوير).",
+      "meaning_en": "Paper is jammed in door A, the toner cartridge and imaging unit area.",
+      "steps_ar": [
+        "شيل الدرج من الطابعة.",
+        "افتح باب A.",
+        "شيل خرطوشة الحبر.",
+        "شيل وحدة التصوير، ومعرضهاش للضوء أكتر من 10 دقايق ومتلمسش أسطوانة الفوتوكونداكتور.",
+        "شيل الورق المتعطل برفق وتأكد إن مفيش أي بقايا ورق، وخد بالك لأن جوه الطابعة ممكن يكون سخن.",
+        "ركّب وحدة التصوير باستخدام الأسهم جوه الطابعة كدليل.",
+        "ركّب خرطوشة الحبر تاني.",
+        "اقفل باب A وركّب الدرج."
+      ],
+      "steps_en": [
+        "Remove the tray.",
+        "Open door A.",
+        "Remove the toner cartridge.",
+        "Remove the imaging unit; do not expose it to direct light for more than 10 minutes, and do not touch the photoconductor drum.",
+        "Remove the jammed paper, making sure that all paper fragments are removed; the inside of the printer might be hot, so allow the surface to cool before touching it.",
+        "Insert the imaging unit, using the arrows inside the printer as guides.",
+        "Insert the toner cartridge.",
+        "Close door A, and insert the tray."
+      ],
+      "stop_condition": "لو الرسالة مستمرة، تأكد إن مفيش بقايا ورق صغيرة في المسار.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, pp. 76-79"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in the rear door",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in the rear door",
+        "en": "Paper jam in the rear door",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في الباب الخلفي.",
+      "meaning_en": "Paper is jammed in the rear door.",
+      "steps_ar": [
+        "افتح الباب الخلفي، وخد بالك لأن جوه الطابعة ممكن يكون سخن.",
+        "شيل الورق المتعطل وتأكد إن مفيش أي بقايا ورق.",
+        "اقفل الباب الخلفي."
+      ],
+      "steps_en": [
+        "Open the rear door; the inside of the printer might be hot, so allow the surface to cool before touching it.",
+        "Remove the jammed paper, making sure that all paper fragments are removed.",
+        "Close the rear door."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, pp. 79-80"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in the standard bin",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in the standard bin",
+        "en": "Paper jam in the standard bin",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في درج الإخراج.",
+      "meaning_en": "Paper is jammed in the standard bin.",
+      "steps_ar": [
+        "شيل الورق المتعطل من درج الإخراج وتأكد إن مفيش أي بقايا ورق."
+      ],
+      "steps_en": [
+        "Remove the jammed paper, making sure that all paper fragments are removed."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, p. 80"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in the duplex unit",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in the duplex unit",
+        "en": "Paper jam in the duplex unit",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في وحدة الطباعة على الوجهين.",
+      "meaning_en": "Paper is jammed in the duplex unit.",
+      "steps_ar": [
+        "شيل الدرج من الطابعة.",
+        "شيل الورق المتعطل من وحدة الوجهين وتأكد إن مفيش أي بقايا ورق.",
+        "ركّب الدرج تاني."
+      ],
+      "steps_en": [
+        "Remove the tray.",
+        "Remove the jammed paper, making sure that all paper fragments are removed.",
+        "Insert the tray."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, p. 81"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in trays",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in trays",
+        "en": "Paper jam in trays",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في واحد من الأدراج.",
+      "meaning_en": "Paper is jammed in the indicated tray.",
+      "steps_ar": [
+        "شيل الدرج المكتوب على الشاشة.",
+        "شيل الورق المتعطل وتأكد إن مفيش أي بقايا ورق.",
+        "ركّب الدرج تاني."
+      ],
+      "steps_en": [
+        "Remove the tray indicated on the display.",
+        "Remove the jammed paper, making sure that all paper fragments are removed.",
+        "Insert the tray."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, p. 82"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in the multipurpose feeder",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in the multipurpose feeder",
+        "en": "Paper jam in the multipurpose feeder",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في المغذي متعدد الأغراض.",
+      "meaning_en": "Paper is jammed in the multipurpose feeder.",
+      "steps_ar": [
+        "شيل كل الورق من المغذي متعدد الأغراض.",
+        "شيل الورق المتعطل وتأكد إن مفيش أي بقايا ورق.",
+        "قبل التركيب تاني، فرفش الورق وروّحه وظبط حوافه على بعضها."
+      ],
+      "steps_en": [
+        "Remove paper from the multipurpose feeder.",
+        "Remove the jammed paper, making sure that all paper fragments are removed.",
+        "Flex, fan, and align the paper edges before reloading the paper, and then adjust the paper guide."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Clearing jams, pp. 82-83"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "lexmark",
+      "model_families": [
+        "lexmark-ms421dn"
+      ],
+      "match_key": {
+        "kind": "light_pattern",
+        "value": "indicator light red",
+        "note": "Visual indicator state, not a code: MS421 shows the actual message text on its display."
+      },
+      "display_text_variants": {
+        "raw": "Indicator light red",
+        "en": "Indicator light red",
+        "ar": null
+      },
+      "meaning_ar": "اللمبة الحمرا معناها إن الطابعة محتاجة تدخل منك، والشاشة بتعرض الرسالة اللي بتشرح السبب.",
+      "meaning_en": "The printer requires user intervention; the display shows the message that explains the problem.",
+      "steps_ar": [
+        "اقرأ الرسالة اللي على شاشة الطابعة واتبع التعليمات اللي فيها."
+      ],
+      "steps_en": [
+        "Read the message on the printer display and follow the instructions shown there."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://support.lexmark.com/content/dam/support/collateral/lexmark_hardware/ms32x_ms42x/ug/pdf/Lexmark_B2338_B2442_M1242_MS321_MS421_UserGuide_en.pdf",
+        "section": "User's Guide (Lexmark B2338/B2442/M1242/MS321/MS421), Understanding the status of the power button and indicator light, p. 13"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "xerox",
+      "model_families": [
+        "xerox-workcentre-6515"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Reorder Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Reorder Toner",
+        "en": "Reorder Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر قربت تخلص.",
+      "meaning_en": "The toner cartridge is low.",
+      "steps_ar": [
+        "اطلب خرطوشة حبر جديدة."
+      ],
+      "steps_en": [
+        "Order a new toner cartridge."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://download.support.xerox.com/pub/docs/WC6515/userdocs/any-os/en_GB/WorkCentre_6515_mfp_ug_en-us.pdf",
+        "section": "WorkCentre 6515 MFP User Guide, Maintenance - Replacing a Toner Cartridge, p. 184"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "xerox",
+      "model_families": [
+        "xerox-workcentre-6515"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Out of Toner",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Out of Toner",
+        "en": "Out of Toner",
+        "ar": null
+      },
+      "meaning_ar": "خرطوشة الحبر فاضية خالص.",
+      "meaning_en": "The toner cartridge is empty.",
+      "steps_ar": [
+        "غيّر خرطوشة الحبر بواحدة جديدة، وكل خرطوشة بيكون معاها تعليمات التركيب."
+      ],
+      "steps_en": [
+        "Replace the toner cartridge with a new one; each toner cartridge includes installation instructions."
+      ],
+      "stop_condition": null,
+      "app_action": "replace_supplies",
+      "source": {
+        "url": "https://download.support.xerox.com/pub/docs/WC6515/userdocs/any-os/en_GB/WorkCentre_6515_mfp_ug_en-us.pdf",
+        "section": "WorkCentre 6515 MFP User Guide, Maintenance - Replacing a Toner Cartridge, p. 184"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "xerox",
+      "model_families": [
+        "xerox-workcentre-6515"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Out of paper",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "The printer is out of paper",
+        "en": "The printer is out of paper",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة فاضية من الورق.",
+      "meaning_en": "The printer is out of paper.",
+      "steps_ar": [
+        "حط ورق في الدرج."
+      ],
+      "steps_en": [
+        "Load paper into the tray."
+      ],
+      "stop_condition": "لو الورق موجود والطابعة لسه مش بتطبع، تأكد إن مقاس ونوع الورق المحدد في مهمة الطباعة مطابق للموجود في الدرج.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://download.support.xerox.com/pub/docs/WC6515/userdocs/any-os/en_GB/WorkCentre_6515_mfp_ug_en-us.pdf",
+        "section": "WorkCentre 6515 MFP User Guide, Troubleshooting - Printer Does Not Print, p. 190 area"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "xerox",
+      "model_families": [
+        "xerox-workcentre-6515"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam",
+        "en": "Paper jam",
+        "ar": null
+      },
+      "meaning_ar": "في ورق متعطل في مسار الورق (درج 1 أو درج 2 أو درج التجاوز أو المثبت).",
+      "meaning_en": "Paper is jammed in the paper path: Tray 2, the Single-Pass Duplex Automatic Document Feeder, the fuser, the Bypass Tray or Tray 1.",
+      "steps_ar": [
+        "حدد مكان الانحشار من رسالة شاشة الطابعة.",
+        "لو الانحشار في منطقة المثبت (الفيوزر) والورقة ملفوفة على الأسطوانة السخنة، اطفي الطابعة فورًا واستنى 40 دقيقة لحد ما تبرد قبل ما تشيل الورق عشان متتحرقش.",
+        "شيل الورق المتعطل بإيدك من غير أي أدوات أو أدوات حادة لأنها ممكن تبوظ الطابعة نهائيًا."
+      ],
+      "steps_en": [
+        "Locate the jam using the illustration of where paper jams can occur along the paper path.",
+        "Never touch a labeled area on or near the heat roller in the fuser: if a sheet of paper is wrapped around the heat roller, do not try to remove it immediately, switch off the printer immediately and wait 40 minutes for the fuser to cool, then try to remove the jam.",
+        "Do not attempt to clear any paper jams using tools or instruments, which can damage the printer permanently; remove the jammed paper by hand."
+      ],
+      "stop_condition": "لو الخطأ مستمر بعد إزالة الورق، كلم ممثل Xerox.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://download.support.xerox.com/pub/docs/WC6515/userdocs/any-os/en_GB/WorkCentre_6515_mfp_ug_en-us.pdf",
+        "section": "WorkCentre 6515 MFP User Guide, Troubleshooting - Paper Jams, pp. 195-208"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "xerox",
+      "model_families": [
+        "xerox-workcentre-6515"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Paper jam in the document feeder",
+        "note": null
+      },
+      "display_text_variants": {
+        "raw": "Paper jam in the Single-Pass Duplex Automatic Document Feeder",
+        "en": "Paper jam in the Single-Pass Duplex Automatic Document Feeder",
+        "ar": null
+      },
+      "meaning_ar": "المستند متعطل في مغذي المستندات الأوتوماتيك.",
+      "meaning_en": "Paper is jammed in the Single-Pass Duplex Automatic Document Feeder.",
+      "steps_ar": [
+        "افتح الغطاء العلوي للمغذي وشيل أي ورق.",
+        "افتح غطاء المستند.",
+        "افتح غطاء الوصول للمسح على الوجه التاني وشيل أي ورق متعطل.",
+        "اقفل غطاء الوصول وبعدين غطاء المستند، ورجّع المستند في المغذي."
+      ],
+      "steps_en": [
+        "Open the Top Cover and remove any paper.",
+        "If paper is jammed in the Single-Pass Duplex Automatic Document Feeder, open the Document Cover.",
+        "To access the jammed paper, open the Second-Side Scanning Access Cover, then remove any jammed paper.",
+        "Close the Second-Side Scanning Access Cover, then close the Document Cover, and reload the document in the Single-Pass Duplex Automatic Document Feeder."
+      ],
+      "stop_condition": "لو الخطأ مستمر، كلم ممثل Xerox.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://download.support.xerox.com/pub/docs/WC6515/userdocs/any-os/en_GB/WorkCentre_6515_mfp_ug_en-us.pdf",
+        "section": "WorkCentre 6515 MFP User Guide, Troubleshooting - Clearing Paper Jams from the Duplex Automatic Document Feeder, pp. 197-198"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Printhead Open",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Printhead Open",
+        "en": "Printhead Open",
+        "ar": null
+      },
+      "meaning_ar": "غطاء الطابعة أو رأس الطباعة مفتوح أو مش متقفل صح.",
+      "meaning_en": "The cover is open or not properly closed, either after a print command was issued or after FEED was pressed.",
+      "steps_ar": [
+        "اقفل الغطاء بالضغط على الركنين الأماميين العلويين لحد ما تسمع وتتحس تكة القفل في مكانها."
+      ],
+      "steps_en": [
+        "Close the cover / printhead: push down on the front top corners of the printer's cover until you hear and feel the cover latches snap in place."
+      ],
+      "stop_condition": "لو الخطأ مستمر، مفتاح فتح الرأس محتاج صيانة فنية.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Media Out",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Media Out",
+        "en": "Media Out",
+        "ar": null
+      },
+      "meaning_ar": "الطابعة مش لاقية وسائط (رول ملصقات) في مسار الطباعة.",
+      "meaning_en": "The printer cannot detect media in the print path after a print command has been issued or after FEED was pressed.",
+      "steps_ar": [
+        "ركّب رول وسائط جديد واقفل غطاء الطابعة.",
+        "اضغط FEED مرة أو PAUSE عشان تكمل مهمة الطباعة اللي كانت شغالة.",
+        "لو المشكلة مستمرة، راجع مكان حساس الوسائط ونضفه واعمل معايرة (SmartCal) للوسائط الجديدة."
+      ],
+      "steps_en": [
+        "Load media and close the printer cover.",
+        "You may need to press FEED one time or press PAUSE to resume a print operation that was in progress before the printer ran out of media.",
+        "If the problem continues, check the position of the media sensor and clean the upper web/gap sensor array and the lower movable media sensors, then run a SmartCal Media Calibration for the newly-loaded media."
+      ],
+      "stop_condition": "لو المشكلة مستمرة بعد المعايرة، ممكن تحتاج إعادة تحميل فيرموير أو فني صيانة.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Ribbon In",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Ribbon In",
+        "en": "Ribbon In",
+        "ar": null
+      },
+      "meaning_ar": "في كارتريدج ريبون مركب والطابعة مضبوطة على وضع الطباعة الحرارية المباشرة (موديل الكارتريدج بس).",
+      "meaning_en": "There is a Ribbon Cartridge in the printer while the printer is set to Direct Thermal Mode (ZD420 Cartridge Printer only).",
+      "steps_ar": [
+        "شيل كارتريدج الريبون من الطابعة من غير ما تفصل الكهرباء وبعدين اقفل الغطاء.",
+        "اضغط FEED مرة أو PAUSE عشان تكمل الطباعة.",
+        "لو بتطبع بريبون فعلًا، غيّر إعداد PRINT METHOD لـ THERMAL TRANS من قائمة الإعدادات أو من برمجة ZPL."
+      ],
+      "steps_en": [
+        "Remove the ribbon cartridge from the printer without turning printer power OFF, then close the printer.",
+        "You may need to press FEED one time or press PAUSE to get the printer to resume your print operation.",
+        "If you are printing with ribbon, change the PRINT METHOD to THERMAL TRANS using the Settings menu or ZPL programming."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Ribbon Out",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Ribbon Out",
+        "en": "Ribbon Out",
+        "ar": null
+      },
+      "meaning_ar": "الريبون خلص أو الطابعة مش قادرة تحس بوجوده.",
+      "meaning_en": "The printer has detected the end of the ribbon.",
+      "steps_ar": [
+        "شيل الريبون القديم وركّب رول أو كارتريدج ريبون جديد وبعدين اقفل الطابعة.",
+        "اضغط FEED مرة أو PAUSE عشان تكمل الطباعة.",
+        "لو المشكلة مستمرة في موديل الكارتريدج، نظف شريحة الكارتريدج ونقاط تلامس الحساس بعود قطني بالكحول وجرب كارتريدج تاني لو متاح."
+      ],
+      "steps_en": [
+        "Remove the ribbon and replace the ribbon rolls or ribbon cartridge, then close the printer.",
+        "You may need to press FEED one time or press PAUSE to get the printer to resume your print operation.",
+        "If the problem continues on a cartridge printer, install another working ribbon cartridge if available, clean the ribbon cartridge chip with an alcohol-moistened swab, and clean the ribbon cartridge sensor's contact pins."
+      ],
+      "stop_condition": "لو المشكلة مستمرة، ممكن تحتاج إعادة تحميل فيرموير أو فني صيانة.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Ribbon Low",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Ribbon Low",
+        "en": "Ribbon Low",
+        "ar": null
+      },
+      "meaning_ar": "الريبون فاضل فيه حوالي 10% بس (موديل الكارتريدج بس).",
+      "meaning_en": "The printer has calculated that the ribbon cartridge has only 10% of the ribbon left in the cartridge (ZD420 Cartridge Printer only).",
+      "steps_ar": [
+        "جهّز كارتريدج ريبون جديد."
+      ],
+      "steps_en": [
+        "Check for the availability of ribbon cartridges."
+      ],
+      "stop_condition": null,
+      "app_action": "order_supplies",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Cut Error",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Cut Error",
+        "en": "Cut Error",
+        "ar": null
+      },
+      "meaning_ar": "شفرة القاطع معطلة ومش بتتحرك بسبب وسائط أو لاصق أو جسم غريب.",
+      "meaning_en": "The cutter blade is bound and is not moving properly: media, adhesive, or a foreign object has stopped the cutter blade from operating.",
+      "steps_ar": [
+        "اطفي الطابعة بالضغط المطول على زرار التشغيل 5 ثواني واستنى لما تقفل خالص، وبعدين شغّلها تاني."
+      ],
+      "steps_en": [
+        "Turn printer power OFF by holding POWER down for five seconds, wait for the printer to shut down completely, then turn printer power ON."
+      ],
+      "stop_condition": "لو الخطأ مستمر كلم فني صيانة، ومتفتحش غطاء القاطع ومتدخلش أي حاجة فيه أبدًا لأنه مفيهوش أجزاء يدك تصلحها.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Printhead Over Temperature",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Printhead Over Temperature",
+        "en": "Printhead Over Temperature",
+        "ar": null
+      },
+      "meaning_ar": "رأس الطباعة سخنة زيادة والطباعة واقفة مؤقتًا لحد ما تبرد.",
+      "meaning_en": "The printhead is over temperature and paused to allow the printhead to cool.",
+      "steps_ar": [
+        "استنى لما رأس الطباعة تبرد وهتكمل الطباعة لوحدها.",
+        "لو مكان الطابعة حر أو فيه شمس مباشرة، انقلها لمكان أبرد."
+      ],
+      "steps_en": [
+        "The print operation will resume after the printhead has cooled.",
+        "If the ambient temperature at the printer's location exceeds the specified operating range, move the printer to a different location or cool the ambient temperature in the location where the printer is operating."
+      ],
+      "stop_condition": null,
+      "app_action": "wait",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Printhead Under Temperature",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Printhead Under Temperature",
+        "en": "Printhead Under Temperature",
+        "ar": null
+      },
+      "meaning_ar": "حرارة المكان أقل من نطاق تشغيل رأس الطباعة.",
+      "meaning_en": "The printhead is below operating temperature for proper printing: the ambient temperature at the printer's location is below the specified operating range.",
+      "steps_ar": [
+        "اطفي الطابعة وانقلها لمكان أدفى وسيبها تسخن بشكل طبيعي."
+      ],
+      "steps_en": [
+        "Turn printer power OFF, then move the printer to a warmer location and wait for it to warm naturally."
+      ],
+      "stop_condition": "لو الخطأ مستمر، حساس حرارة الرأس ممكن يكون بايظ ويحتاج فني صيانة.",
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Printhead Shutdown",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Printhead Shutdown",
+        "en": "Printhead Shutdown",
+        "ar": null
+      },
+      "meaning_ar": "رأس الطباعة عندها عطل حرج في الحرارة أو الكهرباء والطباعة واقفة.",
+      "meaning_en": "The printhead has had a critical temperature or power failure.",
+      "steps_ar": [
+        "اطفي الطابعة بالضغط المطول على زرار التشغيل 5 ثواني واستنى لما تقفل خالص، وبعدين شغّلها تاني."
+      ],
+      "steps_en": [
+        "Turn printer power OFF by holding POWER down for five seconds, wait for the printer to shut down completely, then turn printer power ON."
+      ],
+      "stop_condition": "لو الخطأ مستمر كلم فني صيانة، لأن رأس الطباعة مش قطعة المستخدم بيصلحها بنفسه.",
+      "app_action": "service",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    },
+    {
+      "vendor": "zebra",
+      "model_families": [
+        "zebra-zd420"
+      ],
+      "match_key": {
+        "kind": "display_message",
+        "value": "Out of Memory",
+        "note": "Zebra signals this alert with a specific status-light pattern on the printer; the alert name is the documented label."
+      },
+      "display_text_variants": {
+        "raw": "Out of Memory",
+        "en": "Out of Memory",
+        "ar": null
+      },
+      "meaning_ar": "مفيش ذاكرة كفاية في الطابعة للوظيفة المطلوبة (تخزين رسومات أو فورمات أو خطوط).",
+      "meaning_en": "There is not enough memory to perform the function specified on the second line of the error message.",
+      "steps_ar": [
+        "صغّر مساحة الطباعة في تصميم الملصق أو عدّل معاملات الطابعة.",
+        "امسح رسومات أو خطوط أو فورمات مش مستخدمة من ذاكرة الطابعة.",
+        "تأكد إن البيانات مش متوجهة لوحدة تخزين مش مركبة أو مش متاحة."
+      ],
+      "steps_en": [
+        "Free up some of the printer's memory by adjusting the label format or printer parameters to make the print area smaller.",
+        "Remove unused graphics, fonts, or formats.",
+        "Ensure that the data is not directed to a device that is not installed or is unavailable."
+      ],
+      "stop_condition": null,
+      "app_action": "guide_fix",
+      "source": {
+        "url": "https://docs.zebra.com/us/en/printers/desktop/bm-zd620-and-zd420-desktop-printers-user-guide-ditamap/c-zd620-420-troubleshooting/c-zd620-zd420-ug-resolve-alerts-and-errors.html",
+        "section": "Resolve Alerts and Errors"
+      },
+      "confidence": "vendor_doc",
+      "explanation_asset_key": null
+    }
+  ]
+}

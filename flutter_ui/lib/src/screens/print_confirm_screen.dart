@@ -102,6 +102,18 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   int? _costCopies;
   String _setupSignature = '';
 
+  Future<Map<String, dynamic>?>? _documentReviewFuture;
+  String _documentReviewSignature = '';
+
+  Future<Map<String, dynamic>?> _documentReview() {
+    final signature = '${_signature()}|${widget.bridge.printDraft}';
+    if (_documentReviewFuture == null || signature != _documentReviewSignature) {
+      _documentReviewSignature = signature;
+      _documentReviewFuture = widget.bridge.documentPlanReview();
+    }
+    return _documentReviewFuture!;
+  }
+
   bool _submitting = false;
   String? _submitError;
 
@@ -1484,6 +1496,26 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   );
                 }),
                 const SizedBox(height: 16),
+                FutureBuilder<Map<String, dynamic>?>(
+                  future: _documentReview(),
+                  builder: (context, snapshot) {
+                    final review = snapshot.data;
+                    if (review == null) return const SizedBox.shrink();
+                    final lines = (review['lines'] as List?) ?? const [];
+                    final findings = (review['findings'] as List?) ?? const [];
+                    return SectionCard(
+                      key: const Key('documentPlan.review'),
+                      title: l10n.localeName == 'ar' ? 'خطة المستند والتوافق' : 'Document plan and compatibility',
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        for (final line in lines)
+                          Text('${(line as Map)['label']}: ${line['value']}'),
+                        for (final finding in findings)
+                          Text('${(finding as Map)['message']} ${finding['fix']}',
+                              key: Key('documentPlan.${finding['code']}')),
+                      ]),
+                    );
+                  },
+                ),
                 // Settings summary.
                   SectionCard(
                     title: l10n.confirmSummaryTitle,

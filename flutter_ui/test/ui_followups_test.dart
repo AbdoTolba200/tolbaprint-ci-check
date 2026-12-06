@@ -168,7 +168,10 @@ void main() {
         expect(credentialsText('en', k), isNotEmpty);
         expect(credentialsText('ar', k), isNot(credentialsText('en', k)));
       }
-      expect(credentialsText('en', 'plainIppWarn'), contains('unencrypted'));
+      expect(credentialsText('en', 'plainIppWarn'), contains('withheld'));
+      expect(credentialsText('en', 'plainIppWarn'), contains('self-signed TLS'));
+      expect(credentialsText('en', 'plainIppWarn'), contains('pinned'));
+      expect(credentialsText('en', 'plainIppWarn'), isNot(contains('password is sent')));
       expect(credentialsText('en', 'plainIppWarn'), contains('ipp://'));
       expect(credentialsText('ar', 'plainIppWarn'), contains('ipp://'));
     });
@@ -201,6 +204,8 @@ void main() {
     testWidgets('card has no warning on ipps or auto', (tester) async {
       await pump(tester, 'IPPS', 'en');
       expect(find.byKey(const ValueKey('credentials-plain-ipp-warning')), findsNothing);
+      expect(find.byKey(const ValueKey('credentials-transport-policy')), findsOneWidget);
+      expect(find.text(credentialsText('en', 'plainIppWarn')), findsOneWidget);
       await pump(tester, 'auto', 'en');
       expect(find.byKey(const ValueKey('credentials-plain-ipp-warning')), findsNothing);
     });

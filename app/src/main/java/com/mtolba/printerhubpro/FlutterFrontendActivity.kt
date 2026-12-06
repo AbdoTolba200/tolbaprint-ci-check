@@ -649,6 +649,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                 result.success(previewStateMap(updated))
             }
 
+            "getDocumentPlanReview" -> respondAsync(result) {
+                val printerId = call.argument<String>("printerId") ?: error("printerId is required")
+                val printer = repo.printers.first().firstOrNull { it.id == printerId } ?: error("PRINTER_NOT_FOUND")
+                documentPlanReview(printer, printSourceSession, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+            }
+
             FlutterUiBridgeContract.METHOD_GET_PRINT_SETUP_STATE -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?.takeIf { it.isNotBlank() }
@@ -1097,7 +1103,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val rendered = com.mtolba.printerhubpro.printing.ArticlePdfRenderer.render(
                     title,
                     paragraphs,
-                    File(cacheDir, "scans/links")
+                    File(cacheDir, "scans/links"),
+                    com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(applicationContext)
                 )
                 mapOf("ok" to true, "outputPath" to rendered.file.absolutePath, "pages" to rendered.pages)
             }
@@ -3909,6 +3916,50 @@ class FlutterFrontendActivity : FlutterActivity() {
         return session
     }
 
+    /** Rows 32.5/32.7: uses only this document and the selected printer's reported lists. */
+    private fun documentPlanReview(
+        printer: PrinterDevice,
+        session: PrintSourceSession?,
+        draft: Map<*, *>
+    ): Map<String, Any?> {
+        fun chosen(key: String): String? = draft[key]?.toString()?.trim()
+            ?.takeUnless { it.isEmpty() || it.uppercase() in setOf("AUTO", "UNKNOWN") }
+        val colour = when (chosen("colorMode")?.uppercase()) {
+            "COLOR", "COLOUR" -> com.mtolba.printerhubpro.printing.PrintColour.COLOUR
+            "MONO", "MONOCHROME" -> com.mtolba.printerhubpro.printing.PrintColour.MONO
+            else -> null
+        }
+        val quality = chosen("quality")?.let { name ->
+            com.mtolba.printerhubpro.printing.PrintQuality.entries.firstOrNull { it.name == name.uppercase() }
+        }
+        val settings = com.mtolba.printerhubpro.printing.PrintSettings(
+            printerName = printer.customName.ifBlank { printer.name },
+            trayName = chosen("paperSource"), mediaSize = chosen("paperSize"),
+            mediaType = chosen("mediaType"), colour = colour, quality = quality,
+            duplex = chosen("duplexMode")?.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT"),
+            copies = (draft["copies"] as? Number)?.toInt() ?: 1,
+            selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted()
+        )
+        val reported = printer.capabilityTruth.uppercase() in setOf("AVAILABLE", "LIMITED")
+        fun list(raw: String): List<String>? = if (!reported) null else
+            raw.split(',').map { it.trim() }.filter { it.isNotEmpty() && it.uppercase() !in setOf("AUTO", "UNKNOWN") }
+                .takeIf { it.isNotEmpty() }
+        val sizes = list(printer.supportedPaperSizes)
+        val colours = list(printer.supportedColorModes)
+        val duplexes = list(printer.supportedDuplexModes)
+        val caps = com.mtolba.printerhubpro.printing.PrinterCaps(
+            mediaSizes = sizes,
+            colour = colours?.let { values -> values.any { it.uppercase() in setOf("COLOR", "COLOUR") } },
+            duplex = duplexes?.let { values -> values.any { it.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT") } }
+        )
+        val facts = com.mtolba.printerhubpro.printing.DocumentFacts(
+            totalPages = session?.totalPages?.takeIf { it > 0 },
+            selectedPages = settings.selectedPages,
+            pageSizes = (session?.documentFacts?.get("pageSizes") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+        )
+        return com.mtolba.printerhubpro.flutter.DocumentPlanReview.build(settings, caps, facts)
+    }
+
     private suspend fun buildPrintSetupState(printerId: String?): Map<String, Any?> {
         val printers = repo.printers.first()
         val printer = printerId
@@ -4235,6 +4286,12 @@ class FlutterFrontendActivity : FlutterActivity() {
         // engine falls back to the newest unsubmitted decision from the last ten minutes.
         val decisionId = call.argument<String>(FlutterUiBridgeContract.ARG_DECISION_ID)
             ?.takeIf { it.isNotBlank() }
+
+        val review = documentPlanReview(printer, session, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+        if (review["compatible"] == false) {
+            return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
+                "message" to (review["findings"] as? List<*>)?.joinToString("\n"))
+        }
 
         val needsFiltering = session.pageSelectionSupported &&
             selectedPages.isNotEmpty() &&

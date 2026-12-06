@@ -10,7 +10,8 @@ import 'section_card.dart';
 
 /// Phase 2c: lets the user save the login a password-protected printer asks
 /// for. The native layer encrypts it (Android Keystore) and the engine sends
-/// it as HTTP Basic on every IPP request. The saved password is never shown
+/// HTTP Basic only over trusted TLS, never plain HTTP or unpinned self-signed
+/// TLS. The saved password is never shown
 /// again: the field stays empty and a "saved" state is displayed instead.
 class PrinterCredentialsCard extends StatefulWidget {
   const PrinterCredentialsCard({super.key, required this.bridge, required this.printer});
@@ -238,6 +239,11 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
               variant: InlineBannerVariant.warning,
               message: credentialsText(_ar ? 'ar' : 'en', 'plainIppWarn'),
             ),
+          ],
+          if (!credentialsSentInCleartext(printer.primaryProtocol)) ...[
+            const SizedBox(height: 12),
+            Text(credentialsText(_ar ? 'ar' : 'en', 'plainIppWarn'),
+                key: const ValueKey('credentials-transport-policy')),
           ],
           const SizedBox(height: 12),
           TextField(

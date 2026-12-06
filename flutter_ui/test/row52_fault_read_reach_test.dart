@@ -54,23 +54,23 @@ void main() {
 
   group('the table matcher', () {
     test('a code in the table comes back with its explanation and next step', () {
-      final m = const PrinterErrorTableMatcher().match('13.10');
-      expect(m?.code, '13.10');
+      final m = const PrinterErrorTableMatcher().match('E03');
+      expect(m?.code, 'E03');
       expect(m?.meaning.trim(), isNotEmpty);
       expect(m?.nextStep.trim(), isNotEmpty);
     });
 
     test('text with no code in the table is not explained', () {
-      expect(const PrinterErrorTableMatcher().match('Paper jam'), isNull);
+      expect(const PrinterErrorTableMatcher().match('Qwx 12 odd'), isNull);
       expect(const PrinterErrorTableMatcher().match(''), isNull);
     });
   });
 
   group('the panel after a read', () {
     testWidgets('a read with confidence opens the panel, and a known code is explained', (tester) async {
-      await _run(tester, (_) => _read('13.10', 0.9));
+      await _run(tester, (_) => _read('E03', 0.9));
       expect(find.byKey(const Key('faultRead.raw')), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data, '13.10');
+      expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data, 'E03');
       expect(find.byKey(const Key('faultRead.explanation')), findsOneWidget);
       expect(find.byKey(const Key('faultRead.unknown')), findsNothing);
       expect(find.byKey(const Key('faultRead.retake')), findsOneWidget);
@@ -79,14 +79,14 @@ void main() {
     });
 
     testWidgets('a code the table does not carry is shown as text and not interpreted', (tester) async {
-      await _run(tester, (_) => _read('Paper jam', 0.9));
-      expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data, 'Paper jam');
+      await _run(tester, (_) => _read('Qwx 12 odd', 0.9));
+      expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data, 'Qwx 12 odd');
       expect(find.byKey(const Key('faultRead.unknown')), findsOneWidget);
       expect(find.byKey(const Key('faultRead.explanation')), findsNothing);
     });
 
     testWidgets('a read below the threshold is not interpreted at all', (tester) async {
-      await _run(tester, (_) => _read('13.10', 0.5));
+      await _run(tester, (_) => _read('E03', 0.5));
       expect(find.byKey(const Key('faultRead.unclear')), findsOneWidget);
       expect(find.byKey(const Key('faultRead.raw')), findsNothing);
       expect(find.byKey(const Key('faultRead.explanation')), findsNothing);

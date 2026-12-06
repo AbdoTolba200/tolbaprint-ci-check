@@ -1,8 +1,8 @@
 /// Printer login card strings, ar/en, for the plain-ipp warning.
 const Map<String, Map<String, String>> _cr = {
   'plainIppWarn': {
-    'ar': 'الطابعة دي على ipp:// عادي، يعني كلمة المرور هتتبعت للطابعة من غير تشفير ومن الممكن حد على نفس الشبكة يشوفها. استخدم IPPS لو الطابعة بتدعمه.',
-    'en': 'This printer uses plain ipp://, so the password is sent to it unencrypted and anyone on the same network could read it. Use IPPS if the printer supports it.',
+    'ar': 'بيانات الدخول مش بتتبعت على HTTP أو ipp:// العادي لأن الاتصال غير مشفّر. وعلى TLS بشهادة ذاتية التوقيع، مش بتتبعت قبل تثبيت بصمة الشهادة. استخدم IPPS وثبّت البصمة بعد التحقق منها.',
+    'en': 'Credentials are withheld on plain HTTP or ipp:// because the connection is unencrypted. On self-signed TLS, they are withheld until the certificate is pinned. Use IPPS and verify the fingerprint before trusting it.',
   },
 };
 
@@ -10,9 +10,8 @@ String credentialsText(String lang, String key) => _cr[key]?[lang] ?? _cr[key]?[
 
 Iterable<String> get credentialsStringKeys => _cr.keys;
 
-/// True for a printer whose login travels in cleartext: the protocol is IPP
-/// and not IPPS. AUTO, RAW, LPD and unknown values stay quiet because nothing
-/// says the login goes over ipp://.
+/// Legacy helper name: true means show the plain-IPP withholding warning,
+/// never that credentials are actually sent in cleartext. Native code refuses it.
 bool credentialsSentInCleartext(String protocol) {
   final p = protocol.trim().toLowerCase().replaceAll('://', '');
   return p == 'ipp';

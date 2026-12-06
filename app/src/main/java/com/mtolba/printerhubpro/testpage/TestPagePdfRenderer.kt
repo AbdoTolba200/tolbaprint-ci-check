@@ -10,6 +10,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
@@ -34,12 +35,19 @@ import kotlin.math.max
  *  - Consumable bars draw ONLY for real 0..100 levels; otherwise "Not reported".
  *  - Unverified limitations are drawn as a clearly separated sub-section.
  */
-object TestPagePdfRenderer {
+class TestPagePdfRenderer private constructor(private val pdfTypeface: Typeface) {
+    companion object {
 
     // A4 @ 150 dpi.
     const val PAGE_WIDTH = 1240
     const val PAGE_HEIGHT = 1754
     private const val MARGIN = 64f
+
+        /** Each render owns its font; no process-global mutable paint state. */
+        fun render(context: Context, data: TestPageData, output: File): Int =
+            TestPagePdfRenderer(com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(context))
+                .renderDocument(context, data, output)
+    }
 
     /** mm → px at 150 dpi (25.4 mm per inch). */
     private fun mm(value: Float): Float = value * 150f / 25.4f
@@ -47,15 +55,15 @@ object TestPagePdfRenderer {
     /** pt → px at 150 dpi (72 pt per inch). */
     private fun pt(value: Float): Float = value * 150f / 72f
 
-    private const val BRAND_BLUE = 0xFF078EFA.toInt()
-    private const val BRAND_PURPLE = 0xFFAD89EB.toInt()
-    private const val INK_DARK = 0xFF16233A.toInt()
-    private const val INK_MUTED = 0xFF5B6B84.toInt()
-    private const val HAIRLINE = 0xFFD9E2EF.toInt()
-    private const val WARN_BORDER = 0xFFB97C10.toInt()
+    private val BRAND_BLUE = 0xFF078EFA.toInt()
+    private val BRAND_PURPLE = 0xFFAD89EB.toInt()
+    private val INK_DARK = 0xFF16233A.toInt()
+    private val INK_MUTED = 0xFF5B6B84.toInt()
+    private val HAIRLINE = 0xFFD9E2EF.toInt()
+    private val WARN_BORDER = 0xFFB97C10.toInt()
 
     /** Renders the report and writes it to [output]; returns the page count. */
-    fun render(context: Context, data: TestPageData, output: File): Int {
+    private fun renderDocument(context: Context, data: TestPageData, output: File): Int {
         val document = PdfDocument()
         val cursor = PageCursor(document)
         val logo = loadLogo(context)
@@ -70,9 +78,9 @@ object TestPagePdfRenderer {
             if (data.includeJobHistory) drawJobHistory(cursor, data)
             drawVisualElements(cursor, data)
             cursor.finishAll(data)
+            FileOutputStream(output).use { document.writeTo(it) }
         } finally {
-            runCatching { document.writeTo(FileOutputStream(output)) }
-            runCatching { document.close() }
+            document.close()
             logo?.recycle()
         }
         return cursor.pageCount
@@ -81,22 +89,12 @@ object TestPagePdfRenderer {
     // -------------------------------------------------------------- cursor
 
     /** Flows content down the page and opens fresh pages as needed. */
-    private class PageCursor(val document: PdfDocument) {
-        val canvases = mutableListOf<Canvas>()
-        var canvas: Canvas = newCanvas(1)
+    private inner class PageCursor(val document: PdfDocument) {
+        private val pictures = mutableListOf<Picture>()
+        private var picture = Picture()
+        var canvas: Canvas = picture.beginRecording(PAGE_WIDTH, PAGE_HEIGHT)
         var pageCount = 1
         var y = MARGIN
-
-        init {
-            canvases.add(canvas)
-        }
-
-        private fun newCanvas(number: Int): Canvas {
-            val page = document.startPage(
-                PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, number).create()
-            )
-            return page.canvas
-        }
 
         /** Ensures [needed] px fit; opens page 2..n when they do not. */
         fun ensureSpace(needed: Float) {
@@ -106,23 +104,33 @@ object TestPagePdfRenderer {
 
         fun newPage() {
             pageCount++
-            canvas = newCanvas(pageCount)
-            canvases.add(canvas)
+            picture.endRecording()
+            pictures.add(picture)
+            picture = Picture()
+            canvas = picture.beginRecording(PAGE_WIDTH, PAGE_HEIGHT)
             y = MARGIN
         }
 
         /** Footer + honest page numbers on every opened page, then they close on write. */
         fun finishAll(data: TestPageData) {
-            canvases.forEachIndexed { index, pageCanvas ->
+            picture.endRecording()
+            pictures.add(picture)
+            pictures.forEachIndexed { index, recorded ->
+                val page = document.startPage(
+                    PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, index + 1).create()
+                )
+                val pageCanvas = page.canvas
+                pageCanvas.drawPicture(recorded)
                 // Provenance on EVERY page: this report was collected by the app.
                 val label = "TolbaPrint · ${data.variantLabelEn} · " +
                     "جُمع هذا التقرير بواسطة تطبيق TolbaPrint · Collected by the TolbaPrint app"
                 pageCanvas.drawText(label, MARGIN, PAGE_HEIGHT - MARGIN / 2f, arabicPaint(7f, INK_MUTED))
                 pageCanvas.drawText(
-                    "Page ${index + 1}/${canvases.size}",
+                    "Page ${index + 1}/${pictures.size}",
                     PAGE_WIDTH - MARGIN, PAGE_HEIGHT - MARGIN / 2f,
                     textPaint(7f, INK_MUTED, alignRight = true)
                 )
+                document.finishPage(page)
             }
         }
 
@@ -687,7 +695,7 @@ object TestPagePdfRenderer {
         return Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             textSize = pt(sizePt)
-            typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
+            typeface = if (bold) Typeface.create(pdfTypeface, Typeface.BOLD) else pdfTypeface
             if (alignRight) textAlign = Paint.Align.RIGHT
         }
     }
@@ -696,11 +704,11 @@ object TestPagePdfRenderer {
         return Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             textSize = pt(sizePt)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = Typeface.create(pdfTypeface, Typeface.BOLD)
         }
     }
 
-    /** Arabic runs use the system default paint so shaping/bidi come from ICU. */
+    /** Arabic runs use the bundled Cairo face; platform layout still shapes the text. */
     private fun arabicPaint(
         sizePt: Float,
         color: Int,
@@ -710,7 +718,7 @@ object TestPagePdfRenderer {
         return Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             textSize = pt(sizePt)
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = if (bold) Typeface.create(pdfTypeface, Typeface.BOLD) else pdfTypeface
             if (alignRight) textAlign = Paint.Align.RIGHT
         }
     }
