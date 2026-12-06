@@ -67,6 +67,9 @@ import com.mtolba.printerhubpro.core.UndoHoldRegistry
 import com.mtolba.printerhubpro.printing.UnsupportedOfficeFormat
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.resolveCapabilityState
+import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+import com.mtolba.printerhubpro.printing.MarginPath
+import com.mtolba.printerhubpro.printing.MarginPolicy
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import com.mtolba.printerhubpro.service.LiveStatusMonitorService
 import com.mtolba.printerhubpro.scan.ScannerCapabilityProbe
@@ -612,6 +615,12 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_JOB -> respondAsync(result) {
                 submitPrintJob(call)
+            }
+
+            // Spec 34.26: the picker asks the host what this path can do with a margin, rather than
+            // deciding availability itself and then finding the payload disagrees with the screen.
+            FlutterUiBridgeContract.METHOD_RESOLVE_MARGIN -> respondAsync(result) {
+                resolveMargin(call)
             }
 
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_STATE -> {
@@ -3425,6 +3434,45 @@ class FlutterFrontendActivity : FlutterActivity() {
      * the run, the ones after it are recorded as not attempted, and the answer says what printed and
      * what did not. The single-document submit path above is unchanged.
      */
+    /**
+     * Spec 34.26: what this job's path can honestly do with [requestedMm].
+     *
+     * The path is resolved exactly as the send resolves it - a blank, absent or AUTO protocol becomes
+     * the printer's own, through the same safeProtocol/resolveRequestedProtocol pair submitPrintPlan
+     * uses - because a preview that resolves the path differently from the send describes a job that
+     * will not print. The Flutter print path is DIRECT_BACKEND (submitPrintPlan hard-wires it), so the
+     * framework path is not reachable from here; it is still answered honestly for the callers that
+     * are not the Flutter flow.
+     */
+    private suspend fun resolveMargin(call: MethodCall): Map<String, Any?> {
+        val printerId = call.argument<String>("printerId").orEmpty()
+        val printer = repo.printers.first().firstOrNull { it.id == printerId }
+            ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND", "printerId" to printerId)
+        val requested = (call.argument<Any>("requestedMm") as? Number)?.toInt()?.coerceAtLeast(0)
+        val resolved = printer.resolveRequestedProtocol(safeProtocol(call.argument<String>("protocol")))
+        val path = MarginPolicy.pathFor(resolved)
+        val answer = MarginPolicy.describe(
+            path,
+            IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson),
+            requested
+        )
+        return mapOf(
+            "ok" to true,
+            "printerId" to printer.id,
+            "protocol" to resolved.name,
+            "path" to answer.path.name,
+            "canCarry" to answer.canCarry,
+            "printerMinMarginMm" to answer.printerMinMarginMm,
+            "limitSource" to answer.limitSource?.name,
+            "requestedMm" to answer.requestedMm,
+            "appliedMm" to answer.appliedMm,
+            "clamped" to answer.clamped,
+            "noteAr" to answer.noteAr,
+            "noteEn" to answer.noteEn,
+            "absentCollapsesToZero" to answer.absentCollapsesToZero
+        )
+    }
+
     private suspend fun submitPrintJob(call: MethodCall): Map<String, Any?> {
         if (printJob.size() == 0) error("EMPTY_JOB: no document in the job")
         // The call carries the job-wide options. They are kept on the session as well, so a document
@@ -4282,6 +4330,24 @@ class FlutterFrontendActivity : FlutterActivity() {
         // a job document must not replace it.
 
         val selectedProtocol = safeProtocol(call.argument<String>("protocol"))
+        // Spec 34.26: the margin the user asked for, as a tri-state. Absent keeps the job's value,
+        // present-and-null clears it, a number sets it, and 0 is a real edge-to-edge request.
+        // containsKey rather than a nullable read: the codec keeps a key whose value is null, and that
+        // is precisely how a cleared margin is said.
+        val submitArgs = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+        val marginSpecified = submitArgs.containsKey(com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MM)
+        val requestedMarginMm = if (!marginSpecified) null else
+            (submitArgs[com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MM] as? Number)
+                ?.toInt()?.coerceAtLeast(0)
+        // The path is resolved the way the send resolves it, so the number that goes out is the number
+        // the screen was told about. A path that cannot carry a margin sends nothing rather than zero.
+        val marginPath = MarginPolicy.pathFor(printer.resolveRequestedProtocol(selectedProtocol))
+        val marginAnswer = if (requestedMarginMm == null) null else MarginPolicy.describe(
+            marginPath,
+            IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson),
+            requestedMarginMm
+        )
+        val appliedMarginMm = marginAnswer?.takeIf { it.canCarry }?.appliedMm
         val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
         val payload = PrintPayload(
             protocol = selectedProtocol,
@@ -4293,6 +4359,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             colorMode = safeColorMode(call.argument<String>("colorMode")),
             duplexMode = safeDuplexMode(call.argument<String>("duplexMode")),
             margins = "Normal",
+            marginMm = appliedMarginMm,
             pageRange = normalizedRange,
             scalingMode = call.argument<String>("scalingMode").orEmpty(),
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
@@ -4559,6 +4626,14 @@ class FlutterFrontendActivity : FlutterActivity() {
             "selectedPages" to selectedPages.toList().sorted(),
             "effectiveProtocol" to plan.selectedProtocol.name,
             "executionPath" to executionPath.name,
+            // Spec 34.26: what was asked for, what will print, and where the limit came from, so the
+            // screen states what happened instead of echoing the number the user typed.
+            "marginRequestedMm" to marginAnswer?.requestedMm,
+            "marginAppliedMm" to appliedMarginMm,
+            "marginClamped" to (marginAnswer?.clamped ?: false),
+            "marginLimitSource" to marginAnswer?.limitSource?.name,
+            "marginNoteAr" to (marginAnswer?.noteAr ?: ""),
+            "marginNoteEn" to (marginAnswer?.noteEn ?: ""),
             "limitations" to plan.limitations,
             "warnings" to plan.warnings,
             "optionHonoring" to mapOf(

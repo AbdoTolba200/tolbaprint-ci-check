@@ -172,16 +172,65 @@ class Row34_26DispatcherAttributesTest {
         assertEquals(394, margins.bottomMils)
     }
 
-    // Absent means the user specified nothing, so the path behaves exactly as it did before this
-    // existed. On the framework path "no margin" and "zero margin" do collapse - PrintAttributes has
-    // no way to say "unset" - which is an honest limit of this path, not of the rule.
+    /**
+     * Fails at the margin block in AndroidPrintDispatcher.attributesFromPayload
+     * (AndroidPrintDispatcher.kt:98-105) if an absent margin stops being sent: dropping
+     * setMinMargins, or leaving the margins unset, would let the framework's own default stand
+     * instead of the explicit zero this path has always sent.
+     *
+     * The name says "explicit zero" on purpose. This path does not leave the framework defaults
+     * alone; it overwrites them with NO_MARGINS, which is an all-zero margins object. What the
+     * assertions can see is that zero reaches the attributes. They cannot tell an absent margin from
+     * a requested 0 mm - that collapse is the next test's subject.
+     */
     @Test
-    fun `no chosen margin leaves the framework defaults alone`() {
+    fun `no chosen margin sends an explicit zero margin`() {
         val attrs = AndroidPrintDispatcher.attributesFromPayload(payload())
         val margins = requireNotNull(attrs.minMargins) {
             "NO_MARGINS is an explicit zero-margin attribute, not a missing one, so it must be present"
         }
         assertEquals(0, margins.leftMils)
         assertEquals(0, margins.topMils)
+        assertEquals(0, margins.rightMils)
+        assertEquals(0, margins.bottomMils)
+    }
+
+    /**
+     * Fails at the same block (AndroidPrintDispatcher.kt:98-105) if the two inputs stop collapsing:
+     * give marginMm = 0 a branch of its own, or leave the margins unset when marginMm is null, and
+     * these two attribute sets diverge. PrintAttributes has no way to say "unset", so on this path an
+     * absent margin and a requested 0 mm are the same fact. That limit is why MarginPolicy labels
+     * this path APP_CHOSEN and never PRINTER_ADVERTISED.
+     *
+     * The last assertion is here to keep this test honest rather than to prove the number: if the
+     * dispatcher ignored marginMm altogether, absent and zero would collapse trivially. The exact
+     * mils for a chosen margin are pinned in `a chosen margin reaches the framework attributes in
+     * mils`, not here.
+     *
+     * Not covered: what the platform or the printer does with an explicit zero. This is the
+     * attribute object, not a print.
+     */
+    @Test
+    fun `a zero millimetre margin sends the same attributes as no margin`() {
+        val absent = AndroidPrintDispatcher.attributesFromPayload(payload())
+        val zero = AndroidPrintDispatcher.attributesFromPayload(payload().copy(marginMm = 0))
+        val absentMargins = requireNotNull(absent.minMargins) {
+            "an absent margin must still produce a margin block: NO_MARGINS is explicit zero"
+        }
+        val zeroMargins = requireNotNull(zero.minMargins) {
+            "a requested 0 mm must still produce a margin block"
+        }
+        assertEquals("left", absentMargins.leftMils, zeroMargins.leftMils)
+        assertEquals("top", absentMargins.topMils, zeroMargins.topMils)
+        assertEquals("right", absentMargins.rightMils, zeroMargins.rightMils)
+        assertEquals("bottom", absentMargins.bottomMils, zeroMargins.bottomMils)
+        // Both sides of that comparison are zero, so neither can pass by having no margin at all.
+        assertEquals(0, absentMargins.leftMils)
+        assertEquals(0, zeroMargins.leftMils)
+        assertTrue(
+            "a chosen margin must not also come out as zero, or this test proves nothing",
+            AndroidPrintDispatcher.attributesFromPayload(payload().copy(marginMm = 10))
+                .minMargins!!.leftMils != 0
+        )
     }
 }

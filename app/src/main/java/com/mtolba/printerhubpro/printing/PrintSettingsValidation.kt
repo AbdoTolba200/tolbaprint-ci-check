@@ -20,7 +20,12 @@ data class PrintSettingsRequest(
     val inputTray: String = "",
     val outputBin: String = "",
     val scaling: String = "",
-    val marginMm: Double = 0.0,
+    /**
+     * Spec 34.26: the margin somebody actually asked for, or null when nobody did. It used to default to
+     * 0.0 and nothing ever read a margin off the call, so the validator checked a zero nobody asked for
+     * and could never see the value the user typed.
+     */
+    val marginMm: Double? = null,
     val pagesPerSheet: Int = 1,
     val collate: Boolean = false,
     val borderless: Boolean = false,
@@ -228,8 +233,9 @@ object PrintSettingsValidator {
             }
         }
 
-        // 14. Margins
-        if (request.marginMm < 0.0 || request.marginMm > MAX_MARGIN_MM) {
+        // 14. Margins - only when the caller set one. No margin asked is not a margin of zero.
+        val marginMm = request.marginMm
+        if (marginMm != null && (marginMm < 0.0 || marginMm > MAX_MARGIN_MM)) {
             add(PrintSettingViolation("margins", "الهامش يجب أن يكون بين 0 و$MAX_MARGIN_MM مم."))
         }
 

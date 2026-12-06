@@ -24,6 +24,8 @@ object PrintJobArgs {
     const val PAGES_PER_SHEET = "pagesPerSheet"
     /** Spec 8.52: one document's own pages. Absent means the whole document. */
     const val PAGE_RANGE = "pageRange"
+    /** Spec 34.26: the job-wide margin in mm. Tri-state: absent keeps, present-null clears, a number sets. */
+    const val MARGIN_MM = "marginMm"
 
     /** A document index, or null when the caller sent none or sent something that is not a number. */
     fun index(args: Map<String, *>, key: String = INDEX): Int? = when (val value = args[key]) {
@@ -46,14 +48,33 @@ object PrintJobArgs {
      * Spec 8.52: the job-wide options from a bridge call. A field the caller left out keeps the value the
      * job already has, so a call that changes the copy count does not silently reset colour or paper.
      */
-    fun jobOptions(args: Map<String, *>, current: ResolvedOptions): ResolvedOptions = ResolvedOptions(
-        copies = index(args, COPIES)?.takeIf { it > 0 } ?: current.copies,
-        duplex = args[DUPLEX] as? Boolean ?: current.duplex,
-        colorMode = (args[COLOR_MODE] as? String)?.takeIf { it.isNotBlank() } ?: current.colorMode,
-        paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() } ?: current.paperSize,
-        pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet,
-        pageRange = (args[PAGE_RANGE] as? String)?.takeIf { it.isNotBlank() } ?: current.pageRange
-    )
+    fun jobOptions(args: Map<String, *>, current: ResolvedOptions): ResolvedOptions {
+        val margin = marginOf(args, current)
+        return ResolvedOptions(
+            copies = index(args, COPIES)?.takeIf { it > 0 } ?: current.copies,
+            duplex = args[DUPLEX] as? Boolean ?: current.duplex,
+            colorMode = (args[COLOR_MODE] as? String)?.takeIf { it.isNotBlank() } ?: current.colorMode,
+            paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() } ?: current.paperSize,
+            pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet,
+            pageRange = (args[PAGE_RANGE] as? String)?.takeIf { it.isNotBlank() } ?: current.pageRange,
+            marginMm = margin.marginMm,
+            marginSpecified = margin.marginSpecified
+        )
+    }
+
+    /**
+     * Spec 34.26: the job's margin after this call, as a tri-state.
+     *
+     * [Map.containsKey] is the discriminator, not a nullable read: Flutter's standard codec keeps a key
+     * whose value is null, and that is exactly how the UI says "the user cleared the margin". An absent
+     * key keeps the job's current value; a present null clears it; a present number sets it, and 0 is a
+     * real request for edge-to-edge rather than a missing value.
+     */
+    fun marginOf(args: Map<String, *>, current: ResolvedOptions): ResolvedOptions {
+        if (!args.containsKey(MARGIN_MM)) return current
+        val value = (args[MARGIN_MM] as? Number)?.toInt()?.coerceAtLeast(0)
+        return current.copy(marginMm = value, marginSpecified = true)
+    }
 
     /**
      * Spec 8.52: one document's submit arguments, with its own overrides laid over the job's.

@@ -20,6 +20,7 @@ import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/printer_location.dart';
 import '../models/last_document.dart';
+import '../models/margin_policy.dart';
 import '../models/numeral_style.dart';
 import '../models/model_match.dart';
 import '../models/screen_read.dart';
@@ -999,6 +1000,41 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (paperSize != null) args['paperSize'] = paperSize;
     if (pagesPerSheet != null) args['pagesPerSheet'] = pagesPerSheet;
     return _jobCommand('setPrintJobOptions', args);
+  }
+
+  /// Spec 34.26: the job's margin, and the only way to clear it.
+  ///
+  /// The key is always present with null when the user asked for no margin: the host reads an absent
+  /// key as "keep the job's current value", so a clear needs the key present and null. It is its own
+  /// call rather than an extra parameter on [setPrintJobOptions] because clearing is a value here,
+  /// not an omission, and a caller that never touches margins must not silently reset one.
+  Future<bool> setJobMargin(int? marginMm) =>
+      _jobCommand('setPrintJobOptions', withMarginArg(<String, dynamic>{}, marginMm));
+
+  /// Spec 34.26: what a margin on this printer and path can honestly be.
+  ///
+  /// The note and the clamp in the answer come from the host's own MarginPolicy, so the sentence the
+  /// screen shows and the clamp that will be applied cannot disagree. Null means the host did not
+  /// answer, which the screen treats as "nothing is known yet" rather than as "no limit".
+  Future<MarginFactsVm?> resolveMargin({
+    required String printerId,
+    String? protocol,
+    int? requestedMm,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('resolveMargin', {
+        'printerId': printerId,
+        // The job's own protocol token, so the host resolves the path exactly as the submit will.
+        if (protocol != null && protocol.trim().isNotEmpty) 'protocol': protocol.trim(),
+        // Absent means "facts only": there is no number to resolve yet, and 0 is a real number.
+        if (requestedMm != null) 'requestedMm': requestedMm,
+      });
+      if (raw == null) return null;
+      return MarginFactsVm.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Spec 8.48/8.51: sends the job's documents one after another, in order. The core stops at the
@@ -2223,6 +2259,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? requestTraceId,
     String? decisionId,
     int holdSeconds = 0,
+    int? marginMm,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
@@ -2250,6 +2287,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'scalingMode': scalingMode,
         'mediaType': mediaType,
         'pageRange': pageRange,
+        // Spec 34.26: always present, null when the user asked for no margin. Never 0 unless the
+        // user typed 0: absent is not zero, and a real zero asks for edge-to-edge.
+        'marginMm': marginMm,
       },
     );
     await _tick();

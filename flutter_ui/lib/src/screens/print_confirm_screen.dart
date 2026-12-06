@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/margin_policy.dart';
 import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
@@ -766,7 +767,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final colorMode = _draftValue(draft, 'colorMode', 'AUTO');
     final paperSize = _payloadValue(draft, 'paperSize') ?? '';
     final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
-    final key = '$copies|$colorMode|$paperSize|$duplex';
+    // Spec 34.26: the margin is part of what the core is told, so the state this screen reads back
+    // resolves each document against the same margin the submit will send. 'none' keeps a real 0
+    // apart from no margin in the signature.
+    final marginMm = draftMarginMm(draft);
+    final key = '$copies|$colorMode|$paperSize|$duplex|${marginMm ?? 'none'}';
     if (key == _jobOptionsKey) return;
     _jobOptionsKey = key;
     widget.bridge
@@ -776,9 +781,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       paperSize: paperSize.isEmpty ? null : paperSize,
       duplex: duplex.contains('DUPLEX') || duplex.contains('TWO'),
     )
-        .then((synced) {
+        .then((synced) async {
+      // The margin goes in its own call: clearing it is a value (present and null), not an omission.
+      final marginSynced = await widget.bridge.setJobMargin(marginMm);
       if (!mounted) return;
-      setState(() => _jobOptionsSynced = synced);
+      setState(() => _jobOptionsSynced = synced && marginSynced);
     });
   }
 
@@ -979,6 +986,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     required String pageRange,
     String? requestTraceId,
     String? decisionId,
+    int? marginMm,
   }) {
     return <String, dynamic>{
       if (requestTraceId != null && requestTraceId.isNotEmpty) 'requestTraceId': requestTraceId,
@@ -995,6 +1003,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       'scalingMode': scalingMode,
       'mediaType': mediaType,
       'pageRange': pageRange,
+      // Spec 34.26: always present, null when the user asked for no margin. The job's margin is one
+      // number for every document, so it rides here and not in a document's own options.
+      'marginMm': marginMm,
     };
   }
 
@@ -1162,6 +1173,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
                   requestTraceId: traceId,
                   decisionId: decisionId,
+                  marginMm: draftMarginMm(draft),
                 ))
                 .timeout(const Duration(seconds: 20)) ??
             const <String, dynamic>{};
@@ -1183,6 +1195,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           requestTraceId: traceId,
           decisionId: decisionId,
           holdSeconds: _holdSeconds,
+          marginMm: draftMarginMm(draft),
         ).timeout(const Duration(seconds: 20));
       }
       if (!mounted) return;

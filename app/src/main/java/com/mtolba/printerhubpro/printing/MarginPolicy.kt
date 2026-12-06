@@ -58,6 +58,34 @@ data class MarginChoice(
         }
 }
 
+/**
+ * Spec 34.26: what a path can honestly do with a margin, as one answer for the screen.
+ *
+ * This exists so the picker's sentence and the clamp come from the same rule. A screen that computes
+ * availability itself, and a payload that clamps itself, are two rules that agree until one of them
+ * changes; then the screen describes a job that does not print.
+ *
+ * [canCarry] is false only where the path has no attribute channel at all (RAW, LPD, USB, Bluetooth).
+ * The IPP path can carry the number even though nothing sends it yet - that gap is said in [noteAr] and
+ * [noteEn], not by pretending the path cannot carry a margin.
+ *
+ * [absentCollapsesToZero] is the path's own limit: true where the path cannot express the difference
+ * between "the user chose no margin" and "the user chose zero". The Android framework path is the one
+ * that matters there - PrintAttributes.Margins.NO_MARGINS is an explicit zero, not a missing value.
+ */
+data class MarginAvailability(
+    val path: MarginPath,
+    val canCarry: Boolean,
+    val printerMinMarginMm: Int?,
+    val limitSource: MarginLimitSource?,
+    val requestedMm: Int?,
+    val appliedMm: Int?,
+    val clamped: Boolean,
+    val noteAr: String,
+    val noteEn: String,
+    val absentCollapsesToZero: Boolean
+)
+
 object MarginPolicy {
     /** The byte-only paths cannot carry a margin; this is a finding about the path, not a gap. */
     const val NOT_AVAILABLE_NOTE =
@@ -117,5 +145,63 @@ object MarginPolicy {
         MarginPath.IPP -> IPP_NOT_SENT_YET_NOTE_EN
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
         MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE_EN
+    }
+
+    /**
+     * Spec 34.26: whether the margin control may be offered on this path.
+     *
+     * AVAILABLE only where the path really applies a margin: the Android framework path, which sets
+     * minMargins and lets the framework honour it. The IPP path can carry the number but nothing sends
+     * it yet, so it stays UNKNOWN with the note that says so - offering it would be a control that
+     * changes nothing. The byte-only paths cannot carry a margin at all, so they are UNSUPPORTED, and
+     * the sentence in [noteFor]/[noteForEn] says why: "unavailable" with no reason is its own small lie.
+     */
+    fun availabilityFor(path: MarginPath): OptionAvailability = when (path) {
+        MarginPath.ANDROID_PRINT_ATTRIBUTES -> OptionAvailability.AVAILABLE
+        MarginPath.IPP -> OptionAvailability.UNKNOWN
+        MarginPath.BYTES_ONLY -> OptionAvailability.UNSUPPORTED
+    }
+
+    /**
+     * Spec 34.26: the whole answer for one path, for the picker to state and for the payload to obey.
+     *
+     * [requestedMm] null means the user has chosen nothing: nothing is claimed, nothing is applied, and
+     * the sentence is the path's own note (or empty where the path can carry a margin and the user
+     * simply has not asked for one).
+     */
+    fun describe(path: MarginPath, printerMinMarginMm: Int?, requestedMm: Int?): MarginAvailability {
+        val canCarry = path != MarginPath.BYTES_ONLY
+        val collapses = path == MarginPath.ANDROID_PRINT_ATTRIBUTES || path == MarginPath.BYTES_ONLY
+        if (requestedMm == null) {
+            return MarginAvailability(
+                path = path,
+                canCarry = canCarry,
+                printerMinMarginMm = printerMinMarginMm,
+                limitSource = null,
+                requestedMm = null,
+                appliedMm = null,
+                clamped = false,
+                noteAr = noteFor(path),
+                noteEn = noteForEn(path),
+                absentCollapsesToZero = collapses
+            )
+        }
+        val choice = when (path) {
+            MarginPath.IPP -> resolveIpp(requestedMm, printerMinMarginMm)
+            MarginPath.ANDROID_PRINT_ATTRIBUTES -> resolveAndroid(requestedMm)
+            MarginPath.BYTES_ONLY -> resolveBytesOnly(requestedMm)
+        }
+        return MarginAvailability(
+            path = path,
+            canCarry = canCarry,
+            printerMinMarginMm = printerMinMarginMm,
+            limitSource = choice.limitSource,
+            requestedMm = choice.requestedMm,
+            appliedMm = choice.appliedMm,
+            clamped = choice.clamped,
+            noteAr = choice.noteAr,
+            noteEn = choice.noteEn,
+            absentCollapsesToZero = collapses
+        )
     }
 }

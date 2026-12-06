@@ -28,7 +28,7 @@ class Row34_26DecisionMarginMapTest {
     )
 
     @Test
-    fun `asking for nothing reports nothing, and asking for zero reports zero`() {
+    fun `asking for nothing reports nothing, and asking for zero is clamped like any other request`() {
         val nothing = PrintDecisionEngine.decide(JobNeeds(pages = 3), listOf(printer(minMargin = 5)))
         assertNull(nothing.requestedMarginMm)
         assertNull(nothing.appliedMarginMm)
@@ -36,11 +36,18 @@ class Row34_26DecisionMarginMapTest {
         assertFalse(nothing.marginClamped)
         assertEquals("", nothing.marginNote)
 
+        // Zero is a real request, not a missing value - and on a printer that advertises a 5 mm minimum
+        // it is clamped like any other request below that minimum: asked 0, applied 5, both reported.
+        // This case previously expected 0 applied and no clamp, which was the test being wrong, not the
+        // policy: a printer that says it cannot print closer than 5 mm does not print at 0 because the
+        // user asked for it.
         val zero = PrintDecisionEngine.decide(JobNeeds(pages = 3), listOf(printer(minMargin = 5)), requestedMarginMm = 0)
         assertEquals(0, zero.requestedMarginMm)
-        assertEquals(0, zero.appliedMarginMm)
+        assertEquals(5, zero.appliedMarginMm)
         assertEquals(MarginLimitSource.PRINTER_ADVERTISED.name, zero.marginLimitSource)
-        assertFalse(zero.marginClamped)
+        assertTrue(zero.marginClamped)
+        // Still never a refusal: the printer stays chosen and the job is not blocked.
+        assertTrue(zero.eligible.isNotEmpty())
     }
 
     @Test

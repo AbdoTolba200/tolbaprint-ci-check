@@ -33,6 +33,10 @@ object FlutterUiBridgeContract {
     // options could only stay at their defaults, and the state the UI reads would show numbers that
     // are not the ones that print.
     const val METHOD_SET_PRINT_JOB_OPTIONS = "setPrintJobOptions"
+    // Spec 34.26: the read call. resolveMargin(printerId, protocol?, requestedMm?) -> what this path
+    // can do with a margin, in both languages, from the same rule that clamps the payload. The screen
+    // states this instead of deciding availability itself.
+    const val METHOD_RESOLVE_MARGIN = "resolveMargin"
     // Spec 8.48/8.51: sends the job's documents in order and answers with what printed and what did not.
     const val METHOD_SUBMIT_PRINT_JOB = "submitPrintJob"
     // Spec 9.1: the preview's rotate control. The value lives on the print-source session and

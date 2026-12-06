@@ -422,11 +422,12 @@ fun resolvePrintOptionSupport(
         // offering fit/fill/actual to a printer that named none of them. Margins are not sent on any
         // path, so nothing was read about them either and they stay unknown for the same reason.
         scaling = resolveScalingSupport(printer.capabilitiesJson, protocolPath == PrinterProtocol.IPP),
-        // 34.26: the value stays UNKNOWN on every path until the margin is actually sent on it - a
-        // control that offers a margin nothing applies is the same lie as a fake value. What changes
-        // here is the reason: the byte-only paths say the path cannot carry one, which is a finding
-        // about RAW/LPD/USB/Bluetooth rather than a gap in this app.
-        margins = OptionAvailability.UNKNOWN,
+        // 34.26: AVAILABLE only where the path honours a margin. The Android framework path applies it
+        // (setMinMargins), so it is offered there. IPP can carry the number but nothing sends it yet,
+        // so it stays UNKNOWN with the note that says so - a control that changes nothing is the same
+        // lie as a fake value. The byte-only paths (RAW, LPD, USB, Bluetooth) have no attribute channel,
+        // so they are UNSUPPORTED, and marginNote below carries the reason rather than a bare refusal.
+        margins = MarginPolicy.availabilityFor(MarginPolicy.pathFor(protocolPath)),
         pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED,
         marginNote = MarginPolicy.noteFor(MarginPolicy.pathFor(protocolPath))
     )

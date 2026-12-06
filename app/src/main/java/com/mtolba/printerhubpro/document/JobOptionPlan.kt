@@ -18,7 +18,17 @@ data class ResolvedOptions(
     val paperSize: String?,
     val pagesPerSheet: Int,
     /** Spec 8.52: the pages that really print; null is the whole document. */
-    val pageRange: String? = null
+    val pageRange: String? = null,
+    /**
+     * Spec 34.26: the job-wide margin in whole millimetres. The margin is one number for the whole job,
+     * matching MarginChoice - not a per-document option.
+     *
+     * [marginSpecified] carries the third state the bridge sends: false means nobody has said anything
+     * about the margin (keep whatever the job had), true with a null [marginMm] means the user cleared
+     * it. Without the flag those two are the same value, and a cleared margin would silently come back.
+     */
+    val marginMm: Int? = null,
+    val marginSpecified: Boolean = false
 )
 
 /** Spec 8.52: options for each document or for the whole job. The job value applies unless a document overrides it. */
@@ -37,7 +47,11 @@ class JobOptionPlan(private val jobWide: ResolvedOptions, overrides: Map<Int, Do
             colorMode = o.colorMode ?: jobWide.colorMode,
             paperSize = o.paperSize ?: jobWide.paperSize,
             pagesPerSheet = o.pagesPerSheet ?: jobWide.pagesPerSheet,
-            pageRange = o.pageRange ?: jobWide.pageRange
+            pageRange = o.pageRange ?: jobWide.pageRange,
+            // The margin is job-wide: DocOptions has no margin field, so this pass-through is the only
+            // thing that keeps a document with any override from silently losing the job's margin.
+            marginMm = jobWide.marginMm,
+            marginSpecified = jobWide.marginSpecified
         )
     }
 

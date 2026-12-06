@@ -4838,6 +4838,9 @@ class PrinterRepository(
         .put("paperSize", payload.paperSize.name).put("quality", payload.quality.name)
         .put("colorMode", payload.colorMode.name).put("duplexMode", payload.duplexMode.name)
         .put("margins", payload.margins).put("pageRange", payload.pageRange)
+        // 34.26: the number behind the preset name. Without it a reprint of a margined job loses the
+        // margin, and a no-margin reprint is indistinguishable from one printed at zero.
+        .put("marginMm", payload.marginMm ?: JSONObject.NULL)
         .put("scalingMode", payload.scalingMode).put("mediaType", payload.mediaType)
         // Everything a replayed retry must reproduce, or it prints a different page than the one the
         // user set up: the rotation they asked for, and the adjustments this app made to the
@@ -4858,6 +4861,7 @@ class PrinterRepository(
         colorMode = ColorMode.valueOf(o.getString("colorMode")),
         duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
         margins = o.optString("margins"),
+        marginMm = if (o.has("marginMm") && !o.isNull("marginMm")) o.optInt("marginMm") else null,
         pageRange = o.optString("pageRange", "All"),
         // Row 20.1: blank means nobody chose. "Fit to page" here was this app inventing a mode.
         scalingMode = o.optString("scalingMode"),

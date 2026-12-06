@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/margin_policy.dart';
 import '../models/setup_validation.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,7 @@ import 'saved_presets_bar.dart';
 import '../widgets/print_presets_panel.dart';
 import '../widgets/professional_options_block.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/margin_field.dart';
 import '../widgets/doc_facts_line.dart';
 
 /// Step 3 of the print journey: configure the job.
@@ -101,6 +103,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   String _protocol = '';
   String _scalingMode = '';
   String _mediaType = '';
+  // Spec 34.26: the margin the user asked for, null when they asked for none. Never defaulted to 0:
+  // an empty margin and a requested zero are different requests, and only the user can make the second.
+  int? _marginMm;
   final TextEditingController _pageRangeController = TextEditingController();
 
   @override
@@ -500,6 +505,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
     _protocol = _defaultOrFirst(draft['protocol']?.toString(), setup.protocolOptions);
     _mediaType = _defaultOrFirst(draft['mediaType']?.toString(), setup.mediaTypes);
+    _marginMm = draftMarginMm(draft);
     // 6.20: the picker's values are the printer's own keywords, so a stored display word from an
     // older draft is mapped onto one. Only an unambiguous printer (exactly one reported mode) is
     // seeded; with two or more the screen shows no selection rather than showing the alphabetically
@@ -1021,6 +1027,20 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                           onChange: (v) {
                             _paperSize = v;
                             widget.bridge.updatePrintDraftValue('paperSize', v);
+                          },
+                        ),
+                        // Spec 34.26: the margin sits with the paper it is measured against. The
+                        // control asks the host what this number means on this path, and shows the
+                        // host's own sentence for the limit or the clamp.
+                        MarginField(
+                          bridge: widget.bridge,
+                          printerId: widget.bridge.selectedPrinterId ?? '',
+                          protocol: _protocol,
+                          value: _marginMm,
+                          lang: l10n.localeName,
+                          onChanged: (v) {
+                            setState(() => _marginMm = v);
+                            widget.bridge.updatePrintDraftValue('marginMm', v);
                           },
                         ),
                         _optionDropdown(
