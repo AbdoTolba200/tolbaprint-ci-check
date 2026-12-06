@@ -175,7 +175,9 @@ object RustNetBridge {
          * media-col margin goes out and the printer default applies. 0 is a real request and is
          * sent as one - absent and zero are different facts.
          */
-        val marginMm: Int? = null
+        val marginMm: Int? = null,
+        /** Spec 6.19: pages per side, or null for none. Null and 1 send no number-up attribute. */
+        val pagesPerSheet: Int? = null
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -1364,6 +1366,8 @@ object RustNetBridge {
             if (jobOptions.allowPlaintextDocument) put("allowPlaintextDocument", true)
             // 34.26: sent only when the user asked for a margin; 0 travels as 0.
             jobOptions.marginMm?.let { put("marginMm", it) }
+            // 6.19: sent only when the user asked for more than one page per side.
+            jobOptions.pagesPerSheet?.takeIf { it > 1 }?.let { put("pagesPerSheet", it) }
         }.toString()
 
     fun ippPrintJob(

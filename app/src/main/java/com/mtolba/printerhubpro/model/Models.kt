@@ -658,6 +658,15 @@ data class PrintPayload(
      * [margins] stays the preset name the app has always carried; this is the number behind it.
      */
     val marginMm: Int? = null,
+    /**
+     * Spec 6.19: pages per side this job asks for, or null when the user asked for nothing. Null and 1
+     * both send no `number-up` attribute, because one page per side is the printer's default; a job that
+     * asked for nothing must not look like a job that asked for one-up.
+     *
+     * Set only to a value the printer advertised in number-up-supported. A printer that said nothing
+     * about n-up gets no attribute rather than a guess, which is why the field is null on that path.
+     */
+    val pagesPerSheet: Int? = null,
     val pageRange: String = "All",
     val scalingMode: String = "",
     val mediaType: String = "Auto",

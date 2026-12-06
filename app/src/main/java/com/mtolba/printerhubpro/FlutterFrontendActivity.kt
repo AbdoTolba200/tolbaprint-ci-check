@@ -4360,6 +4360,20 @@ class FlutterFrontendActivity : FlutterActivity() {
             requestedMarginMm
         )
         val appliedMarginMm = marginAnswer?.takeIf { it.canCarry }?.appliedMm
+        // Spec 6.19: n-up travels only when the printer advertised the value the user picked. A printer
+        // that said nothing about number-up gets no attribute at all rather than a guess - the same rule
+        // the picker follows, so the job cannot ask for something the screen never offered.
+        // The value comes from this call when the caller sent one, and otherwise from the job's own
+        // options - which is where setPrintJobOptions put it. Reading only the call would drop the
+        // setting on the single-source submit, which never carries it.
+        val requestedPerSheet = (
+            call.argument<Int>(com.mtolba.printerhubpro.printing.PrintJobArgs.PAGES_PER_SHEET)
+                ?: printJob.jobOptions().pagesPerSheet
+            ).takeIf { it > 1 }
+        val appliedPerSheet = requestedPerSheet?.takeIf { wanted ->
+            com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .storedNumberUp(printer.capabilitiesJson)?.contains(wanted) == true
+        }
         val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
         val payload = PrintPayload(
             protocol = selectedProtocol,
@@ -4372,6 +4386,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             duplexMode = safeDuplexMode(call.argument<String>("duplexMode")),
             margins = "Normal",
             marginMm = appliedMarginMm,
+            pagesPerSheet = appliedPerSheet,
             pageRange = normalizedRange,
             scalingMode = call.argument<String>("scalingMode").orEmpty(),
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
@@ -4646,6 +4661,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             "marginLimitSource" to marginAnswer?.limitSource?.name,
             "marginNoteAr" to (marginAnswer?.noteAr ?: ""),
             "marginNoteEn" to (marginAnswer?.noteEn ?: ""),
+            // 6.19: what the job asked for and what it will actually send. A value the printer did not
+            // advertise is not sent, and the answer says so instead of leaving the screen to assume.
+            "pagesPerSheetRequested" to requestedPerSheet,
+            "pagesPerSheetApplied" to appliedPerSheet,
             "limitations" to plan.limitations,
             "warnings" to plan.warnings,
             "optionHonoring" to mapOf(

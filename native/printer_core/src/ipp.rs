@@ -434,6 +434,11 @@ pub struct IppJobOptions {
     /// having clamped it to what the printer advertised; the encoder sends what it is given.
     #[serde(default)]
     pub margin_mm: Option<i32>,
+    /// Spec 6.19: pages per side the user asked for. `None` or 1 sends no `number-up` attribute at
+    /// all, because one page per side is the printer's own default and saying it changes nothing.
+    /// The caller sends only a value the printer advertised in number-up-supported.
+    #[serde(default)]
+    pub pages_per_sheet: Option<i32>,
 }
 
 impl std::fmt::Debug for IppJobOptions {
@@ -2066,6 +2071,14 @@ fn build_print_job_request(
     if let Some(margin_mm) = job_options.margin_mm {
         append_media_col_margins(&mut out, margin_mm);
     }
+    // 6.19: number-up only when the user asked for more than one page per side. Absent sends nothing,
+    // so the printer's own default applies - the same rule as the margin, for the same reason: a job
+    // that asked for nothing must not look like a job that asked for one-up.
+    if let Some(pages) = job_options.pages_per_sheet {
+        if pages > 1 {
+            append_attr_integer(&mut out, "number-up", pages);
+        }
+    }
     if valid_job_password(&job_options.job_password) {
         append_attr_octets(&mut out, "job-password", job_options.job_password.as_bytes());
         append_attr_string(&mut out, TAG_KEYWORD, "job-password-encryption", "none");
@@ -3366,6 +3379,53 @@ mod tests {
         }
         // Zero in hundredths of a millimetre, as a four-byte big-endian integer.
         assert!(request.windows(4).any(|w| w == 0i32.to_be_bytes()));
+    }
+
+    #[test]
+    fn a_chosen_number_up_is_sent_as_a_job_attribute() {
+        // 6.19: the number the user picked, when the printer advertised it, travels as number-up.
+        let options = IppJobOptions {
+            pages_per_sheet: Some(4),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(
+            request.windows(9).any(|w| w == b"number-up"),
+            "the request must carry number-up when the user asked for 4-up"
+        );
+        assert!(request.windows(4).any(|w| w == 4i32.to_be_bytes()));
+    }
+
+    #[test]
+    fn one_up_and_no_choice_send_no_number_up_attribute() {
+        // Absent is not one-up: a job that asked for nothing must not say number-up=1.
+        for pages in [None, Some(1)] {
+            let options = IppJobOptions {
+                pages_per_sheet: pages,
+                ..IppJobOptions::default()
+            };
+            let (request, _) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            assert!(
+                !request.windows(9).any(|w| w == b"number-up"),
+                "no number-up attribute for {pages:?}"
+            );
+        }
     }
 
     #[test]

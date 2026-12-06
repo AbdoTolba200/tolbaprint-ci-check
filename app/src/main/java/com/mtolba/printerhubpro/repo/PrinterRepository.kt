@@ -4841,6 +4841,8 @@ class PrinterRepository(
         // 34.26: the number behind the preset name. Without it a reprint of a margined job loses the
         // margin, and a no-margin reprint is indistinguishable from one printed at zero.
         .put("marginMm", payload.marginMm ?: JSONObject.NULL)
+        // 6.19: the n-up the job asked for. Without it a reprint prints one page per side.
+        .put("pagesPerSheet", payload.pagesPerSheet ?: JSONObject.NULL)
         .put("scalingMode", payload.scalingMode).put("mediaType", payload.mediaType)
         // Everything a replayed retry must reproduce, or it prints a different page than the one the
         // user set up: the rotation they asked for, and the adjustments this app made to the
@@ -4862,6 +4864,7 @@ class PrinterRepository(
         duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
         margins = o.optString("margins"),
         marginMm = if (o.has("marginMm") && !o.isNull("marginMm")) o.optInt("marginMm") else null,
+        pagesPerSheet = if (o.has("pagesPerSheet") && !o.isNull("pagesPerSheet")) o.optInt("pagesPerSheet") else null,
         pageRange = o.optString("pageRange", "All"),
         // Row 20.1: blank means nobody chose. "Fit to page" here was this app inventing a mode.
         scalingMode = o.optString("scalingMode"),
@@ -8220,6 +8223,8 @@ class PrinterRepository(
             mediaType = plan.mediaType,
             // 34.26: the margin the plan already clamped, or null when the user asked for none.
             marginMm = marginMm,
+            // 6.19: only a value the printer advertised, and never for one page per side.
+            pagesPerSheet = pagesPerSheet,
             jobPassword = secureEntry?.pin.orEmpty(),
             jobHoldUntil = secureEntry?.holdUntil.orEmpty(),
             // The engine refuses a job that says "secure" and carries no PIN, so the intent has to

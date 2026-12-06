@@ -154,7 +154,12 @@ class PrintJobSession(
                         "pagesPerSheet" to options.pagesPerSheet,
                         // Spec 8.52: the range this document prints, and the key the UI reads to know
                         // that this host really carries one before it offers the control that sets it.
-                        "pageRange" to options.pageRange
+                        "pageRange" to options.pageRange,
+                        // 34.26: the job's margin, and whether anyone chose one. A cleared margin and
+                        // an untouched job are different states, and the UI needs the difference to
+                        // decide whether to show a number at all.
+                        "marginMm" to options.marginMm,
+                        "marginSpecified" to options.marginSpecified
                     )
                 )
             },
