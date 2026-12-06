@@ -137,7 +137,7 @@ object MarginPolicy {
 
     fun noteForEn(path: MarginPath): String = when (path) {
         // The IPP path sends the margin as the media-col collection, so there is nothing to explain.
-        MarginPath.IPP -> ""_EN
+        MarginPath.IPP -> ""
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
         MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE_EN
     }
