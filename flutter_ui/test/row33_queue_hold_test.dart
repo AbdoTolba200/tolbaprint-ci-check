@@ -87,7 +87,8 @@ void main() {
     final src = File('lib/src/widgets/queue_and_security.dart').readAsStringSync();
     expect(src.contains('holdPrintJob('), isTrue, reason: 'the hold control must call the host');
     expect(src.contains('releasePrintJob('), isTrue, reason: 'the release control must call the host');
-    expect(src.contains("'queue-release-"), isTrue, reason: 'a held job must carry a release control');
+    expect(src.contains("'queue-release-action-"), isTrue, reason: 'a held job must carry a release control');
+    expect(src.contains("'queue-hold-action-"), isTrue, reason: 'a waiting job must carry the hold control');
     expect(src.contains("'queue-held-"), isTrue, reason: 'a held job must say it is held, with the reason');
     expect(src.contains('r.heldByUser'), isTrue, reason: 'the row must read the host hold, not infer one');
   });

@@ -90,6 +90,10 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
   String? _boundModel;
   String? _lastPhotoPath;
 
+  /// The candidates on screen when the user picks one. The host binds only a
+  /// model in this list, so the sheet cannot save something nobody was shown.
+  List<ModelCandidate> _shown = const [];
+
   /// Shipped matcher: the label text read by the shared on-device reader from the
   /// photo the capture path just saved, matched against the catalog list the host
   /// carries. A test can inject another through the widget's `matcher`.
@@ -121,7 +125,7 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
   }
 
   Future<String?> _bind(String printerId, String model) async {
-    final r = await widget.bridge.bindPrinterModel(printerId, model);
+    final r = await widget.bridge.bindPrinterModel(printerId, model, candidates: _shown);
     if (r.ok) return null;
     if (r.message.isNotEmpty) return r.message;
     return r.error.isEmpty ? 'unknown' : r.error;
@@ -158,6 +162,9 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
               matcher: _matcher,
               onCapture: _capture,
               onPickCandidate: _pick,
+              onCandidates: (list) {
+                if (mounted) setState(() => _shown = list);
+              },
             ),
           ],
         ),

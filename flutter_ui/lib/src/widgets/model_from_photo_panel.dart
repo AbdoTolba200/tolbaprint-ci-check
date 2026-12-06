@@ -19,6 +19,7 @@ class ModelFromPhotoPanel extends StatefulWidget {
     required this.matcher,
     this.onCapture,
     this.onPickCandidate,
+    this.onCandidates,
   });
 
   final ModelMatcher matcher;
@@ -27,6 +28,10 @@ class ModelFromPhotoPanel extends StatefulWidget {
   /// Called when the user taps a candidate. Null = candidates are not tappable.
   /// Tapping only asks to confirm; it never adopts the model by itself.
   final void Function(ModelCandidate candidate)? onPickCandidate;
+
+  /// Called with the candidates the panel is showing. The screen sends them to
+  /// the host, which refuses to bind a model that is not one of them.
+  final void Function(List<ModelCandidate> candidates)? onCandidates;
 
   @override
   State<ModelFromPhotoPanel> createState() => _ModelFromPhotoPanelState();
@@ -58,6 +63,7 @@ class _ModelFromPhotoPanelState extends State<ModelFromPhotoPanel> {
           _result = result;
           _busy = false;
         });
+        widget.onCandidates?.call(result.topThree);
       }
     } catch (e) {
       if (mounted) {

@@ -82,7 +82,14 @@ class QueueRuntimeReachTest {
         @Suppress("UNCHECKED_CAST")
         val rows = payload["rows"] as List<Map<String, Any?>>
         assertEquals(3, rows.size)
-        rows.forEach { assertEquals(QueueRowsBridge.KEYS + listOf("holdKind", "holdReason", "estimateBasisSends"), it.keys.toList()) }
+        // A row now also carries the user's own hold: heldByUser/heldReason (row 33), after the printer's
+        // holdKind/holdReason, so a job the user stopped and a job the printer stopped stay apart.
+        rows.forEach {
+            assertEquals(
+                QueueRowsBridge.KEYS + listOf("holdKind", "holdReason", "heldByUser", "heldReason", "estimateBasisSends"),
+                it.keys.toList()
+            )
+        }
         val byId = rows.associateBy { it["jobId"] }
         assertEquals("Office", byId[running]!!["printerName"])
         assertEquals(40, byId[running]!!["progressPercent"])
@@ -100,7 +107,10 @@ class QueueRuntimeReachTest {
         val payload = QueueRuntime.queueRowsPayload(emptyList(), emptyMap(), emptyMap(), 0L)
         @Suppress("UNCHECKED_CAST")
         val unsupported = (payload["unsupportedOperations"] as List<Map<String, Any?>>).map { it["operation"] }
-        assertEquals(listOf("PRIORITY", "SCHEDULE", "PAUSE"), unsupported)
+        // PAUSE is performed on this path now (PrintJobQueue.holdJob/releaseJob, row 33), so it is no
+        // longer named as an operation this path cannot honour.
+        assertEquals(listOf("PRIORITY", "SCHEDULE"), unsupported)
+        assertFalse(unsupported.contains("PAUSE"))
         assertFalse(unsupported.contains("CANCEL"))
     }
 

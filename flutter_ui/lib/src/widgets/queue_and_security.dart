@@ -232,13 +232,14 @@ class _QueuePanelState extends State<QueuePanel> {
             // user's own action; nothing here stops a job on its own.
             trailing: r.heldByUser
                 ? TextButton(
-                    key: ValueKey('queue-release-${r.jobId}'),
+                    // The held explanation keeps the `queue-hold-` key; these two are the controls.
+                    key: ValueKey('queue-release-action-${r.jobId}'),
                     onPressed: () => _release(r.jobId),
                     child: Text(qsText(lang, 'releaseAction')),
                   )
                 : r.state == 'QUEUED'
                     ? IconButton(
-                        key: ValueKey('queue-hold-${r.jobId}'),
+                        key: ValueKey('queue-hold-action-${r.jobId}'),
                         tooltip: qsText(lang, 'holdAction'),
                         icon: const Icon(Icons.pause_circle_outline),
                         onPressed: () => _hold(r.jobId),

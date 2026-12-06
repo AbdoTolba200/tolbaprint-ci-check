@@ -21,6 +21,7 @@ import '../models/network_trust.dart';
 import '../models/printer_location.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
+import '../models/model_match.dart';
 import '../models/screen_read.dart';
 import '../models/still_photo.dart';
 import '../models/recovery_plan.dart';
@@ -3135,15 +3136,25 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
-  /// `bindPrinterModel` (row 52.12) — binds a user-confirmed model to one
-  /// printer. ok:true only when the host read the row back and it matched;
-  /// this side re-checks the echoed model too.
+  /// `bindPrinterModel` (rows 52.11/52.12) — binds a user-confirmed model to
+  /// one printer. [candidates] is the list the photo screen displayed: the host
+  /// refuses a model that is not among them, so the sheet cannot save a model
+  /// nobody was shown. ok:true only when the host read the row back and it
+  /// matched; this side re-checks the echoed model too.
   Future<BridgeOpResult> bindPrinterModel(String printerId, String modelName,
-      {String modelProfileKey = ''}) async {
+      {String modelProfileKey = '', List<ModelCandidate> candidates = const []}) async {
     final outcome = await _invokeOp('bindPrinterModel', {
       'printerId': printerId,
       'modelName': modelName,
       'modelProfileKey': modelProfileKey,
+      'candidates': [
+        for (final c in candidates)
+          {
+            'modelId': c.modelName,
+            'name': c.modelName,
+            'confidence': c.confidence,
+          }
+      ],
     });
     if (!outcome.available) {
       return BridgeOpResult(

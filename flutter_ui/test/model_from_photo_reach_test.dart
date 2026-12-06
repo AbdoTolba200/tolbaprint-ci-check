@@ -83,6 +83,13 @@ void main() {
     expect(bound.length, 1);
     expect((bound.single as Map)['printerId'], 'p1');
     expect((bound.single as Map)['modelName'], 'Acme X100');
+    // 52.11: the host binds only a model the screen showed, so the candidates
+    // go with the confirm. Without them the host has nothing to check against.
+    final shown = (bound.single as Map)['candidates'] as List;
+    expect(shown.length, 2);
+    expect((shown[0] as Map)['modelId'], 'Acme X100');
+    expect((shown[1] as Map)['modelId'], 'Acme X200');
+    expect((shown[0] as Map)['confidence'], 0.8);
     expect(find.byKey(const Key('confirm-model-title')), findsNothing);
     expect(find.byKey(const Key('mfp-bound')), findsOneWidget);
   });
@@ -91,7 +98,11 @@ void main() {
     final path = await _photoFile(tester);
     await pumpPrinterDetails(tester, modelMatcher: const _TwoCandidates(), answers: {
       'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
-      'bindPrinterModel': (_) => {'ok': false, 'error': 'NOT_FOUND', 'message': 'No such printer'},
+      'bindPrinterModel': (_) => {
+            'ok': false,
+            'error': 'MODEL_NOT_A_CANDIDATE',
+            'message': 'الموديل المختار ليس أحد الاقتراحات'
+          },
     });
     await _openEntry(tester);
     await _takePhoto(tester);
@@ -100,6 +111,9 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm-model-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('confirm-model-error')), findsOneWidget);
+    expect(
+        tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data,
+        contains('ليس أحد الاقتراحات'));
     expect(find.byKey(const Key('mfp-bound')), findsNothing);
   });
 
@@ -154,6 +168,7 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm-model-confirm')));
     await tester.pumpAndSettle();
     expect((bound.single as Map)['modelName'], 'Epson EcoTank L3250');
+    expect(((bound.single as Map)['candidates'] as List).single['modelId'], 'Epson EcoTank L3250');
     expect(find.byKey(const Key('mfp-bound')), findsOneWidget);
   });
 

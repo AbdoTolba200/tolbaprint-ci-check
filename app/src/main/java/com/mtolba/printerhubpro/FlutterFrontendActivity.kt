@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import com.mtolba.printerhubpro.camera.ModelConfirmGate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1456,16 +1457,46 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?: error("printerId is required")
                 val modelName = call.argument<String>("modelName").orEmpty()
                 val modelKey = call.argument<String>("modelProfileKey").orEmpty()
-                when (val r = repo.bindPrinterModel(printerId, modelName, modelKey)) {
-                    is com.mtolba.printerhubpro.repo.ModelBindResult.Bound -> mapOf(
-                        "ok" to true,
-                        "boundModel" to r.device.catalogModelName,
-                    )
-                    is com.mtolba.printerhubpro.repo.ModelBindResult.Failed -> mapOf(
+                // 52.11: the screen sends the candidates it displayed, and only one of them can be confirmed.
+                // Without this the host binds any name it is handed, which is the state this row was in.
+                val shown = call.argument<List<Map<String, Any?>>>("candidates").orEmpty().mapNotNull { m ->
+                    val id = m["modelId"]?.toString()?.trim().orEmpty()
+                    if (id.isEmpty()) {
+                        null
+                    } else {
+                        ModelConfirmGate.Shown(
+                            modelId = id,
+                            name = m["name"]?.toString()?.takeIf { it.isNotBlank() } ?: id,
+                            confidence = (m["confidence"] as? Number)?.toFloat() ?: 0f,
+                            imageId = m["imageId"]?.toString()?.takeIf { it.isNotBlank() },
+                            imageIsExactModel = m["imageIsExactModel"] as? Boolean ?: false
+                        )
+                    }
+                }
+                when (val decision = ModelConfirmGate.confirm(printerId, modelName.trim(), shown)) {
+                    ModelConfirmGate.Outcome.NothingWasShown -> mapOf(
                         "ok" to false,
-                        "error" to r.code,
-                        "message" to r.message,
+                        "error" to "MODEL_CONFIRM_REQUIRED",
+                        "message" to "لا يمكن تثبيت موديل لم يظهر كاقتراح على شاشة التعرّف."
                     )
+                    ModelConfirmGate.Outcome.NotACandidate -> mapOf(
+                        "ok" to false,
+                        "error" to "MODEL_NOT_A_CANDIDATE",
+                        "message" to "الموديل المختار ليس أحد الاقتراحات التي عرضتها الشاشة؛ اعد التعرّف ثم اختر من الاقتراحات."
+                    )
+                    is ModelConfirmGate.Outcome.Linked -> when (
+                        val r = repo.bindPrinterModel(decision.deviceId, decision.modelId, modelKey)
+                    ) {
+                        is com.mtolba.printerhubpro.repo.ModelBindResult.Bound -> mapOf(
+                            "ok" to true,
+                            "boundModel" to r.device.catalogModelName,
+                        )
+                        is com.mtolba.printerhubpro.repo.ModelBindResult.Failed -> mapOf(
+                            "ok" to false,
+                            "error" to r.code,
+                            "message" to r.message,
+                        )
+                    }
                 }
             }
 
