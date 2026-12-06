@@ -334,6 +334,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         pages: pages,
         copies: copies,
         colorPages: color.contains('COLOR') ? pages : 0,
+        // 18.1: the paper type this job will print on. Only what the printer reported: an unreported
+        // type stays null so the estimate uses the generic price rather than a guessed type.
+        paperType: _payloadValue(widget.bridge.printDraft, 'mediaType'),
         paperCostPerSheet: widget.bridge.settings.paperCostPerSheet > 0
             ? widget.bridge.settings.paperCostPerSheet
             : null,

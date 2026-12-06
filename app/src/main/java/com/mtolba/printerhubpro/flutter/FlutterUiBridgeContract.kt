@@ -43,6 +43,15 @@ object FlutterUiBridgeContract {
     // travels with the plan, so the turn the user sees is the turn the job carries.
     const val METHOD_SET_PREVIEW_ROTATION = "setPreviewRotation"
     const val METHOD_GET_PRINT_SETUP_STATE = "getPrintSetupState"
+    /**
+     * Spec 18.1: the optional cost estimate for a job the user is confirming. Args: pages, copies,
+     * colorPages, paperType, paperCostPerSheet, pageCost, colorSurchargePerPage, tonerCostPerPercent,
+     * measuredTonerPercentPerPage, actualConsumptionMeasured, currency.
+     *
+     * [ARG_PAPER_TYPE] is the paper type this job will print on, as the printer reported it. It is what
+     * lets a price the user entered for that type be used instead of the generic sheet price; with no
+     * price for the type the estimate falls back to the generic one and never borrows another type's.
+     */
     const val METHOD_ESTIMATE_PRINT_COST = "estimatePrintCost"
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
     const val METHOD_CANCEL_JOB = "cancelJob"
@@ -117,6 +126,8 @@ object FlutterUiBridgeContract {
     const val ARG_COLLATE = "collate"
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
     const val ARG_COPIES = "copies"
+    /** Spec 18.1: the job's paper type, as reported by the printer. Absent means the type is unknown. */
+    const val ARG_PAPER_TYPE = "paperType"
 
     /**
      * The stable codes the UI may receive, in one place.

@@ -2252,6 +2252,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required int pages,
     required int copies,
     int colorPages = 0,
+    String? paperType,
     double? paperCostPerSheet,
     double? pageCost,
     double? colorSurchargePerPage,
@@ -2269,6 +2270,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'pages': pages,
         'copies': copies,
         'colorPages': colorPages,
+        if (paperType != null && paperType.trim().isNotEmpty)
+          'paperType': paperType.trim(),
         if (paperCostPerSheet != null) 'paperCostPerSheet': paperCostPerSheet,
         if (pageCost != null) 'pageCost': pageCost,
         if (colorSurchargePerPage != null)
