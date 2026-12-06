@@ -6838,6 +6838,44 @@ class PrinterRepository(
         }
         stopServiceProgress()
     }
+    /**
+     * Spec 8.30-8.32: the Office route note the screen prints before sending.
+     *
+     * It is the decision the send itself makes, not a second opinion: the same protocol resolution
+     * (the settings' last protocol through the same fallback sequence the submit uses, first candidate)
+     * and the same OfficePrintPlan.route. The screen prints [note] verbatim and derives nothing from
+     * extension lists of its own, so what it promises and what the job does cannot drift apart.
+     * An empty printer id is answered, never guessed: no printer means no promise.
+     */
+    fun officeRouteNote(fileName: String, printerId: String?): Map<String, Any?> {
+        val printer = printerId?.trim().orEmpty().takeIf { it.isNotEmpty() }
+            ?.let { id -> printers.first().firstOrNull { it.id == id } }
+            ?: return mapOf(
+                "ok" to false,
+                "code" to "PRINTER_NOT_SELECTED",
+                "route" to "NOT_OFFICE",
+                "note" to ""
+            )
+        val currentSettings = settings.first()
+        val selected = PrinterProtocol.entries.firstOrNull {
+            it.name.equals(currentSettings.lastJobProtocol.trim(), ignoreCase = true)
+        } ?: PrinterProtocol.AUTO
+        val first = fallbackSequence(printer, selected, currentSettings.vendorFallbackEnabled)
+            .firstOrNull() ?: selected
+        val decided = com.mtolba.printerhubpro.printing.OfficePrintPlan.route(
+            name = fileName,
+            protocol = first,
+            isNetwork = printer.jobTransport() == JobTransport.NETWORK,
+            advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson)
+        )
+        return mapOf(
+            "ok" to true,
+            "route" to com.mtolba.printerhubpro.printing.OfficePrintPlan.routeName(decided),
+            "note" to com.mtolba.printerhubpro.printing.OfficePrintPlan.noteFor(decided),
+            "protocol" to first.name
+        )
+    }
+
     private fun sendFileByProtocol(
         printer: PrinterDevice,
         protocol: PrinterProtocol,

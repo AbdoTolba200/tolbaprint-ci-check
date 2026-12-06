@@ -110,4 +110,59 @@ class OfficePrintPlanTest {
         assertTrue(src.contains("nativeMime ?: guessMimeType(name, bytes)"))
         assertTrue(!src.contains("UnsupportedOfficeFormat.parse"))
     }
+
+
+    /** Gradle runs unit tests from app/, a plain checkout runs them from the repository root. */
+    private fun source(relative: String): File =
+        listOf(relative, "app/../$relative", "app/$relative").map(::File).firstOrNull { it.isFile }
+            ?: error("guard must load $relative from ${File(".").absolutePath}")
+
+    @Test
+    fun `the route and the note are the same decision prepare makes`() {
+        // Native: the printer advertised the MIME, so the route is the original bytes and the note
+        // is the one the job will carry.
+        val nativeRoute = OfficePrintPlan.route("q3.xlsx", PrinterProtocol.IPP, true, listOf(xlsxMime))
+        assertTrue(nativeRoute is OfficePrintPlan.Route.Native)
+        assertEquals(OfficePrintPlan.NATIVE_NOTE, OfficePrintPlan.noteFor(nativeRoute))
+        val nativePlan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf(xlsxMime))
+        nativePlan as OfficePrintPlan.Plan.Native
+        assertEquals(OfficePrintPlan.noteFor(nativeRoute), nativePlan.jobMessage)
+
+        // Text: the printer did not advertise it, so the note and the job both say text only.
+        val textRoute = OfficePrintPlan.route("q3.xlsx", PrinterProtocol.RAW, true, listOf("application/pdf"))
+        assertTrue(textRoute is OfficePrintPlan.Route.Text)
+        assertEquals(OfficePrintPlan.TEXT_NOTE, OfficePrintPlan.noteFor(textRoute))
+        val textPlan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf("application/pdf"))
+        textPlan as OfficePrintPlan.Plan.Text
+        assertEquals(OfficePrintPlan.noteFor(textRoute), textPlan.jobMessage)
+    }
+
+    @Test
+    fun `a file that is not an Office document carries no note`() {
+        val route = OfficePrintPlan.route("photo.jpg", PrinterProtocol.IPP, true, emptyList())
+        assertTrue(route is OfficePrintPlan.Route.NotOffice)
+        assertEquals("", OfficePrintPlan.noteFor(route))
+        assertEquals("NOT_OFFICE", OfficePrintPlan.routeName(route))
+        assertTrue(
+            OfficePrintPlan.prepare("photo.jpg", byteArrayOf(1, 2, 3), PrinterProtocol.IPP, true, emptyList())
+                is OfficePrintPlan.Plan.NotOffice
+        )
+    }
+
+    @Test
+    fun `the office note crosses the bridge instead of being composed on the screen`() {
+        val contract = source("src/main/java/com/mtolba/printerhubpro/flutter/FlutterUiBridgeContract.kt").readText()
+        assertTrue(contract.contains("const val METHOD_OFFICE_ROUTE_NOTE = \"officeRouteNote\""))
+        val activity = source("src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt").readText()
+        assertTrue(activity.contains("FlutterUiBridgeContract.METHOD_OFFICE_ROUTE_NOTE ->"))
+        assertTrue(activity.contains("repo.officeRouteNote("))
+        val repo = source("src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt").readText()
+        assertTrue(repo.contains("fun officeRouteNote("))
+        assertTrue(repo.contains("OfficePrintPlan.route("))
+        val bridge = source("flutter_ui/lib/src/bridge/tolba_bridge.dart").readText()
+        assertTrue(bridge.contains("'officeRouteNote'"))
+        assertTrue(bridge.contains("Future<void> refreshOfficeNote("))
+        val screen = source("flutter_ui/lib/src/screens/print_source_screen.dart").readText()
+        assertTrue(screen.contains("widget.bridge.officeNote"))
+    }
 }

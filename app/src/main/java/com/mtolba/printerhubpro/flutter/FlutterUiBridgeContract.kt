@@ -428,6 +428,14 @@ object FlutterUiBridgeContract {
      * host checks, not a step the screen is trusted to remember.
      */
     const val METHOD_RESEND_UNCERTAIN_UNITS = "resendUncertainUnits"
+    /**
+     * Spec 8.30-8.32: officeRouteNote(fileName, printerId) -> {ok:true, route, note, protocol} or
+     * {ok:false, code:"PRINTER_NOT_SELECTED", route:"NOT_OFFICE", note:""}. The host makes the decision
+     * (OfficePrintPlan.route, the same one the send takes) and hands back its own sentence; the screen
+     * prints [note] verbatim and composes nothing from extension lists of its own.
+     */
+    const val METHOD_OFFICE_ROUTE_NOTE = "officeRouteNote"
+
     const val METHOD_SET_PRINTER_PLAINTEXT_ALLOWANCE = "setPrinterPlaintextAllowance"
 
     // B4 batch 6b/7: send freeze, replacement links, thermal passthrough, release description.

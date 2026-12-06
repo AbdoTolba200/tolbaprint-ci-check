@@ -26,6 +26,54 @@ object OfficePrintPlan {
         data class Refused(val reason: String, val message: String) : Plan()
     }
 
+    /**
+     * The route decision on its own: what this build will do with this file on this printer, decided
+     * without reading the bytes. [prepare] is this same decision plus the extraction, so the sentence
+     * the screen shows and the sentence the job carries can never come from two different decisions.
+     */
+    sealed class Route {
+        object NotOffice : Route()
+        data class Native(val mime: String) : Route()
+        object Text : Route()
+        data class Refused(val reason: String, val message: String) : Route()
+    }
+
+    fun route(
+        name: String,
+        protocol: PrinterProtocol,
+        isNetwork: Boolean,
+        advertised: List<String>
+    ): Route {
+        val fmt = FORMATS[extOf(name)] ?: return Route.NotOffice
+        val advertisesIt = advertised.any { it.equals(fmt.mime, ignoreCase = true) }
+        if (protocol == PrinterProtocol.IPP && isNetwork && advertisesIt) {
+            return Route.Native(fmt.mime)
+        }
+        if (!fmt.hasExtractor) {
+            return Route.Refused(
+                "NO_EXTRACTOR_FOR_" + extOf(name).uppercase(Locale.US),
+                "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX)."
+            )
+        }
+        return Route.Text
+    }
+
+    /** The one sentence for a route; "" when the file is not an Office file at all. */
+    fun noteFor(route: Route): String = when (route) {
+        is Route.NotOffice -> ""
+        is Route.Native -> NATIVE_NOTE
+        is Route.Text -> TEXT_NOTE
+        is Route.Refused -> route.message
+    }
+
+    /** Stable name for the bridge payload, so a report can say which route the screen was shown. */
+    fun routeName(route: Route): String = when (route) {
+        is Route.NotOffice -> "NOT_OFFICE"
+        is Route.Native -> "NATIVE"
+        is Route.Text -> "TEXT"
+        is Route.Refused -> "REFUSED"
+    }
+
     private data class Fmt(val mime: String, val kind: DocumentTypeRouter.Kind, val hasExtractor: Boolean, val label: String)
 
     private val FORMATS: Map<String, Fmt> = mapOf(
@@ -64,15 +112,12 @@ object OfficePrintPlan {
         advertised: List<String>
     ): Plan {
         val fmt = FORMATS[extOf(name)] ?: return Plan.NotOffice
-        val advertisesIt = advertised.any { it.equals(fmt.mime, ignoreCase = true) }
-        if (protocol == PrinterProtocol.IPP && isNetwork && advertisesIt) {
-            return Plan.Native(fmt.mime, NATIVE_NOTE)
-        }
-        if (!fmt.hasExtractor) {
-            return Plan.Refused(
-                "NO_EXTRACTOR_FOR_" + extOf(name).uppercase(Locale.US),
-                "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX)."
-            )
+        // One decision: the route the screen's note comes from is the route the job takes.
+        when (val decided = route(name, protocol, isNetwork, advertised)) {
+            Route.NotOffice -> return Plan.NotOffice
+            is Route.Native -> return Plan.Native(decided.mime, NATIVE_NOTE)
+            is Route.Refused -> return Plan.Refused(decided.reason, decided.message)
+            Route.Text -> Unit
         }
         val result = if (extOf(name) == "docx") {
             val d = DocxTextExtractor.extractText(bytes)

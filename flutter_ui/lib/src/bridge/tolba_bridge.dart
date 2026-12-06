@@ -209,6 +209,43 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   String? get selectedJobId => _selectedJobId;
   String? get selectedPrintSource => _selectedPrintSource;
   PreviewStateVm get preview => _preview;
+
+  /// 8.30: the host's own Office route note for the file on screen, printed verbatim by the screen.
+  /// Empty when the file is not an Office file, when no printer is selected, or when the host could
+  /// not answer - the screen then keeps its own message and this class invents nothing.
+  String _officeNote = '';
+  String _officeRoute = '';
+  String get officeNote => _officeNote;
+  String get officeRoute => _officeRoute;
+
+  /// 8.30: ask the host for the Office route note of [fileName] on the selected printer. The host
+  /// makes the decision (the same one the send makes); this class never derives a sentence from an
+  /// extension list of its own.
+  Future<void> refreshOfficeNote(String fileName) async {
+    final printerId = _selectedPrinterId ?? '';
+    var note = '';
+    var route = '';
+    if (fileName.isNotEmpty && printerId.isNotEmpty && !kIsWeb) {
+      try {
+        final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'officeRouteNote',
+          {'fileName': fileName, 'printerId': printerId},
+        );
+        if (raw != null && raw['ok'] == true) {
+          note = (raw['note'] as String?) ?? '';
+          route = (raw['route'] as String?) ?? '';
+        }
+      } catch (_) {
+        note = '';
+        route = '';
+      }
+    }
+    if (note == _officeNote && route == _officeRoute) return;
+    _officeNote = note;
+    _officeRoute = route;
+    _scheduleNotify();
+  }
+
   Map<String, dynamic> get printDraft => Map<String, dynamic>.from(_printDraft);
 
   Uri _apiUri(String path) {
@@ -832,6 +869,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
     _selectedPrinterId = printerId;
     _scheduleNotify();
+    // 8.30: the Office route note is the selected printer's, so a selection change asks again
+    // instead of leaving the previous printer's sentence on screen.
+    final officeFile = _preview.fileName;
+    if (officeFile.isNotEmpty) {
+      unawaited(refreshOfficeNote(officeFile));
+    }
   }
 
   /// Exact-id lookup. Unknown/empty ids return null — callers must handle the

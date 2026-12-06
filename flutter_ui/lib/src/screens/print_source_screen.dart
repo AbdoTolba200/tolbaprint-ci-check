@@ -34,6 +34,9 @@ class PrintSourceScreen extends StatefulWidget {
 class _PrintSourceScreenState extends State<PrintSourceScreen> {
   bool _picking = false;
 
+  /// 8.30: the file the host's Office route note was last asked for.
+  String _notedFile = '';
+
   /// 50.2: reuse the last document in one tap instead of the four-step path.
   Future<void> _useLast() async {
     if (_picking) return;
@@ -113,6 +116,15 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
     final preview = widget.bridge.preview;
     final known = widget.bridge.previewKnown;
     final hasSource = preview.hasSource;
+    // 8.30: the Office route sentence is the host's, asked for when the file changes. The ask is
+    // post-frame so build stays pure and no channel call happens inside it.
+    final currentFile = preview.fileName;
+    if (currentFile != _notedFile) {
+      _notedFile = currentFile;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.bridge.refreshOfficeNote(currentFile);
+      });
+    }
 
     return SafeArea(
       child: ListView(
@@ -249,11 +261,16 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         documentFormats: targetPrinter?.documentFormats ?? const [],
                         mimeType: preview.mimeType,
                       );
+                      // 8.30: when the host answered with its own Office route sentence, that is
+                      // what the screen shows, verbatim. The screen's own reading of the extension
+                      // is only the fallback for a file the host has no note for.
+                      final hostNote = widget.bridge.officeNote;
+                      final shownNote = hostNote.isNotEmpty ? hostNote : support.message;
                       final blocked = support.level == DocumentSupport.unsupported;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (support.message.isNotEmpty) ...[
+                          if (shownNote.isNotEmpty) ...[
                             const SizedBox(height: 12),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -266,7 +283,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    support.message,
+                                    shownNote,
                                     key: const ValueKey('source-support-message'),
                                     style: Theme.of(context).textTheme.bodySmall,
                                   ),

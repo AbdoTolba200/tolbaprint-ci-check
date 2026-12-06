@@ -2385,6 +2385,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // 8.30-8.32 office note: the sentence the screen shows is the host's own route decision,
+            // never the screen's reading of an extension list. Same resolution as the send, so the
+            // promise and the job cannot drift apart.
+            FlutterUiBridgeContract.METHOD_OFFICE_ROUTE_NOTE -> respondAsync(result) {
+                repo.officeRouteNote(
+                    fileName = call.argument<String>("fileName").orEmpty(),
+                    printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                )
+            }
+
             // 33.1/33.2/33.3: the rows come from the process-wide queue and its one scheduler (QueueRuntime), so the
             // estimates are the scheduler's and the operations this path cannot honour are named. The percentage
             // still comes from the repository's own rows, the one place that computes it.
