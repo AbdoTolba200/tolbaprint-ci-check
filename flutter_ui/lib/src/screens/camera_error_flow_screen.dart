@@ -6,6 +6,8 @@ import '../bridge/tolba_bridge.dart';
 import '../models/screen_read.dart';
 import '../models/still_photo.dart';
 import '../theme/app_theme.dart';
+import '../widgets/fault_read_panel.dart';
+import '../widgets/printer_error_fault_matcher.dart';
 import '../widgets/still_cropper.dart';
 import 'camera_error_reader_screen.dart';
 import 'camera_strings.dart';
@@ -234,29 +236,65 @@ class _CameraErrorFlowScreenState extends State<CameraErrorFlowScreen> {
         ));
       case _Stage.saved:
         final s = _saved!;
+        final read = _read;
+        final confidence = _readConfidence(read);
+        if (read != null && confidence != null) {
+          // Rows 52.6/52.7/52.8: the reader gave a confidence for the text it
+          // produced, so the panel can decide whether that text may be read as a
+          // code at all and, when it can, ask the maker's table what it means.
+          return _frame(ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _stillHeader(s),
+              const SizedBox(height: 12),
+              FaultReadPanel(
+                read: FaultScreenRead(rawText: read.text, readConfidence: confidence),
+                matcher: const PrinterErrorTableMatcher(),
+                lang: widget.lang,
+                onRetake: _capture,
+              ),
+            ],
+          ));
+        }
         return CameraErrorReaderScreen(
-          view: _viewFor(_read),
+          view: _viewFor(read),
           lang: widget.lang,
           onRetake: _capture,
-          header: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(_t('stillSaved'), style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Image.file(
-                File(s.path),
-                key: const Key('cameraErr.still'),
-                height: 200,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Text(_t('failGeneric')),
-              ),
-              const SizedBox(height: 4),
-              Text(s.path.split('/').last, key: const Key('cameraErr.stillName')),
-            ],
-          ),
+          header: _stillHeader(s),
         );
     }
   }
+
+  /// The reader's own confidence in the text it returned, or null when it gave
+  /// none for any line. The fault panel needs one number to decide whether a
+  /// read may be interpreted, so a read without it keeps the raw-text view
+  /// instead of being called unclear on a guess.
+  double? _readConfidence(ScreenReadResult? r) {
+    if (r == null || r.kind != ScreenReadKind.read) return null;
+    var best = 0.0;
+    for (final line in r.lines) {
+      if (line.confidence > best) best = line.confidence;
+    }
+    return best > 0 ? best : null;
+  }
+
+  /// The saved still and its file name, shown above whatever the read came to.
+  Widget _stillHeader(CroppedStill s) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_t('stillSaved'), style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Image.file(
+            File(s.path),
+            key: const Key('cameraErr.still'),
+            height: 200,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => Text(_t('failGeneric')),
+          ),
+          const SizedBox(height: 4),
+          Text(s.path.split('/').last, key: const Key('cameraErr.stillName')),
+        ],
+      );
 
   Widget _message(Key key, String text) => Padding(
         padding: const EdgeInsets.all(24),
