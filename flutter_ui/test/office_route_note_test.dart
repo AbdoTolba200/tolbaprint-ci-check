@@ -127,8 +127,10 @@ void main() {
     bridge.selectPrinter('p1');
 
     await tester.pumpWidget(harness(bridge));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    // StaggeredEntrance schedules its own entrance timers (up to 300ms of stagger plus a 180ms
+    // animation), so pump past them or the binding fails the test for a pending timer rather than
+    // for anything this test asserts.
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text(hostNativeNote), findsOneWidget);
     expect(find.text(screenOwnSheetsNote), findsNothing);
@@ -149,8 +151,10 @@ void main() {
     bridge.selectPrinter('p1');
 
     await tester.pumpWidget(harness(bridge));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    // StaggeredEntrance schedules its own entrance timers (up to 300ms of stagger plus a 180ms
+    // animation), so pump past them or the binding fails the test for a pending timer rather than
+    // for anything this test asserts.
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text(screenOwnSheetsNote), findsOneWidget);
     expect(find.text(hostNativeNote), findsNothing);

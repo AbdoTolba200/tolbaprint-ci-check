@@ -166,7 +166,9 @@ void main() {
       'getQueueRows': {'rows': [_row('j1', conf: 'ESTIMATED', starts: 60000, finishes: 180000)]},
     });
     expect(find.byKey(const ValueKey('queue-j1')), findsOneWidget);
-    expect(find.text('Finishes in 3 min (estimate)'), findsOneWidget);
+    // 33.2: an estimated duration now says "about" in the number itself instead of carrying a
+    // bolted-on "(estimate)"; the label moved into the phrasing, which is the accepted change.
+    expect(find.text('Finishes in about 3 min'), findsOneWidget);
     expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsNothing);
   });
 
