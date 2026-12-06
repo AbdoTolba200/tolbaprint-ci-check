@@ -234,6 +234,12 @@ object FlutterUiBridgeContract {
     /** Print arguments. One constant, so a reader and a writer cannot drift on the spelling. */
     const val ARG_PRINTER_IDS = "printerIds"
     const val ARG_JOB_ID = "jobId"
+
+    // Spec 33.1: a job the user holds and releases. The hold is only ever set by these two calls, so a
+    // job is never held unless a person asked for it.
+    const val METHOD_HOLD_PRINT_JOB = "holdPrintJob"
+    const val METHOD_RELEASE_PRINT_JOB = "releasePrintJob"
+    const val ARG_HOLD_REASON = "holdReason"
     const val ARG_FILE_URI = "fileUri"
     const val ARG_PAGE = "page"
     const val ARG_INDEX = "index"

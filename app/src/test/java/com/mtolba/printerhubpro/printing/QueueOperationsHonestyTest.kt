@@ -42,7 +42,9 @@ class QueueOperationsHonestyTest {
                 n.contains("schedulejob") || n.contains("reschedule")
         }
         val refused = PrintQueueScheduler.Operation.values().filter { it !in QueueRuntime.supportedOperations }
-        assertTrue("fixture guard: PAUSE, PRIORITY and SCHEDULE are refused", refused.size == 3)
+        // PAUSE left this list when the queue gained the user's own hold: it is performed now, so offering
+        // it is honest. PRIORITY and SCHEDULE are still refused and must stay named here.
+        assertTrue("fixture guard: PRIORITY and SCHEDULE are refused", refused.size == 2)
         assertEquals("an entry point exists for a refused operation: update supportedOperations: $offending", emptyList<String>(), offending)
     }
 
@@ -50,7 +52,7 @@ class QueueOperationsHonestyTest {
         val payload = QueueRuntime.queueRowsPayload(emptyList(), emptyMap(), emptyMap(), 0L)
         @Suppress("UNCHECKED_CAST")
         val unsupported = payload["unsupportedOperations"] as List<Map<String, Any?>>
-        assertEquals(listOf("PRIORITY", "SCHEDULE", "PAUSE"), unsupported.map { it["operation"] })
+        assertEquals(listOf("PRIORITY", "SCHEDULE"), unsupported.map { it["operation"] })
         unsupported.forEach {
             assertEquals("OPERATION_UNSUPPORTED_${it["operation"]}", it["code"])
             assertFalse("a reason must come with the code", (it["reason"] as? String).isNullOrBlank())

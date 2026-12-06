@@ -1742,6 +1742,43 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Spec 33.1: holds one waiting job until the user releases it. True only when the queue took the
+  /// hold; a job that is already running refuses rather than reporting a hold it did not take.
+  Future<bool> holdPrintJob(String jobId, String reason) async {
+    if (kIsWeb || jobId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('holdPrintJob', {
+        'jobId': jobId,
+        'holdReason': reason,
+      });
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Spec 33.1: releases a job the user held, so it waits its turn again. True only when it was held.
+  Future<bool> releasePrintJob(String jobId) async {
+    if (kIsWeb || jobId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'releasePrintJob',
+        {'jobId': jobId},
+      );
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Forgets the place for one printer. True when the host removed one.
   Future<bool> clearPrinterPlace(String printerId) async {
     if (kIsWeb || printerId.isEmpty) return false;

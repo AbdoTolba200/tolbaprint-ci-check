@@ -32,6 +32,8 @@ class QueueRowVm {
     required this.confidence,
     this.holdKind = '',
     this.holdReason = '',
+    this.heldByUser = false,
+    this.heldReason,
     this.refusals = const [],
     this.estimateBasisSends,
   });
@@ -52,6 +54,11 @@ class QueueRowVm {
   final String holdKind;
   final String holdReason;
 
+  /// Spec 33.1: the user held this job themselves. A job they stopped is never shown as stuck, and it
+  /// always carries the reason they gave plus a release control.
+  final bool heldByUser;
+  final String? heldReason;
+
   /// Operations the host refused for this row (33.3), each with the code and reason it sent. Empty when the host sent none.
   final List<QueueRefusalVm> refusals;
 
@@ -63,6 +70,9 @@ class QueueRowVm {
   final int? estimateBasisSends;
 
   static int? _i(Object? v) => v is num ? v.toInt() : null;
+
+  /// The reason the user held this job, or null when they did not hold it. Never an empty claim.
+  String? get userHoldReason => heldByUser ? (heldReason ?? '') : null;
 
   factory QueueRowVm.fromMap(Map<dynamic, dynamic> m) {
     final p = _i(m['progressPercent']);
@@ -82,6 +92,11 @@ class QueueRowVm {
       confidence: estimateConfidenceFrom(m['estimateConfidence']),
       holdKind: '${m['holdKind'] ?? ''}',
       holdReason: '${m['holdReason'] ?? ''}',
+      // Only the host's own true is a hold: an absent or unreadable field is "not held", never a guess.
+      heldByUser: m['heldByUser'] == true,
+      heldReason: (m['heldReason']?.toString().trim().isEmpty ?? true)
+          ? null
+          : m['heldReason'].toString().trim(),
       refusals: queueRefusalsFrom(m['unsupportedOperations']),
       estimateBasisSends: _i(m['estimateBasisSends']),
     );

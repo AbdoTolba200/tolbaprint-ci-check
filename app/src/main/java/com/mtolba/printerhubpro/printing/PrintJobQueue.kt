@@ -84,6 +84,13 @@ class PrintJobQueue(
     private val frozenPrinters = LinkedHashMap<String, String>()
     /** When a freeze lapses on its own. A printer absent from this map is frozen until someone lifts it. */
     private val frozenUntilMs = HashMap<String, Long>()
+
+    /**
+     * The user's own hold on a waiting job, with the reason they gave. A hold exists only because the
+     * user asked for one: no path in the queue infers it, and a job is never held by default. The
+     * reason travels with the row, so a held job is never a job that looks stuck for no reason.
+     */
+    private val jobHoldReasons = LinkedHashMap<String, String>()
     private var seq = 0L
 
     /** Returns false when [id] already exists (idempotent enqueue). */
@@ -200,6 +207,8 @@ class PrintJobQueue(
     fun retry(id: String): Boolean = synchronized(lock) {
         val j = jobs[id] ?: return false
         if (j.state != QueuedJobState.FAILED) return false
+        // A retried job is waiting again, so a hold recorded before the failure no longer applies.
+        jobHoldReasons.remove(id)
         jobs[id] = j.copy(
             state = QueuedJobState.QUEUED,
             attempts = (j.attempts ?: 0) + 1,
@@ -215,8 +224,44 @@ class PrintJobQueue(
         val j = jobs[id] ?: return false
         if (j.state != QueuedJobState.QUEUED && j.state != QueuedJobState.PAUSED) return false
         jobs[id] = j.copy(state = QueuedJobState.CANCELED)
+        // A cancelled job is not held any more: a reason for a job that no longer exists would outlive it.
+        jobHoldReasons.remove(id)
         true
     }
+
+    /**
+     * Holds one waiting job until the user releases it.
+     *
+     * Only an explicit user action may call this - nothing in the queue holds a job on its own - and a
+     * blank reason is refused, so a held job always has something to say about why it is not moving.
+     * Returns false for a job that is not waiting: a running job is already on the wire.
+     */
+    fun holdJob(id: String, reason: String): Boolean = synchronized(lock) {
+        if (reason.isBlank()) return false
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.QUEUED) return false
+        jobs[id] = j.copy(state = QueuedJobState.PAUSED)
+        jobHoldReasons[id] = reason
+        true
+    }
+
+    /**
+     * Releases a job the user held. False when it was not held by the user, so a release is never a
+     * silent success and a printer pause is never lifted by a job control.
+     */
+    fun releaseJob(id: String): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.PAUSED || !jobHoldReasons.containsKey(id)) return false
+        jobs[id] = j.copy(state = QueuedJobState.QUEUED)
+        jobHoldReasons.remove(id)
+        true
+    }
+
+    /** Why the user held [id], or null when no hold is recorded for it. */
+    fun jobHoldReason(id: String): String? = synchronized(lock) { jobHoldReasons[id] }
+
+    /** Every recorded hold, for the queue rows. A copy: the caller reads it outside the lock. */
+    fun jobHoldReasons(): Map<String, String> = synchronized(lock) { jobHoldReasons.toMap() }
 
     fun pauseJob(id: String): Boolean = move(id, QueuedJobState.QUEUED, QueuedJobState.PAUSED)
     fun resumeJob(id: String): Boolean = move(id, QueuedJobState.PAUSED, QueuedJobState.QUEUED)
@@ -295,6 +340,8 @@ class PrintJobQueue(
         val j = jobs[id] ?: return false
         if (j.state != from) return false
         jobs[id] = j.copy(state = to)
+        // The reason belongs to the held state only: any move out of it forgets the reason with it.
+        if (to != QueuedJobState.PAUSED) jobHoldReasons.remove(id)
         true
     }
 }

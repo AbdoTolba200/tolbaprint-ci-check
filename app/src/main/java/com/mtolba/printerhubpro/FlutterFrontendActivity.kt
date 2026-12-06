@@ -2294,8 +2294,25 @@ class FlutterFrontendActivity : FlutterActivity() {
                     printerNames = names,
                     percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
                     nowMs = System.currentTimeMillis(),
-                    holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs)
+                    holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs),
+                    jobHolds = queue.jobHoldReasons()
                 )
+            }
+
+            // Spec 33.1: the user holds one waiting job, or releases one they held. The reason is required
+            // by the queue, so a held job always carries one; a job that is not waiting refuses rather than
+            // reporting a hold it did not take.
+            FlutterUiBridgeContract.METHOD_HOLD_PRINT_JOB -> respondAsync(result) {
+                val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID).orEmpty()
+                val reason = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_REASON).orEmpty()
+                val queue = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue
+                mapOf("ok" to queue.holdJob(jobId, reason))
+            }
+
+            FlutterUiBridgeContract.METHOD_RELEASE_PRINT_JOB -> respondAsync(result) {
+                val jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID).orEmpty()
+                val queue = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue
+                mapOf("ok" to queue.releaseJob(jobId))
             }
 
             // 33.5: what the last health pass said, or ok=false NOT_MEASURED_YET when none has run. Never "healthy" by absence.

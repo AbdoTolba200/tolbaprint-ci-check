@@ -25,7 +25,16 @@ object QueueRuntime {
      * What the app's queue path can actually do for a job today: cancel. There is no bridge method for pausing,
      * re-prioritising or scheduling a queued job, so those are reported as unsupported instead of offered.
      */
-    val supportedOperations: Set<PrintQueueScheduler.Operation> = setOf(PrintQueueScheduler.Operation.CANCEL)
+    /**
+     * 33.3: what this path can actually do to a queued job. CANCEL was the only one until the user's own
+     * hold existed; PAUSE is now performed here too - [PrintJobQueue.holdJob] and
+     * [PrintJobQueue.releaseJob] stop one waiting job and start it again - so it is declared instead of
+     * being offered as a refusal the user cannot act on.
+     */
+    val supportedOperations: Set<PrintQueueScheduler.Operation> = setOf(
+        PrintQueueScheduler.Operation.CANCEL,
+        PrintQueueScheduler.Operation.PAUSE
+    )
 
     /** Why a printer's queued jobs are not starting. [reason] is the text the freezer gave, or null. */
     data class PrinterHold(val kind: String, val reason: String?)
@@ -127,7 +136,9 @@ object QueueRuntime {
         printerNames: Map<String, String>,
         percents: Map<String, Int>,
         nowMs: Long,
-        holds: Map<String, PrinterHold> = emptyMap()
+        holds: Map<String, PrinterHold> = emptyMap(),
+        /** The user's own holds, by job id. A hold the user set is not a printer pause and must not read as one. */
+        jobHolds: Map<String, String> = emptyMap()
     ): Map<String, Any?> = mapOf(
         "ok" to true,
         // holdKind/holdReason say why a queued job is not starting (34.13): the printer is frozen or paused.
@@ -137,9 +148,14 @@ object QueueRuntime {
             // estimateBasisSends: how many recent sends to this printer the wait stands on. 0 says no send has finished
             // since the app started, which is why the wait is not estimated. Null when the job has its own duration.
             val own = (row["jobId"] as? String)?.let { durationsMs.containsKey(it) } == true
+            val rowJobId = row["jobId"] as? String
             row + mapOf(
                 "holdKind" to hold?.kind,
                 "holdReason" to hold?.reason,
+                // heldByUser/heldReason: a job the user stopped, with their own reason, so the row can say
+                // why it is not moving and offer the release. Null means no user hold, never "no reason".
+                "heldByUser" to (rowJobId != null && jobHolds.containsKey(rowJobId)),
+                "heldReason" to rowJobId?.let { jobHolds[it] },
                 "estimateBasisSends" to if (own) null else sendSampleCount(row["printerId"] as String)
             )
         },

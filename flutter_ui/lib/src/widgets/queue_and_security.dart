@@ -29,6 +29,11 @@ const Map<String, Map<String, String>> _qs = {
   },
   'holdFrozen': {'ar': 'ينتظر: الطابعة مجمّدة', 'en': 'Waiting: the printer is frozen'},
   'holdPaused': {'ar': 'ينتظر: الطابعة متوقفة مؤقتًا', 'en': 'Waiting: the printer is paused'},
+  'holdByUser': {'ar': 'أوقفتها بنفسك', 'en': 'Held by you'},
+  'holdAction': {'ar': 'إيقاف', 'en': 'Hold'},
+  'releaseAction': {'ar': 'استئناف', 'en': 'Release'},
+  'holdRefused': {'ar': 'لم نتمكن من إيقاف المهمة.', 'en': 'The job could not be held.'},
+  'releaseRefused': {'ar': 'لم نتمكن من استئناف المهمة.', 'en': 'The job could not be released.'},
   'suggest': {'ar': 'اقتراح: طابعة أنسب لهذه المهمة', 'en': 'Suggestion: a better-fitting printer for this job'},
   'suggestNote': {'ar': 'لم يُنقل شيء.', 'en': 'Nothing was moved.'},
   'needsMissing': {'ar': 'متطلبات المهمة غير مسجلة؛ لا اقتراح.', 'en': 'The job\'s needs were not recorded; no suggestion.'},
@@ -164,6 +169,42 @@ class _QueuePanelState extends State<QueuePanel> {
     ];
   }
 
+  /// Spec 33.1: the queue's own hold, from the row's control. Nothing here holds a job on its own - the
+  /// only caller is the button - and the rows are re-read afterwards so the screen shows what the queue
+  /// actually did rather than what was asked for.
+  Future<void> _hold(String jobId) async {
+    final ok = await widget.bridge.holdPrintJob(jobId, qsText(widget.lang, 'holdByUser'));
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(qsText(widget.lang, 'holdRefused'))),
+      );
+      return;
+    }
+    await _reloadRows();
+  }
+
+  Future<void> _release(String jobId) async {
+    final ok = await widget.bridge.releasePrintJob(jobId);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(qsText(widget.lang, 'releaseRefused'))),
+      );
+      return;
+    }
+    await _reloadRows();
+  }
+
+  Future<void> _reloadRows() async {
+    final s = await widget.bridge.getQueueSnapshot();
+    if (!mounted || s == null) return;
+    setState(() {
+      _rows = s.rows;
+      _refusals = s.refusals;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final rows = _rows;
@@ -187,6 +228,22 @@ class _QueuePanelState extends State<QueuePanel> {
           ListTile(
             key: ValueKey('queue-${r.jobId}'),
             title: BidiText('${r.printerName} · ${r.state}'),
+            // Spec 33.1: a held job carries its own release, and a waiting job can be held. Both are the
+            // user's own action; nothing here stops a job on its own.
+            trailing: r.heldByUser
+                ? TextButton(
+                    key: ValueKey('queue-release-${r.jobId}'),
+                    onPressed: () => _release(r.jobId),
+                    child: Text(qsText(lang, 'releaseAction')),
+                  )
+                : r.state == 'QUEUED'
+                    ? IconButton(
+                        key: ValueKey('queue-hold-${r.jobId}'),
+                        tooltip: qsText(lang, 'holdAction'),
+                        icon: const Icon(Icons.pause_circle_outline),
+                        onPressed: () => _hold(r.jobId),
+                      )
+                    : null,
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -214,6 +271,13 @@ class _QueuePanelState extends State<QueuePanel> {
                   )
                 else if (r.state == 'QUEUED' && r.holdKind == 'PAUSED')
                   Text(qsText(lang, 'holdPaused'), key: ValueKey('queue-hold-${r.jobId}')),
+                // Spec 33.1: a job the user held says so, with their reason, and offers the release right
+                // there, so nothing can sit in the queue looking stuck with no way out.
+                if (r.heldByUser)
+                  Text(
+                    '${qsText(lang, 'holdByUser')}${(r.heldReason ?? '').isEmpty ? '' : ': ${isolateValue(r.heldReason!)}'}',
+                    key: ValueKey('queue-held-${r.jobId}'),
+                  ),
                 ..._suggestionFor(lang, r),
               ],
             ),
