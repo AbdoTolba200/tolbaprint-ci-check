@@ -2392,13 +2392,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val names = repo.printers.first().associate { it.id to it.name }
                 val queue = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue
                 val jobs = queue.snapshot()
-                com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
-                    jobs = jobs,
-                    printerNames = names,
-                    percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
-                    nowMs = System.currentTimeMillis(),
-                    holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs),
-                    jobHolds = queue.jobHoldReasons()
+                // 33.1: the bridge shape drops a null percent or frozen reason instead of sending 0 or "",
+                // so a row cannot claim a figure nobody measured.
+                com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(
+                    com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
+                        jobs = jobs,
+                        printerNames = names,
+                        percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
+                        nowMs = System.currentTimeMillis(),
+                        holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs),
+                        jobHolds = queue.jobHoldReasons()
+                    )
                 )
             }
 
@@ -3816,6 +3820,18 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
         }
         val selectedPages = session.selectedPages.toList().sorted()
+        // 9.1: the gate reads the pages the user actually picked, so an empty pick stays unsendable. Its
+        // sheet figures are for ONE copy, single-sided: the preview does not know the job's copies or duplex,
+        // and the confirm step's own estimate is the one that prices the job.
+        val selectionGate = com.mtolba.printerhubpro.document.PrintSelectionGate.summarize(
+            com.mtolba.printerhubpro.document.PageSelection.Pages(selectedPages),
+            session.totalPages,
+            1,
+            false
+        ).let { gate ->
+            if (session.pageSelectionSupported) gate
+            else gate.copy(canSend = true, blockReason = null)
+        }
         return mapOf(
             "hasSource" to true,
             "previewKind" to session.previewKind,
@@ -3829,7 +3845,12 @@ class FlutterFrontendActivity : FlutterActivity() {
             "selectedPages" to selectedPages,
             "selectedPagesCount" to selectedPages.size,
             "pageRange" to session.pageRange,
-            "canSubmit" to (!session.pageSelectionSupported || selectedPages.isNotEmpty()),
+            // 9.1: one place decides whether these pages may be sent, and it names why not.
+            "canSubmit" to selectionGate.canSend,
+            "planPages" to selectionGate.planPages,
+            "selectionBlockReason" to selectionGate.blockReason,
+            "plannedImpressions" to selectionGate.estimate?.impressions,
+            "plannedSheets" to selectionGate.estimate?.sheets,
             "previewAvailable" to (session.pageSelectionSupported || session.isImage || session.textLayout != null),
             "rotationDegrees" to session.rotationDegrees,
             "rotationSupported" to rotationSupported(session),

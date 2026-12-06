@@ -302,12 +302,12 @@ jobs:
                     'and NOT a test failure. Check the Gradle step for a build/dependency failure.')
               sys.exit(1)
           PYEOF
-      - name: Upload Arabic PDF pixel-review samples
+      - name: Upload Arabic render pixel-review sample
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arabic-pdf-review
-          path: app/build/outputs/arabic-pdf-review/*.pdf
+          name: arabic-render-review
+          path: app/build/outputs/arabic-render-review/*.png
           if-no-files-found: error
       - name: Upload Kotlin test reports
         if: always()

@@ -6855,6 +6855,16 @@ class PrinterRepository(
         // legacy binary .doc (OLE2) has no extractor at all — both are refused or converted
         // openly instead of being sent silently.
         if (DocxTextExtractor.isDocx(name, null)) {
+            // 8.30: with no converter in the app the chosen path is text-only, and the job says the layout is lost
+            // instead of implying the file printed as it looks.
+            val officePath = com.mtolba.printerhubpro.document.OfficePrintPath.choose(
+                com.mtolba.printerhubpro.document.OfficeKind.DOCX,
+                converterAvailable = false,
+                conversionSucceeded = null
+            )
+            check(officePath is com.mtolba.printerhubpro.document.OfficePath.TextOnly) {
+                "DOCX without a converter must take the text-only path"
+            }
             val extraction = DocxTextExtractor.extractText(bytes)
             if (!extraction.success) {
                 throw IllegalStateException("تعذّر تحويل مستند DOCX للطباعة: ${extraction.reason}")
@@ -6884,6 +6894,20 @@ class PrinterRepository(
         // printed as raw bytes, and there is no converter in-app — refuse openly instead of
         // sending garbage pages. TXT/PDF/images/DOCX(→text) remain the supported set.
         UnsupportedOfficeFormat.parse(name)?.let { format ->
+            // 8.30: the refusal comes from the path rule, and its reason is logged so a report can say which
+            // format had no converter rather than a generic refusal.
+            val kind = when (name.trim().lowercase(Locale.US).substringAfterLast('.', "")) {
+                "xlsx", "xlsm", "xls", "ods" -> com.mtolba.printerhubpro.document.OfficeKind.XLSX
+                "pptx", "ppt", "odp" -> com.mtolba.printerhubpro.document.OfficeKind.PPTX
+                else -> null
+            }
+            val officePath = kind?.let {
+                com.mtolba.printerhubpro.document.OfficePrintPath.choose(
+                    it, converterAvailable = false, conversionSucceeded = null
+                )
+            } ?: com.mtolba.printerhubpro.document.OfficePath.Refused("NO_CONVERTER")
+            val reason = (officePath as? com.mtolba.printerhubpro.document.OfficePath.Refused)?.reason ?: "NO_CONVERTER"
+            logPipeline(submissionId, "office refused file=$name reason=$reason")
             throw IllegalStateException(
                 "${format.arabicLabel} غير مدعوم للطباعة المباشرة داخل التطبيق — أرسل الملف بصيغة PDF أو احفظه كـ DOCX/نص."
             )
