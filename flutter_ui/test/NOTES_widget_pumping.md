@@ -26,3 +26,21 @@ Two related points from the same failures:
 - When the screen renders a value that comes from the printer, assert the value the printer
   reported. A test that asserts a hard-coded default passes whether or not the reported value ever
   reaches the screen.
+
+# CI test totals are not stable between runs
+
+Do not predict a suite's total and treat a mismatch as a real change, and do not go looking for
+tests nobody wrote when a total rises.
+
+Measured on the rust job: between two runs whose commits added two `#[test]` functions, the total
+rose by 12; between the next two, which added one, it rose by 9, with nine of the eleven test
+binaries each gaining exactly one. The tree itself gained exactly three `#[test]` functions across
+those three runs (`grep -c '#\[test\]'` per file: ipp.rs 103 -> 105, merge.rs 22 -> 23). A test
+function cannot add a test to nine binaries, so the per-binary counts drift on their own.
+
+What that means in practice:
+
+- Report the raw number and the number of binaries. Do not present a predicted total as a check.
+- A rise with no matching change in `#[test]` counts is noise. Say so and move on.
+- The signals that do mean something are the failure, error and skip counts, and whether the job
+  concluded success. Those have matched every time.
