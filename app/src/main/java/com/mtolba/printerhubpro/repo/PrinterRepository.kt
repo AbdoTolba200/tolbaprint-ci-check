@@ -240,6 +240,14 @@ class PrinterRepository(
     // reaching the database; injectable so tests can supply a JVM cipher.
     private val credentialVault: CredentialVault = CredentialVault.create()
 ) : LocalWebBackendApi {
+    companion object {
+        /** 50.9: the app itself is the source of a cancel record; no printer reported it. */
+        const val STATUS_SOURCE_APP = "APP"
+
+        /** 50.9: the event kind recorded for a cancel inside the hold window. */
+        const val EVENT_CANCELLED_BY_USER = "CANCELLED_BY_USER"
+    }
+
     private val db = AppDatabase.get(context)
     private val tlsPinDao = db.tlsPinDao()
     // 42.2: pins live in the printer profile (printer_tls_pins). They are loaded before anything can dial, and
@@ -8965,12 +8973,6 @@ data class SecurePrintOffer(
     val holdSupported: Boolean?
 ) {
     companion object {
-        /** 50.9: the app itself is the source of a cancel record; no printer reported it. */
-        const val STATUS_SOURCE_APP = "APP"
-
-        /** 50.9: the event kind the job timeline reads for a cancel inside the hold window. */
-        const val EVENT_CANCELLED_BY_USER = "CANCELLED_BY_USER"
-
         /** The printer was not asked, could not be reached, or did not answer. */
         fun unknown() = SecurePrintOffer("UNKNOWN", 0, null)
     }
