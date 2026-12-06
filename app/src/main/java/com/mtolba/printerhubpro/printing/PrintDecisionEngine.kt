@@ -793,6 +793,17 @@ data class JobNeeds(
     /** 32.2: orientation of each page ("portrait"/"landscape") when the reader could tell; empty means not read. */
     val pageOrientations: List<String> = emptyList(),
     /** 32.3: the margin the job needs in mm; null means the job does not constrain it. */
+    /**
+     * Spec 32.3 / 34.26: the margin the CONTENT requires, in mm - never the margin the user asked for.
+     *
+     * These are different facts and joining them would be wrong in a way the user feels. This value is
+     * a constraint: content that cannot be printed inside it (a form with a 2 mm printable area, say) is
+     * refused with MARGIN_UNSUPPORTED, because printing it outside those bounds would clip the document.
+     * The user's own margin request is a preference and lives in MarginPolicy, where it is clamped to
+     * what the printer advertised and reported with both numbers (requested and applied). Wiring a
+     * clamped user request into this field would turn "we printed it at 5 mm instead of your 2 mm" into
+     * "no", which is the worst answer the app can give for something it could have done.
+     */
     val marginsMm: Int? = null,
     /** 32.3: "fit", "actual" or "custom"; null means the user did not choose. */
     val scaling: String? = null,

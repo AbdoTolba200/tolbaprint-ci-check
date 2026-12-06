@@ -8198,6 +8198,8 @@ class PrinterRepository(
             marginsPreset = plan.marginsPreset,
             orientation = plan.orientation,
             mediaType = plan.mediaType,
+            // 34.26: the margin the plan already clamped, or null when the user asked for none.
+            marginMm = marginMm,
             jobPassword = secureEntry?.pin.orEmpty(),
             jobHoldUntil = secureEntry?.holdUntil.orEmpty(),
             // The engine refuses a job that says "secure" and carries no PIN, so the intent has to

@@ -155,4 +155,29 @@ class Row34_26DispatcherAttributesTest {
             attributes(duplexMode = DuplexMode.AUTO).duplexMode
         )
     }
+
+    // 34.26: the framework path applies the margin itself, and PrintAttributes measures in mils.
+    // Ten millimetres is 393.7 mils, which rounds to 394 - the number the platform will actually use.
+    @Test
+    fun `a chosen margin reaches the framework attributes in mils`() {
+        val attrs = AndroidPrintDispatcher.attributesFromPayload(
+            payload().copy(marginMm = 10)
+        )
+        val margins = attrs.minMargins
+        assertEquals(394, margins.leftMils)
+        assertEquals(394, margins.topMils)
+        assertEquals(394, margins.rightMils)
+        assertEquals(394, margins.bottomMils)
+    }
+
+    // Absent means the user specified nothing, so the path behaves exactly as it did before this
+    // existed. On the framework path "no margin" and "zero margin" do collapse - PrintAttributes has
+    // no way to say "unset" - which is an honest limit of this path, not of the rule.
+    @Test
+    fun `no chosen margin leaves the framework defaults alone`() {
+        val attrs = AndroidPrintDispatcher.attributesFromPayload(payload())
+        val margins = attrs.minMargins
+        assertEquals(0, margins.leftMils)
+        assertEquals(0, margins.topMils)
+    }
 }

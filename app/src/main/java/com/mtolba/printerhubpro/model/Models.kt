@@ -641,6 +641,15 @@ data class PrintPayload(
     val colorMode: ColorMode,
     val duplexMode: DuplexMode,
     val margins: String,
+    /**
+     * Spec 34.26: the margin this job will actually carry, in whole millimetres, already clamped to
+     * what the printer advertised by MarginPolicy. null means the user specified no margin, so no
+     * margin attribute goes out on any path and the printer default applies. 0 is a real request and
+     * travels as one - absent and zero are different facts, and this field keeps them apart.
+     *
+     * [margins] stays the preset name the app has always carried; this is the number behind it.
+     */
+    val marginMm: Int? = null,
     val pageRange: String = "All",
     val scalingMode: String = "",
     val mediaType: String = "Auto",

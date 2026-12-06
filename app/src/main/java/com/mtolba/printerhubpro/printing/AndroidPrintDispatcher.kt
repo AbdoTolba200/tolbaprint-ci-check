@@ -86,7 +86,18 @@ object AndroidPrintDispatcher {
                 )
             )
         }
-        builder.setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+        // 34.26: the framework applies the margin, the printer said nothing about it - that is the
+        // Android path's whole character, which is why MarginPolicy labels it APP_CHOSEN and never
+        // PRINTER_ADVERTISED. PrintAttributes measures in mils (thousandths of an inch), so the
+        // millimetres are converted here and only here. Absent stays absent: NO_MARGINS as before.
+        val marginMm = payload.marginMm
+        builder.setMinMargins(
+            if (marginMm == null) PrintAttributes.Margins.NO_MARGINS
+            else {
+                val mils = Math.round(marginMm * 1000f / 25.4f)
+                PrintAttributes.Margins(mils, mils, mils, mils)
+            }
+        )
 
         val colorMode = when (payload.colorMode) {
             ColorMode.MONO -> PrintAttributes.COLOR_MODE_MONOCHROME
