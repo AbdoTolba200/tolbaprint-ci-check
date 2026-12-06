@@ -6838,6 +6838,7 @@ class PrinterRepository(
         }
         stopServiceProgress()
     }
+
     /**
      * Spec 8.30-8.32: the Office route note the screen prints before sending.
      *
@@ -6847,7 +6848,7 @@ class PrinterRepository(
      * extension lists of its own, so what it promises and what the job does cannot drift apart.
      * An empty printer id is answered, never guessed: no printer means no promise.
      */
-    fun officeRouteNote(fileName: String, printerId: String?): Map<String, Any?> {
+    suspend fun officeRouteNote(fileName: String, printerId: String?): Map<String, Any?> {
         val printer = printerId?.trim().orEmpty().takeIf { it.isNotEmpty() }
             ?.let { id -> printers.first().firstOrNull { it.id == id } }
             ?: return mapOf(
@@ -6858,7 +6859,7 @@ class PrinterRepository(
             )
         val currentSettings = settings.first()
         val selected = PrinterProtocol.entries.firstOrNull {
-            it.name.equals(currentSettings.lastJobProtocol.trim(), ignoreCase = true)
+            it.name.equals(currentSettings.lastJobProtocol.orEmpty().trim(), ignoreCase = true)
         } ?: PrinterProtocol.AUTO
         val first = fallbackSequence(printer, selected, currentSettings.vendorFallbackEnabled)
             .firstOrNull() ?: selected
