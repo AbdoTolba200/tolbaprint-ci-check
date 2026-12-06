@@ -4,10 +4,14 @@ import 'package:flutter/material.dart';
 import 'camera_strings.dart';
 
 class CameraScanPageView {
-  const CameraScanPageView({required this.id, required this.label});
+  const CameraScanPageView({required this.id, required this.label, this.path});
 
   final String id;
   final String label;
+
+  /// The photo this page is, when the caller has a file for it. The copy flow sends these paths to the
+  /// host, which composes them into one document; a page without a path is only a preview entry.
+  final String? path;
 }
 
 /// What the printer reported. Empty lists and false mean "not reported", and the option is then not shown.
@@ -45,6 +49,8 @@ class CameraScanPagesScreen extends StatefulWidget {
     required this.onReorder,
     required this.onDelete,
     required this.onPrint,
+    this.onAddPage,
+    this.banner,
   });
 
   final List<CameraScanPageView> pages;
@@ -53,6 +59,13 @@ class CameraScanPagesScreen extends StatefulWidget {
   final void Function(int oldIndex, int newIndex) onReorder;
   final void Function(String id) onDelete;
   final void Function(CameraCopyChoice choice) onPrint;
+
+  /// Adds another page. Null = this set cannot grow from here, and no add control is shown.
+  final VoidCallback? onAddPage;
+
+  /// Shown above the list: the copy flow puts the send result and any setting it could not carry here,
+  /// on the screen the user is still looking at.
+  final Widget? banner;
 
   @override
   State<CameraScanPagesScreen> createState() => _CameraScanPagesScreenState();
@@ -74,9 +87,21 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
     return Directionality(
       textDirection: widget.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        appBar: AppBar(title: Text(_t('pagesTitle'))),
+        appBar: AppBar(
+          title: Text(_t('pagesTitle')),
+          actions: [
+            if (widget.onAddPage != null)
+              IconButton(
+                key: const Key('cameraPages.add'),
+                tooltip: _t('addPage'),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                onPressed: widget.onAddPage,
+              ),
+          ],
+        ),
         body: Column(
           children: [
+            if (widget.banner != null) widget.banner!,
             Expanded(
               child: widget.pages.isEmpty
                   ? Center(child: Text(_t('noPages'), key: const Key('cameraPages.empty')))

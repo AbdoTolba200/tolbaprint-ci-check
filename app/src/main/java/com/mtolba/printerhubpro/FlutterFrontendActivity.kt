@@ -88,7 +88,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import com.mtolba.printerhubpro.camera.CopyChoice
+import com.mtolba.printerhubpro.camera.CopyDocumentComposer
+import com.mtolba.printerhubpro.camera.CopyJob
 import com.mtolba.printerhubpro.camera.ModelConfirmGate
+import com.mtolba.printerhubpro.camera.ReportedCopyCapabilities
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1228,6 +1232,62 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "transportEncrypted" to transport["transportEncrypted"],
                     "transportNote" to transport["transportNote"]
                 )
+            }
+
+            FlutterUiBridgeContract.METHOD_SUBMIT_COPY_PAGES -> respondAsync(result) {
+                val printerId = call.argument<String>("printerId") ?: error("printerId is required")
+                val pagePaths = call.argument<List<String>>("pagePaths").orEmpty()
+                val choice = CopyChoice(
+                    copies = call.argument<Int>("copies") ?: 1,
+                    paperSize = call.argument<String>("paperSize")?.takeIf { it.isNotBlank() },
+                    colorMode = call.argument<String>("colorMode")?.takeIf { it.isNotBlank() },
+                    duplex = call.argument<Boolean>("duplex") ?: false
+                )
+                // What the printer itself reported. Anything it did not report stays null here, and the set
+                // then refuses that option instead of the app offering it and the printer ignoring it.
+                val caps = ReportedCopyCapabilities(
+                    paperSizes = call.argument<List<String>>("paperSizes"),
+                    colorModes = call.argument<List<String>>("colorModes"),
+                    duplexSupported = call.argument<Boolean>("duplexSupported"),
+                    maxCopies = call.argument<Int>("maxCopies")
+                )
+                when (val decision = CopyJob.decide(pagePaths, choice, caps)) {
+                    is CopyJob.Decision.Refused -> mapOf("ok" to false, "error" to decision.code)
+                    is CopyJob.Decision.Accepted -> {
+                        ensureUsbReadyById(printerId)
+                        val out = File(File(cacheDir, "copies"), "copy-${System.currentTimeMillis()}.pdf")
+                        val paperUsed = CopyDocumentComposer.paperSizeUsed(decision.choice.paperSize)
+                        if (!CopyDocumentComposer.compose(decision.pages, decision.choice.paperSize, out)) {
+                            mapOf("ok" to false, "error" to "COPY_PAGES_UNREADABLE")
+                        } else {
+                            val traceId =
+                                "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                            repo.submitPrint(
+                                printerId,
+                                out.absolutePath,
+                                decision.choice.copies,
+                                "All",
+                                traceId
+                            ).getOrThrow()
+                            val transport = repo.transportFor(traceId)
+                            // The send path carries copies and the page range; the stored printer preset carries
+                            // paper type, quality and finishing. So duplex asked for here is named as not carried
+                            // rather than quietly dropped: the screen says which settings this path could not take.
+                            val notCarried = buildList {
+                                if (decision.choice.duplex) add("duplex")
+                            }
+                            mapOf(
+                                "ok" to true,
+                                "traceId" to traceId,
+                                "pageCount" to decision.pages.size,
+                                "paperSizeUsed" to paperUsed,
+                                "notCarried" to notCarried,
+                                "transportEncrypted" to transport["transportEncrypted"],
+                                "transportNote" to transport["transportNote"]
+                            )
+                        }
+                    }
+                }
             }
 
             FlutterUiBridgeContract.METHOD_SAVE_APP_SETTINGS -> respondAsync(result) {

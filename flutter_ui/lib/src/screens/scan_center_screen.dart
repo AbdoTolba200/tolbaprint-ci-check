@@ -7,6 +7,7 @@ import '../widgets/banner.dart';
 import '../models/scan_adjustment.dart';
 import '../widgets/scan_options.dart';
 import 'brain_strings.dart';
+import 'camera_copy_screen.dart';
 import 'camera_strings.dart';
 import 'scan_strings.dart';
 
@@ -277,6 +278,24 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     }
   }
 
+  /// Opens the copy flow for the printer the user is working with. With no printer chosen there is
+  /// nothing to send to, so the button is inert rather than opening a screen that cannot print.
+  void _openCopy() {
+    final printerId = _printerId;
+    if (printerId == null) return;
+    final name = widget.bridge.printerById(printerId)?.displayName ?? '';
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CameraCopyScreen(
+          bridge: widget.bridge,
+          printerId: printerId,
+          printerName: name,
+          lang: Localizations.localeOf(context).languageCode,
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickFileInsteadOfCamera() async {
     final picked = await widget.bridge.pickPrintSource();
     if (!mounted) return;
@@ -415,6 +434,15 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.camera_alt_outlined),
               label: Text(_cameraBusy ? _t('cameraBusy') : _t('camera')),
+            ),
+            const SizedBox(height: 10),
+            // Row 52.26: several camera pages, arranged and sent as one job. The screen owns the page
+            // list and the print call; this is only the door to it, with the printer the user already chose.
+            OutlinedButton.icon(
+              key: const ValueKey('scan-copy-button'),
+              onPressed: _openCopy,
+              icon: const Icon(Icons.copy_all_outlined),
+              label: Text(_t('copyFromCamera')),
             ),
           ],
         ),

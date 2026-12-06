@@ -3136,6 +3136,41 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  /// `submitCopyPages` (row 52.26) — the camera pages the user arranged, sent as one print job.
+  ///
+  /// [pagePaths] are the photos, in the order the user left them. The capability arguments are what the
+  /// printer reported; anything left null is unknown here, and the host then refuses a choice it cannot
+  /// check instead of the app offering one and the printer ignoring it.
+  Future<CopyPagesResult> submitCopyPages(
+    String printerId,
+    List<String> pagePaths, {
+    int copies = 1,
+    String? paperSize,
+    String? colorMode,
+    bool duplex = false,
+    List<String>? paperSizes,
+    List<String>? colorModes,
+    bool? duplexSupported,
+    int? maxCopies,
+  }) async {
+    final outcome = await _invokeOp('submitCopyPages', {
+      'printerId': printerId,
+      'pagePaths': pagePaths,
+      'copies': copies,
+      'duplex': duplex,
+      if (paperSize != null && paperSize.isNotEmpty) 'paperSize': paperSize,
+      if (colorMode != null && colorMode.isNotEmpty) 'colorMode': colorMode,
+      if (paperSizes != null) 'paperSizes': paperSizes,
+      if (colorModes != null) 'colorModes': colorModes,
+      if (duplexSupported != null) 'duplexSupported': duplexSupported,
+      if (maxCopies != null) 'maxCopies': maxCopies,
+    });
+    if (!outcome.available) {
+      return CopyPagesResult.unavailable(outcome.error);
+    }
+    return CopyPagesResult.fromMap(outcome.payload);
+  }
+
   /// `bindPrinterModel` (rows 52.11/52.12) — binds a user-confirmed model to
   /// one printer. [candidates] is the list the photo screen displayed: the host
   /// refuses a model that is not among them, so the sheet cannot save a model
@@ -4583,3 +4618,44 @@ String catalogConfidenceText(double score) =>
 /// The match type is the fact the row carries; the percentage is worth showing only when a score exists.
 String catalogVisualMatchText(String matchType, double confidence) =>
     confidence > 0 ? '$matchType (${(confidence * 100).round()}%)' : matchType;
+
+/// Result of `submitCopyPages`. [paperSizeUsed] is the page box the document was composed at, and
+/// [notCarried] names any setting the user chose that this send path could not carry (duplex, today),
+/// so the screen can say it instead of letting the user believe it was applied.
+class CopyPagesResult {
+  const CopyPagesResult({
+    required this.available,
+    required this.ok,
+    this.error = '',
+    this.traceId = '',
+    this.pageCount = 0,
+    this.paperSizeUsed = '',
+    this.notCarried = const [],
+  });
+
+  final bool available;
+  final bool ok;
+  final String error;
+  final String traceId;
+  final int pageCount;
+  final String paperSizeUsed;
+  final List<String> notCarried;
+
+  static CopyPagesResult unavailable(String error) =>
+      CopyPagesResult(available: false, ok: false, error: error);
+
+  static CopyPagesResult fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null) {
+      return const CopyPagesResult(available: true, ok: false, error: 'COPY_NO_ANSWER');
+    }
+    return CopyPagesResult(
+      available: true,
+      ok: map['ok'] == true,
+      error: '${map['error'] ?? ''}',
+      traceId: '${map['traceId'] ?? ''}',
+      pageCount: (map['pageCount'] as num?)?.toInt() ?? 0,
+      paperSizeUsed: '${map['paperSizeUsed'] ?? ''}',
+      notCarried: [for (final item in (map['notCarried'] as List?) ?? const []) '$item'],
+    );
+  }
+}

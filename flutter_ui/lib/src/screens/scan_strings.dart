@@ -30,6 +30,7 @@ const Map<String, Map<String, String>> _scan = {
   'scanOne': {'ar': 'مسح صفحة واحدة', 'en': 'Scan one page'},
   'cameraBusy': {'ar': 'جارٍ فتح الكاميرا…', 'en': 'Opening camera…'},
   'camera': {'ar': 'التقاط من الكاميرا', 'en': 'Capture from camera'},
+  'copyFromCamera': {'ar': 'نسخ: صوّر عدة صفحات', 'en': 'Copy: photograph several pages'},
   'scanDoneAdded': {
     'ar': 'اكتمل المسح وتمت إضافة المستند إلى مسار الملفات.',
     'en': 'Scan complete. The document was added to the files flow.',

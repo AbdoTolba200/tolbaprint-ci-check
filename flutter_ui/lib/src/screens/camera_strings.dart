@@ -153,6 +153,23 @@ const Map<String, Map<String, String>> _camera = {
     'ar': 'لم ينتج الماسح مستندًا. جرّب مرة أخرى أو اختر ملفًا.',
     'en': 'The scanner did not produce a document. Try again or choose a file.',
   },
+  'addPage': {'ar': 'أضف صفحة', 'en': 'Add a page'},
+  'copyTitle': {'ar': 'نسخ من الكاميرا', 'en': 'Copy from the camera'},
+  'copyIntro': {
+    'ar': 'صوّر الصفحات واحدة بعد الأخرى، ثم رتّبها أو احذف ما لا تريده. تُطبع كلها مستندًا واحدًا.',
+    'en': 'Photograph the pages one after another, then reorder them or delete what you do not want. They print as one document.',
+  },
+  'copyCapture': {'ar': 'صوّر صفحة', 'en': 'Photograph a page'},
+  'copyWorking': {'ar': 'جارٍ التصوير', 'en': 'Working'},
+  'copyPage': {'ar': 'صفحة', 'en': 'Page'},
+  'copyPagesWord': {'ar': 'صفحة', 'en': 'page(s)'},
+  'copyCaptureFailed': {'ar': 'لم تُحفظ الصورة:', 'en': 'The photo was not saved:'},
+  'copySent': {'ar': 'أُرسلت المهمة، الصفحات:', 'en': 'Sent, pages:'},
+  'copyFailed': {'ar': 'لم تُرسل المهمة:', 'en': 'The job was not sent:'},
+  'copyDuplexNotCarried': {
+    'ar': 'الوجهان يُطلبان من إعدادات الطابعة المحفوظة، ولم تُحمَل مع هذه المهمة. غيّره من إعدادات الطابعة.',
+    'en': 'Duplex comes from the saved printer settings and was not carried with this job. Change it in the printer settings.',
+  },
 };
 
 String cameraText(String lang, String key) {

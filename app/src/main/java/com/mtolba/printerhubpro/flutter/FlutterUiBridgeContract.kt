@@ -217,6 +217,7 @@ object FlutterUiBridgeContract {
     const val METHOD_IS_DOCUMENT_SCANNER_AVAILABLE = "isDocumentScannerAvailable"
     const val METHOD_SCAN_DOCUMENT_WITH_CAMERA = "scanDocumentWithCamera"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
+    const val METHOD_SUBMIT_COPY_PAGES = "submitCopyPages"
     const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"
     const val METHOD_OPEN_PRINTER = "openPrinter"
     const val METHOD_SAVE_APP_SETTINGS = "saveAppSettings"
