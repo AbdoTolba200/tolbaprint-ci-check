@@ -268,24 +268,31 @@ class TolbaPrintPrintService : PrintService() {
         val printerId = generatePrinterId(snapshot.printerId)
         val capsBuilder = PrinterCapabilitiesInfo.Builder(printerId)
 
-        val sizeEnums = snapshot.mediaSizeTokens.mapNotNull { token ->
-            PaperSize.entries.firstOrNull { it.name == token && it != PaperSize.UNKNOWN }
-        }.distinct()
+        // 6.3: a token is either one of the app's canonical names (an older row) or a keyword the
+        // printer reported verbatim (ippMediaKeywordsReported). Both resolve to a framework size
+        // here; a token that resolves to neither is dropped rather than turned into a made-up size.
+        val sizes = snapshot.mediaSizeTokens.mapNotNull { token ->
+            val named = PaperSize.entries.firstOrNull { it.name == token && it != PaperSize.UNKNOWN }
+            if (named != null) {
+                token to named.toMediaSize()
+            } else {
+                com.mtolba.printerhubpro.printing.ReportedMediaSizes.resolve(token)?.let { token to it }
+            }
+        }.distinctBy { it.second.id }
         // The framework needs at least one media size, and A4 is not invented for a printer that
         // reported none: such a printer is not offered to the system dialog
         // (PrintServiceMapping.includePrinterInSession). Reaching here without sizes is a bug.
-        if (sizeEnums.isEmpty()) {
+        if (sizes.isEmpty()) {
             android.util.Log.w(
                 "TolbaPrintService",
                 "printer ${snapshot.printerId} reached toFrameworkPrinter with no reported media size; " +
                     "includePrinterInSession should have left it out"
             )
         }
-        check(sizeEnums.isNotEmpty()) { "printer ${snapshot.printerId} has no reported media size" }
-        val defaultSize = sizeEnums.firstOrNull { it.name == snapshot.defaultMediaToken }
-            ?: sizeEnums.first()
-        sizeEnums.forEach { size ->
-            capsBuilder.addMediaSize(size.toMediaSize(), size == defaultSize)
+        check(sizes.isNotEmpty()) { "printer ${snapshot.printerId} has no reported media size" }
+        val defaultToken = sizes.firstOrNull { it.first == snapshot.defaultMediaToken } ?: sizes.first()
+        sizes.forEach { (token, size) ->
+            capsBuilder.addMediaSize(size, token == defaultToken.first)
         }
 
         // The framework requires exactly one default resolution. 6.3: when the printer reported

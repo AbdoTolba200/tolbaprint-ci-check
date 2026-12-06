@@ -100,12 +100,32 @@ object PrintServiceMapping {
     }
 
     /**
+     * 6.3: the media sizes the system dialog may offer for this printer.
+     *
+     * The printer's own keywords win when the row stored them (ippMediaKeywordsReported): that is
+     * the only list that can carry B5, executive or A3. A row written before that key existed falls
+     * back to its four canonical names, so an existing printer keeps exactly what it had and no
+     * stored row is rewritten. A keyword that cannot be resolved to a framework size is dropped
+     * rather than replaced with a guess.
+     */
+    fun advertisedMediaSizeTokens(printer: PrinterDevice): List<String> {
+        val reported = com.mtolba.printerhubpro.printing.ReportedMediaSizes
+            .storedKeywords(printer.capabilitiesJson)
+        if (reported != null) {
+            return reported.filter {
+                com.mtolba.printerhubpro.printing.ReportedMediaSizes.resolve(it) != null
+            }
+        }
+        return parsePaperSizeTokens(printer.supportedPaperSizes)
+    }
+
+    /**
      * The framework requires at least one media size, and A4 is not invented for a printer that
      * reported none, so such a printer is not offered to the system print dialog. The app's own
      * flow still prints to it with media omitted (the printer uses its own default).
      */
     fun includePrinterInSession(printer: PrinterDevice): Boolean =
-        parsePaperSizeTokens(printer.supportedPaperSizes).isNotEmpty() &&
+        advertisedMediaSizeTokens(printer).isNotEmpty() &&
             includePrinterInSession(
                 ignored = printer.ignored,
                 customName = printer.customName,
@@ -178,8 +198,10 @@ object PrintServiceMapping {
      * [mediaSizeTokensForPrinter] never invents one).
      */
     fun defaultMediaSizeToken(defaultPaperSize: String, tokens: List<String>): String {
-        val wanted = defaultPaperSize.trim().uppercase(java.util.Locale.US)
-        return tokens.firstOrNull { it == wanted }
+        val wanted = defaultPaperSize.trim()
+        // Case-insensitive: the stored default is a canonical name ("A4") while the tokens may be
+        // the printer's own lowercase keywords ("iso_a4_210x297mm").
+        return tokens.firstOrNull { wanted.isNotEmpty() && it.equals(wanted, ignoreCase = true) }
             ?: tokens.firstOrNull()
             ?: ""
     }
@@ -216,7 +238,7 @@ object PrintServiceMapping {
             lastSeen = printer.lastSeen,
             nowMillis = nowMillis
         )
-        val mediaTokens = mediaSizeTokensForPrinter(printer.supportedPaperSizes)
+        val mediaTokens = advertisedMediaSizeTokens(printer)
         val colorSupported = supportsColorMode(printer.supportedColorModes)
         return PrinterSessionSnapshot(
             printerId = printer.id,

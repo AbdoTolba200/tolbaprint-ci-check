@@ -1,0 +1,107 @@
+package com.mtolba.printerhubpro.printing
+
+import android.print.PrintAttributes
+import java.util.Locale
+import org.json.JSONObject
+
+/**
+ * 6.3: the media sizes the PRINTER reported, kept as the printer said them.
+ *
+ * The app's stored capability list (`supportedPaperSizes`) holds four canonical names, because
+ * every reader of that column maps a token onto a `PaperSize` enum value. That is fine for the
+ * app's own flow and useless for the system print dialog, which can express far more paper than
+ * four names: a printer that reports B5, executive or A3 was described to the dialog as if it
+ * could only do A4, letter, legal and A5.
+ *
+ * So the raw keywords are stored verbatim, under [STORAGE_KEY], exactly like the scaling keywords
+ * (ippScalingKeywordsReported): never mapped, never reordered, nothing added. A row written before
+ * this key existed has no such list and keeps reading its four canonical names, so nothing stored
+ * is rewritten and no existing printer loses a capability.
+ *
+ * A PWG keyword is self-describing - `iso_b5_176x250mm`, `na_letter_8.5x11in` - so the size is
+ * built from the dimensions the printer itself printed in the keyword. A keyword with no
+ * dimensions and no known name is not guessed at: it resolves to null and is not advertised.
+ */
+object ReportedMediaSizes {
+    const val STORAGE_KEY = "ippMediaKeywordsReported"
+
+    /** The keywords exactly as the printer reported them, or null when this row never stored them. */
+    fun storedKeywords(capabilitiesJson: String): List<String>? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        val arr = obj.optJSONArray(STORAGE_KEY) ?: return null
+        val out = (0 until arr.length())
+            .map { arr.optString(it).trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The keywords a printer reported, taken from the raw capability attributes
+     * (`media-supported`), verbatim and in reported order. Null when the printer did not report it.
+     */
+    fun keywordsFrom(attributes: List<Pair<String, String>>): List<String>? = attributes
+        .filter { it.first.equals("media-supported", ignoreCase = true) }
+        .flatMap { it.second.split(',', ';', '\n', '[', ']', ' ') }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+
+    private val DIMENSIONS = Regex("""(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(mm|in)$""")
+
+    /**
+     * The framework media size for a keyword, or null when the keyword does not say enough to
+     * build one. Both the app's canonical names (A4, LETTER, ...) and PWG keywords resolve here.
+     */
+    fun resolve(keyword: String): PrintAttributes.MediaSize? {
+        val raw = keyword.trim()
+        if (raw.isEmpty()) return null
+        val key = raw.lowercase(Locale.US)
+        NAMED[key]?.let { return it }
+        val match = DIMENSIONS.find(key) ?: return null
+        val width = match.groupValues[1].toDoubleOrNull() ?: return null
+        val height = match.groupValues[2].toDoubleOrNull() ?: return null
+        val unit = match.groupValues[3]
+        val widthMils = toMils(width, unit) ?: return null
+        val heightMils = toMils(height, unit) ?: return null
+        val label = if (unit == "mm") {
+            "${trimNumber(width)}x${trimNumber(height)} mm"
+        } else {
+            "${trimNumber(width)}x${trimNumber(height)} in"
+        }
+        return PrintAttributes.MediaSize(raw, label, widthMils, heightMils)
+    }
+
+    private fun toMils(value: Double, unit: String): Int? {
+        if (value <= 0) return null
+        val mils = when (unit) {
+            "mm" -> value * 1000.0 / 25.4
+            "in" -> value * 1000.0
+            else -> return null
+        }
+        return Math.round(mils).toInt().takeIf { it > 0 }
+    }
+
+    private fun trimNumber(value: Double): String =
+        if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+
+    /** Named sizes whose keywords carry no dimensions. Anything else must be self-describing. */
+    private val NAMED: Map<String, PrintAttributes.MediaSize> = mapOf(
+        "a4" to PrintAttributes.MediaSize.ISO_A4,
+        "a5" to PrintAttributes.MediaSize.ISO_A5,
+        "a3" to PrintAttributes.MediaSize.ISO_A3,
+        "letter" to PrintAttributes.MediaSize.NA_LETTER,
+        "legal" to PrintAttributes.MediaSize.NA_LEGAL,
+        "iso_a4" to PrintAttributes.MediaSize.ISO_A4,
+        "iso_a5" to PrintAttributes.MediaSize.ISO_A5,
+        "iso_a3" to PrintAttributes.MediaSize.ISO_A3,
+        "iso_a6" to PrintAttributes.MediaSize.ISO_A6,
+        "iso_b5" to PrintAttributes.MediaSize.ISO_B5,
+        "jis_b5" to PrintAttributes.MediaSize.JIS_B5,
+        "na_letter" to PrintAttributes.MediaSize.NA_LETTER,
+        "na_legal" to PrintAttributes.MediaSize.NA_LEGAL,
+        "na_ledger" to PrintAttributes.MediaSize.NA_LEDGER,
+        "na_tabloid" to PrintAttributes.MediaSize.NA_TABLOID
+    )
+}

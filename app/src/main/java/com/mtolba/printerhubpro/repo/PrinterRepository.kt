@@ -1428,13 +1428,15 @@ class PrinterRepository(
         val mediaTypes = jsonValues("mediaTypes", "media-type-supported").distinct()
 
         return printer.copy(
-            supportedPaperSources = printer.supportedPaperSources.ifBlank { sources.joinToString(",") },
-            supportedPaperSizes = printer.supportedPaperSizes.ifBlank { sizes.joinToString(",") },
-            supportedQualities = printer.supportedQualities.ifBlank { qualities.joinToString(",") },
-            supportedColorModes = printer.supportedColorModes.ifBlank { colors.joinToString(",") },
-            supportedDuplexModes = printer.supportedDuplexModes.ifBlank { duplex.joinToString(",") },
-            supportedResolutions = printer.supportedResolutions.ifBlank { resolutions.joinToString(",") },
-            supportedMediaTypes = printer.supportedMediaTypes.ifBlank { mediaTypes.joinToString(",") },
+            // 4: a strictly better read replaces the stored list; a narrower one does not, and an
+            // empty one never erases a capability (CapabilityListMerge owns the rule).
+            supportedPaperSources = CapabilityListMerge.merge(printer.supportedPaperSources, sources),
+            supportedPaperSizes = CapabilityListMerge.merge(printer.supportedPaperSizes, sizes),
+            supportedQualities = CapabilityListMerge.merge(printer.supportedQualities, qualities),
+            supportedColorModes = CapabilityListMerge.merge(printer.supportedColorModes, colors),
+            supportedDuplexModes = CapabilityListMerge.merge(printer.supportedDuplexModes, duplex),
+            supportedResolutions = CapabilityListMerge.merge(printer.supportedResolutions, resolutions),
+            supportedMediaTypes = CapabilityListMerge.merge(printer.supportedMediaTypes, mediaTypes),
             lastCapabilitiesSync = maxOf(printer.lastCapabilitiesSync, System.currentTimeMillis())
         )
     }
@@ -7932,8 +7934,12 @@ class PrinterRepository(
             .filter { it.isNotEmpty() }
             .distinct()
             .takeIf { it.isNotEmpty() }
+        // 6.3: the media sizes the printer reported, verbatim. supportedPaperSizes keeps its four canonical
+        // names for the app's own flow; this list is what the system print dialog is built from, and it is
+        // never mapped or trimmed to the names the app happens to know.
+        val rawMediaKeywords = com.mtolba.printerhubpro.printing.ReportedMediaSizes.keywordsFrom(attributes)
         if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
-            layout.numberUp == null
+            layout.numberUp == null && rawMediaKeywords == null
         ) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
@@ -7947,6 +7953,14 @@ class PrinterRepository(
                 obj.remove("ippScalingsSupported")
             }
             layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
+            // 6.3: replaced only by a newer report that mentions media. A printer that said nothing about
+            // media leaves the stored list alone, so silence never erases a true capability.
+            rawMediaKeywords?.let { keywords ->
+                obj.put(
+                    com.mtolba.printerhubpro.printing.ReportedMediaSizes.STORAGE_KEY,
+                    JSONArray(keywords)
+                )
+            }
             // 6.19: the n-up values the printer advertised, replaced only by a newer report that mentions
             // them. Nothing is written when it said nothing, so silence never erases a true capability.
             layout.numberUp?.let { values ->
@@ -7956,7 +7970,7 @@ class PrinterRepository(
             obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())
             printerDao.upsert(latest.copy(capabilitiesJson = obj.toString()))
         }
-        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"}")
+        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"}")
     }
 
     private fun persistIppCopiesCapability(

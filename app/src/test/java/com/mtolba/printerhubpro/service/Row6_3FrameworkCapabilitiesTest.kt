@@ -2,7 +2,6 @@ package com.mtolba.printerhubpro.service
 
 import android.print.PrintAttributes
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,9 +82,10 @@ class Row6_3FrameworkCapabilitiesTest {
     fun `a printer that reported a minimum margin is not advertised as edge to edge`() {
         val info = service().toFrameworkPrinter(snapshot(minMarginMm = 5))
         val margins = info.capabilities!!.minMargins
-        assertNotNull("a reported margin must be advertised, not dropped", margins)
+        // getMinMargins() is non-null, and the builder fills NO_MARGINS in when the app sets
+        // nothing, so this is the reported value or nothing at all.
         // 5 mm in thousandths of an inch: 5 / 25.4 * 1000 = 196.85 -> 197.
-        assertEquals(197, margins!!.leftMils)
+        assertEquals(197, margins.leftMils)
         assertEquals(197, margins.topMils)
         assertEquals(197, margins.rightMils)
         assertEquals(197, margins.bottomMils)
@@ -95,14 +95,15 @@ class Row6_3FrameworkCapabilitiesTest {
     fun `a printer that reported no margin is never given a positive margin claim`() {
         val info = service().toFrameworkPrinter(snapshot(minMarginMm = null))
         val margins = info.capabilities!!.minMargins
-        // The app sets nothing here. Whether the builder leaves the margins unset or fills in
-        // NO_MARGINS is the platform's business; what matters is that the app has not invented a
-        // margin the printer never reported.
-        assertTrue(
-            "unexpected margin claim: $margins",
-            margins == null ||
-                (margins.leftMils == 0 && margins.topMils == 0 && margins.rightMils == 0 && margins.bottomMils == 0)
-        )
+        // The app sets nothing here, and PrinterCapabilitiesInfo.Builder fills NO_MARGINS in itself,
+        // so the framework has no way to express "no claim" for margins: every printer that reports
+        // nothing looks like zero margins. What the app can control is that it does not invent a
+        // positive margin, and that a printer which DID report one is not overridden to zero (the
+        // case above, which is the discriminating one).
+        assertEquals(0, margins.leftMils)
+        assertEquals(0, margins.topMils)
+        assertEquals(0, margins.rightMils)
+        assertEquals(0, margins.bottomMils)
     }
 
     @Test
