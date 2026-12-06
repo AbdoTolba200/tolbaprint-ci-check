@@ -25,10 +25,12 @@ class PrintPlanTest {
     )
 
     @Test
-    fun `a fully chosen plan is ready and lists all ten settings`() {
+    fun `a fully chosen plan is ready and lists every setting on the sheet`() {
         val plan = PrintPlanBuilder.plan(fullSettings, DocumentFacts(totalPages = 10))
         assertTrue(plan.ready)
-        assertEquals(10, plan.lines.size)
+        // 32.3: the sheet now carries margins and scaling too, so it is twelve rows rather than ten.
+        // The two new rows are appended, so every index below still points at the row it named.
+        assertEquals(12, plan.lines.size)
         assertEquals("الطابعة", plan.lines[0].label)
         assertEquals("HP LaserJet M404", plan.lines[0].value)
         assertEquals("A4", plan.lines[2].value)

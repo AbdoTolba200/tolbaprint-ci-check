@@ -4187,7 +4187,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             mediaType = chosen("mediaType"), colour = colour, quality = quality,
             duplex = chosen("duplexMode")?.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT"),
             copies = (draft["copies"] as? Number)?.toInt() ?: 1,
-            selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted()
+            selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted(),
+            // 32.3: the margin and the scaling the user picked, when they picked one. A null here is
+            // "not chosen" and the plan says so; it is never reported as a chosen zero.
+            marginMm = (draft["marginMm"] as? Number)?.toInt(),
+            scaling = chosen("scalingMode")
         )
         val reported = printer.capabilityTruth.uppercase() in setOf("AVAILABLE", "LIMITED")
         fun list(raw: String): List<String>? = if (!reported) null else

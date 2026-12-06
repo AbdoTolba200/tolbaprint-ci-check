@@ -409,11 +409,24 @@ data class PrintSettings(
     val duplex: Boolean = false,
     val staple: Boolean = false,
     val copies: Int = 1,
-    val selectedPages: List<Int>? = null
+    val selectedPages: List<Int>? = null,
+    /** 32.3: the margin the user asked for, in whole millimetres. Null is "not chosen", not zero. */
+    val marginMm: Int? = null,
+    /** 32.3: the scaling mode in the engine's own words ("fit", "fill", "actual"). Null is "not chosen". */
+    val scaling: String? = null
 )
 
-/** One row of the confirm sheet. [chosen] is false when the row is the "غير محدد" placeholder. */
-data class PlanLine(val label: String, val value: String, val chosen: Boolean)
+/**
+ * One row of the confirm sheet. [chosen] is false when the row is the "غير محدد" placeholder.
+ * [required] is false for a setting the printer may legitimately decide for itself: it is shown, but
+ * an unset value does not hold the plan back, because a margin nobody chose is not a missing answer.
+ */
+data class PlanLine(
+    val label: String,
+    val value: String,
+    val chosen: Boolean,
+    val required: Boolean = true
+)
 
 data class PrintPlan(
     val printerName: String?,
@@ -427,6 +440,10 @@ data class PrintPlan(
     val copies: Int,
     /** Pages that will print; null means every page of the file. */
     val pages: List<Int>?,
+    /** 32.3: the chosen margin in millimetres, or null when nobody chose one. */
+    val marginMm: Int?,
+    /** 32.3: the chosen scaling mode, or null when nobody chose one. */
+    val scaling: String?,
     val impressions: Int?,
     val sheets: Int?,
     val lines: List<PlanLine>,
@@ -464,7 +481,12 @@ object PrintPlanBuilder {
             PlanLine("الوجهان", if (settings.duplex) "نعم" else "لا", true),
             PlanLine("التشطيب", if (settings.staple) "تدبيس" else "بدون", true),
             PlanLine("النسخ", copies.toString(), true),
-            PlanLine("الصفحات", pagesText(pages, facts.totalPages), true)
+            PlanLine("الصفحات", pagesText(pages, facts.totalPages), true),
+            // 32.3: margins and scaling are part of what the file needs, so they belong on the sheet.
+            // They are optional rows: a printer that decides its own margin is a real answer, so an
+            // unset margin or scaling never blocks the send, it just says "not chosen".
+            PlanLine("الهوامش", marginText(settings.marginMm), settings.marginMm != null, required = false),
+            PlanLine("التحجيم", scalingText(settings.scaling), settings.scaling != null, required = false)
         )
         val warnings = estimate.warnings.toMutableList()
         if (settings.copies < 1) {
@@ -485,10 +507,12 @@ object PrintPlanBuilder {
             staple = settings.staple,
             copies = copies,
             pages = pages,
+            marginMm = settings.marginMm,
+            scaling = settings.scaling,
             impressions = estimate.impressions,
             sheets = estimate.sheets,
             lines = lines,
-            missing = lines.filterNot { it.chosen }.map { it.label },
+            missing = lines.filterNot { it.chosen || !it.required }.map { it.label },
             warnings = warnings
         )
     }
@@ -496,6 +520,25 @@ object PrintPlanBuilder {
     private fun line(label: String, value: String?): PlanLine {
         val trimmed = value?.trim().orEmpty()
         return if (trimmed.isEmpty()) PlanLine(label, NOT_CHOSEN, false) else PlanLine(label, trimmed, true)
+    }
+
+    /** The margin as a person reads it. Null is "not chosen", never "zero". */
+    private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
+
+    /**
+     * The scaling mode in the user's words. The engine's names are the printer's own vocabulary
+     * ("fit", "fill", "actual"); a value this map does not know is shown as it is rather than
+     * translated into something the user did not pick.
+     */
+    private fun scalingText(scaling: String?): String {
+        val key = scaling?.trim()?.lowercase().orEmpty()
+        return when {
+            key.isEmpty() -> NOT_CHOSEN
+            key == "fit" -> "ملاءمة الصفحة"
+            key == "fill" -> "تعبئة الصفحة"
+            key == "actual" -> "الحجم الفعلي"
+            else -> scaling!!.trim()
+        }
     }
 
     private fun pagesText(pages: List<Int>?, totalPages: Int?): String {
