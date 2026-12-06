@@ -114,7 +114,8 @@ class BrainRouter(
         // itself, at a confidence that ends the route: the model is never read, so a model that would also ask
         // cannot produce a second question, by rule and not because the confidence bar happens to hold. The
         // answer is "no change"; it is never an Ask and never a proposal.
-        if (PrintRequestRouter.classify(request) == RequestFamily.QUESTION) {
+        val family = PrintRequestRouter.classify(request)
+        if (family == RequestFamily.QUESTION) {
             return BrainResult.Settings(request.current, BrainMeta(sufficientConfidence, BrainSource.RULES, ReasonKey.NO_CHANGE))
         }
         val start = env.nowMs()
@@ -141,7 +142,15 @@ class BrainRouter(
             null
         } ?: return best
         if (answer is BrainResult.Ask) {
-            return if (answer.meta.source == BrainSource.LOCAL_MODEL && answer.current == request.current) answer else best
+            // Family 3: every setting the text names is already the current one, so there is nothing to propose
+            // and an ask that arrived on this row is dropped here rather than passed to the UI as an overwrite
+            // prompt. The model was still read; it is the answer that is refused, not the call, so the drop cannot
+            // be mistaken for the model being unavailable. PrintRequestRouter.sanitizeAsk states the same rule and
+            // would also drop an ask on family 4; family 4 is exempt on purpose (see the KDoc on RequestFamily): a
+            // vague or chatty request still gets the model's clarifying question, which RoutingPrecedenceTest pins
+            // with theSameProviderIsAskedForACommandSoTheZeroIsReal. Family 1 never reaches this point.
+            val askable = family != RequestFamily.COMMAND_NO_CHANGE
+            return if (askable && answer.meta.source == BrainSource.LOCAL_MODEL && answer.current == request.current) answer else best
         }
         if (answer.meta.source != BrainSource.LOCAL_MODEL) return best
         val gated = try {

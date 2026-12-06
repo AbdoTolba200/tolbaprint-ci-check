@@ -7,7 +7,11 @@ package com.mtolba.printerhubpro.brain
  *  1. QUESTION           ends with ؟ or ?, or carries a question cue. Never produces a proposal.
  *  2. COMMAND_CHANGE     a print verb and/or a named setting, and at least one field would change.
  *  3. COMMAND_NO_CHANGE  every field the request names is already at the requested value. No-op.
- *  4. NEITHER            no print verb and no setting cue. Refused, settings unchanged.
+ *  4. NEITHER            no print verb and no setting cue. Settings unchanged. [resolve] names this family
+ *                        [RoutedOutcome.Refused]; the live path (BrainRouter.routeTextOrAsk) answers it with a
+ *                        plain "no change", which is the answer a printing app should give to "صباح الخير".
+ *                        That difference is deliberate, not an unfinished branch: refusing chatter would be
+ *                        the app being rude about small talk.
  *
  * Only family 2 can carry [RoutedOutcome.Proposal.confirmBeforeApplying]. This is a per-proposal
  * flag and is unrelated to the persisted user preference askBeforePrinting.
