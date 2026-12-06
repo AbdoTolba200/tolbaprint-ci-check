@@ -4927,6 +4927,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         "needsUserConfirmation" to decision.needsUserConfirmation,
         "autoPickAllowed" to decision.autoPickAllowed,
         "confidence" to decision.confidence.name,
+        // 34.26: the margin. null means the user asked for none, which is not zero; marginLimitSource
+        // names where the LIMIT came from and never who chose the value.
+        "requestedMarginMm" to decision.requestedMarginMm,
+        "appliedMarginMm" to decision.appliedMarginMm,
+        "marginLimitSource" to decision.marginLimitSource,
+        "marginClamped" to decision.marginClamped,
+        "marginNote" to decision.marginNote,
+        "marginNoteEn" to decision.marginNoteEn,
         "explanation" to decision.explanation,
         "warnings" to decision.warnings.map {
             mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)

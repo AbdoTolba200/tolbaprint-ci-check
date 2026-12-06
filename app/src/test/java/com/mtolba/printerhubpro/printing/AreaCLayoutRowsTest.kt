@@ -39,7 +39,7 @@ class AreaCLayoutRowsTest {
 
     @Test
     fun `row 32-3 margins and scaling chosen by the user reach the needs and leave the question list`() {
-        val r = DocumentJobPlanner.requirementsOf(base.copy(marginsMm = 10, scaling = "Fit"))
+        val r = DocumentJobPlanner.requirementsOf(base.copy(contentMarginsMm = 10, scaling = "Fit"))
         assertEquals(10, r.jobNeeds.marginsMm)
         assertEquals("fit", r.jobNeeds.scaling)
         assertFalse("margins" in r.needsUserChoice)

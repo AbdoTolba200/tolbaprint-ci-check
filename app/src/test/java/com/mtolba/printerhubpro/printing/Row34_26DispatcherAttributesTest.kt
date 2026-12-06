@@ -163,7 +163,9 @@ class Row34_26DispatcherAttributesTest {
         val attrs = AndroidPrintDispatcher.attributesFromPayload(
             payload().copy(marginMm = 10)
         )
-        val margins = attrs.minMargins
+        val margins = requireNotNull(attrs.minMargins) {
+            "the framework attributes must carry a margin block; PrintAttributes.minMargins is nullable"
+        }
         assertEquals(394, margins.leftMils)
         assertEquals(394, margins.topMils)
         assertEquals(394, margins.rightMils)
@@ -176,7 +178,9 @@ class Row34_26DispatcherAttributesTest {
     @Test
     fun `no chosen margin leaves the framework defaults alone`() {
         val attrs = AndroidPrintDispatcher.attributesFromPayload(payload())
-        val margins = attrs.minMargins
+        val margins = requireNotNull(attrs.minMargins) {
+            "NO_MARGINS is an explicit zero-margin attribute, not a missing one, so it must be present"
+        }
         assertEquals(0, margins.leftMils)
         assertEquals(0, margins.topMils)
     }

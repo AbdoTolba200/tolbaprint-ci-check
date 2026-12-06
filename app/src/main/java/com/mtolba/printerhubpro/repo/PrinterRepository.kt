@@ -970,6 +970,15 @@ class PrinterRepository(
         put("needsUserConfirmation", decision.needsUserConfirmation)
         put("autoPickAllowed", decision.autoPickAllowed)
         put("confidence", decision.confidence.name)
+        // 34.26: the margin, with its two numbers and where the limit came from. Written even when
+        // absent, as explicit nulls, so a reader can tell "asked for none" from "this build does not
+        // report margins" - the row is a record, and a missing key would be the ambiguity.
+        put("requestedMarginMm", decision.requestedMarginMm ?: org.json.JSONObject.NULL)
+        put("appliedMarginMm", decision.appliedMarginMm ?: org.json.JSONObject.NULL)
+        put("marginLimitSource", decision.marginLimitSource ?: org.json.JSONObject.NULL)
+        put("marginClamped", decision.marginClamped)
+        put("marginNote", decision.marginNote)
+        put("marginNoteEn", decision.marginNoteEn)
         // Built element by element on purpose: JSONArray(Collection) takes the collection's toString
         // for anything that is not a JSON type, which would write "Reason(code=..., text=...)" into a
         // write-once row. These are strings today; this makes that a property of the code rather than

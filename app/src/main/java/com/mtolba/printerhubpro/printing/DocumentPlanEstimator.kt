@@ -24,8 +24,16 @@ data class DocumentFacts(
     val blankPages: Int? = null,
     /** 32.2: orientation of each page, "portrait" or "landscape", when the reader could tell. null means not read. */
     val pageOrientations: List<String>? = null,
-    /** 32.3: margin the user chose in mm; null means none chosen. */
-    val marginsMm: Int? = null,
+    /**
+     * Spec 32.3 / 34.26: the margin the DOCUMENT requires, in mm - what the content cannot be printed
+     * inside without clipping it. null means the document does not constrain it.
+     *
+     * This is deliberately not "the margin the user chose". A user's margin is a preference and lives
+     * in PrintPayload.marginMm, where MarginPolicy clamps it to what the printer advertised and reports
+     * both numbers. Only a content requirement may refuse a job; a preference may not, because telling
+     * someone no for something the app could have done is the worst answer it can give.
+     */
+    val contentMarginsMm: Int? = null,
     /** 32.3: "fit", "actual" or "custom"; null means none chosen. */
     val scaling: String? = null,
     /** 32.3: percentage for "custom". */
@@ -237,7 +245,7 @@ object DocumentJobPlanner {
         // percentage is still a question for the user, never a default.
         val scaling = facts.scaling?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val scalingComplete = scaling != null && (scaling != "custom" || (facts.scalingPercent ?: 0) > 0)
-        val margins = facts.marginsMm?.takeIf { it >= 0 }
+        val margins = facts.contentMarginsMm?.takeIf { it >= 0 }
         val choices = buildList {
             add("mediaType"); add("quality"); add("finishing")
             if (margins == null) add("margins")

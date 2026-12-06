@@ -89,7 +89,12 @@ object AndroidPrintDispatcher {
         // 34.26: the framework applies the margin, the printer said nothing about it - that is the
         // Android path's whole character, which is why MarginPolicy labels it APP_CHOSEN and never
         // PRINTER_ADVERTISED. PrintAttributes measures in mils (thousandths of an inch), so the
-        // millimetres are converted here and only here. Absent stays absent: NO_MARGINS as before.
+        // millimetres are converted here and only here. NO_MARGINS is not "absent": it is an explicit
+        // zero-margin attribute, and on this path it is what both an absent margin and a request of
+        // 0 mm produce - the framework has no third state, which is exactly the limitation that makes
+        // this path APP_CHOSEN and never PRINTER_ADVERTISED. The IPP path can carry the number (it
+        // does not send it yet); the byte-only path cannot carry it and refuses with PATH_CANNOT_CARRY
+        // rather than sending zero.
         val marginMm = payload.marginMm
         builder.setMinMargins(
             if (marginMm == null) PrintAttributes.Margins.NO_MARGINS

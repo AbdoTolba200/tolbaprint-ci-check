@@ -37,11 +37,23 @@ data class MarginChoice(
     val limitSource: MarginLimitSource,
     val clamped: Boolean
 ) {
-    /** The sentence the UI shows. Empty when nothing needs saying. */
+    /**
+     * The sentence the UI shows, in both languages, because the UI is bilingual and the rule is not.
+     * The screen picks by locale; nothing translates these on the Dart side, so there is one rule and
+     * not two that agree today. Empty when nothing needs saying.
+     */
     val noteAr: String
         get() = when {
             limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE
             clamped -> "طُبِّق هامش $appliedMm مم بدل $requestedMm مم التي طلبتها، لأن هذا أقل هامش أعلنت الطابعة أنها تطبعه."
+            else -> ""
+        }
+
+    val noteEn: String
+        get() = when {
+            limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE_EN
+            clamped -> "Applied a $appliedMm mm margin instead of the $requestedMm mm you asked for, " +
+                "because that is the smallest margin the printer says it can print."
             else -> ""
         }
 }
@@ -50,6 +62,9 @@ object MarginPolicy {
     /** The byte-only paths cannot carry a margin; this is a finding about the path, not a gap. */
     const val NOT_AVAILABLE_NOTE =
         "الهوامش غير متاحة على مسار الطباعة هذا (RAW أو LPD أو USB أو Bluetooth): المسار لا يحمل خصائص طباعة، فلا يمكن ضبط الهامش."
+
+    const val NOT_AVAILABLE_NOTE_EN =
+        "Margins are not available on this print path (RAW, LPD, USB or Bluetooth): the path carries no print attributes, so a margin cannot be set."
 
     /** IPP can carry it, but nothing sends it yet, so the control stays diagnostic until the send lands. */
     const val IPP_NOT_SENT_YET_NOTE =
@@ -88,10 +103,19 @@ object MarginPolicy {
     fun resolveBytesOnly(requestedMm: Int): MarginChoice =
         MarginChoice(requestedMm.coerceAtLeast(0), 0, MarginLimitSource.PATH_CANNOT_CARRY, clamped = false)
 
+    const val IPP_NOT_SENT_YET_NOTE_EN =
+        "Margins are not sent on the IPP path yet, so this setting is diagnostic until it goes out with the job."
+
     /** What the picker says about margins on this path, in place of a dead control. */
     fun noteFor(path: MarginPath): String = when (path) {
         MarginPath.IPP -> IPP_NOT_SENT_YET_NOTE
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
         MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE
+    }
+
+    fun noteForEn(path: MarginPath): String = when (path) {
+        MarginPath.IPP -> IPP_NOT_SENT_YET_NOTE_EN
+        MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
+        MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE_EN
     }
 }

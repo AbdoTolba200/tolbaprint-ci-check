@@ -643,9 +643,16 @@ data class PrintPayload(
     val margins: String,
     /**
      * Spec 34.26: the margin this job will actually carry, in whole millimetres, already clamped to
-     * what the printer advertised by MarginPolicy. null means the user specified no margin, so no
-     * margin attribute goes out on any path and the printer default applies. 0 is a real request and
-     * travels as one - absent and zero are different facts, and this field keeps them apart.
+     * what the printer advertised by MarginPolicy. null means the user specified no margin; 0 is a
+     * real request. Absent and zero are different facts here and this field keeps them apart, but the
+     * paths below do not all keep them apart, and a caller needs to know which is which:
+     *  - the Android framework path cannot express the difference. It sets a margin attribute either
+     *    way, and null becomes PrintAttributes.Margins.NO_MARGINS - an explicit zero-margin attribute,
+     *    not the absence of one - so absent and zero leave it identically.
+     *  - the IPP path can carry the number, but the attribute is not sent yet
+     *    (MarginPolicy.IPP_NOT_SENT_YET_NOTE says so to the user rather than pretending).
+     *  - the byte-only path cannot carry a margin at all, so the payload keeps null and
+     *    MarginPolicy reports PATH_CANNOT_CARRY instead of quietly sending zero.
      *
      * [margins] stays the preset name the app has always carried; this is the number behind it.
      */

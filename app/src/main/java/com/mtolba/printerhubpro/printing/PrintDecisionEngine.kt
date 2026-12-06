@@ -73,7 +73,13 @@ object PrintDecisionEngine {
     fun decide(
         needs: JobNeeds,
         printers: List<PrinterSnapshot>,
-        policy: DecisionPolicy = DecisionPolicy()
+        policy: DecisionPolicy = DecisionPolicy(),
+        /**
+         * Spec 34.26: the margin the user asked for, in mm. null means they asked for none, which is
+         * not the same as zero. This is a preference, so it is clamped to what the printer advertised
+         * and reported with both numbers - it never becomes a refusal.
+         */
+        requestedMarginMm: Int? = null
     ): PrintDecision {
         if (printers.isEmpty()) {
             return PrintDecision(
@@ -249,7 +255,17 @@ object PrintDecisionEngine {
         // 30.4: the score orders printers. It does not promise a time or a quality.
         explanation += "الدرجات ترتيب نسبي بين الطابعات، وليست ضمانًا للوقت أو الجودة."
 
+        // 34.26: what the margin will be on this printer's path, and where the LIMIT came from.
+        // needs.marginsMm is deliberately not consulted: that is the content's requirement, and
+        // joining the two would turn a clamped request into a refusal.
+        val margin = marginFor(chosenSnapshot.protocol, chosenSnapshot.minMarginMm, requestedMarginMm)
         return PrintDecision(
+            requestedMarginMm = requestedMarginMm,
+            appliedMarginMm = margin?.appliedMm,
+            marginLimitSource = margin?.limitSource?.name,
+            marginClamped = margin?.clamped ?: false,
+            marginNote = margin?.noteAr.orEmpty(),
+            marginNoteEn = margin?.noteEn.orEmpty(),
             chosenPrinterId = chosenSnapshot.printerId,
             chosenPrinterName = chosenSnapshot.displayName,
             eligible = eligible,
@@ -264,6 +280,21 @@ object PrintDecisionEngine {
             autoPickAllowed = autoPickAllowed,
             confidence = confidence
         )
+    }
+
+    /**
+     * Spec 34.26: what this path can honestly do with [requestedMarginMm].
+     *
+     * Null in, null out: a user who asked for nothing sends nothing, and the printer default applies
+     * exactly as it did before this existed. A path that cannot carry a margin at all answers with
+     * PATH_CANNOT_CARRY and the note that says so, rather than an "unavailable" with no reason.
+     */
+    fun marginFor(protocol: String, minMarginMm: Int?, requestedMarginMm: Int?): MarginChoice? {
+        if (requestedMarginMm == null) return null
+        return when (protocol.trim().uppercase()) {
+            "IPP" -> MarginPolicy.resolveIpp(requestedMarginMm, minMarginMm)
+            else -> MarginPolicy.resolveBytesOnly(requestedMarginMm)
+        }
     }
 
     private fun evaluate(
@@ -918,5 +949,24 @@ data class PrintDecision(
     val snapshotFacts: List<String>,
     val needsUserConfirmation: Boolean,
     val autoPickAllowed: Boolean,
-    val confidence: FactConfidence
+    val confidence: FactConfidence,
+    /** 34.26: what the user asked for, in mm. null means they asked for no margin - never zero. */
+    val requestedMarginMm: Int? = null,
+    /** 34.26: what the job will actually carry, in mm. null means no margin is sent. */
+    val appliedMarginMm: Int? = null,
+    /**
+     * 34.26: where the LIMIT on the margin came from - PRINTER_ADVERTISED, APP_CHOSEN or
+     * PATH_CANNOT_CARRY. It is never an author: the user chose the value on every path.
+     */
+    val marginLimitSource: String? = null,
+    /** 34.26: true only when the applied margin differs from the requested one. */
+    val marginClamped: Boolean = false,
+    /** 34.26: the sentence the screen shows about the margin. Empty when there is nothing to say. */
+    val marginNote: String = "",
+    /**
+     * 34.26: the same sentence in English. The UI is bilingual and the rule that produces the sentence
+     * lives here, so both languages come from the host and the screen picks one by locale. A second
+     * copy of the rule in Dart is exactly what this avoids.
+     */
+    val marginNoteEn: String = ""
 )
