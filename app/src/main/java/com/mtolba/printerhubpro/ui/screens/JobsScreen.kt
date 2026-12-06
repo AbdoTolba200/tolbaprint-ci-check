@@ -225,6 +225,9 @@ private fun com.mtolba.printerhubpro.model.JobStatus.toArabicLabel(): String = w
     "PRINTING" -> "جارٍ الطباعة"
     "COMPLETED" -> "مكتملة"
     "FAILED" -> "فشلت"
+    // 50.9: a job the user cancelled inside the hold window is not "unknown". It is the one status the
+    // user chose, and the log has to say so in their words.
+    "CANCELED" -> "ملغاة"
     else -> "غير معروف"
 }
 
@@ -232,5 +235,6 @@ private fun String.toArabicStatusSource(): String = when (trim().lowercase()) {
     "framework", "android_framework" -> "إطار أندرويد"
     "direct", "backend", "direct_backend" -> "المسار المباشر"
     "ui", "user" -> "واجهة المستخدم"
+    "app" -> "التطبيق"
     else -> this
 }

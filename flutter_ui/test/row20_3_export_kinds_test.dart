@@ -73,12 +73,16 @@ void main() {
     });
   });
 
-  testWidgets('a host refusal is shown as the host worded it, and no success is claimed', (t) async {
+  // The contract changed deliberately: the host's own wording is English and, for a parse failure,
+  // the parser's words. The screen says a refusal happened in the app's language and never repeats
+  // the host's sentence. This test used to assert the opposite.
+  testWidgets('a host refusal is not shown in the host words, and no success is claimed', (t) async {
     await withScreen(t, (c) => throw PlatformException(code: 'flutter_bridge_error', message: 'EXPORT REFUSED: secret key found (authPassword)'), (kinds) async {
       await t.ensureVisible(find.text('Settings only'));
       await t.tap(find.text('Settings only'));
       await t.pumpAndSettle();
-      expect(find.textContaining('EXPORT REFUSED'), findsOneWidget);
+      expect(find.textContaining('EXPORT REFUSED'), findsNothing);
+      expect(find.text('The request was refused, and nothing changed.'), findsOneWidget);
       expect(find.textContaining('Exported'), findsNothing);
     });
   });
@@ -97,7 +101,7 @@ void main() {
     });
   });
 
-  testWidgets('a refused import (unknown version) shows the host refusal and claims nothing was imported', (t) async {
+  testWidgets('a refused import (unknown version) says so in the app words and claims nothing was imported', (t) async {
     await withScreen(t, (c) => throw PlatformException(code: 'flutter_bridge_error', message: 'IMPORT REFUSED: unknown file version (7)'), (kinds) async {
       final l = AppLocalizations.of(t.element(find.byType(SettingsScreen)));
       await t.ensureVisible(find.text('Settings file'));
@@ -105,7 +109,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text(l.genericConfirm));
       await t.pumpAndSettle();
-      expect(find.textContaining('IMPORT REFUSED'), findsOneWidget);
+      expect(find.textContaining('IMPORT REFUSED'), findsNothing);
+      expect(find.text('The request was refused, and nothing changed.'), findsOneWidget);
       expect(find.textContaining('Settings imported'), findsNothing);
     });
   });

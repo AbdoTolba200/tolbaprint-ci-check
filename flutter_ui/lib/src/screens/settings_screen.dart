@@ -572,6 +572,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     if (raw.contains('IMPORT_ALREADY_IN_PROGRESS')) return sc(lang, 'errImportBusy');
     if (raw.contains('IMPORT_PARSE_FAILED')) return sc(lang, 'errImportParse');
     if (raw.contains('IMPORT_READ_FAILED')) return sc(lang, 'errImportRead');
+    // A refusal is the app declining, not a fault: say so without the host's own wording.
+    if (raw.contains('REFUSED')) return sc(lang, 'errTransferRefused');
     if (raw.contains('UNSUPPORTED_KIND') ||
         raw.contains('UNKNOWN_IMPORT_KIND') ||
         raw.contains('UNKNOWN_EXPORT_KIND')) {
@@ -1989,6 +1991,10 @@ const Map<String, Map<String, String>> _clusterStrings = {
   'errTransferUnsupportedKind': {
     'ar': 'هذا النوع من الملفات غير مدعوم في هذه النسخة.',
     'en': 'This kind of file is not supported in this build.',
+  },
+  'errTransferRefused': {
+    'ar': 'رُفض الطلب، ولم يتغيّر شيء.',
+    'en': 'The request was refused, and nothing changed.',
   },
   'errTransferGeneric': {
     'ar': 'لم يكتمل الطلب، ولم يوضّح النظام السبب.',

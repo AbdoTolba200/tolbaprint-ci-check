@@ -5118,6 +5118,61 @@ class PrinterRepository(
         saveSettings(SettingsImport.keepStoredSecrets(settingsObj.toSettings(), current))
     }
 
+    /**
+     * 50.9: the record of a cancel that won inside the undo hold window.
+     *
+     * A held job is never submitted - the send lives in the dispatch lambda, which the timer reaches only
+     * if it wins the boundary first - so a cancel here means nothing was submitted and no bytes reached the
+     * printer. The row says CANCELED and never FAILED: the user made a decision, and recording it as a
+     * failure would be a quieter version of the lie this replaces. statusSource is APP because the app is
+     * what knows this happened; truthfulEstimate is false because no printer confirmed anything.
+     *
+     * Written once per winning tap: UndoHoldRegistry.undo calls its onCancel only when the compareAndSet
+     * from HELD to CANCELLED wins, and a second tap returns CANCELLED without reaching it.
+     *
+     * The undo registry's own prune drops its SharedPreferences entry and never touches these tables, so the
+     * row outlives the registry entry and ages out only through JobRetentionRules, like any finished job.
+     *
+     * Readers checked: the dashboard counts exclude 'cancelled' from active jobs and count only 'completed'
+     * as completed; lastConfirmedJobFor requires COMPLETED or SUCCESS from the printer, so this row can never
+     * be a confirmed print; AlertsScreen filters FAILED only; RescanCapabilityRefresh lists active states only.
+     */
+    suspend fun recordCancelledHold(
+        printerName: String,
+        printerIp: String,
+        documentName: String,
+        protocolUsed: String,
+        printerId: String? = null,
+        traceId: String = ""
+    ): PrintJob {
+        val job = PrintJob(
+            printerId = printerId,
+            printerName = printerName,
+            printerIp = printerIp,
+            documentName = documentName,
+            protocolUsed = protocolUsed,
+            status = JobStatus.CANCELED.name,
+            lifecycleState = JobStatus.CANCELED.name,
+            statusSource = STATUS_SOURCE_APP,
+            truthfulEstimate = false,
+            traceId = traceId,
+            message = "أُلغي من المستخدم داخل نافذة التراجع قبل الإرسال، ولم يُرسل شيء إلى الطابعة."
+        )
+        jobDao.upsert(job)
+        historyDao.insertJobEvent(
+            JobEventEntity(
+                jobId = job.id,
+                traceId = traceId,
+                state = EVENT_CANCELLED_BY_USER,
+                statusSource = STATUS_SOURCE_APP,
+                truthfulEstimate = false,
+                progressPercent = -1,
+                message = "ألغاه المستخدم داخل نافذة التراجع، فلم يُرسل شيء إلى الطابعة."
+            )
+        )
+        return job
+    }
+
     suspend fun importPrintersJson(json: String): Int {
         val root = JSONObject(json)
         requireKnownVersion(root, legacyAllowed = true)
@@ -8910,6 +8965,12 @@ data class SecurePrintOffer(
     val holdSupported: Boolean?
 ) {
     companion object {
+        /** 50.9: the app itself is the source of a cancel record; no printer reported it. */
+        const val STATUS_SOURCE_APP = "APP"
+
+        /** 50.9: the event kind the job timeline reads for a cancel inside the hold window. */
+        const val EVENT_CANCELLED_BY_USER = "CANCELLED_BY_USER"
+
         /** The printer was not asked, could not be reached, or did not answer. */
         fun unknown() = SecurePrintOffer("UNKNOWN", 0, null)
     }

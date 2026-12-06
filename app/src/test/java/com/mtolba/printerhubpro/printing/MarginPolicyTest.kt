@@ -48,7 +48,7 @@ class MarginPolicyTest {
         assertFalse(choice.clamped)
 
         // A printer that advertised zero advertised no minimum either: still not its word.
-        assertEquals(MarginLimitSource.APP_CHOSEN, MarginPolicy.resolveIpp(10, 0).provenance)
+        assertEquals(MarginLimitSource.APP_CHOSEN, MarginPolicy.resolveIpp(10, 0).limitSource)
     }
 
     @Test

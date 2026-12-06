@@ -4425,7 +4425,29 @@ class FlutterFrontendActivity : FlutterActivity() {
                 label = session.displayName,
                 printerName = printer.customName.ifBlank { printer.name },
                 delayMs = holdSeconds * 1000L,
-                onCancel = { cleanupTemp() },
+                onCancel = {
+                    cleanupTemp()
+                    // 50.9: the cancel that wins writes the record. Nothing was submitted - the send is
+                    // inside the dispatch lambda, which the timer reaches only if it wins first - so the
+                    // row says CANCELED and never FAILED. A second, idempotent tap never gets here, so one
+                    // tap writes one row, and the undo registry's own prune never touches this table.
+                    val cancelledLabel = printer.customName.ifBlank { printer.name }
+                    val cancelledHost = printer.endpointHost.ifBlank { printer.ip }
+                    val cancelledProtocol = payload.protocol.name
+                    val cancelledDocument = session.displayName
+                    activityScope.launch {
+                        runCatching {
+                            repo.recordCancelledHold(
+                                printerName = cancelledLabel,
+                                printerIp = cancelledHost,
+                                documentName = cancelledDocument,
+                                protocolUsed = cancelledProtocol,
+                                printerId = printer.id,
+                                traceId = plan.requestId
+                            )
+                        }
+                    }
+                },
                 dispatch = {
                     try {
                         repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
