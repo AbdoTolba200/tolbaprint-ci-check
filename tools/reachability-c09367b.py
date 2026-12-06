@@ -87,9 +87,30 @@ def dart():
         fl()
     roots={'main'} if 'main' in nodes else set()
     return graph(nodes,roots)
+def kotlin_cross():
+    """Kotlin nodes that nothing in app/src/main reaches AND that flutter_ui/lib never names.
+
+    The Kotlin pass alone only sees Kotlin callers, so a class the Dart side drives
+    through the bridge (by name, as a string argument) looks dead when it is not.
+    This pass is the over-approximating counterpart: a Kotlin name that appears
+    anywhere in flutter_ui/lib counts as reached, so a name reported here has no
+    caller on either side. It cannot see reflection, JNI, or a name built at run
+    time, and it counts a mention in a comment or a string, so it under-reports
+    dead code rather than over-reporting it.
+    """
+    names,seen,_=kotlin()
+    dart_text='\n'.join(read(f) for f in ls('flutter_ui/lib') if f.endswith('.dart'))
+    dart_names=set(re.findall(r'[A-Za-z_]\w*',dart_text))
+    dead=sorted(n for n in names-seen if n not in dart_names)
+    return names,seen,dead
+
 if __name__=='__main__':
     out={}
     for name,fn in (('kotlin',kotlin),('rust',rust),('dart',dart)):
         names,seen,_=fn(); out[name]={'nodes':len(names),'reached':len(seen&names),'unreached':sorted(names-seen)}
         print(name,'nodes',len(names),'reached',len(seen&names),'unreached',len(names-seen))
+    kn,ks,dead=kotlin_cross()
+    out['kotlin_cross']={'nodes':len(kn),'reached':len(ks&kn),'unreached_both_sides':dead}
+    print('kotlin_cross nodes',len(kn),'reached',len(ks&kn),'unreached on both sides',len(dead))
+    for n in dead: print('  dead:',n)
     if '--json' in sys.argv: json.dump(out,open(sys.argv[sys.argv.index('--json')+1],'w'),ensure_ascii=False,indent=1)
