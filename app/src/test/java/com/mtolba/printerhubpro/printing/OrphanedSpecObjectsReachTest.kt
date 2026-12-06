@@ -22,7 +22,10 @@ class OrphanedSpecObjectsReachTest {
     private fun root(): File = if (File("src/main").isDirectory) File("..") else File(".")
     private fun host() = File(root(), "app/src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt").readText()
 
-    @Test fun queueRowsDropAnUnmeasuredPercentInsteadOfSendingZero() {
+    @Test fun queueRowsPayloadShapeStillDropsAnUnmeasuredPercent() {
+        // Kept as a unit test of the shape object itself. It has no caller on purpose: the runtime payload
+        // sends nulls for holdKind/heldReason/estimateBasisSends deliberately, and QueueRuntimeReachTest pins
+        // that this handler must not strip them.
         val shaped = QueueRowsPayload.of(
             mapOf(
                 "ok" to true,
@@ -61,8 +64,9 @@ class OrphanedSpecObjectsReachTest {
 
     @Test fun theHostStillCallsAllThree() {
         val text = host()
-        assertTrue(text.contains("QueueRowsPayload.of("))
         assertTrue(text.contains("PrintSelectionGate.summarize("))
+        // 33.1's shape object stays unwired: the runtime payload keeps its own nulls, and its reach test pins that.
+        assertFalse(text.contains("QueueRowsPayload.of("))
         val repo = File(root(), "app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt").readText()
         assertTrue(repo.contains("OfficePrintPath.choose("))
         assertTrue(repo.contains("office refused file="))

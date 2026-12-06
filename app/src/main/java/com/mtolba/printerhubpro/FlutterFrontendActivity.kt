@@ -2392,17 +2392,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val names = repo.printers.first().associate { it.id to it.name }
                 val queue = com.mtolba.printerhubpro.repo.PrintJobQueueHolder.queue
                 val jobs = queue.snapshot()
-                // 33.1: the bridge shape drops a null percent or frozen reason instead of sending 0 or "",
-                // so a row cannot claim a figure nobody measured.
-                com.mtolba.printerhubpro.flutter.QueueRowsPayload.of(
-                    com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
-                        jobs = jobs,
-                        printerNames = names,
-                        percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
-                        nowMs = System.currentTimeMillis(),
-                        holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs),
-                        jobHolds = queue.jobHoldReasons()
-                    )
+                com.mtolba.printerhubpro.printing.QueueRuntime.queueRowsPayload(
+                    jobs = jobs,
+                    printerNames = names,
+                    percents = com.mtolba.printerhubpro.printing.QueueRuntime.percentsFrom(repo.queueRows()),
+                    nowMs = System.currentTimeMillis(),
+                    holds = com.mtolba.printerhubpro.printing.QueueRuntime.holdsFor(queue, jobs),
+                    jobHolds = queue.jobHoldReasons()
                 )
             }
 
