@@ -19,6 +19,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import com.mtolba.printerhubpro.printing.writeReportedMediaDefault
 
 /**
  * Stage-1 truthful-state normalization and merge helpers.
@@ -78,6 +79,15 @@ object TruthfulStateEngine {
             put("colorModes", JSONArray(merged.capabilities.colorModes))
             put("qualityModes", JSONArray(merged.capabilities.qualityModes))
             put("mediaTypes", JSONArray(merged.capabilities.mediaTypes))
+            // Spec 8.30 media-default: the printer's own default media, written through the one
+            // place its keys live (printing/CapabilityKeys.kt) so the reader in the brain facts
+            // cannot drift from this writer. Nothing is written when the printer reported none.
+            writeReportedMediaDefault(
+                this,
+                merged.capabilities.mediaDefault,
+                merged.capabilities.mediaColDefault,
+                System.currentTimeMillis()
+            )
             put("capabilityTruth", merged.capabilities.capabilityTruth)
             put("mergedClassification", merged.classification)
             put("mergedReason", merged.reason)

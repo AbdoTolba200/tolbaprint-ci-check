@@ -71,7 +71,7 @@ class PrintFlowController(
             capabilityState = caps,
             protocol = currentProtocol,
             paperSource = chooseOption(state.paperSource, caps.paperSources, PaperSource.AUTO),
-            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.UNKNOWN),
+            paperSize = resolvePaperSize(state.paperSize, caps.paperSizes, printer),
             quality = chooseOption(state.quality, caps.qualities, PrintQuality.UNKNOWN),
             colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.AUTO),
             duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.AUTO),
@@ -175,7 +175,7 @@ class PrintFlowController(
             protocol = value,
             capabilityState = caps,
             paperSource = chooseOption(state.paperSource, caps.paperSources, PaperSource.AUTO),
-            paperSize = chooseOption(state.paperSize, caps.paperSizes, PaperSize.UNKNOWN),
+            paperSize = resolvePaperSize(state.paperSize, caps.paperSizes, state.printer),
             quality = chooseOption(state.quality, caps.qualities, PrintQuality.UNKNOWN),
             colorMode = chooseOption(state.colorMode, caps.colorModes, ColorMode.AUTO),
             duplexMode = chooseOption(state.duplexMode, caps.duplexModes, DuplexMode.AUTO),
@@ -498,6 +498,23 @@ class PrintFlowController(
     private fun supportedProtocols(printer: PrinterDevice?): List<PrinterProtocol> {
         if (printer == null) return listOf(PrinterProtocol.AUTO)
         return listOf(PrinterProtocol.AUTO) + printer.supportedProtocolsOrdered()
+    }
+
+    /**
+     * Spec 8.30: the setup starts on the size this app already chose, except where that choice was
+     * "the first size the printer listed" - there the printer's own reported default takes over,
+     * and only there is a size ever called the printer's default. A printer that reported none
+     * keeps exactly today's behaviour.
+     */
+    private fun resolvePaperSize(
+        current: PaperSize,
+        reported: List<PaperSize>,
+        printer: PrinterDevice?
+    ): PaperSize {
+        val printerDefault = printer
+            ?.let { reportedMediaDefault(it.capabilitiesJson).media }
+            ?.let { paperSizeFromReportedToken(it) }
+        return resolvePaperSizeChoice(current, reported, printerDefault).size
     }
 
     private fun <T> chooseOption(current: T, options: List<T>, fallback: T): T {

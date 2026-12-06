@@ -8,23 +8,33 @@ import com.mtolba.printerhubpro.model.onlineState
 import com.mtolba.printerhubpro.model.paperState
 import com.mtolba.printerhubpro.model.tonerState
 import com.mtolba.printerhubpro.printing.PrintSetupState
+import com.mtolba.printerhubpro.printing.reportedMediaDefault
 import java.util.Locale
 
 /** Maps app state to brain facts. Android-side adapter: compiled and tested by CI, not by the standalone harness. */
 object BrainFacts {
-    fun printer(p: PrinterDevice): PrinterFacts = PrinterFacts(
-        id = p.id,
-        supportedPaperSources = p.supportedPaperSources,
-        supportedPaperSizes = p.supportedPaperSizes,
-        supportedColorModes = p.supportedColorModes,
-        supportedDuplexModes = p.supportedDuplexModes,
-        supportedQualities = p.supportedQualities,
-        online = p.onlineState(),
-        paperIssue = p.paperState().let { it == PaperTelemetryState.EMPTY || it == PaperTelemetryState.JAMMED },
-        lowToner = p.tonerState() == ConsumableState.LOW,
-        recommendedProtocol = SmartAdvisor.recommendedProtocol(p),
-        readiness = SmartAdvisor.readinessScore(p)
-    )
+    fun printer(p: PrinterDevice): PrinterFacts {
+        val reportedDefault = reportedMediaDefault(p.capabilitiesJson)
+        return PrinterFacts(
+            id = p.id,
+            supportedPaperSources = p.supportedPaperSources,
+            supportedPaperSizes = p.supportedPaperSizes,
+            supportedColorModes = p.supportedColorModes,
+            supportedDuplexModes = p.supportedDuplexModes,
+            supportedQualities = p.supportedQualities,
+            online = p.onlineState(),
+            paperIssue = p.paperState().let { it == PaperTelemetryState.EMPTY || it == PaperTelemetryState.JAMMED },
+            lowToner = p.tonerState() == ConsumableState.LOW,
+            recommendedProtocol = SmartAdvisor.recommendedProtocol(p),
+            readiness = SmartAdvisor.readinessScore(p),
+            defaultPaperSize = reportedDefault.media,
+            defaultPaperSizeSource = if (reportedDefault.reported) {
+                DefaultPaperSizeSource.PRINTER_SAID
+            } else {
+                DefaultPaperSizeSource.NOT_REPORTED
+            }
+        )
+    }
 
     fun doc(state: PrintSetupState): DocFacts {
         val formats = state.documentPreview.fileNames.map { formatOf(it) }.distinct()

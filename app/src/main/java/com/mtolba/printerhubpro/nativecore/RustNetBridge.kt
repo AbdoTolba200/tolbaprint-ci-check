@@ -400,7 +400,11 @@ object RustNetBridge {
         val colorModes: List<String>,
         val qualityModes: List<String>,
         val mediaTypes: List<String>,
-        val capabilityTruth: String
+        val capabilityTruth: String,
+        /** The printer's own default media (IPP media-default) as it answered. Empty = not reported. */
+        val mediaDefault: String = "",
+        /** The same default in IPP collection form (media-col-default). Empty = not reported. */
+        val mediaColDefault: String = ""
     )
 
     data class MergedTray(
@@ -1712,7 +1716,11 @@ object RustNetBridge {
             colorModes = capabilitiesObj.optJSONArray("colorModes").jsonStringList(),
             qualityModes = capabilitiesObj.optJSONArray("qualityModes").jsonStringList(),
             mediaTypes = capabilitiesObj.optJSONArray("mediaTypes").jsonStringList(),
-            capabilityTruth = capabilitiesObj.optString("capabilityTruth", obj.optString("capabilityTruth", "NOT_REPORTED"))
+            capabilityTruth = capabilitiesObj.optString("capabilityTruth", obj.optString("capabilityTruth", "NOT_REPORTED")),
+            // Spec 8.30: carried through exactly as the Rust merge received it. A printer that
+            // reported no default leaves these empty, which the app reads as NOT_REPORTED.
+            mediaDefault = capabilitiesObj.optString("mediaDefault").trim(),
+            mediaColDefault = capabilitiesObj.optString("mediaColDefault").trim()
         )
 
         val trays = buildList {

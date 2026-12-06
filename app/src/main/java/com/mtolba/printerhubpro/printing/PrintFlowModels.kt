@@ -572,16 +572,7 @@ private fun resolvedPaperSizes(printer: PrinterDevice): List<PaperSize> {
     val direct = parsePaperSizes(printer.supportedPaperSizes).distinct()
     if (direct.isNotEmpty()) return direct
     return parseCapabilityArray(printer.capabilitiesJson, "paperSizes", "media-supported", "mediaSizes")
-        .mapNotNull { token ->
-            val t = token.trim().lowercase(Locale.US)
-            when {
-                t.contains("a4") || t.contains("iso_a4") -> PaperSize.A4
-                t.contains("letter") || t.contains("na_letter") -> PaperSize.LETTER
-                t.contains("legal") || t.contains("na_legal") -> PaperSize.LEGAL
-                t.contains("a5") || t.contains("iso_a5") -> PaperSize.A5
-                else -> null
-            }
-        }
+        .mapNotNull { token -> paperSizeFromReportedToken(token) }
         .distinct()
 }
 

@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.brain.ui
 
 import android.content.Context
 import com.mtolba.printerhubpro.brain.BrainFacts
+import com.mtolba.printerhubpro.brain.DefaultPaperSizeSource
 import com.mtolba.printerhubpro.brain.BrainHandles
 import com.mtolba.printerhubpro.brain.BrainRequest
 import com.mtolba.printerhubpro.brain.BrainResult
@@ -250,7 +251,10 @@ class BrainUiAdapter private constructor(
         paperIssue = false,
         lowToner = false,
         recommendedProtocol = PrinterProtocol.AUTO,
-        readiness = -1
+        readiness = -1,
+        // No printer to read, so it reported no default: absent, not a chosen size.
+        defaultPaperSize = "",
+        defaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED
     )
 
     /**

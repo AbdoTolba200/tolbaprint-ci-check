@@ -42,6 +42,12 @@ enum class ActionKey {
     USE_ANOTHER_PRINTER
 }
 
+/**
+ * Where the printer's default paper size came from. Spec 8.30: only the printer's own answer may
+ * be called its default, and a size the app picked from the supported list is never that.
+ */
+enum class DefaultPaperSizeSource { PRINTER_SAID, NOT_REPORTED }
+
 /** Why a suggestion was made. Maps to a plain-language line in the UI. */
 enum class ReasonKey { FROM_RECENT_PRINTS, DOC_TYPE_DEFAULT, PRINTER_LIMITS, FROM_REQUEST, NO_CHANGE, RULE }
 
@@ -57,7 +63,11 @@ data class PrinterFacts(
     val lowToner: Boolean,
     val recommendedProtocol: PrinterProtocol,
     /** SmartAdvisor.readinessScore, or -1 when the printer does not report enough. */
-    val readiness: Int
+    val readiness: Int,
+    /** The printer's own default media as it answered (IPP media-default); empty when it did not. */
+    val defaultPaperSize: String = "",
+    /** Whether [defaultPaperSize] is the printer's answer or simply absent. */
+    val defaultPaperSizeSource: DefaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED
 )
 
 data class DocFacts(
