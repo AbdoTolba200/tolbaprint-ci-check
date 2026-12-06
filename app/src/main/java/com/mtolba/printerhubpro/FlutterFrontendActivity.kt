@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -204,6 +205,17 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
+
+    /**
+     * Spec 50.30: the one location answer waiting on the system dialog. The reason is shown in Dart
+     * before this is set, so the system prompt only ever opens after the user has said why is fine.
+     */
+    private var pendingLocationPermissionResult: MethodChannel.Result? = null
+
+    /** Spec 50.27: the place saved for each printer, so a distance survives the screen it was set on. */
+    private val printerPlaces by lazy {
+        com.mtolba.printerhubpro.data.PrinterPlaceStore(File(filesDir, "printer-places.tsv"))
+    }
     // captureStillPhoto shares the permission + camera-intent path with captureCameraScan.
     // The call whose Result object is stored here wants a saved file, not a print session.
     private var pendingStillResult: MethodChannel.Result? = null
@@ -1728,6 +1740,70 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // ---- Spec 50.26-50.31: printer places and the device location they are measured from ----
+            FlutterUiBridgeContract.METHOD_GET_PRINTER_PLACES -> respondAsync(result) {
+                mapOf(
+                    "ok" to true,
+                    "places" to printerPlaces.all().values.map { placeMap(it) }
+                )
+            }
+
+            FlutterUiBridgeContract.METHOD_SET_PRINTER_PLACE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) {
+                    return@respondAsync mapOf("ok" to false, "error" to "PRINTER_ID_REQUIRED")
+                }
+                val lat = call.argument<Double>(FlutterUiBridgeContract.ARG_LAT)
+                val lon = call.argument<Double>(FlutterUiBridgeContract.ARG_LON)
+                if (lat == null || lon == null) {
+                    return@respondAsync mapOf("ok" to false, "error" to "PLACE_COORDINATES_REQUIRED")
+                }
+                val place = com.mtolba.printerhubpro.data.PrinterPlace(
+                    printerId = printerId,
+                    lat = lat,
+                    lon = lon,
+                    label = call.argument<String>(FlutterUiBridgeContract.ARG_PLACE_LABEL)
+                )
+                if (!printerPlaces.put(place)) {
+                    // A coordinate that is not a place is refused here rather than stored as one and
+                    // turned into a distance the user would believe.
+                    return@respondAsync mapOf("ok" to false, "error" to "NOT_A_PLACE")
+                }
+                mapOf("ok" to true, "place" to placeMap(printerPlaces.get(printerId) ?: place))
+            }
+
+            FlutterUiBridgeContract.METHOD_CLEAR_PRINTER_PLACE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) {
+                    return@respondAsync mapOf("ok" to false, "error" to "PRINTER_ID_REQUIRED")
+                }
+                mapOf("ok" to printerPlaces.clear(printerId))
+            }
+
+            // Not respondAsync: the answer can only come from the system dialog, so it is resumed in
+            // onRequestPermissionsResult rather than produced here.
+            FlutterUiBridgeContract.METHOD_REQUEST_LOCATION_PERMISSION -> {
+                if (hasLocationPermission()) {
+                    result.success(mapOf("ok" to true, "granted" to true))
+                } else if (pendingLocationPermissionResult != null) {
+                    result.success(mapOf("ok" to false, "granted" to false, "error" to "ALREADY_ASKING"))
+                } else {
+                    pendingLocationPermissionResult = result
+                    runOnUiThread {
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ),
+                            REQUEST_LOCATION_PERMISSION
+                        )
+                    }
+                }
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_DEVICE_LOCATION -> respondAsync(result) { deviceLocationMap() }
+
             FlutterUiBridgeContract.METHOD_SET_SECURE_PRINT -> respondAsync(result) {
                 val traceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
                 val pin = call.argument<String>(FlutterUiBridgeContract.ARG_PIN).orEmpty()
@@ -2861,6 +2937,15 @@ class FlutterFrontendActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_LOCATION_PERMISSION) {
+            val pending = pendingLocationPermissionResult ?: return
+            pendingLocationPermissionResult = null
+            // Either grant is enough: a coarse fix is a real place to measure from, and the estimate
+            // the UI shows already says it is an estimate.
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            pending.success(mapOf("ok" to granted, "granted" to granted))
+            return
+        }
         if (requestCode != REQUEST_CAMERA_PERMISSION) return
         val result = pendingCameraPermissionResult ?: return
         pendingCameraPermissionResult = null
@@ -5138,6 +5223,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         private const val REQUEST_IMPORT_SETTINGS_JSON = 42024
         private const val REQUEST_IMPORT_PRINTER_PROFILES_JSON = 42025
         private const val REQUEST_DISCOVERY_PERMISSIONS = 42020
+        private const val REQUEST_LOCATION_PERMISSION = 42060
         private const val REQUEST_DOCUMENT_SCAN = 42030
         private const val UI_PREFS_NAME = "flutter_ui_prefs"
         /** Same cap as the print adapter's text extraction (64 MB). */
@@ -5163,6 +5249,49 @@ class FlutterFrontendActivity : FlutterActivity() {
      * (BLUETOOTH_SCAN, BLUETOOTH_CONNECT) and nearby Wi-Fi
      * (NEARBY_WIFI_DEVICES).
      */
+    /** Spec 50.30: either location grant lets a distance be measured; nothing is asked before the reason. */
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun placeMap(place: com.mtolba.printerhubpro.data.PrinterPlace): Map<String, Any?> = mapOf(
+        "printerId" to place.printerId,
+        "lat" to place.lat,
+        "lon" to place.lon,
+        "label" to place.label
+    )
+
+    /**
+     * Spec 50.28: the fix a distance is measured from, or the reason there is none.
+     *
+     * The last known fix is used rather than a fresh request: this answers a screen that is already
+     * open, and a one-shot update could take minutes indoors. It is reported with its own age
+     * ([atMs] and [accuracyM]) so the UI can say how rough the estimate is instead of implying a
+     * precision the phone did not give. Nothing is cached here and nothing is written: the place is
+     * the user's, the fix is the phone's.
+     */
+    private fun deviceLocationMap(): Map<String, Any?> {
+        if (!hasLocationPermission()) {
+            return mapOf("ok" to false, "code" to "location_permission_denied")
+        }
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return mapOf("ok" to false, "code" to "location_unavailable")
+        val best = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        ).mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+            .maxByOrNull { it.time }
+            ?: return mapOf("ok" to false, "code" to "location_unavailable")
+        return mapOf(
+            "ok" to true,
+            "lat" to best.latitude,
+            "lon" to best.longitude,
+            "accuracyM" to best.accuracy.toDouble(),
+            "atMs" to best.time
+        )
+    }
+
     private fun ensureDiscoveryRuntimePermissions() {
         val wanted = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,

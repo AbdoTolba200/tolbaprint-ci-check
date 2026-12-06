@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
+import '../widgets/printer_distance_card.dart';
+import '../widgets/printer_location_widgets.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -914,6 +916,34 @@ class _OverviewTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         PrinterVisualPanel(printer: printer, profile: profile),
+        // Spec 50.29: the user's own note on where this printer is, when they wrote one.
+        PrinterNoteLine(
+          note: printer.notes,
+          localeName: Localizations.localeOf(context).languageCode,
+        ),
+        const SizedBox(height: 8),
+        // Spec 50.26-50.31: where it stands and how far away that is. The place is saved on the host,
+        // so the distance is there the next time this screen opens.
+        PrinterDistanceCard(
+          key: ValueKey('distance-${printer.id}'),
+          printerId: printer.id,
+          lang: Localizations.localeOf(context).languageCode,
+          loadPlace: () async {
+            final places = await bridge.getPrinterPlaces();
+            for (final p in places) {
+              if (p.printerId == printer.id) return p;
+            }
+            return null;
+          },
+          locate: bridge.getDeviceLocation,
+          askPermission: bridge.requestLocationPermission,
+          savePlace: (place) => bridge.setPrinterPlace(
+            printerId: place.printerId,
+            lat: place.lat,
+            lon: place.lon,
+            label: place.label,
+          ),
+        ),
         const SizedBox(height: 16),
         DerivedIdentityCard(
           key: ValueKey('identity-${printer.id}'),

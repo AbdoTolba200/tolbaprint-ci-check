@@ -22,6 +22,21 @@ const Map<String, Map<String, String>> _ls = {
   },
   'allow': {'ar': 'متابعة', 'en': 'Continue'},
   'notNow': {'ar': 'ليس الآن', 'en': 'Not now'},
+  'setPlace': {'ar': 'حدّد مكان هذه الطابعة', 'en': 'Set where this printer is'},
+  'showDistance': {'ar': 'كم تبعد عني؟', 'en': 'How far is it?'},
+  'measuring': {'ar': 'نقيس المسافة…', 'en': 'Measuring the distance...'},
+  'noFix': {
+    'ar': 'لم نتمكن من قراءة موقعك الآن. جرّب مرة أخرى عندما يكون تحديد الموقع مفعّلًا.',
+    'en': 'We could not read your location just now. Try again with location turned on.',
+  },
+  'needPermission': {
+    'ar': 'لم يُسمح بالوصول إلى موقعك، لذلك لا يمكننا قياس المسافة.',
+    'en': 'Location access is off, so the distance cannot be measured.',
+  },
+  'saveFailed': {
+    'ar': 'لم نتمكن من حفظ مكان الطابعة.',
+    'en': 'We could not save the printer\'s place.',
+  },
 };
 
 String locationText(String locale, String key, [Map<String, String> v = const {}]) {

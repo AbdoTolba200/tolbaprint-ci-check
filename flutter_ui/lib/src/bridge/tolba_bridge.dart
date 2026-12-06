@@ -18,6 +18,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/printer_location.dart';
 import '../models/last_document.dart';
 import '../models/numeral_style.dart';
 import '../models/screen_read.dart';
@@ -1686,6 +1687,110 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return {'ok': false, 'errorCode': e.code.isEmpty ? 'catalog_unavailable' : e.code};
     } catch (_) {
       return const {'ok': false, 'errorCode': 'catalog_unavailable'};
+    }
+  }
+
+  // ---- Printer places and the device location (spec 50.26-50.31). Host: getPrinterPlaces,
+  // setPrinterPlace, clearPrinterPlace, requestLocationPermission, getDeviceLocation.
+
+  /// Every place the user has set, one per printer. Empty when the host has none or cannot answer,
+  /// which the distance card reads as "no place yet" rather than as a measurement.
+  Future<List<DevicePlace>> getPrinterPlaces() async {
+    if (kIsWeb) return const <DevicePlace>[];
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPrinterPlaces');
+      if (raw == null || raw['ok'] != true) return const <DevicePlace>[];
+      final places = raw['places'];
+      if (places is! List) return const <DevicePlace>[];
+      return places
+          .whereType<Map>()
+          .map((m) => DevicePlace.fromMap(Map<String, dynamic>.from(m)))
+          .where((p) => p.isValid)
+          .toList(growable: false);
+    } on MissingPluginException {
+      return const <DevicePlace>[];
+    } on PlatformException {
+      return const <DevicePlace>[];
+    } catch (_) {
+      return const <DevicePlace>[];
+    }
+  }
+
+  /// Saves the place for one printer. True only when the host stored it: a coordinate it refused is
+  /// never reported as saved.
+  Future<bool> setPrinterPlace({
+    required String printerId,
+    required double lat,
+    required double lon,
+    String? label,
+  }) async {
+    if (kIsWeb || printerId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('setPrinterPlace', {
+        'printerId': printerId,
+        'lat': lat,
+        'lon': lon,
+        if (label != null && label.trim().isNotEmpty) 'placeLabel': label.trim(),
+      });
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Forgets the place for one printer. True when the host removed one.
+  Future<bool> clearPrinterPlace(String printerId) async {
+    if (kIsWeb || printerId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'clearPrinterPlace',
+        {'printerId': printerId},
+      );
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Spec 50.30: opens the system prompt. Call it only after the reason was shown, and true means
+  /// the OS granted access.
+  Future<bool> requestLocationPermission() async {
+    if (kIsWeb) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('requestLocationPermission');
+      return raw != null && raw['granted'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Spec 50.28: the phone's last known fix, or null when there is none or access is off. The accuracy
+  /// travels with it so the UI can say how rough the estimate is.
+  Future<DeviceLocation?> getDeviceLocation() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getDeviceLocation');
+      if (raw == null || raw['ok'] != true) return null;
+      final loc = DeviceLocation.fromMap(Map<String, dynamic>.from(raw));
+      return loc.isValid ? loc : null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 

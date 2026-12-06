@@ -303,6 +303,18 @@ object FlutterUiBridgeContract {
     const val METHOD_CLEAR_PRINTER_IMAGE = "clearPrinterImage"
 
     // Spec 43 / interrupted-send choice (docs: FLUTTER_BRIDGE_CONTRACT.md "Reliability and secure print").
+    // Spec 50.26-50.31: where a printer stands, and the device location the distance is measured from.
+    // The place is the user's own: it is saved only after they set it, and it is what makes a distance
+    // survive a restart instead of living for one screen.
+    const val METHOD_GET_PRINTER_PLACES = "getPrinterPlaces"
+    const val METHOD_SET_PRINTER_PLACE = "setPrinterPlace"
+    const val METHOD_CLEAR_PRINTER_PLACE = "clearPrinterPlace"
+    const val METHOD_REQUEST_LOCATION_PERMISSION = "requestLocationPermission"
+    const val METHOD_GET_DEVICE_LOCATION = "getDeviceLocation"
+    const val ARG_LAT = "lat"
+    const val ARG_LON = "lon"
+    const val ARG_PLACE_LABEL = "placeLabel"
+
     const val METHOD_GET_ENGINE_FLAGS = "getEngineFlags"
     const val METHOD_SET_SECURE_PRINT = "setSecurePrint"
     const val METHOD_CLEAR_SECURE_PRINT = "clearSecurePrint"

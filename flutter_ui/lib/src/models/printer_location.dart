@@ -92,3 +92,61 @@ class LocationPermissionGate {
     state = LocationAskState.denied;
   }
 }
+
+/// Where the user set one printer (spec 50.27). Saved on the host, so the
+/// distance survives the screen it was set on.
+class DevicePlace {
+  const DevicePlace({
+    required this.printerId,
+    required this.lat,
+    required this.lon,
+    this.label,
+  });
+
+  factory DevicePlace.fromMap(Map<String, dynamic> m) => DevicePlace(
+        printerId: m['printerId']?.toString() ?? '',
+        lat: (m['lat'] as num?)?.toDouble() ?? 0,
+        lon: (m['lon'] as num?)?.toDouble() ?? 0,
+        label: (m['label']?.toString().trim().isEmpty ?? true)
+            ? null
+            : m['label'].toString().trim(),
+      );
+
+  final String printerId;
+  final double lat;
+  final double lon;
+  final String? label;
+
+  /// A coordinate outside the real range is not a place, and a distance
+  /// measured from it would be a number the user believes.
+  bool get isValid =>
+      printerId.isNotEmpty &&
+      lat.isFinite &&
+      lon.isFinite &&
+      lat.abs() <= 90 &&
+      lon.abs() <= 180;
+}
+
+/// The phone's own last known fix, with how rough it is (spec 50.28).
+class DeviceLocation {
+  const DeviceLocation({
+    required this.lat,
+    required this.lon,
+    this.accuracyM,
+    this.atMs,
+  });
+
+  factory DeviceLocation.fromMap(Map<String, dynamic> m) => DeviceLocation(
+        lat: (m['lat'] as num?)?.toDouble() ?? 0,
+        lon: (m['lon'] as num?)?.toDouble() ?? 0,
+        accuracyM: (m['accuracyM'] as num?)?.toDouble(),
+        atMs: (m['atMs'] as num?)?.toInt(),
+      );
+
+  final double lat;
+  final double lon;
+  final double? accuracyM;
+  final int? atMs;
+
+  bool get isValid => lat.isFinite && lon.isFinite && lat.abs() <= 90 && lon.abs() <= 180;
+}
