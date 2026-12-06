@@ -54,6 +54,14 @@ const Map<String, Map<String, String>> _qs = {
     'ar': 'كلمة مرور محفوظة مخزنة بدون تشفير على هذا الجهاز.',
     'en': 'A saved credential is stored unencrypted on this device.',
   },
+  // 33.1: the two values the host has always sent with a row and the screen never showed.
+  'priorityLabel': {'ar': 'الأولوية', 'en': 'Priority'},
+  'priorityHigh': {'ar': 'عالية', 'en': 'High'},
+  'priorityNormal': {'ar': 'عادية', 'en': 'Normal'},
+  'priorityLow': {'ar': 'منخفضة', 'en': 'Low'},
+  'priorityUnknown': {'ar': 'لم تُبلَّغ', 'en': 'not reported'},
+  'createdLabel': {'ar': 'أُضيفت', 'en': 'Added'},
+  'createdUnknown': {'ar': 'وقت الإضافة غير مسجل', 'en': 'time not recorded'},
 };
 String qsText(String lang, String key) => _qs[key]![lang == 'en' ? 'en' : 'ar']!;
 
@@ -81,6 +89,32 @@ String? etaLine(String lang, String key, int? ms, EstimateConfidence c) {
   if (ms == null || ms < 0) return null;
   final m = (ms / 60000).ceil();
   return '${qsText(lang, key)} $m ${qsText(lang, 'minutes')} (${confidenceText(lang, c)})';
+}
+
+/// 33.1: the job's priority in words. A value this build does not know is shown as it arrived,
+/// never mapped to the nearest one it does know; a blank one says it was not reported.
+String queuePriorityText(String lang, String priority) {
+  final value = priority.trim();
+  if (value.isEmpty) return qsText(lang, 'priorityUnknown');
+  return switch (value.toUpperCase()) {
+    'HIGH' => qsText(lang, 'priorityHigh'),
+    'NORMAL' => qsText(lang, 'priorityNormal'),
+    'LOW' => qsText(lang, 'priorityLow'),
+    _ => value,
+  };
+}
+
+/// 33.1: when the job was created, compact enough for a row that already carries progress, waits and
+/// holds. The time alone on the day it was added, the date and the time before that. A host that sent
+/// no time gets words, not a made-up clock reading.
+String queueCreatedText(String lang, int? createdAtMs, {DateTime? now}) {
+  if (createdAtMs == null) return qsText(lang, 'createdUnknown');
+  final at = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+  final today = now ?? DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final time = '${two(at.hour)}:${two(at.minute)}';
+  final sameDay = at.year == today.year && at.month == today.month && at.day == today.day;
+  return sameDay ? time : '${two(at.day)}/${two(at.month)} $time';
 }
 
 class QueuePanel extends StatefulWidget {
@@ -252,6 +286,23 @@ class _QueuePanelState extends State<QueuePanel> {
                   LinearProgressIndicator(value: r.progressPercent! / 100)
                 else
                   Text(qsText(lang, 'progressUnknown')),
+                // 33.1: the priority and the creation time the host has always sent with the row.
+                // Both are always drawn: a Wrap so the pair never overflows a narrow screen or a
+                // large text size, and the creation time is compact rather than dropped.
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      '${qsText(lang, 'priorityLabel')}: ${queuePriorityText(lang, r.priority)}',
+                      key: ValueKey('queue-priority-${r.jobId}'),
+                    ),
+                    Text(
+                      '${qsText(lang, 'createdLabel')} ${queueCreatedText(lang, r.createdAtMs)}',
+                      key: ValueKey('queue-created-${r.jobId}'),
+                    ),
+                  ],
+                ),
                 // A queued job whose wait the host could not estimate says so; a number from nothing is not shown.
                 if (r.state == 'QUEUED' && r.confidence == EstimateConfidence.unknown)
                   Text(qsText(lang, 'waitUnknown'), key: ValueKey('queue-wait-unknown-${r.jobId}'))

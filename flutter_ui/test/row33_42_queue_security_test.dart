@@ -214,4 +214,38 @@ void main() {
     expect(asked, containsAll(['getQueueRows', 'getQueueHealth', 'getQueueDistribution']));
     expect(asked.where((m) => m.startsWith('cancel') || m.startsWith('submit') || m.startsWith('startRecovery')), isEmpty);
   });
+
+  // 33.1: the row has always carried the priority and the creation time from the host, and the screen
+  // drew neither. Both are on the row now, under their own keys, and a row the host sent no time for
+  // says so rather than losing the field.
+  testWidgets('Row33_1QueueRowShowsPriorityAndCreationTimeAndNeverDropsEither', (t) async {
+    const createdMs = 1765000000000;
+    await _pumpQueue(t, {
+      'getQueueRows': {
+        'rows': [
+          {..._row('j1', state: 'PRINTING'), 'priority': 'HIGH', 'createdAtMs': createdMs},
+          _row('j2', state: 'PRINTING'),
+        ],
+      },
+    });
+
+    // Priority, in words, from the host's own value.
+    final priority = t.widget<Text>(find.byKey(const ValueKey('queue-priority-j1')));
+    expect(priority.data, 'Priority: High');
+
+    // The creation time, compact. The expected clock reading is computed here from the same instant
+    // rather than read back out of the widget, so the assertion is about the value and not the format.
+    final at = DateTime.fromMillisecondsSinceEpoch(createdMs);
+    final hh = at.hour.toString().padLeft(2, '0');
+    final mm = at.minute.toString().padLeft(2, '0');
+    final created = t.widget<Text>(find.byKey(const ValueKey('queue-created-j1')));
+    expect(created.data ?? '', startsWith('Added '));
+    expect(created.data ?? '', contains('$hh:$mm'));
+
+    // A row the host sent no time for still shows the field: it is never silently dropped.
+    final missing = t.widget<Text>(find.byKey(const ValueKey('queue-created-j2')));
+    expect(missing.data, 'Added time not recorded');
+    // The model's own default priority is drawn too, not omitted.
+    expect(t.widget<Text>(find.byKey(const ValueKey('queue-priority-j2'))).data, 'Priority: Normal');
+  });
 }
