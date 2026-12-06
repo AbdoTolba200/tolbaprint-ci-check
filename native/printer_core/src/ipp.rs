@@ -635,6 +635,11 @@ pub struct IppOperationResult {
     /// Spec 34.20: the idempotency key this attempt was made under, echoed back so a
     /// caller can match a refusal to the unit it asked about. Empty when none was given.
     pub idempotency_key: String,
+    /// Spec 31.3: the media the printer says is loaded right now (`media-ready`), in the order it
+    /// sent them. Empty when it did not report the attribute: empty is "it did not say", never
+    /// "nothing is loaded".
+    #[serde(default)]
+    pub media_ready: Vec<String>,
     /// One entry per `media-col-ready` collection (tray) the printer reported. Empty when none.
     /// JSON key `mediaColReady`, each entry {mediaSource, mediaWeightGsm?}; mediaWeightGsm absent = Unknown.
     pub media_col_ready: Vec<MediaColEntry>,
@@ -673,6 +678,7 @@ pub struct MediaColEntry {
 #[derive(Debug)]
 struct ParsedIppResponse {
     media_col_ready: Vec<MediaColEntry>,
+    media_ready: Vec<String>,
     status_code: u16,
     request_id: u32,
     attributes: Vec<IppAttributeEntry>,
@@ -1435,6 +1441,7 @@ fn execute_ipp_operation(
 /// reports and what the response said cannot drift apart.
 fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResponse) {
     result.media_col_ready = parsed.media_col_ready.clone();
+    result.media_ready = parsed.media_ready.clone();
     result.request_id = parsed.request_id as i32;
     result.ipp_status_code = parsed.status_code as i32;
     result.ipp_status_text = ipp_status_text(parsed.status_code).to_string();
@@ -1516,6 +1523,7 @@ fn base_result(
         duplicate_suppression: DuplicateSuppression::default(),
         idempotency_key: String::new(),
         media_col_ready: Vec::new(),
+        media_ready: Vec::new(),
         transport_encrypted: false,
         transport_note: String::new(),
         attributes_truncated: false,
@@ -2814,6 +2822,8 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
     let mut job_id = -1;
     let mut job_state = -1;
     let mut attributes_truncated = false;
+    // Spec 31.3: media-ready is a keyword list, one entry per loaded size.
+    let mut media_ready: Vec<String> = Vec::new();
 
     while index < body.len() {
         let tag = body[index];
@@ -2863,6 +2873,9 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
         if name.eq_ignore_ascii_case("job-state") {
             job_state = parse_int(value_bytes).unwrap_or(job_state);
         }
+        if name.eq_ignore_ascii_case("media-ready") && !value.trim().is_empty() {
+            media_ready.push(value.trim().to_string());
+        }
 
         attributes.push(IppAttributeEntry {
             group: current_group.clone(),
@@ -2883,6 +2896,7 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
 
     Ok(ParsedIppResponse {
         media_col_ready: parse_media_col_ready(body),
+        media_ready,
         status_code,
         request_id,
         attributes,
@@ -4853,6 +4867,28 @@ mod media_weight_tests {
         }
         b.push(TAG_END_OF_ATTRIBUTES);
         b
+    }
+
+    /// Spec 31.3: media-ready is read as the list of media the printer says is loaded right now.
+    /// An answer without the attribute stays empty, which reads as "it did not say", never as
+    /// "nothing is loaded".
+    #[test]
+    fn media_ready_lists_the_media_the_printer_says_is_loaded() {
+        let mut b = vec![1, 1, 0, 0, 0, 0, 0, 1, 0x04];
+        attr(&mut b, TAG_KEYWORD, "media-ready", b"iso_a4_210x297mm");
+        attr(&mut b, TAG_KEYWORD, "", b"na_letter_8.5x11in");
+        b.push(TAG_END_OF_ATTRIBUTES);
+        let parsed = parse_ipp_response(&b).expect("response should parse");
+        assert_eq!(
+            parsed.media_ready,
+            vec!["iso_a4_210x297mm".to_string(), "na_letter_8.5x11in".to_string()]
+        );
+
+        let mut silent = vec![1, 1, 0, 0, 0, 0, 0, 1, 0x04];
+        attr(&mut silent, TAG_KEYWORD, "media-supported", b"iso_a4_210x297mm");
+        silent.push(TAG_END_OF_ATTRIBUTES);
+        let parsed_silent = parse_ipp_response(&silent).expect("response should parse");
+        assert!(parsed_silent.media_ready.is_empty());
     }
 
     #[test]

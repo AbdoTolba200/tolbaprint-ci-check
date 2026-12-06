@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import com.mtolba.printerhubpro.printing.writeReportedMediaDefault
+import com.mtolba.printerhubpro.printing.writeReportedMediaReady
 
 /**
  * Stage-1 truthful-state normalization and merge helpers.
@@ -88,6 +89,9 @@ object TruthfulStateEngine {
                 merged.capabilities.mediaColDefault,
                 System.currentTimeMillis()
             )
+            // Spec 31.3: which media the printer says is loaded right now, stamped the same way as
+            // the default media above and through the same key constants.
+            writeReportedMediaReady(this, ippResult?.mediaReady.orEmpty(), System.currentTimeMillis())
             put("capabilityTruth", merged.capabilities.capabilityTruth)
             put("mergedClassification", merged.classification)
             put("mergedReason", merged.reason)

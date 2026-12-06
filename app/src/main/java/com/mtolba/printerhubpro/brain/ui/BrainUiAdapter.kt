@@ -254,7 +254,9 @@ class BrainUiAdapter private constructor(
         readiness = -1,
         // No printer to read, so it reported no default: absent, not a chosen size.
         defaultPaperSize = "",
-        defaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED
+        defaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED,
+        loadedMedia = emptyList(),
+        loadedMediaReported = false
     )
 
     /**

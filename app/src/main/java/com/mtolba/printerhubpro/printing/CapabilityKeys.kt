@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -24,6 +25,15 @@ object CapabilityKeys {
 
     /** When the printer answered with it. */
     const val IPP_MEDIA_DEFAULT_VERIFIED_AT = "ippMediaDefaultVerifiedAt"
+
+    /** Spec 31.3: the media the printer says is loaded right now (IPP media-ready). */
+    const val IPP_MEDIA_READY = "ippMediaReady"
+
+    /** Where that list came from. A loaded-media list is only ever shown with a source. */
+    const val IPP_MEDIA_READY_SOURCE = "ippMediaReadySource"
+
+    /** When the printer answered with it. */
+    const val IPP_MEDIA_READY_VERIFIED_AT = "ippMediaReadyVerifiedAt"
 
     /** The only source this app can honestly name: the printer's own Get-Printer-Attributes reply. */
     const val SOURCE_IPP_GET_PRINTER_ATTRIBUTES = "IPP_GET_PRINTER_ATTRIBUTES"
@@ -83,4 +93,45 @@ fun reportedMediaDefault(capabilitiesJson: String): ReportedMediaDefault {
         source = source,
         verifiedAtMs = obj.optLong(CapabilityKeys.IPP_MEDIA_DEFAULT_VERIFIED_AT, 0L)
     )
+}
+
+/**
+ * Spec 31.3: the media the printer says is loaded right now, or an unreported list. An empty list
+ * with no source is "the printer did not say", never "nothing is loaded".
+ */
+data class ReportedLoadedMedia(
+    val media: List<String>,
+    val source: String,
+    val verifiedAtMs: Long
+) {
+    val reported: Boolean get() = media.isNotEmpty() && source.isNotEmpty()
+
+    companion object {
+        val NONE = ReportedLoadedMedia(emptyList(), "", 0L)
+    }
+}
+
+/** Writes the printer's loaded-media list. Nothing is written when it reported none. */
+fun writeReportedMediaReady(obj: JSONObject, media: List<String>, verifiedAtMs: Long) {
+    val loaded = media.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (loaded.isEmpty()) return
+    obj.put(CapabilityKeys.IPP_MEDIA_READY, JSONArray(loaded))
+    obj.put(CapabilityKeys.IPP_MEDIA_READY_SOURCE, CapabilityKeys.SOURCE_IPP_GET_PRINTER_ATTRIBUTES)
+    obj.put(CapabilityKeys.IPP_MEDIA_READY_VERIFIED_AT, verifiedAtMs)
+}
+
+/** Reads the loaded-media list back. Anything unreadable, empty or sourceless reads as [ReportedLoadedMedia.NONE]. */
+fun reportedLoadedMedia(capabilitiesJson: String): ReportedLoadedMedia {
+    if (capabilitiesJson.isBlank()) return ReportedLoadedMedia.NONE
+    val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return ReportedLoadedMedia.NONE
+    val source = obj.optString(CapabilityKeys.IPP_MEDIA_READY_SOURCE).trim()
+    val array = obj.optJSONArray(CapabilityKeys.IPP_MEDIA_READY) ?: return ReportedLoadedMedia.NONE
+    val media = buildList {
+        for (i in 0 until array.length()) {
+            val value = array.optString(i).trim()
+            if (value.isNotEmpty()) add(value)
+        }
+    }
+    if (media.isEmpty() || source.isEmpty()) return ReportedLoadedMedia.NONE
+    return ReportedLoadedMedia(media, source, obj.optLong(CapabilityKeys.IPP_MEDIA_READY_VERIFIED_AT, 0L))
 }

@@ -67,7 +67,11 @@ data class PrinterFacts(
     /** The printer's own default media as it answered (IPP media-default); empty when it did not. */
     val defaultPaperSize: String = "",
     /** Whether [defaultPaperSize] is the printer's answer or simply absent. */
-    val defaultPaperSizeSource: DefaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED
+    val defaultPaperSizeSource: DefaultPaperSizeSource = DefaultPaperSizeSource.NOT_REPORTED,
+    /** Spec 31.3: the media the printer says is loaded right now; empty when it did not say. */
+    val loadedMedia: List<String> = emptyList(),
+    /** Whether [loadedMedia] is the printer's answer or simply absent. */
+    val loadedMediaReported: Boolean = false
 )
 
 data class DocFacts(

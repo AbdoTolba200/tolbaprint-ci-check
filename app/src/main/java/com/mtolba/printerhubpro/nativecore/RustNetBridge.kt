@@ -230,6 +230,11 @@ object RustNetBridge {
         /** Spec 31.2 / 34: media-col-ready entries. mediaWeightGsm is null when the printer did not report it (Unknown). */
         val mediaColReady: List<MediaColReadyEntry> = emptyList(),
         /**
+         * Spec 31.3: the media the printer says is loaded right now (IPP media-ready), in the order it
+         * sent them. Empty = it did not report the attribute, which is not "nothing is loaded".
+         */
+        val mediaReady: List<String> = emptyList(),
+        /**
          * Spec 43.5: names (never values) of attributes the printer reported as ignored or substituted
          * (e.g. "job-account-id"). Empty = none reported.
          */
@@ -1537,6 +1542,7 @@ object RustNetBridge {
             transportNote = obj.optString("transportNote"),
             attributesTruncated = obj.optBoolean("attributesTruncated", false),
             mediaColReady = parseMediaColReady(obj.optJSONArray("mediaColReady")),
+            mediaReady = obj.optJSONArray("mediaReady").jsonStringList(),
             ignoredAttributes = parseIgnoredAttributes(obj.optJSONArray("ignoredAttributes"))
         )
     }

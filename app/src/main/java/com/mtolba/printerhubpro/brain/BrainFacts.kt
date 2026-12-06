@@ -8,6 +8,7 @@ import com.mtolba.printerhubpro.model.onlineState
 import com.mtolba.printerhubpro.model.paperState
 import com.mtolba.printerhubpro.model.tonerState
 import com.mtolba.printerhubpro.printing.PrintSetupState
+import com.mtolba.printerhubpro.printing.reportedLoadedMedia
 import com.mtolba.printerhubpro.printing.reportedMediaDefault
 import java.util.Locale
 
@@ -15,6 +16,7 @@ import java.util.Locale
 object BrainFacts {
     fun printer(p: PrinterDevice): PrinterFacts {
         val reportedDefault = reportedMediaDefault(p.capabilitiesJson)
+        val loaded = reportedLoadedMedia(p.capabilitiesJson)
         return PrinterFacts(
             id = p.id,
             supportedPaperSources = p.supportedPaperSources,
@@ -32,7 +34,9 @@ object BrainFacts {
                 DefaultPaperSizeSource.PRINTER_SAID
             } else {
                 DefaultPaperSizeSource.NOT_REPORTED
-            }
+            },
+            loadedMedia = loaded.media,
+            loadedMediaReported = loaded.reported
         )
     }
 
