@@ -649,8 +649,9 @@ data class PrintPayload(
      *  - the Android framework path cannot express the difference. It sets a margin attribute either
      *    way, and null becomes PrintAttributes.Margins.NO_MARGINS - an explicit zero-margin attribute,
      *    not the absence of one - so absent and zero leave it identically.
-     *  - the IPP path can carry the number, but the attribute is not sent yet
-     *    (MarginPolicy.IPP_NOT_SENT_YET_NOTE says so to the user rather than pretending).
+     *  - the IPP path carries the number in the media-col collection (media-top/bottom/left/right-margin,
+     *    hundredths of a millimetre), and sends nothing at all when it is absent, so there the difference
+     *    is preserved end to end.
      *  - the byte-only path cannot carry a margin at all, so the payload keeps null and
      *    MarginPolicy reports PATH_CANNOT_CARRY instead of quietly sending zero.
      *

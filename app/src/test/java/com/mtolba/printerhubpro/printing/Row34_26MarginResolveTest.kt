@@ -36,7 +36,7 @@ class Row34_26MarginResolveTest {
         // submitPrintPlan resolves the job's token through safeProtocol and then the printer's own
         // protocol; a blank token and the printer's default token must land on the same path.
         val fromBlank = device.resolveRequestedProtocol(safeProtocol(""))
-        val fromDefault = device.resolveRequestedProtocol(safeProtocol(device.defaultProtocol.name))
+        val fromDefault = device.resolveRequestedProtocol(safeProtocol(device.defaultProtocol))
         val fromAuto = device.resolveRequestedProtocol(safeProtocol("AUTO"))
         assertEquals(fromDefault, fromBlank)
         assertEquals(fromDefault, fromAuto)
@@ -51,9 +51,9 @@ class Row34_26MarginResolveTest {
         assertNull(ipp.appliedMm)
         assertNull(ipp.limitSource)
         assertFalse(ipp.clamped)
-        // IPP can carry the number but nothing sends it yet, and that is what the user is told.
-        assertEquals(MarginPolicy.IPP_NOT_SENT_YET_NOTE, ipp.noteAr)
-        assertEquals(MarginPolicy.IPP_NOT_SENT_YET_NOTE_EN, ipp.noteEn)
+        // Nothing chosen, nothing to explain on a path that carries the number happily.
+        assertEquals("", ipp.noteAr)
+        assertEquals("", ipp.noteEn)
         assertFalse(ipp.absentCollapsesToZero)
     }
 
@@ -115,12 +115,12 @@ class Row34_26MarginResolveTest {
     fun `the margin control is offered only on the path that honours it`() {
         // The framework path applies the margin itself, so it is offered there.
         assertEquals(OptionAvailability.AVAILABLE, MarginPolicy.availabilityFor(MarginPath.ANDROID_PRINT_ATTRIBUTES))
-        // IPP can carry it but nothing sends it yet: a control that changes nothing is not offered.
-        assertEquals(OptionAvailability.UNKNOWN, MarginPolicy.availabilityFor(MarginPath.IPP))
+        // IPP sends it as media-col, so the control is offered there too.
+        assertEquals(OptionAvailability.AVAILABLE, MarginPolicy.availabilityFor(MarginPath.IPP))
         // The byte paths have no attribute channel at all, so they are refused with a reason attached.
         assertEquals(OptionAvailability.UNSUPPORTED, MarginPolicy.availabilityFor(MarginPath.BYTES_ONLY))
         assertTrue(MarginPolicy.noteFor(MarginPath.BYTES_ONLY).isNotBlank())
         assertTrue(MarginPolicy.noteForEn(MarginPath.BYTES_ONLY).isNotBlank())
-        assertTrue(MarginPolicy.noteFor(MarginPath.IPP).isNotBlank())
+        assertEquals("", MarginPolicy.noteFor(MarginPath.IPP))
     }
 }

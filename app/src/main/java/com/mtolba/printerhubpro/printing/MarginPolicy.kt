@@ -94,10 +94,6 @@ object MarginPolicy {
     const val NOT_AVAILABLE_NOTE_EN =
         "Margins are not available on this print path (RAW, LPD, USB or Bluetooth): the path carries no print attributes, so a margin cannot be set."
 
-    /** IPP can carry it, but nothing sends it yet, so the control stays diagnostic until the send lands. */
-    const val IPP_NOT_SENT_YET_NOTE =
-        "لم تُرسل الهوامش بعد على مسار IPP، فخيار الهامش تشخيصي حتى يُرسَل مع المهة."
-
     fun pathFor(protocol: PrinterProtocol): MarginPath = when (protocol) {
         PrinterProtocol.IPP -> MarginPath.IPP
         else -> MarginPath.BYTES_ONLY
@@ -131,18 +127,17 @@ object MarginPolicy {
     fun resolveBytesOnly(requestedMm: Int): MarginChoice =
         MarginChoice(requestedMm.coerceAtLeast(0), 0, MarginLimitSource.PATH_CANNOT_CARRY, clamped = false)
 
-    const val IPP_NOT_SENT_YET_NOTE_EN =
-        "Margins are not sent on the IPP path yet, so this setting is diagnostic until it goes out with the job."
-
     /** What the picker says about margins on this path, in place of a dead control. */
     fun noteFor(path: MarginPath): String = when (path) {
-        MarginPath.IPP -> IPP_NOT_SENT_YET_NOTE
+        // The IPP path sends the margin as the media-col collection, so there is nothing to explain.
+        MarginPath.IPP -> ""
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
         MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE
     }
 
     fun noteForEn(path: MarginPath): String = when (path) {
-        MarginPath.IPP -> IPP_NOT_SENT_YET_NOTE_EN
+        // The IPP path sends the margin as the media-col collection, so there is nothing to explain.
+        MarginPath.IPP -> ""_EN
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> ""
         MarginPath.BYTES_ONLY -> NOT_AVAILABLE_NOTE_EN
     }
@@ -150,15 +145,15 @@ object MarginPolicy {
     /**
      * Spec 34.26: whether the margin control may be offered on this path.
      *
-     * AVAILABLE only where the path really applies a margin: the Android framework path, which sets
-     * minMargins and lets the framework honour it. The IPP path can carry the number but nothing sends
-     * it yet, so it stays UNKNOWN with the note that says so - offering it would be a control that
-     * changes nothing. The byte-only paths cannot carry a margin at all, so they are UNSUPPORTED, and
+     * AVAILABLE only where the path really sends or applies a margin. Two paths do: the Android
+     * framework path, which sets minMargins and lets the framework honour it, and the IPP path, which
+     * sends the number as the media-col collection (media-top/bottom/left/right-margin in hundredths of
+     * a millimetre). The byte-only paths cannot carry a margin at all, so they are UNSUPPORTED, and
      * the sentence in [noteFor]/[noteForEn] says why: "unavailable" with no reason is its own small lie.
      */
     fun availabilityFor(path: MarginPath): OptionAvailability = when (path) {
         MarginPath.ANDROID_PRINT_ATTRIBUTES -> OptionAvailability.AVAILABLE
-        MarginPath.IPP -> OptionAvailability.UNKNOWN
+        MarginPath.IPP -> OptionAvailability.AVAILABLE
         MarginPath.BYTES_ONLY -> OptionAvailability.UNSUPPORTED
     }
 
