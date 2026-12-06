@@ -7,8 +7,9 @@ import 'package:tolbaprint_flutter_ui/src/models/still_photo.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/camera_error_flow_screen.dart';
 
 /// Rows 52.3/52.6: the text reader's answer, and that a failed read is never
-/// shown as "no text". Matching text to an explanation is not built; no test
-/// here expects one.
+/// shown as "no text". A read with a per-line confidence goes to the fault
+/// panel; a read without one is shown as text only, and this file covers that
+/// raw-text state.
 const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 
 void _host(Future<Object?> Function(MethodCall) h) =>

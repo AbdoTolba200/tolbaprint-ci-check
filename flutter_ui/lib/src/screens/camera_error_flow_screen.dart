@@ -51,8 +51,10 @@ class ReadPrinterScreenEntry extends StatelessWidget {
 
 enum _Stage { capturing, cropping, saving, reading, saved, failed, cancelled }
 
-/// Photograph the printer's display, mark the screen area, save that crop.
-/// Text reading is not built yet: the end state says so and shows no fault.
+/// Photograph the printer's display, mark the screen area, save that crop, then
+/// read the text off it with the on-device reader. A read that carries a
+/// per-line confidence goes to the fault panel; one that carries none is shown
+/// as raw text, not interpreted.
 class CameraErrorFlowScreen extends StatefulWidget {
   const CameraErrorFlowScreen({
     super.key,
@@ -136,8 +138,8 @@ class _CameraErrorFlowScreenState extends State<CameraErrorFlowScreen> {
   }
 
   /// One screen state per reader answer. Nothing is derived from a failure: a
-  /// reader that did not run is never shown as "no text", and read text is shown
-  /// raw with no explanation (matching it to one is not built).
+  /// reader that did not run is never shown as "no text", and read text that
+  /// carries no per-line confidence is shown raw, with no explanation.
   CameraErrorReadView _viewFor(ScreenReadResult? r) {
     if (r == null) return const CameraErrorReadView(kind: CameraErrorReadKind.readFailed, failureCode: 'ocr_failed');
     switch (r.kind) {

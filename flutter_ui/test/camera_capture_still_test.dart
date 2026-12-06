@@ -8,8 +8,8 @@ import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/still_photo.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/camera_error_flow_screen.dart';
 
-/// Row 52.3 first slice: capture, crop, save. Text reading is not built, and
-/// these tests also hold the screen to saying so.
+/// Row 52.3: capture, crop, save, then the on-device reader's answer on screen.
+/// These tests also hold the screen to never showing a failed read as "no text".
 const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 
 void _host(Future<Object?> Function(MethodCall) h) =>

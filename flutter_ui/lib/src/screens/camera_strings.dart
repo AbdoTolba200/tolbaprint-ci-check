@@ -21,8 +21,8 @@ const Map<String, Map<String, String>> _camera = {
   'retake': {'ar': 'تصوير مرة أخرى', 'en': 'Retake photo'},
   'readScreen': {'ar': 'صوّر شاشة الطابعة', 'en': 'Photograph the printer screen'},
   'readScreenHint': {
-    'ar': 'تُقتطع منطقة الشاشة وتُحفظ. قراءة النص لم تُبنَ بعد.',
-    'en': 'The screen area is cropped and saved. Reading the text is not built yet.',
+    'ar': 'صوّر شاشة الطابعة: تُقتطع منطقة الشاشة وتُحفظ، ثم يقرأ التطبيق النص منها ويعرضه.',
+    'en': 'Photograph the printer display: the screen area is cropped and saved, then the app reads the text off it and shows what it says.',
   },
   'capturing': {'ar': 'جارٍ فتح الكاميرا…', 'en': 'Opening the camera…'},
   'saving': {'ar': 'جارٍ حفظ المنطقة…', 'en': 'Saving the area…'},
@@ -60,8 +60,8 @@ const Map<String, Map<String, String>> _camera = {
   'stillSaved': {'ar': 'منطقة الشاشة المحفوظة', 'en': 'Saved screen area'},
   'reading': {'ar': 'جارٍ قراءة النص…', 'en': 'Reading the text…'},
   'textOnlyNote': {
-    'ar': 'هذا النص كما قرأه الجهاز من الصورة. ربطه بشرح للعطل لم يُبنَ بعد، لذلك لا يُعرض شرح.',
-    'en': 'This is the text as the phone read it from the photo. Matching it to an explanation is not built yet, so none is shown.',
+    'ar': 'هذا النص كما قرأه الجهاز من الصورة. لم تحمل هذه القراءة درجة ثقة لأسطرها، لذلك يُعرض النص كما هو بدون شرح.',
+    'en': 'This is the text as the phone read it from the photo. This read carried no confidence for its lines, so it is shown as it is, with no explanation.',
   },
   'noTextFound': {
     'ar': 'عمل القارئ ولم يجد أي نص في هذه المنطقة. حدد الشاشة فقط، من مسافة أقرب وبدون انعكاس، ثم حاول مرة أخرى.',
