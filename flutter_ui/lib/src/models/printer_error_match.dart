@@ -130,7 +130,7 @@ PrinterErrorMatch matchPrinterErrorText(
     });
     final first = databaseHits.first;
     final samePhrase = databaseHits.where((h) => h.at == first.at && h.seen.length == first.seen.length);
-    final answers = samePhrase.map((h) => '${h.row.explanationAr}\n${h.row.nextStepAr}').toSet();
+    final answers = samePhrase.map((h) => '${h.row.explanationAr}\n${h.row.stepsAr.join('\n')}\n${h.row.stopCondition ?? ''}').toSet();
     // Repeated model-specific phrases with conflicting advice cannot be
     // selected without the model. Do not choose the first vendor by row order.
     if (answers.length > 1) return PrinterErrorMatch(rawText: rawText);
