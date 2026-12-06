@@ -578,9 +578,9 @@ class PrinterRepository(
 
     /**
      * 36.4: starts the recovery part of a stopped job on the printer the planner chose, for only the
-     * units the planner said certainly did not print. Code present, no UI, unreachable until wired:
-     * nothing in the app calls it yet, and the screen that shows the plan and collects the approval
-     * is not built.
+     * units the planner said certainly did not print. Reached from the screen: the recovery plan
+     * screen answers through the bridge (METHOD_ANSWER_RECOVERY_PLAN -> [answerRecoveryPlan]), which
+     * builds the part with [partPlanFor] and starts it here. RecoveryReachTest pins that chain.
      *
      * [partPlan] is the print plan for exactly the units in [plan].toResend, built by the caller for
      * the target printer; this function does not pick pages. It refuses without a target printer,
