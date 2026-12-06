@@ -25,9 +25,9 @@ class BundledPdfTypefaceTest {
             .substringAfter("ArticlePdfRenderer.render(").substringBefore("mapOf(")
         assertTrue(host.contains("BundledPdfTypeface.load(applicationContext)"))
         val renderer = source("printing/ArticlePdfRenderer.kt")
-        assertTrue(renderer.contains("typeface: Typeface"))
-        assertTrue(renderer.contains("Typeface.create(typeface, Typeface.BOLD)"))
-        assertTrue(renderer.contains("this.typeface = typeface"))
+        assertTrue(renderer.contains("pdfTypeface: Typeface"))
+        assertTrue(renderer.contains("Typeface.create(pdfTypeface, Typeface.BOLD)"))
+        assertTrue(renderer.contains("this.typeface = pdfTypeface"))
         assertFalse(renderer.contains("Typeface.DEFAULT"))
     }
 

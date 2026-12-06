@@ -1,7 +1,5 @@
 package com.mtolba.printerhubpro.printing
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.testpage.TestPageDataBuilder
 import com.mtolba.printerhubpro.testpage.TestPageImageData
@@ -21,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ArabicPdfArtifactTest {
     @Test fun bothRenderersWriteArabicPdfArtifacts() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
         val out = File("build/outputs/arabic-pdf-review").apply { mkdirs() }
         val article = ArticlePdfRenderer.render(
             "اختبار الطباعة العربية",

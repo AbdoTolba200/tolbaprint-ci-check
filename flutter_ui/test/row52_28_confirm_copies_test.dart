@@ -27,10 +27,12 @@ void main() {
 
   // The host's own word for this printer's copies support, per test.
   var copiesSupport = 'available';
+  var showDocumentReview = false;
   final submits = <Map<dynamic, dynamic>>[];
 
   setUp(() {
     copiesSupport = 'available';
+    showDocumentReview = false;
     submits.clear();
   });
 
@@ -167,6 +169,19 @@ void main() {
           };
         case 'getPrintSetupState':
           return setupPayload();
+        case 'getDocumentPlanReview':
+          if (!showDocumentReview) return null;
+          return {
+            'lines': [
+              {'label': 'الطابعة', 'value': 'Office HP', 'chosen': true},
+              {'label': 'مقاس الورق', 'value': 'A4', 'chosen': true},
+            ],
+            'findings': [
+              {'code': 'DUPLEX_UNSUPPORTED', 'message': 'Duplex is not supported.', 'fix': 'Choose one-sided.', 'blocking': true},
+            ],
+            'compatible': false,
+          };
+
         case 'submitPrintPlan':
           submits.add(Map<dynamic, dynamic>.from(call.arguments as Map));
           return <String, dynamic>{'submitted': true};
@@ -205,6 +220,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
   }
+
+  testWidgets('document plan and actionable incompatibility are reachable on confirm', (tester) async {
+    showDocumentReview = true;
+    await pumpScreen(tester);
+    expect(find.byKey(const Key('documentPlan.review')), findsOneWidget);
+    expect(find.byKey(const Key('documentPlan.DUPLEX_UNSUPPORTED')), findsOneWidget);
+    expect(find.textContaining('Choose one-sided.'), findsOneWidget);
+    expect(find.textContaining('مقاس الورق: A4'), findsOneWidget);
+  });
 
   testWidgets('Row52_28TheCopyCountReachesThePrintLoop', (tester) async {
     final bridge = await pumpScreen(tester);
