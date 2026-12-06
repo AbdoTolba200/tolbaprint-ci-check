@@ -75,8 +75,21 @@ class FaultNextFixTest {
     }
 
     @Test
-    fun `the tried fix is not offered again and offline says so instead of searching`() = runBlocking {
-        val r = flow(online = false).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+    fun `the second press offers the record's second step, not the web`() = runBlocking {
+        val f = flow(online = true, answer = webFound(step("Open the rear cover.", StepKind.INSTRUCTION)))
+        val second = f.next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        assertEquals("db", second["source"])
+        assertEquals("$ref#2", second["fixKey"])
+        assertEquals("Put the paper tray firmly back in the machine.", second["stepsEn"])
+        assertEquals("رجّع الدرج مكانه كويس.", second["stepsAr"])
+        assertEquals("one step at a time, so this is the last table step", false, second["moreLocalFixes"])
+        assertEquals("the web must not be asked while a table step is untried", 0, webCalls)
+    }
+
+    @Test
+    fun `once every table step is tried, offline says so instead of searching`() = runBlocking {
+        // The record has two ordered steps, so the walk is over only when both keys are in tried.
+        val r = flow(online = false).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("offline", r["status"])
         assertEquals("", r["stepsEn"])
         assertEquals("", r["source"])
@@ -88,7 +101,7 @@ class FaultNextFixTest {
         val r = flow(
             online = true,
             answer = webFound(step("Open the rear cover and pull the jammed paper out.", StepKind.INSTRUCTION)),
-        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("found", r["status"])
         assertEquals("web", r["source"])
         assertEquals(1, webCalls)
@@ -106,7 +119,7 @@ class FaultNextFixTest {
                 step("This fault can also be caused by a paper size mismatch.", StepKind.NOTE),
                 step("Set the paper guides to the size you loaded.", StepKind.INSTRUCTION),
             ),
-        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("Set the paper guides to the size you loaded.", r["stepsEn"])
         assertFalse((r["stepsEn"] as String).contains("mismatch"))
     }
@@ -116,7 +129,7 @@ class FaultNextFixTest {
         val r = flow(
             online = true,
             answer = webFound(step("See the support code on the computer screen.", StepKind.NOTE)),
-        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("no_fix", r["status"])
         assertEquals("", r["stepsEn"])
     }
@@ -130,7 +143,7 @@ class FaultNextFixTest {
                 steps = emptyList(),
                 handoff = SupportHandoff("brother", null),
             ),
-        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        ).next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("unsupported", r["status"])
         assertEquals("", r["stepsEn"])
     }
@@ -145,7 +158,7 @@ class FaultNextFixTest {
     @Test
     fun `a web call that throws is no fix, never an exception`() = runBlocking {
         val f = FaultNextFix(records, { true }, { _ -> throw IllegalStateException("network down") })
-        val r = f.next("brother-mfc-l2710dw", "Jam Tray", listOf(ref))
+        val r = f.next("brother-mfc-l2710dw", "Jam Tray", listOf(ref, "$ref#2"))
         assertEquals("no_fix", r["status"])
         assertTrue((r["stepsEn"] as String).isEmpty())
     }

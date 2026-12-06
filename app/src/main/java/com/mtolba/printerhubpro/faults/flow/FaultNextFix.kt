@@ -36,9 +36,10 @@ class FaultNextFix(
     suspend fun next(family: String?, faultText: String, tried: List<String>): Map<String, Any?> {
         val triedRefs = tried.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val answer = FaultDbLookup.resolve(family, faultText, records)
+            ?: return reply(status = UNSUPPORTED, moreLocalFixes = false)
+        val record = answer.record
 
-        if (answer != null && answer.recordRef !in triedRefs) {
-            val record = answer.record
+        if (answer.recordRef !in triedRefs) {
             return reply(
                 status = FOUND,
                 source = SOURCE_DB,
@@ -51,7 +52,23 @@ class FaultNextFix(
             )
         }
 
-        if (answer == null) return reply(status = UNSUPPORTED, moreLocalFixes = false)
+        // The record's first fix was offered and did not work. The maker's table carries its fixes as an
+        // ordered list, so each press offers the next one in order, and the web is asked only when the
+        // list runs out. Step 1 is the record itself, so the key the panel already holds stays valid.
+        val stepsCount = maxOf(record.stepsEn.size, record.stepsAr.size)
+        val nextStep = (1..stepsCount).count { stepKey(answer.recordRef, it) in triedRefs } + 1
+        if (nextStep <= stepsCount) {
+            return reply(
+                status = FOUND,
+                source = SOURCE_DB,
+                fixKey = stepKey(answer.recordRef, nextStep),
+                meaningEn = record.meaningEn,
+                meaningAr = record.meaningAr,
+                stepsEn = listOfNotNull(record.stepsEn.getOrNull(nextStep - 1)),
+                stepsAr = listOfNotNull(record.stepsAr.getOrNull(nextStep - 1)),
+                moreLocalFixes = nextStep < stepsCount,
+            )
+        }
 
         // The web fix for this record was offered and the user said it did not work. This is checked before
         // the connection on purpose: being offline now does not change that every fix has been tried.
@@ -149,5 +166,9 @@ class FaultNextFix(
             .take(MAX_KEYS)
         const val SOURCE_DB = "db"
         const val SOURCE_WEB = "web"
+
+        /** The key for one step of a record. Step 1 is the record's own reference, unchanged. */
+        fun stepKey(recordRef: String, step: Int): String =
+            if (step <= 1) recordRef else "$recordRef#$step"
     }
 }
