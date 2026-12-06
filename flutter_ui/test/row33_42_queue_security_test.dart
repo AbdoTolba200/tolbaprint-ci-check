@@ -43,8 +43,58 @@ void main() {
   });
 
   test('Row33_1EtaIsLabelledWithItsConfidenceAndMissingIsUnsaid', () {
-    expect(etaLine('en', 'finishesIn', 150000, EstimateConfidence.estimated), 'Finishes in 3 min (estimate)');
+    // 33.2: an estimate is phrased as one, in words, not as a bare countdown with a note after it.
+    expect(etaLine('en', 'finishesIn', 150000, EstimateConfidence.estimated), 'Finishes in about 3 min');
     expect(etaLine('en', 'finishesIn', null, EstimateConfidence.confirmed), isNull);
+    // A measured duration keeps its plain number and the provenance it always carried.
+    expect(etaLine('en', 'finishesIn', 150000, EstimateConfidence.reported),
+        'Finishes in 3 min (reported by the printer)');
+    // Unknown is not a form at all: a number nothing vouched for is not printed.
+    expect(etaLine('en', 'finishesIn', 150000, EstimateConfidence.unknown), isNull);
+  });
+
+  // 33.2: the same duration, once as the app's own projection and once as the printer's report, must
+  // not read the same. The estimate says "about"; the reported one keeps its plain number; and a
+  // duration whose level nothing stated is not shown at all instead of reading as measured.
+  testWidgets('Row33_2TheSameDurationReadsDifferentlyWhenItIsAnEstimate', (t) async {
+    await _pumpQueue(t, {
+      'getQueueRows': {
+        'rows': [
+          {..._row('est', state: 'PRINTING', conf: 'ESTIMATED', finishes: 240000)},
+          {..._row('rep', state: 'PRINTING', conf: 'REPORTED', finishes: 240000)},
+          {..._row('unk', state: 'PRINTING', conf: 'UNKNOWN', finishes: 240000)},
+        ],
+      },
+    });
+
+    String finishesLine(String id) => t
+        .widget<Text>(find.descendant(
+          of: find.byKey(ValueKey('queue-$id')),
+          matching: find.textContaining('Finishes in'),
+        ))
+        .data!;
+
+    final estimated = finishesLine('est');
+    final reported = finishesLine('rep');
+
+    // The same four minutes, and they do not read the same.
+    expect(estimated, isNot(reported));
+    expect(estimated, 'Finishes in about 4 min');
+    expect(reported, 'Finishes in 4 min (reported by the printer)');
+
+    // The estimated one is hedged in its own words, and never claims the measurement.
+    expect(estimated.toLowerCase(), contains('about'));
+    expect(estimated.toLowerCase(), isNot(contains('reported')));
+    expect(estimated.toLowerCase(), isNot(contains('confirmed')));
+
+    // A duration nothing vouched for is not printed as a number at all.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('queue-unk')),
+        matching: find.textContaining('Finishes in'),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('Row33_1QueueIsHiddenWhenHostGivesNoAnswerAndSaysEmptyOnlyWhenHostSaysSo', (t) async {

@@ -5,6 +5,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/queue_health.dart';
 import '../models/queue_rows.dart';
 import 'bidi_text.dart';
+import 'job_time_text.dart';
 
 const Map<String, Map<String, String>> _qs = {
   'queueTitle': {'ar': 'الطابور', 'en': 'Queue'},
@@ -84,11 +85,17 @@ String confidenceText(String lang, EstimateConfidence c) => qsText(
       EstimateConfidence.unknown => 'confUnknown',
     });
 
-/// Minutes, rounded up, labelled with how sure the number is. Null stays unsaid.
+/// 33.2: a wait, in the app's one duration vocabulary.
+///
+/// An estimate reads as an estimate ("Finishes in about 4 min"); a duration the printer reported keeps
+/// its plain number and the provenance it has always carried; and a duration whose level is unknown is
+/// not shown at all, rather than printed as a number that reads as measured. The phrasing lives in
+/// [jobDurationText], so no screen can drift back to a bare countdown of its own.
 String? etaLine(String lang, String key, int? ms, EstimateConfidence c) {
-  if (ms == null || ms < 0) return null;
-  final m = (ms / 60000).ceil();
-  return '${qsText(lang, key)} $m ${qsText(lang, 'minutes')} (${confidenceText(lang, c)})';
+  final duration = jobDurationText(lang, ms, c);
+  if (duration == null) return null;
+  final provenance = c == EstimateConfidence.estimated ? '' : ' (${confidenceText(lang, c)})';
+  return '${qsText(lang, key)} $duration$provenance';
 }
 
 /// 33.1: the job's priority in words. A value this build does not know is shown as it arrived,
