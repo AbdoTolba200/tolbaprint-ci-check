@@ -236,9 +236,46 @@ jobs:
         run: cargo install cargo-ndk --locked
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew native/printer_core/build-android.sh
+      # Robolectric downloads its android-all jars from Maven Central the first time a Robolectric
+      # test class runs. When that fetch fails (a 429 or a dropped connection) every Robolectric class
+      # in the suite fails together - 377 failures in one run - which is an infrastructure fault, not
+      # a red suite. The jars are cached per Robolectric version, so the fetch happens once instead of
+      # once per run.
+      - name: Read the Robolectric version
+        id: robolectric
+        run: |
+          version=$(grep -oE "org\.robolectric:robolectric:[0-9]+(\.[0-9]+)*" app/build.gradle | head -1 | cut -d: -f3)
+          echo "version=${version:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.gradle/caches/modules-2/files-2.1/org.robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+      # One retry, and only for the artifact-fetch signature. A real test failure exits on the first
+      # attempt, so this cannot turn a red suite green: it only stops a Maven flake from costing a run.
+      # The "0 tests executed" step below is unchanged and still speaks for itself.
       - name: Kotlin unit tests
         id: kotlin-tests
-        run: ./gradlew :app:testDebugUnitTest --console=plain --no-daemon
+        shell: bash
+        run: |
+          set +e
+          attempt=1
+          while [ "$attempt" -le 2 ]; do
+            ./gradlew :app:testDebugUnitTest --console=plain --no-daemon 2>&1 | tee /tmp/kotlin-tests.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            if grep -q "MavenArtifactFetcher" /tmp/kotlin-tests.log && grep -q "java.io.IOException" /tmp/kotlin-tests.log; then
+              echo "::warning title=Retrying Kotlin unit tests::the first attempt failed fetching a Robolectric artifact from Maven, which is infrastructure and not a test failure; retrying once."
+              attempt=2
+              continue
+            fi
+            exit "$status"
+          done
       # A dependency download failure runs no tests at all. Zero executed tests must say so
       # in words: it is neither a pass nor a red suite, and it must never read as either.
       - name: Fail loudly when no Kotlin test executed
