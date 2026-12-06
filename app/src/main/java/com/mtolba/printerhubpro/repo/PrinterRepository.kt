@@ -3685,7 +3685,7 @@ class PrinterRepository(
             ?.value?.trim()?.toIntOrNull()
         val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
             (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
-        recordJournalFromPrinter(job, tracking, mapped, result.jobState, printerConfirmedComplete)
+        recordJournalFromPrinter(job, tracking, mapped, result.jobState, printerConfirmedComplete, impressions)
         return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
             applied.copy(confirmedPages = sheets)
         } else applied
@@ -3719,7 +3719,8 @@ class PrinterRepository(
         tracking: IppJobTrackingInfo,
         mapped: com.mtolba.printerhubpro.core.IppJobStateMapper.MappedJobState,
         ippJobState: Int,
-        confirmedComplete: Boolean
+        confirmedComplete: Boolean,
+        impressionsCompleted: Int? = null
     ) {
         runCatching {
             // The journal writes a file; the poll runs inside a service loop, so this stays off the caller's
@@ -3730,7 +3731,8 @@ class PrinterRepository(
                     submissionKey = tracking.submissionKey,
                     state = mapped.state,
                     confirmedComplete = confirmedComplete,
-                    evidence = "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}"
+                    evidence = "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}",
+                    impressionsCompleted = impressionsCompleted
                 )
             }
         }.onFailure { error ->

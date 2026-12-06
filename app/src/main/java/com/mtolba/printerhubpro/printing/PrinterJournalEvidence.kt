@@ -25,12 +25,19 @@ internal fun applyPrinterJournalEvidence(
     submissionKey: String,
     state: JobStatus,
     confirmedComplete: Boolean,
-    evidence: String
+    evidence: String,
+    impressionsCompleted: Int? = null
 ): Boolean {
     if (submissionKey.isBlank()) return false
     var changed = false
     if (state == JobStatus.PRINTING) {
         changed = journal.markPrinting(submissionKey) || changed
+    }
+    // 34.3: the printer's own count of impressions confirms the pages it says came out, while the job
+    // is still running. Recorded before the completion branch so a terminal answer still sets the whole
+    // plan below; a null (attribute not reported) records nothing at all.
+    if (!confirmedComplete && impressionsCompleted != null) {
+        changed = recordImpressionsConfirmed(journal, submissionKey, impressionsCompleted) > 0 || changed
     }
     if (confirmedComplete) {
         // 34.7: the printer reporting the job completed is evidence for every unit of the plan, not for a
@@ -77,6 +84,43 @@ internal fun recordSubmittedCopy(journal: JobCheckpointJournal, key: String, cop
  *
  * Returns false, recording nothing, for a job with no plan.
  */
+/**
+ * 34.3: the printer's own impression count confirms pages before the job finishes.
+ *
+ * The source is job-impressions-completed from the printer's Get-Job-Attributes answer, and it is the
+ * only thing that moves the confirmed watermark before a terminal answer. Impressions count sides
+ * printed, and the plan's units are copies x pages, so the count is applied as "the first N units" and
+ * never beyond the plan: with duplex on, one side carries two pages and the printer's count is the
+ * smaller number, so the watermark stops short of what was printed rather than past it. A watermark
+ * that stops short is a job the recovery asks about; one that runs ahead claims paper that never came
+ * out. The journal keeps the maximum, so a later, larger count only ever moves it forward.
+ *
+ * A confirmed unit was necessarily sent and accepted, so both earlier marks rise with it, the same way
+ * [recordJobConfirmed] does it for a finished job.
+ *
+ * Returns how many units it recorded. Zero for a count of zero or less, a job with no plan, and a plan
+ * that says nothing was printed.
+ */
+internal fun recordImpressionsConfirmed(journal: JobCheckpointJournal, key: String, impressions: Int): Int {
+    if (impressions <= 0) return 0
+    val plan = journal.progressOf(key) ?: return 0
+    if (plan.copies <= 0 || plan.pagesPerCopy <= 0) return 0
+    val total = plan.copies * plan.pagesPerCopy
+    val upTo = minOf(impressions, total)
+    var recorded = 0
+    var unit = 0
+    for (copy in 1..plan.copies) {
+        for (page in 1..plan.pagesPerCopy) {
+            unit += 1
+            if (unit > upTo) return recorded
+            journal.recordUnitSubmitted(key, copy, page)
+            journal.recordUnitAccepted(key, copy, page)
+            if (journal.recordUnitConfirmed(key, copy, page)) recorded += 1
+        }
+    }
+    return recorded
+}
+
 internal fun recordJobConfirmed(journal: JobCheckpointJournal, key: String): Boolean {
     val plan = journal.progressOf(key) ?: return false
     if (plan.copies <= 0 || plan.pagesPerCopy <= 0) return false
