@@ -43,6 +43,26 @@ object PageSizeClassifier {
     }
 }
 
+/**
+ * 32.2: the orientation of each page, in order.
+ *
+ * The reader measured every page's width and height to name its size, and then threw the pair away,
+ * so DocumentFacts.pageOrientations was never filled by any real read: the field existed and only
+ * tests ever set it. A document whose pages are half landscape was therefore analysed as if it had
+ * no orientation at all.
+ *
+ * A square page has no orientation and is reported as "portrait", because nothing has to be rotated
+ * for it. Null when any page was not measured: a list with a hole in it would claim an orientation
+ * for a page nobody looked at, and one unknown page is enough to make the whole list a guess.
+ */
+object PageOrientationList {
+    fun of(measured: List<Pair<Int, Int>>): List<String>? {
+        if (measured.isEmpty()) return null
+        if (measured.any { (width, height) -> width <= 0 || height <= 0 }) return null
+        return measured.map { (width, height) -> if (width > height) "landscape" else "portrait" }
+    }
+}
+
 object ColourSampleDetector {
 
     /**

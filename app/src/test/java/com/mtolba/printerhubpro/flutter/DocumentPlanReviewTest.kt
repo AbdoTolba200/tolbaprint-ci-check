@@ -6,12 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentPlanReviewTest {
-    @Test fun previewCarriesTenPlanRowsAndUnsupportedDuplexHasAnActionableFix() {
+    // 32.3: the sheet gained the margins and scaling rows, so it is twelve rather than ten.
+    @Test fun previewCarriesEveryPlanRowAndUnsupportedDuplexHasAnActionableFix() {
         val result = DocumentPlanReview.build(
             PrintSettings(printerName = "Office", mediaSize = "A4", duplex = true, copies = 2),
             PrinterCaps(duplex = false), DocumentFacts(totalPages = 3)
         )
-        assertEquals(10, (result["lines"] as List<*>).size)
+        assertEquals(12, (result["lines"] as List<*>).size)
         assertEquals(6, result["impressions"])
         assertEquals(false, result["compatible"])
         val finding = (result["findings"] as List<*>).single() as Map<*, *>

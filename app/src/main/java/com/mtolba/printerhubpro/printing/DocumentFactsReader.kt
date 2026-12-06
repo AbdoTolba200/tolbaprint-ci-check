@@ -301,7 +301,10 @@ object DocumentFactsReader {
                     pageSizes = sizes,
                     scannedPages = scannedPages,
                     colourPages = colourPages,
-                    blankPages = blankPages
+                    blankPages = blankPages,
+                    // 32.2: the same measurements that name each page's size also say which way up it
+                    // is, so a mixed-orientation document is a fact rather than something nobody read.
+                    pageOrientations = PageOrientationList.of(measured)
                 ),
                 notes = notes,
                 colourSeen = ColourSeenVerdict.of(colourPerPage, sampled, pageCount)

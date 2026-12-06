@@ -40,8 +40,10 @@ class Row32_3PlanMarginsScalingTest {
         assertEquals(PrintPlanBuilder.NOT_CHOSEN, margins.value)
         assertNull(built.marginMm)
         // The whole point of an optional row: it is on the sheet, and it does not hold the send back.
+        // (The plan is not "ready" here because paper type, colour and quality are unanswered - which is
+        // the control in the last test - so the assertion is about these two rows only.)
         assertFalse(built.missing.contains("الهوامش"))
-        assertTrue(built.ready)
+        assertFalse(built.missing.contains("التحجيم"))
     }
 
     @Test
