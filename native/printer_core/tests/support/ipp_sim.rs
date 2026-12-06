@@ -34,6 +34,10 @@ pub enum Scenario {
     DropMidJob,
     /// HTTP transport answers 401 with a Basic challenge before any IPP body is processed.
     Auth401,
+    /// Like Ok, but document-format-supported also lists the DOCX, XLSX and PPTX MIME types and the
+    /// device accepts a Print-Job in any of them. Used to prove which bytes and which document-format
+    /// the engine puts on the wire when the app sends an Office file as it is.
+    OfficeAdvertised,
 }
 
 impl Scenario {
@@ -45,6 +49,7 @@ impl Scenario {
             "unsupported-format" => Some(Scenario::UnsupportedFormat),
             "drop-mid-job" => Some(Scenario::DropMidJob),
             "auth-401" => Some(Scenario::Auth401),
+            "office-advertised" => Some(Scenario::OfficeAdvertised),
             _ => None,
         }
     }
@@ -239,6 +244,9 @@ pub struct IppRequest {
     /// Lowercase attribute name -> first textual value (or "" for non-text values).
     pub attributes: Vec<(String, String)>,
     pub document_bytes: usize,
+    /// FNV-1a 64 of the document that followed the attributes, so a test can prove the bytes on the
+    /// wire are the bytes it handed the engine and not only the same length.
+    pub document_fnv: u64,
 }
 
 impl IppRequest {
@@ -334,7 +342,12 @@ pub fn parse_ipp_request(bytes: &[u8]) -> Option<IppRequest> {
         }
     }
     let document_bytes = bytes.len().saturating_sub(index);
-    Some(IppRequest { operation_id, request_id, attributes, document_bytes })
+    let mut document_fnv: u64 = 0xcbf29ce484222325;
+    for byte in bytes.get(index..).unwrap_or(&[]) {
+        document_fnv ^= *byte as u64;
+        document_fnv = document_fnv.wrapping_mul(0x100000001b3);
+    }
+    Some(IppRequest { operation_id, request_id, attributes, document_bytes, document_fnv })
 }
 
 struct Encoder {
@@ -441,7 +454,7 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
             Scenario::DropMidJob => {
                 status = 0x0000;
             }
-            Scenario::Ok | Scenario::Auth401 => {}
+            Scenario::Ok | Scenario::Auth401 | Scenario::OfficeAdvertised => {}
         },
         _ => {
             status = 0x0401;
@@ -465,7 +478,21 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
         encoder.boolean("color-supported", true);
         // Duplex is advertised through sides-supported (RFC 8011, from memory).
         encoder.keywords("sides-supported", &["one-sided", "two-sided-long-edge", "two-sided-short-edge"]);
-        encoder.text(0x49, "document-format-supported", "application/pdf");
+        if scenario == Scenario::OfficeAdvertised {
+            for (index, mime) in [
+                "application/pdf",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ]
+            .iter()
+            .enumerate()
+            {
+                encoder.text(0x49, if index == 0 { "document-format-supported" } else { "" }, mime);
+            }
+        } else {
+            encoder.text(0x49, "document-format-supported", "application/pdf");
+        }
         let ready: &[&str] = if tray_empty { &[] } else { &["iso_a4_210x297mm", "na_letter_8.5x11in"] };
         encoder.keywords("media-ready", ready);
         encoder.integer("queued-job-count", 0);
@@ -493,13 +520,14 @@ fn log(log_path: Option<std::path::PathBuf>, request: &IppRequest, transport: &s
         .map(|pin| !pin.is_empty())
         .unwrap_or(false);
     let line = format!(
-        "{{\"transport\":\"{}\",\"operation\":\"0x{:04x}\",\"media\":\"{}\",\"format\":\"{}\",\"jobPassword\":{},\"documentBytes\":{}}}",
+        "{{\"transport\":\"{}\",\"operation\":\"0x{:04x}\",\"media\":\"{}\",\"format\":\"{}\",\"jobPassword\":{},\"documentBytes\":{},\"documentFnv\":\"{:016x}\"}}",
         transport,
         request.operation_id,
         request.attribute("media").unwrap_or(""),
         request.attribute("document-format").unwrap_or(""),
         password_present,
-        request.document_bytes
+        request.document_bytes,
+        request.document_fnv
     );
     log_line(log_path, &line);
 }
