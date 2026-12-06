@@ -182,29 +182,14 @@ object PrintOrchestrator {
         )
     }
 
-    /**
-     * 30.6: the user overrides the recommendation. An override to a printer that passed the hard
-     * constraints is allowed and recorded. An override to one that did not is refused with the reason,
-     * because that is how a job gets sent to a printer that cannot take it.
-     */
-    fun override(plan: Plan, printerId: String): OverrideResult {
-        val target = plan.ranked.firstOrNull { it.printerId == printerId }
-        if (target != null) {
-            return OverrideResult(
-                allowed = true,
-                reason = Reason("OVERRIDE_ACCEPTED", "اختيارك ${target.displayName} مقبول لهذه المهمة.", null)
-            )
-        }
-        val rejected = plan.decision.rejected.firstOrNull { it.printerId == printerId }
-        val why = rejected?.blockers?.joinToString("؛ ") { it.textAr }
-            ?: "هذه الطابعة ليست من الطابعات المؤهلة لهذه المهمة."
-        return OverrideResult(
-            allowed = false,
-            reason = Reason("OVERRIDE_REFUSED", "لا يمكن اختيارها: $why", null)
-        )
-    }
-
-    data class OverrideResult(val allowed: Boolean, val reason: Reason)
+    // 30.6 lives in [plan], not in a separate override call: a user choice that passed the hard
+    // constraints becomes Selection.USER_CHOICE and the difference from the evaluation's favourite is
+    // stated (USER_CHOICE_DIFFERS); a choice that did not pass is never swapped silently, it becomes
+    // Selection.NEEDS_USER with the blockers named (USER_CHOICE_INVALID). A second function returning
+    // allowed/refused for the same question had no production caller, so it was a second truth about
+    // the same decision rather than the one the app acts on. The send path deliberately does not
+    // re-refuse eligibility either: a printer that went offline fails at the transport and records the
+    // failure (see PrintDecisionRevalidation.compareSend).
 
     /**
      * 30.9: a plan may move a job to another printer on its own only when the user chose that policy

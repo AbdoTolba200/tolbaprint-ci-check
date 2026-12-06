@@ -97,28 +97,10 @@ class PrintOrchestratorTest {
         assertTrue(plan.warnings.any { it.code == "USER_CHOICE_INVALID" })
     }
 
-    @Test
-    fun `an override to an eligible printer is allowed`() {
-        val plan = PrintOrchestrator.plan(
-            needs = JobNeeds(pages = 2, mediaSize = "A4"),
-            printers = listOf(printer("a", isDefault = true, protocol = "IPPS"), printer("b", protocol = "LPD"))
-        )
-        val result = PrintOrchestrator.override(plan, "b")
-        assertTrue(result.allowed)
-        assertEquals("OVERRIDE_ACCEPTED", result.reason.code)
-    }
-
-    @Test
-    fun `an override to a printer that failed the constraints is refused with the reason`() {
-        val plan = PrintOrchestrator.plan(
-            needs = JobNeeds(pages = 2, mediaSize = "A4"),
-            printers = listOf(printer("a", reasons = listOf("media-jam")), printer("b"))
-        )
-        val result = PrintOrchestrator.override(plan, "a")
-        assertFalse(result.allowed)
-        assertEquals("OVERRIDE_REFUSED", result.reason.code)
-        assertTrue(result.reason.textAr.contains("انحشار") || result.reason.textAr.contains("حالة"))
-    }
+    // The two override tests that used to sit here exercised PrintOrchestrator.override, which no
+    // production file called. Row 30.6 is implemented in plan(): `a valid user choice is kept and the
+    // difference is stated` and `an invalid user choice is never swapped silently` above cover both
+    // halves of it, and the refusal names the blockers through USER_CHOICE_INVALID.
 
     @Test
     fun `the plan carries the facts and the ranking it was built on`() {
