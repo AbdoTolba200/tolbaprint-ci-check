@@ -46,7 +46,9 @@ data class PrintOptionSupport(
     val quality: OptionAvailability,
     val scaling: OptionAvailability,
     val margins: OptionAvailability,
-    val pageRange: OptionAvailability
+    val pageRange: OptionAvailability,
+    /** Spec 34.26: what the picker says about margins on this path, instead of a dead control. */
+    val marginNote: String = ""
 ) {
     fun unsupportedReasons(): List<String> {
         val reasons = mutableListOf<String>()
@@ -62,7 +64,9 @@ data class PrintOptionSupport(
         if (color != OptionAvailability.AVAILABLE) reasons += "وضع الألوان غير متحكم فيه بالكامل عبر هذا البروتوكول."
         if (quality != OptionAvailability.AVAILABLE) reasons += "الجودة غير متحكم فيها بالكامل عبر هذا البروتوكول."
         if (scaling != OptionAvailability.AVAILABLE) reasons += "التحجيم غير متحكم فيه بالكامل عبر هذا البروتوكول."
-        if (margins != OptionAvailability.AVAILABLE) reasons += "خيارات الهوامش متاحة للتشخيص فقط حاليًا."
+        if (margins != OptionAvailability.AVAILABLE) {
+            reasons += marginNote.ifBlank { "خيارات الهوامش متاحة للتشخيص فقط حاليًا." }
+        }
         if (pageRange == OptionAvailability.UNSUPPORTED) reasons += "نطاق الصفحات غير متاح للمصدر المحدد."
         return reasons
     }
@@ -418,8 +422,13 @@ fun resolvePrintOptionSupport(
         // offering fit/fill/actual to a printer that named none of them. Margins are not sent on any
         // path, so nothing was read about them either and they stay unknown for the same reason.
         scaling = resolveScalingSupport(printer.capabilitiesJson, protocolPath == PrinterProtocol.IPP),
+        // 34.26: the value stays UNKNOWN on every path until the margin is actually sent on it - a
+        // control that offers a margin nothing applies is the same lie as a fake value. What changes
+        // here is the reason: the byte-only paths say the path cannot carry one, which is a finding
+        // about RAW/LPD/USB/Bluetooth rather than a gap in this app.
         margins = OptionAvailability.UNKNOWN,
-        pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED
+        pageRange = if (hasPdfPageSelection) OptionAvailability.AVAILABLE else OptionAvailability.UNSUPPORTED,
+        marginNote = MarginPolicy.noteFor(MarginPolicy.pathFor(protocolPath))
     )
 }
 
