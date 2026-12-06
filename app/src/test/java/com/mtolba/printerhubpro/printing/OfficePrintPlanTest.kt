@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,10 +113,16 @@ class OfficePrintPlanTest {
     }
 
 
-    /** Gradle runs unit tests from app/, a plain checkout runs them from the repository root. */
-    private fun source(relative: String): File =
-        listOf(relative, "app/../$relative", "app/$relative").map(::File).firstOrNull { it.isFile }
-            ?: error("guard must load $relative from ${File(".").absolutePath}")
+    /**
+     * Gradle runs unit tests from app/, so a repository-relative path is either here or one level
+     * up; a plain checkout runs them from the repository root. Same locator as RecoveryReachTest.
+     */
+    private fun source(relative: String): File {
+        val file = listOf(File(relative), File("../$relative"), File("app/$relative"))
+            .firstOrNull { it.isFile }
+        assertNotNull("guard must load $relative from ${File(".").absolutePath}", file)
+        return file!!
+    }
 
     @Test
     fun `the route and the note are the same decision prepare makes`() {
