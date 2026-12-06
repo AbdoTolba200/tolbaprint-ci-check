@@ -21,9 +21,10 @@ import org.junit.Test
  *     network) and names no submission entry;
  *  2. the document-scan result is handed to preparePrintSourceSession, the one entry every other print source
  *     uses, and the handler names no submission entry itself;
- *  3. PrintEngineGate has no implementation yet. ScanPageSet.submit can only send through an implementation of
- *     it, so today the page-set path has no way out. If you add one, make it delegate to the shared submit entry
- *     (submitPrintJob in FlutterFrontendActivity) and change check 3 to assert that, rather than deleting it.
+ *  3. PrintEngineGate's implementations send nothing themselves. ScanPageSet.submit hands the accepted pages to
+ *     one, and the only place a copy page set becomes a print job is the submitCopyPages op, which goes through
+ *     repo.submitPrint - the shared entry every other print uses. When this test first ran there was no
+ *     implementation at all; it now pins the one there is, as it said it would.
  *
  * Written, not compiled, not run.
  */
@@ -69,8 +70,13 @@ class CameraCopySinglePathGuardTest {
         assertTrue("preparePrintSourceSession has only $callers caller", callers >= 2)
     }
 
+    /**
+     * The gate now has exactly one implementation, and it sends nothing: CopyJob's recorder only captures what
+     * ScanPageSet.submit accepted, so the op can compose and send exactly that. The send itself is the shared
+     * entry, which the second half of this test pins. A second implementation is a second path and fails here.
+     */
     @Test
-    fun nothingImplementsTheCopyEngineGateYet() {
+    fun theCopyEngineGateImplementationsSendNothingThemselves() {
         val implementers = mutableListOf<String>()
         resolve(root).walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
             file.readLines().forEachIndexed { i, line ->
@@ -80,9 +86,19 @@ class CameraCopySinglePathGuardTest {
             }
         }
         assertEquals(
-            "PrintEngineGate now has an implementation. Make it delegate to the shared submit entry and " +
-                "update this test to assert that:\n" + implementers.joinToString("\n"),
-            emptyList<String>(), implementers
+            "PrintEngineGate must have exactly one implementation, the recorder that sends nothing:\n" +
+                implementers.joinToString("\n"),
+            1, implementers.size
+        )
+        assertTrue(
+            "the one implementation must be CopyJob's recorder, not a second path: ${implementers.single()}",
+            implementers.single().startsWith("CopyJob.kt")
+        )
+        val text = resolve(activity).readText()
+        val block = text.substringAfter("METHOD_SUBMIT_COPY_PAGES").substringBefore("METHOD_SAVE_APP_SETTINGS")
+        assertTrue(
+            "the copy page set must become a print job through the shared submit entry",
+            block.contains("repo.submitPrint(")
         )
     }
 
