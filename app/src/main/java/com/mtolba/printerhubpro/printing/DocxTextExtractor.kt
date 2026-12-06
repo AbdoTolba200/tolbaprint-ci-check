@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.document.EncodingResult
+import com.mtolba.printerhubpro.document.TextEncodingDetector
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -732,14 +734,19 @@ object TextDecoder {
     fun decode(bytes: ByteArray): Decoded {
         if (bytes.isEmpty()) return Decoded("", "UTF-8", false, 0, "")
 
-        if (startsWith(bytes, 0xEF, 0xBB, 0xBF)) {
-            return finish(String(bytes, 3, bytes.size - 3, Charsets.UTF_8), "UTF-8", true, "")
-        }
-        if (startsWith(bytes, 0xFF, 0xFE)) {
-            return finish(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), "UTF-16LE", true, "")
-        }
-        if (startsWith(bytes, 0xFE, 0xFF)) {
-            return finish(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), "UTF-16BE", true, "")
+        // 8.41: the evidence rule lives in TextEncodingDetector, so this decoder asks it rather than
+        // repeating the BOM table. That is also what names a UTF-32 file as UTF-32: the old code saw
+        // the FF FE of a UTF-32LE file and read the whole page as UTF-16 with a NUL after every letter.
+        when (val evidence = TextEncodingDetector.detect(bytes)) {
+            is EncodingResult.Detected -> {
+                val text = TextEncodingDetector.decode(bytes, evidence.charset, evidence.bomLength)
+                if (text != null) {
+                    return finish(text, evidence.charset, evidence.basis == "BOM", "")
+                }
+                // A head cut inside a character is not decodable as the charset it was named for:
+                // fall through to the guess below, which says what it assumed.
+            }
+            is EncodingResult.Unknown -> Unit
         }
 
         if (isStrictUtf8(bytes)) {
@@ -761,11 +768,6 @@ object TextDecoder {
             else -> "$note $NOTE_SUBSTITUTED"
         }
         return Decoded(text, charset, hadBom, substituted, all)
-    }
-
-    private fun startsWith(bytes: ByteArray, vararg prefix: Int): Boolean {
-        if (bytes.size < prefix.size) return false
-        return prefix.indices.all { (bytes[it].toInt() and 0xFF) == prefix[it] }
     }
 
     /** True only when every byte sequence is a well formed UTF-8 sequence: no guessing, no repairs. */

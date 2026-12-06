@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.document.ImageFormatSniffer
+import com.mtolba.printerhubpro.document.SniffedImage
 import java.util.Locale
 
 /**
@@ -424,12 +426,17 @@ object DocumentTypeRouter {
 
     private fun fromSignature(head: ByteArray): Kind? {
         if (head.isEmpty()) return null
+        // 8.14: the image magic numbers live in ImageFormatSniffer. This router asks it instead of
+        // keeping a second copy of the table, and keeps only the signatures the sniffer does not own
+        // (PDF, GIF, BMP, RTF, TIFF, the ftyp media brands and the zip container).
+        when (ImageFormatSniffer.sniff(head)) {
+            SniffedImage.JPEG, SniffedImage.PNG, SniffedImage.WEBP -> return Kind.IMAGE
+            SniffedImage.HEIC -> return Kind.HEIC_IMAGE
+            null -> Unit
+        }
         if (startsWith(head, "%PDF")) return Kind.PDF
-        if (head.size >= 4 && (head[0].toInt() and 0xFF) == 0x89 && startsWith(head, "PNG", at = 1)) return Kind.IMAGE
-        if (head.size >= 3 && (head[0].toInt() and 0xFF) == 0xFF && (head[1].toInt() and 0xFF) == 0xD8) return Kind.IMAGE
         if (startsWith(head, "GIF8")) return Kind.IMAGE
         if (startsWith(head, "BM") && head.size >= 14) return Kind.IMAGE
-        if (head.size >= 12 && startsWith(head, "RIFF") && ascii(head, 8, 4) == "WEBP") return Kind.IMAGE
         if (startsWith(head, "{\\rtf")) return Kind.RTF
         if (isTiff(head)) return Kind.TIFF_IMAGE
         ftypBrand(head)?.let { brand ->

@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.network
 
+import com.mtolba.printerhubpro.document.ImageFormatSniffer
+import com.mtolba.printerhubpro.document.SniffedImage
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import java.io.File
 import java.net.HttpURLConnection
@@ -70,12 +72,16 @@ object UrlPrintFetcher {
     }
 
     /** File kind from the first bytes; the server's Content-Type is only a hint. */
-    fun sniffExtension(head: ByteArray): String? = when {
-        head.size >= 5 && String(head, 0, 5, Charsets.ISO_8859_1) == "%PDF-" -> "pdf"
-        head.size >= 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte() -> "jpg"
-        head.size >= 8 && head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte() &&
-            head[2] == 'N'.code.toByte() && head[3] == 'G'.code.toByte() -> "png"
-        else -> null
+    fun sniffExtension(head: ByteArray): String? {
+        if (head.size >= 5 && String(head, 0, 5, Charsets.ISO_8859_1) == "%PDF-") return "pdf"
+        // 8.14: the image signatures come from the sniffer rather than from a third copy of the
+        // magic numbers. This fetch still accepts only the two image types it can name for a link,
+        // so WEBP and HEIC stay unsupported here even though the sniffer can recognise them.
+        return when (ImageFormatSniffer.sniff(head)) {
+            SniffedImage.JPEG -> "jpg"
+            SniffedImage.PNG -> "png"
+            SniffedImage.WEBP, SniffedImage.HEIC, null -> null
+        }
     }
 
     /**
