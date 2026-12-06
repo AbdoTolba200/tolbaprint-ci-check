@@ -6590,7 +6590,11 @@ class PrinterRepository(
                                 jobId = key,
                                 printerId = printerId,
                                 chosenByUser = com.mtolba.printerhubpro.printing.PrintUsageLearning
-                                    .wasOverride(shown?.second?.chosenPrinterId, printerId),
+                                    // The learning signal still asks what was shown, when this process showed
+                                    // it; the recheck above no longer does. Absent, wasOverride sees null and
+                                    // records the job as auto-chosen, which is what it already did for a send
+                                    // this process never showed a card for.
+                                    .wasOverride(shownDecisions.get(decisionId)?.second?.chosenPrinterId, printerId),
                                 succeeded = outcome.isSuccess,
                                 durationMs = sendStartedAtMs?.let { atMs - it },
                                 failureCode = outcome.exceptionOrNull()?.let { it::class.simpleName },
