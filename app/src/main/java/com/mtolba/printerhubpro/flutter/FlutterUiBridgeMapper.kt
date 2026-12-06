@@ -330,6 +330,7 @@ object FlutterUiBridgeMapper {
         "vendorFallbackEnabled" to settings.vendorFallbackEnabled,
         "advancedWebFingerprint" to settings.advancedWebFingerprint,
         "askBeforePrinting" to settings.askBeforePrinting,
+        "suggestionsEnabled" to settings.suggestionsEnabled,
         "useLastSettings" to settings.useLastSettings,
         "saveRecentFiles" to settings.saveRecentFiles,
         "preferredVendorFilter" to settings.preferredVendorFilter,

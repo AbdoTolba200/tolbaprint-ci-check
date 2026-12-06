@@ -18,6 +18,7 @@ import '../widgets/info_tile.dart';
 import '../widgets/motion.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/a11y_settings_section.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
@@ -595,6 +596,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               const SizedBox(height: 20),
               _buildBehaviorSection(context, l10n, settings),
               const SizedBox(height: 20),
+              _buildA11ySection(context, settings),
+              const SizedBox(height: 20),
               _buildAiSection(context, l10n, settings, lang),
               const SizedBox(height: 20),
               _buildDataSection(context, l10n, lang),
@@ -1034,6 +1037,20 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         field(t('costColor'), 'colorSurchargePerPage', settings.colorSurchargePerPage),
         field(t('costToner'), 'tonerCostPerPercent', settings.tonerCostPerPercent),
       ]),
+    );
+  }
+
+  /// Rows 42 and 75: the suggestions switch the queue panel reads, and the
+  /// contrast check over the pairs the app draws text on.
+  Widget _buildA11ySection(BuildContext context, AppSettingsVm settings) {
+    return AccessibilitySection(
+      lang: Localizations.localeOf(context).languageCode,
+      suggestionsEnabled: settings.suggestionsEnabled,
+      onSuggestionsChanged: (v) async {
+        await _saveSetting('suggestionsEnabled', {'suggestionsEnabled': v});
+        final failed = _settingsError;
+        if (failed != null) throw StateError(failed);
+      },
     );
   }
 

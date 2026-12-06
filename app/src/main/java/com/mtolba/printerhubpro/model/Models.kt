@@ -259,6 +259,8 @@ data class AppSettings(
     val vendorFallbackEnabled: Boolean = true,
     val advancedWebFingerprint: Boolean = true,
     val askBeforePrinting: Boolean = false,
+    /** Row 42: the app's own suggestions. Off means nothing is suggested to the user. */
+    val suggestionsEnabled: Boolean = true,
     val useLastSettings: Boolean = true,
     val saveRecentFiles: Boolean = true,
     val preferredVendorFilter: String = "الكل",

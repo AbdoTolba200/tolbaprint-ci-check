@@ -1183,6 +1183,7 @@ class AppSettingsVm {
     this.usbDiscoveryEnabled = true,
     this.vendorFallbackEnabled = true,
     this.askBeforePrinting = false,
+    this.suggestionsEnabled = true,
     this.useLastSettings = true,
     this.saveRecentFiles = true,
     this.privacyLogEnabled = true,
@@ -1229,6 +1230,10 @@ class AppSettingsVm {
   final bool usbDiscoveryEnabled;
   final bool vendorFallbackEnabled;
   final bool askBeforePrinting;
+
+  /// Row 42: whether the app may show its own suggestions. Off means the queue
+  /// panel says nothing about moving a job, and the choice is the host's.
+  final bool suggestionsEnabled;
   final bool useLastSettings;
   final bool saveRecentFiles;
   final bool privacyLogEnabled;
@@ -1287,6 +1292,7 @@ class AppSettingsVm {
       usbDiscoveryEnabled: map['usbDiscoveryEnabled'] != false,
       vendorFallbackEnabled: map['vendorFallbackEnabled'] != false,
       askBeforePrinting: map['askBeforePrinting'] == true,
+      suggestionsEnabled: map['suggestionsEnabled'] != false,
       useLastSettings: map['useLastSettings'] != false,
       saveRecentFiles: map['saveRecentFiles'] != false,
       privacyLogEnabled: map['privacyLogEnabled'] != false,
@@ -1333,6 +1339,7 @@ class AppSettingsVm {
     bool? usbDiscoveryEnabled,
     bool? vendorFallbackEnabled,
     bool? askBeforePrinting,
+    bool? suggestionsEnabled,
     bool? useLastSettings,
     bool? saveRecentFiles,
     bool? privacyLogEnabled,
@@ -1372,6 +1379,7 @@ class AppSettingsVm {
       usbDiscoveryEnabled: usbDiscoveryEnabled ?? this.usbDiscoveryEnabled,
       vendorFallbackEnabled: vendorFallbackEnabled ?? this.vendorFallbackEnabled,
       askBeforePrinting: askBeforePrinting ?? this.askBeforePrinting,
+      suggestionsEnabled: suggestionsEnabled ?? this.suggestionsEnabled,
       useLastSettings: useLastSettings ?? this.useLastSettings,
       saveRecentFiles: saveRecentFiles ?? this.saveRecentFiles,
       privacyLogEnabled: privacyLogEnabled ?? this.privacyLogEnabled,

@@ -4203,6 +4203,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           _settings.vendorFallbackEnabled,
       askBeforePrinting:
           (patch['askBeforePrinting'] as bool?) ?? _settings.askBeforePrinting,
+      suggestionsEnabled: (patch['suggestionsEnabled'] as bool?) ??
+          _settings.suggestionsEnabled,
       useLastSettings:
           (patch['useLastSettings'] as bool?) ?? _settings.useLastSettings,
       saveRecentFiles:

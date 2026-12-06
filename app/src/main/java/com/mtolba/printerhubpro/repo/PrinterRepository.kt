@@ -8573,6 +8573,7 @@ class PrinterRepository(
             put("vendorFallbackEnabled", vendorFallbackEnabled)
             put("advancedWebFingerprint", advancedWebFingerprint)
             put("askBeforePrinting", askBeforePrinting)
+            put("suggestionsEnabled", suggestionsEnabled)
             put("useLastSettings", useLastSettings)
             put("saveRecentFiles", saveRecentFiles)
             put("preferredVendorFilter", preferredVendorFilter)
@@ -8787,6 +8788,7 @@ class PrinterRepository(
             vendorFallbackEnabled = optBoolean("vendorFallbackEnabled", true),
             advancedWebFingerprint = optBoolean("advancedWebFingerprint", true),
             askBeforePrinting = optBoolean("askBeforePrinting", false),
+            suggestionsEnabled = optBoolean("suggestionsEnabled", true),
             useLastSettings = optBoolean("useLastSettings", true),
             saveRecentFiles = optBoolean("saveRecentFiles", true),
             preferredVendorFilter = optString("preferredVendorFilter", "الكل"),

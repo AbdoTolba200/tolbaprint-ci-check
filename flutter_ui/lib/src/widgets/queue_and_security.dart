@@ -146,6 +146,9 @@ class _QueuePanelState extends State<QueuePanel> {
   /// 33.4: the host's suggestion for a queued job, only when it names a printer other than the job's own, and
   /// only ever as words: the screen moves nothing. A job whose needs were never recorded says so.
   List<Widget> _suggestionFor(String lang, QueueRowVm r) {
+    // Row 42: the user's own switch decides whether suggestions are shown at
+    // all. Off means the panel says nothing about moving the job.
+    if (!widget.bridge.settings.suggestionsEnabled) return const [];
     final d = _distribution;
     if (d == null || r.state != 'QUEUED') return const [];
     if (d.needsNotRecorded.contains(r.jobId)) {
