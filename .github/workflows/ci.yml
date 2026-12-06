@@ -1,0 +1,387 @@
+# TolbaPrint CI — analyze, unit-test all layers, assemble debug APK.
+# kotlin-compile compiles the app's Kotlin in its own job so a Kotlin error is never masked by a
+# Dart compile error in android-unit-tests.
+# Release/AAB jobs require signing secrets (see docs/RELEASE_SIGNING.md) and are intentionally not run here.
+name: TolbaPrint CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+  # Callable from the mirror's own trigger file. In the product repo this does nothing on its own; it only
+  # lets .github/workflows/ci-mirror.yml, which exists only in tolbaprint-ci-check, run these jobs on a
+  # ci-scratch push. The mirror's trigger used to live in this file, and mirroring this file over the
+  # mirror's copy silently deleted it - seven commits ran no CI that way.
+  workflow_call:
+
+jobs:
+  rust-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Allow unprivileged low ports (LPD tests bind 515)
+        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
+      - name: Compile Rust engine tests (no run)
+        working-directory: native/printer_core
+        run: cargo test --locked --no-run
+      - name: Run Rust engine tests
+        working-directory: native/printer_core
+        run: cargo test --locked
+
+  flutter-analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Pub get
+        working-directory: flutter_ui
+        run: flutter pub get
+      - name: Upload regenerated pubspec.lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: pubspec-lock
+          path: flutter_ui/pubspec.lock
+      # The analyzer's own counts are recorded and ratcheted. Until this step existed the job ran
+      # --no-fatal-infos --no-fatal-warnings, so 117 issues of debt passed as "flutter green" and the
+      # number appeared only in a step log. This does not make warnings fatal - that would fail the build
+      # for debt nobody introduced today and teach everyone to ignore a red flutter job. It freezes the
+      # debt where it is and fails only when a count rises. Lowering the baseline is a deliberate commit.
+      - name: Analyze (counts recorded and ratcheted against .github/analyze-baseline.json)
+        working-directory: flutter_ui
+        run: |
+          set -o pipefail
+          status=0
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings > /tmp/analyze.txt 2>&1 || status=$?
+          sed -n '1,200p' /tmp/analyze.txt
+          errors=$(grep -cE '^ *error •' /tmp/analyze.txt || true)
+          warnings=$(grep -cE '^ *warning •' /tmp/analyze.txt || true)
+          infos=$(grep -cE '^ *info •' /tmp/analyze.txt || true)
+          baseline="${GITHUB_WORKSPACE}/.github/analyze-baseline.json"
+          if [ -f "$baseline" ]; then
+            b_errors=$(jq -r '.errors' "$baseline")
+            b_warnings=$(jq -r '.warnings' "$baseline")
+            b_infos=$(jq -r '.infos' "$baseline")
+            basis="the committed baseline"
+          else
+            b_errors=999999
+            b_warnings=999999
+            b_infos=999999
+            basis="no baseline file, so this run only records"
+          fi
+          {
+            echo "### flutter analyze"
+            echo ""
+            echo "| severity | this run | baseline |"
+            echo "|---|---|---|"
+            echo "| errors | $errors | $b_errors |"
+            echo "| warnings | $warnings | $b_warnings |"
+            echo "| infos | $infos | $b_infos |"
+            echo ""
+            echo "Analyzer exit status $status, compared against $basis."
+          } >> "$GITHUB_STEP_SUMMARY"
+          fail=0
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=flutter analyze failed::flutter analyze exited $status"
+            fail=1
+          fi
+          if [ "$errors" -gt "$b_errors" ]; then
+            echo "::error title=Analyzer errors rose::$errors errors, baseline $b_errors"
+            fail=1
+          fi
+          if [ "$warnings" -gt "$b_warnings" ]; then
+            echo "::error title=Analyzer warnings rose::$warnings warnings, baseline $b_warnings. Clear a batch or raise the baseline in a deliberate commit."
+            fail=1
+          fi
+          if [ "$infos" -gt "$b_infos" ]; then
+            echo "::error title=Analyzer infos rose::$infos infos, baseline $b_infos. Clear a batch or raise the baseline in a deliberate commit."
+            fail=1
+          fi
+          exit $fail
+
+  # Tests run in their own job so that a lint failure and a broken test can never hide each other.
+  # This job does not depend on flutter-analyze: a rise in the analyzer's counts must not stop the
+  # suite from reporting, and a failing suite must not be mistaken for a lint problem. The cost is one
+  # more runner doing pub get and the flutter toolchain, which is why the two jobs share nothing else.
+  flutter-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Pub get
+        working-directory: flutter_ui
+        run: flutter pub get
+      - name: Flutter tests
+        working-directory: flutter_ui
+        run: flutter test --no-pub
+      - name: Upload l10n output (regenerated by the build) and its git diff
+        if: always()
+        run: |
+          git status --short flutter_ui/lib/l10n > /tmp/l10n-status.txt || true
+          git diff -- flutter_ui/lib/l10n > /tmp/l10n.diff || true
+          mkdir -p /tmp/l10n-out && cp -r flutter_ui/lib/l10n/. /tmp/l10n-out/ && cp /tmp/l10n-status.txt /tmp/l10n.diff /tmp/l10n-out/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l10n-output
+          path: /tmp/l10n-out
+
+  # Compiles the app's Kotlin on its own, in parallel with the Dart jobs, so a Kotlin error cannot
+  # hide behind a Dart one. Before this job existed, android-unit-tests failed first at
+  # :flutter:compileFlutterBuildDebug, so a Dart break meant the Kotlin compiler never ran and every
+  # Kotlin error was invisible for a whole night of runs.
+  #
+  # It is not a two-minute isolated check: :app:compileDebugKotlin still pulls the Flutter module build
+  # and buildRustCore through preBuild, because the app module depends on the Flutter module and
+  # verifyRustCoreLibs needs the .so files. What it gives is a separate job whose failure names Kotlin,
+  # running beside the test job instead of queued behind it.
+  kotlin-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
+      # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
+      # `flutter pub get` (the folder is gitignored).
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
+      - name: Compile the app's Kotlin (no tests, no APK)
+        run: ./gradlew :app:compileDebugKotlin --console=plain --no-daemon
+
+  android-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # The runner has no Gradle cache, so every run re-downloads the Kotlin/AGP toolchain
+      # and a Maven Central 429 turns the whole job into zero tests. Cache the dependency
+      # cache and the wrapper, keyed on the build files and the pinned toolchain versions.
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
+            gradle-${{ runner.os }}-
+      # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only
+      # exists after `flutter pub get` (the folder is gitignored).
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Generate Flutter module (.android)
+        working-directory: flutter_ui
+        run: flutter pub get
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
+      # Robolectric downloads its android-all jars from Maven Central the first time a Robolectric
+      # test class runs. When that fetch fails (a 429 or a dropped connection) every Robolectric class
+      # in the suite fails together - 377 failures in one run - which is an infrastructure fault, not
+      # a red suite. The jars are cached per Robolectric version, so the fetch happens once instead of
+      # once per run.
+      - name: Read the Robolectric version
+        id: robolectric
+        run: |
+          version=$(grep -oE "org\.robolectric:robolectric:[0-9]+(\.[0-9]+)*" app/build.gradle | head -1 | cut -d: -f3)
+          echo "version=${version:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.gradle/caches/modules-2/files-2.1/org.robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+      # One retry, and only for the artifact-fetch signature. A real test failure exits on the first
+      # attempt, so this cannot turn a red suite green: it only stops a Maven flake from costing a run.
+      # The "0 tests executed" step below is unchanged and still speaks for itself.
+      - name: Kotlin unit tests
+        id: kotlin-tests
+        shell: bash
+        run: |
+          set +e
+          attempt=1
+          while [ "$attempt" -le 2 ]; do
+            ./gradlew :app:testDebugUnitTest --console=plain --no-daemon 2>&1 | tee /tmp/kotlin-tests.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            if grep -q "MavenArtifactFetcher" /tmp/kotlin-tests.log && grep -q "java.io.IOException" /tmp/kotlin-tests.log; then
+              echo "::warning title=Retrying Kotlin unit tests::the first attempt failed fetching a Robolectric artifact from Maven, which is infrastructure and not a test failure; retrying once."
+              attempt=2
+              continue
+            fi
+            exit "$status"
+          done
+      # A dependency download failure runs no tests at all. Zero executed tests must say so
+      # in words: it is neither a pass nor a red suite, and it must never read as either.
+      - name: Fail loudly when no Kotlin test executed
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import glob, sys, xml.etree.ElementTree as ET
+          files = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+          tests = failures = errors = skipped = 0
+          for f in files:
+              try:
+                  r = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              if r.tag != 'testsuite':
+                  continue
+              tests += int(r.get('tests', 0)); failures += int(r.get('failures', 0))
+              errors += int(r.get('errors', 0)); skipped += int(r.get('skipped', 0))
+          print(f'Kotlin test XML files: {len(files)}')
+          print(f'tests={tests} failures={failures} errors={errors} skipped={skipped}')
+          if tests == 0:
+              print('::error title=No Kotlin test executed::0 tests executed - the Kotlin unit-test run '
+                    'produced no results, so this job proves nothing about the app. This is NOT a pass '
+                    'and NOT a test failure. Check the Gradle step for a build/dependency failure.')
+              sys.exit(1)
+          PYEOF
+      - name: Upload Arabic render pixel-review sample
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arabic-render-review
+          path: app/build/outputs/arabic-render-review/*.png
+          if-no-files-found: error
+      - name: Upload Kotlin test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/tests/testDebugUnitTest
+            app/schemas
+          if-no-files-found: warn
+      - name: Assemble debug APK (verify integrations build)
+        id: assemble-debug
+        # Runs even when the tests failed: the rig wants an APK, and a build that compiled while a test
+        # failed is exactly the case worth being able to look at. The file name says which it was.
+        if: always()
+        run: ./gradlew :app:assembleDebug --console=plain --no-daemon
+      # The emulator rig needs an installable APK and nothing in the pipeline published one. The file is
+      # named for its run outcome on purpose: an APK from a red run is useful for looking at a build that
+      # compiled while a test failed, and useless for anything that needs a passing run - so it must not
+      # arrive under a name that could be mistaken for the latter. This does not mean the run passed.
+      - name: Name the debug APK for its run outcome
+        if: always()
+        run: |
+          set -e
+          status=green
+          if [ "${{ steps.kotlin-tests.outcome }}" != "success" ] || [ "${{ steps.assemble-debug.outcome }}" != "success" ]; then
+            status=red
+          fi
+          found=0
+          # ABI splits are on (app/build.gradle: splits.abi includes armeabi-v7a, arm64-v8a and x86_64),
+          # so assembleDebug writes one APK per ABI. This loop used to copy every one of them onto the same
+          # name, so the last alphabetically - x86_64 - overwrote the others and the run published an
+          # emulator-only APK as if it were the app. The ABI now stays in the name.
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            [ -e "$apk" ] || continue
+            found=1
+            base=$(basename "$apk" .apk)
+            abi=${base#app-}
+            abi=${abi%-debug}
+            if [ "$abi" = "$base" ] || [ "$abi" = "debug" ]; then abi=universal; fi
+            dest="/tmp/app-debug-${GITHUB_SHA::8}-${abi}-${status}.apk"
+            cp "$apk" "$dest"
+            echo "$apk -> $dest"
+          done
+          [ "$found" = 1 ] || echo "::warning title=No debug APK built::the assemble step produced no apk, so there is nothing to install on the rig"
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+          path: /tmp/app-debug-*.apk
+          # A run that built no APK must fail here rather than upload nothing and look successful. That is
+          # how a tree that had not compiled since R3 kept reporting on tests that never executed.
+          if-no-files-found: error
+
+
+  # Release job template — enable after the owner provides keystore secrets:
+  # release-aab:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-java@v4
+  #       with: { distribution: temurin, java-version: '17' }
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with: { targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android }
+  #     - name: Decode signing key
+  #       env:
+  #         TOLBAPRINT_KEYSTORE_B64: ${{ secrets.TOLBAPRINT_KEYSTORE_B64 }}
+  #         TOLBAPRINT_KEYSTORE_PASSWORD: ${{ secrets.TOLBAPRINT_KEYSTORE_PASSWORD }}
+  #         TOLBAPRINT_KEY_ALIAS: ${{ secrets.TOLBAPRINT_KEY_ALIAS }}
+  #         TOLBAPRINT_KEY_PASSWORD: ${{ secrets.TOLBAPRINT_KEY_PASSWORD }}
+  #       run: echo "$TOLBAPRINT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tolbaprint-release.keystore"
+  #     - name: Build signed AAB
+  #       env:
+  #         TOLBAPRINT_KEYSTORE_PATH: /home/runner/work/_temp/tolbaprint-release.keystore
+  #       run: ./gradlew :app:bundleRelease --console=plain --no-daemon

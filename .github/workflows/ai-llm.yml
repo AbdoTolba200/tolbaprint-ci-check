@@ -1,0 +1,123 @@
+# TolbaPrint on-device decision layer: separate CI. Does not change .github/workflows/ci.yml or its triggers.
+# Job 1 runs pure-Python checks (no device, no model). Job 2 builds the arm64 LLM variant and checks
+# 16 KB alignment and the model hash. Job 2 skips itself (green, with a notice) until the Gradle property
+# -PenableLlm exists in app/build.gradle, so merging this file early cannot break anything.
+name: TolbaPrint AI layer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/ai-eval/**'
+      - 'tools/ai-ci/**'
+      - 'app/src/main/java/com/mtolba/printerhubpro/brain/**'
+      - 'app/src/main/cpp/**'
+      - 'app/src/main/assets/llm/**'
+      - 'app/src/main/assets/legal/**'
+      - 'scripts/llm/**'
+      - 'app/build.gradle'
+      - '.github/workflows/ai-llm.yml'
+
+jobs:
+  ai-tools-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Eval harness unit tests
+        working-directory: tools/ai-eval
+        run: python -m unittest -v test_eval_tools
+      - name: CI helper unit tests
+        working-directory: tools/ai-ci
+        run: python -m unittest -v test_ci_tools
+      - name: Rules-only baseline score (informational, needs no model)
+        working-directory: tools/ai-eval
+        run: |
+          python rules_baseline.py tolbaprint_eval120.jsonl > /tmp/preds_rules.jsonl
+          python score.py --eval tolbaprint_eval120.jsonl --pred /tmp/preds_rules.jsonl --name rules-only || true
+
+  android-llm-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NDK_VERSION: 28.2.13676358
+      # Q4_K_M from IFM/Jais-3-0.9B-GGUF: 666,192,384 bytes. Same value as knownLlmSha256 in app/build.gradle.
+      MODEL_FILE: Jais-3-0.9B-Q4_K_M.gguf
+      MODEL_SHA256: e56a4b769c397a1fd2620cf1eec94513debb1664092d0dfad4af01083c2ac3b0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect the -PenableLlm switch
+        id: detect
+        run: |
+          if grep -q "enableLlm" app/build.gradle; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else echo "present=false" >> "$GITHUB_OUTPUT"; echo "::notice::app/build.gradle has no enableLlm switch yet; LLM build skipped"; fi
+      - uses: actions/setup-java@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        if: steps.detect.outputs.present == 'true'
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Generate Flutter module (.android)
+        if: steps.detect.outputs.present == 'true'
+        working-directory: flutter_ui
+        run: flutter pub get
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.present == 'true'
+        with:
+          targets: aarch64-linux-android
+      - name: Install Android platform and NDK r28
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        if: steps.detect.outputs.present == 'true'
+        run: cargo install cargo-ndk --locked
+      - name: Make scripts executable
+        if: steps.detect.outputs.present == 'true'
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
+      - name: Download the model (cached) and verify SHA-256
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/llm"
+          if [ ! -f "$RUNNER_TEMP/llm/$MODEL_FILE" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/llm/$MODEL_FILE" "https://huggingface.co/IFM/Jais-3-0.9B-GGUF/resolve/main/$MODEL_FILE"
+          fi
+          echo "$MODEL_SHA256  $RUNNER_TEMP/llm/$MODEL_FILE" | sha256sum -c -
+          echo "LLM_MODEL_PATH=$RUNNER_TEMP/llm/$MODEL_FILE" >> "$GITHUB_ENV"
+      - name: Kotlin unit tests with the LLM variant on
+        if: steps.detect.outputs.present == 'true'
+        run: ./gradlew :app:testDebugUnitTest -PenableLlm -PllmModelFile="$LLM_MODEL_PATH" --console=plain --no-daemon
+      - name: Assemble debug APK with the LLM variant
+        if: steps.detect.outputs.present == 'true'
+        run: ./gradlew :app:assembleDebug -PenableLlm -PllmModelFile="$LLM_MODEL_PATH" --console=plain --no-daemon
+      - name: Locate the arm64 APK
+        if: steps.detect.outputs.present == 'true'
+        id: apk
+        run: |
+          APK=$(find app/build/outputs/apk -name '*arm64-v8a*debug*.apk' | head -n1)
+          test -n "$APK" || { echo "no arm64-v8a debug APK produced"; find app/build/outputs -name '*.apk'; exit 1; }
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+      - name: 16 KB alignment check (arm64 only)
+        if: steps.detect.outputs.present == 'true'
+        run: python3 tools/ai-ci/check_elf_align.py --only-arm64 "${{ steps.apk.outputs.path }}"
+      - name: Model hash check (asset stored uncompressed, SHA-256 matches)
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          ASSET=$(unzip -Z1 "${{ steps.apk.outputs.path }}" | grep -E '^assets/llm/.*\.gguf$' | head -n1)
+          test -n "$ASSET" || { echo "no .gguf asset in the APK"; exit 1; }
+          python3 tools/ai-ci/verify_model_asset.py --apk "${{ steps.apk.outputs.path }}" --asset "$ASSET" --sha256 "$MODEL_SHA256"
+      - name: Upload APK
+        if: steps.detect.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tolbaprint-llm-arm64-debug
+          path: ${{ steps.apk.outputs.path }}

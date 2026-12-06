@@ -8,8 +8,10 @@
 # One entry per line: an exact path, or a prefix ending in '/'. '#' starts a comment.
 # Read by tools/mirror-sync.sh (the gate) and by the copy step that builds the mirror.
 
-# --- CI entry point for the mirror itself ---
-.github/workflows/ci-mirror.yml
+# --- the CI itself: workflows, the baseline file the analyzer gate reads, and its helper ---
+# ci-mirror.yml exists only on the mirror side and is allowed by the gate's own rule, but the
+# prefix covers it so the copy step and the check agree.
+.github/
 
 # --- app source ---
 app/
