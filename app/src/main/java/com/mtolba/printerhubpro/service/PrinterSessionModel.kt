@@ -32,7 +32,13 @@ data class PrinterSessionSnapshot(
     val defaultColorIsColor: Boolean,
     val duplexLong: Boolean,
     val duplexShort: Boolean,
-    val resolutionDpi: Int
+    /** 6.3: the highest DPI the printer reported, or null when it reported none. */
+    val resolutionDpi: Int?,
+    /**
+     * 6.3: the smallest margin the printer reported, in whole millimetres, or null when it
+     * reported none. Null is "no claim", not "no margins".
+     */
+    val minMarginMm: Int? = null
 )
 
 /**

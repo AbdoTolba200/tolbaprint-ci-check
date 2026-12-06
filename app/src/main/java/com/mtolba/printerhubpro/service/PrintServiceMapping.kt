@@ -5,6 +5,7 @@ import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 
 /**
  * Pure mapping rules for the system Android PrintService (Phase 9), kept free of
@@ -157,14 +158,18 @@ object PrintServiceMapping {
         return if (lastPingOk) "IDLE" else "UNAVAILABLE"
     }
 
-    /** Highest positive resolution in the snapshot string, or the neutral 300 DPI floor. */
-    fun maxResolutionDpi(raw: String): Int {
+    /**
+     * 6.3: the highest DPI the printer itself reported, or null when it reported none.
+     *
+     * This used to floor at 300 and return 300 for a printer that said nothing, so a 150 DPI
+     * printer was advertised to the system dialog as a 300 DPI one. A number the printer never
+     * named is not a capability claim the app gets to make.
+     */
+    fun maxResolutionDpi(raw: String): Int? {
         return raw.split(',')
             .mapNotNull { it.trim().toIntOrNull() }
             .filter { it > 0 }
             .maxOrNull()
-            ?.coerceAtLeast(300)
-            ?: 300
     }
 
     /**
@@ -229,7 +234,10 @@ object PrintServiceMapping {
             defaultColorIsColor = colorSupported && printer.defaultColorMode.equals("COLOR", true),
             duplexLong = supportsLongEdgeDuplex(printer.supportedDuplexModes),
             duplexShort = supportsShortEdgeDuplex(printer.supportedDuplexModes),
-            resolutionDpi = maxResolutionDpi(printer.supportedResolutions)
+            resolutionDpi = maxResolutionDpi(printer.supportedResolutions),
+            // 6.3: the smallest margin this printer reported, or null when it reported none. Null
+            // means the app claims nothing about margins; it does not mean "zero margins".
+            minMarginMm = IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson)
         )
     }
 

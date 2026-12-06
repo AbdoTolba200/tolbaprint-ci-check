@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.service
 import com.mtolba.printerhubpro.model.PrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -256,12 +257,16 @@ class PrinterSessionSnapshotTest {
     }
 
     @Test
-    fun `resolution uses the snapshot maximum with the neutral 300 dpi floor`() {
-        assertEquals(1200, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "600,1200"), now).resolutionDpi)
-        assertEquals(300, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = ""), now).resolutionDpi)
-        assertEquals(300, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "junk"), now).resolutionDpi)
-        assertEquals(600, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "150,600"), now).resolutionDpi)
-        assertEquals(300, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "0,-5"), now).resolutionDpi)
+    fun `resolution is the reported maximum and nothing when the printer reported none`() {
+        // 6.3: this test used to be named "...with the neutral 300 dpi floor" and asserted 300 for
+        // every printer that reported nothing. That floor was the bug: a printer reporting 150 was
+        // advertised to the system dialog as 300, and a printer reporting nothing was advertised at
+        // 300 anyway. The snapshot now carries what the printer said, or null.
+        assertEquals(1200, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "600,1200"), now).resolutionDpi ?: -1)
+        assertNull(PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = ""), now).resolutionDpi)
+        assertNull(PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "junk"), now).resolutionDpi)
+        assertEquals(600, PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "150,600"), now).resolutionDpi ?: -1)
+        assertNull(PrintServiceMapping.toSessionSnapshot(onlinePrinter(supportedResolutions = "0,-5"), now).resolutionDpi)
     }
 
     @Test

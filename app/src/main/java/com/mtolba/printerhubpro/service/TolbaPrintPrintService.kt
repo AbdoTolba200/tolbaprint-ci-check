@@ -61,6 +61,16 @@ import kotlinx.coroutines.withContext
  * printer updates it), removePrinters for removed ones.
  */
 class TolbaPrintPrintService : PrintService() {
+
+    companion object {
+        /**
+         * 6.3: the resolution the app renders the spooled page at. It is the app's own number, used
+         * only when the printer reported none, because the framework requires a default resolution.
+         * It is never claimed as a printer capability.
+         */
+        const val APP_RENDER_DPI = 300
+    }
+
     internal val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val db by lazy { AppDatabase.get(applicationContext) }
     private val repo by lazy { PrinterRepository(applicationContext) }
@@ -278,17 +288,31 @@ class TolbaPrintPrintService : PrintService() {
             capsBuilder.addMediaSize(size.toMediaSize(), size == defaultSize)
         }
 
-        // The framework requires exactly one default resolution. The TolbaPrint transport
-        // (RAW/IPP/LPD) does not consume a DPI claim, so the persisted snapshot is used
-        // when present and a neutral 300 DPI is the documented fallback otherwise.
-        // Render resolution for the spooled page, not a printer capability: never an IPP attribute or PJL line.
-        val dpi = snapshot.resolutionDpi.coerceAtLeast(300)
+        // The framework requires exactly one default resolution. 6.3: when the printer reported
+        // one, that is the number and it is not raised - a 150 DPI printer used to be advertised as
+        // 300. When it reported none, the app still has to give the framework something, so it
+        // gives its own render resolution and says so in the label; that is the app's number, not a
+        // printer capability.
+        val reportedDpi = snapshot.resolutionDpi
+        val dpi = reportedDpi ?: APP_RENDER_DPI
         capsBuilder.addResolution(
-            PrintAttributes.Resolution("tolbaprint_$dpi", "$dpi DPI", dpi, dpi),
+            PrintAttributes.Resolution(
+                if (reportedDpi != null) "tolbaprint_$dpi" else "tolbaprint_render_$dpi",
+                if (reportedDpi != null) "$dpi DPI" else "$dpi DPI (app render, not reported by the printer)",
+                dpi,
+                dpi
+            ),
             true
         )
 
-        capsBuilder.setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+        // 6.3: margins. This claimed NO_MARGINS unconditionally, which told the framework the page
+        // could be laid out edge to edge on a printer that never said any such thing. The reported
+        // minimum is advertised when there is one; when there is none the app sets nothing and the
+        // framework applies its own default, because "not reported" is not "zero".
+        snapshot.minMarginMm?.let { mm ->
+            val mils = Math.round(mm * 1000.0 / 25.4).toInt()
+            capsBuilder.setMinMargins(PrintAttributes.Margins(mils, mils, mils, mils))
+        }
 
         val supportedColorBits = if (snapshot.colorSupported) {
             PrintAttributes.COLOR_MODE_MONOCHROME or PrintAttributes.COLOR_MODE_COLOR
