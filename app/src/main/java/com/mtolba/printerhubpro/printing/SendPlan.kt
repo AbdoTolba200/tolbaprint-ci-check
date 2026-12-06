@@ -25,7 +25,9 @@ data class SendPlan(
         fun of(printerId: String, payload: PrintPayload): SendPlan = SendPlan(
             printerId = printerId,
             tray = payload.paperSource,
-            duplex = payload.duplexMode != DuplexMode.SIMPLEX,
+            // AUTO is not a duplex request: the printer still chooses, so it must not read as a request that a
+            // fresh SIMPLEX decision then contradicts.
+            duplex = payload.duplexMode == DuplexMode.DUPLEX_LONG || payload.duplexMode == DuplexMode.DUPLEX_SHORT,
             // AUTO is not a colour request: it means the job left the choice to the printer, so the
             // recheck must not report a colour change against a decision that also said AUTO.
             color = payload.colorMode == ColorMode.COLOR,
@@ -36,7 +38,7 @@ data class SendPlan(
                     ColorMode.MONO -> false
                     ColorMode.AUTO -> null
                 },
-                wantsDuplex = payload.duplexMode != DuplexMode.SIMPLEX,
+                wantsDuplex = payload.duplexMode == DuplexMode.DUPLEX_LONG || payload.duplexMode == DuplexMode.DUPLEX_SHORT,
                 mediaSize = payload.paperSize.name,
                 mediaType = payload.mediaType.trim()
                     .takeIf { it.isNotEmpty() && !it.equals("Auto", ignoreCase = true) },

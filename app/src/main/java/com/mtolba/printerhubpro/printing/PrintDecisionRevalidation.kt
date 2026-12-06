@@ -159,7 +159,11 @@ object PrintDecisionRevalidation {
         // change and every send to a printer that is merely low on paper would be refused - the guard crying
         // wolf, which is how a guard gets switched off. So with no record the refusal is limited to the
         // settings that were actually recomputed: the printer, the duplex and the colour.
-        val settingsOnly = setOf("NO_PREVIOUS_DECISION", "PRINTER_CHANGED", "DUPLEX_CHANGED", "COLOR_CHANGED")
+        // PRINTER_CHANGED is deliberately not in this set. With the fresh decision restricted to the printer
+        // the plan names, it can only fire when that printer is no longer eligible at all - a state question,
+        // not a settings mismatch. A printer that went offline must fail honestly at the transport and record
+        // the failure; refusing it here would tell the user the plan changed when what changed is the network.
+        val settingsOnly = setOf("NO_PREVIOUS_DECISION", "DUPLEX_CHANGED", "COLOR_CHANGED")
         val considered = if (shownWarnings.isEmpty()) base.changes.filter { it.code in settingsOnly } else base.changes
         if (reportedTraySources == null) {
             return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)

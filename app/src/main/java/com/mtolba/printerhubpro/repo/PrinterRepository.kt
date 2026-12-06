@@ -6484,7 +6484,9 @@ class PrinterRepository(
             // only for the warnings the user actually saw, and a send with no registry entry is checked,
             // not skipped.
             if (sendPlan != null) {
-                val fresh = runCatching { decidePrintTarget(sendPlan.needs) }.getOrNull()
+                // Restricted to the printer the plan names: this asks whether the plan still holds for THAT
+                // printer, not whether a better one exists now.
+                val fresh = runCatching { decidePrintTarget(sendPlan.needs, listOf(sendPlan.printerId)) }.getOrNull()
                 if (fresh == null) {
                     logPipeline(key, "decision recheck unavailable: decidePrintTarget failed; sending on the plan")
                 } else {
