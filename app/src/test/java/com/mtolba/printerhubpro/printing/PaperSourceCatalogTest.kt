@@ -101,10 +101,13 @@ class PaperSourceCatalogTest {
     fun `the stored list is the fallback, and it invents nothing`() {
         // No report at all, but the row remembers what was normalised from an older snapshot.
         val choices = PaperSourceCatalog.choices("", "TRAY1,MP")
-        assertEquals(listOf("auto", "tray-1", "multipurpose"), choices.map { it.wire })
+        // The automatic choice's wire value is the empty string, not the word "auto": the automatic
+        // choice is the absence of a media-source attribute. This assertion used to say "auto",
+        // which is the choice's kind; that was this test's own mistake, not the catalog's.
+        assertEquals(listOf("", "tray-1", "multipurpose"), choices.map { it.wire })
         // A token that names no source produces no choice.
-        assertEquals(listOf("auto"), PaperSourceCatalog.choices("", "AUTO").map { it.wire })
-        assertEquals(listOf("auto"), PaperSourceCatalog.choices("", "nonsense").map { it.wire })
+        assertEquals(listOf(""), PaperSourceCatalog.choices("", "AUTO").map { it.wire })
+        assertEquals(listOf(""), PaperSourceCatalog.choices("", "nonsense").map { it.wire })
     }
 
     @Test
