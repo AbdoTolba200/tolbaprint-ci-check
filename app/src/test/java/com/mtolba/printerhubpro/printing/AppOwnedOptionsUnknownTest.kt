@@ -6,12 +6,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Matrix rows 6 and 7, option B. Scaling off IPP and margins are options the app does not drive
- * through this path, so nothing was read about them: UNKNOWN, not UNSUPPORTED. Both were already
- * unselectable, so nothing changes for the user. Copies stay LIMITED on purpose: that describes
- * what the app does (it sends the job N times), not what the printer reported.
+ * Matrix rows 6 and 7, option B. Scaling is an option the app does not drive through this path unless
+ * the printer reported something, so nothing read means UNKNOWN, not UNSUPPORTED. Copies stay LIMITED on
+ * purpose: that describes what the app does (it sends the job N times), not what the printer reported.
  * 6.20: scaling on IPP is no longer a constant either - it follows what the printer reported.
- * TEST-RED before the change (UNSUPPORTED today). Plain JUnit; unbuilt.
+ *
+ * Margins used to be pinned here as UNKNOWN on every path. That clause is gone with 34.26: the app now
+ * sends a margin on IPP and applies one on the framework path, and where a path cannot carry one the
+ * answer is UNSUPPORTED with the reason attached, because the limitation belongs to RAW/LPD/USB/Bluetooth
+ * rather than to a gap in this app. The mapping is proved in Row34_26MarginResolveTest, so the case was
+ * deleted rather than retitled - a retitled case would have kept asserting a contract nothing requires.
  */
 class AppOwnedOptionsUnknownTest {
 
@@ -22,14 +26,6 @@ class AppOwnedOptionsUnknownTest {
         ippSupported = true,
         lpdSupported = true
     )
-
-    @Test
-    fun margins_are_unknown_not_unsupported() {
-        for (protocol in listOf(PrinterProtocol.RAW, PrinterProtocol.IPP, PrinterProtocol.LPD)) {
-            val s = resolvePrintOptionSupport(printer(), protocol, false)
-            assertEquals("margins on $protocol", OptionAvailability.UNKNOWN, s.margins)
-        }
-    }
 
     @Test
     fun scaling_off_ipp_is_unknown_not_unsupported() {
