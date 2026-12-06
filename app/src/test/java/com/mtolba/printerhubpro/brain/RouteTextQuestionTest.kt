@@ -67,7 +67,7 @@ class RouteTextQuestionTest {
     }
 
     @Test fun anExplicitCommandIsNotSilenced() {
-        val out = runBlocking { router(AlwaysAskingModel()).routeText(req("اطبع ٣ نسخ")) }
+        val out = runBlocking { router(AlwaysAskingModel()).routeTextOrAsk(req("اطبع ٣ نسخ")) } as BrainResult.Settings
         assertEquals(3, out.suggestion.copies)
     }
 }

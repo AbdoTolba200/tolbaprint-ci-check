@@ -66,7 +66,7 @@ class LocalTextTest {
         val r = read("اهلا يا باشا")
         assertEquals(BASE, r.suggestion)
         assertEquals(0f, r.meta.confidence, 0f)
-        assertEquals(BASE, runBlocking { router().routeText(req("   ")) }.suggestion)
+        assertEquals(BASE, (runBlocking { router().routeTextOrAsk(req("   ")) } as BrainResult.Settings).suggestion)
     }
 
     @Test fun ocrSnippetIsIgnoredByRules() {
@@ -116,7 +116,7 @@ class LocalTextTest {
     @Test fun cloudIsNeverCalledForTextEvenWhenAllowedAndNothingIsStored() {
         val cloud = FakeProvider(BrainSource.CLOUD) { settings(BrainSource.CLOUD, 1f) }
         val model = lt(conf = 0.6f)
-        val out = runBlocking { router(model, cloud).routeText(req("غريب غامض")) }
+        val out = runBlocking { router(model, cloud).routeTextOrAsk(req("غريب غامض")) } as BrainResult.Settings
         assertEquals(0, cloud.calls)
         assertEquals(1, model.calls)
         assertEquals(BrainSource.LOCAL_MODEL, out.meta.source)
@@ -126,7 +126,7 @@ class LocalTextTest {
 
     @Test fun confidentRulesSkipTheModel() {
         val model = lt()
-        val out = runBlocking { router(model).routeText(req("بالألوان")) }
+        val out = runBlocking { router(model).routeTextOrAsk(req("بالألوان")) } as BrainResult.Settings
         assertEquals(0, model.calls)
         assertEquals(BrainSource.RULES, out.meta.source)
         assertEquals(ColorMode.COLOR, out.suggestion.colorMode)
@@ -135,21 +135,21 @@ class LocalTextTest {
     @Test fun modelAnswerGoesThroughTheGate() {
         val monoPrinter = facts(colors = "MONO")
         val gate = PresetGate { it }
-        val out = runBlocking { router(lt(), gate = gate).routeText(req("حاجة غريبة", printer = monoPrinter)) }
+        val out = runBlocking { router(lt(), gate = gate).routeTextOrAsk(req("حاجة غريبة", printer = monoPrinter)) } as BrainResult.Settings
         assertEquals(ColorMode.MONO, out.suggestion.colorMode)
         assertEquals(ReasonKey.PRINTER_LIMITS, out.meta.reason)
     }
 
     @Test fun timeoutSpoofedSourceAndAbsentModelFallBackToNoChange() {
-        val slow = runBlocking { router(lt(delayMs = 5_000)).routeText(req("حاجة غريبة")) }
+        val slow = runBlocking { router(lt(delayMs = 5_000)).routeTextOrAsk(req("حاجة غريبة")) } as BrainResult.Settings
         assertEquals(BASE, slow.suggestion)
-        val spoof = runBlocking { router(lt(source = BrainSource.RULES)).routeText(req("حاجة غريبة")) }
+        val spoof = runBlocking { router(lt(source = BrainSource.RULES)).routeTextOrAsk(req("حاجة غريبة")) } as BrainResult.Settings
         assertEquals(BASE, spoof.suggestion)
-        val none = runBlocking { router(null).routeText(req("حاجة غريبة")) }
+        val none = runBlocking { router(null).routeTextOrAsk(req("حاجة غريبة")) } as BrainResult.Settings
         assertEquals(BASE, none.suggestion)
         env.localReady = false
         val notReady = lt()
-        runBlocking { router(notReady).routeText(req("حاجة غريبة")) }
+        runBlocking { router(notReady).routeTextOrAsk(req("حاجة غريبة")) }
         assertEquals(0, notReady.calls)
         env.localReady = true
     }

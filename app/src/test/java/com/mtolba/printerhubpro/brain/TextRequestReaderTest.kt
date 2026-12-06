@@ -72,7 +72,7 @@ class TextRequestReaderTest {
             draft,
             "اطبع ٣ نسخ ابيض واسود على الوجهين"
         )
-        val result = router.routeText(request, PASS_ALL)
+        val result = router.routeTextOrAsk(request, PASS_ALL) as BrainResult.Settings
         val changed = TextRequestReader.changedValues(draft, result.suggestion)
         assertEquals("MONO", changed["colorMode"])
         assertEquals("DUPLEX_LONG", changed["duplexMode"])
@@ -91,7 +91,7 @@ class TextRequestReaderTest {
             env = FakeEnv(network = false, localReady = false)
         )
         val request = TextRequestReader.request(facts(), DocFacts(FileFormat.PDF, 1, 1), BASE, "   ")
-        val result = router.routeText(request, PASS_ALL)
+        val result = router.routeTextOrAsk(request, PASS_ALL) as BrainResult.Settings
         assertTrue(TextRequestReader.changedValues(BASE, result.suggestion).isEmpty())
         assertEquals(0f, result.meta.confidence, 0f)
     }

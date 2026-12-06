@@ -437,7 +437,9 @@ class PrintFlowController(
 
     /**
      * Reads a short typed print request ("بالألوان على الوجهين", "3 copies b&w") on this device only.
-     * The text and the optional OCR snippet go to BrainRouter.routeText, which has no cloud path.
+     * The text and the optional OCR snippet go to BrainRouter.routeTextOrAsk, which has no cloud path.
+     * An ask is not a proposal: it is the question the panel puts to the user, so nothing is returned
+     * here and nothing is applied.
      * Returns a proposal under the same rules as [suggestSettings]. Do not log the text.
      */
     suspend fun interpretRequestText(
@@ -457,9 +459,10 @@ class PrintFlowController(
         )
         val path = if (snapshot.useFrameworkPath) PrintExecutionPath.ANDROID_FRAMEWORK else PrintExecutionPath.DIRECT_BACKEND
         val gate = printFlowGate(snapshot.capabilityState.support, path)
-        val result = withContext(Dispatchers.Default) { router.routeText(request, gate) }
+        val result = withContext(Dispatchers.Default) { router.routeTextOrAsk(request, gate) }
         if (state.printer?.id != printer.id) return null
-        return SettingsProposal(request.structuredRequest(), result, baseline)
+        val settings = result as? BrainResult.Settings ?: return null
+        return SettingsProposal(request.structuredRequest(), settings, baseline)
     }
 
     /**

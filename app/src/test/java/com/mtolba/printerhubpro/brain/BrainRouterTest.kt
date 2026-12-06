@@ -213,11 +213,22 @@ class BrainRouterTest {
         assertTrue(out is BrainResult.Ask)
     }
 
-    @Test fun routeTextNeverAppliesAnAsk() {
-        val r = textRequest()
-        val out = runBlocking { textRouter(askProvider(askFor(r))).routeText(r) }
-        assertEquals(r.current, out.suggestion)
-        assertEquals(ReasonKey.NO_CHANGE, out.meta.reason)
+    /**
+     * The swallow path is deleted, so this pins its absence instead of its behaviour: no public entry on
+     * the router takes a text request and returns Settings. Such an entry could only produce Settings by
+     * reading an ask as "no change", which drops the question without saying so. Breaks the moment one is
+     * added back, which is the point: the next caller would otherwise find it before we did.
+     */
+    @Test fun noTextEntryCanSwallowAnAsk() {
+        val offenders = BrainRouter::class.java.methods
+            .filter { it.returnType == BrainResult.Settings::class.java }
+            .filter { method -> method.parameterTypes.any { it == LocalTextRequest::class.java } }
+            .map { it.name }
+        assertEquals(
+            "a text entry returning Settings would read an ask as 'no change'",
+            emptyList<String>(),
+            offenders
+        )
     }
 
     @Test fun askBypassesTheGateButNeedsTheRequestsOwnBaselineAndTheDevice() {
@@ -237,7 +248,7 @@ class BrainRouterTest {
             r.current.copy(quality = com.mtolba.printerhubpro.model.PrintQuality.DRAFT),
             BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
         )
-        val out = runBlocking { textRouter(askProvider(change)).routeText(r) }
+        val out = runBlocking { textRouter(askProvider(change)).routeTextOrAsk(r) } as BrainResult.Settings
         assertEquals(com.mtolba.printerhubpro.model.PrintQuality.DRAFT, out.suggestion.quality)
         assertEquals(r.current.copies, out.suggestion.copies)
     }
@@ -245,7 +256,7 @@ class BrainRouterTest {
     @Test fun aCopiesValueFromTheModelIsIgnored() {
         val r = textRequest()
         val change = BrainResult.Settings(r.current.copy(copies = 4), BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST))
-        val out = runBlocking { textRouter(askProvider(change)).routeText(r) }
+        val out = runBlocking { textRouter(askProvider(change)).routeTextOrAsk(r) } as BrainResult.Settings
         assertEquals(r.current.copies, out.suggestion.copies)
         assertTrue(out.suggestion.copies != 4)
     }

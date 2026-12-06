@@ -85,16 +85,15 @@ class BrainRouter(
      * is installed and ready. The cloud is never involved: [LocalTextRequest] is not a
      * [BrainRequest], and this path has no cloud parameter. No example from memory is passed
      * and nothing is remembered, so the text is not stored anywhere. The answer goes through the
-     * same gate as any settings suggestion. Silent fallback: worst case is "no change".
-     */
-    suspend fun routeText(request: LocalTextRequest, callGate: SuggestionGate = gate): BrainResult.Settings =
-        routeTextOrAsk(request, callGate) as? BrainResult.Settings
-            // An Ask is not a change: this entry point can only say "no change", so nothing is applied.
-            ?: BrainResult.Settings(request.current, BrainMeta(0f, BrainSource.RULES, ReasonKey.NO_CHANGE))
-
-    /**
-     * [routeText], except that an on-device ask comes back as [BrainResult.Ask] instead of being read as
-     * "no change". The ask ends the route and outranks a weaker rules change, so a chosen setting is not
+     * same gate as any settings suggestion.
+     *
+     * The only text entry on the router, and it never reads an ask as "no change": an ask comes back as
+     * [BrainResult.Ask], so the caller has to decide what to do with the question. A second entry used to
+     * cast an ask to Settings, which dropped the question without saying so; it is deleted rather than
+     * left as a trap for the next caller, and BrainRouterTest pins that no text entry returning Settings
+     * can come back.
+     *
+     * An on-device ask ends the route and outranks a weaker rules change, so a chosen setting is not
      * overwritten without the user being asked. It skips [SuggestionGate] (nothing to apply); instead it
      * must be on-device and carry the request's own current settings as its baseline.
      * Rules with confidence at or above [sufficientConfidence] still return before the model is read.
