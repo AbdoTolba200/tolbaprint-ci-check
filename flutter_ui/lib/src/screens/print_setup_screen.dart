@@ -493,16 +493,18 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final draft = widget.bridge.printDraft;
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
-    // 6.19: the picker offers only what this printer advertised, so a draft value the payload no
-    // longer lists is dropped here. Leaving it would let the job carry a sheet count this printer
-    // never offered, which is the same shape as the tray list that used to keep a dead keyword.
+    // 6.19: a draft value the payload lists is kept. A draft value the payload does NOT list is
+    // dropped only when the printer actually advertised a list - then the job would otherwise carry
+    // a sheet count this printer never offered. An empty list is the printer saying nothing, and
+    // silence is not a refusal: the value the user or the host set stands, and the printer is the
+    // one that gets to refuse it.
     final draftPagesPerSheet = (draft['pagesPerSheet'] as num?)?.toInt();
     final offeredPagesPerSheet = setup.pagesPerSheetModes;
-    _pagesPerSheet =
-        (draftPagesPerSheet != null && offeredPagesPerSheet.contains(draftPagesPerSheet))
-            ? draftPagesPerSheet
-            : null;
-    if (draftPagesPerSheet != null && !offeredPagesPerSheet.contains(draftPagesPerSheet)) {
+    final unlistedPagesPerSheet = draftPagesPerSheet != null &&
+        offeredPagesPerSheet.isNotEmpty &&
+        !offeredPagesPerSheet.contains(draftPagesPerSheet);
+    _pagesPerSheet = unlistedPagesPerSheet ? null : draftPagesPerSheet;
+    if (unlistedPagesPerSheet) {
       widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
     }
     final draftCollate = draft['collate'];
