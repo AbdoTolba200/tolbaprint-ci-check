@@ -152,6 +152,7 @@ import com.mtolba.printerhubpro.printing.PrintDecisionEngine
 import com.mtolba.printerhubpro.printing.PrintDecisionInputs
 import com.mtolba.printerhubpro.printing.PrintDecisionRevalidation
 import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
+import com.mtolba.printerhubpro.printing.SendPlan
 import com.mtolba.printerhubpro.printing.ShownDecisionRegistry
 import com.mtolba.printerhubpro.printing.PaperSelectionGuard
 import com.mtolba.printerhubpro.printing.TrayVerification
@@ -4180,7 +4181,8 @@ class PrinterRepository(
             settings = safePayload.toJobSettingsRequest(),
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
-            needs = needs
+            needs = needs,
+            sendPlan = SendPlan.of(printer.id, safePayload)
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
@@ -4467,6 +4469,7 @@ class PrinterRepository(
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
             needs = needs,
+            sendPlan = SendPlan.of(printer.id, safePayload),
             groupKey = groupKey,
             partIndex = partIndex
         ) {
@@ -4651,7 +4654,8 @@ class PrinterRepository(
             settings = safePayload.toJobSettingsRequest(),
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
-            needs = needs
+            needs = needs,
+            sendPlan = SendPlan.of(printer.id, safePayload)
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
@@ -6361,10 +6365,12 @@ class PrinterRepository(
         groupKey: String? = null,
         partIndex: Int? = null,
         accountingTraceId: String? = null,
+        /** 30.2: what this submission is about to send, so the recheck is computed from it. */
+        sendPlan: SendPlan? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         try {
-            return runWithSubmissionGuardCore(key, decisionId, settings, scalingMode, needs, groupKey, partIndex, block)
+            return runWithSubmissionGuardCore(key, decisionId, settings, scalingMode, needs, groupKey, partIndex, sendPlan, block)
         } finally {
             if (!accountingTraceId.isNullOrBlank()) jobAccountingStore.clear(accountingTraceId)
         }
@@ -6393,6 +6399,8 @@ class PrinterRepository(
         /** 36.4: the group and position of a recovery part, forwarded to the journal. Null for an ordinary job. */
         groupKey: String? = null,
         partIndex: Int? = null,
+        /** 30.2: the payload this submission is about to send. Null only for a caller with no payload. */
+        sendPlan: SendPlan? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -6469,37 +6477,41 @@ class PrinterRepository(
         // Guard (duplicates) -> lane (one job per printer at a time) -> journal (durable state).
         // The journal sits inside the lane so waiting in line never counts as SENDING.
         return submissionGuard.run(key) {
-            // 30.10: the last chance to notice that the plan the user approved stopped holding.
-            // Before the lane, because a stopped send must not take a printer's turn, and before
-            // anything is written as queued. Fail OPEN on absence: if this process did not show the
-            // decision there is nothing to compare, and the send proceeds with a log line. The only
-            // case that stops a send is one where the decision the user saw AND a fresh decision for
-            // the same needs both exist and materially differ. Never the reverse - a build where
-            // "no entry" means "refuse" would stop printing on every printer after a restart.
-            val shown = shownDecisions.get(decisionId)
-            if (shown != null) {
-                val (needs, shownDecision) = shown
-                val fresh = runCatching { decidePrintTarget(needs) }.getOrNull()
+            // 30.2: the last chance to notice that what is about to be sent is not what was approved.
+            // The previous side is the payload itself (SendPlan), not the needs recorded when the card
+            // was shown, so this runs after a restart, on a retry from the queue, and on a submission that
+            // never showed a card at all. ShownDecisionRegistry is no longer a safety input: it is read
+            // only for the warnings the user actually saw, and a send with no registry entry is checked,
+            // not skipped.
+            if (sendPlan != null) {
+                val fresh = runCatching { decidePrintTarget(sendPlan.needs) }.getOrNull()
                 if (fresh == null) {
-                    logPipeline(key, "decision recheck unavailable: decidePrintTarget failed; sending on the approved plan")
+                    logPipeline(key, "decision recheck unavailable: decidePrintTarget failed; sending on the plan")
                 } else {
-                    val revalidation = PrintDecisionRevalidation.compare(shownDecision, fresh)
+                    // A material warning the previous side cannot name reads as new, which re-asks. After a
+                    // restart nobody can say the user saw it, so re-asking is the honest answer, and the
+                    // refusal names the warning.
+                    val shownWarnings = shownDecisions.get(decisionId)?.second?.warnings
+                        ?.map { PrintDecisionRevalidation.ShownWarning(sendPlan.printerId, it.code) }
+                        .orEmpty()
+                    // The printer's own reported sources, in PaperSource names (that is how the row stores
+                    // them). Null when it reports none: the tray is then not claimed as changed.
+                    val reportedSources = printerDao.getAllOnce().firstOrNull { it.id == sendPlan.printerId }
+                        ?.supportedPaperSources
+                        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+                        ?.takeIf { it.isNotEmpty() }
+                    val revalidation = PrintDecisionRevalidation.compareSend(sendPlan, fresh, reportedSources, shownWarnings)
                     if (revalidation.mustReaskUser) {
                         logPipeline(
                             key,
-                            "send stopped: the approved decision changed since it was shown codes=${
+                            "send stopped: the plan being sent no longer holds codes=${
                                 revalidation.changes.joinToString(",") { it.code }
                             }"
                         )
                         return@run Result.failure<T>(PrintDecisionChangedException(revalidation))
                     }
-                    logPipeline(key, "decision recheck passed: the approved plan still holds")
+                    logPipeline(key, "decision recheck passed: the plan being sent still holds")
                 }
-            } else if (decisionId != null) {
-                logPipeline(
-                    key,
-                    "decision recheck skipped: decisionId=$decisionId was not shown by this process, so there is no decision object to compare"
-                )
             }
             // Spec 29/33: the queue entry is created at the waiting point, before the lane, so a job
             // waiting its printer's turn reads as QUEUED - accepted, nothing started it - instead of

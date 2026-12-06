@@ -108,6 +108,65 @@ object PrintDecisionRevalidation {
         confidence = FactConfidence.UNKNOWN
     )
 
+    /**
+     * 30.2: the previous side built from what is actually being sent.
+     *
+     * Same shape as [fromUi] and for the same reason - [compare] needs a decision object, not JSON - but the
+     * values come from the payload that is about to go out rather than from the UI's memory. [shownWarnings]
+     * still comes from the record of what the user read, when there is one; without it every material warning
+     * counts as new, which re-asks and is therefore noisy rather than silent.
+     *
+     * The tray is deliberately NOT carried here: the plan names a [com.mtolba.printerhubpro.model.PaperSource]
+     * and a fresh decision names the printer's own bin, and mapping one vocabulary onto the other is exactly
+     * where a false "tray changed" would come from. [compareSend] checks the tray in one direction instead.
+     */
+    fun fromSend(
+        plan: SendPlan,
+        shownWarnings: List<ShownWarning> = emptyList(),
+        needsUserConfirmation: Boolean = false
+    ): PrintDecision = fromUi(
+        printerId = plan.printerId,
+        printerName = null,
+        trayId = null,
+        trayName = null,
+        duplex = plan.duplex,
+        color = plan.color,
+        shownWarnings = shownWarnings,
+        previouslyNeedsConfirmation = needsUserConfirmation
+    )
+
+    /**
+     * 30.2: the send-path recheck. [compare] over the settings the plan is sending, plus the tray checked the
+     * only way the two vocabularies allow: the source the plan will use must still be one the printer reports
+     * for this job.
+     *
+     * [reportedTraySources] is the set of `PaperSource` names the printer currently reports. Null means the
+     * caller could not read them; the tray is then not claimed as changed, because a guard that cannot see a
+     * value must not invent a difference - it says so in the log instead.
+     */
+    fun compareSend(
+        plan: SendPlan,
+        fresh: PrintDecision,
+        reportedTraySources: Set<String>?,
+        shownWarnings: List<ShownWarning> = emptyList()
+    ): Revalidation {
+        val base = compare(fromSend(plan, shownWarnings), fresh)
+        if (reportedTraySources == null) return base
+        // AUTO asks the printer to choose, so no particular source has to be present for the plan to hold.
+        if (plan.tray == com.mtolba.printerhubpro.model.PaperSource.AUTO) return base
+        if (plan.tray.name in reportedTraySources) return base
+        val trayChange = Reason(
+            "TRAY_CHANGED",
+            "الدرج المطلوب لم يعد معلنًا من الطابعة: ${plan.tray.label}. لن تُرسل المهمة الآن؛ اختر درجًا متاحًا أو أعد المحاولة.",
+            null
+        )
+        return Revalidation(
+            valid = false,
+            mustReaskUser = true,
+            changes = base.changes + trayChange
+        )
+    }
+
     fun compare(previous: PrintDecision, fresh: PrintDecision): Revalidation {
         val previousId = previous.chosenPrinterId
             ?: return Revalidation(
