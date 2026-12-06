@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +41,7 @@ class PrintDecisionDaoTest {
 
     private fun record(
         id: String,
-        printerId: String = "p1",
+        printerId: String? = "p1",
         submissionKey: String? = null,
         createdAt: Long = 1_000L
     ) = PrintDecisionRecordEntity(
@@ -93,5 +94,23 @@ class PrintDecisionDaoTest {
         assertEquals(listOf("d1", "d2"), dao.unstampedForPrinter("p1").map { it.id })
         dao.stampSubmissionKey("d1", "p1|abc")
         assertEquals(listOf("d2"), dao.unstampedForPrinter("p1").map { it.id })
+    }
+
+    @Test
+    fun aDecisionWithNoPrinterStoresNullRatherThanAnEmptyString() = runBlocking {
+        // 38.15: "no printer chosen" is null, not "". An empty string is indistinguishable from a printer
+        // with a blank id and never matches a query for a real one.
+        dao.insert(record("no-printer", printerId = null))
+        val stored = dao.recent(1).first()
+        assertNull(stored.printerId)
+        // And it is not found by a query for a printer, because it names none.
+        assertTrue(dao.forPrinter("p1", 10).isEmpty())
+    }
+
+    @Test
+    fun aDecisionWithAPrinterKeepsItsId() = runBlocking {
+        dao.insert(record("with-printer", printerId = "p9"))
+        assertEquals("p9", dao.recent(1).first().printerId)
+        assertEquals(listOf("with-printer"), dao.forPrinter("p9", 10).map { it.id })
     }
 }

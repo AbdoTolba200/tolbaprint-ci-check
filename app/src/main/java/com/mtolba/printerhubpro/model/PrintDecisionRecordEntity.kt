@@ -19,7 +19,15 @@ import androidx.room.PrimaryKey
 )
 data class PrintDecisionRecordEntity(
     @PrimaryKey val id: String,
-    val printerId: String,
+    /**
+     * Spec 38.15: the printer this decision chose, or null when it chose none.
+     *
+     * Nullable on purpose. It used to be non-null and written with orEmpty(), so "no printer chosen" was
+     * stored as an empty string - indistinguishable from a printer whose id is blank, and never matched by
+     * a query for a real printer. An audit record is what tells someone later what happened; a value that
+     * cannot say "none" makes that record lie quietly.
+     */
+    val printerId: String?,
     val printerName: String,
     val createdAt: Long,
     /** Journal key of the submission this decision belongs to, when it was submitted. */

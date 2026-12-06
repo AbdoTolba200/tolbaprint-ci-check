@@ -987,6 +987,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     String? requestTraceId,
     String? decisionId,
     int? marginMm,
+    int? pagesPerSheet,
   }) {
     return <String, dynamic>{
       if (requestTraceId != null && requestTraceId.isNotEmpty) 'requestTraceId': requestTraceId,
@@ -1006,6 +1007,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // Spec 34.26: always present, null when the user asked for no margin. The job's margin is one
       // number for every document, so it rides here and not in a document's own options.
       'marginMm': marginMm,
+      // Spec 6.19: the job's pages per side, on the same rule - always present, null when the user asked
+      // for nothing, so the host can tell "no choice" from "one-up" if it ever needs to.
+      'pagesPerSheet': pagesPerSheet,
     };
   }
 

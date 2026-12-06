@@ -796,7 +796,8 @@ class PrinterRepository(
         val decision = planned.plan.decision
         val record = PrintDecisionRecordEntity(
             id = java.util.UUID.randomUUID().toString(),
-            printerId = decision.chosenPrinterId.orEmpty(),
+            // 38.15: never coerced. No printer chosen stays null; a chosen printer keeps its own id.
+            printerId = decision.chosenPrinterId,
             printerName = decision.chosenPrinterName.orEmpty(),
             createdAt = System.currentTimeMillis(),
             submissionKey = submissionKey?.takeIf { it.isNotBlank() },

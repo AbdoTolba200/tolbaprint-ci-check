@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 24
+const val DATABASE_VERSION = 25
 
 @Database(
     entities = [
@@ -341,6 +341,46 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v24 -> v25 (spec 38.15): print_decisions.printerId becomes nullable.
+         *
+         * The column said NOT NULL, so a decision that chose no printer was written as an empty string -
+         * which reads as a printer with a blank id and never matches a query for a real one. SQLite cannot
+         * drop NOT NULL in place, so the table is rebuilt: the rows are copied with NULLIF(printerId, ''),
+         * which turns exactly those empty strings into nulls and leaves every real id untouched, then the
+         * old table is dropped, the new one renamed, and both indexes recreated.
+         *
+         * Nothing is backfilled and nothing is invented: a row that said "" said nothing, so it becomes
+         * null, which is what it meant.
+         */
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `print_decisions_new` (`id` TEXT NOT NULL, " +
+                        "`printerId` TEXT, `printerName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`submissionKey` TEXT, `needsJson` TEXT NOT NULL, `decisionJson` TEXT NOT NULL, " +
+                        "`confidence` TEXT NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `print_decisions_new` (`id`, `printerId`, `printerName`, `createdAt`, " +
+                        "`submissionKey`, `needsJson`, `decisionJson`, `confidence`, `schemaVersion`) " +
+                        "SELECT `id`, NULLIF(`printerId`, ''), `printerName`, `createdAt`, " +
+                        "`submissionKey`, `needsJson`, `decisionJson`, `confidence`, `schemaVersion` " +
+                        "FROM `print_decisions`"
+                )
+                db.execSQL("DROP TABLE `print_decisions`")
+                db.execSQL("ALTER TABLE `print_decisions_new` RENAME TO `print_decisions`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_print_decisions_printerId` " +
+                        "ON `print_decisions` (`printerId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_print_decisions_createdAt` " +
+                        "ON `print_decisions` (`createdAt`)"
+                )
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -375,7 +415,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_20_21,
             MIGRATION_21_22,
             MIGRATION_22_23,
-            MIGRATION_23_24
+            MIGRATION_23_24,
+            MIGRATION_24_25
         )
 
         @Volatile

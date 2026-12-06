@@ -23,7 +23,8 @@ object DecisionStamp {
     /** The fields the choice needs, without Room. */
     data class Candidate(
         val id: String,
-        val printerId: String,
+        /** 38.15: null when the decision chose no printer, which is a real state and not an empty id. */
+        val printerId: String?,
         val submissionKey: String?,
         val createdAt: Long
     )
