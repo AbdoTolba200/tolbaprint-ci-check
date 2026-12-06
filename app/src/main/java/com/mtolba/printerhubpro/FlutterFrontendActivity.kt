@@ -3435,7 +3435,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                     printJob.overridesOf(index)
                 )
             )
-            val answer = submitPrintPlan(documentCall, session, pageRangeOverride = "All")
+            // Spec 8.52: this document's own page range, and the whole document only when it has none.
+            // Before this the job always submitted "All", so a range set for one document was dropped.
+            val answer = submitPrintPlan(
+                documentCall,
+                session,
+                pageRangeOverride = com.mtolba.printerhubpro.printing.PrintJobArgs.rangeOf(
+                    printJob.effectiveOptions(index)
+                )
+            )
             val job = answer["job"]
             val jobId = (job as? Map<*, *>)?.get("id")?.toString().orEmpty()
             if (jobId.isNotBlank()) lastJobId = jobId

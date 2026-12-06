@@ -22,6 +22,8 @@ object PrintJobArgs {
     const val COLOR_MODE = "colorMode"
     const val PAPER_SIZE = "paperSize"
     const val PAGES_PER_SHEET = "pagesPerSheet"
+    /** Spec 8.52: one document's own pages. Absent means the whole document. */
+    const val PAGE_RANGE = "pageRange"
 
     /** A document index, or null when the caller sent none or sent something that is not a number. */
     fun index(args: Map<String, *>, key: String = INDEX): Int? = when (val value = args[key]) {
@@ -36,7 +38,8 @@ object PrintJobArgs {
         duplex = args[DUPLEX] as? Boolean,
         colorMode = (args[COLOR_MODE] as? String)?.takeIf { it.isNotBlank() },
         paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() },
-        pagesPerSheet = index(args, PAGES_PER_SHEET)
+        pagesPerSheet = index(args, PAGES_PER_SHEET),
+        pageRange = (args[PAGE_RANGE] as? String)?.takeIf { it.isNotBlank() }
     )
 
     /**
@@ -48,7 +51,8 @@ object PrintJobArgs {
         duplex = args[DUPLEX] as? Boolean ?: current.duplex,
         colorMode = (args[COLOR_MODE] as? String)?.takeIf { it.isNotBlank() } ?: current.colorMode,
         paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() } ?: current.paperSize,
-        pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet
+        pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet,
+        pageRange = (args[PAGE_RANGE] as? String)?.takeIf { it.isNotBlank() } ?: current.pageRange
     )
 
     /**
@@ -75,6 +79,14 @@ object PrintJobArgs {
                 else -> "DUPLEX_LONG"
             }
         }
+        options.pageRange?.takeIf { it.isNotBlank() }?.let { merged[PAGE_RANGE] = it }
         return merged
     }
+
+    /**
+     * Spec 8.52: the range one document is submitted with. A document that carries no range of its own
+     * prints whole, which is the one string the submit path has always been given for a job.
+     */
+    fun rangeOf(options: ResolvedOptions): String =
+        options.pageRange?.takeIf { it.isNotBlank() } ?: "All"
 }

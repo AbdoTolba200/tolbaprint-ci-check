@@ -6,7 +6,9 @@ data class DocOptions(
     val duplex: Boolean? = null,
     val colorMode: String? = null,
     val paperSize: String? = null,
-    val pagesPerSheet: Int? = null
+    val pagesPerSheet: Int? = null,
+    /** Spec 8.52: this document's own pages ("All", "1-3", "2,5"); null means the whole document. */
+    val pageRange: String? = null
 )
 
 data class ResolvedOptions(
@@ -14,7 +16,9 @@ data class ResolvedOptions(
     val duplex: Boolean,
     val colorMode: String?,
     val paperSize: String?,
-    val pagesPerSheet: Int
+    val pagesPerSheet: Int,
+    /** Spec 8.52: the pages that really print; null is the whole document. */
+    val pageRange: String? = null
 )
 
 /** Spec 8.52: options for each document or for the whole job. The job value applies unless a document overrides it. */
@@ -32,7 +36,8 @@ class JobOptionPlan(private val jobWide: ResolvedOptions, overrides: Map<Int, Do
             duplex = o.duplex ?: jobWide.duplex,
             colorMode = o.colorMode ?: jobWide.colorMode,
             paperSize = o.paperSize ?: jobWide.paperSize,
-            pagesPerSheet = o.pagesPerSheet ?: jobWide.pagesPerSheet
+            pagesPerSheet = o.pagesPerSheet ?: jobWide.pagesPerSheet,
+            pageRange = o.pageRange ?: jobWide.pageRange
         )
     }
 

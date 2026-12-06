@@ -151,7 +151,10 @@ class PrintJobSession(
                         "duplex" to options.duplex,
                         "colorMode" to options.colorMode,
                         "paperSize" to options.paperSize,
-                        "pagesPerSheet" to options.pagesPerSheet
+                        "pagesPerSheet" to options.pagesPerSheet,
+                        // Spec 8.52: the range this document prints, and the key the UI reads to know
+                        // that this host really carries one before it offers the control that sets it.
+                        "pageRange" to options.pageRange
                     )
                 )
             },
@@ -192,7 +195,9 @@ class PrintJobSession(
             duplex = false,
             colorMode = null,
             paperSize = null,
-            pagesPerSheet = 1
+            pagesPerSheet = 1,
+            // A job with no range prints whole documents, which is what it printed before 8.52.
+            pageRange = null
         )
     }
 }
