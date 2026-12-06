@@ -78,11 +78,13 @@ void main() {
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: SettingsScreen(
-          bridge: b,
-          onSimpleModeChanged: (_) async {},
-          onReplayOnboarding: () {},
-          setSection: (_) {},
+        home: Scaffold(
+          body: SettingsScreen(
+            bridge: b,
+            onSimpleModeChanged: (_) async {},
+            onReplayOnboarding: () {},
+            setSection: (_) {},
+          ),
         ),
       ));
       await t.pump(const Duration(seconds: 1));
