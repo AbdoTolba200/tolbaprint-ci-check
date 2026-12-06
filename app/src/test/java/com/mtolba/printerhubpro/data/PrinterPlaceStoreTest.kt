@@ -65,6 +65,7 @@ class PrinterPlaceStoreTest {
     fun `a tab in the label does not become a second column`() {
         val s = store()
         s.put(PrinterPlace("p1", 30.0, 31.0, "desk\tby the window"))
-        assertEquals("desk  by the window", s.get("p1")?.label)
+        // One tab becomes one space, so the label cannot gain a column and the line still parses back.
+        assertEquals("desk by the window", s.get("p1")?.label)
     }
 }
