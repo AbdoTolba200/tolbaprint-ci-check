@@ -4126,6 +4126,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                 com.mtolba.printerhubpro.printing.IppLayoutCapabilities
                     .storedScalings(printer.capabilitiesJson)?.sorted() ?: emptyList()
                 ),
+            // 6.19: the n-up values this printer advertised, in the order it reported them. Empty means it
+            // said nothing - the picker then offers nothing rather than a control that says "not supported",
+            // because silence is not a refusal. The availability below says which of the two it is.
+            "pagesPerSheetModes" to (
+                com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                    .storedNumberUp(printer.capabilitiesJson) ?: emptyList()
+                ),
+            "pagesPerSheetAvailability" to com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .numberUpAvailability(printer.capabilitiesJson).name,
             "support" to mapOf(
                 "copies" to optionAvailability(capabilityState.support.copies),
                 "paperSize" to optionAvailability(capabilityState.support.paperSize),
@@ -4268,7 +4277,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             colorModes = printer.supportedColorModes, duplexModes = printer.supportedDuplexModes,
             resolutions = printer.supportedResolutions, mediaTypes = printer.supportedMediaTypes,
             paperSources = printer.supportedPaperSources,
-            copiesMin = limits.copiesMin, copiesMax = limits.copiesMax
+            copiesMin = limits.copiesMin, copiesMax = limits.copiesMax,
+            // 6.19: only what this printer advertised. Empty when it said nothing.
+            pagesPerSheet = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .storedNumberUp(printer.capabilitiesJson)?.toSet() ?: emptySet()
         )
         val stamp = com.mtolba.printerhubpro.printing.PresetCapabilityStamp.of(
             com.mtolba.printerhubpro.printing.PrinterCapabilityStrings(

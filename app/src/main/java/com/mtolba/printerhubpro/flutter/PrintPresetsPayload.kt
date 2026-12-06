@@ -70,11 +70,15 @@ object PrintPresetsPayload {
     fun supportFrom(
         paperSizes: String, qualities: String, colorModes: String, duplexModes: String,
         resolutions: String, mediaTypes: String, paperSources: String,
-        copiesMin: Int?, copiesMax: Int?
+        copiesMin: Int?, copiesMax: Int?,
+        pagesPerSheet: Set<Int> = emptySet()
     ) = PrintSettingsSupport(
         paperSizes = tokens(paperSizes), qualities = tokens(qualities), colorModes = tokens(colorModes),
         duplexModes = tokens(duplexModes), resolutions = tokens(resolutions), mediaTypes = tokens(mediaTypes),
-        inputTrays = tokens(paperSources), copiesMin = copiesMin, copiesMax = copiesMax
+        inputTrays = tokens(paperSources), copiesMin = copiesMin, copiesMax = copiesMax,
+        // 6.19: only what the printer advertised. Empty means it said nothing, and the validator then
+        // applies the spec's own values rather than pretending to know this printer's.
+        pagesPerSheet = pagesPerSheet
     )
 
     /** True when the printer reported something the validator can check against. */

@@ -16,7 +16,12 @@ import org.json.JSONObject
  * Pure. Written, not compiled, not run.
  */
 object IppLayoutCapabilities {
-    data class Layout(val scalings: List<String>?, val minMarginMm: Int?)
+    /**
+     * [numberUp] is number-up-supported exactly as reported: the set of sheets-per-side values the printer
+     * says it takes. Null means it said nothing, which is not the same as refusing every value - silence is
+     * not a refusal, and a picker built on null must offer nothing rather than a greyed control.
+     */
+    data class Layout(val scalings: List<String>?, val minMarginMm: Int?, val numberUp: List<Int>? = null)
 
     private val sides = listOf("media-bottom-margin-supported", "media-left-margin-supported", "media-right-margin-supported", "media-top-margin-supported")
 
@@ -31,7 +36,9 @@ object IppLayoutCapabilities {
             val hundredths = perSide.filterNotNull().max()
             (hundredths + 99) / 100
         } else null
-        return Layout(mapped.takeIf { it.isNotEmpty() }, margin)
+        val numberUp = tokens("number-up-supported").mapNotNull { it.toIntOrNull() }
+            .filter { it > 0 }.distinct().sorted().takeIf { it.isNotEmpty() }
+        return Layout(mapped.takeIf { it.isNotEmpty() }, margin, numberUp)
     }
 
     /**
@@ -73,6 +80,30 @@ object IppLayoutCapabilities {
         val out = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
         return out.takeIf { it.isNotEmpty() }
     }
+
+    /**
+     * 6.19: number-up-supported as the printer reported it, or null when it said nothing.
+     *
+     * Stored under ippNumberUpSupported by the capability read, on the same rule as the layout keys: a
+     * report that mentions the attribute replaces the stored list, a report that says nothing leaves the
+     * last thing the printer said in place. That means a printer that once advertised 4 keeps offering it
+     * until a later read reports a different set - the alternative, clearing on silence, would let one
+     * empty response erase a true capability.
+     */
+    fun storedNumberUp(capabilitiesJson: String): List<Int>? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        val arr = obj.optJSONArray("ippNumberUpSupported") ?: return null
+        val out = (0 until arr.length()).map { arr.optInt(it, 0) }.filter { it > 0 }.distinct().sorted()
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * 6.19: whether the n-up picker may be offered. AVAILABLE only where the printer advertised values;
+     * UNKNOWN where it said nothing, because the app cannot tell a printer that takes 2-up from one that
+     * refuses it and must not sound certain in either direction.
+     */
+    fun numberUpAvailability(capabilitiesJson: String): OptionAvailability =
+        if (storedNumberUp(capabilitiesJson) != null) OptionAvailability.AVAILABLE else OptionAvailability.UNKNOWN
 
     fun storedMinMarginMm(capabilitiesJson: String): Int? {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null

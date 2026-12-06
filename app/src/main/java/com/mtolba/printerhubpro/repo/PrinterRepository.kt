@@ -7872,7 +7872,9 @@ class PrinterRepository(
             .filter { it.isNotEmpty() }
             .distinct()
             .takeIf { it.isNotEmpty() }
-        if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null) return
+        if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
+            layout.numberUp == null
+        ) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
             val obj = runCatching {
@@ -7885,11 +7887,16 @@ class PrinterRepository(
                 obj.remove("ippScalingsSupported")
             }
             layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
+            // 6.19: the n-up values the printer advertised, replaced only by a newer report that mentions
+            // them. Nothing is written when it said nothing, so silence never erases a true capability.
+            layout.numberUp?.let { values ->
+                obj.put("ippNumberUpSupported", JSONArray(values))
+            }
             obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
             obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())
             printerDao.upsert(latest.copy(capabilitiesJson = obj.toString()))
         }
-        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"}")
+        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"}")
     }
 
     private fun persistIppCopiesCapability(
