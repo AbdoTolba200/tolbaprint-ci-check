@@ -2303,6 +2303,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     int holdSeconds = 0,
     int? marginMm,
     int? pagesPerSheet,
+    // 30.2 stage B: the user's answer to this plan, and whether the decision he was shown said it
+    // needed one. The host puts them on the plan and the engine refuses a plan that needed
+    // confirmation and carries none.
+    bool planConfirmed = false,
+    bool? planNeedsConfirmation,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
@@ -2312,6 +2317,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         // The recorded decision this print belongs to (7f9). Optional: a host
         // that could not write a record submits without one.
         if (decisionId != null && decisionId.isNotEmpty) 'decisionId': decisionId,
+        // 30.2 stage B: only ever sent as true. A false would be a claim that nobody confirmed, which
+        // is what an absent key already means.
+        if (planConfirmed) 'planConfirmed': true,
+        if (planNeedsConfirmation != null) 'planNeedsConfirmation': planNeedsConfirmation,
         // 0 keeps the immediate dispatch. The engine clamps to 0..30.
         if (holdSeconds > 0) 'holdSeconds': holdSeconds,
         'printerId': printerId,

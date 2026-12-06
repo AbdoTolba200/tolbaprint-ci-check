@@ -1117,7 +1117,8 @@ class MainActivity : ComponentActivity() {
                             AppScreen.CONFIRM_PRINT -> ConfirmPrintScreen(
                                 controller = printFlowController,
                                 onSubmitPrint = { plan -> 
-                                    submitCanonicalPrintPlan(plan)
+                                    // 30.2 stage B: this button is the human's answer to the plan it shows.
+                                    submitCanonicalPrintPlan(plan.copy(confirmed = true))
                                     currentScreen = AppScreen.LIVE_JOB
                                 },
                                 onBack = { currentScreen = AppScreen.PRINT_SETUP }

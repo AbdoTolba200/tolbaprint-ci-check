@@ -153,7 +153,13 @@ object PrintDecisionRevalidation {
         // The tray on the previous side is taken from the fresh decision so compare() can never report it:
         // fromSend carries no tray on purpose (two vocabularies), and leaving it null would read as "the tray
         // changed" on every single send. The one-directional check below is the only tray judgement here.
-        val base = compare(fromSend(plan, shownWarnings).copy(tray = fresh.tray), fresh)
+        // The confirmation question is not left to compare(): the send path answers it once, below, in
+        // [confirmationRefusal], so there is one rule for it rather than two that can disagree.
+        val base = compare(
+            fromSend(plan, shownWarnings).copy(tray = fresh.tray),
+            fresh,
+            confirmationAnswered = true
+        )
         // A warning can only be called NEW against a record of what the user was shown. Without that record
         // (no card in this process, no persisted row) every material warning on the printer would read as a
         // change and every send to a printer that is merely low on paper would be refused - the guard crying
@@ -165,15 +171,19 @@ object PrintDecisionRevalidation {
         // the failure; refusing it here would tell the user the plan changed when what changed is the network.
         val settingsOnly = setOf("NO_PREVIOUS_DECISION", "DUPLEX_CHANGED", "COLOR_CHANGED")
         val considered = if (shownWarnings.isEmpty()) base.changes.filter { it.code in settingsOnly } else base.changes
+        // 30.2 stage B: whether a human answered travels with the plan. Added after the settings filter on
+        // purpose - it is a question about the plan, not about what the printer reported, so the
+        // no-record narrowing above must not drop it.
+        val changes = considered + listOfNotNull(confirmationRefusal(plan, fresh.needsUserConfirmation))
         if (reportedTraySources == null) {
-            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+            return Revalidation(valid = changes.isEmpty(), mustReaskUser = changes.isNotEmpty(), changes = changes)
         }
         // AUTO asks the printer to choose, so no particular source has to be present for the plan to hold.
         if (plan.tray == com.mtolba.printerhubpro.model.PaperSource.AUTO) {
-            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+            return Revalidation(valid = changes.isEmpty(), mustReaskUser = changes.isNotEmpty(), changes = changes)
         }
         if (plan.tray.name in reportedTraySources) {
-            return Revalidation(valid = considered.isEmpty(), mustReaskUser = considered.isNotEmpty(), changes = considered)
+            return Revalidation(valid = changes.isEmpty(), mustReaskUser = changes.isNotEmpty(), changes = changes)
         }
         val trayChange = Reason(
             "TRAY_CHANGED",
@@ -183,11 +193,44 @@ object PrintDecisionRevalidation {
         return Revalidation(
             valid = false,
             mustReaskUser = true,
-            changes = considered + trayChange
+            changes = changes + trayChange
         )
     }
 
-    fun compare(previous: PrintDecision, fresh: PrintDecision): Revalidation {
+    /**
+     * 30.2 stage B: the confirmation invariant, in one place.
+     *
+     * Whether the plan needed the user's confirmation is decided from the fresh decision the guard
+     * recomputes, ORed with the plan's own claim so a plan the user was told needed confirming cannot be
+     * talked out of it by a recompute that disagrees. Whether he gave it is a value that travelled with
+     * the plan. Needed and not answered is a refusal with a reason he can act on - not a generic failure,
+     * and never a silent send.
+     *
+     * [freshNeeded] is null when the guard could not recompute the decision at all. The plan's own claim
+     * is then the only thing that can make the question live, which is the safe direction: a plan that
+     * never claimed it needed confirmation is not refused over a decision nobody could recompute.
+     */
+    fun confirmationRefusal(plan: SendPlan, freshNeeded: Boolean?): Reason? {
+        val needed = plan.neededConfirmation || freshNeeded == true
+        if (!needed || plan.confirmed) return null
+        return Reason(
+            "CONFIRMATION_MISSING",
+            "هذه الخطة تحتاج تأكيدك قبل الإرسال ولم يصل معها تأكيد. راجع إعدادات الطباعة، ثم أرسلها من زر الطباعة.",
+            null
+        )
+    }
+
+    /**
+     * [confirmationAnswered] is how the send path hands the confirmation question to
+     * [confirmationRefusal] instead of leaving it here: when it is not null this function stops deciding
+     * that question, so the send path has one rule for it rather than two that can disagree. Null keeps
+     * the original behaviour for the read-only preview, which compares a decision the UI is holding.
+     */
+    fun compare(
+        previous: PrintDecision,
+        fresh: PrintDecision,
+        confirmationAnswered: Boolean? = null
+    ): Revalidation {
         val previousId = previous.chosenPrinterId
             ?: return Revalidation(
                 valid = false,
@@ -234,7 +277,8 @@ object PrintDecisionRevalidation {
             .forEach { changes += it }
 
         val valid = changes.isEmpty() && fresh.chosenPrinterId == previousId
-        val reask = changes.isNotEmpty() || (fresh.needsUserConfirmation && !previous.needsUserConfirmation)
+        val answered = confirmationAnswered ?: previous.needsUserConfirmation
+        val reask = changes.isNotEmpty() || (fresh.needsUserConfirmation && !answered)
         return Revalidation(valid = valid, mustReaskUser = reask, changes = changes)
     }
 

@@ -4586,6 +4586,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         val decisionId = call.argument<String>(FlutterUiBridgeContract.ARG_DECISION_ID)
             ?.takeIf { it.isNotBlank() }
 
+        // 30.2 stage B: the human's answer to this plan, and what the decision he was shown said about it.
+        // Both go on the plan; nothing here decides them, and an absent answer reads false so a path that
+        // forgets is refused rather than sent.
+        val planConfirmed = call.argument<Boolean>(FlutterUiBridgeContract.ARG_PLAN_CONFIRMED) == true
+        val planNeedsConfirmation =
+            call.argument<Boolean>(FlutterUiBridgeContract.ARG_PLAN_NEEDS_CONFIRMATION) == true
+
         val review = documentPlanReview(printer, session, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
         if (review["compatible"] == false) {
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
@@ -4627,7 +4634,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             totalPages = session.totalPages,
             pageRangeText = normalizedRange,
             preparedDocuments = listOf(preparedDoc),
-            requestId = payload.requestTraceId
+            requestId = payload.requestTraceId,
+            neededConfirmation = planNeedsConfirmation,
+            confirmed = planConfirmed
         )
 
         // Spec 32/34: what the job needs, written next to it. Nulls stay null; apply after D's `needs` parameter.

@@ -152,7 +152,9 @@ class TolbaPrintPrintService : PrintService() {
                 printer = printer,
                 plan = plan.copy(
                     requestId = traceId,
-                    effectivePayload = plan.effectivePayload.copy(requestTraceId = traceId)
+                    effectivePayload = plan.effectivePayload.copy(requestTraceId = traceId),
+                    // 30.2 stage B: the system print dialog's own Print button is the human's answer.
+                    confirmed = true
                 )
             )
             result.fold(

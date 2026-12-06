@@ -988,10 +988,16 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     String? decisionId,
     int? marginMm,
     int? pagesPerSheet,
+    bool planConfirmed = false,
+    bool? planNeedsConfirmation,
   }) {
     return <String, dynamic>{
       if (requestTraceId != null && requestTraceId.isNotEmpty) 'requestTraceId': requestTraceId,
       if (decisionId != null && decisionId.isNotEmpty) 'decisionId': decisionId,
+      // 30.2 stage B: carried on every document's own submit, so a job's plans are as answered as a
+      // single document's. Only ever sent as true; absent already means nobody confirmed.
+      if (planConfirmed) 'planConfirmed': true,
+      if (planNeedsConfirmation != null) 'planNeedsConfirmation': planNeedsConfirmation,
       'printerId': printerId,
       'copies': copies,
       'protocol': protocol,
@@ -1100,6 +1106,14 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final draft = widget.bridge.printDraft;
     // Nothing is sent on a plan that changed without the user seeing it.
     if (!await _decisionStillValid(printerId, setup, draft)) return;
+    // 30.2 stage B: this button is the human's answer to the plan it shows, and the decision he was
+    // shown says whether it needed one. Only claimed for the printer the plan was shown for - two
+    // different printers are two different plans.
+    final shownDecision = _shownDecision;
+    final planNeedsConfirmation =
+        shownDecision != null && shownDecision.hasChoice && shownDecision.chosenPrinterId == printerId
+            ? shownDecision.needsUserConfirmation
+            : null;
     final protocol = _draftValue(draft, 'protocol', 'AUTO');
     final pin = securePrintFieldAvailable(flags: _flags, protocol: protocol) ? _pinController.text : '';
     _lastAttemptHadPin = pin.isNotEmpty;
@@ -1179,6 +1193,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   decisionId: decisionId,
                   marginMm: draftMarginMm(draft),
                   pagesPerSheet: (draft['pagesPerSheet'] as num?)?.toInt(),
+                  planConfirmed: true,
+                  planNeedsConfirmation: planNeedsConfirmation,
                 ))
                 .timeout(const Duration(seconds: 20)) ??
             const <String, dynamic>{};
@@ -1202,6 +1218,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           holdSeconds: _holdSeconds,
           marginMm: draftMarginMm(draft),
           pagesPerSheet: (draft['pagesPerSheet'] as num?)?.toInt(),
+          planConfirmed: true,
+          planNeedsConfirmation: planNeedsConfirmation,
         ).timeout(const Duration(seconds: 20));
       }
       if (!mounted) return;

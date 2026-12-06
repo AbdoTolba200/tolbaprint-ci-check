@@ -50,10 +50,26 @@ class SendPlanWiringTest {
         calls.forEachIndexed { index, args ->
             // If the split above ever stops landing on the lambda, every assertion below would pass on a
             // fragment that happens to contain the whole body. Pin the shape.
-            assertTrue("call site #${index + 1} was not cut at its lambda, so this test is reading too much", args.length < 400)
+            // The bound went up when the prepared-file site started carrying the confirmation answer as
+            // a named argument; it guards against reading the whole body, it is not a budget.
+            assertTrue("call site #${index + 1} was not cut at its lambda, so this test is reading too much", args.length < 900)
             assertTrue(
                 "call site #${index + 1} does not pass sendPlan, so its submissions skip the 30.2 recheck: $args",
                 args.contains("sendPlan = SendPlan.of(")
+            )
+        }
+    }
+
+    @Test
+    fun `every guard call site carries the human's answer`() {
+        // 30.2 stage B: the answer travels on the plan, so a call site that stops passing it would leave
+        // an unconfirmed plan to be refused - or, worse, to be sent if the guard ever softened. Either
+        // the gesture itself is the answer, or the plan's own value is passed straight through.
+        val calls = callSiteArguments(source())
+        calls.forEachIndexed { index, args ->
+            assertTrue(
+                "call site #${index + 1} carries no confirmation answer: $args",
+                args.contains("confirmed = true") || args.contains("confirmed = planConfirmed")
             )
         }
     }
@@ -69,6 +85,11 @@ class SendPlanWiringTest {
         assertTrue(
             "the guard core no longer stops the send when the plan changed",
             src.contains("PrintDecisionChangedException(revalidation)")
+        )
+        assertTrue(
+            "runWithSubmissionGuardCore no longer asks PrintDecisionRevalidation.confirmationRefusal, so a " +
+                "plan that needed confirmation and carries no answer is not refused anywhere",
+            src.contains("PrintDecisionRevalidation.confirmationRefusal(")
         )
     }
 }

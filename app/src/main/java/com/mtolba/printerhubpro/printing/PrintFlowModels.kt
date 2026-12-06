@@ -215,7 +215,17 @@ data class CanonicalPrintPlan(
     val support: PrintOptionSupport,
     val honoring: CanonicalOptionHonoring,
     val limitations: List<String> = emptyList(),
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    /**
+     * 30.2 stage B: whether the decision that accompanied this plan said the user had to confirm it, and
+     * whether a human gesture submitted this exact plan.
+     *
+     * They live on the plan because the row forbids the other shape: a flag the UI has to remember to
+     * pass at send time. The host fills them where it handles the gesture, and the submission guard
+     * refuses a plan that needed confirmation and carries no answer.
+     */
+    val neededConfirmation: Boolean = false,
+    val confirmed: Boolean = false
 ) {
     val hasPreparedFilteredDocument: Boolean
         get() = preparedDocuments.any { it.fromPageFiltering }
@@ -820,7 +830,10 @@ fun buildCanonicalPrintPlan(
         hasPdfPageSelection = totalPages > 0
     ),
     preparedDocuments: List<CanonicalPreparedDocument> = emptyList(),
-    requestId: String = "JOB-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}"
+    requestId: String = "JOB-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}",
+    /** 30.2 stage B: see [CanonicalPrintPlan.neededConfirmation] and [CanonicalPrintPlan.confirmed]. */
+    neededConfirmation: Boolean = false,
+    confirmed: Boolean = false
 ): CanonicalPrintPlan {
     val resolvedProtocol = printer.resolveRequestedProtocol(selectedProtocol)
     val resolvedSupport = if (selectedProtocol == PrinterProtocol.AUTO && resolvedProtocol != PrinterProtocol.AUTO) {
@@ -869,6 +882,8 @@ fun buildCanonicalPrintPlan(
         support = resolvedSupport,
         honoring = effective.honoring,
         limitations = effective.limitations,
-        warnings = warnings.distinct()
+        warnings = warnings.distinct(),
+        neededConfirmation = neededConfirmation,
+        confirmed = confirmed
     )
 }

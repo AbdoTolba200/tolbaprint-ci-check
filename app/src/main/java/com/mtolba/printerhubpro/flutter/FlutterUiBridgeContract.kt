@@ -358,6 +358,13 @@ object FlutterUiBridgeContract {
 
     /** 7b3: whether the plan the user confirmed already needed confirmation. */
     const val ARG_PREVIOUSLY_NEEDS_CONFIRMATION = "previouslyNeedsConfirmation"
+    /**
+     * 30.2 stage B: whether the user's own gesture submitted this plan, and whether the decision he was
+     * shown said it needed one. Sent on submitPrintPlan, put on the plan by the host, and checked by the
+     * submission guard - which refuses a plan that needed confirmation and carries no answer.
+     */
+    const val ARG_PLAN_CONFIRMED = "planConfirmed"
+    const val ARG_PLAN_NEEDS_CONFIRMATION = "planNeedsConfirmation"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"

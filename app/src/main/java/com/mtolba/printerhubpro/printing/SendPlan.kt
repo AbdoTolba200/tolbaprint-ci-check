@@ -19,10 +19,37 @@ data class SendPlan(
     val tray: PaperSource,
     val duplex: Boolean,
     val color: Boolean,
-    val needs: JobNeeds
+    val needs: JobNeeds,
+    /**
+     * 30.2 stage B: whether the decision that accompanied this plan said the user had to confirm it.
+     *
+     * It is a claim the plan makes about itself, and the guard ORs it with the decision it recomputes.
+     * That order matters: a stale claim can only make the guard stricter, never talk it out of a
+     * refusal, which is what the row asks for.
+     */
+    val neededConfirmation: Boolean = false,
+    /**
+     * 30.2 stage B: whether a human's gesture submitted this exact plan.
+     *
+     * Every path that can reach the guard is downstream of a tap, and each one sets this where it
+     * handles that tap: the Flutter confirm screen's print button, the Compose confirm screen, the
+     * system print dialog's Print button, the recovery card's approval, reprint, and the text, file and
+     * favourites sends. It travels on the plan rather than as an argument the caller remembers to pass
+     * at send time, because a flag the UI has to remember is exactly what this row forbids.
+     *
+     * A path that does not set it is refused when the plan needed confirmation rather than sent. That is
+     * the fail-closed direction: an automatic resend, a future programmatic path, or a caller that
+     * simply forgot cannot put an unconfirmed plan on the wire.
+     */
+    val confirmed: Boolean = false
 ) {
     companion object {
-        fun of(printerId: String, payload: PrintPayload): SendPlan = SendPlan(
+        fun of(
+            printerId: String,
+            payload: PrintPayload,
+            neededConfirmation: Boolean = false,
+            confirmed: Boolean = false
+        ): SendPlan = SendPlan(
             printerId = printerId,
             tray = payload.paperSource,
             // AUTO is not a duplex request: the printer still chooses, so it must not read as a request that a
@@ -43,7 +70,9 @@ data class SendPlan(
                 mediaType = payload.mediaType.trim()
                     .takeIf { it.isNotEmpty() && !it.equals("Auto", ignoreCase = true) },
                 quality = payload.quality.name
-            )
+            ),
+            neededConfirmation = neededConfirmation,
+            confirmed = confirmed
         )
     }
 }

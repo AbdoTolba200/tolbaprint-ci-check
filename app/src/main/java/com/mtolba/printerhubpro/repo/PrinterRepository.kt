@@ -630,7 +630,9 @@ class PrinterRepository(
         auditRecovery(originalKey, plan, cause, approval)
         return submitCanonicalPrintPlan(
             printer = printer,
-            plan = partPlan,
+            // 30.2 stage B: a recovery part cannot start without an approval, so the approval is the
+            // human's answer for this plan.
+            plan = partPlan.copy(confirmed = true),
             currentSettings = currentSettings,
             needs = go.needs,
             groupKey = go.groupKey,
@@ -4182,7 +4184,9 @@ class PrinterRepository(
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
             needs = needs,
-            sendPlan = SendPlan.of(printer.id, safePayload)
+            // 30.2 stage B: every path that reaches this call started at a tap - the test page, the printer
+            // report, print-to-favourites and reprint - so the human's answer is the gesture itself.
+            sendPlan = SendPlan.of(printer.id, safePayload, confirmed = true)
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
@@ -4359,7 +4363,10 @@ class PrinterRepository(
             needs = needs,
             groupKey = groupKey,
             partIndex = partIndex,
-            allowUncertainResend = allowUncertainResend
+            allowUncertainResend = allowUncertainResend,
+            // 30.2 stage B: the plan's own answer travels with it to the guard.
+            planNeededConfirmation = plan.neededConfirmation,
+            planConfirmed = plan.confirmed
         )
     }
 
@@ -4419,7 +4426,14 @@ class PrinterRepository(
         /** 36.4: this part's position in [groupKey]. */
         partIndex: Int? = null,
         /** 50.45: the user's explicit second confirmation to resend unconfirmed pages. */
-        allowUncertainResend: Boolean = false
+        allowUncertainResend: Boolean = false,
+        /**
+         * 30.2 stage B: what the plan says about confirmation, handed straight to the guard.
+         * [submitCanonicalPrintPlan] copies them from the plan; a favourites send sets [planConfirmed]
+         * because the tap that started it is the answer.
+         */
+        planNeededConfirmation: Boolean = false,
+        planConfirmed: Boolean = false
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -4469,7 +4483,13 @@ class PrinterRepository(
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
             needs = needs,
-            sendPlan = SendPlan.of(printer.id, safePayload),
+            // 30.2 stage B: the answer travels on the plan; this call passes it through rather than deciding it.
+            sendPlan = SendPlan.of(
+                printer.id,
+                safePayload,
+                neededConfirmation = planNeededConfirmation,
+                confirmed = planConfirmed
+            ),
             groupKey = groupKey,
             partIndex = partIndex
         ) {
@@ -4613,7 +4633,10 @@ class PrinterRepository(
         val targets = favorites.filter { it.isFavorite || it.isDefault }
         if (targets.isEmpty()) return Result.failure(IllegalStateException("No favorite printers"))
         return runCatching {
-            targets.forEach { printPreparedFiles(it, files, protocol, payload, currentSettings).getOrThrow() }
+            // 30.2 stage B: the tap on print-to-favourites is the human's answer for every send it starts.
+            targets.forEach {
+                printPreparedFiles(it, files, protocol, payload, currentSettings, planConfirmed = true).getOrThrow()
+            }
         }
     }
 
@@ -4655,7 +4678,9 @@ class PrinterRepository(
             scalingMode = safePayload.scalingMode,
             accountingTraceId = submissionId,
             needs = needs,
-            sendPlan = SendPlan.of(printer.id, safePayload)
+            // 30.2 stage B: every path that reaches this call started at a tap - the test page, the printer
+            // report, print-to-favourites and reprint - so the human's answer is the gesture itself.
+            sendPlan = SendPlan.of(printer.id, safePayload, confirmed = true)
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
             JobTrackingEngine.markQueued(submissionId, "File job queued")
@@ -5023,7 +5048,8 @@ class PrinterRepository(
                             )
                         )
                     )
-                    submitCanonicalPrintPlan(printer, plan, currentSettings = settings).getOrThrow()
+                    // 30.2 stage B: a reprint starts at a tap on reprint, and that tap is the answer.
+                    submitCanonicalPrintPlan(printer, plan.copy(confirmed = true), currentSettings = settings).getOrThrow()
                 }.also { result ->
                     result.onFailure {
                         // A refusal because the original may have printed is a decision, not a new failed job.
@@ -5470,7 +5496,9 @@ class PrinterRepository(
                         preparedSelection.preparedFile,
                         fromPageFiltering = preparedSelection.cleanupTemp != null
                     )
-                )
+                ),
+                // 30.2 stage B: this submission starts at a tap on the web/legacy submit action.
+                confirmed = true
             )
             try {
                 submitCanonicalPrintPlan(
@@ -6488,6 +6516,21 @@ class PrinterRepository(
                 // printer, not whether a better one exists now.
                 val fresh = runCatching { decidePrintTarget(sendPlan.needs, listOf(sendPlan.printerId)) }.getOrNull()
                 if (fresh == null) {
+                    // The settings cannot be compared without a decision, but the confirmation question does
+                    // not need one: a plan that needed the user's confirmation and carries no answer is
+                    // refused here rather than sent on a decision nobody could recompute.
+                    PrintDecisionRevalidation.confirmationRefusal(sendPlan, null)?.let { refusal ->
+                        logPipeline(key, "send stopped: the plan needs confirmation and carries none code=${refusal.code}")
+                        return@run Result.failure<T>(
+                            PrintDecisionChangedException(
+                                com.mtolba.printerhubpro.printing.Revalidation(
+                                    valid = false,
+                                    mustReaskUser = true,
+                                    changes = listOf(refusal)
+                                )
+                            )
+                        )
+                    }
                     logPipeline(key, "decision recheck unavailable: decidePrintTarget failed; sending on the plan")
                 } else {
                     // A material warning the previous side cannot name reads as new, which re-asks. After a
