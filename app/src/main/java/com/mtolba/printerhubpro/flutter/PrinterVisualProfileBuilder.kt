@@ -769,7 +769,11 @@ object PrinterVisualProfileBuilder {
                 val name = entry.optString("source").trim()
                 if (name.isBlank()) continue
                 val state = entry.optString("state", entry.optString("status", "Unknown")).trim()
-                val level = entry.optInt("levelPercent", SENTINEL_NOT_REPORTED).coerceIn(SENTINEL_NOT_REPORTED, 100)
+                // 5.11: out of range reads as not reported rather than as full (it used to be clamped
+                // to 100, which is a claim the printer did not make).
+                val level = com.mtolba.printerhubpro.printing.ReportedLevel.percentOrNotReported(
+                    entry.optInt("levelPercent", SENTINEL_NOT_REPORTED)
+                )
                 add(
                     LiveTrayEntry(
                         name = name,

@@ -2938,15 +2938,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         if (!isDocumentScannerAvailable()) {
             result.success(docScanReply("SCANNER_UNAVAILABLE")); return
         }
-        val options = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(false) // this feature is for photographing a page
-            .setPageLimit(10)
-            // Both formats, which is what Google documents and what their own sample asks for: the PDF
-            // is what prints, the JPEGs are the pages a person can remove. Asking for the PDF alone
-            // leaves nothing to delete and nothing to rebuild from.
-            .setResultFormats(*com.mtolba.printerhubpro.camera.DocScannerFormats.formats)
-            .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .build()
+        // One place decides how the scanner is configured (camera/DocScannerOptions), and this is its
+        // only caller, so what that file asks for is what the scanner is asked for.
+        val options = com.mtolba.printerhubpro.camera.DocScannerOptions.build()
         pendingDocScanResult = result
         com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(options)
             .getStartScanIntent(this)

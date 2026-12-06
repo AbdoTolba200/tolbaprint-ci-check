@@ -272,7 +272,11 @@ object PrinterProfileEngine {
             val source = obj.optString("source", obj.optString("name", "")).trim()
             if (source.isBlank()) continue
             val state = obj.optString("state", obj.optString("status", "Unknown")).trim().ifBlank { "Unknown" }
-            val levelPercent = obj.optInt("levelPercent", -1).coerceIn(-1, 100)
+            // 5.11: a reading outside 0..100 is not a reading. It used to be clamped to 100, which
+            // presented our correction as the printer's own number and read as full.
+            val levelPercent = com.mtolba.printerhubpro.printing.ReportedLevel.percentOrNotReported(
+                obj.optInt("levelPercent", com.mtolba.printerhubpro.printing.ReportedLevel.NOT_REPORTED)
+            )
             normalized.put(
                 JSONObject()
                     .put("source", source)
