@@ -167,7 +167,11 @@ class Migration24to25Test {
             .callback(object : SupportSQLiteOpenHelper.Callback(24) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     bundle.database.entities.forEach { entity ->
-                        db.execSQL(entity.createSql)
+                        // Room's exported createSql keeps the ${TABLE_NAME} placeholder, which Room substitutes
+                        // when it builds the statement. Executed as-is it creates a table literally named
+                        // ${TABLE_NAME}, and the first index on the real table then fails with
+                        // "no such table: main.print_jobs". AppDatabaseMigrationTest:413 carries the same note.
+                        db.execSQL(entity.createSql.replace("\${TABLE_NAME}", entity.tableName))
                         entity.indices.forEach { index ->
                             // IndexBundle in this version has no createSql of its own, so the statement is
                             // built from the same fields Room exports. Nothing is taken on trust: the test
