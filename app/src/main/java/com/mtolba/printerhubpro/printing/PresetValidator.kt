@@ -356,10 +356,11 @@ data class JobSettingLimits(
          * Spec 7.1/7.2: the limits this printer's own capability record supports. Only what the
          * printer reported is used. A blank or NOT_REPORTED copies range leaves both bounds null,
          * so a printer that said nothing refuses nothing; a range like "1-5" gives both bounds.
-         * Pages per sheet and collation stay null because the app has no evidence for either -
-         * nothing in the print payload expresses n-up, and collation is by construction
-         * (TransportOwnership sends each segment COPIES=1) - and unknown stays unknown instead
-         * of being filled with a default.
+         * 6.19: pages per sheet comes from `number-up-supported` through IppLayoutCapabilities, and
+         * it is null when the printer said nothing - unknown stays unknown instead of being filled
+         * with a default, and silence never refuses a choice. Collation stays null because it is by
+         * construction (TransportOwnership sends each segment COPIES=1), not because the app has no
+         * evidence for it.
          */
         fun fromCapabilities(capabilitiesJson: String): JobSettingLimits {
             val obj = runCatching { org.json.JSONObject(capabilitiesJson) }.getOrNull()
@@ -373,7 +374,8 @@ data class JobSettingLimits(
             return JobSettingLimits(
                 copiesMin = min,
                 copiesMax = max,
-                pagesPerSheetSupported = null,
+                // 6.19: what the printer advertised for n-up, or null when it said nothing.
+                pagesPerSheetSupported = IppLayoutCapabilities.storedNumberUp(capabilitiesJson),
                 collationSupported = null
             )
         }

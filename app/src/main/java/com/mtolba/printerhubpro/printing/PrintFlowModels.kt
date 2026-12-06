@@ -239,6 +239,30 @@ data class CanonicalPrintPlan(
     }
 }
 
+/**
+ * 6.19: the job's own settings as the validator sees them, built from a payload.
+ *
+ * It lives here, not inside the repository, so it can be tested without an Android Context - the
+ * validator hop is exactly what nobody could see while this mapping sat in a private member.
+ *
+ * pagesPerSheet is the n-up the user actually picked, or 1 when nobody picked, because 1 is this
+ * vocabulary's "no n-up". It used to be hardcoded to 1, so the validator never saw a 4-up.
+ * collate is false for the same kind of reason: collation is not a payload field - the transport
+ * sends each segment as its own COPIES=1 job - so there is nothing here to check.
+ */
+internal fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
+    copies = copies,
+    pagesPerSheet = pagesPerSheet ?: 1,
+    collate = false,
+    paperSize = paperSize,
+    paperSource = paperSource,
+    colorMode = colorMode,
+    duplexMode = duplexMode,
+    quality = quality,
+    mediaType = mediaType,
+    pageRange = pageRange
+)
+
 data class CanonicalPayloadPlan(
     val payload: PrintPayload,
     val honoring: CanonicalOptionHonoring,

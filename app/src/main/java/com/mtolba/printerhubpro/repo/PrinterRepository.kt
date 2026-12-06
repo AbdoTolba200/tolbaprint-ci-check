@@ -6,6 +6,7 @@ import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
 import com.mtolba.printerhubpro.printing.JobSettingsValidator
+import com.mtolba.printerhubpro.printing.toJobSettingsRequest
 import com.mtolba.printerhubpro.printing.JobSettingViolation
 import android.Manifest
 import android.content.Context
@@ -6371,18 +6372,6 @@ class PrinterRepository(
             else -> null
         }
 
-    private fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
-        copies = copies,
-        pagesPerSheet = 1,
-        collate = false,
-        paperSize = paperSize,
-        paperSource = paperSource,
-        colorMode = colorMode,
-        duplexMode = duplexMode,
-        quality = quality,
-        mediaType = mediaType,
-        pageRange = pageRange
-    )
 
     /**
      * 43.2/43.5: the job's account fields are registered by setJobAccounting under the submission's trace id and read
