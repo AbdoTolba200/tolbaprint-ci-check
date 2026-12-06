@@ -157,6 +157,14 @@ data class TestPageData(
     val variantLabelAr: String,
     val variantLabelEn: String
 ) {
+    /**
+     * Provenance, on every page of every variant: this report was collected by this app and by nothing else.
+     *
+     * Deliberately DERIVED and not a constructor parameter, so no caller can supply a different sentence and no
+     * variant can be built without one. The renderer draws this property; the two constants are the sentence.
+     */
+    val provenance: String get() = "$PROVENANCE_AR · $PROVENANCE_EN"
+
     /** Section subsets per variant (identity is always included). */
     val includeCapabilities: Boolean
         get() = variant in setOf(TestPageVariant.FULL, TestPageVariant.COLOR, TestPageVariant.MONO)
@@ -168,6 +176,14 @@ data class TestPageData(
     val includeJobHistory: Boolean
         get() = variant in setOf(TestPageVariant.FULL, TestPageVariant.SHORT)
     val includeImage: Boolean get() = image.localPath != null
+
+    companion object {
+        /** Arabic half of the provenance line. The copy is the app's own, written by the owner. */
+        const val PROVENANCE_AR = "جُمع هذا التقرير بواسطة تطبيق TolbaPrint"
+
+        /** English half of the provenance line. */
+        const val PROVENANCE_EN = "Collected by the TolbaPrint app"
+    }
 }
 
 /**

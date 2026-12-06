@@ -121,9 +121,9 @@ class TestPagePdfRenderer private constructor(private val pdfTypeface: Typeface)
                 )
                 val pageCanvas = page.canvas
                 pageCanvas.drawPicture(recorded)
-                // Provenance on EVERY page: this report was collected by the app.
-                val label = "TolbaPrint · ${data.variantLabelEn} · " +
-                    "جُمع هذا التقرير بواسطة تطبيق TolbaPrint · Collected by the TolbaPrint app"
+                // Provenance on EVERY page: this report was collected by the app. The sentence is
+                // [TestPageData.provenance], which is derived, so it cannot be omitted or replaced here.
+                val label = "TolbaPrint · ${data.variantLabelEn} · ${data.provenance}"
                 pageCanvas.drawText(label, MARGIN, PAGE_HEIGHT - MARGIN / 2f, arabicPaint(7f, INK_MUTED))
                 pageCanvas.drawText(
                     "Page ${index + 1}/${pictures.size}",
