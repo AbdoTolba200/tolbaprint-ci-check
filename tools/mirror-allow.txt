@@ -1,0 +1,44 @@
+# What the PUBLIC mirror may publish: app source and tooling, nothing else.
+#
+# This is a whitelist on purpose. The mirror used to be guarded by a list of EXCLUSIONS
+# (_rendered_spec/, a few prefixes, root .md/.txt), so anything nobody had thought of went
+# public: two .docx specifications, a foreign PHP project and a pass bundle did exactly that.
+# A file kind this list has never heard of is now refused by default instead of published.
+#
+# One entry per line: an exact path, or a prefix ending in '/'. '#' starts a comment.
+# Read by tools/mirror-sync.sh (the gate) and by the copy step that builds the mirror.
+
+# --- CI entry point for the mirror itself ---
+.github/workflows/ci-mirror.yml
+
+# --- app source ---
+app/
+flutter_ui/
+native/
+ai_service/
+
+# --- tooling the build and CI run ---
+tools/
+scripts/
+gradle/
+build.gradle
+settings.gradle
+gradle.properties
+gradlew
+gradlew.bat
+.gitignore
+
+# --- root dev helpers (plain scripts, no data) ---
+brace_check.py
+check_braces.py
+check_pairs.py
+make_contact_sheets.py
+patch_copy.py
+patch_copy2.py
+patch_copy3.py
+patch_test.py
+rebuild_spec.py
+
+# --- a README is fine; anything else at the root is not ---
+README.md
+README_AR.md
