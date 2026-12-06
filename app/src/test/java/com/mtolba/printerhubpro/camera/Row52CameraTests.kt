@@ -1,7 +1,9 @@
 package com.mtolba.printerhubpro.camera
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
@@ -226,5 +228,75 @@ class Row52_27OrdinaryPrintJobTest {
     @Test
     fun emptySetIsNotSent() {
         assertEquals(CopySubmit.Rejected("NO_PAGES"), ScanPageSet().submit(CopyChoice(1, null, null, false), caps, FakeEngine()))
+    }
+}
+
+
+/**
+ * 52.25: the correction step of the camera-copy fallback, and the fact that the copy path runs it.
+ *
+ * The fallback is the app's own CameraX multi-page copy, which is what prints a scan when the platform
+ * document scanner is not available. Its correction decisions are PageCleanup's and are pure, so they
+ * run here; the bitmap work itself cannot, because Robolectric does not render pixels. The last test is
+ * the wiring: delete the correction from the composer and it fails, which is the property the row is
+ * about. Live-frame edge detection is still @Ignore above and listed on ROW_PDF_ARABIC_DEVICE_STAGE.md.
+ */
+class Row52_25FallbackCorrectionTest {
+
+    @Test
+    fun aPageWithNoDetectedCornersIsTheWholeFrame() {
+        val c = PageCleanup.correction(1000, 800, null)
+        assertEquals(1000, c.width)
+        assertEquals(800, c.height)
+        assertEquals(
+            listOf(Pt(0f, 0f), Pt(1000f, 0f), Pt(1000f, 800f), Pt(0f, 800f)),
+            c.corners
+        )
+    }
+
+    @Test
+    fun detectedCornersAreOrderedAndFlattenedToTheLongerOppositeEdges() {
+        val c = PageCleanup.correction(
+            1000,
+            800,
+            listOf(Pt(90f, 150f), Pt(0f, 0f), Pt(0f, 140f), Pt(100f, 0f))
+        )
+        assertEquals(
+            listOf(Pt(0f, 0f), Pt(100f, 0f), Pt(90f, 150f), Pt(0f, 140f)),
+            c.corners
+        )
+        assertEquals(100, c.width)
+        assertEquals(150, c.height)
+    }
+
+    @Test
+    fun aDetectionThatIsNotFourCornersFallsBackToTheFrameRatherThanCroppingToAGuess() {
+        val c = PageCleanup.correction(640, 480, listOf(Pt(1f, 1f), Pt(2f, 2f), Pt(3f, 3f)))
+        assertEquals(640, c.width)
+        assertEquals(480, c.height)
+        assertEquals(listOf(Pt(0f, 0f), Pt(640f, 0f), Pt(640f, 480f), Pt(0f, 480f)), c.corners)
+    }
+
+    @Test
+    fun theWhiteLevelIsThePapersOwnGreyLevel() {
+        val grey = IntArray(100) { if (it < 90) 200 else 20 }
+        assertEquals(200, PageCleanup.whiteLevel(grey))
+        assertEquals("a black page must never divide by zero", 1, PageCleanup.whiteLevel(IntArray(10) { 0 }))
+    }
+
+    @Test
+    fun theCopyComposerCorrectsEveryPageBeforeItDrawsIt() {
+        val source = listOf(
+            "app/src/main/java/com/mtolba/printerhubpro/camera/CopyDocumentComposer.kt",
+            "src/main/java/com/mtolba/printerhubpro/camera/CopyDocumentComposer.kt"
+        ).map(::File).firstOrNull { it.exists() }
+        assertNotNull("guard must load CopyDocumentComposer.kt from ${File(".").absolutePath}", source)
+        val text = source!!.readText()
+        val compose = text.indexOf("fun compose(")
+        assertTrue("the composer must still have its compose entry", compose >= 0)
+        val correction = text.indexOf("correctedPage(", compose)
+        assertTrue("every captured page must be corrected before it is drawn", correction > compose)
+        assertTrue("the geometry decision is PageCleanup's", text.contains("PageCleanup.correction("))
+        assertTrue("and the tone decision is PageCleanup's too", text.contains("PageCleanup.whiteLevel("))
     }
 }
