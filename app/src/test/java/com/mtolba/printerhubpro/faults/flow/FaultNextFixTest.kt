@@ -69,9 +69,31 @@ class FaultNextFixTest {
         assertEquals("db", r["source"])
         assertEquals(ref, r["fixKey"])
         assertEquals("The paper is jammed in the indicated paper tray.", r["meaningEn"])
-        assertEquals(2, (r["stepsEn"] as String).lines().size)
+        assertEquals(listOf(jamTray.stepsEn.first()), (r["stepsEn"] as String).lines())
         assertEquals(true, r["moreLocalFixes"])
         assertEquals("the web must not be asked while a table fix is untried", 0, webCalls)
+    }
+
+    @Test
+    fun `the tried list shows words, never a raw key`() = runBlocking {
+        val r = flow(online = true).next(
+            "brother-mfc-l2710dw",
+            "Jam Tray",
+            listOf(ref, "$ref#2", "web|$ref", "some|stale|key")
+        )
+        val labels = (r["triedLabelsEn"] as String).lines()
+        assertEquals(
+            listOf("Jam Tray", "Jam Tray - step 2", "a fix from the maker's page", "a fix you tried"),
+            labels
+        )
+        for (label in labels) {
+            assertFalse("a key must never reach the label: $label", label.contains('|'))
+            assertFalse("a step suffix must never reach the label: $label", label.contains('#'))
+        }
+        val arabic = (r["triedLabelsAr"] as String).lines()
+        assertEquals(4, arabic.size)
+        assertTrue("the step number stays with the record's name", arabic[1].startsWith("Jam Tray") && arabic[1].endsWith("2"))
+        assertFalse(arabic.any { it.contains('|') || it.contains('#') })
     }
 
     @Test

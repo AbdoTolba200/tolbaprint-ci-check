@@ -99,13 +99,14 @@ void main() {
 
     final int markerAt = texts.indexOf(_marker);
     final int meaningAt = texts.indexOf(_meaning);
-    final int step1At = texts.indexOf(_step1);
+    expect(texts, isNot(contains(_step1)), reason: 'later fixes wait for escalation');
+    final int step1At = texts.indexOf(_step0);
     final int guideAt = texts.indexOf(guide);
     final int actionAt = texts.indexOf(action);
 
     expect(markerAt, isNot(-1), reason: 'the card is missing the maker marker: $texts');
     expect(meaningAt, isNot(-1), reason: 'the card is missing the maker meaning: $texts');
-    expect(step1At, isNot(-1), reason: 'the card is missing the last step: $texts');
+    expect(step1At, isNot(-1), reason: 'the card is missing the first step: $texts');
     expect(guideAt, isNot(-1), reason: 'the card is missing the guide button: $texts');
     expect(actionAt, isNot(-1), reason: 'the card is missing "That did not work": $texts');
 

@@ -20,6 +20,8 @@ import org.junit.Test
  * It breaks in two places if the escalation goes back to one local fix per record: the multi-step count
  * assertion stops matching the shipped file, and the walk returns the web answer at the second press.
  */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class FaultNextFixRealDbWalkTest {
 
     private fun root(): File = if (File("src/main").isDirectory) File("..") else File(".")
@@ -56,11 +58,11 @@ class FaultNextFixRealDbWalkTest {
         val first = f.next(family, faultText, emptyList())
         assertEquals("db", first["source"])
         assertEquals(expectedRef, first["fixKey"])
-        assertEquals(record.stepsAr.size, (first["stepsAr"] as String).lines().size)
+        assertEquals(listOf(record.stepsAr.first()), (first["stepsAr"] as String).lines())
 
         // Each press of "that did not work" offers the next step, and only that step.
         val tried = mutableListOf(expectedRef)
-        val offered = mutableListOf<String>()
+        val offered = mutableListOf(first["stepsAr"] as String)
         for (step in 2..record.stepsAr.size) {
             val answer = f.next(family, faultText, tried.toList())
             assertEquals("step $step must still come from the table", "db", answer["source"])

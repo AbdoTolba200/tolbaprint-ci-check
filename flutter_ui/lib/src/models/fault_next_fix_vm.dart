@@ -17,6 +17,8 @@ class FaultNextFixVm {
     this.stepsEn = '',
     this.stepsAr = '',
     this.moreLocalFixes = false,
+    this.triedLabelsAr = '',
+    this.triedLabelsEn = '',
   });
 
   const FaultNextFixVm.none() : this(status: 'none');
@@ -36,6 +38,13 @@ class FaultNextFixVm {
 
   /// True when the host still has a maker-table fix the user has not tried. Then the web is not asked.
   final bool moreLocalFixes;
+
+  /// What the user reads for the fixes already tried, one per line, in the order they were tried.
+  ///
+  /// The host builds these from the fix's own name and its step number. The keys themselves are never
+  /// shown: a key is a vendor reference with pipes in it, and a person must not have to read that.
+  final String triedLabelsAr;
+  final String triedLabelsEn;
 
   bool get isSearching => status == 'searching';
   bool get isFound => status == 'found';
@@ -59,6 +68,15 @@ class FaultNextFixVm {
         .toList(growable: false);
   }
 
+  List<String> triedLabels(String languageCode) {
+    final raw = languageCode == 'ar' ? triedLabelsAr : triedLabelsEn;
+    return raw
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+  }
+
   factory FaultNextFixVm.fromMap(Map<dynamic, dynamic>? map) {
     if (map == null) return const FaultNextFixVm.none();
     String s(String key) => (map[key] as String?)?.trim() ?? '';
@@ -71,6 +89,8 @@ class FaultNextFixVm {
       stepsEn: s('stepsEn'),
       stepsAr: s('stepsAr'),
       moreLocalFixes: map['moreLocalFixes'] == true,
+      triedLabelsAr: s('triedLabelsAr'),
+      triedLabelsEn: s('triedLabelsEn'),
     );
   }
 }

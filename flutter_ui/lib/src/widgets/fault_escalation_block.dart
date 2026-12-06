@@ -178,22 +178,24 @@ class _FaultEscalationBlockState extends State<FaultEscalationBlock> with Dialec
     final lang = Localizations.localeOf(context).languageCode;
     final scheme = Theme.of(context).colorScheme;
     final next = _next;
+    // The host sends the words for what was tried. Keys stay in _tried, which is what the bridge gets.
+    final triedLabels = next.triedLabels(lang);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_tried.isNotEmpty) ...[
+        if (triedLabels.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(_t(lang, 'tried'),
               key: const Key('fault-tried-title'),
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant)),
-          for (final tried in _tried.asMap().entries) ...[
+          for (final label in triedLabels.asMap().entries) ...[
             const SizedBox(height: 2),
             Row(
-              key: Key('fault-tried-${tried.key}'),
+              key: Key('fault-tried-${label.key}'),
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('• '),
-                Expanded(child: Text(tried.value, style: TextStyle(color: scheme.onSurfaceVariant))),
+                Expanded(child: Text(label.value, style: TextStyle(color: scheme.onSurfaceVariant))),
               ],
             ),
           ],

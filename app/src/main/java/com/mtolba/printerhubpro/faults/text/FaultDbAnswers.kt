@@ -121,8 +121,8 @@ class FaultDbAnswers private constructor(
             "dbMatched" to answer.match.matchedText,
             "dbMeaningEn" to record.meaningEn,
             "dbMeaningAr" to record.meaningAr,
-            "dbStepsEn" to record.stepsEn.joinToString("\n"),
-            "dbStepsAr" to record.stepsAr.joinToString("\n"),
+            "dbStepsEn" to record.stepsEn.take(1).joinToString("\n"),
+            "dbStepsAr" to record.stepsAr.take(1).joinToString("\n"),
             "dbAppAction" to (record.appAction ?: ""),
             "dbSourceUrl" to (record.sourceUrl ?: ""),
         )

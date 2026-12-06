@@ -34,9 +34,14 @@ class FaultNextFix(
 ) {
 
     suspend fun next(family: String?, faultText: String, tried: List<String>): Map<String, Any?> {
-        val triedRefs = tried.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val triedList = tried.map { it.trim() }.filter { it.isNotEmpty() }
+        val triedRefs = triedList.toSet()
+        // The panel shows these, never the keys: a key is a vendor reference with pipes in it and a step
+        // suffix, and a person must not have to read that. The key stays the identity the host compares.
+        val triedLabelsAr = triedList.map { labelFor(it, records, arabic = true) }
+        val triedLabelsEn = triedList.map { labelFor(it, records, arabic = false) }
         val answer = FaultDbLookup.resolve(family, faultText, records)
-            ?: return reply(status = UNSUPPORTED, moreLocalFixes = false)
+            ?: return reply(status = UNSUPPORTED, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
         val record = answer.record
 
         if (answer.recordRef !in triedRefs) {
@@ -46,9 +51,11 @@ class FaultNextFix(
                 fixKey = answer.recordRef,
                 meaningEn = record.meaningEn,
                 meaningAr = record.meaningAr,
-                stepsEn = record.stepsEn,
-                stepsAr = record.stepsAr,
-                moreLocalFixes = true,
+                stepsEn = record.stepsEn.take(1),
+                stepsAr = record.stepsAr.take(1),
+                moreLocalFixes = maxOf(record.stepsEn.size, record.stepsAr.size) > 1,
+                triedLabelsAr = triedLabelsAr,
+                triedLabelsEn = triedLabelsEn,
             )
         }
 
@@ -56,7 +63,7 @@ class FaultNextFix(
         // ordered list, so each press offers the next one in order, and the web is asked only when the
         // list runs out. Step 1 is the record itself, so the key the panel already holds stays valid.
         val stepsCount = maxOf(record.stepsEn.size, record.stepsAr.size)
-        val nextStep = (1..stepsCount).count { stepKey(answer.recordRef, it) in triedRefs } + 1
+        val nextStep = (1..stepsCount).firstOrNull { stepKey(answer.recordRef, it) !in triedRefs } ?: (stepsCount + 1)
         if (nextStep <= stepsCount) {
             return reply(
                 status = FOUND,
@@ -67,21 +74,23 @@ class FaultNextFix(
                 stepsEn = listOfNotNull(record.stepsEn.getOrNull(nextStep - 1)),
                 stepsAr = listOfNotNull(record.stepsAr.getOrNull(nextStep - 1)),
                 moreLocalFixes = nextStep < stepsCount,
+                triedLabelsAr = triedLabelsAr,
+                triedLabelsEn = triedLabelsEn,
             )
         }
 
         // The web fix for this record was offered and the user said it did not work. This is checked before
         // the connection on purpose: being offline now does not change that every fix has been tried.
-        if (WEB_PREFIX + answer.recordRef in triedRefs) return reply(status = EXHAUSTED, moreLocalFixes = false)
+        if (WEB_PREFIX + answer.recordRef in triedRefs) return reply(status = EXHAUSTED, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
 
-        if (!online()) return reply(status = OFFLINE, moreLocalFixes = false)
+        if (!online()) return reply(status = OFFLINE, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
 
         val query = queryOf(answer.record)
         val result = try {
             web(query)
         } catch (t: Throwable) {
             null
-        } ?: return reply(status = NO_FIX, moreLocalFixes = false)
+        } ?: return reply(status = NO_FIX, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
 
         return when (result.status) {
             WebFixStatus.FOUND -> {
@@ -90,7 +99,7 @@ class FaultNextFix(
                     .map { it.text.trim() }
                     .filter { it.isNotEmpty() }
                 if (actionable.isEmpty()) {
-                    reply(status = NO_FIX, moreLocalFixes = false)
+                    reply(status = NO_FIX, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
                 } else {
                     reply(
                         status = FOUND,
@@ -100,15 +109,15 @@ class FaultNextFix(
                         meaningAr = result.detail.orEmpty(),
                         stepsEn = actionable,
                         stepsAr = actionable,
-                        moreLocalFixes = false,
+                        moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn,
                     )
                 }
             }
             WebFixStatus.DOC_FOUND_CODE_ABSENT,
             WebFixStatus.DOC_FOUND_NO_STEPS,
-            WebFixStatus.DOC_UNREACHABLE -> reply(status = NO_FIX, moreLocalFixes = false)
+            WebFixStatus.DOC_UNREACHABLE -> reply(status = NO_FIX, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
 
-            WebFixStatus.VENDOR_UNSUPPORTED -> reply(status = UNSUPPORTED, moreLocalFixes = false)
+            WebFixStatus.VENDOR_UNSUPPORTED -> reply(status = UNSUPPORTED, moreLocalFixes = false, triedLabelsAr = triedLabelsAr, triedLabelsEn = triedLabelsEn)
         }
     }
 
@@ -132,6 +141,8 @@ class FaultNextFix(
         stepsEn: List<String> = emptyList(),
         stepsAr: List<String> = emptyList(),
         moreLocalFixes: Boolean,
+        triedLabelsAr: List<String> = emptyList(),
+        triedLabelsEn: List<String> = emptyList(),
     ): Map<String, Any?> = linkedMapOf(
         "status" to status,
         "fixKey" to fixKey,
@@ -141,7 +152,38 @@ class FaultNextFix(
         "stepsEn" to stepsEn.joinToString("\n"),
         "stepsAr" to stepsAr.joinToString("\n"),
         "moreLocalFixes" to moreLocalFixes,
+        "triedLabelsAr" to triedLabelsAr.joinToString("\n"),
+        "triedLabelsEn" to triedLabelsEn.joinToString("\n"),
     )
+
+    /**
+     * What a person reads for a tried fix. The vendor's own name for the fault, plus which step it was
+     * once a record has more than one; never the key. An unrecognised key still gets words, so a stale
+     * key from an older answer cannot put a pipe on screen either.
+     */
+    private fun labelFor(key: String, records: List<FaultDbRecord>, arabic: Boolean): String {
+        if (key.startsWith(WEB_PREFIX)) return if (arabic) LABEL_WEB_AR else LABEL_WEB_EN
+        val hash = key.lastIndexOf('#')
+        val base = if (hash > 0) key.substring(0, hash) else key
+        val step = if (hash > 0) key.substring(hash + 1).toIntOrNull() ?: 1 else 1
+        val record = records.firstOrNull { refOf(it) == base }
+        val name = record?.key?.value?.takeIf { it.isNotBlank() && !it.contains('|') && !it.contains('#') }
+            ?: return if (arabic) LABEL_UNKNOWN_AR else LABEL_UNKNOWN_EN
+        return when {
+            step <= 1 -> name
+            arabic -> "$name - الخطوة $step"
+            else -> "$name - step $step"
+        }
+    }
+
+    private fun refOf(record: FaultDbRecord): String {
+        val kind = when (record.key.kind) {
+            FaultKeyKind.DISPLAY_MESSAGE -> "display_message"
+            FaultKeyKind.PRINTED_ERROR_CODE -> "printed_code"
+            FaultKeyKind.LIGHT_PATTERN -> "light_pattern"
+        }
+        return "${record.vendor}|${record.family}|$kind|${record.key.value}"
+    }
 
     companion object {
         const val FOUND = "found"
@@ -166,6 +208,11 @@ class FaultNextFix(
             .take(MAX_KEYS)
         const val SOURCE_DB = "db"
         const val SOURCE_WEB = "web"
+
+        private const val LABEL_WEB_AR = "حل من صفحة الشركة المصنّعة"
+        private const val LABEL_WEB_EN = "a fix from the maker's page"
+        private const val LABEL_UNKNOWN_AR = "حل جربته"
+        private const val LABEL_UNKNOWN_EN = "a fix you tried"
 
         /** The key for one step of a record. Step 1 is the record's own reference, unchanged. */
         fun stepKey(recordRef: String, step: Int): String =

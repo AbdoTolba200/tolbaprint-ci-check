@@ -26,7 +26,7 @@ class Row8_41_8_14_EvidenceReachTest {
 
     @Test
     fun aUtf32TextFileIsNamedAsUtf32InsteadOfReadAsUtf16() {
-        val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0, 0) + "مرحبا".toByteArray(Charsets.UTF_32LE)
+        val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0, 0) + "مرحبا".toByteArray(charset("UTF-32LE"))
         val decoded = TextDecoder.decode(bytes)
         assertEquals("UTF-32LE", decoded.charset)
         assertTrue(decoded.hadBom)

@@ -57,7 +57,7 @@ class PrinterErrorCode {
       titleAr: row['meaning_ar'] as String,
       explanationAr: row['meaning_ar'] as String,
       nextStepAr: [
-        for (var i = 0; i < steps.length; i++) '${i + 1}. ${steps[i]}',
+        if (steps.isNotEmpty) '1. ${steps.first}',
         if (stop != null && stop.trim().isNotEmpty) stop,
       ].join('\n'),
       displayTexts: <String>{

@@ -40,12 +40,12 @@ const _db = FaultNextFixVm(
   moreLocalFixes: true,
 );
 
-Widget _host(_Bridge b, {bool reduceMotion = false}) => MaterialApp(
+Widget _host(_Bridge b, {bool reduceMotion = false, String firstFixKey = 'r'}) => MaterialApp(
       home: MediaQuery(
         data: MediaQueryData(disableAnimations: reduceMotion),
         child: Scaffold(
           body: SingleChildScrollView(
-            child: FaultEscalationBlock(bridge: b, firstFixKey: 'r', jobId: 'job1'),
+            child: FaultEscalationBlock(bridge: b, firstFixKey: firstFixKey, jobId: 'job1'),
           ),
         ),
       ),
@@ -135,6 +135,27 @@ void main() {
         findsNothing);
     expect(find.ancestor(of: find.byKey(const Key('fault-web-step-2')), matching: find.byType(Opacity)), findsNothing);
     expect(_marker, findsOneWidget);
+  });
+
+  testWidgets('the tried list shows the host words, never a raw key', (t) async {
+    const answer = FaultNextFixVm(
+      status: 'found',
+      fixKey: 'r2',
+      source: 'db',
+      stepsEn: 'Reseat the tray.',
+      triedLabelsEn: 'Jam Tray\na fix from the maker\'s page',
+      moreLocalFixes: true,
+    );
+    final b = _Bridge((_) async => answer);
+    await t.pumpWidget(_host(b, firstFixKey: 'brother|model|display_message|Jam Tray#2'));
+    await t.tap(_notFixed);
+    await t.pumpAndSettle();
+    expect(b.calls.single.single, contains('|'));
+    // Breaks if the block goes back to printing the keys it sends: those carry '|' and a '#2' suffix.
+    expect(find.text('Jam Tray'), findsOneWidget);
+    expect(find.text("a fix from the maker's page"), findsOneWidget);
+    expect(find.textContaining('|'), findsNothing);
+    expect(find.textContaining('#'), findsNothing);
   });
 
   testWidgets('rejecting the web fix sends its key back and ends on the exhausted hand-off', (t) async {

@@ -15,8 +15,9 @@ void main() {
       expect(row.sourceUrl, startsWith('https://'));
       expect(row.explanationAr, isNotEmpty);
       expect(row.stepsAr, isNotEmpty);
-      for (final step in row.stepsAr) {
-        expect(row.nextStepAr, contains(step));
+      expect(row.nextStepAr.split('\n').first, '1. ${row.stepsAr.first}');
+      for (final step in row.stepsAr.skip(1)) {
+        if (step != row.stepsAr.first) expect(row.nextStepAr, isNot(contains(step)));
       }
       if (row.stopCondition != null) expect(row.nextStepAr, contains(row.stopCondition));
     }

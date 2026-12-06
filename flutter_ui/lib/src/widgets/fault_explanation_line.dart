@@ -134,7 +134,7 @@ class _FaultExplanationLineState extends State<FaultExplanationLine> with Dialec
                 const SizedBox(height: 4),
                 BidiText(_result.dbMeaning(lang), key: const Key('fault-db-meaning')),
               ],
-              for (final step in _result.dbSteps(lang).asMap().entries) ...[
+              for (final step in _result.dbSteps(lang).take(1).toList().asMap().entries) ...[
                 const SizedBox(height: 4),
                 Row(
                   key: Key('fault-db-step-${step.key}'),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,7 +70,7 @@ const FaultExplanationVm _withTable = FaultExplanationVm(
   dbRecordRef: 'brother|brother-mfc-l2710dw|display_message|Jam Tray',
   dbMeaningEn: _meaning,
   dbMeaningAr: 'الورق محشور في الدرج المحدد.',
-  dbStepsEn: '$_step0\n$_step1',
+  dbStepsEn: '$_step0\n$_step1\nClose the cover.',
   dbStepsAr: 'اسحب درج الورق بالكامل وأزل الورق المحشور.',
 );
 
@@ -100,6 +102,28 @@ Future<List<String>> _pump(WidgetTester tester, FaultExplanationVm vm) async {
 
 void main() {
   setUp(_answerChannel);
+
+  testWidgets('first contact with a shipped three-step fault renders only step one', (tester) async {
+    final database = jsonDecode(File('tool/error_code_db.json').readAsStringSync()) as Map<String, dynamic>;
+    final records = (database['records'] as List).cast<Map<String, dynamic>>();
+    final record = records.firstWhere((row) => (row['steps_en'] as List).length == 3);
+    final steps = List<String>.from(record['steps_en'] as List);
+    final key = record['match_key'] as Map<String, dynamic>;
+    await _pump(tester, FaultExplanationVm(
+      ok: true,
+      faultKey: 'PAPER_JAMMED',
+      dbRecordRef: '${record['vendor']}|${(record['model_families'] as List).first}|${key['kind']}|${key['value']}',
+      dbMeaningEn: record['meaning_en'] as String,
+      // Even an older host sending every step cannot expose later fixes on first contact.
+      dbStepsEn: steps.join('\n'),
+    ));
+    expect(find.byKey(const Key('fault-db-step-0')), findsOneWidget);
+    expect(find.byKey(const Key('fault-db-step-1')), findsNothing);
+    expect(find.text(steps.first), findsOneWidget);
+    for (final later in steps.skip(1)) {
+      expect(find.text(later), findsNothing);
+    }
+  });
 
   testWidgets('a reply with no table answer renders the brain alone',
       (WidgetTester tester) async {
@@ -139,7 +163,7 @@ void main() {
       _meaning,
     );
     expect(find.byKey(const Key('fault-db-step-0')), findsOneWidget);
-    expect(find.byKey(const Key('fault-db-step-1')), findsOneWidget);
+    expect(find.byKey(const Key('fault-db-step-1')), findsNothing);
     expect(
       tester
           .widgetList<Text>(find.descendant(
@@ -150,16 +174,7 @@ void main() {
           .toList(),
       <String>['1. ', _step0],
     );
-    expect(
-      tester
-          .widgetList<Text>(find.descendant(
-            of: find.byKey(const Key('fault-db-step-1')),
-            matching: find.byType(Text),
-          ))
-          .map((Text t) => t.data)
-          .toList(),
-      <String>['2. ', _step1],
-    );
+
 
     // The brain's line and its chip are untouched, and nothing else in the card moved: take the table's
     // own words out of the answered card and what is left is exactly the card with no table answer.
@@ -174,8 +189,6 @@ void main() {
       _meaning,
       '1. ',
       _step0,
-      '2. ',
-      _step1,
       // The action is the app's, not the maker's, so it is stripped here beside the table's own words:
       // what remains is still exactly the card with no table answer. This test and
       // fault_panel_order_test.dart are a pair and neither is redundant - a strip removes the action from
