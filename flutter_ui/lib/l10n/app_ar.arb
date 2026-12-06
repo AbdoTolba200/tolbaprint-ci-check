@@ -572,6 +572,7 @@
   "setupPaperSource": "مصدر الورق (الدرج)",
   "setupColorMode": "الألوان",
   "setupDuplex": "الطباعة على الوجهين",
+  "setupPagesPerSheet": "صفحات لكل ورقة",
   "setupQuality": "الجودة",
   "proOptionsTitle": "خيارات الطباعة الاحترافية",
   "proOptionsNoneReported": "لم تُبلِّغ هذه الطابعة عن أي خيارات احترافية.",

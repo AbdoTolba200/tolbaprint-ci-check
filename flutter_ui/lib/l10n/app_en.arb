@@ -513,6 +513,7 @@
   "setupPaperSource": "Paper source (tray)",
   "setupColorMode": "Color",
   "setupDuplex": "Duplex printing",
+  "setupPagesPerSheet": "Pages per sheet",
   "setupQuality": "Quality",
   "proOptionsTitle": "Professional options",
   "proOptionsNoneReported": "This printer did not report any professional options.",

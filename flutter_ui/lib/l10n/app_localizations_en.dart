@@ -1277,6 +1277,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setupDuplex => 'Duplex printing';
 
   @override
+  String get setupPagesPerSheet => 'Pages per sheet';
+
+  @override
   String get setupQuality => 'Quality';
 
   @override

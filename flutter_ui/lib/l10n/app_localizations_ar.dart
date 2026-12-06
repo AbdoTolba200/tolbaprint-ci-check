@@ -1263,6 +1263,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get setupDuplex => 'الطباعة على الوجهين';
 
   @override
+  String get setupPagesPerSheet => 'صفحات لكل ورقة';
+
+  @override
   String get setupQuality => 'الجودة';
 
   @override

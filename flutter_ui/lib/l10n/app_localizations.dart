@@ -2408,6 +2408,12 @@ abstract class AppLocalizations {
   /// **'الطباعة على الوجهين'**
   String get setupDuplex;
 
+  /// No description provided for @setupPagesPerSheet.
+  ///
+  /// In ar, this message translates to:
+  /// **'صفحات لكل ورقة'**
+  String get setupPagesPerSheet;
+
   /// No description provided for @setupQuality.
   ///
   /// In ar, this message translates to:

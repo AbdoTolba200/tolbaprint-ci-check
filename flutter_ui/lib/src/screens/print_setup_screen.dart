@@ -493,7 +493,18 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final draft = widget.bridge.printDraft;
 
     _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
-    _pagesPerSheet = (draft['pagesPerSheet'] as num?)?.toInt();
+    // 6.19: the picker offers only what this printer advertised, so a draft value the payload no
+    // longer lists is dropped here. Leaving it would let the job carry a sheet count this printer
+    // never offered, which is the same shape as the tray list that used to keep a dead keyword.
+    final draftPagesPerSheet = (draft['pagesPerSheet'] as num?)?.toInt();
+    final offeredPagesPerSheet = setup.pagesPerSheetModes;
+    _pagesPerSheet =
+        (draftPagesPerSheet != null && offeredPagesPerSheet.contains(draftPagesPerSheet))
+            ? draftPagesPerSheet
+            : null;
+    if (draftPagesPerSheet != null && !offeredPagesPerSheet.contains(draftPagesPerSheet)) {
+      widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
+    }
     final draftCollate = draft['collate'];
     _collate = draftCollate is bool ? draftCollate : null;
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
@@ -1057,6 +1068,33 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             widget.bridge.updatePrintDraftValue('paperSource', v);
                           },
                         ),
+                        // 6.19: pages per sheet. The values are the ones this printer advertised,
+                        // read from the payload - nothing here is hardcoded, and a printer that
+                        // advertised nothing gets no control at all rather than a dropdown holding
+                        // one entry that says so. The system print framework cannot offer this at
+                        // all (PrintAttributes has no number-up), so this picker is for the app's
+                        // own send path only.
+                        if (setup.pagesPerSheetModes.isNotEmpty)
+                          _optionDropdown(
+                            label: l10n.setupPagesPerSheet,
+                            optionKey: 'pagesPerSheet',
+                            options: [
+                              OptionItemVm(
+                                  id: 'DEFAULT',
+                                  label: pfs(l10n.localeName, 'setupPrinterDefault')),
+                              for (final n in setup.pagesPerSheetModes)
+                                OptionItemVm(id: '$n', label: '$n'),
+                            ],
+                            value: _pagesPerSheet?.toString() ?? 'DEFAULT',
+                            supportState: 'available',
+                            sentinelId: 'DEFAULT',
+                            sentinelLabelKey: 'setupPrinterDefault',
+                            onChange: (v) {
+                              final n = int.tryParse(v);
+                              _pagesPerSheet = n;
+                              widget.bridge.updatePrintDraftValue('pagesPerSheet', n);
+                            },
+                          ),
                         _optionDropdown(
                           label: l10n.setupColorMode,
                           optionKey: 'colorMode',

@@ -1036,6 +1036,8 @@ class PrintSetupVm {
     required this.orientations,
     required this.mediaTypes,
     this.scalingModes = const <String>[],
+    this.pagesPerSheetModes = const <int>[],
+    this.pagesPerSheetAvailability = '',
     required this.support,
     required this.defaults,
     required this.warnings,
@@ -1065,6 +1067,13 @@ class PrintSetupVm {
   /// 6.20: the scaling modes this printer reported, in the engine's own vocabulary ("fit",
   /// "actual"). Empty means it reported none - the setup step then offers no picker at all.
   final List<String> scalingModes;
+  /// 6.19: the pages-per-sheet values this printer advertised, exactly as it advertised them.
+  /// Empty means it said nothing, and then the setup step shows no control at all rather than a
+  /// dropdown holding one "not supported" entry.
+  final List<int> pagesPerSheetModes;
+  /// 6.19: the host's word for why the list is what it is ("AVAILABLE", "UNSUPPORTED", ...).
+  /// Recorded so the screen can tell "said nothing" apart from "said it cannot".
+  final String pagesPerSheetAvailability;
   final Map<String, String> support;
   final Map<String, dynamic> defaults;
   final List<String> warnings;
@@ -1107,6 +1116,14 @@ class PrintSetupVm {
           .map((e) => e.toString())
           .where((e) => e.isNotEmpty)
           .toList(growable: false),
+      // A value that is not a positive whole number is not an n-up the printer can have meant,
+      // so it is dropped rather than guessed at.
+      pagesPerSheetModes: ((map['pagesPerSheetModes'] as List?) ?? const [])
+          .map((e) => e is num ? e.toInt() : int.tryParse(e.toString()))
+          .whereType<int>()
+          .where((e) => e > 0)
+          .toList(growable: false),
+      pagesPerSheetAvailability: map['pagesPerSheetAvailability']?.toString() ?? '',
       support: supportRaw.map((key, value) => MapEntry(key.toString(), value.toString())),
       defaults: defaultsRaw.map((key, value) => MapEntry(key.toString(), value)),
       warnings: ((map['warnings'] as List?) ?? const [])
