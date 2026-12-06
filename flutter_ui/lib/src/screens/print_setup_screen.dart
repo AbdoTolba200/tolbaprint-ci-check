@@ -302,7 +302,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final locale = AppLocalizations.of(context).localeName;
     final skipped = <String>[];
     String? pick(String key, List<OptionItemVm> options) {
-      final wanted = preset[key]?.toString() ?? '';
+      final raw = preset[key]?.toString() ?? '';
+      final wanted = key == 'paperSource' ? paperSourceId(raw) : raw;
       if (wanted.isEmpty) return null;
       for (final o in options) {
         if (o.id.toUpperCase() == wanted.toUpperCase()) return o.id;
@@ -498,8 +499,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
-    _paperSource =
-        _defaultOrPrinterChoice(draft['paperSource']?.toString(), setup.inputTrays, 'AUTO');
+    _paperSource = _defaultOrPrinterChoice(
+        paperSourceId(draft['paperSource']?.toString() ?? ''), setup.inputTrays, '');
     _quality = _defaultOrFirst(draft['quality']?.toString(), setup.qualities);
     _colorMode = _defaultOrFirst(draft['colorMode']?.toString(), setup.colorModes);
     _duplexMode = _defaultOrFirst(draft['duplexMode']?.toString(), setup.duplexModes);
@@ -1309,4 +1310,22 @@ class _SupportMark extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 6.13-6.18: the tray options are keyed by the media-source keyword the printer itself uses
+/// ("tray-1", "manual", "multipurpose", "tray-3", ...). A draft or a saved preset written before
+/// that change holds the enum name, so it is translated here instead of being dropped as an
+/// unknown option. A keyword that is already a keyword comes back unchanged.
+String paperSourceId(String raw) {
+  switch (raw.trim().toUpperCase()) {
+    case 'AUTO':
+      return '';
+    case 'TRAY1':
+      return 'tray-1';
+    case 'TRAY2':
+      return 'tray-2';
+    case 'MP':
+      return 'multipurpose';
+  }
+  return raw.trim();
 }

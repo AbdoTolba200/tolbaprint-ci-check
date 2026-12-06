@@ -634,6 +634,18 @@ data class PrinterHealthResult(
 data class PrintPayload(
     val protocol: PrinterProtocol,
     val paperSource: PaperSource,
+    /**
+     * Spec 6.13-6.18: the media-source keyword the user actually chose, exactly as it goes on the
+     * wire ("tray-1", "tray-3", "manual", "multipurpose", "roll"), or blank for the automatic
+     * choice, which sends no media-source attribute at all.
+     *
+     * This field is the truth and [paperSource] is its typed projection: the enum holds four values
+     * and cannot say "manual", "tray-3" or "roll", so anything the enum cannot express projects to
+     * AUTO there. Every path that sends a tray reads this field first and falls back to
+     * PaperSourceCatalog.wire(paperSource) only when it is blank, which is what an older stored
+     * payload or a preset looks like.
+     */
+    val paperSourceWire: String = "",
     val copies: Int,
     val orientation: PageOrientation,
     val paperSize: PaperSize,

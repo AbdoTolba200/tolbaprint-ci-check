@@ -4271,7 +4271,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 { it.label }
             ),
             "qualities" to enumOptions(capabilityState.qualities, { it.name }, { it.label }),
-            "inputTrays" to enumOptions(capabilityState.paperSources, { it.name }, { it.label }),
+            // 6.13-6.18: the choices are what this printer reported, and each one carries the
+            // media-source keyword itself as its id, so the user's pick needs no translation later.
+            "inputTrays" to com.mtolba.printerhubpro.printing.PaperSourceCatalog
+                .choices(printer.capabilitiesJson, printer.supportedPaperSources)
+                .map { mapOf("id" to it.wire, "label" to it.label) },
             "orientations" to enumOptions(
                 PageOrientation.entries,
                 { it.name },
@@ -4326,7 +4330,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "paperSize" to safePaperSize(printer.defaultPaperSize)
                     .takeIf { it in capabilityState.paperSizes && it != PaperSize.UNKNOWN }
                     .let { it ?: PaperSize.UNKNOWN }.name,
-                "paperSource" to safePaperSource(printer.defaultPaperSource).name,
+                // The list above is keyed by keyword, so the current value is the keyword too.
+                "paperSource" to com.mtolba.printerhubpro.printing.PaperSourceCatalog
+                    .wire(safePaperSource(printer.defaultPaperSource)),
                 "quality" to safeQuality(printer.defaultQuality)
                     .takeIf { it in capabilityState.qualities && it != PrintQuality.UNKNOWN }
                     .let { it ?: PrintQuality.UNKNOWN }.name,
@@ -4543,9 +4549,18 @@ class FlutterFrontendActivity : FlutterActivity() {
                 .storedNumberUp(printer.capabilitiesJson)?.contains(wanted) == true
         }
         val copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999)
+        // 6.13-6.18: the picker sends the media-source keyword. Resolving it through the catalog is
+        // the only way it becomes a payload field, and a value that names no source the app knows is
+        // no choice rather than the nearest enum value.
+        val chosenPaperSource = com.mtolba.printerhubpro.printing.PaperSourceCatalog.resolve(
+            call.argument<String>("paperSource"),
+            printer.capabilitiesJson,
+            printer.supportedPaperSources
+        )
         val payload = PrintPayload(
             protocol = selectedProtocol,
             paperSource = safePaperSource(call.argument<String>("paperSource")),
+            paperSourceWire = chosenPaperSource?.wire.orEmpty(),
             copies = copies,
             orientation = safeOrientation(call.argument<String>("orientation")),
             paperSize = safePaperSize(call.argument<String>("paperSize")),

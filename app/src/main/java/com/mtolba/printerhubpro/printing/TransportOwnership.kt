@@ -216,11 +216,13 @@ fun buildIppJobAttributePlan(
         // Nobody chose and the printer reported none: no media attribute, the printer decides.
         PaperSize.UNKNOWN -> ""
     }
-    val mediaSourceKeyword = when (payload.paperSource) {
-        PaperSource.TRAY1 -> "tray-1"
-        PaperSource.TRAY2 -> "tray-2"
-        PaperSource.MP -> "manual"
-        PaperSource.AUTO -> ""
+    // 6.13-6.18: the keyword is the user's own choice, carried as a wire value, and the catalog is
+    // the only place that produces one. The enum fallback stays for the paths that have no printer
+    // report to read (a preset, a reprint of an older record). MP is "multipurpose" on the wire;
+    // this plan used to send "manual" for it, which is a different physical feed on any device that
+    // has both.
+    val mediaSourceKeyword = payload.paperSourceWire.trim().ifEmpty {
+        PaperSourceCatalog.wire(payload.paperSource)
     }
     val sidesKeyword = when (payload.duplexMode) {
         DuplexMode.SIMPLEX -> "one-sided"

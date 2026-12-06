@@ -1883,11 +1883,20 @@ object PrinterNetworkTools {
      *   at all) is the safe default for PDF and unknown/octet-stream payloads.
      */
     internal fun buildPjlPrefix(payload: PrintPayload, language: DocumentLanguage): ByteArray {
-        val tray = when (payload.paperSource) {
-            PaperSource.AUTO -> "AUTO"
-            PaperSource.TRAY1 -> "TRAY1"
-            PaperSource.TRAY2 -> "TRAY2"
-            PaperSource.MP -> "MPTRAY"
+        // 6.13-6.18: PJL's own tokens, from the keyword the user chose. The enum fallback keeps a
+        // preset or an older record sending exactly what it sent before.
+        val tray = when (
+            payload.paperSourceWire.trim().ifEmpty {
+                com.mtolba.printerhubpro.printing.PaperSourceCatalog.wire(payload.paperSource)
+            }
+        ) {
+            "tray-1" -> "TRAY1"
+            "tray-2" -> "TRAY2"
+            "multipurpose" -> "MPTRAY"
+            "manual" -> "MANUAL"
+            "tray-3" -> "TRAY3"
+            "roll" -> "ROLL"
+            else -> "AUTO"
         }
         val orientation = when (payload.orientation) {
             PageOrientation.PORTRAIT -> "PORTRAIT"
@@ -1930,7 +1939,7 @@ object PrinterNetworkTools {
         when (language) {
             DocumentLanguage.PCL_TEXT -> {
                 builder.append("@PJL ENTER LANGUAGE=PCL\r\n")
-                builder.append(pclTrayPrefix(payload.paperSource))
+                builder.append(pclTrayPrefix(payload))
             }
             // PDF and unknown/octet-stream: interpreter auto-detection. See KDoc.
             DocumentLanguage.PDF, DocumentLanguage.UNKNOWN -> Unit
@@ -1968,12 +1977,25 @@ object PrinterNetworkTools {
         return out.toByteArray()
     }
 
-    private fun pclTrayPrefix(source: PaperSource): String {
-        return when (source) {
-            PaperSource.AUTO -> ""
-            PaperSource.TRAY1 -> "\u001B&l1H"
-            PaperSource.TRAY2 -> "\u001B&l4H"
-            PaperSource.MP -> "\u001B&l5H"
+    /**
+     * 6.13-6.18: the PCL5 paper-source escape, from the keyword the user chose.
+     *
+     * The codes are the PCL5 `ESC&l#H` table as this app has always used it: 1 upper tray, 2 manual
+     * feed, 4 lower tray, 5 multipurpose tray. A source that table has no code for - a third tray,
+     * roll feed, an envelope feeder - sends no escape at all rather than the wrong tray, because the
+     * one thing worse than a tray the user did not pick is a tray they did not pick while the app
+     * says they did.
+     */
+    private fun pclTrayPrefix(payload: PrintPayload): String {
+        val wire = payload.paperSourceWire.trim().ifEmpty {
+            com.mtolba.printerhubpro.printing.PaperSourceCatalog.wire(payload.paperSource)
+        }
+        return when (wire) {
+            "tray-1" -> "\u001B&l1H"
+            "tray-2" -> "\u001B&l4H"
+            "multipurpose" -> "\u001B&l5H"
+            "manual" -> "\u001B&l2H"
+            else -> ""
         }
     }
 

@@ -135,7 +135,7 @@ object PresetValidator {
 
         val adjustments = buildList {
             validatePaperSize(resolved.paperSize, supportedPaperSizes)?.let { add(it) }
-            validatePaperSource(resolved.paperSource, supportedPaperSources)?.let { add(it) }
+            validatePaperSource(resolved.paperSource, paperSource, supportedPaperSources)?.let { add(it) }
             validateColorMode(resolved.colorMode, supportedColorModes)?.let { add(it) }
             validateDuplexMode(resolved.duplexMode, supportedDuplexModes)?.let { add(it) }
         }
@@ -188,9 +188,20 @@ object PresetValidator {
 
     // ---- Rule: paper source (R-PAPER-SOURCE / R-UNKNOWN) ----
 
-    private fun validatePaperSource(preset: PaperSource, supportedRaw: String): PresetAdjustment? {
+    private fun validatePaperSource(
+        preset: PaperSource,
+        presetRaw: String,
+        supportedRaw: String
+    ): PresetAdjustment? {
         val tokens = supportedTokens(supportedRaw)
         if (tokens.isEmpty()) return null // R-UNKNOWN.
+        // 6.13-6.18: a stored preset may hold a media-source keyword ("manual", "tray-3", "roll")
+        // that the four-value enum cannot express. When the printer's own list carries that
+        // keyword, the preset is supported - adjusting it to automatic would throw away a choice
+        // this printer said it can take.
+        if (presetRaw.isNotBlank() && tokens.any { it.trim().equals(presetRaw.trim(), ignoreCase = true) }) {
+            return null
+        }
         if (tokens.any { matchesPaperSource(it, preset) }) return null
         return PresetAdjustment(
             field = "paperSource",

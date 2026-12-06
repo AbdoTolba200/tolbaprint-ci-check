@@ -328,7 +328,14 @@ fun resolvePrintOptionSupport(
     val confirmed = capabilityTruth == CapabilityAvailability.AVAILABLE || capabilityTruth == CapabilityAvailability.LIMITED
     val protocolPath = printer.resolveRequestedProtocol(protocol)
     val paperSizesKnown = confirmed && resolvedPaperSizes(printer).isNotEmpty()
-    val traysKnown = confirmed && resolvedPaperSources(printer).any { it != PaperSource.AUTO }
+    // 6.13-6.18: the enum list alone calls a printer silent when it reported only a manual feed, a
+    // third tray or a roll, because none of those has an enum value. The catalog reads the report
+    // itself, so a printer that named a source is not treated as one that said nothing.
+    val traysKnown = confirmed && (
+        resolvedPaperSources(printer).any { it != PaperSource.AUTO } ||
+            PaperSourceCatalog.choices(printer.capabilitiesJson, printer.supportedPaperSources)
+                .any { it.wire.isNotEmpty() }
+        )
     val qualitiesKnown = confirmed && resolvedQualities(printer).isNotEmpty()
     val duplexKnown = confirmed && resolvedDuplexModes(printer).any {
         it == DuplexMode.DUPLEX_LONG || it == DuplexMode.DUPLEX_SHORT
@@ -699,6 +706,25 @@ fun enforceCanonicalPayload(
         }
     }
 
+    // 6.13-6.18: the wire value is normalized with the enum, never instead of it. A choice this path
+    // cannot carry is cleared and said out loud; leaving it in the payload while the enum says AUTO
+    // is how a manual feed used to be replaced by the automatic source without a word.
+    val normalizedPaperSourceWire = when {
+        frameworkManaged -> {
+            if (requestedPayload.paperSourceWire.isNotBlank()) {
+                limitations += "اختيار الدرج يُدار من نافذة طباعة أندرويد في وضع النظام."
+            }
+            ""
+        }
+        support.tray.isSelectable() -> requestedPayload.paperSourceWire
+        else -> {
+            if (requestedPayload.paperSourceWire.isNotBlank()) {
+                limitations += "اختيار الدرج غير متاح في هذا المسار؛ سيتم الإرسال بوضع المصدر التلقائي."
+            }
+            ""
+        }
+    }
+
     // Not selectable is not the same as unsupported. UNKNOWN (the printer reported nothing) keeps
     // what the user asked for, sent as a labelled request; UNKNOWN stays UNKNOWN and is omitted.
     // UNSUPPORTED (this path cannot carry it) sends nothing. A4 / NORMAL are never filled in.
@@ -791,6 +817,7 @@ fun enforceCanonicalPayload(
     val normalized = requestedPayload.copy(
         copies = normalizedCopies,
         paperSource = normalizedPaperSource,
+        paperSourceWire = normalizedPaperSourceWire,
         paperSize = normalizedPaperSize,
         quality = normalizedQuality,
         colorMode = normalizedColor,

@@ -4864,6 +4864,9 @@ class PrinterRepository(
 
     private fun payloadToJson(o: JSONObject, payload: PrintPayload): JSONObject = o
         .put("protocol", payload.protocol.name).put("paperSource", payload.paperSource.name)
+        // 6.13-6.18: the enum above cannot say "manual", "tray-3" or "roll". Without this a reprint
+        // of a job from a third tray prints from whichever tray the enum projects to.
+        .put("paperSourceWire", payload.paperSourceWire)
         .put("copies", payload.copies).put("orientation", payload.orientation.name)
         .put("paperSize", payload.paperSize.name).put("quality", payload.quality.name)
         .put("colorMode", payload.colorMode.name).put("duplexMode", payload.duplexMode.name)
@@ -4886,6 +4889,9 @@ class PrinterRepository(
     private fun payloadFromJson(o: JSONObject) = PrintPayload(
         protocol = PrinterProtocol.valueOf(o.getString("protocol")),
         paperSource = PaperSource.valueOf(o.getString("paperSource")),
+        // No key means a record written before the wire was carried, and that record sent what the
+        // enum says - which is exactly what a blank field falls back to.
+        paperSourceWire = o.optString("paperSourceWire"),
         copies = o.getInt("copies"),
         orientation = PageOrientation.valueOf(o.getString("orientation")),
         paperSize = PaperSize.valueOf(o.getString("paperSize")),
