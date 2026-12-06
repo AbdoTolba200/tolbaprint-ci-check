@@ -45,7 +45,7 @@ class Row50_9CancelledRecordTest {
             )
         }
 
-        val stored = runBlocking { AppDatabase.get(context).jobDao().getById(job.id) }
+        val stored = runBlocking { AppDatabase.get(context).printJobDao().getById(job.id) }
         assertEquals(JobStatus.CANCELED.name, stored?.status)
         assertEquals(JobStatus.CANCELED.name, stored?.lifecycleState)
         // A cancel is never a failure: the user chose it.
