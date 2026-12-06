@@ -47,7 +47,8 @@ class PairingSecurityTest {
             filePath: String,
             copies: Int,
             pageRange: String,
-            traceId: String
+            traceId: String,
+            overrides: com.mtolba.printerhubpro.printing.PrintJobOverrides?
         ): Result<String> = Result.failure(IllegalStateException("not used in pairing tests"))
 
         override fun listFilesForWeb(): List<File> = emptyList()

@@ -5336,7 +5336,8 @@ class PrinterRepository(
         filePath: String,
         copies: Int,
         pageRange: String,
-        traceId: String
+        traceId: String,
+        overrides: com.mtolba.printerhubpro.printing.PrintJobOverrides?
     ): Result<String> {
         val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return Result.failure(IllegalStateException("Printer not found: $printerId"))
@@ -5353,10 +5354,16 @@ class PrinterRepository(
         return runCatching {
             // Payload built inside the guard so a corrupt stored preset (INVALID)
             // surfaces as Result.failure with the Arabic reason instead of a raw throw.
-            val payload = printer.buildPayload(
-                copies = copies.coerceIn(1, 999),
-                submissionId = traceId,
-                failOnInvalidPreset = true
+            // Row 52.26: the settings this job chose sit on top of the stored preset, so a paper size,
+            // colour, duplex, quality or media type picked on the screen travels with the job instead of
+            // being replaced by the preset. The canonical plan below then resolves them against what the
+            // printer reported, exactly as it does for a preset value.
+            val payload = (overrides ?: com.mtolba.printerhubpro.printing.PrintJobOverrides()).applyTo(
+                printer.buildPayload(
+                    copies = copies.coerceIn(1, 999),
+                    submissionId = traceId,
+                    failOnInvalidPreset = true
+                )
             ).copy(
                 pageRange = preparedSelection.normalizedPageRange,
                 requestTraceId = traceId

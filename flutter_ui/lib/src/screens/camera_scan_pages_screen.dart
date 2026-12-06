@@ -21,21 +21,36 @@ class CameraCopyOptions {
     this.colorModes = const [],
     this.duplexOffered = false,
     this.maxCopies,
+    this.mediaTypes = const [],
+    this.qualities = const [],
   });
 
   final List<String> paperSizes;
   final List<String> colorModes;
   final bool duplexOffered;
   final int? maxCopies;
+
+  /// What the printer reported for paper type and quality. Empty = not reported, and the row is not shown.
+  final List<String> mediaTypes;
+  final List<String> qualities;
 }
 
 class CameraCopyChoice {
-  const CameraCopyChoice({required this.copies, this.paperSize, this.colorMode, required this.duplex});
+  const CameraCopyChoice({
+    required this.copies,
+    this.paperSize,
+    this.colorMode,
+    required this.duplex,
+    this.mediaType,
+    this.quality,
+  });
 
   final int copies;
   final String? paperSize;
   final String? colorMode;
   final bool duplex;
+  final String? mediaType;
+  final String? quality;
 }
 
 /// Pages from the camera with reorder and delete, then a simple copy form. Print goes to the normal send engine
@@ -76,6 +91,8 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
   String? _paper;
   String? _color;
   bool _duplex = false;
+  String? _mediaType;
+  String? _quality;
 
   String _t(String k) => cameraText(widget.lang, k);
 
@@ -83,7 +100,11 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
   Widget build(BuildContext context) {
     final o = widget.options;
     final max = o.maxCopies;
-    final reported = o.paperSizes.isNotEmpty || o.colorModes.isNotEmpty || o.duplexOffered;
+    final reported = o.paperSizes.isNotEmpty ||
+        o.colorModes.isNotEmpty ||
+        o.duplexOffered ||
+        o.mediaTypes.isNotEmpty ||
+        o.qualities.isNotEmpty;
     return Directionality(
       textDirection: widget.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
@@ -161,6 +182,22 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
                       items: [for (final s in o.colorModes) DropdownMenuItem(value: s, child: Text(s))],
                       onChanged: (v) => setState(() => _color = v),
                     ),
+                  if (o.mediaTypes.isNotEmpty)
+                    DropdownButton<String>(
+                      key: const Key('cameraPages.mediaType'),
+                      hint: Text(_t('copyMediaType')),
+                      value: o.mediaTypes.contains(_mediaType) ? _mediaType : null,
+                      items: [for (final s in o.mediaTypes) DropdownMenuItem(value: s, child: Text(s))],
+                      onChanged: (v) => setState(() => _mediaType = v),
+                    ),
+                  if (o.qualities.isNotEmpty)
+                    DropdownButton<String>(
+                      key: const Key('cameraPages.quality'),
+                      hint: Text(_t('copyQuality')),
+                      value: o.qualities.contains(_quality) ? _quality : null,
+                      items: [for (final s in o.qualities) DropdownMenuItem(value: s, child: Text(s))],
+                      onChanged: (v) => setState(() => _quality = v),
+                    ),
                   if (o.duplexOffered)
                     SwitchListTile(
                       key: const Key('cameraPages.duplex'),
@@ -180,6 +217,8 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
                                 paperSize: _paper,
                                 colorMode: _color,
                                 duplex: o.duplexOffered && _duplex,
+                                mediaType: _mediaType,
+                                quality: _quality,
                               ),
                             ),
                     child: Text(_t('print')),

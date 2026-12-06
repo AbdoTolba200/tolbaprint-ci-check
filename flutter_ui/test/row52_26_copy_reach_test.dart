@@ -63,6 +63,8 @@ void main() {
                 'supportedPaperSizes': ['A4', 'A5'],
                 'supportedColorModes': ['MONO', 'COLOUR'],
                 'supportedDuplexModes': ['NONE'],
+                'supportedMediaTypes': ['Plain', 'Photo'],
+                'supportedQualities': ['NORMAL', 'HIGH'],
               };
         case 'captureStillPhoto':
           return captureAnswer;
@@ -113,7 +115,6 @@ void main() {
         'traceId': 'FLUTTER_1_abc',
         'pageCount': 1,
         'paperSizeUsed': 'A4',
-        'notCarried': <String>[],
       },
     );
     await openCopy(tester);
@@ -152,23 +153,48 @@ void main() {
     bridge.dispose();
   });
 
-  testWidgets('duplex the send path could not carry is said in words, not dropped silently', (tester) async {
-    final (bridge, _) = await pumpScanCenter(
+  testWidgets('paper type and quality chosen here travel with the job', (tester) async {
+    final (bridge, calls) = await pumpScanCenter(
       tester,
       captureAnswer: savedPhoto,
+      caps: {
+        'supportedPaperSizes': ['A4', 'A5'],
+        'supportedColorModes': ['MONO', 'COLOUR'],
+        'supportedDuplexModes': ['DUPLEX_LONG'],
+        'supportedMediaTypes': ['Plain', 'Photo'],
+        'supportedQualities': ['NORMAL', 'HIGH'],
+      },
       submitAnswer: {
         'ok': true,
-        'traceId': 'FLUTTER_2_def',
+        'traceId': 'FLUTTER_3_ghi',
         'pageCount': 1,
         'paperSizeUsed': 'A4',
-        'notCarried': ['duplex'],
       },
     );
     await openCopy(tester);
     await capturePage(tester);
+    await tester.ensureVisible(find.byKey(const Key('cameraPages.duplex')));
+    await tester.tap(find.byKey(const Key('cameraPages.duplex')));
+    await tester.pumpAndSettle();
+    // The two rows exist only because the printer reported them.
+    expect(find.byKey(const Key('cameraPages.mediaType')), findsOneWidget);
+    expect(find.byKey(const Key('cameraPages.quality')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('cameraPages.mediaType')));
+    await tester.tap(find.byKey(const Key('cameraPages.mediaType')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Photo').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('cameraPages.quality')));
+    await tester.tap(find.byKey(const Key('cameraPages.quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('HIGH').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cameraPages.print')));
     await tester.pumpAndSettle();
-    expect(find.text(cameraText('en', 'copyDuplexNotCarried')), findsOneWidget);
+    final args = calls.lastWhere((c) => c.method == 'submitCopyPages').arguments as Map;
+    expect(args['duplex'], true);
+    expect(args['mediaType'], 'Photo');
+    expect(args['quality'], 'HIGH');
     bridge.dispose();
   });
 }

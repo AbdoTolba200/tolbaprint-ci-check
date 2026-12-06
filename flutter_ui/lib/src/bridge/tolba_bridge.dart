@@ -3152,6 +3152,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     List<String>? colorModes,
     bool? duplexSupported,
     int? maxCopies,
+    String? mediaType,
+    String? quality,
   }) async {
     final outcome = await _invokeOp('submitCopyPages', {
       'printerId': printerId,
@@ -3164,6 +3166,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (colorModes != null) 'colorModes': colorModes,
       if (duplexSupported != null) 'duplexSupported': duplexSupported,
       if (maxCopies != null) 'maxCopies': maxCopies,
+      if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
+      if (quality != null && quality.isNotEmpty) 'quality': quality,
     });
     if (!outcome.available) {
       return CopyPagesResult.unavailable(outcome.error);
@@ -4619,9 +4623,8 @@ String catalogConfidenceText(double score) =>
 String catalogVisualMatchText(String matchType, double confidence) =>
     confidence > 0 ? '$matchType (${(confidence * 100).round()}%)' : matchType;
 
-/// Result of `submitCopyPages`. [paperSizeUsed] is the page box the document was composed at, and
-/// [notCarried] names any setting the user chose that this send path could not carry (duplex, today),
-/// so the screen can say it instead of letting the user believe it was applied.
+/// Result of `submitCopyPages`. [paperSizeUsed] is the page box the document was composed at; every
+/// setting the screen offers travels with the job through the host's per-job overrides.
 class CopyPagesResult {
   const CopyPagesResult({
     required this.available,
@@ -4630,7 +4633,6 @@ class CopyPagesResult {
     this.traceId = '',
     this.pageCount = 0,
     this.paperSizeUsed = '',
-    this.notCarried = const [],
   });
 
   final bool available;
@@ -4639,7 +4641,6 @@ class CopyPagesResult {
   final String traceId;
   final int pageCount;
   final String paperSizeUsed;
-  final List<String> notCarried;
 
   static CopyPagesResult unavailable(String error) =>
       CopyPagesResult(available: false, ok: false, error: error);
@@ -4655,7 +4656,6 @@ class CopyPagesResult {
       traceId: '${map['traceId'] ?? ''}',
       pageCount: (map['pageCount'] as num?)?.toInt() ?? 0,
       paperSizeUsed: '${map['paperSizeUsed'] ?? ''}',
-      notCarried: [for (final item in (map['notCarried'] as List?) ?? const []) '$item'],
     );
   }
 }

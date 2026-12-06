@@ -42,7 +42,14 @@ class LocalWebServiceHardeningTest {
         override suspend fun listPrinters(): List<PrinterDevice> = emptyList()
         override suspend fun getPrinter(printerId: String): PrinterDevice? = null
         override suspend fun listJobs(): List<PrintJob> = emptyList()
-        override suspend fun submitPrint(printerId: String, filePath: String, copies: Int, pageRange: String, traceId: String): Result<String> {
+        override suspend fun submitPrint(
+            printerId: String,
+            filePath: String,
+            copies: Int,
+            pageRange: String,
+            traceId: String,
+            overrides: com.mtolba.printerhubpro.printing.PrintJobOverrides?
+        ): Result<String> {
             submitted += filePath
             return Result.success("job-1")
         }

@@ -36,7 +36,6 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
   bool _busy = false;
   String? _error;
   String? _sent;
-  String? _notCarried;
 
   String _t(String k) => cameraText(widget.lang, k);
 
@@ -52,10 +51,14 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
     final paper = [for (final s in (caps?['supportedPaperSizes'] as List?) ?? const []) '$s'];
     final colour = [for (final s in (caps?['supportedColorModes'] as List?) ?? const []) '$s'];
     final duplexModes = [for (final s in (caps?['supportedDuplexModes'] as List?) ?? const []) '$s'.toLowerCase()];
+    final mediaTypes = [for (final s in (caps?['supportedMediaTypes'] as List?) ?? const []) '$s'];
+    final qualities = [for (final s in (caps?['supportedQualities'] as List?) ?? const []) '$s'];
     setState(() => _options = CameraCopyOptions(
           paperSizes: paper,
           colorModes: colour,
           duplexOffered: duplexModes.any((m) => m != 'none' && m != 'simplex'),
+          mediaTypes: mediaTypes,
+          qualities: qualities,
         ));
   }
 
@@ -92,7 +95,6 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
       _busy = true;
       _error = null;
       _sent = null;
-      _notCarried = null;
     });
     final result = await widget.bridge.submitCopyPages(
       widget.printerId,
@@ -104,13 +106,14 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
       paperSizes: _options.paperSizes.isEmpty ? null : _options.paperSizes,
       colorModes: _options.colorModes.isEmpty ? null : _options.colorModes,
       duplexSupported: _options.duplexOffered,
+      mediaType: choice.mediaType,
+      quality: choice.quality,
     );
     if (!mounted) return;
     setState(() {
       _busy = false;
       if (result.ok) {
         _sent = '${_t('copySent')} ${result.pageCount} ${_t('copyPagesWord')} · ${result.paperSizeUsed}';
-        if (result.notCarried.contains('duplex')) _notCarried = _t('copyDuplexNotCarried');
       } else {
         _error = '${_t('copyFailed')} ${result.error}';
       }
@@ -120,7 +123,6 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
   Widget? _banner() {
     final lines = <String>[
       if (_sent != null) _sent!,
-      if (_notCarried != null) _notCarried!,
       if (_error != null) _error!,
     ];
     if (lines.isEmpty) return null;

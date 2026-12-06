@@ -27,7 +27,15 @@ interface LocalWebBackendApi {
     suspend fun listPrinters(): List<PrinterDevice>
     suspend fun getPrinter(printerId: String): PrinterDevice?
     suspend fun listJobs(): List<PrintJob>
-    suspend fun submitPrint(printerId: String, filePath: String, copies: Int, pageRange: String, traceId: String): Result<String>
+    suspend fun submitPrint(
+        printerId: String,
+        filePath: String,
+        copies: Int,
+        pageRange: String,
+        traceId: String,
+        /** Row 52.26: the settings this job chose; null keeps the printer preset as it is. */
+        overrides: com.mtolba.printerhubpro.printing.PrintJobOverrides? = null
+    ): Result<String>
     fun listFilesForWeb(): List<File>
     fun uploadTargetDir(): File
 }

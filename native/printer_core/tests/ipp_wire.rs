@@ -743,3 +743,37 @@ fn a_printer_that_refuses_the_filter_and_answers_the_full_request_with_nothing_i
         "no printer attribute is invented"
     );
 }
+
+// Row 52.26: the copy job options must survive the native encoder and arrive
+// at the printer socket as typed IPP attributes, not merely a Kotlin plan.
+#[test]
+fn copy_job_settings_arrive_at_printer_socket() {
+    let body = print_job_success_body(526, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = print_job_with_options(server.port, IppJobOptions {
+        media: "iso_a5_148x210mm".to_string(),
+        sides: "two-sided-long-edge".to_string(),
+        print_color_mode: "color".to_string(),
+        print_quality: 5,
+        media_type: "photographic".to_string(),
+        ..IppJobOptions::default()
+    });
+    server.join();
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    let request = server.request(0).expect("copy job reached printer");
+    for (tag, name, value) in [
+        (0x44u8, "media", b"iso_a5_148x210mm".to_vec()),
+        (0x44, "sides", b"two-sided-long-edge".to_vec()),
+        (0x44, "print-color-mode", b"color".to_vec()),
+        (0x23, "print-quality", 5i32.to_be_bytes().to_vec()),
+        (0x44, "media-type", b"photographic".to_vec()),
+    ] {
+        let mut expected = vec![tag];
+        expected.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        expected.extend_from_slice(name.as_bytes());
+        expected.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        expected.extend_from_slice(&value);
+        assert!(request.body.windows(expected.len()).any(|w| w == expected),
+            "printer did not receive {name}");
+    }
+}

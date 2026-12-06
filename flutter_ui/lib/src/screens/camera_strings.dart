@@ -166,10 +166,8 @@ const Map<String, Map<String, String>> _camera = {
   'copyCaptureFailed': {'ar': 'لم تُحفظ الصورة:', 'en': 'The photo was not saved:'},
   'copySent': {'ar': 'أُرسلت المهمة، الصفحات:', 'en': 'Sent, pages:'},
   'copyFailed': {'ar': 'لم تُرسل المهمة:', 'en': 'The job was not sent:'},
-  'copyDuplexNotCarried': {
-    'ar': 'الوجهان يُطلبان من إعدادات الطابعة المحفوظة، ولم تُحمَل مع هذه المهمة. غيّره من إعدادات الطابعة.',
-    'en': 'Duplex comes from the saved printer settings and was not carried with this job. Change it in the printer settings.',
-  },
+  'copyMediaType': {'ar': 'نوع الورق', 'en': 'Paper type'},
+  'copyQuality': {'ar': 'الجودة', 'en': 'Quality'},
 };
 
 String cameraText(String lang, String key) {

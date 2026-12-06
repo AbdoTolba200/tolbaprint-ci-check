@@ -1262,26 +1262,31 @@ class FlutterFrontendActivity : FlutterActivity() {
                         } else {
                             val traceId =
                                 "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                            // Every setting this screen offers travels with the job: the overrides sit on
+                            // top of the stored preset and go through the same canonical plan, so the paper
+                            // size, colour, duplex, quality and media type the printer receives are the ones
+                            // the user chose here, not the preset's.
+                            val overrides = com.mtolba.printerhubpro.printing.PrintJobOverrides(
+                                paperSize = copyPaperSize(decision.choice.paperSize),
+                                colorMode = copyColorMode(decision.choice.colorMode),
+                                duplexMode = if (decision.choice.duplex) DuplexMode.DUPLEX_LONG else DuplexMode.SIMPLEX,
+                                quality = copyQuality(call.argument<String>("quality")),
+                                mediaType = call.argument<String>("mediaType")?.takeIf { it.isNotBlank() }
+                            )
                             repo.submitPrint(
                                 printerId,
                                 out.absolutePath,
                                 decision.choice.copies,
                                 "All",
-                                traceId
+                                traceId,
+                                overrides
                             ).getOrThrow()
                             val transport = repo.transportFor(traceId)
-                            // The send path carries copies and the page range; the stored printer preset carries
-                            // paper type, quality and finishing. So duplex asked for here is named as not carried
-                            // rather than quietly dropped: the screen says which settings this path could not take.
-                            val notCarried = buildList {
-                                if (decision.choice.duplex) add("duplex")
-                            }
                             mapOf(
                                 "ok" to true,
                                 "traceId" to traceId,
                                 "pageCount" to decision.pages.size,
                                 "paperSizeUsed" to paperUsed,
-                                "notCarried" to notCarried,
                                 "transportEncrypted" to transport["transportEncrypted"],
                                 "transportNote" to transport["transportNote"]
                             )
@@ -2984,6 +2989,28 @@ class FlutterFrontendActivity : FlutterActivity() {
      * to the capture intent; a denial answers with its own code so the UI can
      * offer the file picker instead of dead-ending.
      */
+    /** 52.26: the copy form's tokens as the payload's own values. Unknown or absent stays null, never a guess. */
+    private fun copyPaperSize(name: String?): PaperSize? = when (name?.trim()?.uppercase()) {
+        "A4" -> PaperSize.A4
+        "A5" -> PaperSize.A5
+        "LETTER" -> PaperSize.LETTER
+        "LEGAL" -> PaperSize.LEGAL
+        else -> null
+    }
+
+    private fun copyColorMode(name: String?): ColorMode? = when (name?.trim()?.uppercase()) {
+        "MONO", "MONOCHROME", "GREYSCALE", "GRAYSCALE", "BW" -> ColorMode.MONO
+        "COLOR", "COLOUR", "RGB" -> ColorMode.COLOR
+        else -> null
+    }
+
+    private fun copyQuality(name: String?): PrintQuality? = when (name?.trim()?.uppercase()) {
+        "DRAFT" -> PrintQuality.DRAFT
+        "NORMAL" -> PrintQuality.NORMAL
+        "HIGH", "BEST" -> PrintQuality.HIGH
+        else -> null
+    }
+
     private fun captureCameraScan(result: MethodChannel.Result) {
         if (pendingCameraResult != null || pendingCameraPermissionResult != null) {
             result.error("camera_in_progress", "A camera capture is already in progress.", null)
