@@ -452,7 +452,16 @@ class PrinterRepository(
     // Spec §29/§30/§31/§35: one explainable decision for a job across the known printers
     // (printing/PrintDecisionEngine.kt). Auto-switching a job to another printer stays off until the
     // user chooses that policy (spec §30.2); this only ranks and explains.
-    var printDecisionPolicy: DecisionPolicy = DecisionPolicy()
+    /**
+     * 35.1/35.2: the jobs this app has actually run, on disk, so the decision weights are learned from
+     * them and not from a guess. Read once here and rewritten after every finished job.
+     */
+    private val printUsageStore =
+        com.mtolba.printerhubpro.printing.PrintUsageStore(File(context.filesDir, "print-usage-outcomes.tsv"))
+
+    /** Scores with the learned weights from the first decision on, so a restart keeps what was learned. */
+    var printDecisionPolicy: DecisionPolicy =
+        DecisionPolicy(weights = printUsageStore.weights())
 
     /**
      * Ranks the saved printers for [needs] and explains the choice. Read-only: it never sends.
@@ -6466,6 +6475,29 @@ class PrinterRepository(
                         com.mtolba.printerhubpro.printing.QueueRuntime.recordSendFinished(
                             printerId, System.currentTimeMillis() - sendStartedAtMs
                         )
+                    }
+                    // 35.1/35.2: this job is a sample, and the weights the next decision scores with are
+                    // learned from it. Recorded here because this is the only place the app's own queue
+                    // entry closes with a transport answer, so a job that never reached the wire is never
+                    // counted either way. The override flag comes from the wire too: the job went to a
+                    // printer other than the one the decision the user saw recommended. A failure code is
+                    // the exception's own class name, never an invented one. Nothing here can fail a
+                    // print: a sample that cannot be written costs a sample, not a job.
+                    runCatching {
+                        val atMs = System.currentTimeMillis()
+                        printUsageStore.record(
+                            com.mtolba.printerhubpro.printing.PrintUsageLearning.Outcome(
+                                jobId = key,
+                                printerId = printerId,
+                                chosenByUser = com.mtolba.printerhubpro.printing.PrintUsageLearning
+                                    .wasOverride(shown?.second?.chosenPrinterId, printerId),
+                                succeeded = outcome.isSuccess,
+                                durationMs = sendStartedAtMs?.let { atMs - it },
+                                failureCode = outcome.exceptionOrNull()?.let { it::class.simpleName },
+                                atMs = atMs
+                            )
+                        )
+                        printDecisionPolicy = printDecisionPolicy.copy(weights = printUsageStore.weights())
                     }
                     outcome
                 }

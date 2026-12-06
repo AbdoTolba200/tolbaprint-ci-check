@@ -35,6 +35,16 @@ object PrintUsageLearning {
         val confidence: FactConfidence
     )
 
+    /**
+     * 35.1: whether the user picked the printer themselves.
+     *
+     * Read at the wire, from what the decision the user saw recommended and the printer the job actually
+     * went to: a job that went to any other printer is a job where the person chose. A decision this
+     * process never showed has nothing to compare, so it counts as no override rather than as a guess.
+     */
+    fun wasOverride(recommendedPrinterId: String?, sentPrinterId: String): Boolean =
+        recommendedPrinterId != null && recommendedPrinterId != sentPrinterId
+
     /** How far a learned weight may travel from the default. A queue of ten jobs must not rewrite the app. */
     const val MIN_WEIGHT = 0.5
     const val MAX_WEIGHT = 2.0
