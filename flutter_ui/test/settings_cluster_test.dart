@@ -921,5 +921,136 @@ void main() {
 
       bridge.dispose();
     });
+
+    // Backing out of the picker is a decision, not a failure. Before this fix the host
+    // threw IMPORT_CANCELLED and the screen printed the raw English string as a data
+    // error for something the user did on purpose.
+    testWidgets('backing out of the import picker shows no error at all',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'importData' => {'ok': false, 'cancelled': true},
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.text('الطابعات (JSON)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pump(const Duration(milliseconds: 900));
+
+      expect(calls['importData']!['kind'], 'printersJson');
+      expect(find.textContaining('IMPORT_CANCELLED'), findsNothing);
+      expect(find.textContaining('flutter_bridge_error'), findsNothing);
+      expect(find.textContaining('تم الاستيراد'), findsNothing);
+
+      bridge.dispose();
+    });
+
+    // A code nobody mapped must say something honest and plain. Before this fix the
+    // platform message - English, and often the parser's own words - went on screen.
+    testWidgets('an unmapped host failure shows the generic line, never the raw message',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'importData' => throw PlatformException(
+              code: 'flutter_bridge_error',
+              message: 'SOMETHING_NEW: the parser said no in English'),
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.text('الطابعات (JSON)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pump(const Duration(milliseconds: 900));
+
+      expect(calls.containsKey('importData'), isTrue);
+      expect(find.text('لم يكتمل الطلب، ولم يوضّح النظام السبب.'), findsOneWidget);
+      expect(find.textContaining('the parser said no'), findsNothing);
+      expect(find.textContaining('SOMETHING_NEW'), findsNothing);
+
+      bridge.dispose();
+    });
+
+    testWidgets('a settings file that will not parse says nothing was imported',
+        (tester) async {
+      useTallViewport(tester);
+      final (bridge, calls) = bootBridge(
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {
+              'ok': true,
+              'webService': {'enabled': false, 'running': false, 'url': 'u'},
+            },
+          'importData' => throw PlatformException(
+              code: 'flutter_bridge_error',
+              message: 'IMPORT_PARSE_FAILED: Expected a string at line 3'),
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.tap(find.text('الطابعات (JSON)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pump(const Duration(milliseconds: 900));
+
+      expect(find.text('هذا الملف ليس ملف إعدادات صالحًا، ولم يتم استيراد شيء منه.'),
+          findsOneWidget);
+      expect(find.textContaining('Expected a string at line 3'), findsNothing);
+
+      bridge.dispose();
+    });
   });
 }

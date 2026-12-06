@@ -12,16 +12,16 @@ import org.junit.Test
  *
  * The rule this file holds: only a value bounded by what the printer advertised may be called the
  * printer's, a clamped value keeps both numbers, the Android path is the app's own choice and can
- * never be PRINTER_SAID, and the byte-only paths carry nothing at all.
+ * never be PRINTER_ADVERTISED, and the byte-only paths carry nothing at all.
  */
 class MarginPolicyTest {
 
     @Test
-    fun `an ipp margin the printer advertised it can print is the printers word`() {
+    fun `an ipp margin the printer advertised it can print is bounded by the printer`() {
         val choice = MarginPolicy.resolveIpp(requestedMm = 10, printerMinMarginMm = 5)
 
         assertEquals(10, choice.appliedMm)
-        assertEquals(MarginProvenance.PRINTER_SAID, choice.provenance)
+        assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
         assertFalse(choice.clamped)
         assertEquals("", choice.noteAr)
     }
@@ -32,7 +32,7 @@ class MarginPolicyTest {
 
         assertEquals(2, choice.requestedMm)
         assertEquals(5, choice.appliedMm)
-        assertEquals(MarginProvenance.PRINTER_SAID, choice.provenance)
+        assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
         assertTrue(choice.clamped)
         // The user must see which of the two they got, not the number they typed echoed back.
         assertTrue(choice.noteAr.contains("5"))
@@ -40,27 +40,27 @@ class MarginPolicyTest {
     }
 
     @Test
-    fun `an ipp margin with nothing advertised is chosen rather than the printers`() {
+    fun `an ipp margin with nothing advertised is the apps own choice`() {
         val choice = MarginPolicy.resolveIpp(requestedMm = 10, printerMinMarginMm = null)
 
         assertEquals(10, choice.appliedMm)
-        assertEquals(MarginProvenance.CHOSEN, choice.provenance)
+        assertEquals(MarginLimitSource.APP_CHOSEN, choice.limitSource)
         assertFalse(choice.clamped)
 
         // A printer that advertised zero advertised no minimum either: still not its word.
-        assertEquals(MarginProvenance.CHOSEN, MarginPolicy.resolveIpp(10, 0).provenance)
+        assertEquals(MarginLimitSource.APP_CHOSEN, MarginPolicy.resolveIpp(10, 0).provenance)
     }
 
     @Test
-    fun `the android path is never the printers word`() {
+    fun `the android path has no advertised limit`() {
         for (requested in listOf(0, 1, 5, 10, 50)) {
             val choice = MarginPolicy.resolveAndroid(requested)
             assertNotEquals(
-                "Android margins are applied by the framework, not reported by the printer",
-                MarginProvenance.PRINTER_SAID,
-                choice.provenance
+                "Android margins are applied by the framework; nothing is advertised",
+                MarginLimitSource.PRINTER_ADVERTISED,
+                choice.limitSource
             )
-            assertEquals(MarginProvenance.CHOSEN, choice.provenance)
+            assertEquals(MarginLimitSource.APP_CHOSEN, choice.limitSource)
             assertEquals(requested, choice.appliedMm)
         }
     }
@@ -70,7 +70,7 @@ class MarginPolicyTest {
         val choice = MarginPolicy.resolveBytesOnly(requestedMm = 10)
 
         assertEquals(0, choice.appliedMm)
-        assertEquals(MarginProvenance.NOT_AVAILABLE, choice.provenance)
+        assertEquals(MarginLimitSource.PATH_CANNOT_CARRY, choice.limitSource)
         assertEquals(MarginPolicy.NOT_AVAILABLE_NOTE, choice.noteAr)
 
         // The finding is about the path, not about this app: every byte-only protocol lands here.

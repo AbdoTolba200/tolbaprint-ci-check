@@ -1794,6 +1794,7 @@ class FileTransferResult {
     this.path = '',
     this.importedPrinters = 0,
     this.importedJobs,
+    this.cancelled = false,
   });
 
   final bool available;
@@ -1804,6 +1805,11 @@ class FileTransferResult {
   final int importedPrinters;
   final int? importedJobs;
 
+  /// True when the host reports that the user backed out of the file picker.
+  /// That is a decision, not a failure: the screen shows nothing at all.
+  /// Defaults to false so an older host that cannot send it still reads.
+  final bool cancelled;
+
   factory FileTransferResult.fromMap(Map<dynamic, dynamic>? map) =>
       FileTransferResult(
         available: true,
@@ -1813,6 +1819,7 @@ class FileTransferResult {
         path: map?['path']?.toString() ?? '',
         importedPrinters: (map?['importedPrinters'] as num?)?.toInt() ?? 0,
         importedJobs: (map?['importedJobs'] as num?)?.toInt(),
+        cancelled: map?['cancelled'] == true,
       );
 }
 

@@ -495,13 +495,17 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       _busyTransfer = true;
       _dataError = null;
     });
-    FileTransferResult result;
-    try {
-      result = await widget.bridge.importData(kind).timeout(const Duration(seconds: 20));
-    } catch (e) {
-      result = FileTransferResult(available: true, ok: false, error: 'TIMEOUT', message: '$e');
-    }
+    // No clock on this call. The host is waiting for the user to pick a file, and a
+    // timer that fires while a system picker is open tells the user the import failed
+    // while the host is still waiting - and then applies it the moment they pick.
+    // The only bound lives in the host, around reading the file they chose.
+    final result = await widget.bridge.importData(kind);
     if (!mounted) return;
+    if (result.cancelled) {
+      // Backing out of the picker is a decision, not a failure: no error, no copy.
+      setState(() => _busyTransfer = false);
+      return;
+    }
     if (result.available && result.ok) {
       final count =
           result.importedPrinters + (result.importedJobs ?? 0);
@@ -516,7 +520,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     } else {
       setState(() {
         _busyTransfer = false;
-        _dataError = _opErrorText(result.error, result.message, result.available);
+        _dataError = _transferErrorText(result.error, result.message, result.available);
       });
     }
   }
@@ -548,11 +552,32 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   }
 
   String _opErrorText(String error, String message, bool available) {
-    final l10n = AppLocalizations.of(context);
-    if (!available) return l10n.bridgeFeatureUnavailable;
-    if (message.isNotEmpty) return message;
-    if (error.isNotEmpty) return error;
-    return l10n.genericUnavailable;
+    if (!available) return AppLocalizations.of(context).bridgeFeatureUnavailable;
+    return _transferErrorText(error, message, available);
+  }
+
+  /// Turns a host failure into copy the app would actually say.
+  ///
+  /// The host puts its reason in the platform message (the code arrives as
+  /// flutter_bridge_error), so this keys on the token inside the message rather
+  /// than on the code. An unknown failure gets one honest generic line - never
+  /// the raw message, which is English and, for a parse failure, the parser's
+  /// own words.
+  String _transferErrorText(String error, String message, bool available) {
+    final lang = Localizations.localeOf(context).languageCode;
+    if (!available) return AppLocalizations.of(context).bridgeFeatureUnavailable;
+    final raw = '$error $message'.toUpperCase();
+    if (raw.contains('TIMEOUT')) return sc(lang, 'errTransferTimeout');
+    if (raw.contains('IMPORT_PICKER_UNAVAILABLE')) return sc(lang, 'errImportNoPicker');
+    if (raw.contains('IMPORT_ALREADY_IN_PROGRESS')) return sc(lang, 'errImportBusy');
+    if (raw.contains('IMPORT_PARSE_FAILED')) return sc(lang, 'errImportParse');
+    if (raw.contains('IMPORT_READ_FAILED')) return sc(lang, 'errImportRead');
+    if (raw.contains('UNSUPPORTED_KIND') ||
+        raw.contains('UNKNOWN_IMPORT_KIND') ||
+        raw.contains('UNKNOWN_EXPORT_KIND')) {
+      return sc(lang, 'errTransferUnsupportedKind');
+    }
+    return sc(lang, 'errTransferGeneric');
   }
 
   // -----------------------------------------------------------------------
@@ -1939,6 +1964,36 @@ const Map<String, Map<String, String>> _clusterStrings = {
   'costPage': {'ar': 'تكلفة الصفحة', 'en': 'Cost per page'},
   'costColor': {'ar': 'إضافة الصفحة الملونة', 'en': 'Color page surcharge'},
   'costToner': {'ar': 'تكلفة كل 1% تونر مستهلك', 'en': 'Cost per 1% toner used'},
+  // Transfer failures. A code we do not know says something honest and plain
+  // rather than something honest and in English.
+  'errTransferTimeout': {
+    'ar': 'انتهت المهلة قبل أن يكتمل الطلب. أعد المحاولة.',
+    'en': 'The request timed out before it finished. Try again.',
+  },
+  'errImportNoPicker': {
+    'ar': 'لا يوجد تطبيق لاختيار الملفات على هذا الجهاز.',
+    'en': 'There is no file picker on this device.',
+  },
+  'errImportBusy': {
+    'ar': 'هناك استيراد قيد التنفيذ بالفعل. انتظر حتى ينتهي.',
+    'en': 'An import is already running. Wait for it to finish.',
+  },
+  'errImportParse': {
+    'ar': 'هذا الملف ليس ملف إعدادات صالحًا، ولم يتم استيراد شيء منه.',
+    'en': 'That file is not a valid settings file, and nothing was imported from it.',
+  },
+  'errImportRead': {
+    'ar': 'تعذّرت قراءة الملف الذي اخترته.',
+    'en': 'The file you chose could not be read.',
+  },
+  'errTransferUnsupportedKind': {
+    'ar': 'هذا النوع من الملفات غير مدعوم في هذه النسخة.',
+    'en': 'This kind of file is not supported in this build.',
+  },
+  'errTransferGeneric': {
+    'ar': 'لم يكتمل الطلب، ولم يوضّح النظام السبب.',
+    'en': 'The request did not complete, and the system did not say why.',
+  },
 };
 
 /// Resolves a settings-cluster string for [languageCode] ('ar' fallback).

@@ -14,6 +14,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.provider.MediaStore
 import android.provider.Settings
 import android.os.IBinder
@@ -98,6 +99,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class FlutterFrontendActivity : FlutterActivity() {
 
@@ -5074,29 +5076,50 @@ class FlutterFrontendActivity : FlutterActivity() {
                     continuation.resumeWith(Result.failure(error))
                 }
             }
-        } ?: error("IMPORT_CANCELLED")
-        val text = withContext(Dispatchers.IO) {
-            runCatching {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader().readText()
-                }
-            }.getOrNull()
         }
-        if (text.isNullOrBlank()) error("IMPORT_READ_FAILED")
+        // Backing out of the picker is a decision, not a failure: the user chose nothing.
+        // It returns a cancelled result the screen ignores, so no error copy is produced
+        // for something the user did on purpose.
+        if (uri == null) return mapOf("ok" to false, "cancelled" to true)
+        // The bound covers the file READ only, never the apply. The read completes before
+        // anything is written, so a timeout here cannot land mid-import. The apply stays
+        // unbounded on purpose: restoreSettingsJson validates fully and then writes once,
+        // while importPrintersJson and restoreBackup write row by row, so a bound there
+        // could stop halfway with rows already stored.
+        val text = withTimeoutOrNull(IMPORT_READ_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader().readText()
+                    }
+                }.getOrNull()
+            }
+        }
+        if (text == null) error("IMPORT_READ_TIMEOUT")
+        if (text.isBlank()) error("IMPORT_READ_FAILED")
         return when (kind) {
             "printersJson" -> {
                 val count = runCatching { repo.importPrintersJson(text) }
-                    .getOrElse { error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}") }
+                    .getOrElse {
+                        Log.w("TolbaPrintImport", "IMPORT_PARSE_FAILED kind=" + kind, it)
+                        error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}")
+                    }
                 mapOf("ok" to true, "importedPrinters" to count)
             }
             "settingsJson" -> {
                 runCatching { repo.restoreSettingsJson(text) }
-                    .getOrElse { error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}") }
+                    .getOrElse {
+                        Log.w("TolbaPrintImport", "IMPORT_PARSE_FAILED kind=" + kind, it)
+                        error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}")
+                    }
                 mapOf("ok" to true, "importedSettings" to true)
             }
             else -> {
                 val counts = runCatching { repo.restoreBackup(text) }
-                    .getOrElse { error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}") }
+                    .getOrElse {
+                        Log.w("TolbaPrintImport", "IMPORT_PARSE_FAILED kind=" + kind, it)
+                        error("IMPORT_PARSE_FAILED: ${it.message ?: "invalid file"}")
+                    }
                 mapOf(
                     "ok" to true,
                     "importedPrinters" to counts.first,
@@ -5445,6 +5468,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         // indistinguishable to any reader, and one stray onActivityResult branch
         // away from a real mix-up. Each flow gets its own code.
         private const val REQUEST_PICK_PRINTER_IMAGE = 42023
+        private const val IMPORT_READ_TIMEOUT_MS = 15_000L
         private const val REQUEST_IMPORT_PRINTERS_JSON = 42018
         private const val REQUEST_IMPORT_BACKUP = 42019
         private const val REQUEST_IMPORT_SETTINGS_JSON = 42024
