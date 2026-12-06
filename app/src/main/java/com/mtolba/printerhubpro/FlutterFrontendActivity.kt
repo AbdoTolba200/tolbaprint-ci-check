@@ -4364,12 +4364,16 @@ class FlutterFrontendActivity : FlutterActivity() {
         // that said nothing about number-up gets no attribute at all rather than a guess - the same rule
         // the picker follows, so the job cannot ask for something the screen never offered.
         // The value comes from this call when the caller sent one, and otherwise from the job's own
-        // options - which is where setPrintJobOptions put it. Reading only the call would drop the
-        // setting on the single-source submit, which never carries it.
-        val requestedPerSheet = (
-            call.argument<Int>(com.mtolba.printerhubpro.printing.PrintJobArgs.PAGES_PER_SHEET)
-                ?: printJob.jobOptions().pagesPerSheet
-            ).takeIf { it > 1 }
+        // options - which is where setPrintJobOptions put it. Both paths carry it, so either one alone is
+        // enough, and the answer says which one it came from rather than leaving the screen to guess.
+        val perSheetFromCall = call.argument<Int>(com.mtolba.printerhubpro.printing.PrintJobArgs.PAGES_PER_SHEET)
+        val perSheetFromJob = printJob.jobOptions().pagesPerSheet
+        val perSheetSource = when {
+            perSheetFromCall != null -> "CALL"
+            perSheetFromJob > 1 -> "JOB_OPTIONS"
+            else -> null
+        }
+        val requestedPerSheet = (perSheetFromCall ?: perSheetFromJob).takeIf { it > 1 }
         val appliedPerSheet = requestedPerSheet?.takeIf { wanted ->
             com.mtolba.printerhubpro.printing.IppLayoutCapabilities
                 .storedNumberUp(printer.capabilitiesJson)?.contains(wanted) == true
@@ -4665,6 +4669,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             // advertise is not sent, and the answer says so instead of leaving the screen to assume.
             "pagesPerSheetRequested" to requestedPerSheet,
             "pagesPerSheetApplied" to appliedPerSheet,
+            "pagesPerSheetSource" to perSheetSource,
             "limitations" to plan.limitations,
             "warnings" to plan.warnings,
             "optionHonoring" to mapOf(

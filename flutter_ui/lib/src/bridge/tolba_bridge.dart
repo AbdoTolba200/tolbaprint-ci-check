@@ -2260,6 +2260,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? decisionId,
     int holdSeconds = 0,
     int? marginMm,
+    int? pagesPerSheet,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
@@ -2290,6 +2291,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         // Spec 34.26: always present, null when the user asked for no margin. Never 0 unless the
         // user typed 0: absent is not zero, and a real zero asks for edge-to-edge.
         'marginMm': marginMm,
+        // Spec 6.19: the pages-per-side the job asks for, always present and null when the user asked
+        // for nothing. Sent here as well as on setPrintJobOptions, so the value does not depend on the
+        // order the screens happen to call the host in.
+        'pagesPerSheet': pagesPerSheet,
       },
     );
     await _tick();

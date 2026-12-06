@@ -1174,6 +1174,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   requestTraceId: traceId,
                   decisionId: decisionId,
                   marginMm: draftMarginMm(draft),
+                  pagesPerSheet: (draft['pagesPerSheet'] as num?)?.toInt(),
                 ))
                 .timeout(const Duration(seconds: 20)) ??
             const <String, dynamic>{};
@@ -1196,6 +1197,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           decisionId: decisionId,
           holdSeconds: _holdSeconds,
           marginMm: draftMarginMm(draft),
+          pagesPerSheet: (draft['pagesPerSheet'] as num?)?.toInt(),
         ).timeout(const Duration(seconds: 20));
       }
       if (!mounted) return;
