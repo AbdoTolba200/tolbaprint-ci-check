@@ -814,6 +814,67 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     setState(() {});
   }
 
+  /// Spec 8.52: does this host carry a per-document page range? The job state answers it: a host
+  /// that stores one reports `pageRange` inside a document's options, and a host that does not would
+  /// drop the argument without a word. The control is offered only when the answer is yes, so a page
+  /// range can never be set here and then ignored at the printer.
+  bool _documentRangeSupported() {
+    final documents = _jobDocuments();
+    if (documents.isEmpty) return false;
+    final options = documents.first['options'];
+    return options is Map && options.containsKey('pageRange');
+  }
+
+  /// This document's own page range, as the core reports it. 'All' is the whole document.
+  String _documentRange(Map<String, dynamic> document) {
+    final options = document['options'];
+    if (options is Map) {
+      final range = options['pageRange'];
+      if (range is String && range.trim().isNotEmpty) return range.trim();
+    }
+    return 'All';
+  }
+
+  /// Spec 8.52: this document's page range, typed by the user in the same words the setup step
+  /// takes ("All", "1-3", "2,5"). Nothing is sent when the field is left empty.
+  Future<void> _editDocumentPageRange(int index, String current) async {
+    final l10n = AppLocalizations.of(context);
+    // No controller: the dialog owns its own text field, and a controller created here would be
+    // disposed while the dialog is still animating out.
+    var typed = current;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(pfs(l10n.localeName, 'jobPageRangeTitle')),
+        content: TextFormField(
+          key: ValueKey('job-doc-$index-range-field'),
+          initialValue: current,
+          autofocus: true,
+          onChanged: (value) => typed = value,
+          decoration: InputDecoration(
+            labelText: l10n.setupCustomRange,
+            hintText: l10n.setupRangeHint,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(pfs(l10n.localeName, 'jobPageRangeCancel')),
+          ),
+          FilledButton(
+            key: ValueKey('job-doc-$index-range-apply'),
+            onPressed: () => Navigator.of(dialogContext).pop(typed.trim()),
+            child: Text(pfs(l10n.localeName, 'jobPageRangeApply')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || chosen == null || chosen.isEmpty) return;
+    await widget.bridge.setDocumentOptions(index, pageRange: chosen);
+    if (!mounted) return;
+    setState(() {});
+  }
+
   /// Spec 8.48-8.52: the documents this job will send, in the order they go out, the one option a
   /// document can override, and the control that adds the next document. With a single document it
   /// is the same card without the ordering controls: that is where the second one is added.
@@ -833,16 +894,28 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         name: setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
         copies: jobCopies,
         copiesEditable: false,
+        pages: setup.pageCount,
+        pagesKnown: setup.pageCount > 0,
         localeName: l10n.localeName,
         numeralText: widget.bridge.numeralText,
       ));
     } else {
+      final rangeSupported = _documentRangeSupported();
       for (var i = 0; i < documents.length; i++) {
         final document = documents[i];
         final name = '${document['fileName'] ?? ''}'.trim();
+        final pages = document['pages'];
         rows.add(_JobDocumentRow(
           index: i,
           name: name.isEmpty ? l10n.setupFileUnspecified : name,
+          // 8.51: the page count the core reported for this document, and "unknown" when it reported
+          // none, so the job's total is never a number the rows cannot add up to.
+          pages: pages is int ? pages : 0,
+          pagesKnown: document['pagesKnown'] == true && pages is int && pages > 0,
+          pageRange: rangeSupported ? _documentRange(document) : '',
+          onEditPageRange: rangeSupported && !_submitting
+              ? () => _editDocumentPageRange(i, _documentRange(document))
+              : null,
           // The core's own answer for this document once this screen has told it the job's options;
           // before that, the job's count, which is what the document would get.
           copies: _jobOptionsSynced ? _documentCopies(document, jobCopies) : jobCopies,
@@ -1370,6 +1443,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           final jobTotalSheets = multiDocumentJob ? widget.bridge.printJob['totalSheets'] : null;
           final shownSheets =
               multiDocumentJob ? (jobTotalSheets is int ? jobTotalSheets : null) : sheets;
+          // 8.51: the job's own page total, from the core: the documents it holds, added up in the
+          // order they will print. Null when the core could not count one of them, and then the
+          // screen says unknown rather than a number it made up.
+          final jobPagesRaw = multiDocumentJob ? widget.bridge.printJob['totalPages'] : null;
+          final jobTotalPages = jobPagesRaw is int ? jobPagesRaw : null;
           // A held job still belongs to the app: sending another one behind it
           // is how a duplicate page comes out of the printer.
           final canSubmitNow =
@@ -1546,6 +1624,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         InfoTile(label: l10n.setupOrientation, value: _reportedLabel(setup.orientations, draft, 'orientation')),
                         InfoTile(label: l10n.setupPaperSize, value: _reportedLabel(setup.paperSizes, draft, 'paperSize')),
                         InfoTile(label: l10n.setupDuplex, value: _reportedLabel(setup.duplexModes, draft, 'duplexMode')),
+                        if (multiDocumentJob) ...[
+                          const SizedBox(height: 8),
+                          InfoTile(
+                            key: const Key('job-total-pages'),
+                            label: pfs(l10n.localeName, 'jobTotalPages'),
+                            value: jobTotalPages == null
+                                ? pfs(l10n.localeName, 'jobPagesUnknown')
+                                : '${widget.bridge.numeralText('$jobTotalPages')} '
+                                    '${pfs(l10n.localeName, 'jobPagesSuffix')}',
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         // Estimated sheets — honest arithmetic, labeled as an
                         // estimate, unknown when the core reported nothing.
@@ -2037,24 +2126,35 @@ class _JobDocumentRow extends StatelessWidget {
     required this.name,
     required this.copies,
     required this.copiesEditable,
+    required this.pages,
+    required this.pagesKnown,
     required this.localeName,
     required this.numeralText,
+    this.pageRange = '',
     this.onMoveUp,
     this.onMoveDown,
     this.onRemove,
     this.onCopiesChanged,
+    this.onEditPageRange,
   });
 
   final int index;
   final String name;
   final int copies;
   final bool copiesEditable;
+  /// The page count the core reported for this document; 0 when it reported none.
+  final int pages;
+  final bool pagesKnown;
+  /// This document's own page range, and the control that changes it. Both are absent when the host
+  /// does not carry a per-document range, so nothing here can be set and then silently ignored.
+  final String pageRange;
   final String localeName;
   final String Function(String) numeralText;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
   final VoidCallback? onRemove;
   final void Function(int copies)? onCopiesChanged;
+  final VoidCallback? onEditPageRange;
 
   @override
   Widget build(BuildContext context) {
@@ -2125,10 +2225,20 @@ class _JobDocumentRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  pfs(localeName, 'jobDocumentCopies'),
+                  // 8.51: what this document contributes to the job's total, or that the core never
+                  // counted it. Never 0 pages for a document whose count is unknown.
+                  pagesKnown
+                      ? '${numeralText('$pages')} ${pfs(localeName, 'jobPagesSuffix')}'
+                      : pfs(localeName, 'jobPagesUnknown'),
+                  key: ValueKey('job-doc-$index-pages'),
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ),
+              Text(
+                pfs(localeName, 'jobDocumentCopies'),
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              const SizedBox(width: 4),
               if (copiesEditable)
                 IconButton(
                   key: ValueKey('job-doc-$index-copies-decrement'),
@@ -2161,6 +2271,27 @@ class _JobDocumentRow extends StatelessWidget {
                 ),
             ],
           ),
+          if (onEditPageRange != null) ...[
+            const SizedBox(height: 2),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: ValueKey('job-doc-$index-range'),
+                onPressed: onEditPageRange,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  minimumSize: const Size(0, 32),
+                ),
+                icon: const Icon(Icons.pages_rounded, size: 16),
+                label: Text(
+                  '${pfs(localeName, 'jobPageRange')}: '
+                  '${pageRange.isEmpty || pageRange.toLowerCase() == 'all' ? pfs(localeName, 'jobPageRangeAll') : pageRange}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

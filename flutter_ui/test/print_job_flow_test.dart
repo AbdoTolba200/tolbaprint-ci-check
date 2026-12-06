@@ -21,6 +21,9 @@ const MethodChannel _channel = MethodChannel('com.mtolba.printerhubpro/flutter_b
 class _FakeHost {
   final List<Map<String, dynamic>> documents = <Map<String, dynamic>>[];
   int jobCopies = 1;
+  /// True when this host carries a per-document page range: its documents then report one inside
+  /// their options, which is the signal the screen offers the control on.
+  bool rangeSupported = false;
   final List<String> calls = <String>[];
   final List<Map<dynamic, dynamic>> jobSubmits = <Map<dynamic, dynamic>>[];
   final List<Map<dynamic, dynamic>> planSubmits = <Map<dynamic, dynamic>>[];
@@ -28,14 +31,17 @@ class _FakeHost {
 
   Map<String, dynamic> jobState() {
     final rows = <Map<String, dynamic>>[];
+    var totalPages = 0;
     for (var i = 0; i < documents.length; i++) {
       final own = documents[i]['copies'] as int?;
+      final pages = documents[i]['pages'] as int? ?? 2;
+      totalPages += pages;
       rows.add(<String, dynamic>{
         'index': i,
         'fileName': documents[i]['fileName'],
         'mimeType': 'application/pdf',
         'sizeBytes': 2048,
-        'pages': 2,
+        'pages': pages,
         'pagesKnown': true,
         'textOnly': false,
         'outcome': 'PENDING',
@@ -47,6 +53,7 @@ class _FakeHost {
           'colorMode': null,
           'paperSize': null,
           'pagesPerSheet': 1,
+          if (rangeSupported) 'pageRange': documents[i]['pageRange'] ?? 'All',
         },
       });
     }
@@ -55,10 +62,10 @@ class _FakeHost {
       'documents': rows,
       'printedPages': 0,
       'printedDocuments': 0,
-      'plannedTotalPages': documents.length * 2,
+      'plannedTotalPages': totalPages,
       'totalsMatch': null,
-      'totalPages': documents.length * 2,
-      'totalSheets': documents.length * 2,
+      'totalPages': totalPages,
+      'totalSheets': totalPages,
       'estimated': false,
       'warnings': <dynamic>[],
       'problems': <dynamic>[],
@@ -192,13 +199,20 @@ void main() {
   Future<TolbaBridge> pumpScreen(
     WidgetTester tester, {
     List<String> documents = const <String>[],
+    List<int>? pages,
+    bool rangeSupported = false,
     int? draftCopies,
   }) async {
     useTallViewport(tester);
+    host.rangeSupported = rangeSupported;
     host.documents
       ..clear()
       ..addAll(<Map<String, dynamic>>[
-        for (final name in documents) <String, dynamic>{'fileName': name},
+        for (var i = 0; i < documents.length; i++)
+          <String, dynamic>{
+            'fileName': documents[i],
+            if (pages != null && i < pages.length) 'pages': pages[i],
+          },
       ]);
     final bridge = TolbaBridge();
     addTearDown(bridge.dispose);
@@ -249,6 +263,9 @@ void main() {
           final index = args['index'] as int;
           if (args['copies'] is int) {
             host.documents[index]['copies'] = args['copies'];
+          }
+          if (args['pageRange'] is String) {
+            host.documents[index]['pageRange'] = args['pageRange'];
           }
           return host.jobState();
         case 'submitPrintJob':
@@ -434,5 +451,70 @@ void main() {
     expect(host.planSubmits, hasLength(1),
         reason: 'back to one document, which is the single-source path');
     expect(host.jobSubmits, isEmpty);
+  });
+
+  /// The composition itself: what the screen shows must be what the job holds and what the submit
+  /// sends. Three documents with different page counts, one copy override, one page range, one move,
+  /// then a removal that has to change the total. Nothing here asserts on pixels alone.
+  testWidgets('PrintJobTheComposedJobCarriesWhatTheScreenShowed', (tester) async {
+    await pumpScreen(
+      tester,
+      documents: const <String>['first.pdf', 'second.pdf', 'third.pdf'],
+      pages: const <int>[2, 2, 3],
+      rangeSupported: true,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 8.51: the job's total is the sum of its documents, 2 + 2 + 3, and each row says what it adds.
+    expect(find.text('7 pages'), findsOneWidget, reason: 'the job total is the core\'s own sum');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('job-doc-0-pages'))).data, '2 pages');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('job-doc-1-pages'))).data, '2 pages');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('job-doc-2-pages'))).data, '3 pages');
+
+    // One document prints two copies, the job keeps one.
+    await tester.tap(find.byKey(const ValueKey('job-doc-1-copies-increment')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // One document prints a range of its own (8.52), typed the way the setup step takes it.
+    await tester.tap(find.byKey(const ValueKey('job-doc-0-range')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('job-doc-0-range-field')), '1-2');
+    await tester.tap(find.byKey(const ValueKey('job-doc-0-range-apply')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(host.documents[0]['pageRange'], '1-2');
+    expect(find.text('Pages: 1-2'), findsOneWidget, reason: 'the row shows the range it sent');
+
+    // The third document moves to the middle: the order is the user's (8.49).
+    await tester.tap(find.byKey(const ValueKey('job-doc-2-up')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(rowName(tester, 0), 'first.pdf');
+    expect(rowName(tester, 1), 'third.pdf');
+    expect(rowName(tester, 2), 'second.pdf');
+
+    // Removing the three-page document takes its pages with it: 7 becomes 4.
+    await tester.tap(find.byKey(const ValueKey('job-doc-1-remove')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(host.documents, hasLength(2));
+    expect(find.text('7 pages'), findsNothing);
+    expect(find.text('4 pages'), findsOneWidget,
+        reason: 'the total follows the documents the job really holds');
+
+    await tapPrint(tester);
+
+    // What the job holds is what the submit will send, in this order, with these overrides.
+    expect(host.jobSubmits, hasLength(1));
+    expect(host.jobSubmits.single['copies'], 1, reason: 'the job-wide count, not a document override');
+    expect(host.documents.map((d) => d['fileName']).toList(), <String>['first.pdf', 'second.pdf']);
+    expect(host.documents[0]['pageRange'], '1-2');
+    expect(host.documents[1]['copies'], 2);
+    expect(host.documents[0].containsKey('copies'), isFalse,
+        reason: 'the first document still takes the job\'s count');
   });
 }

@@ -923,6 +923,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? colorMode,
     String? paperSize,
     int? pagesPerSheet,
+    String? pageRange,
   }) async {
     final args = <String, dynamic>{'index': index};
     if (copies != null) args['copies'] = copies;
@@ -930,6 +931,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (colorMode != null) args['colorMode'] = colorMode;
     if (paperSize != null) args['paperSize'] = paperSize;
     if (pagesPerSheet != null) args['pagesPerSheet'] = pagesPerSheet;
+    // Spec 8.52: this document's own pages. The host answers with the range inside the document's
+    // options when it stores one; a host that does not is never offered the control that sets it.
+    if (pageRange != null && pageRange.trim().isNotEmpty) {
+      args['pageRange'] = pageRange.trim();
+    }
     return _jobCommand('setDocumentOptions', args);
   }
 

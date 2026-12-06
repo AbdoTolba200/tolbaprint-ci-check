@@ -142,6 +142,17 @@ const Map<String, Map<String, String>> _pfs = {
     'en': 'Documents print one after another, in the order above.',
   },
   'jobDocumentCopies': {'ar': 'النسخ', 'en': 'Copies'},
+  // 8.51: what each document adds to the job's total, and the job's own total. A document the core
+  // never counted says so instead of adding zero.
+  'jobPagesSuffix': {'ar': 'صفحة', 'en': 'pages'},
+  'jobPagesUnknown': {'ar': 'عدد الصفحات غير معروف', 'en': 'pages unknown'},
+  'jobTotalPages': {'ar': 'إجمالي الصفحات', 'en': 'Total pages'},
+  // 8.52: a document's own page range. Offered only when the host stores one.
+  'jobPageRange': {'ar': 'الصفحات', 'en': 'Pages'},
+  'jobPageRangeAll': {'ar': 'كل الصفحات', 'en': 'All pages'},
+  'jobPageRangeTitle': {'ar': 'نطاق صفحات هذا المستند', 'en': "This document's page range"},
+  'jobPageRangeApply': {'ar': 'تطبيق', 'en': 'Apply'},
+  'jobPageRangeCancel': {'ar': 'إلغاء', 'en': 'Cancel'},
   'jobMoveUp': {'ar': 'تحريك لأعلى', 'en': 'Move up'},
   'jobMoveDown': {'ar': 'تحريك لأسفل', 'en': 'Move down'},
   'jobRemoveDocument': {'ar': 'إزالة المستند', 'en': 'Remove document'},
