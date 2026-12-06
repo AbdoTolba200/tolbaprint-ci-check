@@ -68,6 +68,18 @@ void main() {
   });
 
   group('the price-entry fields save', () {
+    /// The settings screen is one long list and the cost card sits far down it, so the test scrolls to it
+    /// rather than assuming it is built. The scrollable is the outer list, taken by type: a descendant search
+    /// under the first ListView matches more than one and scrollUntilVisible needs exactly one.
+    Future<void> revealCostSection(WidgetTester t) async {
+      await t.scrollUntilVisible(
+        find.text('Print cost (optional)'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+    }
+
     Future<TolbaBridge> mount(WidgetTester t) async {
       t.view.physicalSize = const Size(900, 3600);
       t.view.devicePixelRatio = 1.0;
@@ -93,10 +105,7 @@ void main() {
 
     testWidgets('the currency reaches the host', (t) async {
       final b = await mount(t);
-      await t.scrollUntilVisible(find.text('Print cost (optional)'), 400,
-          scrollable: find
-              .descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)));
-      await t.pumpAndSettle();
+      await revealCostSection(t);
       final field = find.widgetWithText(TextFormField, 'Currency');
       expect(field, findsOneWidget);
       await t.enterText(field, 'EGP');
@@ -109,10 +118,7 @@ void main() {
 
     testWidgets('the per-sheet price reaches the host', (t) async {
       final b = await mount(t);
-      await t.scrollUntilVisible(find.text('Print cost (optional)'), 400,
-          scrollable: find
-              .descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)));
-      await t.pumpAndSettle();
+      await revealCostSection(t);
       final field = find.widgetWithText(TextFormField, 'Cost per sheet');
       expect(field, findsOneWidget);
       await t.enterText(field, '1.25');
@@ -125,10 +131,7 @@ void main() {
 
     testWidgets('a negative price is refused rather than stored as zero', (t) async {
       final b = await mount(t);
-      await t.scrollUntilVisible(find.text('Print cost (optional)'), 400,
-          scrollable: find
-              .descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)));
-      await t.pumpAndSettle();
+      await revealCostSection(t);
       await t.enterText(find.widgetWithText(TextFormField, 'Cost per page'), '-3');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
