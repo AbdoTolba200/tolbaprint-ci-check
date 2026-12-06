@@ -2045,7 +2045,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// it: `ok` with `fileName`/`pageCount`/`outputPath` (one PDF, already prepared
   /// as the print source), or `ok: false` with `reason` SCAN_IN_PROGRESS,
   /// SCANNER_UNAVAILABLE, SCAN_CANCELLED or SCAN_FAILED. A transport failure
-  /// is reported as its own reason, never as a cancel.
+  /// is reported as its own reason, never as a cancel. When the host also sends
+  /// `pages` (the scanner's per-page JPEG files, in scanned order), the delete
+  /// step has something real to work with; without it the PDF is the only copy.
   Future<Map<String, dynamic>> scanDocumentWithCamera() async {
     if (kIsWeb) return <String, dynamic>{'ok': false, 'reason': 'SCANNER_UNAVAILABLE'};
     try {
@@ -2058,6 +2060,46 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return <String, dynamic>{'ok': false, 'reason': 'SCAN_FAILED', 'errorMessage': e.message};
     } catch (e) {
       return <String, dynamic>{'ok': false, 'reason': 'SCAN_FAILED', 'errorMessage': '$e'};
+    }
+  }
+
+  /// Rebuilds the print source from the pages the person kept (row 52.26).
+  /// [fileNames] are the scanner's own page files, in the order they are to be
+  /// printed; the host composes them into one PDF and prepares it as the print
+  /// source, so the confirm screen and the copies stepper are the same ones.
+  /// Answers `ok` with `fileName`/`pageCount`/`outputPath`, or `ok: false` with
+  /// reason REBUILD_INVALID (nothing to build), REBUILD_UNAVAILABLE (this host
+  /// has no such method) or REBUILD_FAILED. The original scanned PDF is left
+  /// untouched by all three, so a failure is reported as a failure and never as
+  /// a silent hand-off of a file the person did not choose.
+  Future<Map<String, dynamic>> rebuildScanPdfFromPages(List<String> fileNames) async {
+    if (kIsWeb) return <String, dynamic>{'ok': false, 'reason': 'REBUILD_UNAVAILABLE'};
+    if (fileNames.isEmpty) return <String, dynamic>{'ok': false, 'reason': 'REBUILD_INVALID'};
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'rebuildScanPdfFromPages', <String, dynamic>{'fileNames': fileNames});
+      if (raw == null) return <String, dynamic>{'ok': false, 'reason': 'REBUILD_FAILED'};
+      return raw.cast<String, dynamic>();
+    } on MissingPluginException {
+      return <String, dynamic>{'ok': false, 'reason': 'REBUILD_UNAVAILABLE'};
+    } on PlatformException catch (e) {
+      return <String, dynamic>{'ok': false, 'reason': 'REBUILD_FAILED', 'errorMessage': e.message};
+    } catch (e) {
+      return <String, dynamic>{'ok': false, 'reason': 'REBUILD_FAILED', 'errorMessage': '$e'};
+    }
+  }
+
+  /// Asks the host to delete the scanner's page files once nothing can need them
+  /// any more: after a rebuild, or when the delete card goes away without one.
+  /// Silent on purpose - they are cache files under the app's own scans folder,
+  /// and a delete that fails costs nothing a person has to fix. The names are
+  /// sent one by one, never a directory, so the host removes only files it wrote.
+  Future<void> discardScanPageFiles(List<String> fileNames) async {
+    if (kIsWeb || fileNames.isEmpty) return;
+    try {
+      await _channel.invokeMethod<void>('discardScanPages', <String, dynamic>{'fileNames': fileNames});
+    } catch (_) {
+      // A host without this method keeps the files until the cache is evicted.
     }
   }
 

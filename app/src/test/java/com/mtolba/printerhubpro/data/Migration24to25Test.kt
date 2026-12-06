@@ -168,7 +168,16 @@ class Migration24to25Test {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     bundle.database.entities.forEach { entity ->
                         db.execSQL(entity.createSql)
-                        entity.indices.forEach { index -> db.execSQL(index.createSql(entity.tableName)) }
+                        entity.indices.forEach { index ->
+                            // IndexBundle in this version has no createSql of its own, so the statement is
+                            // built from the same fields Room exports. Nothing is taken on trust: the test
+                            // below compares the migrated table's indexes with this same 22.json.
+                            val columns = index.columnNames!!.joinToString(", ") { "`$it`" }
+                            db.execSQL(
+                                "CREATE ${if (index.isUnique) "UNIQUE " else ""}INDEX IF NOT EXISTS " +
+                                    "`${index.name}` ON `${entity.tableName}` ($columns)"
+                            )
+                        }
                     }
                     AppDatabase.MIGRATION_22_23.migrate(db)
                     AppDatabase.MIGRATION_23_24.migrate(db)

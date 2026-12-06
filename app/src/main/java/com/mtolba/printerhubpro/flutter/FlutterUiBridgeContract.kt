@@ -220,6 +220,12 @@ object FlutterUiBridgeContract {
     // Phase 61a: platform document scanner (GMS). isDocumentScannerAvailable gates the entry point.
     const val METHOD_IS_DOCUMENT_SCANNER_AVAILABLE = "isDocumentScannerAvailable"
     const val METHOD_SCAN_DOCUMENT_WITH_CAMERA = "scanDocumentWithCamera"
+    // The delete half of the same flow: the scanner's own page files, and the PDF rebuilt from the
+    // pages a person kept. The host wrote those files, so it is the only thing that can remove them.
+    const val METHOD_REBUILD_SCAN_PDF_FROM_PAGES = "rebuildScanPdfFromPages"
+    const val METHOD_DISCARD_SCAN_PAGES = "discardScanPages"
+    /** Both take the scanner's page file names, in the order they are shown. */
+    const val ARG_SCAN_FILE_NAMES = "fileNames"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
     const val METHOD_SUBMIT_COPY_PAGES = "submitCopyPages"
     const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"

@@ -168,6 +168,35 @@ const Map<String, Map<String, String>> _camera = {
   'copyFailed': {'ar': 'لم تُرسل المهمة:', 'en': 'The job was not sent:'},
   'copyMediaType': {'ar': 'نوع الورق', 'en': 'Paper type'},
   'copyQuality': {'ar': 'الجودة', 'en': 'Quality'},
+  // Row 52.26, the delete half. The scan card asks before anything is rebuilt, and the review screen says what
+  // it can and cannot do instead of showing controls that would be dropped.
+  'scannedPages': {'ar': 'صفحات ممسوحة', 'en': 'Scanned pages'},
+  'continueToPrint': {'ar': 'متابعة إلى الطباعة', 'en': 'Continue to print'},
+  'removePage': {'ar': 'احذف صفحة', 'en': 'Remove a page'},
+  'reviewTitle': {'ar': 'احذف صفحة من المسح', 'en': 'Remove a page from the scan'},
+  'reviewIntro': {
+    'ar': 'ترتيب الصفحات يتم في شاشة الماسح نفسها. هنا يمكنك حذف صفحة فقط. الملف الممسوح يُطبع كما هو ما لم تحذف صفحة وتؤكد.',
+    'en': 'Reordering pages happens in the scanner screen itself. Here you can only remove a page. The scanned file prints as it is unless you remove a page and confirm.',
+  },
+  'usePages': {'ar': 'استخدم هذه الصفحات', 'en': 'Use these pages'},
+  'atLeastOnePage': {
+    'ar': 'لا يمكن حذف كل الصفحات. اترك صفحة واحدة على الأقل.',
+    'en': 'Every page cannot be removed. Keep at least one.',
+  },
+  'discardChanges': {
+    'ar': 'الحذف لم يُطبَّق. أتريد الخروج وطباعة الملف كما هو؟',
+    'en': 'Your removals were not applied. Leave and print the file as it is?',
+  },
+  'keepEditing': {'ar': 'عودة للحذف', 'en': 'Keep editing'},
+  'discard': {'ar': 'خروج', 'en': 'Leave'},
+  'scanPagesRebuildFailed': {
+    'ar': 'لم يُعَد بناء الملف بالصفحات المتبقية. الملف الممسوح كما هو.',
+    'en': 'The file was not rebuilt from the kept pages. The scanned file is unchanged.',
+  },
+  'scanPagesRebuildUnavailable': {
+    'ar': 'هذه النسخة لا تعيد بناء الملف بعد الحذف. الملف الممسوح كما هو.',
+    'en': 'This build cannot rebuild the file after a removal. The scanned file is unchanged.',
+  },
 };
 
 String cameraText(String lang, String key) {

@@ -8,6 +8,7 @@ import '../models/scan_adjustment.dart';
 import '../widgets/scan_options.dart';
 import 'brain_strings.dart';
 import 'camera_copy_screen.dart';
+import 'camera_scan_review_screen.dart';
 import 'camera_strings.dart';
 import 'scan_strings.dart';
 
@@ -40,6 +41,9 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   bool? _docScannerAvailable;
   bool _docScanBusy = false;
   String? _docScanNoticeKey;
+  // A finished multi-page scan waits here until the person says print it as it is or remove a page. Null =
+  // nothing waiting. One page never waits: there is nothing to remove.
+  List<CameraScannedPage>? _scannedPages;
   // Error is stored as a key (+ optional detail) and localized in build(), so a
   // language change never leaves a stale-language message on screen.
   String? _errorKey;
@@ -69,18 +73,29 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
 
   /// One PDF comes back and is already the print source, so it goes to the
   /// ordinary print flow: same confirm screen, same copies stepper, same send.
+  /// Two pages or more stop on a card first, because that is the only place a
+  /// page can be removed; a single page has nothing to remove and does not pay
+  /// the extra tap.
   Future<void> _scanPages() async {
     if (_docScanBusy) return;
+    // A second scan replaces the first card, so the first card's page files go
+    // with it instead of waiting for the cache to be evicted.
+    _discardPendingPageFiles();
     setState(() {
       _docScanBusy = true;
       _docScanNoticeKey = null;
+      _scannedPages = null;
     });
     final result = await widget.bridge.scanDocumentWithCamera();
     if (!mounted) return;
     setState(() => _docScanBusy = false);
     if (result['ok'] == true && result['fileName'] != null) {
-      widget.setSection(AppSection.printSource);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_tc('scanPagesAdded'))));
+      final pages = scannedPagesFromHost(result['pages']);
+      if (pages.length >= 2) {
+        setState(() => _scannedPages = pages);
+        return;
+      }
+      _finishScan();
       return;
     }
     switch (result['reason']) {
@@ -93,6 +108,71 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
       default:
         setState(() => _docScanNoticeKey = 'scanPagesFailed');
     }
+  }
+
+  /// Hands the print source the host already prepared to the ordinary flow. Used
+  /// for the scanned PDF when nothing was removed, and for the rebuilt file when
+  /// something was, so both end in the same confirm screen.
+  void _finishScan() {
+    // Past this point the page files have no use: the print source is a PDF. The
+    // host deletes them on its own after a rebuild; this covers the case where
+    // nothing was removed, and a repeated delete is harmless.
+    _discardPendingPageFiles();
+    setState(() => _scannedPages = null);
+    widget.setSection(AppSection.printSource);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_tc('scanPagesAdded'))));
+  }
+
+  /// Tells the host to drop the page files of a card that is going away. Silent by
+  /// design: these are cache files, and a delete that fails is not the person's
+  /// problem to solve. The names are sent, never a directory, so the host cannot
+  /// be asked to remove anything it did not write.
+  void _discardPendingPageFiles() {
+    final pages = _scannedPages;
+    if (pages == null) return;
+    widget.bridge.discardScanPageFiles(pages.map((p) => p.fileName).toList(growable: false));
+  }
+
+  @override
+  void dispose() {
+    // Walking away with the card still up is the same as continuing: the page
+    // files were only ever there for a removal that will now never happen.
+    _discardPendingPageFiles();
+    super.dispose();
+  }
+
+  /// Opens the delete-only review, and rebuilds only when a page was actually
+  /// removed. Nothing removed means the scanned PDF is still the print source,
+  /// so an untouched scan is never re-encoded.
+  Future<void> _reviewScannedPages() async {
+    final pages = _scannedPages;
+    if (pages == null || _docScanBusy) return;
+    final kept = await Navigator.of(context).push<List<String>>(
+      MaterialPageRoute<List<String>>(
+        builder: (_) => CameraScanReviewScreen(
+          pages: pages,
+          lang: Localizations.localeOf(context).languageCode,
+        ),
+      ),
+    );
+    if (!mounted || kept == null) return;
+    if (kept.length == pages.length) {
+      _finishScan();
+      return;
+    }
+    setState(() => _docScanBusy = true);
+    final result = await widget.bridge.rebuildScanPdfFromPages(kept);
+    if (!mounted) return;
+    setState(() => _docScanBusy = false);
+    if (result['ok'] == true && result['fileName'] != null) {
+      _finishScan();
+      return;
+    }
+    // The original scan is untouched by a failed rebuild, so the notice says
+    // that instead of leaving a person to wonder which file would print.
+    setState(() => _docScanNoticeKey = result['reason'] == 'REBUILD_UNAVAILABLE'
+        ? 'scanPagesRebuildUnavailable'
+        : 'scanPagesRebuildFailed');
   }
 
   Future<void> _load() async {
@@ -437,6 +517,38 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
                     : const Icon(Icons.document_scanner_outlined),
                 label: Text(_docScanBusy ? _tc('scanPagesBusy') : _tc('scanPages')),
               ),
+              if (_scannedPages != null) ...[
+                const SizedBox(height: 10),
+                Card(
+                  key: const ValueKey('scan-pages-card'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '${_tc('scannedPages')}: ${_scannedPages!.length}',
+                          key: const ValueKey('scan-pages-count'),
+                        ),
+                        const SizedBox(height: 8),
+                        // Print as it is stays first and is the default: most
+                        // scans need no edit at all.
+                        FilledButton(
+                          key: const ValueKey('scan-pages-continue'),
+                          onPressed: _docScanBusy ? null : _finishScan,
+                          child: Text(_tc('continueToPrint')),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          key: const ValueKey('scan-pages-remove'),
+                          onPressed: _docScanBusy ? null : _reviewScannedPages,
+                          child: Text(_tc('removePage')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
             ],
             OutlinedButton.icon(

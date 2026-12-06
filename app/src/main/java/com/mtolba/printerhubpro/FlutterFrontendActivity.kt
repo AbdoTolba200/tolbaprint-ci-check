@@ -1211,6 +1211,10 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_SCAN_DOCUMENT_WITH_CAMERA -> scanDocumentWithCamera(result)
 
+            FlutterUiBridgeContract.METHOD_REBUILD_SCAN_PDF_FROM_PAGES -> rebuildScanPdfFromPages(call, result)
+
+            FlutterUiBridgeContract.METHOD_DISCARD_SCAN_PAGES -> discardScanPages(call, result)
+
             FlutterUiBridgeContract.METHOD_OPEN_NATIVE_PRINT -> {
                 startActivity(
                     Intent(this, MainActivity::class.java).apply {
@@ -2937,9 +2941,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         val options = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(false) // this feature is for photographing a page
             .setPageLimit(10)
-            .setResultFormats(
-                com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF
-            )
+            // Both formats, which is what Google documents and what their own sample asks for: the PDF
+            // is what prints, the JPEGs are the pages a person can remove. Asking for the PDF alone
+            // leaves nothing to delete and nothing to rebuild from.
+            .setResultFormats(*com.mtolba.printerhubpro.camera.DocScannerFormats.formats)
             .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
         pendingDocScanResult = result
@@ -2991,6 +2996,23 @@ class FlutterFrontendActivity : FlutterActivity() {
                     out.outputStream().use { input.copyTo(it) }
                 } ?: error("unreadable")
                 if (out.length() <= 0L) error("empty")
+                // The pages themselves: the delete card works on these files, and the PDF above is only
+                // rebuilt when one of them is removed. No page list means no delete card, and a partial
+                // list would be a document with a page missing - so a page that cannot be copied fails
+                // the whole scan rather than shortening the list.
+                val pageNames = try {
+                    copyScanPages(scan, scansDir)
+                } catch (t: Throwable) {
+                    out.delete()
+                    throw t
+                }
+                if (pageNames.size != pdf.pageCount) {
+                    android.util.Log.w(
+                        "DocScan",
+                        "scanner reported ${pdf.pageCount} PDF pages and ${pageNames.size} page images; " +
+                            "the list drives delete, the PDF prints"
+                    )
+                }
                 val uri = FileProvider.getUriForFile(applicationContext, "${applicationContext.packageName}.fileprovider", out)
                 val session = preparePrintSourceSession(uri)
                 printSourceSession = session
@@ -3000,6 +3022,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "outputPath" to out.absolutePath,
                     "fileName" to out.name,
                     "pageCount" to pdf.pageCount,
+                    "pages" to pageNames.mapIndexed { index, name -> mapOf("fileName" to name, "number" to index + 1) },
                     "preview" to previewStateMap(session)
                 )
             }.getOrElse {
@@ -3007,6 +3030,153 @@ class FlutterFrontendActivity : FlutterActivity() {
                 docScanReply("SCAN_FAILED")
             }
             withContext(Dispatchers.Main) { result.success(reply) }
+        }
+    }
+
+    /**
+     * Copies each scanned page's own image into cache/scans and returns the file names, in page order.
+     *
+     * Throws when any page cannot be copied: a short list would be a document with a page missing, and a
+     * document with a page missing reads as a complete one. Each page's own `imageUri` is read here on
+     * purpose - Google's sample reads `pages.get(0)` inside its loop, which copies page one once per page
+     * and passes any check that only counts files.
+     */
+    private fun copyScanPages(
+        scan: com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult?,
+        scansDir: File
+    ): List<String> {
+        val pages = scan?.pages
+        if (pages.isNullOrEmpty()) error("the scanner reported no page images")
+        val written = mutableListOf<String>()
+        try {
+            pages.forEach { page ->
+                val name = com.mtolba.printerhubpro.brain.ScanNaming.next(
+                    scansDir,
+                    com.mtolba.printerhubpro.brain.DocKind.TEXT_DOCUMENT,
+                    System.currentTimeMillis(),
+                    "jpg"
+                )
+                val out = File(scansDir, name)
+                out.parentFile?.mkdirs()
+                contentResolver.openInputStream(page.imageUri)?.use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                } ?: error("unreadable page")
+                if (out.length() <= 0L) error("empty page")
+                written += name
+            }
+        } catch (t: Throwable) {
+            // Half a document is worse than none: the pages copied so far go with the failure.
+            written.forEach { File(scansDir, it).delete() }
+            throw t
+        }
+        return written
+    }
+
+    /**
+     * The scan's pages, in the order the person kept them, composed into one PDF that becomes the print
+     * source. Same reply shape as the scan itself, so the confirm screen and the copies stepper are the
+     * same ones and nothing downstream knows a rebuild happened.
+     *
+     * Only ever called when a page was actually removed: an untouched scan prints the scanner's own PDF
+     * byte for byte, so print quality never changes for someone who did not edit. The platform's own
+     * PdfDocument does the composing, which needs no dependency and no PDF library.
+     */
+    private fun rebuildScanPdfFromPages(call: MethodCall, result: MethodChannel.Result) {
+        val scansDir = File(cacheDir, "scans").canonicalFile
+        val names = (call.argument<List<*>>(FlutterUiBridgeContract.ARG_SCAN_FILE_NAMES) ?: emptyList<Any?>())
+            .mapNotNull { (it as? String)?.trim()?.takeIf { name -> name.isNotEmpty() } }
+        if (names.isEmpty()) {
+            result.success(docScanReply("REBUILD_INVALID")); return
+        }
+        // Only files this app wrote, directly inside scans/. A name that resolves anywhere else, or
+        // names nothing, is REBUILD_INVALID rather than a read.
+        val pages = com.mtolba.printerhubpro.camera.ScanPageFiles.resolveAll(scansDir, names)
+        if (pages == null) {
+            result.success(docScanReply("REBUILD_INVALID")); return
+        }
+        activityScope.launch(Dispatchers.IO) {
+            val reply: Map<String, Any?> = runCatching {
+                val document = android.graphics.pdf.PdfDocument()
+                try {
+                    pages.forEachIndexed { index, file ->
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                            ?: error("unreadable page ${file.name}")
+                        try {
+                            // Page size in points at 300 dpi (px * 72 / 300): the scan keeps its own
+                            // aspect ratio and the engine scales it to the paper. A page size in pixels
+                            // would ask for a page hundreds of inches wide.
+                            val width = (bitmap.width * 72f / 300f).toInt().coerceAtLeast(1)
+                            val height = (bitmap.height * 72f / 300f).toInt().coerceAtLeast(1)
+                            val page = document.startPage(
+                                android.graphics.pdf.PdfDocument.PageInfo.Builder(width, height, index + 1).create()
+                            )
+                            page.canvas.drawBitmap(
+                                bitmap,
+                                0f,
+                                0f,
+                                android.graphics.Paint().apply { isFilterBitmap = true }
+                            )
+                            document.finishPage(page)
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                    val out = File(
+                        scansDir,
+                        com.mtolba.printerhubpro.brain.ScanNaming.next(
+                            scansDir,
+                            com.mtolba.printerhubpro.brain.DocKind.TEXT_DOCUMENT,
+                            System.currentTimeMillis(),
+                            "pdf"
+                        )
+                    )
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { document.writeTo(it) }
+                    if (out.length() <= 0L) error("empty")
+                    val uri = FileProvider.getUriForFile(
+                        applicationContext,
+                        "${applicationContext.packageName}.fileprovider",
+                        out
+                    )
+                    val session = preparePrintSourceSession(uri)
+                    printSourceSession = session
+                    // The page files existed for this rebuild and the print source is a PDF now. Deleted
+                    // after the PDF is written and readable, so a failed rebuild leaves them for a retry.
+                    pages.forEach { it.delete() }
+                    mapOf(
+                        "ok" to true,
+                        "reason" to "OK",
+                        "outputPath" to out.absolutePath,
+                        "fileName" to out.name,
+                        "pageCount" to pages.size,
+                        "preview" to previewStateMap(session)
+                    )
+                } finally {
+                    document.close()
+                }
+            }.getOrElse {
+                android.util.Log.w("DocScan", "scan rebuild failed: ${it.javaClass.simpleName}")
+                docScanReply("REBUILD_FAILED")
+            }
+            withContext(Dispatchers.Main) { result.success(reply) }
+        }
+    }
+
+    /**
+     * Deletes the scanner's page files. Silent by design: they are cache files under the app's own scans
+     * folder, so a delete that fails costs nothing a person has to fix, and the reply is always success.
+     *
+     * The names come one by one, never a directory, and each must resolve directly inside scans/: the
+     * same guard as the rebuild, so this cannot be asked to remove a file the flow did not write.
+     */
+    private fun discardScanPages(call: MethodCall, result: MethodChannel.Result) {
+        val scansDir = File(cacheDir, "scans").canonicalFile
+        val names = (call.argument<List<*>>(FlutterUiBridgeContract.ARG_SCAN_FILE_NAMES) ?: emptyList<Any?>())
+            .mapNotNull { (it as? String)?.trim()?.takeIf { name -> name.isNotEmpty() } }
+        activityScope.launch(Dispatchers.IO) {
+            com.mtolba.printerhubpro.camera.ScanPageFiles.resolveExisting(scansDir, names)
+                .forEach { runCatching { it.delete() } }
+            withContext(Dispatchers.Main) { result.success(null) }
         }
     }
 
