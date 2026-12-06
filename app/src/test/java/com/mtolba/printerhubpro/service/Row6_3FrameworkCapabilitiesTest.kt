@@ -57,7 +57,9 @@ class Row6_3FrameworkCapabilitiesTest {
     @Test
     fun `a printer that reported 150 dpi is advertised at 150 and not raised to 300`() {
         val info = service().toFrameworkPrinter(snapshot(resolutionDpi = 150))
-        val resolution = info.capabilities.defaultResolution
+        // PrinterCapabilitiesInfo carries no getDefaultResolution: the chosen defaults live on
+        // getDefaults(), which is a PrintAttributes.
+        val resolution = info.capabilities!!.defaults.resolution!!
         assertEquals(150, resolution.horizontalDpi)
         assertEquals(150, resolution.verticalDpi)
         // The label is the printer's own number, with no "app render" hedge.
@@ -67,7 +69,7 @@ class Row6_3FrameworkCapabilitiesTest {
     @Test
     fun `a printer that reported no dpi gets the app render resolution, labelled as the app's`() {
         val info = service().toFrameworkPrinter(snapshot(resolutionDpi = null))
-        val resolution = info.capabilities.defaultResolution
+        val resolution = info.capabilities!!.defaults.resolution!!
         assertEquals(TolbaPrintPrintService.APP_RENDER_DPI, resolution.horizontalDpi)
         // The framework requires one default resolution, so the app supplies its own - and says so,
         // rather than presenting 300 as something the printer reported.
@@ -80,34 +82,38 @@ class Row6_3FrameworkCapabilitiesTest {
     @Test
     fun `a printer that reported a minimum margin is not advertised as edge to edge`() {
         val info = service().toFrameworkPrinter(snapshot(minMarginMm = 5))
-        val margins = info.capabilities.minMargins
+        val margins = info.capabilities!!.minMargins
         assertNotNull("a reported margin must be advertised, not dropped", margins)
         // 5 mm in thousandths of an inch: 5 / 25.4 * 1000 = 196.85 -> 197.
-        assertEquals(197, margins!!.left)
-        assertEquals(197, margins.top)
-        assertEquals(197, margins.right)
-        assertEquals(197, margins.bottom)
+        assertEquals(197, margins!!.leftMils)
+        assertEquals(197, margins.topMils)
+        assertEquals(197, margins.rightMils)
+        assertEquals(197, margins.bottomMils)
     }
 
     @Test
     fun `a printer that reported no margin is never given a positive margin claim`() {
         val info = service().toFrameworkPrinter(snapshot(minMarginMm = null))
-        val margins = info.capabilities.minMargins
+        val margins = info.capabilities!!.minMargins
         // The app sets nothing here. Whether the builder leaves the margins unset or fills in
         // NO_MARGINS is the platform's business; what matters is that the app has not invented a
         // margin the printer never reported.
         assertTrue(
             "unexpected margin claim: $margins",
-            margins == null || (margins.left == 0 && margins.top == 0 && margins.right == 0 && margins.bottom == 0)
+            margins == null ||
+                (margins.leftMils == 0 && margins.topMils == 0 && margins.rightMils == 0 && margins.bottomMils == 0)
         )
     }
 
     @Test
     fun `the advertised media sizes are the reported ones with the reported default`() {
-        val info = service().toFrameworkPrinter(snapshot(mediaSizeTokens = listOf("A4", "LETTER", "LEGAL"), defaultMediaToken = "LETTER"))
-        val sizes = info.capabilities.mediaSizes
-        assertEquals(listOf("ISO_A4", "NA_LETTER", "NA_LEGAL"), sizes.map { it.id })
-        assertEquals("NA_LETTER", info.capabilities.defaultMediaSize.id)
-        assertEquals(PrintAttributes.MediaSize.NA_LETTER.widthMils, info.capabilities.defaultMediaSize.widthMils)
+        val info = service().toFrameworkPrinter(
+            snapshot(mediaSizeTokens = listOf("A4", "LETTER", "LEGAL"), defaultMediaToken = "LETTER")
+        )
+        val caps = info.capabilities!!
+        assertEquals(listOf("ISO_A4", "NA_LETTER", "NA_LEGAL"), caps.mediaSizes.map { it.id })
+        val defaultSize = caps.defaults.mediaSize!!
+        assertEquals("NA_LETTER", defaultSize.id)
+        assertEquals(PrintAttributes.MediaSize.NA_LETTER.widthMils, defaultSize.widthMils)
     }
 }
