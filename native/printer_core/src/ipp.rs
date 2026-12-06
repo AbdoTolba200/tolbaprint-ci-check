@@ -426,6 +426,14 @@ pub struct IppJobOptions {
     /// shown that the printer cannot suppress a duplicate.
     #[serde(default)]
     pub resend_uncertain: bool,
+    /// Spec 34.26: the margin this job asks for, in whole millimetres.
+    ///
+    /// `None` means the user specified nothing, so NO margin attribute goes out and the printer
+    /// default applies exactly as before this field existed. `Some(0)` is a real request - a zero
+    /// margin on IPP is a value, not an absence - and is sent as one. The caller is responsible for
+    /// having clamped it to what the printer advertised; the encoder sends what it is given.
+    #[serde(default)]
+    pub margin_mm: Option<i32>,
 }
 
 impl std::fmt::Debug for IppJobOptions {
@@ -2053,6 +2061,11 @@ fn build_print_job_request(
     if append_optional_keyword(&mut out, "media-type", &job_options.media_type) {
         diag.has_media_type = true;
     }
+    // 34.26: margins travel as the RFC 8011 media-col collection, the only place IPP carries them.
+    // Absent stays absent: a job that never asked for a margin sends no attribute at all.
+    if let Some(margin_mm) = job_options.margin_mm {
+        append_media_col_margins(&mut out, margin_mm);
+    }
     if valid_job_password(&job_options.job_password) {
         append_attr_octets(&mut out, "job-password", job_options.job_password.as_bytes());
         append_attr_string(&mut out, TAG_KEYWORD, "job-password-encryption", "none");
@@ -2208,6 +2221,42 @@ fn append_attr_integer(out: &mut Vec<u8>, name: &str, value: i32) {
     out.extend_from_slice(name.as_bytes());
     write_u16(out, 4);
     out.extend_from_slice(&value.to_be_bytes());
+}
+
+/// Spec 34.26: the four margin members of the `media-col` job attribute.
+///
+/// RFC 8011 carries margins nowhere else. media-col is a collection (begCollection 0x34, members as
+/// memberAttrName 0x4A + value, endCollection 0x37) and each margin member is an integer in
+/// hundredths of a millimetre, which is why the value is multiplied by 100 here and nowhere else.
+fn append_media_col_margins(out: &mut Vec<u8>, margin_mm: i32) {
+    const TAG_BEG_COLLECTION: u8 = 0x34;
+    const TAG_END_COLLECTION: u8 = 0x37;
+    const TAG_MEMBER_ATTR_NAME: u8 = 0x4A;
+    let hundredths = margin_mm.clamp(0, 1000).saturating_mul(100);
+    // The collection attribute itself: name "media-col", no value of its own.
+    out.push(TAG_BEG_COLLECTION);
+    write_u16(out, "media-col".len() as u16);
+    out.extend_from_slice(b"media-col");
+    write_u16(out, 0);
+    for member in [
+        "media-top-margin",
+        "media-bottom-margin",
+        "media-left-margin",
+        "media-right-margin",
+    ] {
+        // Each member: the name first, then the value with an empty name.
+        out.push(TAG_MEMBER_ATTR_NAME);
+        write_u16(out, 0);
+        write_u16(out, member.len() as u16);
+        out.extend_from_slice(member.as_bytes());
+        out.push(TAG_INTEGER);
+        write_u16(out, 0);
+        write_u16(out, 4);
+        out.extend_from_slice(&hundredths.to_be_bytes());
+    }
+    out.push(TAG_END_COLLECTION);
+    write_u16(out, 0);
+    write_u16(out, 0);
 }
 
 fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
@@ -3267,6 +3316,74 @@ mod tests {
     fn parse_page_ranges_supports_multiple_segments() {
         assert_eq!(parse_page_ranges("1-2,4,7-9"), vec![(1, 2), (4, 4), (7, 9)]);
         assert_eq!(parse_page_ranges(" 5 "), vec![(5, 5)]);
+    }
+
+    #[test]
+    fn a_job_that_never_asked_for_a_margin_sends_no_media_col() {
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &IppJobOptions::default(),
+        );
+        assert!(
+            !request.windows(9).any(|w| w == b"media-col"),
+            "absent margin must send no media-col attribute at all"
+        );
+    }
+
+    #[test]
+    fn a_zero_margin_is_sent_as_a_real_zero() {
+        // 34.26: absent is not zero. An explicit 0 mm is a value on IPP and goes out as one, while
+        // None stays silent - the two must never collapse into each other.
+        let options = IppJobOptions {
+            margin_mm: Some(0),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(request.windows(9).any(|w| w == b"media-col"));
+        for member in [
+            "media-top-margin",
+            "media-bottom-margin",
+            "media-left-margin",
+            "media-right-margin",
+        ] {
+            assert!(
+                request.windows(member.len()).any(|w| w == member.as_bytes()),
+                "media-col must carry {member}"
+            );
+        }
+        // Zero in hundredths of a millimetre, as a four-byte big-endian integer.
+        assert!(request.windows(4).any(|w| w == 0i32.to_be_bytes()));
+    }
+
+    #[test]
+    fn a_margin_travels_in_hundredths_of_a_millimetre() {
+        let options = IppJobOptions {
+            margin_mm: Some(5),
+            ..IppJobOptions::default()
+        };
+        let (request, _) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(request.windows(4).any(|w| w == 500i32.to_be_bytes()));
     }
 
     #[test]

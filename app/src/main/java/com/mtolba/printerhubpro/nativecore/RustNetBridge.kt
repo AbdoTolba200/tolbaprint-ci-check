@@ -168,7 +168,14 @@ object RustNetBridge {
          */
         val jobAccountId: String = "",
         /** Spec 43.2: IPP `job-accounting-user-id`. Same rules as [jobAccountId]. */
-        val jobAccountingUserId: String = ""
+        val jobAccountingUserId: String = "",
+        /**
+         * Spec 34.26: the margin this job asks for, in whole millimetres, already clamped to what
+         * the printer advertised by MarginPolicy. null means the user specified nothing, so no
+         * media-col margin goes out and the printer default applies. 0 is a real request and is
+         * sent as one - absent and zero are different facts.
+         */
+        val marginMm: Int? = null
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -178,6 +185,7 @@ object RustNetBridge {
                 "jobHoldUntil=$jobHoldUntil, securePrintRequested=$securePrintRequested, " +
                 "jobAccountId=${if (jobAccountId.isEmpty()) "" else "<redacted>"}, " +
                 "jobAccountingUserId=${if (jobAccountingUserId.isEmpty()) "" else "<redacted>"}, " +
+                "marginMm=${marginMm ?: "none"}, " +
                 "idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
 
@@ -1354,6 +1362,8 @@ object RustNetBridge {
             if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
             if (jobOptions.resendUncertain) put("resendUncertain", true)
             if (jobOptions.allowPlaintextDocument) put("allowPlaintextDocument", true)
+            // 34.26: sent only when the user asked for a margin; 0 travels as 0.
+            jobOptions.marginMm?.let { put("marginMm", it) }
         }.toString()
 
     fun ippPrintJob(
