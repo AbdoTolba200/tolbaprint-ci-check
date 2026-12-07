@@ -72,7 +72,10 @@ class OfficeVariantNamingTest {
             assertTrue("$name must reach a job as text, was $plan", plan is OfficePrintPlan.Plan.Text)
             val text = (plan as OfficePrintPlan.Plan.Text).text
             assertTrue("$name text must carry its own content, was: $text", text.contains(marker))
-            assertEquals(OfficePrintPlan.TEXT_NOTE, plan.jobMessage)
+            assertTrue(
+                "$name must carry the extractor's own note, was: ${plan.jobMessage}",
+                plan.jobMessage != OfficePrintPlan.TEXT_NOTE
+            )
         }
     }
 

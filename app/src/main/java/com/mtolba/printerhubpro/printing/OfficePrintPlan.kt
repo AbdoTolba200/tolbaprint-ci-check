@@ -226,7 +226,13 @@ object OfficePrintPlan {
                 "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}"
             )
         }
-        return Plan.Text(result.text, TEXT_NOTE, needsUserApproval = decided.needsUserApproval)
+        // 38.21: the extractor's own note knows what this kind gave up - a sheet's cells separated by a
+        // tab, a deck's slide order - so the job carries it; TEXT_NOTE stays for a note that is empty.
+        return Plan.Text(
+            result.text,
+            result.note.ifBlank { TEXT_NOTE },
+            needsUserApproval = decided.needsUserApproval
+        )
     }
 
     private fun extOf(name: String): String {

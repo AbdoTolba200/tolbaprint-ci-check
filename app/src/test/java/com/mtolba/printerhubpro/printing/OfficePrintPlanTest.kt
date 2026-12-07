@@ -45,7 +45,8 @@ class OfficePrintPlanTest {
         assertTrue(plan.text.contains("Totals"))
         assertTrue(plan.text.contains("Item\tTotal"))
         assertTrue(plan.text.contains("Paper\t42"))
-        assertEquals(OfficePrintPlan.TEXT_NOTE, plan.jobMessage)
+        // 38.21: the job carries the extractor's own note, which names the tab-separated cells.
+        assertEquals(DocumentTextExtractor.extract(DocumentTypeRouter.Kind.SHEET, xlsx).note, plan.jobMessage)
     }
 
     @Test
@@ -141,7 +142,9 @@ class OfficePrintPlanTest {
         assertEquals(OfficePrintPlan.TEXT_NOTE, OfficePrintPlan.noteFor(textRoute))
         val textPlan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf("application/pdf"))
         textPlan as OfficePrintPlan.Plan.Text
-        assertEquals(OfficePrintPlan.noteFor(textRoute), textPlan.jobMessage)
+        // 38.21: the screen keeps the generic sentence - it decides before the bytes are read - and the job
+        // carries the extractor's own note, which says what this kind actually gave up.
+        assertEquals(DocumentTextExtractor.extract(DocumentTypeRouter.Kind.SHEET, xlsx).note, textPlan.jobMessage)
     }
 
     @Test
