@@ -15,6 +15,31 @@ mod field_log;
 mod identity;
 mod protocol_readers;
 mod ipp;
+mod job_tracking;
+
+/// 10.3 Job Tracking: the production poll. The engine's existing Get-Job-Attributes (ipp.rs),
+/// asked once per call, and a reply that did not answer is a poll failure rather than a state.
+///
+/// This lives here rather than in job_tracking.rs because it is the one place the tracker and the
+/// transport meet: the tracker itself stays pure, which is what lets its tests drive the answers
+/// and the clock without a socket.
+pub fn poll_job_state(
+    input: crate::ipp::IppEndpointInput,
+    job_id: i32,
+    trace: &str,
+) -> job_tracking::PollAnswer {
+    let result = ipp::get_job_attributes(input, job_id, trace);
+    if result.ok && result.job_state > 0 {
+        job_tracking::PollAnswer::State(result.job_state)
+    } else {
+        let detail = if result.error.trim().is_empty() {
+            result.reason.clone()
+        } else {
+            result.error.clone()
+        };
+        job_tracking::PollAnswer::Failed(detail)
+    }
+}
 mod merge;
 mod net;
 mod pjl;
