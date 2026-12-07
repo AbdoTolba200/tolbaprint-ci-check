@@ -21,8 +21,11 @@ import java.util.zip.ZipOutputStream
  * prints the list of file names inside) while the send path treated the file as not-an-Office-file
  * and shipped the raw zip bytes to the printer. Both halves of that are what these tests pin.
  *
- * xlsb is deliberately absent from both lists: it is binary BIFF12, not the OOXML package, so there
- * is no XML part for the extractor to read and no honest text claim to make about it.
+ * xlsb is a different case and is not in the router's extension map at all: it is binary BIFF12, not the
+ * OOXML package, so there is no XML part for the extractor to read and naming it a sheet would promise
+ * text nobody can read. It is named in OfficePrintPlan.FORMATS with hasExtractor=false instead, which
+ * makes the send path refuse it openly rather than ship the raw zip bytes; XlsbLegacyVerdictTest pins
+ * that side.
  *
  * Written, not compiled, not run.
  */
@@ -105,8 +108,14 @@ class OfficeVariantNamingTest {
     }
 
     @Test
-    fun `xlsb stays out of the claim because it carries no xml part to read`() {
-        assertTrue(OfficePrintPlan.route("book.xlsb", PrinterProtocol.IPP, true, emptyList()) is OfficePrintPlan.Route.NotOffice)
+    fun `xlsb is not named as a sheet and is refused by name instead of shipped raw`() {
+        // Not a sheet: BIFF12 has no xl/worksheets part, so a sheet kind would make the router and the
+        // preview promise text the extractor cannot read.
         assertTrue(DocumentTypeRouter.plan("book.xlsb", "", ByteArray(0)).kind != DocumentTypeRouter.Kind.SHEET)
+        // And not NotOffice either. NotOffice means "not an Office file, send the bytes as they are",
+        // which is what shipped a zip of binary to the printer; the refusal names the format instead.
+        val route = OfficePrintPlan.route("book.xlsb", PrinterProtocol.IPP, true, emptyList())
+        assertTrue("an .xlsb must be a named refusal, was $route", route is OfficePrintPlan.Route.Refused)
+        assertEquals("NO_EXTRACTOR_FOR_XLSB", (route as OfficePrintPlan.Route.Refused).reason)
     }
 }

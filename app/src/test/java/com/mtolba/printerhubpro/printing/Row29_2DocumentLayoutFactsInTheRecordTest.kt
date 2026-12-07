@@ -154,6 +154,8 @@ class Row29_2DocumentLayoutFactsInTheRecordTest {
 
         val back = readNeeds(writeNeeds(record))!!.toJobNeeds()!!
         assertEquals("landscape", back.orientation)
-        assertEquals(listOf("A4", "A5"), back.pageSizes)
+        // The record stores what the needs held; toJobNeeds hands the engine the canonical form, so
+        // the same two sizes come back as "a4" and "a5" (canonicalPageSizes in PrintJobNeedsBuilder).
+        assertEquals(listOf("a4", "a5"), back.pageSizes)
     }
 }

@@ -99,7 +99,11 @@ class PrintJobNeedsBuilderTest {
                 mediaSize = "a4",
                 mediaType = "Glossy",
                 quality = "normal",
-                selectedPages = 2
+                selectedPages = 2,
+                // The record holds the orientation that was SENT, and toJobNeeds carries it: the
+                // setup's default is PORTRAIT, so a user who never touched it sends portrait. This
+                // line was missing while the conversion dropped the field; the record always had it.
+                orientation = "portrait"
             ),
             recorded.toJobNeeds()
         )

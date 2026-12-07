@@ -618,7 +618,7 @@ mod tests {
         port
     }
 
-    const FULL: &str = "<?xml version=\"1.0\"?><scan:ScanCapabilities xmlns:scan=\"http://schemas.hp.com/imaging/escl/2011/05/03\">\
+    pub(super) const FULL: &str = "<?xml version=\"1.0\"?><scan:ScanCapabilities xmlns:scan=\"http://schemas.hp.com/imaging/escl/2011/05/03\">\
 <scan:ScannerCapabilities>\
 <scan:Platen><scan:PlatenInputCaps><scan:MinWidth>0</scan:MinWidth><scan:MaxWidth>2550</scan:MaxWidth><scan:MaxHeight>3508</scan:MaxHeight>\
 <scan:SettingProfiles><scan:SettingProfile><scan:SupportedResolutions>\
@@ -763,6 +763,201 @@ mod tests {
             !ScanJobRequest::default().scan_settings_xml().contains("Feeder"),
             "the flatbed request must not ask the feeder"
         );
+    }
+
+    // ---- parity with the Kotlin tests this port replaces -------------------------------------
+    // Each of these mirrors a case the Kotlin suite asserted through ScannerCapabilityProbe.parse.
+    // They are named after what they pin, not after the Kotlin method, so the mapping in the header
+    // can point at a Rust test for every deleted Kotlin assertion.
+
+    fn range_block(x_min: i32, x_max: i32, x_step: i32, y_min: i32, y_max: i32, y_step: i32) -> String {
+        format!(
+            "<scan:ResolutionRange>\
+<scan:XResolutionRange><scan:Min>{x_min}</scan:Min><scan:Max>{x_max}</scan:Max><scan:Step>{x_step}</scan:Step></scan:XResolutionRange>\
+<scan:YResolutionRange><scan:Min>{y_min}</scan:Min><scan:Max>{y_max}</scan:Max><scan:Step>{y_step}</scan:Step></scan:YResolutionRange>\
+</scan:ResolutionRange>"
+        )
+    }
+
+    #[test]
+    fn a_platen_and_adf_answer_names_flatbed_adf_duplex_and_the_modes_it_carries() {
+        // The shapes are the Kotlin test's: Flatbed inside Platen, AdfDuplex as a flag, an empty
+        // <Color/> element, and A4 arriving inside InputSource text rather than a size element.
+        let xml = "<ScannerCapabilities><Platen><Flatbed>true</Flatbed></Platen>\
+<Adf><AdfSimplex>true</AdfSimplex><AdfDuplex>true</AdfDuplex></Adf>\
+<ColorModes><Color/><Grayscale/></ColorModes>\
+<SupportedResolutions><DiscreteResolution><XResolution>300</XResolution></DiscreteResolution></SupportedResolutions>\
+<InputSource> A4 Letter </InputSource></ScannerCapabilities>";
+        let caps = parse_capabilities(xml, "http://192.168.1.10/eSCL/ScannerCapabilities");
+        assert!(caps.available);
+        assert_eq!(caps.protocol, "eSCL/AirScan");
+        assert!(caps.flatbed);
+        assert!(caps.adf);
+        assert!(caps.duplex);
+        assert!(caps.adf_duplexer);
+        assert!(caps.resolutions_dpi.contains(&300));
+        assert!(caps.color_modes.contains(&"Color".to_string()));
+        assert!(caps.page_sizes.contains(&"A4".to_string()));
+    }
+
+    #[test]
+    fn two_progressions_intersect_on_a_coarser_progression() {
+        // X offers 100, 200, 300; Y offers 100 and 300. The shared values are 100 and 300: a step of
+        // 200, which is what the rendered range must say.
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:PlatenInputCaps>{}</scan:PlatenInputCaps></scan:ScannerCapabilities>",
+            range_block(100, 300, 100, 100, 300, 200)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.platen_resolutions.range, "100-300-200");
+    }
+
+    #[test]
+    fn an_absurd_maximum_on_both_axes_still_answers_the_shared_values() {
+        // The exact shape the Kotlin test used: 100..2000000000 by 100 against 150..2000000000 by 150.
+        // The first shared value is 300 and the walk must stop at the clamp.
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:PlatenInputCaps>{}</scan:PlatenInputCaps></scan:ScannerCapabilities>",
+            range_block(100, 2_000_000_000, 100, 150, 2_000_000_000, 150)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        let range = caps.platen_resolutions.range;
+        assert!(range.starts_with("300-"), "the first shared value must be 300: {range}");
+        let max = range
+            .split('-')
+            .nth(1)
+            .and_then(|value| value.parse::<i32>().ok())
+            .expect("a rendered range");
+        assert!(max <= MAX_PUBLISHED_DPI, "the walk passed the clamp: {range}");
+    }
+
+    #[test]
+    fn a_range_published_identically_on_both_axes_renders_min_max_step() {
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:SupportedResolutions>{}</scan:SupportedResolutions></scan:ScannerCapabilities>",
+            range_block(150, 600, 150, 150, 600, 150)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.resolution_range, "150-600-150");
+    }
+
+    #[test]
+    fn an_x_range_wider_than_y_is_intersected_down_to_y() {
+        let xml = format!(
+            "<scan:ScannerCapabilities>{}</scan:ScannerCapabilities>",
+            range_block(75, 600, 1, 150, 300, 1)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.resolution_range, "150-300");
+    }
+
+    #[test]
+    fn a_list_only_scanner_has_its_list_and_no_range() {
+        let xml = "<scan:ScannerCapabilities><scan:SupportedResolutions><scan:DiscreteResolutions>\
+<scan:DiscreteResolution><scan:XResolution>300</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:DiscreteResolution>\
+</scan:DiscreteResolutions></scan:SupportedResolutions></scan:ScannerCapabilities>";
+        let caps = parse_capabilities(xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.resolution_range, "");
+        assert_eq!(caps.resolutions_dpi, vec![300]);
+    }
+
+    #[test]
+    fn an_x_only_range_is_used_as_published() {
+        let xml = "<scan:ScannerCapabilities><scan:PlatenInputCaps>\
+<scan:XResolutionRange><scan:Min>75</scan:Min><scan:Max>600</scan:Max><scan:Step>75</scan:Step></scan:XResolutionRange>\
+</scan:PlatenInputCaps></scan:ScannerCapabilities>";
+        let caps = parse_capabilities(xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.platen_resolutions.range, "75-600-75");
+    }
+
+    #[test]
+    fn a_y_only_range_is_used_as_published() {
+        let xml = "<scan:ScannerCapabilities><scan:AdfSimplexInputCaps>\
+<scan:YResolutionRange><scan:Min>150</scan:Min><scan:Max>300</scan:Max><scan:Step>150</scan:Step></scan:YResolutionRange>\
+</scan:AdfSimplexInputCaps></scan:ScannerCapabilities>";
+        let caps = parse_capabilities(xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.adf_resolutions.range, "150-300-150");
+    }
+
+    #[test]
+    fn the_platen_and_the_feeder_are_read_separately() {
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:PlatenInputCaps>{}</scan:PlatenInputCaps>\
+<scan:AdfSimplexInputCaps>{}</scan:AdfSimplexInputCaps></scan:ScannerCapabilities>",
+            range_block(150, 600, 150, 150, 600, 150),
+            range_block(300, 600, 300, 300, 600, 300)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.platen_resolutions.range, "150-600-150");
+        assert_eq!(caps.adf_resolutions.range, "300-600-300");
+    }
+
+    #[test]
+    fn a_duplexer_publishes_its_own_block_and_it_is_kept_apart() {
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:AdfSimplexInputCaps>{}</scan:AdfSimplexInputCaps>\
+<scan:AdfDuplexInputCaps>{}</scan:AdfDuplexInputCaps></scan:ScannerCapabilities>",
+            range_block(150, 600, 150, 150, 600, 150),
+            range_block(300, 600, 300, 300, 600, 300)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.adf_resolutions.range, "150-600-150");
+        assert_eq!(caps.adf_duplex_resolutions.range, "300-600-300");
+    }
+
+    #[test]
+    fn a_scanner_with_no_per_source_block_keeps_the_document_values() {
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:SupportedResolutions>{}</scan:SupportedResolutions></scan:ScannerCapabilities>",
+            range_block(150, 600, 150, 150, 600, 150)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert!(caps.platen_resolutions.is_empty());
+        assert!(caps.adf_resolutions.is_empty());
+        assert_eq!(caps.resolution_range, "150-600-150");
+    }
+
+    #[test]
+    fn a_discrete_list_and_a_range_can_both_be_published() {
+        let xml = format!(
+            "<scan:ScannerCapabilities><scan:PlatenInputCaps>\
+<scan:DiscreteResolutions><scan:DiscreteResolution><scan:XResolution>300</scan:XResolution></scan:DiscreteResolution>\
+<scan:DiscreteResolution><scan:XResolution>600</scan:XResolution></scan:DiscreteResolution></scan:DiscreteResolutions>{}\
+</scan:PlatenInputCaps></scan:ScannerCapabilities>",
+            range_block(150, 600, 150, 150, 600, 150)
+        );
+        let caps = parse_capabilities(&xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert_eq!(caps.platen_resolutions.dpi, vec![300, 600]);
+        assert_eq!(caps.platen_resolutions.range, "150-600-150");
+    }
+
+    #[test]
+    fn a_scanner_that_publishes_no_resolution_at_all_has_no_source_values() {
+        let xml = "<scan:ScannerCapabilities><scan:PlatenInputCaps></scan:PlatenInputCaps></scan:ScannerCapabilities>";
+        let caps = parse_capabilities(xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities");
+        assert!(caps.platen_resolutions.is_empty());
+        assert_eq!(caps.platen_resolutions.range, "");
+        assert!(caps.resolutions_dpi.is_empty());
+    }
+
+    /// Catches: a capability field reaching Kotlin under a different name. The Kotlin side reads
+    /// these keys out of this JSON by name, so a rename here delivers an empty capability that reads
+    /// exactly like a device that said nothing. This is the seam the port crosses, pinned from the
+    /// Rust side; a Kotlin test pins the same JSON from the other side.
+    #[test]
+    fn the_capability_json_carries_every_key_kotlin_reads() {
+        let caps = parse_capabilities(FULL, "http://10.0.0.5:80/eSCL/ScannerCapabilities");
+        let json = serde_json::to_string(&caps).expect("the capability serializes");
+        for key in [
+            "\"available\"", "\"protocol\"", "\"sourceUrl\"", "\"resolutionsDpi\"", "\"colorModes\"",
+            "\"pageSizes\"", "\"flatbed\"", "\"adf\"", "\"duplex\"", "\"reason\"",
+            "\"colorModeTokens\"", "\"supportedFormats\"", "\"platenMaxWidth\"", "\"platenMaxHeight\"",
+            "\"adfMaxWidth\"", "\"adfMaxHeight\"", "\"adfDuplexer\"", "\"feederCapacity\"",
+            "\"resolutionRange\"", "\"platenResolutions\"", "\"adfResolutions\"", "\"adfDuplexResolutions\"",
+        ] {
+            assert!(json.contains(key), "the capability JSON is missing {key}: {json}");
+        }
+        assert!(json.contains("\"dpi\"") && json.contains("\"range\""), "a source block is missing its fields: {json}");
     }
 
     #[test]

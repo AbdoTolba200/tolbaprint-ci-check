@@ -79,9 +79,18 @@ class OfficeRouteAttemptsTest {
         assertTrue("the outcome must be recorded", repo.contains("recordOfficeRouteOutcome("))
         assertTrue("the record must be kept per printer and file", repo.contains("officeRouteOutcomes["))
         assertTrue("only a changed route is worth recording", repo.contains("?.takeIf { it.changed }"))
-        val loop = repo.lastIndexOf("for (candidate in protocols) {")
+        // Three candidate loops exist in this file, so "the last for (candidate ..." is the wrong anchor:
+        // it lands on a loop that runs after the file send. Anchor on the file-send block instead, and
+        // close it with the statement that ends that loop, so the guard fails if the recording moves out
+        // of it in either direction.
+        val files = repo.indexOf("files.forEach { file ->")
+        val loop = repo.indexOf("for (candidate in protocols) {", files)
+        val loopEnd = repo.indexOf("val finalProtocol = used", loop)
         val record = repo.indexOf("recordOfficeRouteOutcome(printer.id, file.displayName, outcome)")
-        assertTrue("the recording must sit inside the candidate loop that sends", loop >= 0 && record > loop)
+        assertTrue(
+            "the recording must sit inside the file-send candidate loop",
+            files >= 0 && loop > files && loopEnd > loop && record > loop && record < loopEnd
+        )
     }
 
     private fun source(relative: String): File {

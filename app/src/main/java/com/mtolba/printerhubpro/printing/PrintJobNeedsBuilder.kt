@@ -264,6 +264,22 @@ data class RecordedJobNeeds(
     }
 
     /**
+     * 29.2: the record's page sizes in the one form the engine compares. A size [MediaSizeKey] can
+     * name becomes its canonical key, so "A4", "a4" and "iso_a4_210x297mm" all reach the needs as
+     * "a4". A size it cannot name is kept as written rather than dropped: an unreadable size is still
+     * a size the document has, and dropping it would hide a mixed document.
+     */
+    private fun canonicalPageSizes(sizes: List<String>?): List<String> =
+        sizes.orEmpty()
+            .map { MediaSizeKey.canonical(it) ?: it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    /** 29.2: one stored size in canonical form, kept as written when it cannot be understood. */
+    private fun canonicalPageSize(size: String?): String? =
+        size?.trim()?.takeIf { it.isNotEmpty() }?.let { MediaSizeKey.canonical(it) ?: it }
+
+    /**
      * The needs a recovery plan can be built from, or null when this record cannot describe one.
      *
      * Null here is what [PrintRecoveryPlanBridge] reports as `NeedsNotRecorded`. It never invents the
@@ -277,7 +293,8 @@ data class RecordedJobNeeds(
             copies = copies,
             colorContent = colorContent,
             wantsDuplex = wantsDuplex,
-            mediaSize = mediaSize,
+            // 29.2: the stored size reaches the engine in the one form it compares in.
+            mediaSize = canonicalPageSize(mediaSize),
             mediaType = mediaType,
             quality = quality,
             selectedPages = selectedPages,
@@ -286,7 +303,15 @@ data class RecordedJobNeeds(
             // record has them, the checkpoint stores them, and the decision was built as if the file
             // had one unnamed size.
             orientation = orientation,
-            pageSizes = pageSizes ?: emptyList(),
+            // 29.2: a stored page size reaches the engine in ONE form, whichever spelling the record
+            // holds. The record is written canonical, but an older or hand-written record can hold
+            // "A4", and the engine compares page sizes to each other to decide a document is mixed
+            // (PrintDecisionEngine.kt:171). Left in two spellings, one document reads as two sizes and
+            // a mixed document reads as one - the case row 29.2 exists for, silently not firing.
+            // The same canonicalisation is applied to mediaSize, because the engine's extra-size
+            // filter compares a page size against it as text (:389): two forms there would make a
+            // document's own size look like an extra one.
+            pageSizes = canonicalPageSizes(pageSizes),
             // 32.2 / 32.3 / 29.2: the layout facts the record holds reach the engine. Absent reads as
             // unknown (null) or "not read" (empty), never as a default: no margins and no scaling mean
             // the job does not constrain them, which is exactly what an older record said.

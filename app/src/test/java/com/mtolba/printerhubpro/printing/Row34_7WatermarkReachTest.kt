@@ -35,6 +35,11 @@ class Row34_7WatermarkReachTest {
         val j = journal()
         j.begin("k", "p1")
         assertTrue(j.setPlan("k", copies = 3, pagesPerCopy = 4))
+        // The stage the printer's status answer arrives on: a job is ACCEPTED once a transport has
+        // sent it, and markPrinting only moves from there (JobCheckpointJournal.kt:536). Asking for
+        // PRINTING out of PREPARED is refused, which is the behaviour, not a gap in this test.
+        assertTrue(j.markSending("k"))
+        assertTrue(j.markAccepted("k"))
 
         // Still printing: nothing is confirmed, because the printer has not said the job is done.
         assertTrue(applyPrinterJournalEvidence(j, "k", JobStatus.PRINTING, confirmedComplete = false, evidence = "printing"))
