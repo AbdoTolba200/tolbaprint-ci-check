@@ -1,12 +1,12 @@
 package com.mtolba.printerhubpro.scan
 
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Locale
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import org.json.JSONObject
 
 /** Truthful eSCL/AirScan capability probe. It never treats _uscan discovery
  * metadata alone as scanner availability. */
 object ScannerCapabilityProbe {
+
     data class Capabilities(
         val available: Boolean,
         val protocol: String,
@@ -73,188 +73,71 @@ object ScannerCapabilityProbe {
     }
 
     /**
-     * Phase 16: eSCL is normally on port 80 (or the _uscan port). The IPP port
-     * (631/9100/515) never serves it, so try the given ports in order and
-     * return the first real answer, else the last failure reason.
+     * 16/51: eSCL is normally on port 80 (or the _uscan port). The IPP port (631/9100/515) never
+     * serves it, so the engine tries the given ports in order and answers the first real capability
+     * answer, else the last failure reason. The read and the parse are both the engine's now
+     * (escl::probe_first): Kotlin neither opens the socket nor decides what the XML means.
      */
     fun probeFirst(host: String, ports: List<Int>, timeoutMs: Int = 1500): Capabilities {
-        var last = unavailable("HOST_MISSING")
-        for (port in ports.filter { it in 1..65535 }.distinct()) {
-            val caps = probe(host, port, timeoutMs)
-            if (caps.available) return caps
-            last = caps
-        }
-        return last
+        val usable = ports.filter { it in 1..65535 }.distinct()
+        return capabilitiesFromJson(JSONObject(RustNetBridge.esclCapabilities(host, usable, timeoutMs)))
     }
 
-    private fun block(xml: String, tag: String): String =
-        Regex("""<(?:\w+:)?$tag>(.*?)</(?:\w+:)?$tag>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(xml)?.groupValues?.get(1).orEmpty()
+    /** The single-port read: the same engine call with one port, kept because callers use it. */
+    fun probe(host: String, port: Int = 80, timeoutMs: Int = 1500): Capabilities =
+        probeFirst(host, listOf(port), timeoutMs)
 
-    private fun values(xml: String, tag: String): List<String> =
-        Regex("""<(?:\w+:)?$tag>\s*([^<]+?)\s*</(?:\w+:)?$tag>""", RegexOption.IGNORE_CASE)
-            .findAll(xml).map { it.groupValues[1] }.distinct().toList()
+    /** 16/51: the parse of a capability document the caller already holds, decided in the engine. */
+    fun parse(xml: String, sourceUrl: String): Capabilities =
+        capabilitiesFromJson(JSONObject(RustNetBridge.esclCapabilitiesFromXml(xml, sourceUrl)))
 
-    private fun intOf(xml: String, tag: String): Int = values(xml, tag).firstOrNull()?.toIntOrNull() ?: 0
-
-    fun probe(host: String, port: Int = 80, timeoutMs: Int = 1500): Capabilities {
-        val cleanHost = host.trim()
-        if (cleanHost.isBlank()) return unavailable("HOST_MISSING")
-        val safePort = port.coerceIn(1, 65535)
-        val url = "http://$cleanHost:$safePort/eSCL/ScannerCapabilities"
-        return runCatching {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs.coerceIn(250, 10_000)
-                readTimeout = timeoutMs.coerceIn(250, 10_000)
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/xml,text/xml")
-                instanceFollowRedirects = false
-            }
-            try {
-                val response = connection
-                if (response.responseCode !in 200..299) return@runCatching unavailable("HTTP_${response.responseCode}")
-                parse(response.inputStream.bufferedReader().use { it.readText() }, url)
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrElse { unavailable(it.javaClass.simpleName.uppercase(Locale.US)) }
-    }
-
-    fun parse(xml: String, sourceUrl: String): Capabilities {
-        val text = xml.trim()
-        if (text.isBlank()) return unavailable("EMPTY_RESPONSE")
-        val resolutions = Regex(
-            """<(?:\w+:)?(?:DiscreteResolution|Resolution)[^>]*>\s*(?:<(?:\w+:)?XResolution>)?(\d+)""",
-            RegexOption.IGNORE_CASE
-        )
-            .findAll(text).mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }.distinct().sorted().toList()
-        val modes = listOf("BlackAndWhite", "Grayscale", "Color", "RGB", "Gray")
-            .filter { text.contains(it, ignoreCase = true) }
-        val sizes = listOf("A4", "A5", "Letter", "Legal")
-            .filter { text.contains(it, ignoreCase = true) }
-        val adf = text.contains("Adf", true) || text.contains("Feeder", true)
-        val flatbed = text.contains("Flatbed", true)
-        val duplex = text.contains("Duplex", true) || text.contains("TwoSided", true)
+    /**
+     * The engine's capability answer as the Kotlin value the plan consumes. Every field is read by
+     * name: a key renamed on the engine side arrives here as the field's default, so the seam test in
+     * ScannerCapabilitySeamTest pins the actual JSON the engine returns rather than a hand-built one.
+     */
+    fun capabilitiesFromJson(json: JSONObject): Capabilities {
         return Capabilities(
-            available = true,
-            protocol = "eSCL/AirScan",
-            sourceUrl = sourceUrl,
-            resolutionsDpi = resolutions,
-            colorModes = modes,
-            pageSizes = sizes,
-            flatbed = flatbed,
-            adf = adf,
-            duplex = duplex,
-            reason = "ScannerCapabilities response received",
-            colorModeTokens = values(text, "ColorMode"),
-            supportedFormats = (values(text, "DocumentFormat") + values(text, "DocumentFormatExt")).distinct(),
-            platenMaxWidth = intOf(block(text, "PlatenInputCaps"), "MaxWidth"),
-            platenMaxHeight = intOf(block(text, "PlatenInputCaps"), "MaxHeight"),
-            adfMaxWidth = intOf(block(text, "AdfSimplexInputCaps"), "MaxWidth"),
-            adfMaxHeight = intOf(block(text, "AdfSimplexInputCaps"), "MaxHeight"),
-            adfDuplexer = text.contains("AdfDuplexInputCaps", true) || text.contains("<AdfDuplex>true", true) ||
-                Regex("""<(?:\w+:)?AdfDuplex>\s*true""", RegexOption.IGNORE_CASE).containsMatchIn(text),
-            feederCapacity = intOf(text, "FeederCapacity"),
-            resolutionRange = documentResolutions(text).range,
-            platenResolutions = sourceResolutions(block(text, "PlatenInputCaps")),
-            adfResolutions = sourceResolutions(adfBlock(text)),
-            adfDuplexResolutions = sourceResolutions(block(text, "AdfDuplexInputCaps"))
+            available = json.optBoolean("available", false),
+            protocol = json.optString("protocol"),
+            sourceUrl = json.optString("sourceUrl"),
+            resolutionsDpi = json.optJSONArray("resolutionsDpi").intList(),
+            colorModes = json.optJSONArray("colorModes").stringList(),
+            pageSizes = json.optJSONArray("pageSizes").stringList(),
+            flatbed = json.optBoolean("flatbed", false),
+            adf = json.optBoolean("adf", false),
+            duplex = json.optBoolean("duplex", false),
+            reason = json.optString("reason"),
+            colorModeTokens = json.optJSONArray("colorModeTokens").stringList(),
+            supportedFormats = json.optJSONArray("supportedFormats").stringList(),
+            platenMaxWidth = json.optInt("platenMaxWidth", 0),
+            platenMaxHeight = json.optInt("platenMaxHeight", 0),
+            adfMaxWidth = json.optInt("adfMaxWidth", 0),
+            adfMaxHeight = json.optInt("adfMaxHeight", 0),
+            adfDuplexer = json.optBoolean("adfDuplexer", false),
+            feederCapacity = json.optInt("feederCapacity", 0),
+            resolutionRange = json.optString("resolutionRange"),
+            platenResolutions = sourceResolutionsFrom(json.optJSONObject("platenResolutions")),
+            adfResolutions = sourceResolutionsFrom(json.optJSONObject("adfResolutions")),
+            adfDuplexResolutions = sourceResolutionsFrom(json.optJSONObject("adfDuplexResolutions"))
         )
     }
 
-    /** The ADF's capability block. Simplex first: a duplexer publishes both. */
-    private fun adfBlock(text: String): String =
-        block(text, "AdfSimplexInputCaps").ifBlank { block(text, "AdfInputCaps") }
-
-    /** The document-wide range, for a scanner that publishes no per-source resolutions. */
-    private fun documentResolutions(text: String): SourceResolutions {
-        val offered = offeredValues(text) ?: return SourceResolutions()
-        if (offered.isEmpty()) return SourceResolutions(emptyList(), ScanBounds.RANGE_NONE)
-        return SourceResolutions(emptyList(), renderRange(offered))
+    private fun sourceResolutionsFrom(json: JSONObject?): SourceResolutions {
+        if (json == null) return SourceResolutions()
+        return SourceResolutions(
+            dpi = json.optJSONArray("dpi").intList(),
+            range = json.optString("range")
+        )
     }
 
-    /**
-     * 16a7: the resolutions one input source publishes. A discrete list is read as-is. A range is
-     * turned into the values it actually offers, so a range that is not a regular progression is
-     * reported as a list rather than as a step it does not have.
-     */
-    private fun sourceResolutions(block: String): SourceResolutions {
-        if (block.isBlank()) return SourceResolutions()
-        val discrete = DISCRETE_RESOLUTION.findAll(block)
-            .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
-            .distinct().sorted().toList()
-        val offered = offeredValues(block) ?: return SourceResolutions(discrete, "")
-        if (offered.isEmpty()) return SourceResolutions(discrete, ScanBounds.RANGE_NONE)
-        // Two progressions intersect on one progression or on nothing, so this always renders.
-        return SourceResolutions(discrete, renderRange(offered))
+    private fun org.json.JSONArray?.intList(): List<Int> {
+        val array = this ?: return emptyList()
+        return (0 until array.length()).map { index -> array.optInt(index) }
     }
 
-    private val DISCRETE_RESOLUTION = Regex(
-        "<(?:\\w+:)?(?:DiscreteResolution|Resolution)[^>]*>\\s*(?:<(?:\\w+:)?XResolution>)?(\\d+)",
-        RegexOption.IGNORE_CASE
-    )
-
-    /**
-     * 16a7: the values both axes offer. Testing candidates is the only correct intersection:
-     * X 100-600 step 100 and Y 150-600 step 150 share 300 and 600 only, while intersecting the min,
-     * max and step by arithmetic would claim 150 and 450 as well.
-     *
-     * 16a8: the candidates are generated from the coarser axis and stopped at
-     * [ScanBounds.MAX_PUBLISHED_DPI], never walked over `min..max`. A LAN device that publishes
-     * `Max 2000000000` used to make this allocate two billion integers while only reading
-     * capabilities.
-     */
-    private fun offeredValues(block: String): List<Int>? {
-        val x = axisRange(block, "XResolutionRange")
-        val y = axisRange(block, "YResolutionRange")
-        if (x == null && y == null) return null
-        val driver = listOfNotNull(x, y).maxByOrNull { it.step } ?: return null
-        val other = if (driver === x) y else x
-        val high = minOf(driver.max, ScanBounds.MAX_PUBLISHED_DPI)
-        return generateSequence(driver.min) { it + driver.step }
-            .takeWhile { it <= high }
-            .filter { v -> other == null || other.offers(v) }
-            .toList()
+    private fun org.json.JSONArray?.stringList(): List<String> {
+        val array = this ?: return emptyList()
+        return (0 until array.length()).map { index -> array.optString(index) }
     }
-
-    /**
-     * Renders a progression as "min-max" or "min-max-step". The blank branch is a guard, not a path:
-     * the intersection of two progressions is itself a progression, so the caller only ever sees a
-     * rendered range or [ScanBounds.RANGE_NONE].
-     */
-    private fun renderRange(values: List<Int>): String {
-        if (values.isEmpty()) return ""
-        if (values.size == 1) return "${values[0]}-${values[0]}"
-        val step = values[1] - values[0]
-        if (step <= 0 || values.zipWithNext().any { (a, b) -> b - a != step }) return ""
-        return if (step == 1) "${values.first()}-${values.last()}" else "${values.first()}-${values.last()}-$step"
-    }
-
-    private data class AxisRange(val min: Int, val max: Int, val step: Int) {
-        fun offers(value: Int): Boolean = value in min..max && (value - min) % step == 0
-    }
-
-    private fun axisRange(text: String, element: String): AxisRange? {
-        val body = Regex(
-            "<(?:\\w+:)?$element[^>]*>(.*?)</(?:\\w+:)?$element>",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        ).find(text)?.groupValues?.getOrNull(1) ?: return null
-        val min = intOf(body, "Min").takeIf { it > 0 } ?: return null
-        val max = intOf(body, "Max").takeIf { it > 0 } ?: return null
-        val step = intOf(body, "Step").takeIf { it > 0 } ?: 1
-        return AxisRange(min, max, step)
-    }
-
-    private fun unavailable(reason: String) = Capabilities(
-        available = false,
-        protocol = "",
-        sourceUrl = "",
-        resolutionsDpi = emptyList(),
-        colorModes = emptyList(),
-        pageSizes = emptyList(),
-        flatbed = false,
-        adf = false,
-        duplex = false,
-        reason = reason
-    )
 }

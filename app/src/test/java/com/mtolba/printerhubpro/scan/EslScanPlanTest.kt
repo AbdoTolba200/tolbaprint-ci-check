@@ -1,9 +1,13 @@
 package com.mtolba.printerhubpro.scan
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class EslScanPlanTest {
     private val realisticCaps = """
         <scan:ScannerCapabilities xmlns:scan="x" xmlns:pwg="y">
@@ -21,7 +25,13 @@ class EslScanPlanTest {
         </scan:ScannerCapabilities>
     """.trimIndent()
 
-    private val caps = ScannerCapabilityProbe.parse(realisticCaps, "http://10.0.0.9:80/eSCL/ScannerCapabilities")
+    /**
+     * 16/51: the parse of [realisticCaps] runs in the engine; this is the JSON the engine produced for
+     * exactly that document, captured from the Rust parse. The plan assertions below are unchanged.
+     */
+    private val caps = ScannerCapabilityProbe.capabilitiesFromJson(
+        JSONObject("""{"available":true,"protocol":"eSCL/AirScan","sourceUrl":"http://10.0.0.9:80/eSCL/ScannerCapabilities","resolutionsDpi":[200,300],"colorModes":["Grayscale","Color","RGB","Gray"],"pageSizes":[],"flatbed":false,"adf":true,"duplex":true,"reason":"ScannerCapabilities response received","colorModeTokens":["RGB24","Grayscale8"],"supportedFormats":["application/pdf","image/jpeg"],"platenMaxWidth":2550,"platenMaxHeight":3507,"adfMaxWidth":2550,"adfMaxHeight":4200,"adfDuplexer":true,"feederCapacity":35,"resolutionRange":"","platenResolutions":{"dpi":[200,300],"range":""},"adfResolutions":{"dpi":[],"range":""},"adfDuplexResolutions":{"dpi":[],"range":""}}""")
+    )
 
     @Test fun `structured capability fields come from real elements`() {
         assertEquals(2550, caps.platenMaxWidth)

@@ -4,68 +4,38 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * 16/51: the XML cases this file used to parse are pinned in the engine now, one Rust test each -
+ * a_range_published_identically_on_both_axes_renders_min_max_step, an_x_range_wider_than_y_is_intersected_down_to_y,
+ * a_list_only_scanner_has_its_list_and_no_range. What stays here is the plan decision that consumes the
+ * parsed range, on a capability value built by hand.
+ */
 class ScannerRangeTest {
 
-    private fun capsFor(xml: String) = ScannerCapabilityProbe.parse(xml, "http://10.0.0.9:80/eSCL/ScannerCapabilities")
-
-    @Test
-    fun `a published range is rendered min-max-step`() {
-        val caps = capsFor(
-            """
-            <scan:ScannerCapabilities>
-              <scan:SupportedResolutions><scan:ResolutionRange>
-                <scan:XResolutionRange><scan:Min>150</scan:Min><scan:Max>600</scan:Max><scan:Normal>300</scan:Normal><scan:Step>150</scan:Step></scan:XResolutionRange>
-                <scan:YResolutionRange><scan:Min>150</scan:Min><scan:Max>600</scan:Max><scan:Normal>300</scan:Normal><scan:Step>150</scan:Step></scan:YResolutionRange>
-              </scan:ResolutionRange></scan:SupportedResolutions>
-            </scan:ScannerCapabilities>
-            """.trimIndent()
+    private fun capsWithRange(range: String, dpi: List<Int> = emptyList()) =
+        ScannerCapabilityProbe.Capabilities(
+            available = true,
+            protocol = "eSCL/AirScan",
+            sourceUrl = "http://10.0.0.9:80/eSCL/ScannerCapabilities",
+            resolutionsDpi = dpi,
+            colorModes = emptyList(),
+            pageSizes = emptyList(),
+            flatbed = false,
+            adf = false,
+            duplex = false,
+            reason = "ScannerCapabilities response received",
+            resolutionRange = range,
+            platenResolutions = ScannerCapabilityProbe.SourceResolutions(dpi = dpi, range = range)
         )
-        assertEquals("150-600-150", caps.resolutionRange)
-    }
-
-    @Test
-    fun `x and y are intersected`() {
-        val caps = capsFor(
-            """
-            <scan:ScannerCapabilities>
-              <scan:ResolutionRange>
-                <scan:XResolutionRange><scan:Min>75</scan:Min><scan:Max>600</scan:Max><scan:Step>1</scan:Step></scan:XResolutionRange>
-                <scan:YResolutionRange><scan:Min>150</scan:Min><scan:Max>300</scan:Max><scan:Step>1</scan:Step></scan:YResolutionRange>
-              </scan:ResolutionRange>
-            </scan:ScannerCapabilities>
-            """.trimIndent()
-        )
-        assertEquals("150-300", caps.resolutionRange)
-    }
-
-    @Test
-    fun `a list-only scanner has no range`() {
-        val caps = capsFor(
-            """
-            <scan:ScannerCapabilities><scan:SupportedResolutions><scan:DiscreteResolutions>
-              <scan:DiscreteResolution><scan:XResolution>300</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:DiscreteResolution>
-            </scan:DiscreteResolutions></scan:SupportedResolutions></scan:ScannerCapabilities>
-            """.trimIndent()
-        )
-        assertEquals("", caps.resolutionRange)
-        assertEquals(listOf(300), caps.resolutionsDpi)
-    }
 
     @Test
     fun `the planned dpi respects the published step`() {
-        val caps = capsFor(
-            """
-            <scan:ScannerCapabilities>
-              <scan:ResolutionRange>
-                <scan:XResolutionRange><scan:Min>150</scan:Min><scan:Max>600</scan:Max><scan:Step>150</scan:Step></scan:XResolutionRange>
-              </scan:ResolutionRange>
-            </scan:ScannerCapabilities>
-            """.trimIndent()
-        )
+        val caps = capsWithRange("150-600-150")
         val plan = EslScanPlan.plannedScan(EslScanPlan.Request(resolutionDpi = 500), caps)
         assertTrue(plan is ScanBounds.Plan.Approved)
         val approved = plan as ScanBounds.Plan.Approved
         assertEquals(450, approved.dpi)
         assertEquals(500, approved.adjustedFrom)
     }
+
 }

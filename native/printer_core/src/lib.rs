@@ -61,10 +61,6 @@ mod pjl;
 mod snmp;
 mod snmp_keys;
 mod snmp_v3;
-// eSCL capability read (16/51): the HTTP GET and the XML parse. Unreachable until the Kotlin
-// ScannerCapabilityProbe calls it: no FFI entry is registered yet, so nothing can reach it by
-// accident. Delete this attribute in the commit that registers the entry point.
-#[allow(dead_code)]
 mod escl;
 
 use capabilities::models::*;
@@ -567,6 +563,49 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             "commonName": identity.common_name,
             "organization": identity.organization
         }));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// 16/51: the eSCL capability answer for one host, trying the given ports in order. The GET and the
+/// XML parse both run here; Kotlin marshals and nothing else. An answer with `available: false` and a
+/// reason is a device that said nothing, which is not the same as an exception.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeEsclCapabilities(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    ports: JString,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host = to_rust_string(env, host);
+        let ports_text = to_rust_string(env, ports);
+        let ports: Vec<i32> = ports_text
+            .split(',')
+            .filter_map(|part| part.trim().parse::<i32>().ok())
+            .collect();
+        let timeout = std::time::Duration::from_millis(if timeout_ms <= 0 { 1500 } else { timeout_ms as u64 });
+        let capabilities = escl::probe_first(&host, &ports, timeout);
+        let json = safe_json_string(json!(capabilities));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// 16/51: the same parse for an XML document the caller already holds. Separate from the network read
+/// so a caller with bytes in hand does not open a socket to decide what they say.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeEsclCapabilitiesFromXml(
+    mut env: JNIEnv,
+    _class: JClass,
+    xml: JString,
+    source_url: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let xml = to_rust_string(env, xml);
+        let source_url = to_rust_string(env, source_url);
+        let capabilities = escl::parse_capabilities(&xml, &source_url);
+        let json = safe_json_string(json!(capabilities));
         env.new_string(json).unwrap().into_raw()
     })
 }

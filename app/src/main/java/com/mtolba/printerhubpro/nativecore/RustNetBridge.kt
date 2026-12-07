@@ -493,6 +493,8 @@ object RustNetBridge {
     private external fun nativeDisplayBrand(identityText: String): String
     private external fun nativePjlModelFromReply(response: String): String
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
+    private external fun nativeEsclCapabilities(host: String, ports: String, timeoutMs: Int): String
+    private external fun nativeEsclCapabilitiesFromXml(xml: String, sourceUrl: String): String
     private external fun nativeTlsIdentityOf(host: String, port: Int, timeoutMs: Int): String
     private external fun nativeAnalyzeIdentity(input: String): String
     private external fun nativeDeviceKindKey(inputJson: String): String
@@ -857,6 +859,22 @@ object RustNetBridge {
         } catch (error: Exception) {
             throw IllegalStateException("Rust TLS identity read failed: ${error.message}", error)
         }
+    }
+
+    /**
+     * 16/51: the eSCL capability answer for [host], trying [ports] in order. The network read and the
+     * XML parse are the engine's (escl::probe_first). An answer with available=false and a reason is
+     * the honest result of a device that said nothing - it is not an exception and not a default.
+     */
+    fun esclCapabilities(host: String, ports: List<Int>, timeoutMs: Int = 1500): String {
+        requireRuntimeActive()
+        return nativeEsclCapabilities(host, ports.joinToString(","), timeoutMs)
+    }
+
+    /** 16/51: the same parse for capability XML the caller already holds. */
+    fun esclCapabilitiesFromXml(xml: String, sourceUrl: String): String {
+        requireRuntimeActive()
+        return nativeEsclCapabilitiesFromXml(xml, sourceUrl)
     }
 
     fun classifyEndpoint(
