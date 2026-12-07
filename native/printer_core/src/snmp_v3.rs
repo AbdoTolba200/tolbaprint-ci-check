@@ -524,6 +524,144 @@ fn exchange_failure(error: &std::io::Error) -> String {
 /// The two steps are the Kotlin's: discovery is noAuthNoPriv with an empty engine id, because the
 /// localized key cannot exist before the engine id is known; the identity request then carries the
 /// key localized against that engine id and the HMAC over the message with the auth field zeroed.
+/// Why a credentialed v3 probe may not run. Named rather than boolean, so the reason a printer's
+/// identity was not read can be logged as which condition failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialRefusal {
+    NotPrivateLan,
+    NoPrinterEvidence,
+}
+
+impl CredentialRefusal {
+    pub fn reason(&self) -> &'static str {
+        match self {
+            CredentialRefusal::NotPrivateLan => {
+                "SNMP v3 refused: host is not on the private LAN"
+            }
+            CredentialRefusal::NoPrinterEvidence => {
+                "SNMP v3 refused: host has shown no printer evidence (no IPP, 631 or 9100 answer)"
+            }
+        }
+    }
+}
+
+/// What a host has already shown about itself. `ports` are the ports this scan saw open; `band` is
+/// the fingerprint verdict when one has been reached.
+#[derive(Debug, Clone, Default)]
+pub struct PrinterEvidence {
+    pub ports: Vec<u16>,
+    pub band: Option<crate::discovery::fingerprint::Band>,
+}
+
+/// §51.9: who may receive a v3 credential.
+///
+/// authNoPriv is not encrypted: the user name travels in the clear and the auth parameter is an HMAC
+/// keyed by the localized key, which is an offline guessing oracle for anyone who collects it. So the
+/// credential goes only to a host that is both on the private LAN and has already shown it is a
+/// printer. Unauthenticated SNMP is untouched by this rule: identification stays as broad as it is.
+///
+/// The LAN test is `PrivateNetworkGuard.isPrivateLanHost`'s, rule for rule, including its refusal of
+/// loopback: this device is never a printer.
+pub fn credential_access(host: &str, evidence: &PrinterEvidence) -> Result<(), CredentialRefusal> {
+    if !is_private_lan_host(host) {
+        return Err(CredentialRefusal::NotPrivateLan);
+    }
+    let band_says_printer = matches!(
+        evidence.band,
+        Some(crate::discovery::fingerprint::Band::PrinterCandidate)
+            | Some(crate::discovery::fingerprint::Band::ConfirmedPrinter)
+    );
+    let port_says_printer = evidence.ports.iter().any(|port| *port == 631 || *port == 9100);
+    // An answer this scan already recorded counts too: the probe notes every decoded answer under
+    // host:port, so a printer that answered IPP has shown itself even when the caller passes no ports.
+    let answered = [631u16, 9100u16]
+        .iter()
+        .chain(evidence.ports.iter())
+        .any(|port| {
+            let kind = crate::discovery::fingerprint_answers::kind_for(host, *port);
+            !kind.is_empty() && kind != "None"
+        });
+    if band_says_printer || port_says_printer || answered {
+        Ok(())
+    } else {
+        Err(CredentialRefusal::NoPrinterEvidence)
+    }
+}
+
+fn is_private_lan_host(raw_host: &str) -> bool {
+    let host = raw_host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    if let Some(octets) = parse_ipv4(&host) {
+        return matches!(
+            octets,
+            [10, ..] | [172, 16..=31, ..] | [192, 168, ..] | [169, 254, ..]
+        );
+    }
+    if host.contains(':') {
+        let bare = host.split('%').next().unwrap_or("");
+        if bare == "::1" {
+            return false;
+        }
+        let first = bare.split(':').next().unwrap_or("");
+        if first.is_empty() {
+            return false;
+        }
+        return match u16::from_str_radix(first, 16) {
+            Ok(word) => (word & 0xFE00) == 0xFC00 || (word & 0xFFC0) == 0xFE80,
+            Err(_) => false,
+        };
+    }
+    if host == "localhost" {
+        return false;
+    }
+    if host.ends_with(".local") || host.ends_with(".lan") || host.ends_with(".home.arpa") {
+        return true;
+    }
+    !host.contains('.')
+}
+
+fn parse_ipv4(host: &str) -> Option<[u8; 4]> {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut out = [0u8; 4];
+    for (index, part) in parts.iter().enumerate() {
+        if part.is_empty() || part.len() > 3 {
+            return None;
+        }
+        out[index] = part.parse::<u8>().ok()?;
+    }
+    Some(out)
+}
+
+/// The gated entry the bridge calls: the same exchange as [`probe`], refused before any datagram when
+/// the host has not earned a credential.
+pub fn probe_guarded(
+    host: &str,
+    credentials: &SnmpV3Credentials,
+    timeout_ms: i32,
+    port: i32,
+    evidence: &PrinterEvidence,
+) -> SnmpV3Result {
+    match credential_access(host, evidence) {
+        Ok(()) => probe(host, credentials, timeout_ms, port),
+        Err(refusal) => SnmpV3Result {
+            ok: false,
+            engine_id: String::new(),
+            values: Vec::new(),
+            reason: refusal.reason().to_string(),
+        },
+    }
+}
+
 pub fn probe(host: &str, credentials: &SnmpV3Credentials, timeout_ms: i32, port: i32) -> SnmpV3Result {
     if !credentials.is_usable() {
         return SnmpV3Result {
@@ -653,6 +791,7 @@ pub fn probe(host: &str, credentials: &SnmpV3Credentials, timeout_ms: i32, port:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::discovery::fingerprint::Band;
 
     fn hex_of(bytes: &[u8]) -> String {
         hex(bytes)
@@ -964,6 +1103,136 @@ mod tests {
         assert_eq!(from_hex("8000ff"), vec![0x80, 0x00, 0xff]);
         assert_eq!(from_hex(""), Vec::<u8>::new());
         assert_eq!(from_hex("zz"), Vec::<u8>::new());
+    }
+
+    // ------------------------------------------------------------ the credential gate
+
+    fn evidence(ports: &[u16], band: Option<Band>) -> PrinterEvidence {
+        PrinterEvidence {
+            ports: ports.to_vec(),
+            band,
+        }
+    }
+
+    /// Catches: a gate that reads a public address, loopback or a bare hostname as "the LAN", which
+    /// would let a credential leave for a host this device has no business talking to.
+    #[test]
+    fn only_a_private_lan_host_may_receive_a_credential() {
+        let open = evidence(&[9100], None);
+        for private in ["192.168.1.20", "10.0.0.5", "172.16.4.4", "172.31.255.1", "169.254.3.3", "hp-office.local", "printer", "[fd00::5]", "fe80::1%wlan0"] {
+            assert_eq!(
+                credential_access(private, &open),
+                Ok(()),
+                "{private} is on the private LAN and has printer evidence"
+            );
+        }
+        for public in ["8.8.8.8", "172.32.0.1", "192.169.1.1", "127.0.0.1", "::1", "localhost", "printer.example.com", "", "   "] {
+            assert_eq!(
+                credential_access(public, &open),
+                Err(CredentialRefusal::NotPrivateLan),
+                "{public} must never receive a credential"
+            );
+        }
+    }
+
+    /// Catches: the gate being satisfied by "the host answered something", which is the shape that
+    /// leaks the user name and the HMAC to a web server on the LAN.
+    #[test]
+    fn printer_evidence_is_a_print_port_a_band_or_a_recorded_answer() {
+        let private = "192.168.1.20";
+        assert_eq!(
+            credential_access(private, &evidence(&[631], None)),
+            Ok(()),
+            "631 is an IPP port"
+        );
+        assert_eq!(
+            credential_access(private, &evidence(&[9100], None)),
+            Ok(()),
+            "9100 is a print port"
+        );
+        assert_eq!(
+            credential_access(private, &evidence(&[80, 443, 161], None)),
+            Err(CredentialRefusal::NoPrinterEvidence),
+            "a web page and an SNMP port are not printer evidence"
+        );
+        assert_eq!(
+            credential_access(private, &evidence(&[], Some(Band::PrinterCandidate))),
+            Ok(()),
+            "a candidate band is printer evidence"
+        );
+        assert_eq!(
+            credential_access(private, &evidence(&[], Some(Band::ConfirmedPrinter))),
+            Ok(()),
+            "a confirmed band is printer evidence"
+        );
+        assert_eq!(
+            credential_access(private, &evidence(&[], Some(Band::UnknownDevice))),
+            Err(CredentialRefusal::NoPrinterEvidence),
+            "an unknown band is not printer evidence"
+        );
+    }
+
+    /// Catches: a refusal that reads as "no identity" instead of naming the condition, which is the
+    /// message that costs an hour of someone's day.
+    #[test]
+    fn a_refusal_names_the_condition_that_failed() {
+        let refused_public = probe_guarded(
+            "8.8.8.8",
+            &SnmpV3Credentials {
+                user: "operator".to_string(),
+                auth_protocol: crate::snmp_keys::AuthProtocol::Sha1,
+                auth_passphrase: "authpass1".to_string(),
+            },
+            200,
+            161,
+            &evidence(&[9100], None),
+        );
+        assert_eq!(
+            refused_public.reason,
+            "SNMP v3 refused: host is not on the private LAN"
+        );
+        assert!(!refused_public.ok);
+
+        let refused_evidence = probe_guarded(
+            "192.168.1.20",
+            &SnmpV3Credentials {
+                user: "operator".to_string(),
+                auth_protocol: crate::snmp_keys::AuthProtocol::Sha1,
+                auth_passphrase: "authpass1".to_string(),
+            },
+            200,
+            161,
+            &evidence(&[80], None),
+        );
+        assert_eq!(
+            refused_evidence.reason,
+            "SNMP v3 refused: host has shown no printer evidence (no IPP, 631 or 9100 answer)"
+        );
+    }
+
+    /// Catches: a gate that decides after the socket is open, which is the whole leak with a nicer
+    /// log line. A refused probe must send nothing at all.
+    #[test]
+    fn a_refused_probe_sends_no_datagram() {
+        let device = spawn_device(vec![]);
+        let credentials = SnmpV3Credentials {
+            user: "operator".to_string(),
+            auth_protocol: crate::snmp_keys::AuthProtocol::Sha1,
+            auth_passphrase: "authpass1".to_string(),
+        };
+        // Loopback is refused by the LAN rule, and the device is listening on it: if the gate ran
+        // after the socket, this datagram would arrive.
+        let refused = probe_guarded("127.0.0.1", &credentials, 300, device.port as i32, &evidence(&[9100], None));
+        assert_eq!(
+            refused.reason,
+            "SNMP v3 refused: host is not on the private LAN"
+        );
+        let seen = device.handle.join().expect("the fake device thread ends");
+        assert!(
+            seen.is_empty(),
+            "a refused probe sent {} datagram(s) to the device",
+            seen.len()
+        );
     }
 
     // ------------------------------------------------------------ the exchange

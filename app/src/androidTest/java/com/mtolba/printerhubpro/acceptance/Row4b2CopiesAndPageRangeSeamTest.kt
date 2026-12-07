@@ -10,7 +10,7 @@ import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.printing.buildIppJobAttributePlan
-import com.mtolba.printerhubpro.printing.effectivePageRange
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.printing.ippCopiesDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,7 +52,7 @@ class Row4b2CopiesAndPageRangeSeamTest {
     @Test
     fun aFilteredDocumentRewritesThePayloadAndThePlanThenCarriesNoRange() {
         // A pre-filtered document IS the selection: the range must not travel twice.
-        val range = effectivePageRange(
+        val range = RustNetBridge.effectivePageRange(
             hasPreparedFilteredDocument = true,
             pageRangeText = "2-3",
             payloadPageRange = "2-3"
@@ -64,7 +64,7 @@ class Row4b2CopiesAndPageRangeSeamTest {
 
     @Test
     fun anUnfilteredDocumentKeepsItsRangeOnTheAttribute() {
-        val range = effectivePageRange(
+        val range = RustNetBridge.effectivePageRange(
             hasPreparedFilteredDocument = false,
             pageRangeText = "1-5",
             payloadPageRange = "1-5"

@@ -1,6 +1,8 @@
 package com.mtolba.printerhubpro.nativecore
 
 import android.util.Log
+import com.mtolba.printerhubpro.network.SnmpV3Credentials
+import com.mtolba.printerhubpro.network.SnmpV3Result
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -603,6 +605,16 @@ object RustNetBridge {
         requestTraceId: String,
         timeoutMs: Int
     ): String
+    private external fun nativeSnmpV3Probe(
+        host: String,
+        user: String,
+        authProtocol: String,
+        authPassphrase: String,
+        timeoutMs: Int,
+        port: Int,
+        evidencePorts: String,
+        band: String
+    ): String
     private external fun nativePjlProbe(
         host: String,
         port: Int,
@@ -886,6 +898,54 @@ object RustNetBridge {
             timeoutMs = timeoutMs
         )
         return parseSnmpResult(rawJson, host, community, traceId)
+    }
+
+    /**
+     * §51.9 SNMP v3 identity read, through the engine.
+     *
+     * The result is the same shape [com.mtolba.printerhubpro.network.SnmpV3Client.probe] returns,
+     * because for one release both paths exist and the caller must not have to know which one
+     * answered. This one throws when the engine is not loaded, like every other bridged reader: a
+     * v3 probe that cannot run must not read as "the printer has no identity".
+     */
+    fun snmpV3Probe(
+        host: String,
+        credentials: SnmpV3Credentials,
+        evidencePorts: List<Int> = emptyList(),
+        band: String = "",
+        timeoutMs: Int = 1500,
+        port: Int = 161,
+        requestTraceId: String = ""
+    ): SnmpV3Result {
+        requireRuntimeActive()
+        val rawJson = nativeSnmpV3Probe(
+            host = host,
+            user = credentials.user,
+            authProtocol = credentials.authProtocol.name,
+            authPassphrase = credentials.authPassphrase,
+            timeoutMs = timeoutMs,
+            port = port,
+            evidencePorts = evidencePorts.joinToString(","),
+            band = band
+        )
+        return parseSnmpV3Result(rawJson)
+    }
+
+    /** The four fields the engine emits, read by name. A missing field is empty, never invented. */
+    private fun parseSnmpV3Result(rawJson: String): SnmpV3Result {
+        val obj = runCatching { JSONObject(rawJson) }.getOrElse {
+            return SnmpV3Result(reason = "SNMP v3 engine returned no readable JSON")
+        }
+        val values = linkedMapOf<String, String>()
+        obj.optJSONObject("values")?.let { map ->
+            map.keys().forEach { key -> values[key] = map.optString(key, "") }
+        }
+        return SnmpV3Result(
+            ok = obj.optBoolean("ok", false),
+            engineId = obj.optString("engineId", ""),
+            values = values,
+            reason = obj.optString("reason", "")
+        )
     }
 
     fun pjlProbe(

@@ -81,6 +81,7 @@ use discovery::discovery_result::DiscoveredDevice;
 use merge::MergedCapabilityStatusResult;
 use protocol_readers::{pjl_model_from_reply, tls_subject_identity};
 use snmp_v3::{from_hex, get_request, parse_response_json};
+pub use snmp_keys::AuthProtocol;
 use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
@@ -1025,6 +1026,84 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 "traceRequestId": trace_id,
                 "host": host_value,
                 "community": community_value
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// The auth protocol as the settings screen stores it. An unknown name is refused rather than
+/// read as `NONE`: a request that asked for authentication must never go out unauthenticated
+/// because a spelling changed on one side of the bridge.
+pub fn snmp_v3_auth_protocol(name: &str) -> Option<snmp_keys::AuthProtocol> {
+    match name.trim().to_ascii_uppercase().as_str() {
+        "" | "NONE" => Some(snmp_keys::AuthProtocol::None),
+        "MD5" => Some(snmp_keys::AuthProtocol::Md5),
+        "SHA1" => Some(snmp_keys::AuthProtocol::Sha1),
+        _ => None,
+    }
+}
+
+/// §51.9 SNMP v3 identity read. The BER writer, the key localization and the two-step exchange are
+/// the engine's (`snmp_v3.rs`); this is only the door Kotlin knocks on, so the app stops carrying a
+/// second SNMP encoder and a second copy of the RFC 3414 rules.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSnmpV3Probe(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    user: JString,
+    auth_protocol: JString,
+    auth_passphrase: JString,
+    timeout_ms: jint,
+    port: jint,
+    evidence_ports: JString,
+    band: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let user_value = to_rust_string(env, user);
+        let protocol_name = to_rust_string(env, auth_protocol);
+        let passphrase_value = to_rust_string(env, auth_passphrase);
+        let Some(auth_protocol_value) = snmp_v3_auth_protocol(&protocol_name) else {
+            return env
+                .new_string(
+                    safe_json_string(json!({
+                        "ok": false,
+                        "engineId": "",
+                        "values": {},
+                        "reason": format!("SNMP v3 auth protocol not recognised: {protocol_name}"),
+                    })),
+                )
+                .unwrap()
+                .into_raw();
+        };
+        let credentials = snmp_v3::SnmpV3Credentials {
+            user: user_value,
+            auth_protocol: auth_protocol_value,
+            auth_passphrase: passphrase_value,
+        };
+        // §51.9: the credential only goes to a private-LAN host that has already shown printer
+        // evidence. The refusal is a result with a reason, so the log says which condition failed.
+        let evidence = snmp_v3::PrinterEvidence {
+            ports: to_rust_string(env, evidence_ports)
+                .split(',')
+                .filter_map(|part| part.trim().parse::<u16>().ok())
+                .collect(),
+            band: match to_rust_string(env, band).trim() {
+                "PrinterCandidate" => Some(discovery::fingerprint::Band::PrinterCandidate),
+                "ConfirmedPrinter" => Some(discovery::fingerprint::Band::ConfirmedPrinter),
+                _ => None,
+            },
+        };
+        let result = snmp_v3::probe_guarded(&host_value, &credentials, timeout_ms, port, &evidence);
+        let json = serde_json::to_string(&snmp_v3::probe_result_json(&result)).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "engineId": "",
+                "values": {},
+                "reason": "Rust JSON serialization failed for SNMP v3 probe.",
+                "host": host_value,
             }))
         });
         env.new_string(json).unwrap().into_raw()
