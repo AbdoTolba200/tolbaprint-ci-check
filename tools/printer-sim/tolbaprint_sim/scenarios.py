@@ -559,6 +559,35 @@ _power_cut.update(
 SCENARIOS["power-cut-mid-job"] = _power_cut
 
 # ---------------------------------------------------------------------------
+# A RAW-only printer: no IPP, no LPD, just 9100
+# ---------------------------------------------------------------------------
+_raw_only = dict(SCENARIOS["healthy"])
+_raw_only.update(
+    key="raw-only",
+    title="A RAW-only printer: 9100 answers, IPP and LPD are closed",
+    intent="A device that only speaks RAW on 9100 and PJL on the same port. Nothing it "
+           "says is IPP, so anything the app reports about its attributes, its state or "
+           "its supplies has to come from PJL or be admitted as unknown. This is the "
+           "printer the second half of 38.22 needs, and the one a shop's cheap device "
+           "often is.",
+    ipp={"mode": "closed"},
+    lpd={"mode": "closed"},
+    raw={"mode": "answer", "pjl": "answer"},
+    expected=[
+        "a RAW job to this device is reported as sent, with no printer attributes claimed",
+        "PJL answers are used for identity and status, and nothing beyond them is invented",
+        "the app does not report a job state it could not have learned from this device",
+    ],
+    must_not=[
+        "must not report IPP attributes for a device that never answered IPP",
+        "must not claim a job completed when 9100 cannot report completion",
+        "must not treat a closed 631 as a network failure when 9100 answered",
+    ],
+    proves=["RAW-only handling", "no invented printer evidence without IPP"],
+)
+SCENARIOS["raw-only"] = _raw_only
+
+# ---------------------------------------------------------------------------
 # Extras that the v3 work and the LPD-only path need
 # ---------------------------------------------------------------------------
 scenario(
