@@ -728,6 +728,20 @@ jobs:
             echo "an unknown --only key exited 0; it must refuse" >&2
             exit 1
           fi
+      # The private repo commits the simulator's own TLS pair and this job never needed to make one. The
+      # mirror does not have it: printer-cert.pem and printer-key.pem are named in the publish whitelist
+      # but are not in the pushed tree, so the selftest's certificate scenarios ran without them and every
+      # one of them failed on a missing file rather than on a certificate. Generating the pair here is the
+      # same step printer-sim.yml already runs for the same reason, and it keeps a private key out of a
+      # public repository, which is where the alternative would put it.
+      - name: Generate simulator TLS material
+        working-directory: tools/printer-sim
+        run: |
+          mkdir -p tolbaprint_sim/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=tolba-sim" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+            -keyout tolbaprint_sim/certs/printer-key.pem \
+            -out tolbaprint_sim/certs/printer-cert.pem
       - name: The simulator's self-test
         working-directory: tools/printer-sim
         # Bounded on purpose: an unbounded step inside a job timeout is cancelled, and a cancelled step

@@ -6738,7 +6738,7 @@ class PrinterRepository(
         block: suspend () -> Result<T>
     ): Result<T> {
         try {
-            return runWithSubmissionGuardCore(key, decisionId, settings, scalingMode, needs, groupKey, partIndex, sendPlan, block)
+            return runWithSubmissionGuardCore(key, decisionId, settings, scalingMode, needs, groupKey, partIndex, sendPlan, accountingTraceId, block)
         } finally {
             if (!accountingTraceId.isNullOrBlank()) jobAccountingStore.clear(accountingTraceId)
         }
@@ -6769,6 +6769,8 @@ class PrinterRepository(
         partIndex: Int? = null,
         /** 30.2: the payload this submission is about to send. Null only for a caller with no payload. */
         sendPlan: SendPlan? = null,
+        /** 37.5: the flow's own id, so a refusal can be recorded in the journey. Null records nothing. */
+        accountingTraceId: String? = null,
         block: suspend () -> Result<T>
     ): Result<T> {
         // Delegates to the shared, unit-tested guard: concurrent duplicate rejected,
@@ -6780,7 +6782,7 @@ class PrinterRepository(
         // number that is really a sum - and PrintJobQueue rejects a blank printerId anyway, so the
         // lane and the queue of record would disagree about whether the job exists at all.
         if (printerId.isBlank()) {
-            logPipeline(key, "send refused: the submission key names no printer")
+            logRefusal(key, accountingTraceId, "send refused: the submission key names no printer")
             return Result.failure<T>(UnidentifiedPrinterRefused(key))
         }
         // Spec 7.1/7.2: the job's own settings are checked against what this printer reported
@@ -6806,7 +6808,7 @@ class PrinterRepository(
             val violations = JobSettingsValidator.validate(settings, limits)
             if (violations.isNotEmpty()) {
                 val first = violations.first()
-                logPipeline(key, "send refused: job settings not supported field=${first.field}")
+                logRefusal(key, accountingTraceId, "send refused: job settings not supported field=${first.field}")
                 return Result.failure<T>(JobSettingsRefused(first.field, first.reason))
             }
         }
@@ -6823,7 +6825,7 @@ class PrinterRepository(
             val reportedScalings = printerDao.getAllOnce().firstOrNull { it.id == printerId }
                 ?.let { IppLayoutCapabilities.storedScalings(it.capabilitiesJson) }
             if (reportedScalings != null && reportedScalings.none { it.equals(wantedScaling, ignoreCase = true) }) {
-                logPipeline(key, "send refused: scaling not supported wanted=$wantedScaling")
+                logRefusal(key, accountingTraceId, "send refused: scaling not supported wanted=$wantedScaling")
                 return Result.failure<T>(
                     JobSettingsRefused("scaling", "SCALING_UNSUPPORTED: the printer did not report the $wantedScaling scaling mode.")
                 )
@@ -6838,7 +6840,7 @@ class PrinterRepository(
             val frozenWhy = printJobQueue.freezeReason(printerId)
                 ?: com.mtolba.printerhubpro.network.PrinterSendFreeze.active(printerId)?.reason
             com.mtolba.printerhubpro.printing.QueueRuntime.scheduler.admitSend(printerId, frozenWhy)?.let { refusal ->
-                logPipeline(key, "send refused: printer frozen printerId=$printerId reason=$frozenWhy")
+                logRefusal(key, accountingTraceId, "send refused: printer frozen printerId=$printerId reason=$frozenWhy")
                 return Result.failure<T>(com.mtolba.printerhubpro.printing.PrinterSendsFrozenRefused(printerId, refusal))
             }
         }
@@ -6860,7 +6862,7 @@ class PrinterRepository(
                     // not need one: a plan that needed the user's confirmation and carries no answer is
                     // refused here rather than sent on a decision nobody could recompute.
                     PrintDecisionRevalidation.confirmationRefusal(sendPlan, null)?.let { refusal ->
-                        logPipeline(key, "send stopped: the plan needs confirmation and carries none code=${refusal.code}")
+                        logRefusal(key, accountingTraceId, "send stopped: the plan needs confirmation and carries none code=${refusal.code}")
                         return@run Result.failure<T>(
                             PrintDecisionChangedException(
                                 com.mtolba.printerhubpro.printing.Revalidation(
@@ -6887,8 +6889,9 @@ class PrinterRepository(
                         ?.takeIf { it.isNotEmpty() }
                     val revalidation = PrintDecisionRevalidation.compareSend(sendPlan, fresh, reportedSources, shownWarnings)
                     if (revalidation.mustReaskUser) {
-                        logPipeline(
+                        logRefusal(
                             key,
+                            accountingTraceId,
                             "send stopped: the plan being sent no longer holds codes=${
                                 revalidation.changes.joinToString(",") { it.code }
                             }"
@@ -7036,6 +7039,23 @@ class PrinterRepository(
         DiagnosticsEngine.log(submissionId, "pipeline", message)
         if (step != null) {
             com.mtolba.printerhubpro.printing.PrintJourney.record(submissionId, step, message)
+        }
+    }
+
+    /**
+     * 37.5: a refusal, in both places it has to appear.
+     *
+     * The submission key carries pipes by construction (PREPARED_FILES|printerId|RAW|...), and
+     * TraceIdRules refuses a pipe, so PrintJourney dropped every line logged under it - which meant a
+     * refused job vanished from the journey entirely, and the journey could never say where a job
+     * stopped for the one case where stopping is the whole story. The caller already knows the flow's
+     * own id, the same id the screen started with, so the refusal is recorded under that with its own
+     * step. The decision is unchanged: this only makes it visible.
+     */
+    private fun logRefusal(key: String, journeyId: String?, message: String) {
+        logPipeline(key, message)
+        if (!journeyId.isNullOrBlank()) {
+            logPipeline(journeyId, message, step = com.mtolba.printerhubpro.printing.JourneyLog.Step.REFUSAL)
         }
     }
 

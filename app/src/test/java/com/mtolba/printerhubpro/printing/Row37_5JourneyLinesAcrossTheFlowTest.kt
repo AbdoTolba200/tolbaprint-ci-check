@@ -157,7 +157,14 @@ class Row37_5JourneyLinesAcrossTheFlowTest {
 
         val steps = stepsFor(id)
         assertTrue("expected the repository transition, got $steps", "REPOSITORY" in steps)
-        assertTrue("expected the transport attempt, got $steps", "TRANSPORT" in steps)
+        // The send never reaches a transport here, and that is correct: this test builds its printer as a
+        // plain object and never saves it, so the guard's recheck finds no candidate, records
+        // PRINTER_CHANGED and stops the job before the candidate loop - which is the only place a
+        // TRANSPORT line exists. What was wrong was the journey, not the decision: the refusal logged
+        // under the submission key, which carries pipes by construction, and TraceIdRules refuses a
+        // pipe, so the refusal was dropped and a stopped job said nothing at all. It has its own step
+        // now, under the flow's id.
+        assertTrue("expected the refusal, got $steps", "REFUSAL" in steps)
         assertTrue("expected the screen's answer, got $steps", "UI_RESPONSE" in steps)
         // One journey, one id: a line under any other id would be a second journey.
         val ids = PrintJourney.recent().map { it.substringAfter("journey=").substringBefore(" ") }.toSet()

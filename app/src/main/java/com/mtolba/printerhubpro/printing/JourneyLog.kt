@@ -12,7 +12,9 @@ import java.util.UUID
  */
 object JourneyLog {
 
-    enum class Step { UI_SELECTION, METHOD_CHANNEL, REPOSITORY, ORCHESTRATOR, TRANSPORT, UI_RESPONSE }
+    enum class Step { UI_SELECTION, METHOD_CHANNEL, REPOSITORY, ORCHESTRATOR, TRANSPORT, UI_RESPONSE,
+        /** 37.5: the job was refused before it was sent. A journey that stops has to say where. */
+        REFUSAL }
 
     /** A new id that [TraceIdRules] accepts, so the same value can be a lookup key everywhere. */
     fun newCorrelationId(): String = "j-" + UUID.randomUUID().toString().replace("-", "")

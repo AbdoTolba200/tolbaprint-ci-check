@@ -1031,7 +1031,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.error,
+                              // Amber, not red: this job is going to print. It will print differently from
+                              // what the person asked, and they can still send it. Red means a job failed,
+                              // and a red that also means "works, but not exactly as you wanted" is a red
+                              // nobody reads by the time a job really does fail.
+                              color: Theme.of(context).brightness == Brightness.dark
+                                  ? TolbaColors.warningOnDark
+                                  : TolbaColors.warningStrong,
                             ),
                           ),
                         ),

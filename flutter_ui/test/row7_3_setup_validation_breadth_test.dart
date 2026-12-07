@@ -231,12 +231,14 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('Row7_3PagesPerSheetAndCollationReachTheHostOnlyWhenTheyAreSet',
+  testWidgets('Row7_3PagesPerSheetReachesTheHostOnlyWhenSetAndCollationAlwaysDoes',
       (tester) async {
     await pumpSetup(tester, draft: const {'paperSize': 'A4'});
     await tapConfirm(tester);
     final plain = calls.firstWhere((c) => c.method == 'validatePrintSettings');
-    expect(plain.arguments, {'printerId': 'p1', 'copies': 1});
+    // Pages per sheet has no default - nothing set means nothing to check - but collation does: it is
+    // collated unless the person says otherwise, and the host is asked about the job that will be sent.
+    expect(plain.arguments, {'printerId': 'p1', 'copies': 1, 'collate': true});
     await finish(tester);
 
     await pumpSetup(

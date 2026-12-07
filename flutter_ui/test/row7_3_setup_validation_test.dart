@@ -232,7 +232,10 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(sections, [AppSection.printConfirm]);
     final v = calls.firstWhere((c) => c.method == 'validatePrintSettings');
-    expect(v.arguments, {'printerId': 'p1', 'copies': 1});
+    // 6.27: collation is a real setting with a real default, so the host is always asked about it.
+    // Before it had one, the key was simply absent and the host was asked about a job whose
+    // collation nobody had decided.
+    expect(v.arguments, {'printerId': 'p1', 'copies': 1, 'collate': true});
     await finish(tester);
   });
 
