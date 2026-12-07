@@ -45,6 +45,15 @@ bool jobStatusIsActive(String status) => !jobStatusIsTerminal(status);
 /// so between them the two lists hold every job once.
 bool jobStatusIsRecent(String status) => jobStatusIsTerminal(status);
 
+/// Whether the job finished and the printer said it finished: the only statuses a count labelled
+/// "completed" may hold. Finishing is not succeeding - a failed job, a cancelled job and a job whose
+/// result was never confirmed are all recent, and none of them is completed. This is separate from
+/// [jobStatusIsRecent] on purpose: the recent list draws all of them, with each one's own label.
+bool jobStatusIsSuccess(String status) {
+  final s = status.trim().toLowerCase();
+  return s == 'completed' || s == 'success';
+}
+
 /// The mark on an unconfirmed job. The host's own words, so the app and the engine agree on what happened.
 String jobUncertainLabel(String localeName) =>
     localeName.toLowerCase().startsWith('en') ? 'Result not confirmed' : 'النتيجة غير مؤكدة';
