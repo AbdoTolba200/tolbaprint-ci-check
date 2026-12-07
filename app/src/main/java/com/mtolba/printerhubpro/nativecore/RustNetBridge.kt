@@ -484,6 +484,9 @@ object RustNetBridge {
     private external fun nativeConfidenceScore(normalizedInput: String): Int
     private external fun nativeDetectVendor(normalizedInput: String): String
     private external fun nativeDetectModelFamily(normalizedInput: String): String
+    private external fun nativeDisplayBrand(identityText: String): String
+    private external fun nativePjlModelFromReply(response: String): String
+    private external fun nativeTlsSubjectIdentity(subjectDn: String): String
     private external fun nativeAnalyzeIdentity(input: String): String
     /** E23: same JSON as [nativeAnalyzeIdentity]; a "FWVER=<version>" line in [pjlConfig] fills firmwareVersion. Blank = the one-argument call. */
     private external fun nativeAnalyzeIdentityWithPjl(input: String, pjlConfig: String): String
@@ -751,6 +754,41 @@ object RustNetBridge {
     fun detectVendor(normalizedInput: String): String = analyzeIdentity(normalizedInput).vendor
 
     fun detectModelFamily(normalizedInput: String): String = analyzeIdentity(normalizedInput).modelFamily
+
+    /**
+     * The device card's make, decided in the engine (spec 51.2, and the boundary ruling: a decision
+     * lives in Rust). The table is a verbatim move of the Kotlin one it replaces, so no card changes
+     * value; [displayBrand] is not [detectVendor], which answers the catalog question instead.
+     * A missing engine throws, the same rule every other bridged call here follows.
+     */
+    fun displayBrand(identityText: String): String {
+        requireRuntimeActive()
+        return nativeDisplayBrand(identityText)
+    }
+
+    /**
+     * 51.6: the model a `@PJL INFO ID` reply names, or "" when it names none. The parse is a
+     * decision, so it is the engine's; Kotlin still owns the socket, the probe guard and the bound.
+     */
+    fun pjlModelFromReply(response: String): String {
+        requireRuntimeActive()
+        return nativePjlModelFromReply(response)
+    }
+
+    /**
+     * 51.8: CN and O out of the subject DN a device presented. One call, because both fields come
+     * from the same parse; the certificate itself is still read over Kotlin's TLS socket.
+     */
+    fun tlsSubjectIdentity(subjectDn: String): Pair<String, String> {
+        requireRuntimeActive()
+        val raw = nativeTlsSubjectIdentity(subjectDn)
+        return try {
+            val json = JSONObject(raw)
+            json.optString("commonName").orEmpty() to json.optString("organization").orEmpty()
+        } catch (error: Exception) {
+            throw IllegalStateException("Rust TLS subject parse failed: ${error.message}", error)
+        }
+    }
 
     fun classifyEndpoint(
         host: String,

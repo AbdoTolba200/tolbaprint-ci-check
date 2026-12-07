@@ -1561,22 +1561,12 @@ object PrinterNetworkTools {
         }
     }
 
-    private fun detectBrand(text: String): String {
-        val t = text.lowercase(Locale.US)
-        return when {
-            "samsung" in t || "syncthru" in t -> "Samsung"
-            "hewlett-packard" in t || " hp " in " $t " || "laserjet" in t || "officejet" in t || "hp ews" in t -> "HP"
-            "brother" in t || "bradmin" in t -> "Brother"
-            "canon" in t || "ir-adv" in t || "imageclass" in t -> "Canon"
-            "epson" in t || "esc/pr" in t -> "Epson"
-            "xerox" in t || "centreware" in t -> "Xerox"
-            "ricoh" in t || "lanier" in t -> "Ricoh"
-            "kyocera" in t || "utax" in t -> "Kyocera"
-            "lexmark" in t -> "Lexmark"
-            "konica" in t || "bizhub" in t -> "Konica Minolta"
-            else -> ""
-        }
-    }
+    // 51.2 and the boundary ruling: which make this text names is a decision, so the table is in
+    // the engine (discovery::display_brand). It is a verbatim move - same order, same tokens, same
+    // match rule - so every card shows exactly what it showed before. The model is deliberately
+    // still Kotlin (detectModel below): it returns a display phrase, not a family key, and moving
+    // it would change every card's model string.
+    private fun detectBrand(text: String): String = RustNetBridge.displayBrand(text)
 
     private fun detectModel(text: String): String {
         val regexes = listOf(

@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.network
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -12,40 +13,23 @@ import java.net.Socket
  * writes the UEL escape and one query, reads a bounded reply, and closes. Nothing else is
  * ever written on this channel, and no bytes of a document are involved.
  *
- * Kept free of android.* so the parsing can be unit-tested on the JVM.
+ * Kept free of android.* so the socket read can be unit-tested on the JVM; what the reply
+ * means is parsed in the engine (protocol_readers).
  */
 object PjlIdentityReader {
 
     private const val UEL = "\u001B%-12345X"
     private const val QUERY = "@PJL INFO ID"
     private const val MAX_RESPONSE_BYTES = 4096
-    private const val MAX_MODEL_CHARS = 120
 
-    /** The model the device reported, or "" when the reply carries no model. */
+    /**
+     * The model the device reported, or "" when the reply carries no model. What a reply means is a
+     * decision (51.6), so the parse is the engine's: protocol_readers::pjl_model_from_reply. Blank
+     * in, blank out without a round trip, the same identity rule the other bridged readers follow.
+     */
     fun parseInfoId(response: String): String {
         if (response.isBlank()) return ""
-        val lines = response.replace("\r", "\n").split('\n')
-        val queryLine = lines.indexOfFirst { it.trim().startsWith(QUERY, ignoreCase = true) }
-        val candidate = if (queryLine >= 0) {
-            // The answer follows the echoed query; a device that only echoes leaves it empty.
-            lines.drop(queryLine + 1).firstOrNull { it.isNotBlank() }.orEmpty()
-        } else {
-            lines.firstOrNull { it.isNotBlank() && !it.trimStart('\u001B').startsWith("%-12345X") }.orEmpty()
-        }
-        return clean(candidate)
-    }
-
-    private fun clean(raw: String): String {
-        var text = raw.trim()
-        text = text.removePrefix(UEL).trim()
-        if (text.startsWith(QUERY, ignoreCase = true)) return ""
-        if (text.startsWith("\"") && text.endsWith("\"") && text.length >= 2) {
-            text = text.substring(1, text.length - 1).trim()
-        }
-        if (text.startsWith("@PJL", ignoreCase = true)) return ""
-        // A bare status or page count is not a model name.
-        if (text.isEmpty() || text.all { it.isDigit() || it.isWhitespace() }) return ""
-        return if (text.length > MAX_MODEL_CHARS) text.substring(0, MAX_MODEL_CHARS).trim() else text
+        return RustNetBridge.pjlModelFromReply(response)
     }
 
     /**

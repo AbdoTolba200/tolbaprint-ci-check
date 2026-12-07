@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -21,7 +22,18 @@ object IppLayoutCapabilities {
      * says it takes. Null means it said nothing, which is not the same as refusing every value - silence is
      * not a refusal, and a picker built on null must offer nothing rather than a greyed control.
      */
-    data class Layout(val scalings: List<String>?, val minMarginMm: Int?, val numberUp: List<Int>? = null)
+    data class Layout(
+        val scalings: List<String>?,
+        val minMarginMm: Int?,
+        val numberUp: List<Int>? = null,
+        /**
+         * 6.20: borderless, from the same four margins and by the engine's own rule
+         * (ipp_extractor::borderless_from): every edge reported and every edge zero is true, every edge
+         * reported with one non-zero edge is false, and a printer that did not report all four is null.
+         * Null is unknown - it is never read as "cannot print borderless".
+         */
+        val borderless: Boolean? = null
+    )
 
     private val sides = listOf("media-bottom-margin-supported", "media-left-margin-supported", "media-right-margin-supported", "media-top-margin-supported")
 
@@ -38,7 +50,10 @@ object IppLayoutCapabilities {
         } else null
         val numberUp = tokens("number-up-supported").mapNotNull { it.toIntOrNull() }
             .filter { it > 0 }.distinct().sorted().takeIf { it.isNotEmpty() }
-        return Layout(mapped.takeIf { it.isNotEmpty() }, margin, numberUp)
+        // 6.20: the same rule the engine applies to the same four attributes. Silence on any edge leaves
+        // this null, so a device that answered partly never claims either answer.
+        val borderless = if (perSide.all { it != null }) perSide.all { it == 0 } else null
+        return Layout(mapped.takeIf { it.isNotEmpty() }, margin, numberUp, borderless)
     }
 
     /**
@@ -109,5 +124,55 @@ object IppLayoutCapabilities {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
         if (!obj.has("ippMinMarginMm") || obj.isNull("ippMinMarginMm")) return null
         return obj.optInt("ippMinMarginMm", -1).takeIf { it >= 0 }
+    }
+
+    /**
+     * 6.20: what a capability read stored about borderless, or null when this row never stored it. Null is
+     * unknown: a printer whose margins were never read has not refused anything.
+     */
+    fun storedBorderlessSupported(capabilitiesJson: String): Boolean? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        if (!obj.has("ippBorderlessSupported") || obj.isNull("ippBorderlessSupported")) return null
+        return obj.optBoolean("ippBorderlessSupported")
+    }
+
+    /**
+     * 6.20/32.3: the blob a capability read leaves behind, given what the printer reported. Pure, so the
+     * keys this store writes can be asserted without a database. Null means there is nothing to write: a
+     * printer that said nothing about any of these leaves its record alone, because silence is not a
+     * refusal and must never erase a true capability.
+     *
+     * The stored form is the printer's own keywords where IPP has them. The engine-name set is derived on
+     * read ([storedScalings]), and the older mapped list is removed when the keywords are written.
+     */
+    fun withLayout(
+        existing: String,
+        layout: Layout,
+        rawScalingKeywords: List<String>?,
+        rawMediaKeywords: List<String>?,
+        verifiedAt: Long
+    ): String? {
+        if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
+            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null
+        ) return null
+        val obj = runCatching {
+            if (existing.isBlank()) JSONObject() else JSONObject(existing)
+        }.getOrElse { JSONObject() }
+        rawScalingKeywords?.let {
+            obj.put("ippScalingKeywordsReported", JSONArray(it))
+            obj.remove("ippScalingsSupported")
+        }
+        layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
+        // 6.3: replaced only by a newer report that mentions media. A printer that said nothing about
+        // media leaves the stored list alone, so silence never erases a true capability.
+        rawMediaKeywords?.let { obj.put(ReportedMediaSizes.STORAGE_KEY, JSONArray(it)) }
+        // 6.19: the n-up values the printer advertised, replaced only by a newer report that mentions them.
+        layout.numberUp?.let { obj.put("ippNumberUpSupported", JSONArray(it)) }
+        // 6.20: written only when all four margins were reported, so a silent device keeps null - unknown,
+        // not "cannot print borderless".
+        layout.borderless?.let { obj.put("ippBorderlessSupported", it) }
+        obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
+        obj.put("ippLayoutVerifiedAt", verifiedAt)
+        return obj.toString()
     }
 }

@@ -807,7 +807,16 @@ class PrinterRepository(
             createdAt = System.currentTimeMillis(),
             submissionKey = submissionKey?.takeIf { it.isNotBlank() },
             needsJson = decisionNeedsJson(RecordedJobNeeds.from(needs)),
-            decisionJson = decisionJson(decision),
+            // 29.11: the capability set the decision rested on - the chosen printer's stored capabilities at
+            // the moment of the decision, read here because the record is a snapshot. A failed read records
+            // nothing rather than failing the print (bookkeeping never costs a print), and a blank blob stays
+            // null: unknown, not "no capabilities".
+            decisionJson = decisionJson(
+                decision,
+                decision.chosenPrinterId?.let { id ->
+                    runCatching { printerDao.getById(id)?.capabilitiesJson }.getOrNull()
+                }
+            ),
             confidence = decision.confidence.name
         )
         printDecisionDao.insert(record)
@@ -966,55 +975,9 @@ class PrinterRepository(
      */
     private fun decisionNeedsJson(needs: RecordedJobNeeds): String = writeNeeds(needs).toString()
 
-    private fun decisionJson(decision: PrintDecision): String = org.json.JSONObject().apply {
-        put("chosenPrinterId", decision.chosenPrinterId ?: org.json.JSONObject.NULL)
-        put("chosenPrinterName", decision.chosenPrinterName ?: org.json.JSONObject.NULL)
-        put("trayId", decision.tray.trayId ?: org.json.JSONObject.NULL)
-        put("trayName", decision.tray.trayName ?: org.json.JSONObject.NULL)
-        put("duplex", decision.duplex)
-        put("color", decision.color)
-        put("needsUserConfirmation", decision.needsUserConfirmation)
-        put("autoPickAllowed", decision.autoPickAllowed)
-        put("confidence", decision.confidence.name)
-        // 34.26: the margin, with its two numbers and where the limit came from. Written even when
-        // absent, as explicit nulls, so a reader can tell "asked for none" from "this build does not
-        // report margins" - the row is a record, and a missing key would be the ambiguity.
-        put("requestedMarginMm", decision.requestedMarginMm ?: org.json.JSONObject.NULL)
-        put("appliedMarginMm", decision.appliedMarginMm ?: org.json.JSONObject.NULL)
-        put("marginLimitSource", decision.marginLimitSource ?: org.json.JSONObject.NULL)
-        put("marginClamped", decision.marginClamped)
-        put("marginNote", decision.marginNote)
-        put("marginNoteEn", decision.marginNoteEn)
-        // Built element by element on purpose: JSONArray(Collection) takes the collection's toString
-        // for anything that is not a JSON type, which would write "Reason(code=..., text=...)" into a
-        // write-once row. These are strings today; this makes that a property of the code rather than
-        // of the current types.
-        put("explanation", org.json.JSONArray().apply { decision.explanation.forEach { put(it) } })
-        put("warnings", org.json.JSONArray(decision.warnings.map {
-            org.json.JSONObject().put("code", it.code).put("text", it.textAr).put("source", it.source)
-        }))
-        put("snapshotFacts", org.json.JSONArray().apply { decision.snapshotFacts.forEach { put(it) } })
-        // 36.6: each eligible printer also keeps the weights its score was built from, so the record
-        // says what the score rested on. Built element by element for the same reason as
-        // "explanation": JSONArray(Collection) would write a toString for anything that is not a JSON type.
-        put("eligible", org.json.JSONArray().apply {
-            com.mtolba.printerhubpro.printing.PrintDecisionRecordRows.eligibleRows(decision.eligible).forEach { row ->
-                put(org.json.JSONObject().apply {
-                    put("printerId", row.printerId)
-                    put("score", row.score)
-                    put("weights", org.json.JSONArray().apply {
-                        row.weights.forEach { w ->
-                            put(org.json.JSONObject().put("dimension", w.dimension).put("weight", w.weight).put("points", w.points))
-                        }
-                    })
-                })
-            }
-        })
-        put("rejected", org.json.JSONArray(decision.rejected.map {
-            org.json.JSONObject().put("printerId", it.printerId)
-                .put("blockers", org.json.JSONArray(it.blockers.map { blocker -> blocker.code }))
-        }))
-    }.toString()
+    private fun decisionJson(decision: PrintDecision, capabilitiesAtDecision: String?): String =
+        com.mtolba.printerhubpro.printing.PrintDecisionRecordRows.decisionJson(decision, capabilitiesAtDecision)
+
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
 
@@ -7971,38 +7934,22 @@ class PrinterRepository(
         // never mapped or trimmed to the names the app happens to know.
         val rawMediaKeywords = com.mtolba.printerhubpro.printing.ReportedMediaSizes.keywordsFrom(attributes)
         if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
-            layout.numberUp == null && rawMediaKeywords == null
+            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null
         ) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
-            val obj = runCatching {
-                if (latest.capabilitiesJson.isBlank()) JSONObject() else JSONObject(latest.capabilitiesJson)
-            }.getOrElse { JSONObject() }
-            // One stored form: the printer's keywords. The engine-name set is derived from them on read
-            // (IppLayoutCapabilities.storedScalings), and the older mapped list is removed when they are written.
-            rawScalingKeywords?.let {
-                obj.put("ippScalingKeywordsReported", JSONArray(it))
-                obj.remove("ippScalingsSupported")
-            }
-            layout.minMarginMm?.let { obj.put("ippMinMarginMm", it) }
-            // 6.3: replaced only by a newer report that mentions media. A printer that said nothing about
-            // media leaves the stored list alone, so silence never erases a true capability.
-            rawMediaKeywords?.let { keywords ->
-                obj.put(
-                    com.mtolba.printerhubpro.printing.ReportedMediaSizes.STORAGE_KEY,
-                    JSONArray(keywords)
-                )
-            }
-            // 6.19: the n-up values the printer advertised, replaced only by a newer report that mentions
-            // them. Nothing is written when it said nothing, so silence never erases a true capability.
-            layout.numberUp?.let { values ->
-                obj.put("ippNumberUpSupported", JSONArray(values))
-            }
-            obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
-            obj.put("ippLayoutVerifiedAt", System.currentTimeMillis())
-            printerDao.upsert(latest.copy(capabilitiesJson = obj.toString()))
+            // 6.20/32.3: the blob is assembled by IppLayoutCapabilities.withLayout, which owns the keys and is
+            // pure, so what this store writes can be asserted without a database. Null means nothing to write.
+            val updated = com.mtolba.printerhubpro.printing.IppLayoutCapabilities.withLayout(
+                existing = latest.capabilitiesJson,
+                layout = layout,
+                rawScalingKeywords = rawScalingKeywords,
+                rawMediaKeywords = rawMediaKeywords,
+                verifiedAt = System.currentTimeMillis()
+            ) ?: return@runBlocking
+            printerDao.upsert(latest.copy(capabilitiesJson = updated))
         }
-        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"}")
+        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} borderless=${layout.borderless ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"}")
     }
 
     private fun persistIppCopiesCapability(

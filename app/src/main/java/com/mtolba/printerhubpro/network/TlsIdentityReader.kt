@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.network
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.net.InetSocketAddress
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -17,7 +18,8 @@ import javax.net.ssl.X509TrustManager
  * adaptive probe reads the certificate before validating it. Nothing is sent after the
  * handshake, so no request and no document data reaches the device (51.18/51.19).
  *
- * Kept free of android.* so the DN parsing can be unit-tested on the JVM.
+ * Kept free of android.* so the socket read can be unit-tested on the JVM; the DN is parsed in
+ * the engine (protocol_readers).
  */
 object TlsIdentityReader {
 
@@ -28,34 +30,15 @@ object TlsIdentityReader {
         val isUsable: Boolean get() = commonName.isNotBlank() || organization.isNotBlank()
     }
 
-    /** Reads CN and O out of a subject DN, tolerating the usual "CN=x, O=y, C=z" order. */
+    /**
+     * Reads CN and O out of a subject DN, tolerating the usual "CN=x, O=y, C=z" order. The parse is
+     * a decision (51.8), so it is the engine's: protocol_readers::tls_subject_identity. A blank DN
+     * answers blank without a round trip.
+     */
     fun parseSubject(subjectDn: String): TlsIdentity {
         if (subjectDn.isBlank()) return TlsIdentity()
-        return TlsIdentity(
-            commonName = valueOf("CN", subjectDn),
-            organization = valueOf("O", subjectDn)
-        )
-    }
-
-    private fun valueOf(attribute: String, dn: String): String {
-        // The attribute must start a component, so "O=" inside a value is not a match.
-        // A value may contain an escaped separator (\, or \;), so the value pattern allows
-        // a backslash and the character after it before it will stop at a real separator.
-        val regex = Regex(
-            "(?:^|[,;])\\s*" + attribute + "\\s*=\\s*((?:[^,;\\\\]|\\\\.)+)",
-            RegexOption.IGNORE_CASE
-        )
-        val raw = regex.find(dn)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        return unescape(raw)
-    }
-
-    private fun unescape(raw: String): String {
-        var text = raw
-        if (text.length >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
-            text = text.substring(1, text.length - 1)
-        }
-        text = text.replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
-        return text.trim().take(120)
+        val (commonName, organization) = RustNetBridge.tlsSubjectIdentity(subjectDn)
+        return TlsIdentity(commonName = commonName, organization = organization)
     }
 
     /**

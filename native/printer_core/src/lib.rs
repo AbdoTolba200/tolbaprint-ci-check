@@ -13,6 +13,7 @@ mod field_budget;
 #[allow(dead_code)]
 mod field_log;
 mod identity;
+mod protocol_readers;
 mod ipp;
 mod merge;
 mod net;
@@ -23,6 +24,7 @@ use capabilities::models::*;
 use capabilities::CapabilityEngine;
 use discovery::{
     adaptive_probe::{adaptive_probe, adaptive_probe_many, ProbeReport},
+    display_brand::display_brand,
     adoption,
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
@@ -32,6 +34,7 @@ use device_identity::{
 };
 use discovery::discovery_result::DiscoveredDevice;
 use merge::MergedCapabilityStatusResult;
+use protocol_readers::{pjl_model_from_reply, tls_subject_identity};
 use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
@@ -308,6 +311,55 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let text = to_rust_string(env, normalized_input);
         let model = detect_model_family(&text);
         env.new_string(model).unwrap().into_raw()
+    })
+}
+
+/// 51.6: the model a `@PJL INFO ID` reply names, decided in the engine.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlModelFromReply(
+    mut env: JNIEnv,
+    _class: JClass,
+    response: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, response);
+        let model = pjl_model_from_reply(&text);
+        env.new_string(model).unwrap().into_raw()
+    })
+}
+
+/// 51.8: the CN and O of a subject DN, decided in the engine. Answers JSON so both fields cross in
+/// one call: {"commonName": "...", "organization": "..."}.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsSubjectIdentity(
+    mut env: JNIEnv,
+    _class: JClass,
+    subject_dn: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let text = to_rust_string(env, subject_dn);
+        let (common_name, organization) = tls_subject_identity(&text);
+        let json = safe_json_string(json!({
+            "commonName": common_name,
+            "organization": organization
+        }));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// The device card's make, from the identity text the probe joined. Verbatim port of the Kotlin
+/// table it replaces (`PrinterNetworkTools.detectBrand`), order and tokens included, so no card
+/// changes value. See `discovery::display_brand`.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeDisplayBrand(
+    mut env: JNIEnv,
+    _class: JClass,
+    identity_text: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, identity_text);
+        let brand = display_brand(&text);
+        env.new_string(brand).unwrap().into_raw()
     })
 }
 
