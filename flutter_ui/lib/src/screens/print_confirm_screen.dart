@@ -337,6 +337,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         // 18.1: the paper type this job will print on. Only what the printer reported: an unreported
         // type stays null so the estimate uses the generic price rather than a guessed type.
         paperType: _payloadValue(widget.bridge.printDraft, 'mediaType'),
+        // 18.1: the user's per-type prices travel only when they entered some. The host decides whether the
+        // estimate is on at all, so the screen never shows a cost the switch turned off.
+        paperCostByType: widget.bridge.settings.paperCostByType.isEmpty
+            ? null
+            : widget.bridge.settings.paperCostByType,
         paperCostPerSheet: widget.bridge.settings.paperCostPerSheet > 0
             ? widget.bridge.settings.paperCostPerSheet
             : null,

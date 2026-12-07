@@ -366,6 +366,9 @@ object FlutterUiBridgeMapper {
         "pageCost" to settings.pageCost,
         "colorSurchargePerPage" to settings.colorSurchargePerPage,
         "tonerCostPerPercent" to settings.tonerCostPerPercent,
+        // 18.1: the switch the user set, or null when they never chose, and the per-type prices.
+        "costEstimationEnabled" to settings.costEstimationEnabled,
+        "paperCostByType" to settings.paperCostByType,
         "lastJobPrinterId" to settings.lastJobPrinterId,
         "lastJobProtocol" to settings.lastJobProtocol,
         "lastJobType" to settings.lastJobType,

@@ -106,6 +106,8 @@ class SettingsStoreExportExhaustivenessTest {
         "pageCost" to "a cost figure the user typed",
         "colorSurchargePerPage" to "a cost figure the user typed",
         "tonerCostPerPercent" to "a cost figure the user typed",
+        "costEstimationEnabled" to "whether the optional cost estimate is shown, a UI preference with no money behind it",
+        "paperCostByType" to "cost figures the user typed per paper type, the same kind of value as paperCostPerSheet",
         "lastJobPrinterId" to "the last job's printer id, kept so the next print can preselect it",
         "lastJobProtocol" to "the last job's protocol",
         "lastJobType" to "the last job's kind",

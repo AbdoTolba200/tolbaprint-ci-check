@@ -30,6 +30,7 @@ import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
+import com.mtolba.printerhubpro.printing.CostEstimationSwitch
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
 import com.mtolba.printerhubpro.data.JobRetentionRules
@@ -674,12 +675,22 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_ESTIMATE_PRINT_COST -> respondAsync(result) {
+                // 18.1: the user's switch is authoritative, so a caller cannot get a price the user turned off.
+                if (!CostEstimationSwitch.isOn(repo.settings.first())) {
+                    return@respondAsync mapOf("available" to false, "reason" to "COST_ESTIMATION_OFF")
+                }
                 val estimate = PrintCostEstimator.estimate(
                     PrintCostEstimator.Input(
                         pages = call.argument<Int>("pages") ?: 0,
                         copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1,
                         colorPages = call.argument<Int>("colorPages") ?: 0,
                         paperType = call.argument<String>(FlutterUiBridgeContract.ARG_PAPER_TYPE),
+                        paperCostByType = call.argument<Map<*, *>>("paperCostByType")?.entries
+                            ?.mapNotNull { (k, v) ->
+                                val key = (k as? String)?.trim().orEmpty()
+                                val price = (v as? Number)?.toDouble()
+                                if (key.isEmpty() || price == null || !price.isFinite() || price < 0.0) null else key to price
+                            }?.toMap().orEmpty(),
                         paperCostPerSheet = call.argument<Number>("paperCostPerSheet")?.toDouble(),
                         pageCost = call.argument<Number>("pageCost")?.toDouble(),
                         colorSurchargePerPage = call.argument<Number>("colorSurchargePerPage")?.toDouble(),
@@ -964,6 +975,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                     mapOf("available" to false, "reason" to "NO_SOURCE")
                 } else if (pages == null) {
                     mapOf("available" to false, "reason" to "PAGE_COUNT_UNKNOWN")
+                } else if (!CostEstimationSwitch.isOn(repo.settings.first())) {
+                    mapOf("available" to false, "reason" to "COST_ESTIMATION_OFF")
                 } else {
                     val e = PrintCostEstimator.estimate(
                         PrintCostEstimator.Input(
@@ -971,6 +984,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                             copies = copies,
                             colorPages = call.argument<Int>("colorPages") ?: 0,
                             paperType = call.argument<String>(FlutterUiBridgeContract.ARG_PAPER_TYPE),
+                            paperCostByType = call.argument<Map<*, *>>("paperCostByType")?.entries
+                                ?.mapNotNull { (k, v) ->
+                                    val key = (k as? String)?.trim().orEmpty()
+                                    val price = (v as? Number)?.toDouble()
+                                    if (key.isEmpty() || price == null || !price.isFinite() || price < 0.0) null else key to price
+                                }?.toMap().orEmpty(),
                             paperCostPerSheet = call.argument<Number>("paperCostPerSheet")?.toDouble(),
                             pageCost = call.argument<Number>("pageCost")?.toDouble(),
                             colorSurchargePerPage = call.argument<Number>("colorSurchargePerPage")?.toDouble(),
@@ -1344,6 +1363,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val pageCost = call.argument<Double>("pageCost")
                 val colorSurchargePerPage = call.argument<Double>("colorSurchargePerPage")
                 val tonerCostPerPercent = call.argument<Double>("tonerCostPerPercent")
+                // 18.1: absent means "not sent", which must not flip the user's switch; false is a real off.
+                val costEstimationEnabled = call.argument<Boolean>("costEstimationEnabled")
+                val paperCostByType = call.argument<Map<*, *>>("paperCostByType")?.entries
+                    ?.mapNotNull { (k, v) ->
+                        val key = (k as? String)?.trim().orEmpty()
+                        val price = (v as? Number)?.toDouble()
+                        if (key.isEmpty() || price == null || !price.isFinite() || price < 0.0) null else key to price
+                    }?.toMap()
                 val defaultSubnet = call.argument<String>("defaultSubnet")
                 val scanStart = call.argument<Int>("scanStart")
                 val scanEnd = call.argument<Int>("scanEnd")
@@ -1375,7 +1402,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     paperCostPerSheet = paperCostPerSheet ?: current.paperCostPerSheet,
                     pageCost = pageCost ?: current.pageCost,
                     colorSurchargePerPage = colorSurchargePerPage ?: current.colorSurchargePerPage,
-                    tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent
+                    tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent,
+                    costEstimationEnabled = costEstimationEnabled ?: current.costEstimationEnabled,
+                    paperCostByType = paperCostByType ?: current.paperCostByType
                 )
                 repo.saveSettings(updated)
                 // If the prune refuses, the choice is put back so the screen reports it was not kept.

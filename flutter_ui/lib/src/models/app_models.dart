@@ -1212,6 +1212,8 @@ class AppSettingsVm {
     this.pageCost = 0,
     this.colorSurchargePerPage = 0,
     this.tonerCostPerPercent = 0,
+    this.costEstimationEnabled,
+    this.paperCostByType = const {},
     this.jobRetentionDays,
     this.defaultSubnet,
     this.scanStart,
@@ -1262,6 +1264,24 @@ class AppSettingsVm {
   final double pageCost;
   final double colorSurchargePerPage;
   final double tonerCostPerPercent;
+
+  /// Row 18.1: the user's switch for the cost estimate. Null means they never
+  /// chose, which keeps the pre-switch rule: an estimate only when a price is
+  /// configured. False is an explicit off and wins over any price.
+  final bool? costEstimationEnabled;
+
+  /// Row 18.1: price per sheet by paper type, keyed as the printer names it.
+  final Map<String, double> paperCostByType;
+
+  /// Whether the estimate is on, the same rule the host applies: an explicit
+  /// choice wins, and no choice follows whether any price is configured.
+  bool get costEstimationOn =>
+      costEstimationEnabled ??
+      (paperCostPerSheet > 0 ||
+          pageCost > 0 ||
+          colorSurchargePerPage > 0 ||
+          tonerCostPerPercent > 0 ||
+          paperCostByType.isNotEmpty);
 
   /// Row 20.2: 7/30/90/365, and 0 means keep forever. Null means the host did
   /// not report it, which is NOT the same as 0 - one is "no answer", the other
@@ -1321,6 +1341,10 @@ class AppSettingsVm {
       pageCost: (map['pageCost'] as num?)?.toDouble() ?? 0,
       colorSurchargePerPage: (map['colorSurchargePerPage'] as num?)?.toDouble() ?? 0,
       tonerCostPerPercent: (map['tonerCostPerPercent'] as num?)?.toDouble() ?? 0,
+      costEstimationEnabled: map['costEstimationEnabled'] is bool
+          ? map['costEstimationEnabled'] as bool
+          : null,
+      paperCostByType: parsePaperCostByType(map['paperCostByType']),
       jobRetentionDays: map['jobRetentionDays'] is num
           ? (map['jobRetentionDays'] as num).toInt()
           : previous?.jobRetentionDays,
@@ -1368,6 +1392,8 @@ class AppSettingsVm {
     double? pageCost,
     double? colorSurchargePerPage,
     double? tonerCostPerPercent,
+    bool? costEstimationEnabled,
+    Map<String, double>? paperCostByType,
     int? jobRetentionDays,
     String? defaultSubnet,
     int? scanStart,
@@ -1408,6 +1434,8 @@ class AppSettingsVm {
       pageCost: pageCost ?? this.pageCost,
       colorSurchargePerPage: colorSurchargePerPage ?? this.colorSurchargePerPage,
       tonerCostPerPercent: tonerCostPerPercent ?? this.tonerCostPerPercent,
+      costEstimationEnabled: costEstimationEnabled ?? this.costEstimationEnabled,
+      paperCostByType: paperCostByType ?? this.paperCostByType,
       jobRetentionDays: jobRetentionDays ?? this.jobRetentionDays,
       defaultSubnet: defaultSubnet ?? this.defaultSubnet,
       scanStart: scanStart ?? this.scanStart,
@@ -1960,4 +1988,19 @@ class ReleaseDescriptionVm {
         message: map['message']?.toString() ?? '',
         declaredByPrinter: map['declaredByPrinter'] == true,
       );
+}
+
+/// Row 18.1: the per-type price map as the host sends it. A key with a blank
+/// name, a negative price or a non-number is dropped rather than shown as a
+/// price the user never set.
+Map<String, double> parsePaperCostByType(Object? raw) {
+  if (raw is! Map) return const {};
+  final out = <String, double>{};
+  raw.forEach((k, v) {
+    final key = k?.toString().trim() ?? '';
+    final price = v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '');
+    if (key.isEmpty || price == null || !price.isFinite || price < 0) return;
+    out[key] = price;
+  });
+  return out;
 }

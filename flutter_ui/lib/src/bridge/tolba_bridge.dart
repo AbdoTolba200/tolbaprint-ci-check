@@ -2253,6 +2253,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required int copies,
     int colorPages = 0,
     String? paperType,
+    Map<String, double>? paperCostByType,
     double? paperCostPerSheet,
     double? pageCost,
     double? colorSurchargePerPage,
@@ -2272,6 +2273,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'colorPages': colorPages,
         if (paperType != null && paperType.trim().isNotEmpty)
           'paperType': paperType.trim(),
+        if (paperCostByType != null && paperCostByType.isNotEmpty)
+          'paperCostByType': paperCostByType,
         if (paperCostPerSheet != null) 'paperCostPerSheet': paperCostPerSheet,
         if (pageCost != null) 'pageCost': pageCost,
         if (colorSurchargePerPage != null)
@@ -4581,6 +4584,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
               _settings.colorSurchargePerPage,
       tonerCostPerPercent: (patch['tonerCostPerPercent'] as num?)?.toDouble() ??
           _settings.tonerCostPerPercent,
+      // Row 18.1: the switch is tri-state on the host too, so a patch that
+      // omits it must not look like an explicit off.
+      costEstimationEnabled: patch.containsKey('costEstimationEnabled')
+          ? patch['costEstimationEnabled'] as bool?
+          : _settings.costEstimationEnabled,
+      paperCostByType: patch.containsKey('paperCostByType')
+          ? parsePaperCostByType(patch['paperCostByType'])
+          : _settings.paperCostByType,
       themeMode: (patch['darkMode'] as bool?) == null
           ? null
           : ((patch['darkMode'] as bool) ? ThemeMode.dark : ThemeMode.light),

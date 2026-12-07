@@ -181,6 +181,11 @@ class SettingsStore(private val context: Context) {
         val pageCost = doublePreferencesKey("pageCost")
         val colorSurchargePerPage = doublePreferencesKey("colorSurchargePerPage")
         val tonerCostPerPercent = doublePreferencesKey("tonerCostPerPercent")
+        // 18.1: absent means the user never chose, which is not the same as off (see AppSettings).
+        val costEstimationEnabled = booleanPreferencesKey("costEstimationEnabled")
+        // 18.1: one "type=price" line per paper type. A text key, not JSON, so a backup stays readable and a
+        // malformed line can be skipped without losing the rest.
+        val paperCostByType = stringPreferencesKey("paperCostByType")
         val lastJobPrinterId = stringPreferencesKey("lastJobPrinterId")
         val lastJobProtocol = stringPreferencesKey("lastJobProtocol")
         val lastJobType = stringPreferencesKey("lastJobType")
@@ -354,6 +359,9 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.pageCost] = settings.pageCost
         prefs[Keys.colorSurchargePerPage] = settings.colorSurchargePerPage
         prefs[Keys.tonerCostPerPercent] = settings.tonerCostPerPercent
+        settings.costEstimationEnabled?.let { prefs[Keys.costEstimationEnabled] = it }
+            ?: prefs.remove(Keys.costEstimationEnabled)
+        prefs[Keys.paperCostByType] = PaperCostByTypeCodec.encode(settings.paperCostByType)
         settings.lastJobPrinterId?.let { prefs[Keys.lastJobPrinterId] = it } ?: prefs.remove(Keys.lastJobPrinterId)
         settings.lastJobProtocol?.let { prefs[Keys.lastJobProtocol] = it } ?: prefs.remove(Keys.lastJobProtocol)
         settings.lastJobType?.let { prefs[Keys.lastJobType] = it } ?: prefs.remove(Keys.lastJobType)
@@ -420,6 +428,8 @@ class SettingsStore(private val context: Context) {
             pageCost = this[Keys.pageCost] ?: 0.0,
             colorSurchargePerPage = this[Keys.colorSurchargePerPage] ?: 0.0,
             tonerCostPerPercent = this[Keys.tonerCostPerPercent] ?: 0.0,
+            costEstimationEnabled = this[Keys.costEstimationEnabled],
+            paperCostByType = PaperCostByTypeCodec.decode(this[Keys.paperCostByType]),
             lastJobPrinterId = this[Keys.lastJobPrinterId],
             lastJobProtocol = this[Keys.lastJobProtocol],
             lastJobType = this[Keys.lastJobType],
@@ -438,3 +448,31 @@ class SettingsStore(private val context: Context) {
 internal fun repairedScanEnd(stored: Int?): Int = (stored ?: 254).coerceIn(1, 254)
 
 internal fun repairedScanStart(stored: Int?): Int = (stored ?: 1).coerceIn(1, 254)
+
+/**
+ * 18.1: the stored shape of the per-type price map.
+ *
+ * One `type=price` line per entry, in the order the user entered them. A line that does not parse is skipped
+ * rather than failing the whole read: a settings file that a newer version wrote must not make an older one
+ * unreadable, and a hand-edited backup should lose only the line that was wrong. A type containing '=' or a
+ * newline cannot be stored without ambiguity, so such a key is dropped on write instead of being mangled.
+ */
+object PaperCostByTypeCodec {
+    fun encode(map: Map<String, Double>): String = map.entries
+        .filter { it.key.isNotBlank() && !it.key.contains('=') && !it.key.contains('\n') && it.value.isFinite() && it.value >= 0.0 }
+        .joinToString("\n") { "${it.key.trim()}=${it.value}" }
+
+    fun decode(raw: String?): Map<String, Double> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        for (line in raw.split('\n')) {
+            val at = line.lastIndexOf('=')
+            if (at <= 0) continue
+            val key = line.substring(0, at).trim()
+            val value = line.substring(at + 1).trim().toDoubleOrNull() ?: continue
+            if (key.isEmpty() || !value.isFinite() || value < 0.0) continue
+            out[key] = value
+        }
+        return out
+    }
+}

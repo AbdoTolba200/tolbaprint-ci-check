@@ -299,6 +299,18 @@ data class AppSettings(
     val pageCost: Double = 0.0,
     val colorSurchargePerPage: Double = 0.0,
     val tonerCostPerPercent: Double = 0.0,
+    /**
+     * 18.1: the user's switch for the optional cost estimate. null means they have never chosen, which keeps
+     * the rule the app had before the switch existed: an estimate only when they configured a price. false
+     * turns it off even with prices configured, and true is their explicit yes. Nothing is switched on for
+     * someone who never asked, and nothing is taken away from someone who already did.
+     */
+    val costEstimationEnabled: Boolean? = null,
+    /**
+     * 18.1: price per sheet by paper type, keyed by the type as the printer names it. Empty means the user
+     * configured none, which falls back to [paperCostPerSheet].
+     */
+    val paperCostByType: Map<String, Double> = emptyMap(),
     // 20.2: finished jobs older than this many days are deleted. 0 keeps everything and is the default
     // on purpose: WAVE4_CONTRACT line 21 said 30, but that would delete a user's history on update
     // without their choosing it. Allowed values are in JobRetentionRules.

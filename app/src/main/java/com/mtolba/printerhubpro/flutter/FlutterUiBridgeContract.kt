@@ -45,12 +45,14 @@ object FlutterUiBridgeContract {
     const val METHOD_GET_PRINT_SETUP_STATE = "getPrintSetupState"
     /**
      * Spec 18.1: the optional cost estimate for a job the user is confirming. Args: pages, copies,
-     * colorPages, paperType, paperCostPerSheet, pageCost, colorSurchargePerPage, tonerCostPerPercent,
+     * colorPages, paperType, paperCostByType, paperCostPerSheet, pageCost, colorSurchargePerPage, tonerCostPerPercent,
      * measuredTonerPercentPerPage, actualConsumptionMeasured, currency.
      *
      * [ARG_PAPER_TYPE] is the paper type this job will print on, as the printer reported it. It is what
      * lets a price the user entered for that type be used instead of the generic sheet price; with no
      * price for the type the estimate falls back to the generic one and never borrows another type's.
+     * [ARG_PAPER_COST_BY_TYPE] carries the user's per-type prices; the print screen sends them only when the
+     * user's cost switch is on.
      */
     const val METHOD_ESTIMATE_PRINT_COST = "estimatePrintCost"
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
@@ -128,6 +130,8 @@ object FlutterUiBridgeContract {
     const val ARG_COPIES = "copies"
     /** Spec 18.1: the job's paper type, as reported by the printer. Absent means the type is unknown. */
     const val ARG_PAPER_TYPE = "paperType"
+    /** Spec 18.1: the user's price per sheet by paper type, as a map of type name to price. */
+    const val ARG_PAPER_COST_BY_TYPE = "paperCostByType"
 
     /**
      * The stable codes the UI may receive, in one place.

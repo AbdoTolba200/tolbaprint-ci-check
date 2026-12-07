@@ -105,6 +105,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   late final TextEditingController _snmpField =
       TextEditingController(text: widget.bridge.settings.snmpCommunity);
 
+  // Row 18.1: the "add a paper type price" row.
+  final TextEditingController _costTypeName = TextEditingController();
+  final TextEditingController _costTypePrice = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -247,6 +251,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   void dispose() {
     _keyField.dispose();
     _snmpField.dispose();
+    _costTypeName.dispose();
+    _costTypePrice.dispose();
     super.dispose();
   }
 
@@ -1048,11 +1054,45 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             },
           ),
         );
+    Widget typePrice(String type, double price) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(children: [
+            Expanded(child: Text(type, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 120,
+              child: TextFormField(
+                initialValue: price == 0 ? '' : price.toString(),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: t('costPerTypePrice'), isDense: true),
+                onFieldSubmitted: (raw) {
+                  final parsed = double.tryParse(raw.trim());
+                  if (parsed == null || parsed < 0) return;
+                  _savePaperCost(type, parsed);
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: t('costTypeRemove'),
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _removePaperCost(type),
+            ),
+          ]),
+        );
     return SectionCard(
       title: t('costTitle'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(t('costHint')),
-        const SizedBox(height: 12),
+        SwitchListTile(
+          key: const Key('settings.costEstimation'),
+          contentPadding: EdgeInsets.zero,
+          value: settings.costEstimationOn,
+          title: Text(t('costSwitch')),
+          subtitle: Text(t('costSwitchSub')),
+          onChanged: (v) =>
+              _saveSetting('costEstimationEnabled', {'costEstimationEnabled': v}),
+        ),
+        const SizedBox(height: 6),
         TextFormField(
           initialValue: settings.costCurrency,
           decoration: InputDecoration(labelText: t('costCurrency'), isDense: true),
@@ -1063,8 +1103,65 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         field(t('costPage'), 'pageCost', settings.pageCost),
         field(t('costColor'), 'colorSurchargePerPage', settings.colorSurchargePerPage),
         field(t('costToner'), 'tonerCostPerPercent', settings.tonerCostPerPercent),
+        if (settings.paperCostByType.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(t('costPerTypeTitle'), style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          for (final entry in settings.paperCostByType.entries)
+            typePrice(entry.key, entry.value),
+        ],
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('settings.costTypeName'),
+              controller: _costTypeName,
+              decoration: InputDecoration(labelText: t('costTypeName'), isDense: true),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 110,
+            child: TextFormField(
+              key: const Key('settings.costTypePrice'),
+              controller: _costTypePrice,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: t('costPerTypePrice'), isDense: true),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            key: const Key('settings.costTypeAdd'),
+            tooltip: t('costTypeAdd'),
+            icon: const Icon(Icons.add),
+            onPressed: _addPaperCostType,
+          ),
+        ]),
       ]),
     );
+  }
+
+  /// Row 18.1: the per-type prices are one setting, so every change saves the
+  /// whole map. A type the user removes is removed, not set to zero.
+  Future<void> _savePaperCost(String type, double price) {
+    final next = Map<String, double>.from(widget.bridge.settings.paperCostByType);
+    next[type] = price;
+    return _saveSetting('paperCostByType', {'paperCostByType': next});
+  }
+
+  Future<void> _removePaperCost(String type) {
+    final next = Map<String, double>.from(widget.bridge.settings.paperCostByType)
+      ..remove(type);
+    return _saveSetting('paperCostByType', {'paperCostByType': next});
+  }
+
+  Future<void> _addPaperCostType() async {
+    final type = _costTypeName.text.trim();
+    final price = double.tryParse(_costTypePrice.text.trim());
+    if (type.isEmpty || price == null || price < 0) return;
+    _costTypeName.clear();
+    _costTypePrice.clear();
+    await _savePaperCost(type, price);
   }
 
   /// Rows 42 and 75: the suggestions switch the queue panel reads, and the
@@ -1966,6 +2063,16 @@ const Map<String, Map<String, String>> _clusterStrings = {
   'costPage': {'ar': 'تكلفة الصفحة', 'en': 'Cost per page'},
   'costColor': {'ar': 'إضافة الصفحة الملونة', 'en': 'Color page surcharge'},
   'costToner': {'ar': 'تكلفة كل 1% تونر مستهلك', 'en': 'Cost per 1% toner used'},
+  'costSwitch': {'ar': 'تقدير التكلفة', 'en': 'Estimate print cost'},
+  'costSwitchSub': {
+    'ar': 'عند الإيقاف لا يُعرض أي تقدير حتى لو كانت الأسعار محفوظة.',
+    'en': 'When off, no estimate is shown even if prices are saved.',
+  },
+  'costPerTypeTitle': {'ar': 'سعر الورقة حسب نوعها', 'en': 'Price per sheet by paper type'},
+  'costPerTypePrice': {'ar': 'السعر', 'en': 'Price'},
+  'costTypeName': {'ar': 'نوع الورق', 'en': 'Paper type'},
+  'costTypeAdd': {'ar': 'إضافة نوع', 'en': 'Add type'},
+  'costTypeRemove': {'ar': 'حذف النوع', 'en': 'Remove type'},
   // Transfer failures. A code we do not know says something honest and plain
   // rather than something honest and in English.
   'errTransferTimeout': {
