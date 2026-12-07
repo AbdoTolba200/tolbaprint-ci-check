@@ -101,7 +101,8 @@ class WireLog:
 
 class Harness:
     def __init__(self, scenario_key, host="0.0.0.0", ports=None, log_path=None,
-                 echo=True, silent_hold_seconds=60, mdns_enabled=True):
+                 echo=True, silent_hold_seconds=60, mdns_enabled=True,
+                 capture_dir=None, control_port=None, escl_port=None):
         self.scenario = scenarios.get(scenario_key)
         self.host = host
         self.ports = dict(DEFAULT_PORTS)
@@ -111,6 +112,16 @@ class Harness:
         # The automated emulator pass turns mDNS off: multicast does not cross the
         # emulator's NAT, and binding 5353 on a shared machine only invites noise.
         self.mdns_enabled = mdns_enabled
+        # Optional extras, all off by default so nothing existing changes:
+        #   capture_dir  - write every request body and payload to disk
+        #   control_port - a loopback control surface that can move the device's state
+        #   escl_port    - the scanner half (eSCL) on its own port
+        self.capture_dir = capture_dir
+        self.capture = None
+        self.control_port = control_port
+        self.control = None
+        self.escl_port = escl_port
+        self.escl = None
         self._stop = threading.Event()
         self._gone = threading.Event()
         self.model = None
@@ -160,13 +171,35 @@ class Harness:
         # so the clock a client reads is this device's own uptime.
         self.model.started = self.started_at
         self.device = Device(self.model, self.scenario.get("policy"), self.log)
+        # A scenario that asks for a live state machine gets one: the device moves to
+        # processing when it takes a job and back to idle when the queue drains.
+        self.model.state_machine = bool(self.scenario.get("state_machine"))
+        self.model.state_pinned = False
+        if self.capture_dir:
+            from .capture import Capture
+            self.capture = Capture(self.capture_dir, log=self.log)
+            self.log("harness", "capturing request bodies to %s" % self.capture_dir)
 
         disappear_after = self.scenario.get("policy", {}).get("disappear_after_jobs")
         if disappear_after:
-            def _watch(device, limit=disappear_after):
-                if device.jobs_accepted >= limit and not self._gone.is_set():
-                    self._go_away("printer stopped answering after %d accepted job(s)"
-                                  % device.jobs_accepted)
+            # A device that vanishes on acceptance is gone before a single page is
+            # printed. disappear_after_seconds makes it vanish that many seconds
+            # after accepting, which is what a power cut during a long job looks
+            # like: the job has started, and then there is nothing to ask.
+            delay = float(self.scenario.get("policy", {}).get("disappear_after_seconds") or 0)
+
+            def _watch(device, limit=disappear_after, delay=delay):
+                if device.jobs_accepted < limit or self._gone.is_set():
+                    return
+                reason = ("printer stopped answering %s after %d accepted job(s)"
+                          % ("%.1fs" % delay if delay else "immediately",
+                             device.jobs_accepted))
+                if delay:
+                    timer = threading.Timer(delay, lambda: self._go_away(reason))
+                    timer.daemon = True
+                    timer.start()
+                else:
+                    self._go_away(reason)
             self.device.on_job_accepted = _watch
 
         ipp_spec = self.scenario["ipp"]
@@ -180,6 +213,7 @@ class Harness:
             stop_event=self._stop,
             silent_hold_seconds=self.silent_hold_seconds,
             unsupported_attributes_status=ipp_spec.get("unsupported_attributes_status"),
+            capture=self.capture,
         )
         self.ipp.start()
 
@@ -194,6 +228,12 @@ class Harness:
                 unsupported_attributes_status=ipp_spec.get("unsupported_attributes_status"),
                 tls=True,
                 web_ui=ipp_spec.get("web_ui", True),
+                # A scenario may present its own certificate pair, which is how the
+                # expired / broken-chain / untrusted fixtures work. Without one the
+                # device presents the lab's own certificate.
+                cert=self._resolve_cert(self.scenario.get("tls_cert")),
+                key=self._resolve_cert(self.scenario.get("tls_key")),
+                capture=self.capture,
             )
             self.ipps.start()
 
@@ -212,6 +252,7 @@ class Harness:
             self.host, self.ports["lpd"], self.device, self.log,
             mode=lpd_spec.get("mode", "answer"),
             stop_event=self._stop,
+            capture=self.capture,
         )
         self.lpd.start()
 
@@ -222,6 +263,7 @@ class Harness:
             mode=raw_spec.get("mode", "answer"),
             pjl_mode=raw_spec.get("pjl", "answer"),
             stop_event=self._stop,
+            capture=self.capture,
         )
         self.raw.start()
 
@@ -255,8 +297,38 @@ class Harness:
             )
             self.mdns.start()
 
+        if self.escl_port is not None:
+            from .escl import EsclServer
+            escl_spec = self.scenario.get("escl") or {}
+            self.escl = EsclServer(
+                self.model,
+                host=self.host,
+                port=self.escl_port,
+                log=self.log,
+                capture=self.capture,
+                pages=int(escl_spec.get("pages", 1)),
+                document_format=escl_spec.get("document_format", "application/pdf"),
+            )
+            self.escl.start()
+            self.log("harness", "eSCL scanner on tcp/%d" % self.escl.port)
+
+        if self.control_port is not None:
+            from .control import ControlServer
+            self.control = ControlServer(self.model, self.device, self.scenario["key"],
+                                         port=self.control_port)
+            self.control.start()
+            self.log("harness", "control on http://127.0.0.1:%d" % self.control.port)
+
         self.log("harness", "scenario %r started" % self.scenario["key"])
         return self
+
+    def _resolve_cert(self, relative):
+        """A certificate path from the scenario, resolved next to this package."""
+        if not relative:
+            return None
+        if os.path.isabs(relative):
+            return relative
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), relative)
 
     def _mdns_txt(self, service_type):
         """The TXT record a real printer publishes for this service type.
@@ -339,6 +411,12 @@ class Harness:
     # ---- teardown --------------------------------------------------------
     def stop(self):
         self._stop.set()
+        for server in (self.control, self.escl):
+            if server:
+                try:
+                    server.stop()
+                except Exception:
+                    pass
         for server in (self.ipp, self.ipps, self.lpd, self.raw):
             if server:
                 try:
@@ -368,6 +446,9 @@ class Harness:
             "ports": dict(self.ports),
             "addresses": local_addresses(),
             "device": self.device.describe() if self.device else {},
+            "capture": self.capture.summary() if self.capture else None,
+            "escl": self.escl.describe() if self.escl else None,
+            "control": ("http://127.0.0.1:%d" % self.control.port) if self.control else None,
             "printer_attributes": {
                 "name": self.model.name,
                 "make_and_model": self.model.make_model,

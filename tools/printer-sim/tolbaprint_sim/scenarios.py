@@ -486,6 +486,79 @@ scenario(
 )
 
 # ---------------------------------------------------------------------------
+# Takes the job, never acknowledges the end of it
+# ---------------------------------------------------------------------------
+# Derived from the healthy device rather than spelled out, because this registry
+# requires every listener and the credentials block to be named; a spec that names
+# only LPD raises on the first missing key. Everything except LPD is the healthy
+# device on purpose: the fault under test is the lost acknowledgement, and a
+# second fault in the same scenario would make its failure ambiguous.
+_lpd_ack_spec = dict(SCENARIOS["healthy"])
+_lpd_ack_spec.update(
+    key="lpd-drops-final-ack",
+    title="LPD takes the data file and closes without the final acknowledgement",
+    intent="A daemon that received the whole data file and then went away, or a middlebox that "
+           "drops the last byte: the job may already be printing, so the app must not report a "
+           "clean failure and must not retry on its own.",
+    # complete_after=None is the Rust lane's value and it is correct: Device only
+    # starts its completion thread when this is not None (device.py:109), so the
+    # device has no pacing at all and a job stays pending for as long as anyone
+    # asks. "disappears-mid-job" uses the same value for the same reason.
+    policy={"complete_after": None},
+    lpd={"mode": "die_after_data"},
+    expected=[
+        "The app reports the send as uncertain, not as failed: the daemon took the data file.",
+        "The retry gate does not answer Clear for it, so the job is never resent automatically.",
+        "The UI says the job may have printed rather than that it did not.",
+    ],
+    must_not=[
+        "must not report a clean failure for a job whose data file was received",
+        "must not auto-retry or turn the job into per-copy repeats",
+        "must not claim the page printed",
+    ],
+    proves=["uncertain outcome on a lost final ack", "no duplicate send after a lost ack"],
+)
+SCENARIOS["lpd-drops-final-ack"] = _lpd_ack_spec
+
+# ---------------------------------------------------------------------------
+# A power cut during a long job
+# ---------------------------------------------------------------------------
+_power_cut = dict(SCENARIOS["healthy"])
+_power_cut.update(
+    key="power-cut-mid-job",
+    title="The device disappears while a six-page job is printing",
+    intent="A printer that takes a job, starts it, and then loses power: the app has "
+           "accepted a job whose fate it cannot know. Six impressions, and the device "
+           "stops answering 1.5 s after accepting - after the job has moved to "
+           "processing and before it can complete.",
+    # The job moves to processing (job-state 5) 1 s after acceptance and would
+    # complete at 2 s; the device vanishes 1.5 s after accepting, so it goes away
+    # with the job in processing: started, not finished, and not merely accepted.
+    policy={"complete_after": 1.0, "complete_jobs": True, "impressions": 6, "sheets": 6,
+            "disappear_after_jobs": 1, "disappear_after_seconds": 1.5},
+    # A printer that is printing reports printer-state=processing while it works.
+    # Without this the device would answer "idle" right up to the moment it dies,
+    # which no real printer does and which would hide the case under test.
+    state_machine=True,
+    expected=[
+        "the job is accepted and moves to processing before the device goes away",
+        "the app reports the outcome as uncertain rather than printed or failed",
+        "the page count it shows does not exceed what the device reported",
+        "when the device is asked again, the app treats it as gone rather than retrying "
+        "into a closed port forever",
+    ],
+    must_not=[
+        "must not claim six pages printed when the device never reported them",
+        "must not report a clean failure for a job the device had already started",
+        "must not retry the whole six-page job on its own",
+        "must not hang with no timeout when the device stops answering",
+    ],
+    proves=["uncertainty after a device disappears mid-job",
+            "no page count invented after the device went away"],
+)
+SCENARIOS["power-cut-mid-job"] = _power_cut
+
+# ---------------------------------------------------------------------------
 # Extras that the v3 work and the LPD-only path need
 # ---------------------------------------------------------------------------
 scenario(
@@ -1136,3 +1209,55 @@ def get(key):
         raise KeyError("unknown scenario %r (known: %s)"
                        % (key, ", ".join(sorted(SCENARIOS))))
     return SCENARIOS[key]
+
+# ---------------------------------------------------------------------------
+# TLS certificate fixtures: the three ways a real printer's certificate fails
+#
+# These are not more printers; they are the same modern IPPS device presenting a
+# certificate that is wrong in one specific way. Each is kept out of the main
+# selftest loop (selftest_skip) because the generic TLS checks expect the
+# verified client to succeed, and here it must not.
+# ---------------------------------------------------------------------------
+_TLS_FIXTURES = (
+    ("tls-expired", "expired",
+     "An expired certificate: what most shop printers look like after a few years",
+     "The certificate's validity ended on 2025-01-01. A client that verifies must "
+     "refuse and say why; a client that does not must not be described as having "
+     "verified anything."),
+    ("tls-broken-chain", "broken-chain",
+     "A certificate whose chain cannot be built",
+     "The leaf is signed by a CA that is deliberately not shipped with it, so the "
+     "chain cannot be built even though the name matches. This is what a printer "
+     "with a half-installed certificate looks like."),
+    ("tls-expired-only", "expired-only",
+     "A certificate whose only defect is the date",
+     "Issued by the lab CA the verifying client already trusts, correct name and SAN, "
+     "and expired on 2025-01-01. This is the one whose defect is silent if a client "
+     "does not check dates: nothing else about the certificate is wrong."),
+    ("tls-untrusted", "untrusted",
+     "A valid certificate from an authority nothing here trusts",
+     "The certificate is well formed, in date, and names the device, but it comes "
+     "from a different self-signed authority. Nothing in the lab trusts it, so a "
+     "verifying client must refuse it for a different reason than the expired one."),
+)
+for _key, _stem, _title, _intent in _TLS_FIXTURES:
+    _spec = dict(SCENARIOS["modern-ipps"])
+    _spec["key"] = _key
+    _spec["title"] = _title
+    _spec["intent"] = _intent
+    _spec["tls_cert"] = "certs/%s-cert.pem" % _stem
+    _spec["tls_key"] = "certs/%s-key.pem" % _stem
+    _spec["selftest_skip"] = True
+    _spec["expected"] = [
+        "a client that verifies the certificate refuses to print and says why",
+        "the reason it gives names the certificate, not the network",
+        "a client that accepts any certificate still gets the device's real answers",
+    ]
+    _spec["must_not"] = [
+        "must not print as if the certificate had been verified",
+        "must not report a network or connection failure when the certificate is the cause",
+        "must not hang waiting for an answer that will never come",
+    ]
+    _spec["proves"] = ["the app's behaviour on a printer whose certificate is wrong",
+                       "that a TLS failure is reported as a TLS failure"]
+    SCENARIOS[_key] = _spec
