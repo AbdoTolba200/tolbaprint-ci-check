@@ -208,12 +208,20 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
           diff[key] = value;
         } else if (!offered) {
           // Never take a value away in silence: the screen keeps what it had
-          // and says why, in one line.
+          // and says why, in one line. The why has to be true as well. A printer
+          // that advertised no options for a setting did not refuse the value,
+          // it said nothing about it, and an empty list is silence rather than a
+          // refusal - the same rule the setup screen already states for pages
+          // per sheet (print_setup_screen.dart:506-508). Only an advertised list
+          // that lacks the value is a refusal, and only then does the line claim
+          // one. Copies is decided by the screen's own control, not by a list.
+          final advertised = key == 'copies' || _optionsFor(key).isNotEmpty;
           refusals.add(RefusalVm(
             key: key,
             requested: value,
             applied: current[key] ?? '',
-            reason: asked[key]?.reason ?? 'NOT_SUPPORTED',
+            reason: asked[key]?.reason ??
+                (advertised ? 'NOT_SUPPORTED' : 'CAPABILITY_UNKNOWN'),
           ));
         }
       });
