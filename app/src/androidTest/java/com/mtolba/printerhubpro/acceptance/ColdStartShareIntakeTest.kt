@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -40,6 +41,28 @@ class ColdStartShareIntakeTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
+
+    /**
+     * First-run state is cleared before the share, and run 18 is why: the first attempt at this test
+     * failed with the screen saying "Allow TolbaPrint to send you notifications? | Allow | Don't
+     * allow", because the activity asks for POST_NOTIFICATIONS on its first launch and that dialog
+     * sits in front of everything. The simulator's own first-run step clears the same two things.
+     *
+     * This test is about where a share lands, not about first-run UX, so the permission is granted
+     * and onboarding is marked seen. That is a deliberate narrowing, and it is also a finding of its
+     * own: on a genuinely first-ever launch, a share lands on a permission dialog and then on
+     * onboarding before the preview - the one flow a new user is most likely to try first.
+     */
+    @Before
+    fun clearFirstRunState() {
+        instrumentation.uiAutomation.executeShellCommand(
+            "pm grant " + context.packageName + " android.permission.POST_NOTIFICATIONS"
+        ).close()
+        context.getSharedPreferences("flutter_ui_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("has_seen_onboarding", true)
+            .commit()
+    }
 
     @Test
     fun aSendIntentIntoAFreshShellReachesThePreview() {

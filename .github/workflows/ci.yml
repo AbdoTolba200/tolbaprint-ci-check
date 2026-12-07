@@ -648,11 +648,15 @@ jobs:
   # dispatched, and a test that runs approximately never is not a test.
   python-tests:
     runs-on: ubuntu-latest
-    # The self-test is not slow in CPU, it is slow in sleeps: 60.0s wall against 0.6s user on a laptop,
-    # because its scenarios wait out real timeouts. Five minutes was the whole job budget and the step was
-    # cancelled at 5m08s on a shared runner, so this job never reported a result at all - it showed
-    # "cancelled" on every run while its unit tests and its --only smoke check had already passed.
-    timeout-minutes: 15
+    # The self-test is not slow in CPU, it is slow in sleeps: its scenarios wait out real timeouts. Five
+    # minutes was the whole job budget and the step was cancelled at 5m08s on a shared runner, so this job
+    # never reported a result at all - it showed "cancelled" on every run while its unit tests and its
+    # --only smoke check had already passed. Fifteen was not enough either: on run 318 the step ran
+    # 19:46:29 to 20:01:37 - 15m08s - and the job went "cancelled" again, because the self-test has grown
+    # into a 36-scenario, 439-check walk since that budget was set. 35 now, and the step carries its own
+    # 1800s ceiling so that a run which cannot finish reports rc=124 with a number instead of vanishing
+    # into a cancelled job that says nothing about how much of the walk ran.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -675,7 +679,9 @@ jobs:
           fi
       - name: The simulator's self-test
         working-directory: tools/printer-sim
-        run: python3 -m tolbaprint_sim.selftest
+        # Bounded on purpose: an unbounded step inside a job timeout is cancelled, and a cancelled step
+        # reports no result. rc=124 at least says the walk ran out of time.
+        run: timeout 1800 python3 -m tolbaprint_sim.selftest
 
   # A workflow file is the only file in this tree whose mistakes no test in the tree can catch: nothing
   # runs .github/workflows/*.yml until GitHub runs it, and a bad one fails before a single step starts.
