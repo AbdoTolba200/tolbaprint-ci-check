@@ -1163,6 +1163,34 @@ void main() {
     String portField(WidgetTester tester) =>
         tester.widget<TextField>(find.byKey(const Key('web-port-field'))).controller!.text;
 
+    testWidgets('DIAG: where the host tiles actually are', (tester) async {
+      final (bridge, calls, host) = await bootHost(tester);
+      print('DIAG view=${tester.view.physicalSize} dpr=${tester.view.devicePixelRatio}');
+      final all = find.byType(SwitchListTile).evaluate().toList();
+      print('DIAG total SwitchListTile=${all.length}');
+      for (var i = 0; i < all.length; i++) {
+        final box = all[i].renderObject as RenderBox;
+        final tl = box.localToGlobal(Offset.zero);
+        final texts = find
+            .descendant(of: find.byWidget(all[i].widget), matching: find.byType(Text))
+            .evaluate()
+            .map((e) => (e.widget as Text).data)
+            .take(1)
+            .join();
+        print('DIAG tile[$i] top=${tl.dy.toStringAsFixed(1)} x=${tl.dx.toStringAsFixed(1)} '
+            'h=${box.size.height.toStringAsFixed(1)} text=$texts');
+      }
+      print('DIAG label matches=${tile('بصمة متقدمة').evaluate().length}');
+      await tester.tap(find.text('بصمة متقدمة'));
+      await settle(tester);
+      print('DIAG after TEXT tap: save=${calls['saveAppSettings']} host=${host['advancedWebFingerprint']}');
+      calls.clear();
+      await tester.tap(tile('بصمة متقدمة'), warnIfMissed: false);
+      await settle(tester);
+      print('DIAG after TILE tap: save=${calls['saveAppSettings']} host=${host['advancedWebFingerprint']}');
+      bridge.dispose();
+    });
+
     testWidgets('بصمة متقدمة: tap sends advancedWebFingerprint and the switch follows the host',
         (tester) async {
       final (bridge, calls, host) = await bootHost(tester);
