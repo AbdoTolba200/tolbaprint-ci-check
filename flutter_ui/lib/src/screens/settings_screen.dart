@@ -282,8 +282,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     setState(() {
       _busyKeys.remove(busyKey);
       final after = widget.bridge.bootstrapMessage;
-      _settingsError =
-          (after != before && after.startsWith('تعذر حفظ الإعدادات')) ? after : null;
+      // The bridge reports a failed save by replacing bootstrapMessage, in its
+      // own words. Match that change instead of an exact wording, so a copy
+      // edit cannot turn a failed save into a silent one (50.42).
+      _settingsError = (after != before && after.isNotEmpty) ? after : null;
     });
   }
 
@@ -617,10 +619,12 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               _buildThemeSection(context, l10n, settings),
               const SizedBox(height: 20),
               ..._buildDefaultPrinterSection(lang),
-              if (_settingsError != null) ...[
-                InlineBanner(variant: InlineBannerVariant.critical, message: _settingsError!),
-                const SizedBox(height: 16),
-              ],
+              // One slot, always present. A banner inserted here would shift
+              // every child below it, and the unkeyed sections would lose
+              // their state on each failed save (an open field, a switch that
+              // is rolling back), which is how a failed save starts to look
+              // saved.
+              _settingsErrorSlot(),
               _buildDiscoverySection(context, l10n, settings),
               const SizedBox(height: 20),
               _buildPrintingSection(context, l10n, settings),
@@ -643,6 +647,15 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           ),
         ),
       ],
+    );
+  }
+
+  Widget _settingsErrorSlot() {
+    final message = _settingsError;
+    if (message == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: InlineBanner(variant: InlineBannerVariant.critical, message: message),
     );
   }
 
@@ -1083,7 +1096,10 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       title: t('costTitle'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(t('costHint')),
-        SwitchListTile(
+        // Same transparency wrapper the AI and accessibility sections use: a
+        // bare tile under SectionCard's decorated surface loses its ink and
+        // trips the framework's ListTile assert.
+        _mt(SwitchListTile(
           key: const Key('settings.costEstimation'),
           contentPadding: EdgeInsets.zero,
           value: settings.costEstimationOn,
@@ -1091,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           subtitle: Text(t('costSwitchSub')),
           onChanged: (v) =>
               _saveSetting('costEstimationEnabled', {'costEstimationEnabled': v}),
-        ),
+        )),
         const SizedBox(height: 6),
         TextFormField(
           initialValue: settings.costCurrency,

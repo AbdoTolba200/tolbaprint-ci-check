@@ -30,6 +30,7 @@ import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
+import com.mtolba.printerhubpro.printing.BusyNoticePayload
 import com.mtolba.printerhubpro.printing.CostEstimationSwitch
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
@@ -672,6 +673,23 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ?.takeIf { it.isNotBlank() }
                     ?: error("printerId is required")
                 buildPrintSetupState(printerId)
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_BUSY_NOTICE -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
+                if (printerId.isBlank()) {
+                    mapOf("ok" to false, "alternative" to null, "reasonAr" to null)
+                } else {
+                    val needs = JobNeeds(
+                        pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
+                        copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
+                        colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
+                        wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
+                        mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
+                        mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() }
+                    )
+                    BusyNoticePayload.of(repo.planPrintTarget(needs, userChosenPrinterId = printerId))
+                }
             }
 
             FlutterUiBridgeContract.METHOD_ESTIMATE_PRINT_COST -> respondAsync(result) {

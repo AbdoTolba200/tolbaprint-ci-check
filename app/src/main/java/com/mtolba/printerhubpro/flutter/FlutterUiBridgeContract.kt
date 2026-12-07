@@ -55,6 +55,12 @@ object FlutterUiBridgeContract {
      * user's cost switch is on.
      */
     const val METHOD_ESTIMATE_PRINT_COST = "estimatePrintCost"
+    /**
+     * Spec 38.4: the busy-printer notice for the job being confirmed. Args: printerId, pages, copies,
+     * colorContent, wantsDuplex, mediaSize, mediaType. Reply {ok, alternative: {printerId, displayName,
+     * textAr, expectedWaitMs, switchAutomatically} | null, reasonAr}. Both absent when the printer is not busy.
+     */
+    const val METHOD_GET_BUSY_NOTICE = "getBusyNotice"
     const val METHOD_SUBMIT_PRINT_PLAN = "submitPrintPlan"
     const val METHOD_CANCEL_JOB = "cancelJob"
     const val METHOD_RETRY_JOB = "retryJob"

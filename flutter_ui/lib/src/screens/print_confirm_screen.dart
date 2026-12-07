@@ -97,6 +97,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // rebuilds (e.g. the submitting flag) never re-query the core.
   Future<PrintSetupVm>? _setupFuture;
   Future<Map<String, dynamic>>? _costFuture;
+  // 38.4: the busy notice for the selected printer, keyed on what changes it.
+  Future<Map<String, dynamic>>? _busyFuture;
+  String? _busyKey;
   // The copy count _costFuture was computed for. A changed count is a
   // different estimate, and reusing the old one would price a job that is
   // not the one about to be sent.
@@ -311,8 +314,36 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       _setupFuture = widget.bridge.currentPrintSetup();
       _costFuture = null;
       _costCopies = null;
+      _busyFuture = null;
+      _busyKey = null;
     }
     return _setupFuture!;
+  }
+
+  /// 38.4: the busy notice is about the printer this job would go to, so it is asked for the selected printer
+  /// with the values the job would use. The host answers either an alternative or the reason there is none.
+  Future<Map<String, dynamic>> _ensureBusyFuture(PrintSetupVm setup, int copies) {
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    final pages = setup.supportsPageSelection && setup.selectedPages.isNotEmpty
+        ? setup.selectedPages.length
+        : setup.pageCount;
+    final draft = widget.bridge.printDraft;
+    final color = _draftValue(draft, 'colorMode', 'AUTO').toUpperCase();
+    final key = '$printerId|$copies|$pages|$color';
+    if (_busyFuture == null || _busyKey != key) {
+      _busyKey = key;
+      _busyFuture = widget.bridge.getBusyNotice(
+        printerId: printerId,
+        pages: pages > 0 ? pages : null,
+        copies: copies,
+        colorContent: color.contains('COLOR') ? true : null,
+        wantsDuplex:
+            _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase().contains('DUPLEX'),
+        mediaSize: _payloadValue(draft, 'paperSize'),
+        mediaType: _payloadValue(draft, 'mediaType'),
+      );
+    }
+    return _busyFuture!;
   }
 
   Future<Map<String, dynamic>> _ensureCostFuture(PrintSetupVm setup, int copies) {
@@ -1573,7 +1604,35 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                             ],
                           ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: _ensureBusyFuture(setup, copies),
+                    builder: (context, busySnapshot) {
+                      final data = busySnapshot.data;
+                      if (data == null || data['ok'] != true) {
+                        return const SizedBox.shrink();
+                      }
+                      final alternative = data['alternative'];
+                      final text = alternative is Map
+                          ? (alternative['textAr']?.toString() ?? '')
+                          : (data['reasonAr']?.toString() ?? '');
+                      if (text.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: GlassCard(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(children: [
+                            const Icon(Icons.hourglass_bottom),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(text, key: const Key('confirm.busyNotice')),
+                            ),
+                          ]),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 4),
                   FutureBuilder<Map<String, dynamic>>(
                     future: _ensureCostFuture(setup, copies),
                     builder: (context, costSnapshot) {

@@ -2248,6 +2248,43 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// Optional, honest cost estimation. The native model returns `available:
   /// false` when neither user prices nor measured consumption were supplied;
   /// callers must not turn that state into a currency value.
+  /// Spec 38.4: the busy-printer notice for the job being confirmed. The host answers with either an
+  /// alternative to offer or the reason it offers none; both are absent when the printer is not busy.
+  Future<Map<String, dynamic>> getBusyNotice({
+    required String printerId,
+    int? pages,
+    int copies = 1,
+    bool? colorContent,
+    bool wantsDuplex = false,
+    String? mediaSize,
+    String? mediaType,
+  }) async {
+    if (kIsWeb || printerId.trim().isEmpty) {
+      return const {'ok': false};
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getBusyNotice',
+        {
+          'printerId': printerId.trim(),
+          if (pages != null) 'pages': pages,
+          'copies': copies,
+          if (colorContent != null) 'colorContent': colorContent,
+          'wantsDuplex': wantsDuplex,
+          if (mediaSize != null && mediaSize.trim().isNotEmpty)
+            'mediaSize': mediaSize.trim(),
+          if (mediaType != null && mediaType.trim().isNotEmpty)
+            'mediaType': mediaType.trim(),
+        },
+      );
+      return raw?.cast<String, dynamic>() ?? const {'ok': false};
+    } catch (_) {
+      // An older host does not answer this at all. The screen then shows no notice, which is the truth:
+      // nothing was reported, and nothing is invented in its place.
+      return const {'ok': false};
+    }
+  }
+
   Future<Map<String, dynamic>> estimatePrintCost({
     required int pages,
     required int copies,

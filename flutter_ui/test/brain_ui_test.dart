@@ -493,6 +493,8 @@ void main() {
       expect(calls['suggestSettings']!['printerId'], 'p1');
       expect(applied.single, {'colorMode': 'MONO', 'duplexMode': 'DUPLEX'});
       expect(find.text(bs('ar', 'suggest.history')), findsOneWidget);
+      // 50.41: a line the user can ignore, never a modal in the way.
+      expect(find.byType(Dialog), findsNothing);
       await tester.tap(find.byKey(const Key('suggestion-undo')));
       await tester.pump();
       expect(applied.last, {'colorMode': 'AUTO', 'duplexMode': 'SIMPLEX'});
