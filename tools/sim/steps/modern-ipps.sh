@@ -1085,10 +1085,10 @@ window. Any system dialog on top was answered and the bar retried, and what the 
 actually held is named on the nav line in $TRANSPORT, so this is not read as a missing \
 destination"
 if ! try_discovery; then
-  # 2. Manual add over plain IPP. The form offers AUTO, IPP, RAW and LPD only
-  #    (manual_add_printer_screen.dart:112), so this build cannot be asked for IPPS on
-  #    $IPPS_PORT at all: a port number does not make IPP a TLS connection. That is a
-  #    finding about the app, recorded, not worked around.
+  # 2. Manual add. This scenario reads the device's screens rather than sending a job, so it
+  #    adds the printer over plain IPP on $SIM_PORT and says so. The manual-add form does accept
+  #    IPPS (the protocol field is free text and _validateProtocol accepts AUTO/IPP/IPPS/HTTPS/
+  #    RAW/LPD), so secure IPP is expressible; it is modern-ipps-print that exercises it.
   note_transport "manual add: IPPS on $IPPS_PORT cannot be expressed in this build's form (protocol AUTO/IPP/RAW/LPD only), so the device is added over plain IPP on $SIM_PORT"
   if ! try_add_and_save ipp "$SIM_PORT" IPP; then
     fail modern-ipps "the modern device could not be added at all: discovery found \

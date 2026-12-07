@@ -1048,7 +1048,7 @@ ensure_printer() {
     return 0
   fi
   if try_discovery; then return 0; fi
-  note "manual add: IPPS on $IPPS_PORT cannot be expressed in this build's form (protocol AUTO/IPP/RAW/LPD only, manual_add_printer_screen.dart:112), so the device is added over plain IPP on $SIM_PORT"
+  note "manual add: IPPS on $IPPS_PORT did not save, so the device is added over plain IPP on $SIM_PORT; this scenario therefore does not test the secure transport"
   if try_add_and_save ipp "$SIM_PORT" IPP; then
     note "the job below was sent over plain IPP on $SIM_PORT: the same device, a different transport than the scenario's name"
     return 0

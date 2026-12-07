@@ -99,6 +99,10 @@ def main(argv: list[str]) -> int:
             if line < 1 or line > total:
                 print(f"FAIL {where} - {os.path.relpath(target, root)} has {total} lines")
                 failures += 1
+                continue
+            # Printed on success too: a checker whose green is silent cannot be told from one
+            # that never ran.
+            print(f"ok   {where} - {os.path.relpath(target, root)} line {line} of {total}")
     print(f"checked {checked} citation(s) in {len(find_sources(root, extra))} file(s); {failures} unresolved")
     return 0 if failures == 0 else 1
 

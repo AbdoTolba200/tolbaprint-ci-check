@@ -702,6 +702,25 @@ jobs:
       - name: Lint the workflow files
         run: actionlint .github/workflows/*.yml
 
+  # The simulator step files explain the app's behaviour in prose, and those explanations age: three
+  # of them were still being read as measurements after the code under them had moved. This job
+  # checks the part that can be checked mechanically - that every path.ext:line citation names a file
+  # that exists in this tree and a line that exists in that file.
+  #
+  # It proves a note points at something. It does not prove the note is true, and a green here must
+  # never be read as that. Deliberately shares nothing: no needs, no artefacts, no other job's output,
+  # so it cannot fail for a reason that is not its own check.
+  step-claims:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Every citation in the simulator step files resolves to a real file and line
+        run: |
+          echo "This job proves each cited file and line exists. It does not prove a note is true."
+          python3 tools/sim/check-claims.py
+
   # Spec 48.1 and 48.2. Section 48 of the spec corrects items 1 and 28: the run stays one connected
   # run with no stop and no approval prompt, and it ends in a verification gate. Every workstream in
   # this run declares its Definition of Done in .github/scripts/workstream_done.py, and this job is
