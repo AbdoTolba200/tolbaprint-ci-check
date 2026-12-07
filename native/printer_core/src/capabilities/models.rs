@@ -150,6 +150,89 @@ pub enum FinishingOption {
     EdgeStitch,
 }
 
+/// 6.27: the RFC 8011 5.2.6 `finishings` enum an option is SENT as.
+///
+/// The read side folds each option's whole enum range into one name
+/// ([`finishing_option_from_enum`]); the write side has to choose one member of that range, and
+/// it chooses the base enum of the range so the two directions agree: 4 staple, 5 punch, 7 bind,
+/// 8 saddle-stitch, 9 edge-stitch, 10 fold, 11 trim, 13 booklet-maker. The round trip is tested
+/// in this file, so a change to either direction fails here rather than at a printer.
+pub fn finishing_wire_enum(option: &FinishingOption) -> i32 {
+    match option {
+        FinishingOption::Staple => 4,
+        FinishingOption::Punch => 5,
+        FinishingOption::Bind => 7,
+        FinishingOption::SaddleStitch => 8,
+        FinishingOption::EdgeStitch => 9,
+        FinishingOption::Fold => 10,
+        FinishingOption::Trim => 11,
+        FinishingOption::Booklet => 13,
+    }
+}
+
+/// The option an RFC 8011 5.2.6 `finishings` enum names, or `None` for 3 ("none") and for every
+/// enum this app does not model. One table, read by the capability extractor and by the job
+/// request that sends a finishing, so the two cannot drift into disagreeing.
+pub fn finishing_option_from_enum(value: i32) -> Option<FinishingOption> {
+    match value {
+        // Ranges are the IANA IPP registry's finishings enums (PWG 5100.1).
+        4 | 20..=23 | 28..=35 => Some(FinishingOption::Staple),
+        7 | 50..=53 => Some(FinishingOption::Bind),
+        9 | 24..=27 => Some(FinishingOption::EdgeStitch),
+        5 | 70..=89 => Some(FinishingOption::Punch),
+        10 | 90..=101 => Some(FinishingOption::Fold),
+        11 | 60..=63 => Some(FinishingOption::Trim),
+        8 => Some(FinishingOption::SaddleStitch),
+        13 => Some(FinishingOption::Booklet),
+        // 3 is "none", and everything else is an enum this app does not model: neither is an
+        // option, and neither is guessed at.
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod finishing_table_tests {
+    use super::{finishing_option_from_enum, finishing_wire_enum, FinishingOption};
+
+    const ALL: [FinishingOption; 8] = [
+        FinishingOption::Staple,
+        FinishingOption::Punch,
+        FinishingOption::Bind,
+        FinishingOption::SaddleStitch,
+        FinishingOption::EdgeStitch,
+        FinishingOption::Fold,
+        FinishingOption::Trim,
+        FinishingOption::Booklet,
+    ];
+
+    /// What it would catch: a write-side enum that the read side maps back to a DIFFERENT
+    /// option - a job that asks the printer to staple and is recorded as asking for a fold.
+    #[test]
+    fn every_finishing_sent_is_the_one_the_capability_reader_reads_back() {
+        for option in ALL.iter() {
+            let wire = finishing_wire_enum(option);
+            assert_eq!(
+                finishing_option_from_enum(wire),
+                Some(option.clone()),
+                "finishings enum {} does not read back as {:?}",
+                wire,
+                option
+            );
+        }
+    }
+
+    /// What it would catch: "none" or an unmodelled enum being turned into a finishing, which
+    /// would make the engine claim an operation the device never offered.
+    #[test]
+    fn none_and_unmodelled_enums_are_not_finishings() {
+        assert_eq!(finishing_option_from_enum(3), None, "3 is finishings 'none'");
+        assert_eq!(finishing_option_from_enum(6), None, "6 (cover) is not modelled here");
+        assert_eq!(finishing_option_from_enum(0), None);
+        assert_eq!(finishing_option_from_enum(-1), None);
+        assert_eq!(finishing_option_from_enum(999), None);
+    }
+}
+
 /// How the device places a document on the media (PWG 5100.13 print-scaling).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PrintScaling {

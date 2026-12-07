@@ -996,18 +996,11 @@ impl IppCapabilityExtractor {
         // finishings-supported is a set of enums (RFC 8011 5.2.6), not keywords.
         let mut out: Vec<FinishingOption> = Vec::new();
         for value in attributes.integers("finishings-supported") {
-            let option = match value {
-                3 => continue, // none: no finishing to report
-                // Ranges are the IANA IPP registry's finishings enums (PWG 5100.1).
-                4 | 20..=23 | 28..=35 => FinishingOption::Staple,
-                7 | 50..=53 => FinishingOption::Bind,
-                9 | 24..=27 => FinishingOption::EdgeStitch,
-                5 | 70..=89 => FinishingOption::Punch,
-                10 | 90..=101 => FinishingOption::Fold,
-                11 | 60..=63 => FinishingOption::Trim,
-                8 => FinishingOption::SaddleStitch,
-                13 => FinishingOption::Booklet,
-                _ => continue,
+            // The enum -> option table lives in models, because the job request that SENDS a
+            // finishing reads the same one (models::finishing_wire_enum). 3 ("none") and every
+            // enum this app does not model answer None here, exactly as the inline match did.
+            let Some(option) = finishing_option_from_enum(value as i32) else {
+                continue;
             };
             if !out.contains(&option) {
                 out.push(option);

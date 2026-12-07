@@ -395,6 +395,19 @@ pub struct IppJobOptions {
     /// at the printer). Empty = print now. Only [a-z0-9-] keywords are sent.
     #[serde(default)]
     pub job_hold_until: String,
+    /// 6.27 finishing: the finishing operations this job asks for, in this app's own names
+    /// ("staple", "punch", "bind", "saddle-stitch", "edge-stitch", "fold", "trim", "booklet").
+    /// Empty = the job asked for no finishing and no `finishings` attribute is sent, because a
+    /// job that asked for nothing must not look like one that asked for "none". A name this app
+    /// cannot map is dropped and reported in `finishings_note`, never mapped to a guess.
+    #[serde(default)]
+    pub finishings: Vec<String>,
+    /// 6.27 collation, as the RFC 8011 5.2.4 `multiple-document-handling` job attribute:
+    /// "collated" or "uncollated". Empty = the app said nothing about collation and the
+    /// attribute is not sent, so the printer's own default applies. Any other word is dropped
+    /// and reported in `collate_note`: the wrong word here changes how the copies come out.
+    #[serde(default)]
+    pub collate: String,
     /// Spec 43 secure print: the app recorded that this job must wait for a PIN at the printer.
     /// True with an empty `job_password` is a contradiction - the job would print openly on the
     /// tray - so the send path refuses it. False means the app never asked for secure print.
@@ -456,6 +469,8 @@ impl std::fmt::Debug for IppJobOptions {
             .field("media_type", &self.media_type)
             .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
             .field("job_hold_until", &self.job_hold_until)
+            .field("finishings", &self.finishings)
+            .field("collate", &self.collate)
             .field("secure_print_requested", &self.secure_print_requested)
             // Accounting ids name a person and a billing account. Like the PIN, they never reach a log.
             .field("job_account_id", &if self.job_account_id.is_empty() { "" } else { "<redacted>" })
@@ -615,6 +630,21 @@ pub struct IppOperationResult {
     /// Diagnostics note when a caller-supplied orientation token was rejected and
     /// the `orientation-requested` attribute was omitted (empty = nothing rejected).
     pub orientation_requested_note: String,
+    /// 6.27: true when the Print-Job request carried a `finishings` attribute. False means the
+    /// job asked for no finishing, or asked in a word the engine could not map (see the note).
+    #[serde(default)]
+    pub request_has_finishings: bool,
+    /// 6.27: true when the request carried `multiple-document-handling` for collation.
+    #[serde(default)]
+    pub request_has_multiple_document_handling: bool,
+    /// 6.27: finishing names that were NOT sent, because this app has no RFC 8011 enum for them.
+    /// Empty = everything asked for was carried. Nothing is ever substituted for a name here.
+    #[serde(default)]
+    pub finishings_note: String,
+    /// 6.27: a collation word that was NOT sent, because it is neither "collated" nor
+    /// "uncollated". Empty = the collation request was carried exactly as given.
+    #[serde(default)]
+    pub collate_note: String,
     pub requested_copies: i32,
     pub copies_supported_reported: bool,
     pub copies_supported_values: String,
@@ -737,7 +767,11 @@ struct IppRequestDiagnostics {
     has_media_type: bool,
     has_job_password: bool,
     has_job_hold_until: bool,
+    has_finishings: bool,
+    has_multiple_document_handling: bool,
     orientation_note: String,
+    finishings_note: String,
+    collate_note: String,
     requested_copies: i32,
 }
 
@@ -1282,6 +1316,10 @@ fn execute_ipp_operation(
     result.request_has_orientation_requested = request_diag.has_orientation_requested;
     result.request_has_media_type = request_diag.has_media_type;
     result.orientation_requested_note = request_diag.orientation_note.clone();
+    result.request_has_finishings = request_diag.has_finishings;
+    result.request_has_multiple_document_handling = request_diag.has_multiple_document_handling;
+    result.finishings_note = request_diag.finishings_note.clone();
+    result.collate_note = request_diag.collate_note.clone();
     result.requested_copies = request_diag.requested_copies;
     result.http_post_count = 1;
     if !request_diag.orientation_note.is_empty() {
@@ -1520,6 +1558,10 @@ fn base_result(
         request_has_print_scaling: false,
         request_has_page_ranges: false,
         request_has_orientation_requested: false,
+        request_has_finishings: false,
+        request_has_multiple_document_handling: false,
+        finishings_note: String::new(),
+        collate_note: String::new(),
         request_has_media_type: false,
         orientation_requested_note: String::new(),
         requested_copies: 0,
@@ -2142,6 +2184,37 @@ fn build_print_job_request(
     if valid_keyword_token(hold) && append_optional_keyword(&mut out, "job-hold-until", hold) {
         diag.has_job_hold_until = true;
     }
+    // 6.27 finishing and collation. Both are job template attributes, and both are sent only when
+    // the app asked for them: the engine does not hold a capability set here (capability
+    // validation is deliberately not in the engine), so its whole duty is to carry the request
+    // exactly and to say, in a note, what it could not carry. Nothing is defaulted, and no name
+    // is ever substituted for another.
+    let (finishing_enums, unmapped) = finishing_enums_for(&job_options.finishings);
+    if !finishing_enums.is_empty() {
+        append_finishings(&mut out, &finishing_enums);
+        diag.has_finishings = true;
+    }
+    if !unmapped.is_empty() {
+        diag.finishings_note = format!(
+            "finishing name(s) {} have no RFC 8011 finishings enum in this app and were not sent; no substitute was chosen.",
+            unmapped.join(", ")
+        );
+    }
+    match multiple_document_handling(&job_options.collate) {
+        Some(handling) => {
+            append_attr_string(&mut out, TAG_KEYWORD, "multiple-document-handling", handling);
+            diag.has_multiple_document_handling = true;
+        }
+        None => {
+            let token = job_options.collate.trim();
+            if !token.is_empty() {
+                diag.collate_note = format!(
+                    "collation word '{}' is not \"collated\" or \"uncollated\"; multiple-document-handling was omitted and the printer default applies.",
+                    token
+                );
+            }
+        }
+    }
 
     out.push(TAG_END_OF_ATTRIBUTES);
     out.extend_from_slice(document);
@@ -2324,6 +2397,74 @@ fn append_media_col_margins(out: &mut Vec<u8>, margin_mm: i32) {
     out.push(TAG_END_COLLECTION);
     write_u16(out, 0);
     write_u16(out, 0);
+}
+
+/// 6.27: this app's finishing names to RFC 8011 5.2.6 enums, plus the names it could not map.
+/// The names are matched case-insensitively and de-duplicated, so asking twice for a staple is
+/// one enum on the wire rather than a set the printer has to make sense of.
+fn finishing_enums_for(tokens: &[String]) -> (Vec<i32>, Vec<String>) {
+    let mut enums: Vec<i32> = Vec::new();
+    let mut unmapped: Vec<String> = Vec::new();
+    for token in tokens {
+        let name = token.trim().to_ascii_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        let option = match name.as_str() {
+            "staple" => Some(crate::capabilities::models::FinishingOption::Staple),
+            "punch" => Some(crate::capabilities::models::FinishingOption::Punch),
+            "bind" => Some(crate::capabilities::models::FinishingOption::Bind),
+            "saddle-stitch" => Some(crate::capabilities::models::FinishingOption::SaddleStitch),
+            "edge-stitch" => Some(crate::capabilities::models::FinishingOption::EdgeStitch),
+            "fold" => Some(crate::capabilities::models::FinishingOption::Fold),
+            "trim" => Some(crate::capabilities::models::FinishingOption::Trim),
+            "booklet" => Some(crate::capabilities::models::FinishingOption::Booklet),
+            _ => None,
+        };
+        match option {
+            Some(option) => {
+                let value = crate::capabilities::models::finishing_wire_enum(&option);
+                if !enums.contains(&value) {
+                    enums.push(value);
+                }
+            }
+            None => {
+                if !unmapped.contains(&name) {
+                    unmapped.push(name);
+                }
+            }
+        }
+    }
+    (enums, unmapped)
+}
+
+/// RFC 8011 3.1.5: a 1setOf attribute names itself once and then carries each further value with
+/// an empty name. `finishings` is a 1setOf enum, so the tag is 0x23 on every value.
+fn append_finishings(out: &mut Vec<u8>, enums: &[i32]) {
+    for (index, value) in enums.iter().enumerate() {
+        if index == 0 {
+            append_attr_enum(out, "finishings", *value);
+        } else {
+            append_additional_attr_enum_value(out, *value);
+        }
+    }
+}
+
+fn append_additional_attr_enum_value(out: &mut Vec<u8>, value: i32) {
+    out.push(TAG_ENUM);
+    write_u16(out, 0);
+    write_u16(out, 4);
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+/// 6.27: collation as the RFC 8011 5.2.4 `multiple-document-handling` keyword. Empty says
+/// nothing about collation; a word that is not one of the two is not guessed at.
+fn multiple_document_handling(token: &str) -> Option<&'static str> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "collated" => Some("separate-documents-collated-copies"),
+        "uncollated" => Some("separate-documents-uncollated-copies"),
+        _ => None,
+    }
 }
 
 fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
