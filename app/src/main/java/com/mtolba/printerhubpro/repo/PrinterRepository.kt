@@ -8995,7 +8995,7 @@ class PrinterRepository(
     }
 
     private fun readPdfPageCount(uri: Uri): Int {
-        val descriptor = runCatching { resolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return 0
+        val descriptor = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return 0
         descriptor.use { pfd ->
             return runCatching {
                 PdfRenderer(pfd).use { renderer -> renderer.pageCount.coerceAtLeast(0) }
