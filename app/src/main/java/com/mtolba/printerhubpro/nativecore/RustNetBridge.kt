@@ -2525,6 +2525,8 @@ object RustNetBridge {
 
     private external fun nativeSsdpDiscover(timeoutMs: Int): String
 
+    private external fun nativeIppJobAttributePlan(inputJson: String): String
+
     /**
      * A unicast SSDP search straight at one printer, answered with its LOCATION headers
      * (spec 5.1: the printer's own device description, for its icon). The socket and the
@@ -2622,6 +2624,16 @@ object RustNetBridge {
     fun ippJobStateName(state: Int): String {
         requireIppEngine("IPP job-state")
         return nativeIppJobStateName(state)
+    }
+
+    /**
+     * §6.3 / §6.13-6.20: the IPP job-template attribute plan, from the payload's raw fields.
+     * Every keyword mapping and every attribute-check decision is the engine's; this call is
+     * the marshalling seam. Throws [DiscoveryChannelUnavailable] when the engine is not loaded.
+     */
+    fun ippJobAttributePlan(inputJson: String): String {
+        requireIppEngine("IPP job attribute plan")
+        return nativeIppJobAttributePlan(inputJson)
     }
 
     /**

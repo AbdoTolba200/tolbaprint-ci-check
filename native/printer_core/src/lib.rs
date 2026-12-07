@@ -320,6 +320,33 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// A plan that could not be built says so, rather than arriving as an empty plan that would
+/// send no attributes at all.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanFailure {
+    plan_error: String,
+}
+
+/// §6.3 / §6.13-6.20: the IPP job-template attribute plan, from the payload's raw fields.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppJobAttributePlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    input_json: JString,
+) -> jstring {
+    jni_guard(&mut env, "{\"planError\":\"the plan did not run\"}", |env| {
+        let json = to_rust_string(env, input_json);
+        let answer = match serde_json::from_str::<ipp::JobAttributePlanInput>(&json) {
+            Ok(input) => serde_json::to_string(&ipp::build_job_attribute_plan(&input)),
+            Err(error) => Ok(serde_json::to_string(&PlanFailure { plan_error: error.to_string() })
+                .unwrap_or_else(|_| "{\"planError\":\"unencodable\"}".to_string())),
+        };
+        let answer = answer.unwrap_or_else(|_| "{\"planError\":\"unencodable\"}".to_string());
+        env.new_string(answer).unwrap().into_raw()
+    })
+}
+
 /// RFC 8011 job-state name for a raw job-state value. The mapping is the engine's, so the
 /// app does not carry a second copy of it.
 #[no_mangle]

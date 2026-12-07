@@ -125,14 +125,29 @@ class PrintReadiness {
     if (r.contains('timed out') || r.contains('timeout')) {
       return LiveFailureLine.transportWords;
     }
-    // Nothing we can name. The raw text on the IPP path is a diagnostic dump
-    // ("IPP Print-Job failed: ... [class=..., http=..., ipp=...]"), which is
-    // machine output on an Arabic screen. The neutral sentence claims nothing
-    // about what happened to the pages, so it does not break the timeout rule
-    // above; the machine text stays in the stored diagnostic where support can
-    // read it.
-    return LiveFailureLine.unexpected;
+    // Nothing we can name. Split by shape, because the two are not the same thing:
+    // a printer's own short text ("SERVICE_CALL_0421") is what the user can compare
+    // with the panel in front of them, so it is shown exactly as sent - row 52.9.
+    // The transport's own dump ("IPP Print-Job failed: ... [class=..., http=...,
+    // ipp=...]") is machine output on an Arabic screen and is not a message any
+    // printer sent, so that one is replaced by the neutral sentence. The neutral
+    // sentence claims nothing about the pages, so it does not break the timeout
+    // rule above; the machine text stays in the stored diagnostic for support.
+    if (_looksLikeTransportDump(r)) return LiveFailureLine.unexpected;
+    return LiveFailureLine.transportWords;
   }
+
+  /// True when [reason] is the app's own transport diagnostic rather than printer text.
+  ///
+  /// Checked only after every named reason above, so "connection refused" inside a
+  /// dump still gets its readable line: that is a fact about the user's printer.
+  /// This catches the shape nothing can read.
+  static bool _looksLikeTransportDump(String r) =>
+      r.startsWith('ipp print-job failed') ||
+      r.contains('class=') ||
+      r.contains('http=') ||
+      r.contains('ipp=') ||
+      r.contains('outcome=');
 
   /// The sentence itself, so the fallback is a total switch rather than a
   /// string that leaks through when nothing matches.

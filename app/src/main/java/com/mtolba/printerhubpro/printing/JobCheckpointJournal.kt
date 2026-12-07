@@ -364,7 +364,14 @@ internal fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
         selectedPages = o.intOrNull("selectedPages"),
         orientation = o.stringOrNull("orientation"),
         pageSizes = o.optJSONArray("pageSizes")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { v -> v.isNotBlank() } }.takeIf { it.isNotEmpty() } },
-        pageSizesIncludeUnknown = o.booleanOrNull("pageSizesIncludeUnknown")
+        pageSizesIncludeUnknown = o.booleanOrNull("pageSizesIncludeUnknown"),
+        // 32.2 / 32.3 / 29.2: absent in a record written before these keys existed, and absent reads
+        // as unknown - never as a default. An older record therefore means exactly what it meant.
+        pageOrientations = o.optJSONArray("pageOrientations")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { v -> v.isNotBlank() } }.takeIf { it.isNotEmpty() } },
+        marginsMm = o.intOrNull("marginsMm"),
+        scaling = o.stringOrNull("scaling"),
+        scalingPercent = o.intOrNull("scalingPercent"),
+        fileType = o.stringOrNull("fileType")
     )
 }
 
@@ -388,6 +395,11 @@ internal fun writeNeeds(needs: RecordedJobNeeds): JSONObject {
     needs.orientation?.let { o.put("orientation", it) }
     needs.pageSizes?.takeIf { it.isNotEmpty() }?.let { o.put("pageSizes", org.json.JSONArray(it)) }
     needs.pageSizesIncludeUnknown?.let { o.put("pageSizesIncludeUnknown", it) }
+    needs.pageOrientations?.takeIf { it.isNotEmpty() }?.let { o.put("pageOrientations", org.json.JSONArray(it)) }
+    needs.marginsMm?.let { o.put("marginsMm", it) }
+    needs.scaling?.let { o.put("scaling", it) }
+    needs.scalingPercent?.let { o.put("scalingPercent", it) }
+    needs.fileType?.let { o.put("fileType", it) }
     return o
 }
 

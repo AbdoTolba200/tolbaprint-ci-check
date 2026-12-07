@@ -39,12 +39,11 @@ object QueueRuntime {
     /** Why a printer's queued jobs are not starting. [reason] is the text the freezer gave, or null. */
     data class PrinterHold(val kind: String, val reason: String?)
 
-    /** Frozen beats paused; a printer with neither is absent from the map. */
+    /** A printer with no hold is absent from the map. */
     fun holdsFor(queue: PrintJobQueue, jobs: List<QueuedJob>): Map<String, PrinterHold> =
         jobs.map { it.printerId }.distinct().mapNotNull { printerId ->
             when {
                 queue.isPrinterFrozen(printerId) -> printerId to PrinterHold("FROZEN", queue.freezeReason(printerId))
-                queue.isPrinterPaused(printerId) -> printerId to PrinterHold("PAUSED", null)
                 else -> null
             }
         }.toMap()
@@ -141,7 +140,7 @@ object QueueRuntime {
         jobHolds: Map<String, String> = emptyMap()
     ): Map<String, Any?> = mapOf(
         "ok" to true,
-        // holdKind/holdReason say why a queued job is not starting (34.13): the printer is frozen or paused.
+        // holdKind/holdReason say why a queued job is not starting (34.13): the printer is frozen.
         // Null means no hold is recorded, never "no reason".
         "rows" to QueueRowsBridge.toMaps(rows(jobs, printerNames, percents, nowMs)).map { row ->
             val hold = holds[row["printerId"]]

@@ -58,14 +58,11 @@ class QueueRuntimeHealthDistributionTest {
     @Test
     fun holdsExplainQueuedJobs() {
         val q = PrintJobQueue()
-        q.enqueue("a", "frozen-printer"); q.enqueue("b", "paused-printer"); q.enqueue("c", "free-printer")
+        q.enqueue("a", "frozen-printer"); q.enqueue("c", "free-printer")
         q.freezePrinter("frozen-printer", "did not answer")
-        q.pausePrinter("paused-printer")
-        q.pausePrinter("frozen-printer") // frozen beats paused
         val jobs = q.snapshot()
         val holds = QueueRuntime.holdsFor(q, jobs)
         assertEquals(QueueRuntime.PrinterHold("FROZEN", "did not answer"), holds["frozen-printer"])
-        assertEquals(QueueRuntime.PrinterHold("PAUSED", null), holds["paused-printer"])
         assertNull(holds["free-printer"])
 
         @Suppress("UNCHECKED_CAST")
@@ -73,7 +70,6 @@ class QueueRuntimeHealthDistributionTest {
         val byId = rows.associateBy { it["jobId"] }
         assertEquals("FROZEN", byId["a"]!!["holdKind"])
         assertEquals("did not answer", byId["a"]!!["holdReason"])
-        assertEquals("PAUSED", byId["b"]!!["holdKind"])
         assertNull(byId["c"]!!["holdKind"])
     }
 

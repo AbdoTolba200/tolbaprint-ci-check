@@ -34,7 +34,6 @@ class PrintJobQueueTest {
     @Test fun scheduledJobWaitsForItsTime() {
         val q = q(); q.enqueue("later", "p", notBeforeMs = 5_000)
         assertNull(q.takeNext("p"))
-        assertEquals(5_000L, q.nextDueAt("p"))
         now = 5_000
         assertEquals("later", q.takeNext("p")!!.id)
     }
@@ -44,14 +43,13 @@ class PrintJobQueueTest {
         assertEquals("now", q.takeNext("p")!!.id)
     }
 
-    @Test fun pausedPrinterAndPausedJobAreSkipped() {
+    @Test fun aHeldJobIsSkippedAndStartsAgainWhenReleased() {
         val q = q(); q.enqueue("a", "p"); q.enqueue("b", "p")
-        q.pausePrinter("p"); assertNull(q.takeNext("p")); q.resumePrinter("p")
-        assertTrue(q.pauseJob("a"))
+        assertTrue(q.holdJob("a", "waiting for the right paper"))
         assertEquals("b", q.takeNext("p")!!.id)
         q.complete("b")
         assertNull(q.takeNext("p"))
-        assertTrue(q.resumeJob("a"))
+        assertTrue(q.releaseJob("a"))
         assertEquals("a", q.takeNext("p")!!.id)
     }
 

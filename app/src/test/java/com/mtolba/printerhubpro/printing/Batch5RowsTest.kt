@@ -68,15 +68,17 @@ class Row29_8PlanJoinTest {
 
 class Row32_1DocumentNeedsBridgeTest {
     @Test fun unknownColourAndMixedSizesStayNullAndNoA4IsInvented() {
-        val n = DocumentNeedsBridge.toJobNeeds(DocumentFacts(totalPages = 3, pageSizes = listOf("A4", "A3")))
+        // One adapter for facts -> needs: DocumentJobPlanner.requirementsOf. The second copy that
+        // used to live in DocumentNeedsBridge is gone, so this test drives the one production path.
+        val n = DocumentJobPlanner.requirementsOf(DocumentFacts(totalPages = 3, pageSizes = listOf("A4", "A3"))).jobNeeds
         assertNull(n.colorContent)
         assertNull(n.mediaSize)
         assertEquals(3, n.pages)
-        val none = DocumentNeedsBridge.toJobNeeds(DocumentFacts(totalPages = 3))
+        val none = DocumentJobPlanner.requirementsOf(DocumentFacts(totalPages = 3)).jobNeeds
         assertNull(none.mediaSize)
     }
     @Test fun countedColourAndSingleSizeCarryOver() {
-        val n = DocumentNeedsBridge.toJobNeeds(DocumentFacts(totalPages = 3, pageSizes = listOf("A4"), colourPages = 1))
+        val n = DocumentJobPlanner.requirementsOf(DocumentFacts(totalPages = 3, pageSizes = listOf("A4"), colourPages = 1)).jobNeeds
         assertEquals(true, n.colorContent)
         assertEquals("A4", n.mediaSize)
     }

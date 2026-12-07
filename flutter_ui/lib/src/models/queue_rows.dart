@@ -50,7 +50,7 @@ class QueueRowVm {
   final int? finishesInMs;
   final EstimateConfidence confidence;
 
-  /// Why a queued job is not starting: FROZEN or PAUSED (the printer), or empty when the host recorded no hold.
+  /// Why a queued job is not starting: FROZEN (the printer), or empty when the host recorded no hold.
   final String holdKind;
   final String holdReason;
 

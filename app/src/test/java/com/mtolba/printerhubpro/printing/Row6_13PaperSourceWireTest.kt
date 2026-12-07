@@ -63,9 +63,10 @@ class Row6_13PaperSourceWireTest {
     fun `choosing multipurpose sends the multipurpose keyword, not manual`() {
         // The defect this fixes: the transport mapped MP to the word "manual", which is a different
         // physical feed on every device that has both.
-        val plan = buildIppJobAttributePlan(payload(PaperSource.MP))
-        assertEquals("multipurpose", plan.mediaSource)
-        assertFalse(plan.mediaSource == "manual")
+        // The keyword the plan sends for MP is the engine's now (ipp.rs
+        // `the_media_source_keyword_is_multipurpose_and_a_reported_wire_value_wins`); what this
+        // test still owns is the catalog's own mapping.
+        assertEquals("multipurpose", PaperSourceCatalog.wire(PaperSource.MP))
     }
 
     @Test
@@ -73,8 +74,7 @@ class Row6_13PaperSourceWireTest {
         val report = json(tray("manual", "manual"), tray("tray-1", "tray-1"))
         val choice = PaperSourceCatalog.resolve("manual", report, "")
         assertEquals("manual", choice?.wire)
-        val plan = buildIppJobAttributePlan(payload(wire = choice!!.wire))
-        assertEquals("manual", plan.mediaSource)
+        assertEquals("manual", choice!!.wire)
     }
 
     @Test
@@ -84,7 +84,7 @@ class Row6_13PaperSourceWireTest {
         assertEquals("tray-3", choice?.wire)
         // The enum cannot hold a third tray, and that projection must not be what is sent.
         assertEquals(PaperSource.AUTO, PaperSourceCatalog.sourceFor("tray-3"))
-        assertEquals("tray-3", buildIppJobAttributePlan(payload(wire = choice!!.wire)).mediaSource)
+        assertEquals("tray-3", choice!!.wire)
     }
 
     @Test

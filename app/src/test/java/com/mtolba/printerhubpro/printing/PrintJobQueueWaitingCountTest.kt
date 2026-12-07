@@ -50,16 +50,16 @@ class PrintJobQueueWaitingCountTest {
     }
 
     @Test
-    fun aPausedJobIsHeldRatherThanWaitingAndCountsAgainWhenResumed() {
+    fun aHeldJobIsHeldRatherThanWaitingAndCountsAgainWhenReleased() {
         val queue = newQueue()
         queue.enqueue("a1", "printer-a")
         queue.enqueue("a2", "printer-a")
-        assertTrue(queue.pauseJob("a2"))
+        assertTrue(queue.holdJob("a2", "held by the user"))
 
         assertEquals("a paused job is held by a person, not waiting its turn", 1, queue.waitingCount("printer-a"))
 
-        assertTrue(queue.resumeJob("a2"))
-        assertEquals("resuming puts it back in the line", 2, queue.waitingCount("printer-a"))
+        assertTrue(queue.releaseJob("a2"))
+        assertEquals("releasing puts it back in the line", 2, queue.waitingCount("printer-a"))
     }
 
     @Test

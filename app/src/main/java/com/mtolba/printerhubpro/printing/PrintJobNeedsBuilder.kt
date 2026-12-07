@@ -41,7 +41,16 @@ object PrintJobNeedsBuilder {
      * for an explicit duplex choice: AUTO sends no sides attribute and SIMPLEX asks for one side, so
      * neither of them is a duplex requirement and neither may be reported as one.
      */
-    fun record(setup: PrintSetupState, documentFacts: DocumentFacts? = null): RecordedJobNeeds = RecordedJobNeeds(
+    fun record(
+        setup: PrintSetupState,
+        documentFacts: DocumentFacts? = null,
+        /**
+         * 29.2: the file's type ("pdf", "docx", "image"), when the caller knows it. [DocumentFacts]
+         * does not carry it - the reader is told the type by the router, not by the document - so it
+         * arrives as its own argument and is recorded only when it is named.
+         */
+        fileType: String? = null
+    ): RecordedJobNeeds = RecordedJobNeeds(
         pages = documentPages(setup),
         copies = setup.copies,
         colorContent = colorContentOf(setup.colorMode),
@@ -52,7 +61,14 @@ object PrintJobNeedsBuilder {
         selectedPages = selectedPagesOf(setup.pageSelection),
         orientation = setup.orientation.name.lowercase(),
         pageSizes = knownPageSizes(documentFacts?.pageSizes),
-        pageSizesIncludeUnknown = documentFacts?.let { f -> f.pageSizes.any { isUnnamedSize(it) } }
+        pageSizesIncludeUnknown = documentFacts?.let { f -> f.pageSizes.any { isUnnamedSize(it) } },
+        pageOrientations = knownPageOrientations(documentFacts?.pageOrientations),
+        marginsMm = documentFacts?.contentMarginsMm?.takeIf { it >= 0 },
+        scaling = completeScaling(documentFacts),
+        scalingPercent = completeScaling(documentFacts)?.let { mode ->
+            if (mode == "custom") documentFacts?.scalingPercent else null
+        },
+        fileType = fileType?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
     )
 
     /**
@@ -99,6 +115,29 @@ object PrintJobNeedsBuilder {
             ?.mapNotNull { MediaSizeKey.canonical(it) }
             ?.distinct()
             ?.takeIf { it.isNotEmpty() }
+
+    /**
+     * 32.2: the per-page orientations the reader saw, lowercase and without blanks. Null when it read
+     * none - the same "not read" an empty [JobNeeds.pageOrientations] means, never a portrait default.
+     */
+    private fun knownPageOrientations(orientations: List<String>?): List<String>? =
+        orientations
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+
+    /**
+     * 32.3: a layout choice counts only when it is complete. A "custom" scale with no usable
+     * percentage is still a question for the user, so it records as null rather than as a mode the
+     * job cannot reproduce. The same rule as [DocumentJobPlanner.requirementsOf], so the record and
+     * the live needs cannot disagree about what was decided.
+     */
+    private fun completeScaling(facts: DocumentFacts?): String? {
+        val read = facts ?: return null
+        val mode = read.scaling?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        if (mode == "custom" && (read.scalingPercent ?: 0) <= 0) return null
+        return mode
+    }
 
     /**
      * How many pages the document has, or null when nothing counted it.
@@ -171,7 +210,25 @@ data class RecordedJobNeeds(
     /** Known page sizes of the document, canonical; null when unknown. Not complete if [pageSizesIncludeUnknown]. */
     val pageSizes: List<String>? = null,
     /** True when at least one page's size could not be read; null when no facts were read. */
-    val pageSizesIncludeUnknown: Boolean? = null
+    val pageSizesIncludeUnknown: Boolean? = null,
+    /**
+     * 32.2: orientation of each page ("portrait"/"landscape") when the reader could tell; null when
+     * it was not read. The whole list, not one value: a document can mix the two, and the engine
+     * records what the job needs rather than what one page happened to be.
+     */
+    val pageOrientations: List<String>? = null,
+    /**
+     * 32.3 / 34.26: the margin the CONTENT requires, in mm - the same fact [JobNeeds.marginsMm]
+     * carries, never the margin the user asked for (that is a preference, clamped by MarginPolicy).
+     * Null when the reader did not measure it.
+     */
+    val marginsMm: Int? = null,
+    /** 32.3: "fit", "actual" or "custom"; null when none was chosen. */
+    val scaling: String? = null,
+    /** 32.3: the percentage for "custom", and only for "custom"; null otherwise. */
+    val scalingPercent: Int? = null,
+    /** 29.2: the file's type ("pdf", "docx", "image"); null when nobody named it. */
+    val fileType: String? = null
 ) {
     companion object {
         /**
@@ -192,9 +249,17 @@ data class RecordedJobNeeds(
             mediaType = needs.mediaType,
             quality = needs.quality,
             selectedPages = needs.selectedPages,
-            orientation = null,
-            pageSizes = null,
-            pageSizesIncludeUnknown = null
+            // 29.2 / 32.2 / 32.3: every document fact a decision was made with travels into the
+            // record. A field left null here is a fact the reader one step later can never carry,
+            // because the decision record is the only thing a recovery has to read.
+            orientation = needs.orientation,
+            pageSizes = needs.pageSizes.takeIf { it.isNotEmpty() },
+            pageSizesIncludeUnknown = null,
+            pageOrientations = needs.pageOrientations.takeIf { it.isNotEmpty() },
+            marginsMm = needs.marginsMm,
+            scaling = needs.scaling,
+            scalingPercent = needs.scalingPercent,
+            fileType = needs.fileType
         )
     }
 
@@ -221,7 +286,15 @@ data class RecordedJobNeeds(
             // record has them, the checkpoint stores them, and the decision was built as if the file
             // had one unnamed size.
             orientation = orientation,
-            pageSizes = pageSizes ?: emptyList()
+            pageSizes = pageSizes ?: emptyList(),
+            // 32.2 / 32.3 / 29.2: the layout facts the record holds reach the engine. Absent reads as
+            // unknown (null) or "not read" (empty), never as a default: no margins and no scaling mean
+            // the job does not constrain them, which is exactly what an older record said.
+            pageOrientations = pageOrientations ?: emptyList(),
+            marginsMm = marginsMm,
+            scaling = scaling,
+            scalingPercent = scalingPercent,
+            fileType = fileType
         )
     }
 }

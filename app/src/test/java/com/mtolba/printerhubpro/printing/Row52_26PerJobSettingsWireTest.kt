@@ -36,41 +36,19 @@ class Row52_26PerJobSettingsWireTest {
         margins = "Default"
     )
 
-    @Test
-    fun `the settings the user chose are the attributes the printer receives`() {
-        val chosen = PrintJobOverrides(
-            paperSize = PaperSize.A5,
-            colorMode = ColorMode.COLOR,
-            duplexMode = DuplexMode.DUPLEX_LONG,
-            quality = PrintQuality.HIGH,
-            mediaType = "Photo"
-        ).applyTo(preset)
-
-        val plan = buildIppJobAttributePlan(chosen)
-
-        assertEquals("iso_a5_148x210mm", plan.media)
-        assertEquals("two-sided-long-edge", plan.sides)
-        assertEquals("color", plan.printColorMode)
-        assertEquals(5, plan.printQuality)
-        assertEquals("photographic", plan.mediaType)
-    }
+    // The three plan methods that were here (`the settings the user chose are the attributes the
+    // printer receives`, `one sided is a choice too, and it reaches the wire as one-sided`,
+    // `a job that chooses nothing keeps the preset, and no sides attribute is invented`) asserted
+    // the keywords the plan sends for a chosen setting. They are the engine's now:
+    // ipp.rs `the_media_and_quality_keywords_are_the_ones_the_printer_uses`, same literals. The
+    // overrides themselves are still tested here through PrintJobOverrides.applyTo.
 
     @Test
-    fun `one sided is a choice too, and it reaches the wire as one-sided`() {
-        val plan = buildIppJobAttributePlan(
-            PrintJobOverrides(duplexMode = DuplexMode.SIMPLEX).applyTo(preset)
-        )
-        assertEquals("one-sided", plan.sides)
-    }
-
-    @Test
-    fun `a job that chooses nothing keeps the preset, and no sides attribute is invented`() {
-        val untouched = PrintJobOverrides().applyTo(preset)
-        assertEquals(preset, untouched)
-        val plan = buildIppJobAttributePlan(untouched)
-        // AUTO means the device decides: no sides attribute, exactly as before this row.
-        assertEquals("", plan.sides)
-        assertEquals("iso_a4_210x297mm", plan.media)
+    fun `a job that chooses nothing keeps the preset`() {
+        // Kept from the deleted plan test of the same name: the overrides themselves are the app's,
+        // and an empty override must change nothing. The plan that used to be asserted here is the
+        // engine's now.
+        assertEquals(preset, PrintJobOverrides().applyTo(preset))
     }
 
     /** Gradle runs unit tests from app/, a plain checkout runs them from the repository root. */

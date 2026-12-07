@@ -19,7 +19,6 @@ class AreaCFreezeRowsTest {
         assertEquals(QueuedJobState.QUEUED, q.get("a")!!.state)
         assertEquals("printer stopped answering", q.freezeReason("p1"))
         assertTrue(q.isPrinterFrozen("p1"))
-        assertFalse(q.isPrinterPaused("p1"))
     }
 
     @Test

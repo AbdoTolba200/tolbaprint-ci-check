@@ -107,6 +107,22 @@ void main() {
     }
   });
 
+  testWidgets('the app\'s own transport dump never reaches the user as the reason', (t) async {
+    const dump = 'IPP Print-Job failed: Bad Request [class=client-error, http=400, ipp=invalid]';
+    final b = await bridgeWith(dump);
+    try {
+      await mount(t, b, <AppSection>[]);
+
+      // The dump is machine output, not a message a printer sent: neither its
+      // prefix nor its markers reach the screen.
+      expect(find.textContaining('IPP Print-Job failed'), findsNothing);
+      expect(find.textContaining('class='), findsNothing);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      b.dispose();
+    }
+  });
+
   testWidgets('a reason the app does classify is reworded, so the fall-through is the only raw path',
       (t) async {
     final b = await bridgeWith('PAPER_JAM');

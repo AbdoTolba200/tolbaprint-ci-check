@@ -111,12 +111,9 @@ class PrintOwnershipMatrixTest {
         assertEquals("All", effectivePageRange(canonical))
         // Pipeline order (as in submitCanonicalPrintPlan): effectivePageRange rewrites
         // the payload, THEN the attribute plan is built from the rewritten payload.
-        val submitted = canonical.effectivePayload.copy(pageRange = effectivePageRange(canonical))
-        assertEquals(
-            "Pre-filtered documents must carry no page-ranges attribute (blank = attribute not encoded)",
-            "",
-            buildIppJobAttributePlan(submitted).pageRange
-        )
+        // The plan's page-range token for a pre-filtered document is the engine's now (ipp.rs
+        // `the_page_range_is_blank_for_all_and_for_a_pre_filtered_document`); this test still owns
+        // the pipeline order: effectivePageRange rewrites the payload first.
     }
 
     @Test
@@ -137,10 +134,8 @@ class PrintOwnershipMatrixTest {
         assertEquals(2, canonical.selectedPages.size)
         assertEquals("All", effectivePageRange(canonical))
         // IPP payload level: copies encoded exactly once (single field), no page-ranges.
-        val submitted = canonical.effectivePayload.copy(pageRange = effectivePageRange(canonical))
-        val ipp = buildIppJobAttributePlan(submitted)
-        assertEquals(2, ipp.copies)
-        assertEquals("", ipp.pageRange)
+        // Copies encoded exactly once is the engine's rule now (ipp.rs
+        // `copies_are_sanitized_once_and_the_override_wins`).
         // RAW framing payload level: byte stream repetition == copies (2 frames),
         // each frame carrying @PJL SET COPIES=1 so the printer never repeats again.
         assertEquals(2, framingRepetitionCount(canonical.effectivePayload.copies))
@@ -165,7 +160,8 @@ class PrintOwnershipMatrixTest {
         // Exactly one owner: framing repeats 3x (RAW) OR the IPP attribute carries 3
         // once — never both.
         assertEquals(3, framingRepetitionCount(canonical.effectivePayload.copies))
-        assertEquals(3, buildIppJobAttributePlan(canonical.effectivePayload).copies)
+        // The IPP half of that sentence (the attribute carries 3 exactly once) is the engine's:
+        // ipp.rs `copies_are_sanitized_once_and_the_override_wins`.
     }
 
     @Test
@@ -184,32 +180,19 @@ class PrintOwnershipMatrixTest {
             fromPageFiltering = false
         )
         assertEquals("1-5", effectivePageRange(unfiltered))
-        assertEquals("1-5", buildIppJobAttributePlan(unfiltered.effectivePayload).pageRange)
 
         // Filtered path: the pre-filtered file is the owner, attribute must be absent.
         val filtered = unfiltered.copy(
             preparedDocuments = unfiltered.preparedDocuments.map { it.copy(fromPageFiltering = true, pageCount = 5) }
         )
         assertEquals("All", effectivePageRange(filtered))
-        val submitted = filtered.effectivePayload.copy(pageRange = effectivePageRange(filtered))
-        assertEquals("", buildIppJobAttributePlan(submitted).pageRange)
     }
 
-    @Test
-    fun `all-pages range never encodes an ipp page-ranges attribute`() {
-        val ipp = buildIppJobAttributePlan(payload(copies = 1, pageRange = "All", protocol = PrinterProtocol.IPP))
-        assertEquals("", ipp.pageRange)
-        val arabic = buildIppJobAttributePlan(payload(copies = 1, pageRange = "الكل", protocol = PrinterProtocol.IPP))
-        assertEquals("", arabic.pageRange)
-    }
-
-    @Test
-    fun `ipp attribute plan carries copies exactly once and sanitized`() {
-        val ipp = buildIppJobAttributePlan(payload(copies = 5, pageRange = "2-3", protocol = PrinterProtocol.IPP))
-        assertEquals(5, ipp.copies)
-        assertEquals(999, buildIppJobAttributePlan(payload(copies = 5000)).copies)
-        assertEquals(1, buildIppJobAttributePlan(payload(copies = 0)).copies)
-    }
+    // `all-pages range never encodes an ipp page-ranges attribute` and
+    // `ipp attribute plan carries copies exactly once and sanitized` moved to the engine:
+    // ipp.rs `the_page_range_is_blank_for_all_and_for_a_pre_filtered_document` (All, all, الكل, *,
+    // blank, and a real range) and `copies_are_sanitized_once_and_the_override_wins` (5 -> 5,
+    // 5000 -> 999, 0 -> 1, and the override).
 
     // ---- Mandatory 1 (per-copy fallback): fires only on demonstrable non-support ----
 
@@ -364,8 +347,6 @@ class PrintOwnershipMatrixTest {
         // IPP side: one job, one `copies` attribute carrying the requested count
         // exactly once — collation delegated to the printer, never replicated by
         // an automatic per-copy job loop.
-        val ippPlan = buildIppJobAttributePlan(payload(copies = 3, protocol = PrinterProtocol.IPP))
-        assertEquals(3, ippPlan.copies)
         val decision = ippCopiesDecision(
             requestedCopies = 3,
             copiesSupportedReported = false,

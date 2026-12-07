@@ -73,19 +73,11 @@ class UnknownMediaQualityTest {
         assertEquals(listOf(PrintQuality.DRAFT), parseQualities("UNKNOWN,DRAFT"))
     }
 
-    @Test
-    fun ipp_plan_omits_media_and_quality_when_unknown() {
-        val plan = buildIppJobAttributePlan(payload(PaperSize.UNKNOWN, PrintQuality.UNKNOWN))
-        assertEquals("", plan.media)
-        assertEquals(0, plan.printQuality)
-    }
-
-    @Test
-    fun ipp_plan_keeps_an_explicit_pick() {
-        val plan = buildIppJobAttributePlan(payload(PaperSize.A4, PrintQuality.NORMAL))
-        assertEquals("iso_a4_210x297mm", plan.media)
-        assertEquals(4, plan.printQuality)
-    }
+    // The two plan methods that were here (ipp_plan_omits_media_and_quality_when_unknown,
+    // ipp_plan_keeps_an_explicit_pick) asserted the plan's media and quality keywords. Those are
+    // the engine's now: ipp.rs `the_media_and_quality_keywords_are_the_ones_the_printer_uses`,
+    // with the same literals. The plan itself needs the engine, so it is exercised once through
+    // the bridge in Row4b1IppJobAttributePlanSeamTest (androidTest).
 
     @Test
     fun pjl_prefix_drops_the_whole_paper_and_resolution_lines_when_unknown() {

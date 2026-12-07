@@ -14,7 +14,7 @@ import java.util.zip.ZipOutputStream
  * 8.31/8.32: the Office variants that are the same package as a format already handled.
  *
  * A .docm, .dotx, .xlsm, .xltx, .pptm, .potx, .ott, .ots and .otp is the same container as the plain
- * format, with the same parts: word/document.xml, xl/worksheets/*.xml, ppt/slides/slideN.xml and
+ * format, with the same parts: word/document.xml, xl/worksheets/sheetN.xml, ppt/slides/slideN.xml and
  * content.xml. The extractors in DocumentTextExtractor read those parts by name, so extraction was
  * never the missing piece; the extension and MIME were missing from DocumentTypeRouter and from
  * OfficePrintPlan.FORMATS. Without them the router answered "archive" (the user was told the app

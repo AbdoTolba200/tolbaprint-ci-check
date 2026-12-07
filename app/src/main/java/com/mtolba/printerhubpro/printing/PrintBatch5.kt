@@ -151,19 +151,6 @@ object DocumentNeedsBridge {
         )
     }
 
-    fun toJobNeeds(facts: DocumentFacts, base: JobNeeds = JobNeeds()): JobNeeds {
-        val d = DocumentJobPlanner.needsOf(facts)
-        val pages = facts.totalPages?.takeIf { it > 0 }
-        return base.copy(
-            pages = base.pages ?: pages,
-            // Colour is known only when the reader counted; null stays null, never "no colour".
-            colorContent = base.colorContent ?: d.colourPages?.let { it > 0 },
-            // No-sizes rule: a mixed or unknown size leaves mediaSize null (printer default), never A4.
-            mediaSize = base.mediaSize ?: d.paperSizes.singleOrNull(),
-            pageSizes = if (base.pageSizes.isEmpty()) d.paperSizes else base.pageSizes,
-            wantsDuplex = base.wantsDuplex
-        )
-    }
 }
 
 /** 29.8: the confirm sheet (PrintPlan) and the orchestrator's plan as one object. */

@@ -1944,6 +1944,367 @@ fn build_release_job_request(
     out
 }
 
+// ---------------------------------------------------------------------------
+// §6.3 / §6.13-6.20: the IPP job-template attribute plan.
+//
+// Everything here used to live in Kotlin (TransportOwnership.kt,
+// buildIppJobAttributePlan). The input carries the payload's own raw values -
+// enum names and the strings the user picked - so every keyword mapping is
+// decided here, not on the app side.
+// ---------------------------------------------------------------------------
+
+/// What the app knows when it builds the plan. Nothing is pre-mapped: an enum arrives as its
+/// name, a picker value as the string the user chose, and the printer's report as it was read.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JobAttributePlanInput {
+    pub copies: i32,
+    /// Set only when the caller overrides the payload's own count.
+    pub copies_override: Option<i32>,
+    pub paper_size: String,
+    pub paper_source: String,
+    pub paper_source_wire: String,
+    pub duplex_mode: String,
+    pub color_mode: String,
+    pub quality: String,
+    pub orientation: String,
+    pub media_type: String,
+    pub scaling_mode: String,
+    pub page_range: String,
+    pub margins: String,
+    /// `print-scaling-supported` as reported. None means the device is unknown.
+    pub reported_scalings: Option<Vec<String>>,
+    /// What the printer reported for the other attributes. None means nothing is known.
+    pub reported_keywords: Option<ReportedKeywords>,
+}
+
+/// The printer's own words for the attributes the plan sends, one list per attribute.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReportedKeywords {
+    pub media_sizes: Vec<String>,
+    pub media_sources: Vec<String>,
+    pub sides: Vec<String>,
+    pub color_modes: Vec<String>,
+    pub qualities: Vec<String>,
+    pub media_types: Vec<String>,
+}
+
+/// One attribute the plan was about to send, and whether the printer reported its keyword.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeCheck {
+    pub field: String,
+    pub keyword: String,
+    /// MATCHED, SILENCE, NOT_IN_REPORT, NOT_CHOSEN or NOT_CHECKABLE.
+    pub status: String,
+}
+
+/// The job-template attribute plan for one Print-Job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobAttributePlan {
+    pub copies: u32,
+    pub page_range: String,
+    pub media: String,
+    pub media_source: String,
+    pub sides: String,
+    pub print_color_mode: String,
+    pub print_quality: i32,
+    pub print_scaling: String,
+    pub scaling_note: String,
+    pub margins_preset: String,
+    pub orientation: String,
+    pub media_type: String,
+    pub attribute_checks: Vec<AttributeCheck>,
+}
+
+fn plan_keyword_media(paper_size: &str) -> String {
+    match paper_size {
+        "A4" => "iso_a4_210x297mm",
+        "LETTER" => "na_letter_8.5x11in",
+        "LEGAL" => "na_legal_8.5x14in",
+        "A5" => "iso_a5_148x210mm",
+        // UNKNOWN, and any name this engine has no keyword for: no media attribute, and the
+        // printer decides. An unrecognised name is not evidence of a size.
+        _ => "",
+    }
+    .to_string()
+}
+
+fn plan_keyword_media_source(paper_source: &str) -> String {
+    match paper_source {
+        "TRAY1" => "tray-1",
+        "TRAY2" => "tray-2",
+        // The multipurpose tray is "multipurpose" on the wire. The transport used to send
+        // "manual" for it, which is a different physical feed on a device that has both.
+        "MP" => "multipurpose",
+        _ => "",
+    }
+    .to_string()
+}
+
+fn plan_keyword_sides(duplex_mode: &str) -> String {
+    match duplex_mode {
+        "SIMPLEX" => "one-sided",
+        "DUPLEX_LONG" => "two-sided-long-edge",
+        "DUPLEX_SHORT" => "two-sided-short-edge",
+        _ => "",
+    }
+    .to_string()
+}
+
+fn plan_keyword_color(color_mode: &str) -> String {
+    match color_mode {
+        "MONO" => "monochrome",
+        "COLOR" => "color",
+        _ => "",
+    }
+    .to_string()
+}
+
+fn plan_quality_number(quality: &str) -> i32 {
+    match quality {
+        "DRAFT" => 3,
+        "NORMAL" => 4,
+        "HIGH" => 5,
+        // 0 is outside the registry range 3..5, so the encoder omits print-quality.
+        _ => 0,
+    }
+}
+
+/// P-2 (RFC 8011 5.3.6): landscape is enum 3 and portrait enum 4. The reverse variants (5/6)
+/// are never claimed, so an unmapped token is omitted and the printer's default applies.
+fn plan_keyword_orientation(orientation: &str) -> String {
+    match orientation {
+        "LANDSCAPE" => "landscape",
+        "PORTRAIT" => "portrait",
+        _ => "",
+    }
+    .to_string()
+}
+
+/// P-3 (PWG 5100.13 media-type keywords). Anything unknown or Auto stays blank so the attribute
+/// is omitted and the printer's default media type applies.
+fn plan_keyword_media_type(media_type: &str) -> String {
+    match media_type.trim().to_lowercase().as_str() {
+        "plain" => "stationery",
+        "photo" => "photographic",
+        "labels" => "labels",
+        "envelope" => "envelope",
+        "transparency" => "transparency",
+        "thick" | "heavy" => "stationery-heavy",
+        _ => "",
+    }
+    .to_string()
+}
+
+/// What the user's pick means as a device keyword, before anything is known about the device.
+/// "Fit to page", "fit" and "auto" are one family: each asks the device to fit the document to
+/// the sheet, so each is sent as the printer's own "fit" when the printer reports it.
+fn plan_requested_scaling(scaling_mode: &str) -> String {
+    match scaling_mode.trim().to_lowercase().as_str() {
+        "fit to page" | "fit" | "auto" => "fit",
+        "fill" => "fill",
+        "actual size" | "actual" | "none" => "none",
+        _ => "",
+    }
+    .to_string()
+}
+
+/// Spec 6.3 / 6.20: one rule for every attribute the plan sends.
+///
+/// A printer that reported nothing has said neither yes nor no, so the keyword goes out as it
+/// always did and the table records SILENCE. A printer that reported a list and does not list
+/// the keyword has said no, so the attribute is omitted - never a keyword the device never
+/// claimed. A blank keyword is NOT_CHOSEN and sends nothing.
+fn resolve_plan_keyword(
+    field: &str,
+    keyword: &str,
+    reported: Option<&Vec<String>>,
+    checks: &mut Vec<AttributeCheck>,
+) -> String {
+    let check = |keyword: &str, status: &str| AttributeCheck {
+        field: field.to_string(),
+        keyword: keyword.to_string(),
+        status: status.to_string(),
+    };
+    if keyword.trim().is_empty() {
+        checks.push(check("", "NOT_CHOSEN"));
+        return String::new();
+    }
+    let words: std::collections::BTreeSet<String> = reported
+        .map(|values| {
+            values
+                .iter()
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if words.is_empty() {
+        checks.push(check(keyword, "SILENCE"));
+        return keyword.to_string();
+    }
+    if words.contains(&keyword.trim().to_lowercase()) {
+        checks.push(check(keyword, "MATCHED"));
+        return keyword.to_string();
+    }
+    checks.push(check(keyword, "NOT_IN_REPORT"));
+    String::new()
+}
+
+/// Builds the IPP job-template attribute plan from a normalized payload.
+pub fn build_job_attribute_plan(input: &JobAttributePlanInput) -> JobAttributePlan {
+    let media_keyword = plan_keyword_media(&input.paper_size);
+    // The wire value the user's choice already carries wins; the enum fallback is for the paths
+    // that have no printer report to read (a preset, a reprint of an older record).
+    let trimmed_wire = input.paper_source_wire.trim();
+    let media_source_keyword = if trimmed_wire.is_empty() {
+        plan_keyword_media_source(&input.paper_source)
+    } else {
+        trimmed_wire.to_string()
+    };
+    let sides_keyword = plan_keyword_sides(&input.duplex_mode);
+    let color_keyword = plan_keyword_color(&input.color_mode);
+    let quality_number = plan_quality_number(&input.quality);
+    let orientation_token = plan_keyword_orientation(&input.orientation);
+    let media_type_token = plan_keyword_media_type(&input.media_type);
+    let requested_scaling = plan_requested_scaling(&input.scaling_mode);
+
+    let reported_scalings: std::collections::BTreeSet<String> = input
+        .reported_scalings
+        .as_ref()
+        .map(|values| {
+            values
+                .iter()
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let (scaling_keyword, scaling_note) = if reported_scalings.is_empty() {
+        // Unknown device, or one that listed nothing: behave exactly as before this parameter
+        // existed. Silence about scaling is not evidence that a mode is unsupported.
+        let keyword = match requested_scaling.as_str() {
+            "fit" => "auto",
+            "fill" => "fill",
+            "none" => "none",
+            _ => "",
+        };
+        (keyword.to_string(), String::new())
+    } else if requested_scaling.is_empty() {
+        (String::new(), String::new())
+    } else if reported_scalings.contains(&requested_scaling) {
+        (requested_scaling.clone(), String::new())
+    } else if reported_scalings.contains("auto") {
+        (
+            "auto".to_string(),
+            format!(
+                "print-scaling: the printer does not report {}; sent auto instead.",
+                requested_scaling
+            ),
+        )
+    } else {
+        (
+            String::new(),
+            format!(
+                "print-scaling: the printer reports {} and none of them matches {}; no print-scaling attribute sent.",
+                reported_scalings.iter().cloned().collect::<Vec<_>>().join(","),
+                requested_scaling
+            ),
+        )
+    };
+
+    // Blank/"All" means the bridge encodes NO page-ranges attribute. A document that was already
+    // filtered must arrive here with "All" so the attribute is never applied twice.
+    let trimmed_range = input.page_range.trim();
+    let page_range_token = if trimmed_range.eq_ignore_ascii_case("all")
+        || trimmed_range == "الكل"
+        || trimmed_range == "*"
+    {
+        String::new()
+    } else {
+        trimmed_range.to_string()
+    };
+
+    let mut checks: Vec<AttributeCheck> = Vec::new();
+    let keywords = input.reported_keywords.as_ref();
+    let final_media = resolve_plan_keyword(
+        "media",
+        &media_keyword,
+        keywords.map(|report| &report.media_sizes),
+        &mut checks,
+    );
+    let final_media_source = resolve_plan_keyword(
+        "mediaSource",
+        &media_source_keyword,
+        keywords.map(|report| &report.media_sources),
+        &mut checks,
+    );
+    let final_sides = resolve_plan_keyword(
+        "sides",
+        &sides_keyword,
+        keywords.map(|report| &report.sides),
+        &mut checks,
+    );
+    let final_color = resolve_plan_keyword(
+        "printColorMode",
+        &color_keyword,
+        keywords.map(|report| &report.color_modes),
+        &mut checks,
+    );
+    let quality_keyword = if quality_number == 0 {
+        String::new()
+    } else {
+        quality_number.to_string()
+    };
+    let final_quality = resolve_plan_keyword(
+        "printQuality",
+        &quality_keyword,
+        keywords.map(|report| &report.qualities),
+        &mut checks,
+    )
+    .parse::<i32>()
+    .unwrap_or(0);
+    let final_media_type = resolve_plan_keyword(
+        "mediaType",
+        &media_type_token,
+        keywords.map(|report| &report.media_types),
+        &mut checks,
+    );
+    if !orientation_token.is_empty() {
+        // No orientation list exists in the engine, so this cannot be checked. It is recorded as
+        // uncheckable and sent as it always was, rather than being called fine or refused.
+        checks.push(AttributeCheck {
+            field: "orientation".to_string(),
+            keyword: orientation_token.clone(),
+            status: "NOT_CHECKABLE".to_string(),
+        });
+    }
+
+    JobAttributePlan {
+        copies: attribute_copies(input.copies_override.unwrap_or(input.copies)),
+        page_range: page_range_token,
+        media: final_media,
+        media_source: final_media_source,
+        sides: final_sides,
+        print_color_mode: final_color,
+        print_quality: final_quality,
+        print_scaling: scaling_keyword,
+        scaling_note,
+        margins_preset: input.margins.trim().to_string(),
+        orientation: orientation_token,
+        media_type: final_media_type,
+        attribute_checks: checks,
+    }
+}
+
+/// Copies is encoded exactly once per IPP job; the value is sanitized here.
+pub fn attribute_copies(copies: i32) -> u32 {
+    copies.clamp(1, 999) as u32
+}
+
 pub fn job_state_name(state: i32) -> &'static str {
     match state {
         3 => "pending",
@@ -3651,6 +4012,283 @@ mod tests {
         assert_eq!(normalize_fingerprint(colon).unwrap(), cert_sha256_hex(b""));
         assert!(normalize_fingerprint("abc").is_none());
         assert!(normalize_fingerprint(&"z".repeat(64)).is_none());
+    }
+
+
+    // ---- §6.3 / §6.13-6.20: the job-template attribute plan ----
+    // These carry the assertions that used to live in the Kotlin tests named in each comment.
+    // The literals are the ones those tests used.
+
+    fn plan_input() -> JobAttributePlanInput {
+        JobAttributePlanInput {
+            copies: 1,
+            copies_override: None,
+            paper_size: "A4".to_string(),
+            paper_source: "TRAY1".to_string(),
+            paper_source_wire: String::new(),
+            duplex_mode: "AUTO".to_string(),
+            color_mode: "AUTO".to_string(),
+            quality: "NORMAL".to_string(),
+            orientation: "PORTRAIT".to_string(),
+            media_type: "Auto".to_string(),
+            scaling_mode: "Fit to page".to_string(),
+            page_range: String::new(),
+            margins: String::new(),
+            reported_scalings: None,
+            reported_keywords: None,
+        }
+    }
+
+    fn plan_status(plan: &JobAttributePlan, field: &str) -> String {
+        plan.attribute_checks
+            .iter()
+            .find(|check| check.field == field)
+            .map(|check| check.status.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn no_report_at_all_leaves_every_attribute_exactly_as_it_was() {
+        // Catches a plan that starts refusing keywords when it simply has no report: that would
+        // silently drop media, source and quality on every printer the app has never read.
+        // (AttributeCheckTableTest `no report at all leaves every attribute exactly as it was`.)
+        let plan = build_job_attribute_plan(&plan_input());
+        assert_eq!(plan.media, "iso_a4_210x297mm");
+        assert_eq!(plan.media_source, "tray-1");
+        assert_eq!(plan.print_quality, 4);
+        assert_eq!(plan_status(&plan, "media"), "SILENCE");
+        assert_eq!(plan_status(&plan, "mediaSource"), "SILENCE");
+        assert_eq!(plan_status(&plan, "printQuality"), "SILENCE");
+        assert!(!plan.attribute_checks.iter().any(|check| check.status == "NOT_IN_REPORT"));
+    }
+
+    #[test]
+    fn an_empty_report_is_silence_and_not_a_refusal() {
+        // A report object with every list empty is the same as no report: silence, never a no.
+        // (AttributeCheckTableTest `a printer that listed nothing is silence, not a refusal`,
+        // TransportOwnershipScalingTest `a printer that listed nothing is unknown, not a refusal`.)
+        let mut input = plan_input();
+        input.reported_keywords = Some(ReportedKeywords::default());
+        let plan = build_job_attribute_plan(&input);
+        assert_eq!(plan.media, "iso_a4_210x297mm");
+        assert_eq!(plan.media_source, "tray-1");
+        assert_eq!(plan_status(&plan, "media"), "SILENCE");
+        assert_eq!(plan_status(&plan, "mediaSource"), "SILENCE");
+        assert_eq!(plan.print_scaling, "auto");
+        assert!(plan.scaling_note.is_empty());
+    }
+
+    #[test]
+    fn a_reported_keyword_is_matched_and_sent() {
+        // (AttributeCheckTableTest `a reported keyword is matched and sent`.)
+        let mut input = plan_input();
+        input.duplex_mode = "DUPLEX_LONG".to_string();
+        input.media_type = "Plain".to_string();
+        input.reported_keywords = Some(ReportedKeywords {
+            sides: vec!["one-sided".into(), "two-sided-long-edge".into()],
+            media_types: vec!["Stationery".into(), "Photographic".into()],
+            ..Default::default()
+        });
+        let plan = build_job_attribute_plan(&input);
+        assert_eq!(plan.sides, "two-sided-long-edge");
+        assert_eq!(plan_status(&plan, "sides"), "MATCHED");
+        assert_eq!(plan.media_type, "stationery");
+        assert_eq!(plan_status(&plan, "mediaType"), "MATCHED");
+    }
+
+    #[test]
+    fn a_keyword_the_printer_did_not_report_is_dropped_and_never_sent() {
+        // Catches a plan that sends the user's keyword anyway: the device then prints with a
+        // setting it never claimed, and the job reads as if it had been honoured.
+        // (AttributeCheckTableTest `a keyword the printer did not report is dropped, never sent anyway`.)
+        let mut input = plan_input();
+        input.duplex_mode = "DUPLEX_LONG".to_string();
+        input.media_type = "Plain".to_string();
+        input.reported_keywords = Some(ReportedKeywords {
+            sides: vec!["one-sided".into()],
+            media_types: vec!["photographic".into()],
+            ..Default::default()
+        });
+        let plan = build_job_attribute_plan(&input);
+        assert_eq!(plan.sides, "");
+        assert_eq!(plan_status(&plan, "sides"), "NOT_IN_REPORT");
+        assert_eq!(plan.media_type, "");
+        assert_eq!(plan_status(&plan, "mediaType"), "NOT_IN_REPORT");
+    }
+
+    #[test]
+    fn quality_is_compared_by_the_number_the_device_reports() {
+        // (AttributeCheckTableTest `quality is compared by the number the device reports`.)
+        let mut matched_input = plan_input();
+        matched_input.reported_keywords = Some(ReportedKeywords {
+            qualities: vec!["3".into(), "4".into()],
+            ..Default::default()
+        });
+        let matched = build_job_attribute_plan(&matched_input);
+        assert_eq!(matched.print_quality, 4);
+        assert_eq!(plan_status(&matched, "printQuality"), "MATCHED");
+
+        let mut dropped_input = plan_input();
+        dropped_input.reported_keywords = Some(ReportedKeywords {
+            qualities: vec!["3".into()],
+            ..Default::default()
+        });
+        let dropped = build_job_attribute_plan(&dropped_input);
+        assert_eq!(dropped.print_quality, 0);
+        assert_eq!(plan_status(&dropped, "printQuality"), "NOT_IN_REPORT");
+    }
+
+    #[test]
+    fn orientation_is_uncheckable_and_still_sent() {
+        // (AttributeCheckTableTest `orientation is uncheckable and is sent as it always was`.)
+        let mut input = plan_input();
+        input.orientation = "LANDSCAPE".to_string();
+        let plan = build_job_attribute_plan(&input);
+        assert_eq!(plan.orientation, "landscape");
+        assert_eq!(plan_status(&plan, "orientation"), "NOT_CHECKABLE");
+    }
+
+    #[test]
+    fn nothing_chosen_is_recorded_as_nothing_chosen_and_sends_nothing() {
+        // (AttributeCheckTableTest `nothing chosen is recorded as nothing chosen and sends nothing`.)
+        let plan = build_job_attribute_plan(&plan_input());
+        assert_eq!(plan.sides, "");
+        assert_eq!(plan_status(&plan, "sides"), "NOT_CHOSEN");
+        assert_eq!(plan.print_color_mode, "");
+        assert_eq!(plan_status(&plan, "printColorMode"), "NOT_CHOSEN");
+    }
+
+    #[test]
+    fn the_media_and_quality_keywords_are_the_ones_the_printer_uses() {
+        // An unknown size or quality is never a default: no attribute goes out.
+        // (UnknownMediaQualityTest `ipp plan omits media and quality when unknown` and
+        // `ipp plan keeps an explicit pick`; Row52_26PerJobSettingsWireTest
+        // `the settings the user chose are the attributes the printer receives`.)
+        let mut unknown = plan_input();
+        unknown.paper_size = "UNKNOWN".to_string();
+        unknown.quality = "UNKNOWN".to_string();
+        let omitted = build_job_attribute_plan(&unknown);
+        assert_eq!(omitted.media, "");
+        assert_eq!(omitted.print_quality, 0);
+
+        let mut chosen = plan_input();
+        chosen.paper_size = "A5".to_string();
+        chosen.color_mode = "COLOR".to_string();
+        chosen.duplex_mode = "DUPLEX_LONG".to_string();
+        chosen.quality = "HIGH".to_string();
+        chosen.media_type = "Photo".to_string();
+        let plan = build_job_attribute_plan(&chosen);
+        assert_eq!(plan.media, "iso_a5_148x210mm");
+        assert_eq!(plan.sides, "two-sided-long-edge");
+        assert_eq!(plan.print_color_mode, "color");
+        assert_eq!(plan.print_quality, 5);
+        assert_eq!(plan.media_type, "photographic");
+
+        let mut simplex = plan_input();
+        simplex.duplex_mode = "SIMPLEX".to_string();
+        assert_eq!(build_job_attribute_plan(&simplex).sides, "one-sided");
+        assert_eq!(build_job_attribute_plan(&plan_input()).sides, "");
+    }
+
+    #[test]
+    fn the_media_source_keyword_is_multipurpose_and_a_reported_wire_value_wins() {
+        // (Row6_13PaperSourceWireTest `choosing multipurpose sends the multipurpose keyword, not
+        // manual`, `a manual feed the printer reported is sent as manual and never as
+        // multipurpose`, `a third tray the printer reported survives from the report to the plan`.)
+        let mut multipurpose = plan_input();
+        multipurpose.paper_source = "MP".to_string();
+        let plan = build_job_attribute_plan(&multipurpose);
+        assert_eq!(plan.media_source, "multipurpose");
+        assert_ne!(plan.media_source, "manual");
+
+        let mut manual = plan_input();
+        manual.paper_source_wire = " manual ".to_string();
+        assert_eq!(build_job_attribute_plan(&manual).media_source, "manual");
+
+        let mut third_tray = plan_input();
+        third_tray.paper_source = "AUTO".to_string();
+        third_tray.paper_source_wire = "tray-3".to_string();
+        assert_eq!(build_job_attribute_plan(&third_tray).media_source, "tray-3");
+    }
+
+    #[test]
+    fn the_scaling_ladder_is_the_apps_own_table() {
+        // (TransportOwnershipScalingTest, all seven methods, with their literals.)
+        let plan = |scaling: &str, reported: Option<Vec<String>>| {
+            let mut input = plan_input();
+            input.scaling_mode = scaling.to_string();
+            input.reported_scalings = reported;
+            build_job_attribute_plan(&input)
+        };
+        // Unknown device: the mapping that existed before the parameter did.
+        assert_eq!(plan("Fit to page", None).print_scaling, "auto");
+        assert_eq!(plan("Fill", None).print_scaling, "fill");
+        assert_eq!(plan("Actual size", None).print_scaling, "none");
+        assert_eq!(plan("", None).print_scaling, "");
+        assert!(plan("Fit to page", None).scaling_note.is_empty());
+        // The printer's own word, and its own spelling.
+        let reported = Some(vec!["fit".into(), "fill".into(), "none".into()]);
+        assert_eq!(plan("Fit to page", reported.clone()).print_scaling, "fit");
+        assert_eq!(plan("Fill", reported.clone()).print_scaling, "fill");
+        assert_eq!(plan("Actual size", reported).print_scaling, "none");
+        assert_eq!(plan("Fit to page", Some(vec!["FIT".into()])).print_scaling, "fit");
+        // auto is the fallback, and the substitution is recorded rather than made silently.
+        let substituted = plan("Fit to page", Some(vec!["auto".into()]));
+        assert_eq!(substituted.print_scaling, "auto");
+        assert!(substituted.scaling_note.contains("fit"));
+        assert!(substituted.scaling_note.contains("auto"));
+        let substituted_fill = plan("Fill", Some(vec!["auto".into()]));
+        assert_eq!(substituted_fill.print_scaling, "auto");
+        assert!(substituted_fill.scaling_note.contains("fill"));
+        // Neither the mode nor auto: no attribute, and the reason is recorded.
+        let none_sent = plan("Fit to page", Some(vec!["fill".into(), "none".into()]));
+        assert_eq!(none_sent.print_scaling, "");
+        assert!(!none_sent.scaling_note.is_empty());
+        assert!(none_sent.scaling_note.contains("fit"));
+        assert_eq!(plan("Fill", Some(vec!["fill".into(), "none".into()])).print_scaling, "fill");
+        // Nothing chosen sends nothing whatever the printer reports.
+        assert_eq!(plan("", Some(vec!["fit".into(), "auto".into()])).print_scaling, "");
+        assert!(plan("", Some(vec!["fit".into(), "auto".into()])).scaling_note.is_empty());
+        // A mode the app does not map sends no attribute and records nothing.
+        let unmapped = plan("scale to 80 percent", Some(vec!["fit".into(), "auto".into()]));
+        assert_eq!(unmapped.print_scaling, "");
+        assert!(unmapped.scaling_note.is_empty());
+    }
+
+    #[test]
+    fn the_page_range_is_blank_for_all_and_for_a_pre_filtered_document() {
+        // Catches the double application: a pre-filtered document that also carried page-ranges
+        // would print the selection twice. (PrintOwnershipMatrixTest
+        // `all-pages range never encodes an ipp page-ranges attribute` and the filtered cases.)
+        let range = |value: &str| {
+            let mut input = plan_input();
+            input.page_range = value.to_string();
+            build_job_attribute_plan(&input).page_range
+        };
+        assert_eq!(range("All"), "");
+        assert_eq!(range("all"), "");
+        assert_eq!(range("الكل"), "");
+        assert_eq!(range("*"), "");
+        assert_eq!(range(""), "");
+        assert_eq!(range(" 1-5 "), "1-5");
+    }
+
+    #[test]
+    fn copies_are_sanitized_once_and_the_override_wins() {
+        // (PrintOwnershipMatrixTest `ipp attribute plan carries copies exactly once and sanitized`.)
+        let copies = |requested: i32, over: Option<i32>| {
+            let mut input = plan_input();
+            input.copies = requested;
+            input.copies_override = over;
+            build_job_attribute_plan(&input).copies
+        };
+        assert_eq!(copies(5, None), 5);
+        assert_eq!(copies(5000, None), 999);
+        assert_eq!(copies(0, None), 1);
+        assert_eq!(copies(-4, None), 1);
+        assert_eq!(copies(5, Some(2)), 2);
+        assert_eq!(attribute_copies(0), 1);
+        assert_eq!(attribute_copies(999), 999);
     }
 
     #[test]

@@ -7,6 +7,9 @@ import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PageOrientation
 import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * SINGLE-OWNER matrix for copies and page range, encoded as the decisions the
@@ -149,40 +152,9 @@ data class AttributeCheck(
     val status: AttributeCheckStatus
 )
 
-/**
- * Spec 6.3 / 6.20: the same rule for every attribute the plan sends, in one place.
- *
- * A printer that reported nothing about an attribute has said neither yes nor no, so the keyword
- * goes out as it always did and the table records SILENCE. A printer that reported a list and does
- * not list the keyword has said no, so the attribute is omitted and the printer's own default
- * applies - never a keyword the device never claimed. Orientation is recorded NOT_CHECKABLE
- * because no orientation list exists anywhere in the engine.
- */
-private fun resolveKeyword(
-    field: String,
-    keyword: String,
-    reported: Set<String>?,
-    checks: MutableList<AttributeCheck>
-): String {
-    if (keyword.isBlank()) {
-        checks += AttributeCheck(field, "", AttributeCheckStatus.NOT_CHOSEN)
-        return ""
-    }
-    val words = reported
-        ?.map { it.trim().lowercase(java.util.Locale.US) }
-        ?.filter { it.isNotEmpty() }
-        ?.toSet()
-    if (words.isNullOrEmpty()) {
-        checks += AttributeCheck(field, keyword, AttributeCheckStatus.SILENCE)
-        return keyword
-    }
-    if (keyword.trim().lowercase(java.util.Locale.US) in words) {
-        checks += AttributeCheck(field, keyword, AttributeCheckStatus.MATCHED)
-        return keyword
-    }
-    checks += AttributeCheck(field, keyword, AttributeCheckStatus.NOT_IN_REPORT)
-    return ""
-}
+// The attribute-check rule (SILENCE / MATCHED / NOT_IN_REPORT / NOT_CHOSEN, and NOT_CHECKABLE
+// for orientation) is the engine's now: resolve_plan_keyword in native/printer_core/src/ipp.rs,
+// pinned by the plan tests there. It is not duplicated here.
 
 /** Copies is encoded exactly once per IPP job; the value is sanitized here. */
 fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
@@ -191,168 +163,82 @@ fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
 // plan.mediaType, and PrinterRepository.PrintPayload.toIppJobOptions copies both
 // into RustNetBridge.IppJobOptions for the Rust IPP encoder.
 
-/** Builds the IPP job-template attribute plan from a normalized payload. */
+/**
+ * Builds the IPP job-template attribute plan from a normalized payload.
+ *
+ * The rules are the engine's (native/printer_core/src/ipp.rs, build_job_attribute_plan): the
+ * keyword for each attribute, the scaling ladder, the attribute-check table and the page-range
+ * token are all decided there. This function only puts the payload's raw fields on the wire and
+ * reads the plan back, so there is one copy of every mapping instead of two.
+ */
 fun buildIppJobAttributePlan(
     payload: PrintPayload,
     copiesOverride: Int? = null,
     /**
      * The print-scaling keywords this printer reported (`print-scaling-supported`). Null means the
-     * device is unknown and the plan behaves exactly as it did before this parameter existed. An
-     * empty set is silence, not a denial, and is treated the same as null.
+     * device is unknown. An empty set is silence, not a denial, and reads the same as null.
      */
     reportedScalings: Set<String>? = null,
     /**
      * What the printer reported about the other attributes the plan sends, in its own words. Null
-     * means nothing is known and every attribute behaves exactly as it did before this parameter
-     * existed.
+     * means nothing is known and every attribute is sent as it always was.
      */
     reportedKeywords: ReportedPrintKeywords? = null
 ): IppJobAttributePlan {
-    val mediaKeyword = when (payload.paperSize) {
-        PaperSize.A4 -> "iso_a4_210x297mm"
-        PaperSize.LETTER -> "na_letter_8.5x11in"
-        PaperSize.LEGAL -> "na_legal_8.5x14in"
-        PaperSize.A5 -> "iso_a5_148x210mm"
-        // Nobody chose and the printer reported none: no media attribute, the printer decides.
-        PaperSize.UNKNOWN -> ""
+    val request = JSONObject()
+        .put("copies", payload.copies)
+        .put("paperSize", payload.paperSize.name)
+        .put("paperSource", payload.paperSource.name)
+        .put("paperSourceWire", payload.paperSourceWire)
+        .put("duplexMode", payload.duplexMode.name)
+        .put("colorMode", payload.colorMode.name)
+        .put("quality", payload.quality.name)
+        .put("orientation", payload.orientation.name)
+        .put("mediaType", payload.mediaType)
+        .put("scalingMode", payload.scalingMode)
+        .put("pageRange", payload.pageRange)
+        .put("margins", payload.margins)
+    copiesOverride?.let { request.put("copiesOverride", it) }
+    reportedScalings?.let { keywords -> request.put("reportedScalings", JSONArray(keywords.toList())) }
+    reportedKeywords?.let { report ->
+        request.put(
+            "reportedKeywords",
+            JSONObject()
+                .put("mediaSizes", JSONArray(report.mediaSizes.toList()))
+                .put("mediaSources", JSONArray(report.mediaSources.toList()))
+                .put("sides", JSONArray(report.sides.toList()))
+                .put("colorModes", JSONArray(report.colorModes.toList()))
+                .put("qualities", JSONArray(report.qualities.toList()))
+                .put("mediaTypes", JSONArray(report.mediaTypes.toList()))
+        )
     }
-    // 6.13-6.18: the keyword is the user's own choice, carried as a wire value, and the catalog is
-    // the only place that produces one. The enum fallback stays for the paths that have no printer
-    // report to read (a preset, a reprint of an older record). MP is "multipurpose" on the wire;
-    // this plan used to send "manual" for it, which is a different physical feed on any device that
-    // has both.
-    val mediaSourceKeyword = payload.paperSourceWire.trim().ifEmpty {
-        PaperSourceCatalog.wire(payload.paperSource)
+    val answer = JSONObject(RustNetBridge.ippJobAttributePlan(request.toString()))
+    if (answer.has("planError")) {
+        // An empty plan would send no attributes at all; a plan that could not be built says so.
+        throw IllegalStateException("IPP job attribute plan did not build: ${answer.optString("planError")}")
     }
-    val sidesKeyword = when (payload.duplexMode) {
-        DuplexMode.SIMPLEX -> "one-sided"
-        DuplexMode.DUPLEX_LONG -> "two-sided-long-edge"
-        DuplexMode.DUPLEX_SHORT -> "two-sided-short-edge"
-        DuplexMode.AUTO -> ""
-    }
-    val colorKeyword = when (payload.colorMode) {
-        ColorMode.MONO -> "monochrome"
-        ColorMode.COLOR -> "color"
-        ColorMode.AUTO -> ""
-    }
-    val qualityEnum = when (payload.quality) {
-        PrintQuality.DRAFT -> 3
-        PrintQuality.NORMAL -> 4
-        PrintQuality.HIGH -> 5
-        // 0 is outside the registry range 3..5, so the Rust encoder omits print-quality.
-        PrintQuality.UNKNOWN -> 0
-    }
-    // P-2 (RFC 8011 5.3.6): landscape -> enum 3, portrait -> enum 4, encoded by the
-    // Rust engine as "orientation-requested"; the reverse variants (5/6) are NOT
-    // claimed, so an unmapped token is omitted printer-side (printer default).
-    val orientationToken = when (payload.orientation) {
-        PageOrientation.LANDSCAPE -> "landscape"
-        PageOrientation.PORTRAIT -> "portrait"
-    }
-    // P-3 (PWG 5100.13 media-type keywords): map the UI media-type tokens to the
-    // standard IPP media-type keywords. Anything unknown/Auto stays blank so the
-    // attribute is omitted and the printer's default media type applies.
-    //   Plain -> "stationery"          (plain uncoated stock)
-    //   Photo -> "photographic"        (glossy photo stock)
-    //   Labels -> "labels"             (adhesive label stock)
-    //   Envelope -> "envelope"         (envelope stock)
-    //   Transparency -> "transparency" (overhead transparency)
-    //   Thick/Heavy -> "stationery-heavy" (card/heavy stock)
-    val mediaTypeToken = when (payload.mediaType.trim().lowercase(java.util.Locale.US)) {
-        "plain" -> "stationery"
-        "photo" -> "photographic"
-        "labels" -> "labels"
-        "envelope" -> "envelope"
-        "transparency" -> "transparency"
-        "thick", "heavy" -> "stationery-heavy"
-        else -> ""
-    }
-    // What the user's choice means as a device keyword, before anything is known about the device.
-    // "Fit to page", "fit" and "auto" are one family: each asks the device to fit the document to
-    // the sheet, so each is sent as the printer's own "fit" when the printer reports it.
-    val requestedScaling = when (payload.scalingMode.trim().lowercase(java.util.Locale.US)) {
-        "fit to page", "fit", "auto" -> "fit"
-        "fill" -> "fill"
-        "actual size", "actual", "none" -> "none"
-        else -> ""
-    }
-    // Resolve against what the printer reported for print-scaling-supported: the matching keyword
-    // first, then "auto", then no attribute at all. A substitution is recorded rather than made
-    // silently, so the job can say what was actually sent.
-    val reportedScalingKeywords = reportedScalings
-        ?.map { it.trim().lowercase(java.util.Locale.US) }
-        ?.filter { it.isNotEmpty() }
-        ?.toSet()
-    val scalingKeyword: String
-    val scalingNote: String
-    when {
-        // Unknown device, or one that listed nothing: behave exactly as before this parameter
-        // existed. Silence about scaling is not evidence that a mode is unsupported.
-        reportedScalingKeywords.isNullOrEmpty() -> {
-            scalingKeyword = when (requestedScaling) {
-                "fit" -> "auto"
-                "fill" -> "fill"
-                "none" -> "none"
-                else -> ""
-            }
-            scalingNote = ""
-        }
-        requestedScaling.isEmpty() -> {
-            scalingKeyword = ""
-            scalingNote = ""
-        }
-        requestedScaling in reportedScalingKeywords -> {
-            scalingKeyword = requestedScaling
-            scalingNote = ""
-        }
-        "auto" in reportedScalingKeywords -> {
-            scalingKeyword = "auto"
-            scalingNote = "print-scaling: the printer does not report $requestedScaling; sent auto instead."
-        }
-        else -> {
-            scalingKeyword = ""
-            scalingNote = "print-scaling: the printer reports " +
-                reportedScalingKeywords.sorted().joinToString(",") +
-                " and none of them matches $requestedScaling; no print-scaling attribute sent."
-        }
-    }
-    // Blank/"All" => the bridge encodes NO page-ranges attribute. Pre-filtered
-    // documents must arrive here with "All" so the attribute is never double-applied.
-    val pageRangeToken = payload.pageRange.trim().let {
-        if (it.equals("all", ignoreCase = true) || it.equals("الكل", true) || it == "*") "" else it
-    }
-    // One table for every keyword about to be sent, checked against what the printer reported.
-    val checks = mutableListOf<AttributeCheck>()
-    val finalMedia = resolveKeyword("media", mediaKeyword, reportedKeywords?.mediaSizes, checks)
-    val finalMediaSource = resolveKeyword("mediaSource", mediaSourceKeyword, reportedKeywords?.mediaSources, checks)
-    val finalSides = resolveKeyword("sides", sidesKeyword, reportedKeywords?.sides, checks)
-    val finalColor = resolveKeyword("printColorMode", colorKeyword, reportedKeywords?.colorModes, checks)
-    val finalQuality = resolveKeyword(
-        "printQuality",
-        if (qualityEnum == 0) "" else qualityEnum.toString(),
-        reportedKeywords?.qualities,
-        checks
-    ).toIntOrNull() ?: 0
-    val finalMediaType = resolveKeyword("mediaType", mediaTypeToken, reportedKeywords?.mediaTypes, checks)
-    if (orientationToken.isNotEmpty()) {
-        // No orientation list exists in the engine, so this cannot be checked. It is recorded as
-        // uncheckable and sent as it always was, rather than being called fine or refused.
-        checks += AttributeCheck("orientation", orientationToken, AttributeCheckStatus.NOT_CHECKABLE)
-    }
+    val checks = answer.optJSONArray("attributeChecks") ?: JSONArray()
     return IppJobAttributePlan(
-        copies = ippAttributeCopies(copiesOverride ?: payload.copies),
-        pageRange = pageRangeToken,
-        media = finalMedia,
-        mediaSource = finalMediaSource,
-        sides = finalSides,
-        printColorMode = finalColor,
-        printQuality = finalQuality,
-        printScaling = scalingKeyword,
-        scalingNote = scalingNote,
-        marginsPreset = payload.margins.trim(),
-        orientation = orientationToken,
-        mediaType = finalMediaType,
-        attributeChecks = checks.toList()
+        copies = answer.optInt("copies", 1),
+        pageRange = answer.optString("pageRange"),
+        media = answer.optString("media"),
+        mediaSource = answer.optString("mediaSource"),
+        sides = answer.optString("sides"),
+        printColorMode = answer.optString("printColorMode"),
+        printQuality = answer.optInt("printQuality", 0),
+        printScaling = answer.optString("printScaling"),
+        marginsPreset = answer.optString("marginsPreset"),
+        orientation = answer.optString("orientation"),
+        mediaType = answer.optString("mediaType"),
+        scalingNote = answer.optString("scalingNote"),
+        attributeChecks = (0 until checks.length()).map { index ->
+            val check = checks.optJSONObject(index)
+            AttributeCheck(
+                field = check.optString("field"),
+                keyword = check.optString("keyword"),
+                status = AttributeCheckStatus.valueOf(check.optString("status"))
+            )
+        }
     )
 }
 

@@ -79,7 +79,6 @@ class PrintJobQueue(
     var lastSchedulerFailure: String? = null
         private set
     private val jobs = LinkedHashMap<String, QueuedJob>()
-    private val pausedPrinters = mutableSetOf<String>()
     /** 34.13: printers that stopped working, with the reason the caller gave. A frozen printer gets no new units. */
     private val frozenPrinters = LinkedHashMap<String, String>()
     /** When a freeze lapses on its own. A printer absent from this map is frozen until someone lifts it. */
@@ -105,10 +104,10 @@ class PrintJobQueue(
             true
         }
 
-    /** Next runnable job for [printerId], marked RUNNING; null if busy, paused, or nothing due. */
+    /** Next runnable job for [printerId], marked RUNNING; null if busy, frozen, or nothing due. */
     fun takeNext(printerId: String): QueuedJob? = synchronized(lock) {
         pruneExpiredFreezes()
-        if (printerId in pausedPrinters || printerId in frozenPrinters) return null
+        if (printerId in frozenPrinters) return null
         if (jobs.values.any { it.printerId == printerId && it.state == QueuedJobState.RUNNING }) return null
         val now = clock()
         val waiting = jobs.values
@@ -160,12 +159,6 @@ class PrintJobQueue(
         jobs.values.filter {
             it.state == QueuedJobState.RUNNING && (printerId == null || it.printerId == printerId)
         }
-    }
-
-    /** Earliest scheduled start among waiting jobs of a printer, for timer wake-ups. */
-    fun nextDueAt(printerId: String): Long? = synchronized(lock) {
-        jobs.values.filter { it.printerId == printerId && it.state == QueuedJobState.QUEUED }
-            .minOfOrNull { it.notBeforeMs }
     }
 
     fun complete(id: String): Boolean = finish(id, QueuedJobState.DONE)
@@ -262,12 +255,6 @@ class PrintJobQueue(
 
     /** Every recorded hold, for the queue rows. A copy: the caller reads it outside the lock. */
     fun jobHoldReasons(): Map<String, String> = synchronized(lock) { jobHoldReasons.toMap() }
-
-    fun pauseJob(id: String): Boolean = move(id, QueuedJobState.QUEUED, QueuedJobState.PAUSED)
-    fun resumeJob(id: String): Boolean = move(id, QueuedJobState.PAUSED, QueuedJobState.QUEUED)
-    fun pausePrinter(printerId: String) { synchronized(lock) { pausedPrinters += printerId } }
-    fun resumePrinter(printerId: String) { synchronized(lock) { pausedPrinters -= printerId } }
-    fun isPrinterPaused(printerId: String) = synchronized(lock) { printerId in pausedPrinters }
 
     /**
      * 34.13: a fault was detected on [printerId], so no new unit goes to it. This is not a pause the

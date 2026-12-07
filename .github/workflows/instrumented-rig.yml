@@ -185,7 +185,7 @@ jobs:
           # to stay on a single line for the same reason.
           script: |
             adb logcat -c
-            ./gradlew --no-daemon connectedAndroidTest > "$RUNNER_TEMP/connected.out" 2>&1; s=$?; cat "$RUNNER_TEMP/connected.out"; echo "$s" > "$RUNNER_TEMP/connected.status"; if [ "$s" -ne 0 ]; then echo "::error::the connected suite did not complete: Gradle exited $s"; exit "$s"; fi
+            ./gradlew --no-daemon connectedAndroidTest > "$RUNNER_TEMP/connected.out" 2>&1; s=$?; cat "$RUNNER_TEMP/connected.out"; echo "$s" > "$RUNNER_TEMP/connected.status"; mkdir -p "$ARTIFACTS"; timeout 60 adb logcat -d > "$ARTIFACTS/logcat.txt" || echo "::warning::logcat capture failed while the device was still attached"; timeout 60 adb exec-out screencap -p > "$ARTIFACTS/screen.png" || echo "::warning::screencap failed while the device was still attached"; echo "captured $(wc -c < "$ARTIFACTS/logcat.txt") bytes of logcat and $(wc -c < "$ARTIFACTS/screen.png") bytes of screen"; if [ "$s" -ne 0 ]; then echo "::error::the connected suite did not complete: Gradle exited $s"; exit "$s"; fi
 
       - name: Print the instrumented counts to the log
         # Log lines survive a timeout; artifacts do not. On run 47811073767 this rig built the app,
@@ -218,8 +218,20 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "$ARTIFACTS"
-          timeout 60 adb logcat -d > "$ARTIFACTS/logcat.txt" || true
-          timeout 60 adb exec-out screencap -p > "$ARTIFACTS/screen.png" || true
+          # The emulator action tears the device down when the suite step ends, so an adb call here has
+          # nothing to talk to: it writes a 0-byte file, and `|| true` turns that into silence. Run 14's
+          # logcat.txt and screen.png were both 0 bytes for exactly that reason, and claim A below grepped
+          # the empty file and could never have been non-zero. The capture now happens inside the emulator
+          # step, while the device is still attached; this step proves it arrived and fails when it did not,
+          # because a run whose only record of what the device said and showed is missing is not a run whose
+          # claims can be read.
+          capture_missing=0
+          for f in logcat.txt screen.png; do
+            if [ ! -s "$ARTIFACTS/$f" ]; then
+              echo "::error::$f is missing or empty - the capture inside the emulator step did not run"
+              capture_missing=1
+            fi
+          done
           cp -r "$CAPTURE_DIR" "$ARTIFACTS/capture" || true
           cp -r "$HARNESS_LOG_DIR" "$ARTIFACTS/harness-logs" || true
           cp "$HARNESS_OUT" "$ARTIFACTS/harness.out" || true
@@ -243,6 +255,10 @@ jobs:
             --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
             --capture "$CAPTURE_DIR" >> "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
           cat "$ARTIFACTS/instrumented-report.txt" || true
+          if [ "$capture_missing" -ne 0 ]; then
+            echo "::error::no device evidence in this run: logcat.txt and screen.png are the only record of what the device said and showed, and one of them is empty"
+            exit 1
+          fi
 
       - name: Claim A and claim B, side by side
         # Claim A is the app's own account; claim B is the device's. They are
@@ -262,7 +278,11 @@ jobs:
           # never emit it and needs that path's own marker. A grep that cannot
           # match reads as "the app did nothing" when it means "we looked for the
           # wrong thing".
-          if grep -Eq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
+          # WHERE the line lives matters: the runner copies each test's own logcat under
+          # app/build/outputs/androidTest-results, and $ARTIFACTS/logcat.txt is the whole-device capture the
+          # emulator step now takes. Both are searched, so the claim cannot be decided by which file the line
+          # happened to land in.
+          if grep -rEq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" "$ARTIFACTS/androidTest-results" 2>/dev/null; then A=1; fi
           # Claim B is what the device recorded that the rig itself did not cause.
           # The baseline is the count taken after the port check, because that
           # check's connections are recorded too. Both numbers are printed so a
