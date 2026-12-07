@@ -7,9 +7,9 @@ import 'tls_pin_strings.dart';
 typedef TlsPinCall = Future<Map<String, dynamic>?> Function();
 
 /// Trusts the certificate the printer presents now. The argument is the
-/// fingerprint the user compared on screen; the wire call takes the printer id
-/// only, so the engine pins what it presents at that moment and answers
-/// CERT_CHANGED_SINCE_SHOWN when it moved on after the dialog was drawn.
+/// fingerprint the user compared on screen, and it travels with the call: the
+/// host refuses a blank one, pins only what the printer presents at that moment,
+/// and answers CERT_CHANGED_SINCE_SHOWN when it moved on after the dialog.
 typedef TlsTrustCall = Future<Map<String, dynamic>?> Function(String fingerprint);
 
 /// TLS certificate status and explicit-trust controls for a printer.

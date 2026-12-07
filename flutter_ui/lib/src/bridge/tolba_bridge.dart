@@ -3673,21 +3673,38 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       _tlsPinCall('getTlsPinStatus', printerId);
 
   /// Pins the certificate the printer last presented. Call ONLY after the user
-  /// confirmed the fingerprint shown in a dialog. ok=false + error
-  /// NOT_PRESENTED_NOW when no handshake has recorded a fingerprint for this
-  /// printer yet. (An earlier version of this comment named the code
-  /// NO_CERTIFICATE_SEEN, which the engine does not use.)
-  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(String printerId) =>
-      _tlsPinCall('trustPrinterTlsCertificate', printerId);
+  /// confirmed the fingerprint shown in a dialog, and pass that fingerprint: the
+  /// host refuses a blank one with FINGERPRINT_REQUIRED, pins only what the
+  /// printer presents at that moment, and answers CERT_CHANGED_SINCE_SHOWN when
+  /// it moved on after the dialog was drawn.
+  ///
+  /// [fingerprint] is required on purpose. It was dropped by every call site once
+  /// - the channel was sent the printer id alone - so the host answered
+  /// FINGERPRINT_REQUIRED to every tap and no self-signed printer could be pinned
+  /// at all. A required argument makes forgetting it a compile error instead of a
+  /// button that lies. ok=false + error NOT_PRESENTED_NOW when no handshake has
+  /// recorded a fingerprint for this printer yet. (An earlier version of this
+  /// comment named the code NO_CERTIFICATE_SEEN, which the engine does not use.)
+  Future<Map<String, dynamic>?> trustPrinterTlsCertificate(
+          String printerId, String fingerprint) =>
+      _tlsPinCall('trustPrinterTlsCertificate', printerId,
+          fingerprint: fingerprint);
 
   Future<Map<String, dynamic>?> clearPrinterTlsPin(String printerId) =>
       _tlsPinCall('clearPrinterTlsPin', printerId);
 
-  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId) async {
+  /// [fingerprint] is sent only by the trust call. The status and clear ops take
+  /// the printer id alone: handing them a value the host does not read is the
+  /// shape of defect this file keeps finding.
+  Future<Map<String, dynamic>?> _tlsPinCall(String method, String printerId,
+      {String? fingerprint}) async {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         method,
-        {'printerId': printerId},
+        {
+          'printerId': printerId,
+          if (fingerprint != null) 'fingerprint': fingerprint,
+        },
       );
       if (raw == null) return null;
       return {for (final e in raw.entries) e.key.toString(): e.value};

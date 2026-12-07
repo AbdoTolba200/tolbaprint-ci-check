@@ -2025,8 +2025,11 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         initialStatus: _certStatus,
                         load: () => widget.bridge.getTlsPinStatus(
                             widget.bridge.selectedPrinterId ?? ''),
-                        trust: (_) => widget.bridge.trustPrinterTlsCertificate(
-                            widget.bridge.selectedPrinterId ?? ''),
+                        // The fingerprint the card's dialog showed goes with the call: the host
+                        // refuses a blank pin, so a dropped value is a button that cannot work.
+                        trust: (fingerprint) =>
+                            widget.bridge.trustPrinterTlsCertificate(
+                                widget.bridge.selectedPrinterId ?? '', fingerprint),
                         clear: () => widget.bridge.clearPrinterTlsPin(
                             widget.bridge.selectedPrinterId ?? ''),
                       ),

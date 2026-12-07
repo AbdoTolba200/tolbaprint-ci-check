@@ -2379,7 +2379,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
                     ?: error("printerId is required")
                 // The fingerprint the user was shown; the pin is refused if the printer no longer presents it.
-                val shown = call.argument<String>("fingerprint").orEmpty()
+                val shown = call.argument<String>(FlutterUiBridgeContract.ARG_FINGERPRINT).orEmpty()
                 repo.trustTlsCertificateById(printerId, shown)
             }
 

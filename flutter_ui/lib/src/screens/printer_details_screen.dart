@@ -987,10 +987,13 @@ class _OverviewTab extends StatelessWidget {
         TlsPinCard(
           key: ValueKey('tls-pin-${printer.id}'),
           load: () => bridge.getTlsPinStatus(printer.id),
-          // The op takes the printer id only: the engine pins what the printer
-          // presents now and answers CERT_CHANGED_SINCE_SHOWN when it moved on.
-          // The fingerprint is what the user compared on screen, not an argument.
-          trust: (_) => bridge.trustPrinterTlsCertificate(printer.id),
+          // The fingerprint is the one the user compared on screen, and it goes with the call: the
+          // host refuses a blank with FINGERPRINT_REQUIRED, pins only what the printer presents at that
+          // moment, and answers CERT_CHANGED_SINCE_SHOWN when it moved on after the dialog. This comment
+          // used to say the op took the printer id only, which is exactly what left three call sites
+          // dropping the value and every self-signed printer unpinnable.
+          trust: (fingerprint) =>
+              bridge.trustPrinterTlsCertificate(printer.id, fingerprint),
           clear: () => bridge.clearPrinterTlsPin(printer.id),
         ),
         const SizedBox(height: 16),

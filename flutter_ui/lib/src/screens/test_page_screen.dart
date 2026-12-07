@@ -412,8 +412,10 @@ class _TestPageScreenState extends State<TestPageScreen> {
                   key: const ValueKey('test-page-tls-pin-card'),
                   initialStatus: _certStatus,
                   load: () => widget.bridge.getTlsPinStatus(widget.printer.id),
-                  trust: (_) =>
-                      widget.bridge.trustPrinterTlsCertificate(widget.printer.id),
+                  // The fingerprint the dialog showed, not a blank one: the host refuses a blank
+                  // pin with FINGERPRINT_REQUIRED, so a dropped value is a button that cannot work.
+                  trust: (fingerprint) => widget.bridge
+                      .trustPrinterTlsCertificate(widget.printer.id, fingerprint),
                   clear: () => widget.bridge.clearPrinterTlsPin(widget.printer.id),
                 ),
               ],

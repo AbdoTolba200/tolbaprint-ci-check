@@ -472,10 +472,14 @@ object FlutterUiBridgeContract {
     const val ARG_SUGGESTED_DPI = "suggestedDpi"
 
     // Spec 22/42 (4o2): TLS certificate pinning for a printer's IPPS endpoint.
-    // All three take printerId. Pinning only ever happens on the explicit trust call.
+    // All three take printerId. Pinning only ever happens on the explicit trust call, which also takes
+    // ARG_FINGERPRINT: the fingerprint the user compared in the dialog, refused when blank.
     const val METHOD_GET_TLS_PIN_STATUS = "getTlsPinStatus"
     const val METHOD_TRUST_PRINTER_TLS_CERT = "trustPrinterTlsCertificate"
     const val METHOD_CLEAR_PRINTER_TLS_PIN = "clearPrinterTlsPin"
+
+    /** The certificate fingerprint the user was shown. Read only by the trust call. */
+    const val ARG_FINGERPRINT = "fingerprint"
 
     // B4 network trust and per-printer plaintext choice. Results are B4's repo maps, unchanged.
     const val METHOD_GET_NETWORK_TRUST = "getNetworkTrust"
