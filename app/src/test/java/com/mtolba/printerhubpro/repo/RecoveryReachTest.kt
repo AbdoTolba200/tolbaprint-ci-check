@@ -12,6 +12,7 @@ import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.network.PrinterSendFreeze
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
+import com.mtolba.printerhubpro.printing.CanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintRecoveryAudit
 import com.mtolba.printerhubpro.printing.PrintRecoveryPlanner
@@ -219,12 +220,27 @@ class RecoveryReachTest {
             val plan = planFor(key, original.id, alternate)
             val partPlan = partPlanFor(key, alternate)
 
-            val result = repo.startRecoveryPart(key, plan, PrintRecoveryAudit.Approval.GRANTED, partPlan)
+            // The page-range dedup rule is the engine's, and this JVM has no loaded engine. This test is
+            // about orchestration, so it hands the send path a seam for that one dependency and keeps the
+            // rest of the path real. SubmitPageRangeEngineDefaultTest is what keeps the production
+            // default on the engine, so the seam cannot quietly become the only path.
+            val pageRangeCalls = mutableListOf<CanonicalPrintPlan>()
+            val result = repo.startRecoveryPart(
+                key,
+                plan,
+                PrintRecoveryAudit.Approval.GRANTED,
+                partPlan,
+                pageRangeFor = { part -> pageRangeCalls += part; "All" }
+            )
 
             val failure = result.exceptionOrNull()
             assertTrue(
                 "expected the send entry's own refusal, got $failure",
                 failure is PrinterSendsFrozenRefused
+            )
+            assertTrue(
+                "the send path must take the page-range seam this test hands it, not the engine",
+                pageRangeCalls.isNotEmpty()
             )
             assertEquals(
                 "the part must be aimed at the plan's target printer, not the original's",

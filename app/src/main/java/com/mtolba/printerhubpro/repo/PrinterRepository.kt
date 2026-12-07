@@ -611,7 +611,9 @@ class PrinterRepository(
          * 50.45: set only by [resendUncertainUnits], for a part built from the units the printer never confirmed. The
          * one-shot approval it grants is consumed by the send itself.
          */
-        allowUncertainResend: Boolean = false
+        allowUncertainResend: Boolean = false,
+        /** Passed straight through to [submitCanonicalPrintPlan]; see the seam there. */
+        pageRangeFor: (CanonicalPrintPlan) -> String = ::effectivePageRange
     ): Result<Unit> {
         val go = when (val d = com.mtolba.printerhubpro.printing.RecoveryPartStart.decide(jobJournal, originalKey, plan, approval)) {
             is com.mtolba.printerhubpro.printing.RecoveryPartStart.Decision.Refused ->
@@ -640,7 +642,8 @@ class PrinterRepository(
             needs = go.needs,
             groupKey = go.groupKey,
             partIndex = go.partIndex,
-            allowUncertainResend = allowUncertainResend
+            allowUncertainResend = allowUncertainResend,
+            pageRangeFor = pageRangeFor
         )
     }
 
@@ -4470,7 +4473,16 @@ class PrinterRepository(
         /** 36.4: this part's position in [groupKey]. */
         partIndex: Int? = null,
         /** 50.45: the user's explicit second confirmation to resend unconfirmed pages. Only [startRecoveryPart] sets it. */
-        allowUncertainResend: Boolean = false
+        allowUncertainResend: Boolean = false,
+        /**
+         * A seam for one dependency, and only that one: the page-range dedup rule. The default is the
+         * engine's answer ([effectivePageRange], which is RustNetBridge.effectivePageRange), so a
+         * caller that passes nothing gets Rust. No production caller passes this parameter; a test
+         * passes it to reach the send entry on a JVM where the native engine is not loaded.
+         * SubmitPageRangeEngineDefaultTest fails if this default ever stops being the engine's path,
+         * which is what keeps a test double out of production.
+         */
+        pageRangeFor: (CanonicalPrintPlan) -> String = ::effectivePageRange
     ): Result<Unit> {
         if (plan.printerId != printer.id) {
             return Result.failure(
@@ -4494,8 +4506,9 @@ class PrinterRepository(
         // Page-range dedup (single-owner rule): when the prepared documents were
         // already filtered to the selected pages (fromPageFiltering), applying the
         // IPP page-ranges attribute on top would print the wrong pages. The filtered
-        // file IS the selection — encoded in effectivePageRange().
-        val pageRangeText = effectivePageRange(plan)
+        // file IS the selection — encoded in the page-range rule below, which is the engine's
+        // effectivePageRange unless a test handed this submission a seam.
+        val pageRangeText = pageRangeFor(plan)
         if (plan.hasPreparedFilteredDocument) {
             JobTrackingEngine.markRendering(
                 plan.requestId,
