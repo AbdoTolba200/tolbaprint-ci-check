@@ -141,7 +141,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get aiSubtitle =>
-      'شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط';
+      'يشرح حالة الطابعة والأعطال بناءً على ما أبلغت به الطابعة فعلًا';
 
   @override
   String get aiHealthCheckFailed => 'تعذر فحص الاتصال.';

@@ -131,9 +131,11 @@ const Map<String, Map<String, String>> _camera = {
   'color': {'ar': 'اللون', 'en': 'Colour'},
   'duplex': {'ar': 'الوجهان', 'en': 'Two-sided'},
   'print': {'ar': 'طباعة', 'en': 'Print'},
-  'optionsUnknown': {
-    'ar': 'لم تُبلغ الطابعة بخيارات الورق واللون، لذلك لا تُعرض.',
-    'en': 'The printer did not report paper or colour options, so none are offered.',
+  // The note under the copy form: the prefix, then the fields the printer did not report, taken
+  // from the labels above. It names what is missing instead of claiming one field for all of them.
+  'optionsNotReported': {
+    'ar': 'لم تُبلغ الطابعة بهذه الخيارات، لذلك لا تُعرض: ',
+    'en': 'The printer did not report these options, so they are not offered: ',
   },
   'scanPages': {'ar': 'مسح عدة صفحات بالكاميرا', 'en': 'Scan pages with the camera'},
   'scanPagesBusy': {'ar': 'الماسح مفتوح…', 'en': 'Scanner is open…'},

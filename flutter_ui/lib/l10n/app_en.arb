@@ -47,7 +47,7 @@
   "navAbout": "About",
   "navSecondaryTitle": "Advanced sections",
   "aiTitle": "Ask about printing",
-  "aiSubtitle": "Explains printer state and failures based on real diagnostic data only",
+  "aiSubtitle": "Explains printer state and failures from what the printer actually reported",
   "aiHealthCheckFailed": "Couldn't check the connection.",
   "aiHealthChecking": "Checking the AI provider connection…",
   "aiHealthNotChecked": "Not checked yet",

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/job_result_presentation.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -60,6 +61,9 @@ class DashboardStats {
 /// state only, and "completed" is the recent-completed count (no timestamps
 /// are available, so no "completed today" is claimed).
 ///
+/// The active count is [jobStatusIsActive] from models/job_result_presentation.dart - the same
+/// rule both job lists below use - so the strip cannot contradict the lists it sits above.
+///
 /// V2 default-printer semantics: the [PrinterSummaryVm.isDefault] flag is real
 /// now, so the hero shows that printer when the core flags one; otherwise it
 /// falls back to the first printer in live state (labeled honestly in the UI
@@ -70,9 +74,7 @@ DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm
       .where((p) => const ['OFFLINE', 'UNREACHABLE'].contains(p.onlineState.toUpperCase()))
       .length;
   final unknownCount = printers.length - onlineCount - unavailableCount;
-  final activeJobs = jobs
-      .where((j) => !const ['completed', 'failed', 'cancelled'].contains(j.status.toLowerCase()))
-      .length;
+  final activeJobs = jobs.where((j) => jobStatusIsActive(j.status)).length;
   final completedJobs = jobs.where((j) => j.status.toLowerCase() == 'completed').length;
 
   PrinterSummaryVm? defaultPrinter;
@@ -98,10 +100,9 @@ DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm
 /// Morning before noon (local time), evening otherwise.
 bool greetingIsMorning(int hourOfDay) => hourOfDay < 12;
 
-/// Jobs that belong in the "active" (live) strip.
-bool isActiveJobStatus(String status) =>
-    const ['queued', 'submitted', 'spooling', 'processing', 'printing']
-        .contains(status.toLowerCase());
+/// Jobs that belong in the "active" (live) strip. The rule itself lives in
+/// models/job_result_presentation.dart, so this name and the stat strip cannot disagree.
+bool isActiveJobStatus(String status) => jobStatusIsActive(status);
 
 class _DashboardScreenState extends State<DashboardScreen> {
   @override
@@ -772,6 +773,7 @@ class _StatsStrip extends StatelessWidget {
           value: stats.unknownCount,
         ),
       _StatTile(
+        key: const ValueKey('dash-stat-active-jobs'),
         label: l10n.dashStatActiveJobs,
         icon: Icons.bolt_rounded,
         numerals: numerals,
@@ -959,10 +961,9 @@ class _JobsSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final active = jobs.where((j) => isActiveJobStatus(j.status)).toList(growable: false);
-    final recent = jobs
-        .where((j) => const ['completed', 'failed', 'cancelled'].contains(j.status.toLowerCase()))
-        .toList(growable: false);
+    // Both lists come from the one rule: active plus recent is every job, once each.
+    final active = jobs.where((j) => jobStatusIsActive(j.status)).toList(growable: false);
+    final recent = jobs.where((j) => jobStatusIsRecent(j.status)).toList(growable: false);
 
     if (loading) {
       return Column(
@@ -1312,9 +1313,7 @@ class _RecentJobCard extends StatelessWidget {
               const SizedBox(width: 12),
               StatusBadge(
                 label: _friendlyStatus(l10n, job.status),
-                variant: job.status.toLowerCase() == 'completed'
-                    ? StatusBadgeVariant.ok
-                    : StatusBadgeVariant.offline,
+                variant: _statusVariant(job.status),
                 dense: true,
               ),
             ],
@@ -1325,18 +1324,36 @@ class _RecentJobCard extends StatelessWidget {
   }
 
   String _friendlyStatus(AppLocalizations l10n, String raw) {
-    switch (raw.toLowerCase()) {
+    switch (raw.trim().toLowerCase()) {
       case 'completed':
+      case 'success':
         return l10n.dashJobCompleted;
       case 'failed':
         return l10n.dashJobFailed;
+      case 'cancelled':
+      case 'canceled':
+        return l10n.statusCancelled;
       case 'printing':
       case 'processing':
         return l10n.dashJobPrinting;
+      // 50.65: the host's UNKNOWN is «النتيجة غير مؤكدة». It used to fall through to «انتظار»,
+      // which said a finished job was still waiting.
+      case 'unknown':
+        return jobUncertainLabel(l10n.localeName);
       default:
         return l10n.dashJobWaiting;
     }
   }
+
+  /// 50.65: an unconfirmed job is neither a success nor a failure and is not work in progress,
+  /// so it carries the neutral badge, the same one the history screen gives it.
+  StatusBadgeVariant _statusVariant(String status) =>
+      switch (status.trim().toLowerCase()) {
+        'completed' || 'success' => StatusBadgeVariant.ok,
+        'failed' => StatusBadgeVariant.offline,
+        'unknown' || 'cancelled' || 'canceled' => StatusBadgeVariant.unknown,
+        _ => StatusBadgeVariant.warning,
+      };
 }
 
 class _GlassCircleButton extends StatelessWidget {

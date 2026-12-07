@@ -145,7 +145,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiSubtitle =>
-      'Explains printer state and failures based on real diagnostic data only';
+      'Explains printer state and failures from what the printer actually reported';
 
   @override
   String get aiHealthCheckFailed => 'Couldn\'t check the connection.';

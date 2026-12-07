@@ -777,9 +777,9 @@ class _HistoryJobCard extends StatelessWidget {
   /// second tap can never fire a second core call.
   final bool busy;
 
-  // 50.65: an unconfirmed job is finished, so it is not active. jobStatusIsTerminal owns that list, including
+  // 50.65: an unconfirmed job is finished, so it is not active. jobStatusIsActive owns that list, including
   // 'unknown', in one place.
-  bool get _isActive => !jobStatusIsTerminal(job.status);
+  bool get _isActive => jobStatusIsActive(job.status);
 
   String? _truthfulChipLabel(AppLocalizations l10n, JobVm job) {
     if (job.statusSource.toUpperCase() == 'PRINTER') return l10n.jobConfirmedFromPrinter;

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/dashboard_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/models/job_result_presentation.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/motion.dart';
 
 /// Dashboard tests.
 ///
@@ -156,6 +159,102 @@ void main() {
       // The alerts section header's "view all" routes to the alerts section.
       await tester.tap(find.text('عرض الكل').first);
       expect(sections, [AppSection.alerts]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // An unconfirmed job ('unknown') is finished: the app's own model says so
+  // (models/job_result_presentation.dart) and the history screen already draws
+  // it that way. The dashboard used to say three things about one such job: the
+  // stat strip counted it as active, both lists left it out, and the user read
+  // "no job is running" and "no job has ever run" under a count of one.
+  // ---------------------------------------------------------------------------
+  group('an unconfirmed job is finished everywhere on the dashboard', () {
+    test('active and recent split every status, and nothing falls through', () {
+      const statuses = [
+        'queued',
+        'submitted',
+        'spooling',
+        'processing',
+        'printing',
+        'completed',
+        'success',
+        'failed',
+        'cancelled',
+        'canceled',
+        'unknown',
+        'pending',
+        'paused',
+      ];
+      for (final status in statuses) {
+        // Exactly one of the two lists, never both and never neither: that is what stops a job
+        // from being counted as running and being invisible at the same time.
+        expect(jobStatusIsActive(status) != jobStatusIsRecent(status), isTrue,
+            reason: '$status must land in exactly one list');
+      }
+      expect(jobStatusIsActive('unknown'), isFalse);
+      expect(jobStatusIsRecent('unknown'), isTrue);
+      // The states the printer reports as work in progress stay active.
+      for (final status in ['queued', 'submitted', 'spooling', 'processing', 'printing']) {
+        expect(jobStatusIsActive(status), isTrue, reason: status);
+      }
+    });
+
+    test('the stat strip does not count an unconfirmed job as active', () {
+      final stats = computeDashboardStats(const [], [
+        _fixtureJob('j-unknown', 'unknown'),
+        _fixtureJob('j-done', 'completed'),
+      ]);
+      expect(stats.activeJobs, 0);
+      expect(stats.completedJobs, 1);
+    });
+
+    testWidgets('the job has a line, the recent list is not empty, nothing claims it is running',
+        (tester) async {
+      _tallViewport(tester);
+      const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getBootstrap') {
+          return <String, dynamic>{
+            'printers': <Map<String, dynamic>>[],
+            'jobs': <Map<String, dynamic>>[
+              {
+                'id': 'j-unknown',
+                'documentName': 'تقرير الصيانة.pdf',
+                'printerName': 'LaserJet',
+                'status': 'unknown',
+                'totalPages': 3,
+              },
+            ],
+            'settings': <String, dynamic>{},
+          };
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final bridge = TolbaBridge();
+      await bridge.bootstrap();
+      await tester.pumpWidget(_dashboardHarness(bridge, (_) {}));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // The job is on the screen, once, with the app's own words for an unconfirmed result.
+      expect(find.text('تقرير الصيانة.pdf'), findsOneWidget);
+      expect(find.text('النتيجة غير مؤكدة'), findsOneWidget);
+      // The recent list is not empty...
+      expect(find.text('لا توجد مهام طباعة بعد'), findsNothing);
+      // ...and the active section is right that nothing is running.
+      expect(find.text('لا توجد مهام قيد التنفيذ'), findsOneWidget);
+      // The strip agrees with both: the active tile reads zero, not one.
+      final tile = find.byKey(const ValueKey('dash-stat-active-jobs'));
+      expect(tile, findsOneWidget);
+      final count = tester.widget<CountUpText>(
+          find.descendant(of: tile, matching: find.byType(CountUpText)));
+      expect(count.value, 0);
+
+      bridge.dispose();
     });
   });
 }

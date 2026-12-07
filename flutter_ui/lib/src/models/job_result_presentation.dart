@@ -24,6 +24,22 @@ bool jobStatusIsTerminal(String status) => const <String>{
       'unknown',
     }.contains(status.trim().toLowerCase());
 
+/// The one rule for what a job is, written here so every surface that counts or lists jobs answers
+/// the same way. The host has no definition of an "active" job, so the app owns this one: a job is
+/// active only while [jobStatusIsTerminal] is false, and every other job - 'unknown' with an
+/// unconfirmed result, 'success', and any status the app has never been taught - is finished.
+///
+/// The dashboard's two lists are exactly these two sets, so every job appears in exactly one of
+/// them and the "active jobs" count is exactly the number of jobs in the first. Before this rule
+/// was shared, one job with status 'unknown' was counted as active by the stat strip and left out
+/// of both lists: the screen said a job was running, that nothing was running, and that nothing had
+/// ever run.
+bool jobStatusIsActive(String status) => !jobStatusIsTerminal(status);
+
+/// Whether the job belongs in the recent (finished) list. The complement of [jobStatusIsActive],
+/// so between them the two lists hold every job once.
+bool jobStatusIsRecent(String status) => jobStatusIsTerminal(status);
+
 /// The mark on an unconfirmed job. The host's own words, so the app and the engine agree on what happened.
 String jobUncertainLabel(String localeName) =>
     localeName.toLowerCase().startsWith('en') ? 'Result not confirmed' : 'النتيجة غير مؤكدة';

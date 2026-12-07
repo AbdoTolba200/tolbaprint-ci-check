@@ -100,11 +100,17 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
   Widget build(BuildContext context) {
     final o = widget.options;
     final max = o.maxCopies;
-    final reported = o.paperSizes.isNotEmpty ||
-        o.colorModes.isNotEmpty ||
-        o.duplexOffered ||
-        o.mediaTypes.isNotEmpty ||
-        o.qualities.isNotEmpty;
+    // Per field, never one flag for all five: a control is drawn only when the printer reported
+    // that field, so a printer that reported colour and nothing else left the note silent for paper,
+    // and the user read "paper is not offered" as "paper is not supported". Each field the printer
+    // did not report is named below instead.
+    final notReported = <String>[
+      if (o.paperSizes.isEmpty) _t('paper'),
+      if (o.colorModes.isEmpty) _t('color'),
+      if (o.mediaTypes.isEmpty) _t('copyMediaType'),
+      if (o.qualities.isEmpty) _t('copyQuality'),
+      if (!o.duplexOffered) _t('duplex'),
+    ];
     return Directionality(
       textDirection: widget.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
@@ -205,7 +211,12 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
                       value: _duplex,
                       onChanged: (v) => setState(() => _duplex = v),
                     ),
-                  if (!reported) Text(_t('optionsUnknown'), key: const Key('cameraPages.unknown')),
+                  if (notReported.isNotEmpty)
+                    Text(
+                      '${_t('optionsNotReported')}'
+                      '${notReported.join(widget.lang == 'ar' ? '، ' : ', ')}.',
+                      key: const Key('cameraPages.unknown'),
+                    ),
                   const SizedBox(height: 8),
                   FilledButton(
                     key: const Key('cameraPages.print'),
