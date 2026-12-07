@@ -1,10 +1,12 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.AppSettings
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -30,6 +32,27 @@ import org.junit.Test
  *  - any printer or transport. Nothing here submits anything.
  */
 class Row37_4SubmissionStatesTest {
+
+    private var originalWriter: ((String) -> Unit)? = null
+
+    /**
+     * Every transition here now records a journey line (row 37.5's seam), so without this the test would
+     * write into PrintJourney's process-wide history and could make an unrelated test fail depending on
+     * the order the classes happen to run in. Silenced and cleared the way PrintSubmitRequestTest does it:
+     * a test that leaves state behind is a test that can fail another file.
+     */
+    @Before
+    fun silenceTheJourney() {
+        originalWriter = PrintJourney.writer
+        PrintJourney.clear()
+        PrintJourney.writer = { }
+    }
+
+    @After
+    fun restoreTheJourney() {
+        originalWriter?.let { PrintJourney.writer = it }
+        PrintJourney.clear()
+    }
 
     private fun controller() = PrintFlowController(null, AppSettings())
 
