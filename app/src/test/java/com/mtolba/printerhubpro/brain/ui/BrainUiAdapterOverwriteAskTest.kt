@@ -351,6 +351,11 @@ class BrainUiAdapterOverwriteAskTest {
     fun theColdStartPurgeClearsTheRowWhoseCapabilitiesWereNeverConfirmed() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repo = PrinterRepository(context)
+        // The repository's cold-start pass (which includes the purge this test is about) runs on a
+        // background coroutine. Seeding before it lands let it clear the row below mid-test, so the
+        // precondition read "" and the assertion that follows never got to run: the failure was the
+        // race, not the purge. Wait for the pass the repository started, then seed.
+        repo.awaitColdStartPassForTest()
         repo.upsertPrinterRaw(printer())
         repo.upsertPrinterRaw(printerWithoutConfirmedCapabilities().copy(id = "p-ask-unconfirmed"))
         assertEquals(

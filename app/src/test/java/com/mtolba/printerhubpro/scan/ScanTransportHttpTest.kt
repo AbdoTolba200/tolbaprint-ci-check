@@ -145,14 +145,16 @@ class ScanTransportHttpTest {
                     out, 201, listOf("Location" to "http://127.0.0.1:$port/eSCL/ScanJobs/1"), null
                 )
                 path.endsWith("/NextDocument") -> {
-                    val index = pagesServed++
                     onPageRequest()
                     // 16a16: a device still working on the page answers 409 and expects to be asked
-                    // again. Counted before the page decision, because no page exists yet.
+                    // again. It hands over no page, so it must not consume a page number either:
+                    // taking the index here made two 409s look like two delivered pages, and the
+                    // page that was actually asked for then fell past pagesToServe and answered 404.
                     if (busyServed++ < busy()) {
                         respond(out, 409, emptyList(), null)
                         return
                     }
+                    val index = pagesServed++
                     when {
                         emptyBody() -> respond(out, 200, listOf("Content-Type" to "image/jpeg"), ByteArray(0))
                         // 16a13: a real eSCL feeder answers 404 once the last sheet is gone, and that is

@@ -193,6 +193,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -1258,19 +1259,23 @@ class PrinterRepository(
     // app startup. Declared before init so the scope exists when init runs.
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    init {
-        initScope.launch {
-            runCatching {
-                val initialSettings = settingsStore.settings.first()
-                purgeUnconfirmedCapabilitySnapshots()
-                pruneHistoryOlderThan30Days()
-                pruneJobsByRetention()
-                if (initialSettings.localWebServiceEnabled) {
-                    startLocalWebService(
-                        port = initialSettings.localWebServicePort,
-                        requirePairing = initialSettings.localWebServicePairingRequired
-                    )
-                }
+    /**
+     * The cold-start pass, kept as a handle so a caller that has to see the repository *after* it
+     * (a test seeding rows and reading them back, anything that must not race the purge) can wait
+     * for it. Nothing in production awaits it: the repository is still functional immediately after
+     * construction, exactly as the comment above says.
+     */
+    private val coldStartPass: Job = initScope.launch {
+        runCatching {
+            val initialSettings = settingsStore.settings.first()
+            purgeUnconfirmedCapabilitySnapshots()
+            pruneHistoryOlderThan30Days()
+            pruneJobsByRetention()
+            if (initialSettings.localWebServiceEnabled) {
+                startLocalWebService(
+                    port = initialSettings.localWebServicePort,
+                    requirePairing = initialSettings.localWebServicePairingRequired
+                )
             }
         }
     }
@@ -1495,6 +1500,16 @@ class PrinterRepository(
      * [purgeUnconfirmedCapabilitySnapshots] directly.
      */
     internal suspend fun runUnconfirmedCapabilityPurgeForTest() = purgeUnconfirmedCapabilitySnapshots()
+
+    /**
+     * Waits for the cold-start pass this repository started when it was built. A test that seeds rows
+     * and then reads them back has to see the repository after that pass, not during it: the purge
+     * runs on a background coroutine, so a seed written while it is in flight can be cleared by it,
+     * and the row the test is about to assert on is gone for a reason the test never asked about.
+     */
+    internal suspend fun awaitColdStartPassForTest() {
+        coldStartPass.join()
+    }
 
     private suspend fun purgeUnconfirmedCapabilitySnapshots() {
         val allPrinters = printerDao.getAllOnce()

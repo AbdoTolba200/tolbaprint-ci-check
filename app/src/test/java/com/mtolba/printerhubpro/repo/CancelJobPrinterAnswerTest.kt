@@ -74,9 +74,9 @@ class CancelJobPrinterAnswerTest {
         val cfg = cfgClass.declaredConstructors.single().apply { isAccessible = true }
             .newInstance("192.0.2.10", "192.0.2.10", 631, "/ipp/print", "ipp", "ipp")
         val m = PrinterRepository::class.java.declaredMethods.single {
-            it.name == "rememberIppJobTracking" && it.parameterCount == 7 && !it.isSynthetic
+            it.name == "rememberIppJobTracking" && it.parameterCount == 8 && !it.isSynthetic
         }.apply { isAccessible = true }
-        m.invoke(repo, trace, printerJobId, cfg, false, 1, 1, "")
+        m.invoke(repo, trace, printerJobId, cfg, "192.0.2.10", false, 1, 1, "")
     }
 
     private fun isTracked(repo: PrinterRepository, trace: String): Boolean {
