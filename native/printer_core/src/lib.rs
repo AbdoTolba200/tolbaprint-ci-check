@@ -347,6 +347,43 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// §Copies ownership: the copies strategy for one IPP Print-Job.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppCopiesDecision(
+    mut env: JNIEnv,
+    _class: JClass,
+    requested_copies: jint,
+    copies_supported_reported: jboolean,
+    supports_requested_copies: jboolean,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let decision = ipp::copies_decision(
+            requested_copies,
+            copies_supported_reported != 0,
+            supports_requested_copies != 0,
+        );
+        let json = serde_json::to_string(&decision).unwrap_or_else(|_| "{}".to_string());
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Page-range ownership: "All" when a prepared document was already filtered to the selection.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeEffectivePageRange(
+    mut env: JNIEnv,
+    _class: JClass,
+    has_prepared_filtered_document: jboolean,
+    page_range_text: JString,
+    payload_page_range: JString,
+) -> jstring {
+    jni_guard(&mut env, "All", |env| {
+        let text = to_rust_string(env, page_range_text);
+        let payload = to_rust_string(env, payload_page_range);
+        let answer = ipp::effective_page_range(has_prepared_filtered_document != 0, &text, &payload);
+        env.new_string(answer).unwrap().into_raw()
+    })
+}
+
 /// RFC 8011 job-state name for a raw job-state value. The mapping is the engine's, so the
 /// app does not carry a second copy of it.
 #[no_mangle]

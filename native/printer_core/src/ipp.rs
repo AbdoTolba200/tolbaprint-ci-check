@@ -2305,6 +2305,75 @@ pub fn attribute_copies(copies: i32) -> u32 {
     copies.clamp(1, 999) as u32
 }
 
+/// The copies strategy for one IPP Print-Job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopiesDecision {
+    /// Copies encoded in the Print-Job `copies` attribute.
+    pub effective_copies: u32,
+    /// True only when the printer demonstrably cannot honor the requested copies.
+    pub fallback_authorized: bool,
+    /// The copies still needing separate single-copy jobs, as first..last. Both None when none.
+    pub fallback_first: Option<u32>,
+    pub fallback_last: Option<u32>,
+}
+
+/// Decides the copies strategy for an IPP Print-Job. The per-copy fallback fires ONLY on
+/// demonstrable evidence: the endpoint REPORTED its copies-supported range AND that report says
+/// the requested count is not supported. When the endpoint stays silent we send the requested
+/// count as the attribute and never guess-compound with extra single-copy jobs.
+pub fn copies_decision(
+    requested_copies: i32,
+    copies_supported_reported: bool,
+    supports_requested_copies: bool,
+) -> CopiesDecision {
+    let safe = attribute_copies(requested_copies);
+    let none = CopiesDecision {
+        effective_copies: 1,
+        fallback_authorized: false,
+        fallback_first: None,
+        fallback_last: None,
+    };
+    if safe <= 1 {
+        return none;
+    }
+    if copies_supported_reported && !supports_requested_copies {
+        CopiesDecision {
+            effective_copies: 1,
+            fallback_authorized: true,
+            fallback_first: Some(2),
+            fallback_last: Some(safe),
+        }
+    } else {
+        CopiesDecision {
+            effective_copies: safe,
+            fallback_authorized: false,
+            fallback_first: None,
+            fallback_last: None,
+        }
+    }
+}
+
+/// Page-range dedup for a canonical plan: when ANY prepared document was already filtered to the
+/// selected pages, the filtered file IS the selection and the IPP page-ranges attribute must NOT
+/// also be set. Otherwise the plan's own range travels with the payload for the attribute.
+pub fn effective_page_range(
+    has_prepared_filtered_document: bool,
+    page_range_text: &str,
+    payload_page_range: &str,
+) -> String {
+    if has_prepared_filtered_document {
+        return "All".to_string();
+    }
+    if !page_range_text.trim().is_empty() {
+        return page_range_text.to_string();
+    }
+    if !payload_page_range.trim().is_empty() {
+        return payload_page_range.to_string();
+    }
+    "All".to_string()
+}
+
 pub fn job_state_name(state: i32) -> &'static str {
     match state {
         3 => "pending",
@@ -4289,6 +4358,68 @@ mod tests {
         assert_eq!(copies(5, Some(2)), 2);
         assert_eq!(attribute_copies(0), 1);
         assert_eq!(attribute_copies(999), 999);
+    }
+
+
+    #[test]
+    fn copies_fallback_fires_only_when_the_endpoint_demonstrably_cannot_honour_copies() {
+        // Catches a fallback that compounds jobs on silence: a printer that never reported
+        // copies-supported would get the job once per copy on top of the attribute.
+        // (PrintOwnershipMatrixTest `ipp copies fallback fires only when endpoint demonstrably
+        // cannot honor copies`.)
+        let fallback = copies_decision(3, true, false);
+        assert_eq!(fallback.effective_copies, 1);
+        assert!(fallback.fallback_authorized);
+        assert_eq!(fallback.fallback_first, Some(2));
+        assert_eq!(fallback.fallback_last, Some(3));
+
+        let silent = copies_decision(3, false, false);
+        assert_eq!(silent.effective_copies, 3);
+        assert!(!silent.fallback_authorized);
+        assert_eq!(silent.fallback_first, None);
+        assert_eq!(silent.fallback_last, None);
+
+        let supported = copies_decision(3, true, true);
+        assert_eq!(supported.effective_copies, 3);
+        assert!(!supported.fallback_authorized);
+
+        let single = copies_decision(1, true, false);
+        assert_eq!(single.effective_copies, 1);
+        assert!(!single.fallback_authorized);
+        assert_eq!(single.fallback_first, None);
+
+        // The clamp applies before the decision, so an absurd request cannot authorize a range
+        // that runs past what the attribute can carry.
+        let huge = copies_decision(5000, true, false);
+        assert_eq!(huge.fallback_last, Some(999));
+        let zero = copies_decision(0, true, false);
+        assert_eq!(zero.effective_copies, 1);
+        assert!(!zero.fallback_authorized);
+    }
+
+    #[test]
+    fn a_silent_endpoint_never_triggers_per_copy_compounding() {
+        // (PrintOwnershipMatrixTest `framing transports repeat exactly the sanitized copy count`,
+        // decision half.)
+        let decision = copies_decision(3, false, false);
+        assert_eq!(decision.effective_copies, 3);
+        assert!(!decision.fallback_authorized);
+        assert_eq!(decision.fallback_first, None);
+    }
+
+    #[test]
+    fn the_page_range_is_the_filtered_document_when_one_exists() {
+        // Catches the double application: a pre-filtered document that also carried page-ranges
+        // would print the selection twice. (PrintOwnershipMatrixTest
+        // `ten page doc range 2-3 with two copies prints the two pages exactly twice` and
+        // `range 1-5 prints nothing outside pages one to five`, page-range half.)
+        assert_eq!(effective_page_range(true, "2-3", "2-3"), "All");
+        assert_eq!(effective_page_range(false, "1-5", "1-5"), "1-5");
+        // The plan's own range wins over the payload's when both are set.
+        assert_eq!(effective_page_range(false, "3-4", "1-5"), "3-4");
+        assert_eq!(effective_page_range(false, "", "1-5"), "1-5");
+        assert_eq!(effective_page_range(false, "", ""), "All");
+        assert_eq!(effective_page_range(false, "   ", ""), "All");
     }
 
     #[test]

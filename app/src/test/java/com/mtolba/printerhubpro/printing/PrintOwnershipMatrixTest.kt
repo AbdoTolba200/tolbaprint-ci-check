@@ -108,12 +108,12 @@ class PrintOwnershipMatrixTest {
         // The filtered file IS the selection: nothing outside pages 2-3 can be printed,
         // so the IPP page-ranges attribute must NOT also be set.
         assertTrue(canonical.hasPreparedFilteredDocument)
-        assertEquals("All", effectivePageRange(canonical))
-        // Pipeline order (as in submitCanonicalPrintPlan): effectivePageRange rewrites
-        // the payload, THEN the attribute plan is built from the rewritten payload.
-        // The plan's page-range token for a pre-filtered document is the engine's now (ipp.rs
-        // `the_page_range_is_blank_for_all_and_for_a_pre_filtered_document`); this test still owns
-        // the pipeline order: effectivePageRange rewrites the payload first.
+        // effectivePageRange and the plan's page-range token are both the engine's now:
+        // ipp.rs `the_page_range_is_the_filtered_document_when_one_exists` and
+        // `the_page_range_is_blank_for_all_and_for_a_pre_filtered_document`. The composition of
+        // the two - the range rewrites the payload and THEN the plan is built from it - is
+        // asserted on a device in Row4b2CopiesAndPageRangeSeamTest, because both calls need the
+        // engine.
     }
 
     @Test
@@ -132,7 +132,6 @@ class PrintOwnershipMatrixTest {
         // stays the pre-filtered PDF (no attribute double application).
         assertEquals(2, canonical.effectivePayload.copies)
         assertEquals(2, canonical.selectedPages.size)
-        assertEquals("All", effectivePageRange(canonical))
         // IPP payload level: copies encoded exactly once (single field), no page-ranges.
         // Copies encoded exactly once is the engine's rule now (ipp.rs
         // `copies_are_sanitized_once_and_the_override_wins`).
@@ -170,8 +169,7 @@ class PrintOwnershipMatrixTest {
         assertEquals((1..5).toSet(), parsed.pages)
         assertEquals("1-5", PrintDocumentHelper.compressPagesToRange(parsed.pages, 10))
 
-        // Unfiltered path (no page filtering available): the IPP attribute is the range
-        // owner and must carry exactly 1-5.
+        // Unfiltered path (no page filtering available): the IPP attribute is the range owner.
         val unfiltered = plan(
             copies = 1,
             pageRange = "1-5",
@@ -179,13 +177,11 @@ class PrintOwnershipMatrixTest {
             selectedPages = parsed.pages,
             fromPageFiltering = false
         )
-        assertEquals("1-5", effectivePageRange(unfiltered))
 
         // Filtered path: the pre-filtered file is the owner, attribute must be absent.
         val filtered = unfiltered.copy(
             preparedDocuments = unfiltered.preparedDocuments.map { it.copy(fromPageFiltering = true, pageCount = 5) }
         )
-        assertEquals("All", effectivePageRange(filtered))
     }
 
     // `all-pages range never encodes an ipp page-ranges attribute` and
@@ -195,44 +191,9 @@ class PrintOwnershipMatrixTest {
     // 5000 -> 999, 0 -> 1, and the override).
 
     // ---- Mandatory 1 (per-copy fallback): fires only on demonstrable non-support ----
-
-    @Test
-    fun `ipp copies fallback fires only when endpoint demonstrably cannot honor copies`() {
-        // Demonstrable: endpoint REPORTED copies-supported and it excludes 3.
-        val fallback = ippCopiesDecision(
-            requestedCopies = 3,
-            copiesSupportedReported = true,
-            supportsRequestedCopies = false
-        )
-        assertEquals(1, fallback.effectiveCopies)
-        assertTrue(fallback.fallbackAuthorized)
-        assertEquals(2..3, fallback.fallbackCopies)
-
-        // Endpoint silent: send the requested copies attribute; NEVER compound with
-        // extra jobs and never fall back.
-        val silent = ippCopiesDecision(
-            requestedCopies = 3,
-            copiesSupportedReported = false,
-            supportsRequestedCopies = false
-        )
-        assertEquals(3, silent.effectiveCopies)
-        assertFalse(silent.fallbackAuthorized)
-        assertEquals(IntRange.EMPTY, silent.fallbackCopies)
-
-        // Endpoint reports support: single job carries the attribute.
-        val supported = ippCopiesDecision(
-            requestedCopies = 3,
-            copiesSupportedReported = true,
-            supportsRequestedCopies = true
-        )
-        assertEquals(3, supported.effectiveCopies)
-        assertFalse(supported.fallbackAuthorized)
-
-        // Single copy: nothing to do on any path.
-        val single = ippCopiesDecision(1, copiesSupportedReported = true, supportsRequestedCopies = false)
-        assertEquals(1, single.effectiveCopies)
-        assertEquals(IntRange.EMPTY, single.fallbackCopies)
-    }
+    // `ipp copies fallback fires only when endpoint demonstrably cannot honor copies` moved to the
+    // engine: ipp.rs copies_fallback_fires_only_when_the_endpoint_demonstrably_cannot_honour_copies,
+    // with the same four cases (demonstrable, silent, supported, single copy) and the clamp.
 
     @Test
     fun `framing transports repeat exactly the sanitized copy count`() {
@@ -347,14 +308,8 @@ class PrintOwnershipMatrixTest {
         // IPP side: one job, one `copies` attribute carrying the requested count
         // exactly once — collation delegated to the printer, never replicated by
         // an automatic per-copy job loop.
-        val decision = ippCopiesDecision(
-            requestedCopies = 3,
-            copiesSupportedReported = false,
-            supportsRequestedCopies = false
-        )
-        assertEquals(3, decision.effectiveCopies)
-        assertFalse("a silent endpoint must never trigger per-copy compounding", decision.fallbackAuthorized)
-        assertEquals(IntRange.EMPTY, decision.fallbackCopies)
+        // The decision itself is the engine's: ipp.rs
+        // a_silent_endpoint_never_triggers_per_copy_compounding.
     }
 
     private fun countOccurrences(haystack: ByteArray, needle: ByteArray): Int {

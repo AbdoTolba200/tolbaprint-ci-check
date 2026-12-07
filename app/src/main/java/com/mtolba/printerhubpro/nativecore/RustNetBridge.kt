@@ -2527,6 +2527,10 @@ object RustNetBridge {
 
     private external fun nativeIppJobAttributePlan(inputJson: String): String
 
+    private external fun nativeIppCopiesDecision(requestedCopies: Int, copiesSupportedReported: Boolean, supportsRequestedCopies: Boolean): String
+
+    private external fun nativeEffectivePageRange(hasPreparedFilteredDocument: Boolean, pageRangeText: String, payloadPageRange: String): String
+
     /**
      * A unicast SSDP search straight at one printer, answered with its LOCATION headers
      * (spec 5.1: the printer's own device description, for its icon). The socket and the
@@ -2634,6 +2638,33 @@ object RustNetBridge {
     fun ippJobAttributePlan(inputJson: String): String {
         requireIppEngine("IPP job attribute plan")
         return nativeIppJobAttributePlan(inputJson)
+    }
+
+    /**
+     * Copies ownership: the copies strategy for one IPP Print-Job, as JSON. The fallback rule is
+     * the engine's. Throws [DiscoveryChannelUnavailable] when the engine is not loaded.
+     */
+    fun ippCopiesDecisionJson(
+        requestedCopies: Int,
+        copiesSupportedReported: Boolean,
+        supportsRequestedCopies: Boolean
+    ): String {
+        requireIppEngine("IPP copies decision")
+        return nativeIppCopiesDecision(requestedCopies, copiesSupportedReported, supportsRequestedCopies)
+    }
+
+    /**
+     * Page-range ownership: "All" when a prepared document was already filtered to the selection,
+     * so the attribute is never applied twice. Throws [DiscoveryChannelUnavailable] when the
+     * engine is not loaded.
+     */
+    fun effectivePageRange(
+        hasPreparedFilteredDocument: Boolean,
+        pageRangeText: String,
+        payloadPageRange: String
+    ): String {
+        requireIppEngine("IPP page range")
+        return nativeEffectivePageRange(hasPreparedFilteredDocument, pageRangeText, payloadPageRange)
     }
 
     /**

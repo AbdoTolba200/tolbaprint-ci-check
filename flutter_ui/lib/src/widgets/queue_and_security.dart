@@ -29,6 +29,7 @@ const Map<String, Map<String, String>> _qs = {
     'en': 'Estimated from how long this printer\'s last sends took (sending time, not printing time):'
   },
   'holdFrozen': {'ar': 'ينتظر: الطابعة مجمّدة', 'en': 'Waiting: the printer is frozen'},
+  'holdPaused': {'ar': 'ينتظر: الطابعة متوقفة مؤقتًا', 'en': 'Waiting: the printer is paused'},
   'holdByUser': {'ar': 'أوقفتها بنفسك', 'en': 'Held by you'},
   'holdAction': {'ar': 'إيقاف', 'en': 'Hold'},
   'releaseAction': {'ar': 'استئناف', 'en': 'Release'},
@@ -327,6 +328,8 @@ class _QueuePanelState extends State<QueuePanel> {
                     '${qsText(lang, 'holdFrozen')}${r.holdReason.isEmpty ? '' : ' (${r.holdReason})'}',
                     key: ValueKey('queue-hold-${r.jobId}'),
                   )
+                else if (r.state == 'QUEUED' && r.holdKind == 'PAUSED')
+                  Text(qsText(lang, 'holdPaused'), key: ValueKey('queue-hold-${r.jobId}')),
                 // Spec 33.1: a job the user held says so, with their reason, and offers the release right
                 // there, so nothing can sit in the queue looking stuck with no way out.
                 if (r.heldByUser)

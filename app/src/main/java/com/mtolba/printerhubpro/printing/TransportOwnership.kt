@@ -156,8 +156,8 @@ data class AttributeCheck(
 // for orientation) is the engine's now: resolve_plan_keyword in native/printer_core/src/ipp.rs,
 // pinned by the plan tests there. It is not duplicated here.
 
-/** Copies is encoded exactly once per IPP job; the value is sanitized here. */
-fun ippAttributeCopies(copies: Int): Int = copies.coerceIn(1, 999)
+// The 1..999 clamp is the engine's now (ipp::attribute_copies), used by the attribute plan and by
+// the copies decision. There is no second copy of it here.
 
 // P-2/P-3 integration complete: buildIppJobAttributePlan emits plan.orientation /
 // plan.mediaType, and PrinterRepository.PrintPayload.toIppJobOptions copies both
@@ -248,13 +248,12 @@ fun buildIppJobAttributePlan(
  * page-ranges attribute must NOT also be set (returns "All"). Otherwise the plan's
  * range travels with the payload for the IPP attribute.
  */
-fun effectivePageRange(plan: CanonicalPrintPlan): String {
-    return if (plan.hasPreparedFilteredDocument) {
-        "All"
-    } else {
-        plan.pageRangeText.ifBlank { plan.effectivePayload.pageRange.ifBlank { "All" } }
-    }
-}
+fun effectivePageRange(plan: CanonicalPrintPlan): String =
+    RustNetBridge.effectivePageRange(
+        hasPreparedFilteredDocument = plan.hasPreparedFilteredDocument,
+        pageRangeText = plan.pageRangeText,
+        payloadPageRange = plan.effectivePayload.pageRange
+    )
 
 /** Outcome of the IPP copies decision for one Print-Job. */
 data class IppCopiesDecision(
@@ -282,18 +281,16 @@ fun ippCopiesDecision(
     copiesSupportedReported: Boolean,
     supportsRequestedCopies: Boolean
 ): IppCopiesDecision {
-    val safe = ippAttributeCopies(requestedCopies)
-    if (safe <= 1) return IppCopiesDecision(effectiveCopies = 1, fallbackAuthorized = false, fallbackCopies = IntRange.EMPTY)
-    val demonstrablyUnsupported = copiesSupportedReported && !supportsRequestedCopies
-    return if (demonstrablyUnsupported) {
-        IppCopiesDecision(
-            effectiveCopies = 1,
-            fallbackAuthorized = true,
-            fallbackCopies = 2..safe
-        )
-    } else {
-        IppCopiesDecision(effectiveCopies = safe, fallbackAuthorized = false, fallbackCopies = IntRange.EMPTY)
-    }
+    val answer = JSONObject(
+        RustNetBridge.ippCopiesDecisionJson(requestedCopies, copiesSupportedReported, supportsRequestedCopies)
+    )
+    val first = if (answer.isNull("fallbackFirst")) null else answer.optInt("fallbackFirst")
+    val last = if (answer.isNull("fallbackLast")) null else answer.optInt("fallbackLast")
+    return IppCopiesDecision(
+        effectiveCopies = answer.optInt("effectiveCopies", 1),
+        fallbackAuthorized = answer.optBoolean("fallbackAuthorized", false),
+        fallbackCopies = if (first != null && last != null && last >= first) first..last else IntRange.EMPTY
+    )
 }
 
 /**
