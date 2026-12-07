@@ -14,6 +14,13 @@ data class DocumentFacts(
     val selectedPages: List<Int>? = null,
     val copies: Int = 1,
     val duplex: Boolean = false,
+    /**
+     * Spec 8.52: false when nothing said which sides this job prints on, so the sheet count cannot be
+     * known. Default true keeps the meaning every earlier caller had: the duplex flag above is the answer.
+     */
+    val duplexKnown: Boolean = true,
+    /** Spec 8.52: how many document pages share one side. 1 is "no n-up". */
+    val pagesPerSheet: Int = 1,
     /** Distinct page sizes the reader saw, e.g. ["A4", "A5"]. Empty when it could not tell. */
     val pageSizes: List<String> = emptyList(),
     /** Pages that are image-only (scanned) when the reader could tell. */
@@ -82,19 +89,34 @@ object DocumentPlanEstimator {
         // 7d P1: duplex pairs pages within ONE copy, so each copy starts a fresh sheet.
         // ceil(pages*copies/2) is the wrong arithmetic: 3 pages x 2 copies is 4 sheets, not 3.
         val impressions = pagesPrinted?.let { it * copies }
-        val sheetsPerCopy = pagesPrinted?.let { if (facts.duplex) (it + 1) / 2 else it }
+        // Spec 8.52: n-up puts several document pages on one side before duplex pairs the sides.
+        // 4 pages at 4-up is one side, so a 4-copy job is four sheets, not sixteen.
+        val perSheet = facts.pagesPerSheet.coerceAtLeast(1)
+        val sidesPerCopy = pagesPrinted?.let { (it + perSheet - 1) / perSheet }
+        // An unreported duplex is not single-sided: it is unknown, and the sheet count says so rather
+        // than guessing a number the printer may halve.
+        val sheetsPerCopy = sidesPerCopy?.let {
+            if (!facts.duplexKnown) null else if (facts.duplex) (it + 1) / 2 else it
+        }
         val sheets = sheetsPerCopy?.let { it * copies }
         // The single-sided last face depends on the page count per copy, not on impressions:
         // 3 pages x 2 copies has a single-sided last face in every copy, but 3 impressions is odd
         // while 4 impressions (2 pages x 2 copies) is not, which the old check got backwards.
-        if (facts.duplex && pagesPrinted != null && pagesPrinted % 2 == 1) {
+        if (facts.duplexKnown && facts.duplex && pagesPrinted != null && pagesPrinted % 2 == 1) {
             warnings += Reason(
                 "LAST_SHEET_SINGLE_SIDED",
                 "عدد الصفحات فردي: الوجه الأخير من آخر ورقة سيُطبع على وجه واحد.",
                 null
             )
         }
-        if (facts.duplex) {
+        if (!facts.duplexKnown) {
+            warnings += Reason(
+                "DUPLEX_UNKNOWN",
+                "لم يُحدَّد بعد هل تُطبع الورقة على وجه واحد أو وجهين؛ لا أستطيع حساب عدد الأوراق حتى يُحدَّد.",
+                null
+            )
+        }
+        if (facts.duplexKnown && facts.duplex) {
             warnings += Reason(
                 "DUPLEX_ASSUMPTION",
                 "حساب الأوراق على الوجهين يفترض طباعة صفحتين متتاليتين على الورقة نفسها.",
@@ -186,8 +208,40 @@ data class JobDocument(
     /** Arabic name of the format, for the plan the user reads. */
     val label: String = "",
     /** True when this document prints as text only, so its layout is lost. */
-    val textOnly: Boolean = false
+    val textOnly: Boolean = false,
+    /**
+     * Spec 8.52: the options that really apply to this document, after the job's values and the
+     * document's own overrides are resolved. Null means the facts already say everything, which is
+     * what every caller without an option plan means.
+     */
+    val options: DocumentPlanOptions? = null
 )
+
+/**
+ * Spec 8.52: the per-document values the plan must use instead of the ones the file's facts carry.
+ *
+ * Every field is nullable so "the job's value" and "no value at all" stay different: a null duplex is
+ * an unreported duplex, not single-sided, and the estimate says unknown for it.
+ */
+data class DocumentPlanOptions(
+    val copies: Int? = null,
+    val duplex: Boolean? = null,
+    val pagesPerSheet: Int? = null,
+    /** The pages this document really prints, 1-based; null means the whole document. */
+    val selectedPages: List<Int>? = null
+)
+
+/** Spec 8.52: this document's facts with its own resolved options applied on top of them. */
+fun JobDocument.effectiveFacts(): DocumentFacts {
+    val o = options ?: return facts
+    return facts.copy(
+        copies = o.copies ?: facts.copies,
+        duplex = o.duplex ?: facts.duplex,
+        duplexKnown = if (o.duplex != null) true else facts.duplexKnown,
+        pagesPerSheet = o.pagesPerSheet ?: facts.pagesPerSheet,
+        selectedPages = o.selectedPages ?: facts.selectedPages
+    )
+}
 
 /** 32.1: structured requirements for the decision engine, with what the file could not tell. */
 data class DocumentJobRequirements(
@@ -321,7 +375,7 @@ object DocumentJobPlanner {
 
     /** Spec §32.6/§8.48-§8.51: one job over several documents, in order, with honest totals. */
     fun plan(documents: List<JobDocument>): JobEstimate {
-        val estimates = documents.map { DocumentPlanEstimator.estimate(it.facts) }
+        val estimates = documents.map { DocumentPlanEstimator.estimate(it.effectiveFacts()) }
         val warnings = mutableListOf<Reason>()
 
         if (documents.isEmpty()) {

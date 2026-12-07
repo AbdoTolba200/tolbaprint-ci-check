@@ -16,6 +16,12 @@ class PrintJobSession(
     jobWide: ResolvedOptions = DEFAULT_JOB_OPTIONS
 ) {
     /**
+     * Spec 8.52: whether this job really tells the printer which sides to print. False when the
+     * transport carries no duplex instruction, so the printer's own default decides; the estimate then
+     * reports the sheet count as unknown instead of assuming single-sided and accusing the printer.
+     */
+    private var duplexInstructionSent = true
+    /**
      * One document as the bridge saw it. [pageCount] is 0 when the count is unknown, and the facts then
      * carry null rather than 0, so the planner says "unknown" instead of "no pages".
      */
@@ -50,10 +56,23 @@ class PrintJobSession(
     fun resetOutcomes() = outcomes.clear()
 
     /** Pages this run really printed: a document whose count is unknown adds nothing it cannot prove. */
+    /**
+     * Spec 8.51/8.52: the impressions that really went out, counted the way the plan counts them, so a
+     * document's own copies and range are in both numbers or in neither.
+     */
     fun printedPages(): Int =
         documents.indices.sumOf { index ->
-            if (outcomeOf(index) == Outcome.PRINTED) documents[index].pageCount else 0
+            if (outcomeOf(index) == Outcome.PRINTED) impressionsOf(index) else 0
         }
+
+    private fun impressionsOf(index: Int): Int {
+        val document = documents[index]
+        val options = optionPlan().effective(index)
+        val selected = selectedPagesOf(options.pageRange, document.pageCount)
+        val pages = selected?.size ?: document.pageCount
+        if (pages <= 0) return 0
+        return pages * options.copies.coerceAtLeast(1)
+    }
 
     fun printedDocuments(): Int = documents.indices.count { outcomeOf(it) == Outcome.PRINTED }
 
@@ -92,8 +111,9 @@ class PrintJobSession(
         return true
     }
 
-    fun setJobOptions(options: ResolvedOptions) {
+    fun setJobOptions(options: ResolvedOptions, duplexInstructionSent: Boolean = true) {
         jobWideOptions = options
+        this.duplexInstructionSent = duplexInstructionSent
     }
 
     /** Spec 8.52: the options every document without an override takes, as the bridge last set them. */
@@ -125,8 +145,54 @@ class PrintJobSession(
     fun effectiveOptions(index: Int): ResolvedOptions = optionPlan().effective(index)
 
     /** Spec 8.51: totals over the documents in order, with the planner's warnings. */
-    fun estimate(): JobEstimate =
-        DocumentJobPlanner.plan(documents.map { JobDocument(it.facts, it.displayName, it.textOnly) })
+    fun estimate(): JobEstimate {
+        val plan = optionPlan()
+        return DocumentJobPlanner.plan(
+            documents.mapIndexed { index, document ->
+                val options = plan.effective(index)
+                JobDocument(
+                    facts = document.facts,
+                    label = document.displayName,
+                    textOnly = document.textOnly,
+                    // Spec 8.52: the sheet count the user reads is the one this job will print, so the
+                    // document's own copies, range, n-up and duplex go into the plan with it.
+                    options = DocumentPlanOptions(
+                        copies = options.copies,
+                        duplex = if (duplexInstructionSent) options.duplex else null,
+                        pagesPerSheet = options.pagesPerSheet,
+                        selectedPages = selectedPagesOf(options.pageRange, document.pageCount)
+                    )
+                )
+            }
+        )
+    }
+
+    /**
+     * Spec 8.52: the pages a range really selects inside [pageCount]. Null means the whole document.
+     *
+     * The same syntax the app's own range field accepts ("All", "الكل", "1-3,5"). The parser in
+     * util/PrintDocumentHelper is Android-bound, so a job that must stay pure Kotlin carries its own
+     * reader here; a page outside the document is ignored rather than counted.
+     */
+    private fun selectedPagesOf(range: String?, pageCount: Int): List<Int>? {
+        val text = range?.trim().orEmpty()
+        if (pageCount <= 0) return null
+        if (text.isEmpty() || text.equals("all", true) || text.equals("الكل", true) || text == "*") return null
+        val pages = sortedSetOf<Int>()
+        text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { part ->
+            if ('-' in part) {
+                val bounds = part.split('-', limit = 2).map { it.trim() }
+                val start = bounds.getOrNull(0)?.toIntOrNull()
+                val end = bounds.getOrNull(1)?.toIntOrNull()
+                if (start == null || end == null || start > end) return null
+                (start..end).forEach { if (it in 1..pageCount) pages += it }
+            } else {
+                val page = part.toIntOrNull() ?: return null
+                if (page in 1..pageCount) pages += page
+            }
+        }
+        return pages.takeIf { it.isNotEmpty() }?.toList()
+    }
 
     /** The state the bridge hands to the UI. Keys are stable; a UI may ignore any of them. */
     fun state(): Map<String, Any?> {
