@@ -652,7 +652,7 @@ Padding(
                     label: locale == 'ar' ? 'كل الأنواع' : 'All types',
                   ),
                   for (final String type in typeChoices)
-                    PillSelectorItem(value: type, label: type),
+                    PillSelectorItem(value: type, label: type, bidi: true),
                 ],
               ),
               const SizedBox(height: 12),

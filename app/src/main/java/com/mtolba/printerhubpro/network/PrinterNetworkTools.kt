@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONObject
 
 /**
  * Document language of a framing transport payload (RAW 9100 / USB host / Bluetooth
@@ -207,6 +208,15 @@ object PrinterNetworkTools {
     )
     /** How many hosts Kotlin probes at once. A bound on this file's own work, not a sweep rule. */
     private const val PROBE_CONCURRENCY = 8
+
+    // The engine's kind keys for the three kinds that are not a band. They are spelled here because
+    // the card's words for them are here; discovery::device_kind answers the keys.
+    private const val LEGACY_MULTIFUNCTION = "MULTIFUNCTION_PRINTER"
+    private const val LEGACY_NETWORK = "NETWORK_PRINTER"
+    private const val LEGACY_MANAGED = "MANAGED_PRINTER"
+    internal const val NOTHING_CONFIRMED_KEY = "NOTHING_CONFIRMED"
+    /** The engine's prefix for a service line: the tokens that answered, joined with '+'. */
+    private const val SERVICES_PREFIX = "SERVICES:"
     private val adaptiveIppPorts: Set<Int> = setOf(631, 8631, 10631, 18631)
     private val adaptiveRawPorts: Set<Int> = setOf(9100, 9101, 9102, 9103)
 
@@ -1114,37 +1124,26 @@ object PrinterNetworkTools {
         return (configured + standard + additionalIpp).distinct().take(MAX_PROTOCOL_PROBE_PORTS)
     }
 
-    private fun looksLikeManagedPrinter(printer: PrinterDevice): Boolean {
-        val text = listOf(printer.brandHint, printer.modelHint, printer.webTitle, printer.webServer, printer.capabilitiesJson, printer.lastStatusDetails).joinToString(" ").lowercase(Locale.US)
-        val keywords = listOf("printer", "laserjet", "officejet", "deskjet", "brother", "canon", "xerox", "ricoh", "epson", "mfc-", "hl-", "imagerunner", "imageclass", "bizhub", "kyocera", "lexmark", "syncthru")
-        return printer.snmpSupported && keywords.any { it in text }
-    }
-
+    /**
+     * 51.16/51.21/6.20: the service line, decided in the engine with the kind, from the same stored
+     * row. The order is the Kotlin `when` it replaces: an unknown band first, so a device the engine
+     * could not confirm never shows a service it has not proven; then the ports; then the identity
+     * text; then the one sentence for "nothing confirmed".
+     */
     private fun classifyServiceSummary(printer: PrinterDevice): String =
-        serviceSummaryFor(printer, DiscoveryFingerprint.bandOf(printer.diagnosticsJson))
+        serviceSummaryLabel(RustNetBridge.serviceSummaryKey(kindInputJson(printer)))
 
     /**
-     * 6.20: the service line for a device, given the band already read for it. Split out so the sentence
-     * for "nothing confirmed" can be asserted without the classification channel: reading the band needs
-     * the engine, and a test that needs the engine cannot say what the card shows when the engine is what
-     * went missing. Behaviour is unchanged - the caller passes exactly what bandOf returned.
+     * The card's words for an engine service key. `SERVICES:` carries the tokens that answered and
+     * nothing else, so this joins them; the two named answers keep their one spelling each. An
+     * unknown key throws, the same rule [kindLabel] follows.
      */
-    internal fun serviceSummaryFor(printer: PrinterDevice, band: DeviceBand?): String {
-        // §51.16/§51.21: an unknown device never shows a printing service it has not proven.
-        if (band == DeviceBand.UNKNOWN_DEVICE) {
-            return NO_CONFIRMED_PROTOCOL_LABEL
-        }
-        return when {
-        printer.rawSupported || printer.ippSupported || printer.lpdSupported -> listOfNotNull(
-            if (printer.rawSupported) "RAW" else null,
-            if (printer.ippSupported) "IPP" else null,
-            if (printer.lpdSupported) "LPD" else null,
-            if (printer.webSupported) "WEB" else null,
-            if (printer.snmpSupported) "SNMP" else null,
-        ).joinToString(" + ")
-        looksLikeManagedPrinter(printer) -> "Managed printer"
-        else -> NO_CONFIRMED_PROTOCOL_LABEL
-        }
+    internal fun serviceSummaryLabel(key: String): String = when {
+        key == NOTHING_CONFIRMED_KEY -> NO_CONFIRMED_PROTOCOL_LABEL
+        key == LEGACY_MANAGED -> "Managed printer"
+        key.startsWith(SERVICES_PREFIX) ->
+            key.removePrefix(SERVICES_PREFIX).split('+').joinToString(" + ")
+        else -> error("the engine answered a service summary this build cannot spell: $key")
     }
 
     /**
@@ -1154,26 +1153,54 @@ object PrinterNetworkTools {
     @Volatile
     var manualModelLookup: (String) -> String = { "" }
 
+    /**
+     * 51.21/51.24: which kind this device is, decided in the engine (the boundary ruling: a
+     * discovery decision lives in Rust). The order is the behaviour and it moved with the chain: a
+     * device the user said is not a printer is shown as exactly that, a correction the user made by
+     * hand outranks the machine verdict, the machine verdict outranks the ports, and the ports
+     * outrank the identity text. The correction is only ever read from this one saved printer
+     * (51.26), never from a shared store.
+     */
     internal fun classifyDeviceKind(printer: PrinterDevice): String =
-        // 51.24: a device the user said is not a printer is shown as exactly that.
-        if (com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(printer)) com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_LABEL else
-        // 51.24: a correction the user made by hand outranks the machine verdict, so the
-        // next probe cannot silently undo it. The correction is only ever read from this
-        // one saved printer (51.26), never from a shared store.
-        DiscoveryFingerprint.correctionBand(printer.kindOverride)?.arabicLabel
-            // §51.21: the card states the classification in the spec's own words, read from the one
-            // place they are spelled. The same three labels used to be typed a second time here, so
-            // a change to DeviceBand's labels would have left the card saying the old words.
-            ?: DiscoveryFingerprint.bandOf(printer.diagnosticsJson)?.arabicLabel
-            ?: legacyDeviceKind(printer)
+        kindLabel(RustNetBridge.deviceKindKey(kindInputJson(printer)))
 
-    internal fun legacyDeviceKind(printer: PrinterDevice): String = when {
-        printer.rawSupported || printer.ippSupported || printer.lpdSupported -> {
-            if (printer.webSupported && (printer.lastStatusDetails.contains("scan", true) || printer.webTitle.contains("scan", true))) "Multi-function printer" else "Network printer"
+    /**
+     * The card's words for an engine key. The three bands keep reading DeviceBand, the one place
+     * their labels are spelled; the three older kinds keep their literals here, and the fallback
+     * keeps the 6.20 constant so that state has exactly one sentence. An unknown key throws: the
+     * engine answers which kind, and a build that cannot spell it is a build error, not a card that
+     * says "nothing confirmed" about a device that was identified.
+     */
+    internal fun kindLabel(key: String): String {
+        DeviceBand.values().firstOrNull { it.name == key }?.let { return it.arabicLabel }
+        return when (key) {
+            com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_BAND ->
+                com.mtolba.printerhubpro.core.DeviceOverrides.NOT_A_PRINTER_LABEL
+            LEGACY_MULTIFUNCTION -> "Multi-function printer"
+            LEGACY_NETWORK -> "Network printer"
+            LEGACY_MANAGED -> "Managed printer"
+            NOTHING_CONFIRMED_KEY -> NO_CONFIRMED_PROTOCOL_LABEL
+            else -> error("the engine answered a device kind this build cannot spell: $key")
         }
-        looksLikeManagedPrinter(printer) -> "Managed printer"
-        else -> NO_CONFIRMED_PROTOCOL_LABEL
     }
+
+    /** Everything the kind and managed questions read, in the shape the engine parses. */
+    private fun kindInputJson(printer: PrinterDevice): String = JSONObject()
+        .put("notAPrinter", com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(printer))
+        .put("kindOverride", printer.kindOverride)
+        .put("diagnosticsJson", printer.diagnosticsJson)
+        .put("raw", printer.rawSupported)
+        .put("ipp", printer.ippSupported)
+        .put("lpd", printer.lpdSupported)
+        .put("web", printer.webSupported)
+        .put("snmp", printer.snmpSupported)
+        .put("statusDetails", printer.lastStatusDetails)
+        .put("webTitle", printer.webTitle)
+        .put("brandHint", printer.brandHint)
+        .put("modelHint", printer.modelHint)
+        .put("webServer", printer.webServer)
+        .put("capabilitiesJson", printer.capabilitiesJson)
+        .toString()
 
     fun sendRawText(ip: String, port: Int, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
         if (!RustNetBridge.isRuntimeLoaded()) error("Rust runtime is required for RAW transport.")

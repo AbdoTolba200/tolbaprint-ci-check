@@ -490,6 +490,9 @@ object RustNetBridge {
     private external fun nativePjlModelFromReply(response: String): String
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
     private external fun nativeAnalyzeIdentity(input: String): String
+    private external fun nativeDeviceKindKey(inputJson: String): String
+    private external fun nativeLegacyKindKey(inputJson: String): String
+    private external fun nativeServiceSummaryKey(inputJson: String): String
     /** E23: same JSON as [nativeAnalyzeIdentity]; a "FWVER=<version>" line in [pjlConfig] fills firmwareVersion. Blank = the one-argument call. */
     private external fun nativeAnalyzeIdentityWithPjl(input: String, pjlConfig: String): String
     private external fun nativeNetworkInfo(factsJson: String): String
@@ -756,6 +759,34 @@ object RustNetBridge {
     fun detectVendor(normalizedInput: String): String = analyzeIdentity(normalizedInput).vendor
 
     fun detectModelFamily(normalizedInput: String): String = analyzeIdentity(normalizedInput).modelFamily
+
+    /**
+     * 51.21/51.24: which kind the card calls this device, decided in the engine (the boundary
+     * ruling: a discovery decision lives in Rust). The answer is a stable key, not a sentence: the
+     * card's words stay spelled where they already were, so this call cannot drift from them.
+     */
+    fun deviceKindKey(inputJson: String): String {
+        requireRuntimeActive()
+        return nativeDeviceKindKey(inputJson)
+    }
+
+    /**
+     * 6.20/51.21: the fallback answer alone - ports, then the identity text, then the one sentence
+     * for "nothing confirmed". [legacyDeviceKind] asks this.
+     */
+    fun legacyKindKey(inputJson: String): String {
+        requireRuntimeActive()
+        return nativeLegacyKindKey(inputJson)
+    }
+
+    /**
+     * 51.16/51.21: the service line for one device, decided in the engine with the kind. Answers
+     * `NOTHING_CONFIRMED`, `MANAGED_PRINTER`, or `SERVICES:` and the tokens that answered.
+     */
+    fun serviceSummaryKey(inputJson: String): String {
+        requireRuntimeActive()
+        return nativeServiceSummaryKey(inputJson)
+    }
 
     /**
      * The device card's make, decided in the engine (spec 51.2, and the boundary ruling: a decision

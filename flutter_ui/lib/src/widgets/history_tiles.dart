@@ -188,7 +188,7 @@ class HistoryFilterBar extends StatelessWidget {
           items: [
             any<String>(),
             for (final p in printers)
-              DropdownMenuItem<String?>(value: p, child: Text(p)),
+              DropdownMenuItem<String?>(value: p, child: BidiText(p)),
           ],
           onChanged: (v) => onChanged(_with(printer: v)),
         ),
@@ -200,7 +200,7 @@ class HistoryFilterBar extends StatelessWidget {
           items: [
             any<String>(),
             for (final t in docTypes)
-              DropdownMenuItem<String?>(value: t, child: Text(t)),
+              DropdownMenuItem<String?>(value: t, child: BidiText(t)),
           ],
           onChanged: (v) => onChanged(_with(docType: v)),
         ),

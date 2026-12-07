@@ -4,6 +4,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/job_group_status.dart';
 import '../theme/app_theme.dart';
 import '../widgets/section_card.dart';
+import 'bidi_text.dart';
 
 /// Row 36.4: the parts of a job that was split across printers, during and
 /// after completion.
@@ -53,7 +54,7 @@ class JobGroupPartsCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Text(
+          BidiText(
             failed > 0
                 ? '${_t('groupPartsFailedPrefix')} $failed ${_t('groupPartsFailedSuffix')}'
                 : status.finished
@@ -132,7 +133,7 @@ class _PartRow extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: BidiText(
                   name.isNotEmpty ? name : _t('groupPrinterUnnamed'),
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                 ),
@@ -152,7 +153,7 @@ class _PartRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
+          BidiText(
             counts,
             style: TextStyle(fontSize: TolbaType.secondary, color: muted),
           ),

@@ -71,6 +71,9 @@ use discovery::{
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
 };
+use discovery::device_kind::{
+    device_kind_key, legacy_kind_key, service_summary_key, INPUT_UNREADABLE,
+};
 use device_identity::{
     collect_printer_intelligence, identity_wire_json_optional, network_wire_json,
 };
@@ -341,6 +344,50 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let text = to_rust_string(env, normalized_input);
         let vendor = detect_vendor(&text);
         env.new_string(vendor).unwrap().into_raw()
+    })
+}
+
+/// 51.21/51.24/6.20: which kind the card calls this device, decided in the engine. The answer is a
+/// key the Kotlin side maps to the card's own words; an unknown key, and `INPUT_UNREADABLE`, make it
+/// throw rather than print a default. See `discovery::device_kind`.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeDeviceKindKey(
+    mut env: JNIEnv,
+    _class: JClass,
+    input_json: JString,
+) -> jstring {
+    jni_guard(&mut env, INPUT_UNREADABLE, |env| {
+        let input = to_rust_string(env, input_json);
+        env.new_string(device_kind_key(&input)).unwrap().into_raw()
+    })
+}
+
+/// 51.16/51.21/6.20: the service line for one device - `NOTHING_CONFIRMED`, `MANAGED_PRINTER`, or
+/// `SERVICES:` and the tokens that answered. Decided in the engine with the kind, from the same
+/// stored row, so the two lines cannot disagree.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeServiceSummaryKey(
+    mut env: JNIEnv,
+    _class: JClass,
+    input_json: JString,
+) -> jstring {
+    jni_guard(&mut env, INPUT_UNREADABLE, |env| {
+        let input = to_rust_string(env, input_json);
+        env.new_string(service_summary_key(&input)).unwrap().into_raw()
+    })
+}
+
+/// 6.20/51.21: the fallback answer alone - ports, then the identity text, then the one sentence for
+/// "nothing confirmed". Same key vocabulary, same input shape.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLegacyKindKey(
+    mut env: JNIEnv,
+    _class: JClass,
+    input_json: JString,
+) -> jstring {
+    jni_guard(&mut env, INPUT_UNREADABLE, |env| {
+        let input = to_rust_string(env, input_json);
+        env.new_string(legacy_kind_key(&input)).unwrap().into_raw()
     })
 }
 
