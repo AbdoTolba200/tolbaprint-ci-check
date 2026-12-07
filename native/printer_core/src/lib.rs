@@ -5,6 +5,9 @@ mod perf_budget;
 mod label;
 mod capabilities;
 pub mod discovery;
+/// Spec 51.4 (row 51.18): the allow-list every discovery probe is checked against before it is
+/// written. One list for the engine, spelled as the Kotlin guard spells it.
+mod probe_guard;
 mod duplicate_suppression;
 #[allow(dead_code)]
 mod device_identity;

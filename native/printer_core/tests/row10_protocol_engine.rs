@@ -30,6 +30,11 @@ pub mod snmp;
 #[path = "../src/duplicate_suppression.rs"]
 pub mod duplicate_suppression;
 
+// The engine modules import the probe allow-list through crate:: so this binary declares it too
+// (spec 51.4, row 51.18).
+#[path = "../src/probe_guard.rs"]
+pub mod probe_guard;
+
 #[path = "../src/discovery/protocol_detector.rs"]
 mod protocol_detector;
 

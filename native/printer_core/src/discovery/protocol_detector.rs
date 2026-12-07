@@ -37,6 +37,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::probe_guard::{self, ProbeKind};
+
 /// Passive banner listen window (server-greeting capture, no bytes sent) —
 /// mirrors adaptive_probe.rs's BANNER_WINDOW. Clamped by the caller's
 /// timeout_ms so a short-budget probe never waits longer than it was granted.
@@ -90,6 +92,10 @@ pub struct HostClassification {
 pub struct ProtocolDetector {
     host: String,
     timeout_ms: u32,
+    /// Spec 51.4 (row 51.18): every probe this detector refused to send, in the order it tried
+    /// them. A refusal is not a detection, so it is kept here and reported as a rejected reason
+    /// rather than as a protocol the device speaks.
+    refusals: std::cell::RefCell<Vec<String>>,
 }
 
 /// RFC 1179 6.2: a status byte, then LF-terminated lines, the message ending
@@ -145,7 +151,11 @@ fn lpd_queue_state_evidence(reply: &[u8]) -> Option<(i32, String)> {
 
 impl ProtocolDetector {
     pub fn new(host: String, timeout_ms: u32) -> Self {
-        Self { host, timeout_ms }
+        Self {
+            host,
+            timeout_ms,
+            refusals: std::cell::RefCell::new(Vec::new()),
+        }
     }
 
     /// Detect available protocols using read-only behavior probes for every
@@ -279,6 +289,12 @@ impl ProtocolDetector {
                 "Generic web service detected without protocol-level print evidence.".to_string(),
             );
         }
+        // Spec 51.4 (row 51.18): a probe the guard refused is a reason this host was not confirmed,
+        // and it is reported as one - a refused question is not evidence the device is not a
+        // printer, and it is not a protocol the device speaks either.
+        for refusal in self.refusals() {
+            rejected_reasons.push(refusal);
+        }
 
         let classification = if confidence_score >= 70 && (!strong.is_empty() || medium.len() >= 2)
         {
@@ -394,12 +410,15 @@ impl ProtocolDetector {
             Duration::from_millis((self.timeout_ms as u64).min(BANNER_WINDOW_MS));
         let banner = Self::read_once(&mut stream, banner_window);
 
-        // Documented read-only HTTP GET probe.
+        // Documented read-only HTTP GET probe, checked against the probe list before it is
+        // written (spec 51.4, row 51.18).
         let request = Self::http_get_request(&self.host);
-        if stream.write_all(request.as_bytes()).is_err() {
+        if self
+            .write_probe(&mut stream, ProbeKind::HttpRead, request.as_bytes())
+            .is_err()
+        {
             return (banner, None);
         }
-        let _ = stream.flush();
         let response = Self::read_once(&mut stream, Duration::from_millis(self.timeout_ms as u64));
         let response = if response.is_empty() { None } else { Some(response) };
 
@@ -432,7 +451,7 @@ impl ProtocolDetector {
     /// evidence via `ipp_probe_allowed`.
     fn detect_ipp(&self, port: u16) -> Option<ProtocolDetection> {
         let request = self.ipp_probe_payload(port);
-        let response = self.send_and_receive(port, &request)?;
+        let response = self.send_and_receive(ProbeKind::IppGetPrinterAttributes, port, &request)?;
         let text = String::from_utf8_lossy(&response).to_lowercase();
         let has_http_status = text.starts_with("http/");
         let has_ipp_signature = text.contains("application/ipp")
@@ -516,7 +535,7 @@ impl ProtocolDetector {
     /// LPD evidence; a bare status byte says nothing, and raw channels stay
     /// silent.
     fn detect_lpd(&self, port: u16) -> Option<ProtocolDetection> {
-        let response = self.send_and_receive(port, LPD_QUEUE_STATE_PROBE)?;
+        let response = self.send_and_receive(ProbeKind::LpdQueueState, port, LPD_QUEUE_STATE_PROBE)?;
         if let Some((confidence, reason)) = lpd_queue_state_evidence(&response) {
             return Some(ProtocolDetection {
                 protocol: "LPD".to_string(),
@@ -562,7 +581,32 @@ impl ProtocolDetector {
         })
     }
 
-    fn send_and_receive(&self, port: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    /// Spec 51.4 (row 51.18): the only place this module writes to a socket. The bytes are checked
+    /// against the read-only probe list first, so a probe that is not on it is refused and nothing
+    /// is written - a refusal after a write would be decoration.
+    fn write_probe(
+        &self,
+        stream: &mut TcpStream,
+        kind: ProbeKind,
+        payload: &[u8],
+    ) -> Result<(), String> {
+        if let Err(refusal) = probe_guard::check(kind, payload) {
+            self.refusals.borrow_mut().push(refusal.line());
+            return Err(refusal.line());
+        }
+        stream
+            .write_all(payload)
+            .map_err(|e| format!("write failed ({e})"))?;
+        let _ = stream.flush();
+        Ok(())
+    }
+
+    /// Every probe this detector refused, oldest first. One line each, naming the probe and why.
+    pub fn refusals(&self) -> Vec<String> {
+        self.refusals.borrow().clone()
+    }
+
+    fn send_and_receive(&self, kind: ProbeKind, port: u16, payload: &[u8]) -> Option<Vec<u8>> {
         let addr = format!("{}:{}", self.host, port);
         let socket_addr = addr.parse::<std::net::SocketAddr>().ok()?;
         let mut stream =
@@ -571,10 +615,7 @@ impl ProtocolDetector {
         let _ = stream.set_read_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
         let _ = stream.set_write_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
 
-        if stream.write_all(payload).is_err() {
-            return None;
-        }
-        let _ = stream.flush();
+        self.write_probe(&mut stream, kind, payload).ok()?;
 
         let mut buffer = vec![0u8; 1024];
         let read = stream.read(&mut buffer).ok()?;
@@ -704,6 +745,103 @@ fn next_request_id() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 51.4 (row 51.18): the bytes this detector really sends are on the read-only list.
+    /// Catches a guard so strict that it blinds discovery - a refused GET or Get-Printer-Attributes
+    /// would leave every device unclassified while looking like a quiet network.
+    #[test]
+    fn the_probes_this_detector_really_sends_pass_the_list() {
+        let detector = ProtocolDetector::new("10.0.0.5".to_string(), 200);
+        let get = ProtocolDetector::http_get_request(&detector.host);
+        assert_eq!(
+            probe_guard::check(ProbeKind::HttpRead, get.as_bytes()),
+            Ok(()),
+            "the HTTP GET probe must stay on the list"
+        );
+        let ipp = detector.ipp_probe_payload(631);
+        assert_eq!(
+            probe_guard::check(ProbeKind::IppGetPrinterAttributes, &ipp),
+            Ok(()),
+            "the IPP Get-Printer-Attributes probe must stay on the list"
+        );
+        assert_eq!(
+            probe_guard::check(ProbeKind::LpdQueueState, LPD_QUEUE_STATE_PROBE),
+            Ok(()),
+            "the LPD op 03 probe must stay on the list"
+        );
+    }
+
+    /// Spec 51.4 (row 51.18): a refusal is recorded, names the probe, and puts no bytes on the
+    /// wire. Catches a guard called after the write, and a refusal swallowed so the caller cannot
+    /// tell a blocked probe from a closed port.
+    #[test]
+    fn a_refused_probe_writes_nothing_and_is_recorded_by_name() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let accepted = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            let _ = socket.set_read_timeout(Some(Duration::from_millis(400)));
+            let mut buffer = [0u8; 64];
+            socket.read(&mut buffer).unwrap_or(0)
+        });
+        let detector = ProtocolDetector::new("127.0.0.1".to_string(), 300);
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        let error = detector
+            .write_probe(&mut stream, ProbeKind::LpdQueueState, b"\x01lp\n")
+            .expect_err("op 01 is a print command, not a read");
+        assert!(error.contains("LPD_OPERATION_NOT_READ"), "{error}");
+        assert!(error.contains("LPD_QUEUE_STATE"), "{error}");
+        assert_eq!(accepted.join().expect("join"), 0, "a refused probe wrote bytes");
+        assert_eq!(detector.refusals(), vec![error]);
+    }
+
+    /// Spec 51.4 (row 51.18): a refused probe reaches the classification as a rejected reason and
+    /// never as a protocol the device speaks. Catches a refusal that either disappears or is read
+    /// as evidence about the device.
+    #[test]
+    fn a_refusal_is_a_rejected_reason_and_not_a_detection() {
+        let detector = ProtocolDetector::new("127.0.0.1".to_string(), 300);
+        let print_job = [0x01u8, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03];
+        let refused = probe_guard::check(ProbeKind::IppGetPrinterAttributes, &print_job)
+            .expect_err("Print-Job is not a read");
+        detector.refusals.borrow_mut().push(refused.line());
+        let classification = detector.classify_host(&[], &[]);
+        assert!(
+            classification
+                .rejected_reasons
+                .iter()
+                .any(|reason| reason.contains("IPP_GET_PRINTER_ATTRIBUTES")),
+            "{:?}",
+            classification.rejected_reasons
+        );
+        assert!(
+            classification.detected_endpoints.is_empty(),
+            "a refused probe is not an endpoint"
+        );
+    }
+
+    /// Spec 51.4 (row 51.18): every write in this module is the one guarded function. Catches a
+    /// probe added later that calls the socket directly and so never reaches the list.
+    #[test]
+    fn every_socket_write_in_this_module_goes_through_the_guard() {
+        let source = include_str!("protocol_detector.rs");
+        // Built from two pieces so this test's own source is not one of the matches it counts.
+        let needle = concat!("write", "_all(");
+        assert_eq!(
+            source.matches(needle).count(),
+            1,
+            "one write in this module, inside write_probe"
+        );
+        let guarded = source
+            .split("fn write_probe(")
+            .nth(1)
+            .expect("write_probe exists");
+        let body = &guarded[..guarded.find("\n    }").unwrap_or(guarded.len())];
+        assert!(
+            body.contains("probe_guard::check("),
+            "write_probe must check the probe list before writing"
+        );
+    }
 
     fn fake_detection(protocol: &str, port: u16, confidence: i32) -> ProtocolDetection {
         ProtocolDetection {

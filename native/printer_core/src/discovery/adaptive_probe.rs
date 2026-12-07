@@ -58,6 +58,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::probe_guard::{self, ProbeKind};
+
 // ---------------------------------------------------------------------------
 // Tunables
 // ---------------------------------------------------------------------------
@@ -550,7 +552,7 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
         match connect_bounded(&addr, budget_end, timeout) {
             Ok(mut s) => {
                 let request = build_get_request(&host_clean);
-                match write_all_bounded(&mut s, request.as_bytes(), budget_end) {
+                match write_all_bounded(&mut s, ProbeKind::HttpRead, request.as_bytes(), budget_end) {
                     Ok(()) => {
                         // No stage may take more than half of what is left.
                         // The LPD and PJL stages run after this one, and a GET
@@ -1014,7 +1016,18 @@ fn connect_bounded(
     }
 }
 
-fn write_all_bounded(stream: &mut TcpStream, payload: &[u8], budget_end: Instant) -> Result<(), String> {
+/// Spec 51.4 (row 51.18): the only place this module writes to a socket. The bytes are checked
+/// against the read-only probe list first, so a probe that is not on it is refused and nothing is
+/// written; the error the caller records names the probe and the reason.
+fn write_all_bounded(
+    stream: &mut TcpStream,
+    kind: ProbeKind,
+    payload: &[u8],
+    budget_end: Instant,
+) -> Result<(), String> {
+    if let Err(refusal) = probe_guard::check(kind, payload) {
+        return Err(refusal.line());
+    }
     let remaining = budget_end.saturating_duration_since(Instant::now());
     let _ = stream.set_write_timeout(Some(remaining.max(Duration::from_millis(50))));
     stream
@@ -1201,7 +1214,7 @@ fn probe_lpd_queue_state(
                 return content;
             }
         };
-        if let Err(e) = write_all_bounded(&mut stream, &request, budget_end) {
+        if let Err(e) = write_all_bounded(&mut stream, ProbeKind::LpdQueueState, &request, budget_end) {
             report.evidence.push(format!(
                 "lpd: op 03 write for queue \"{queue}\" failed ({e})"
             ));
@@ -1370,7 +1383,7 @@ fn probe_pjl_info_id(
             return None;
         }
     };
-    if let Err(e) = write_all_bounded(&mut stream, &request, budget_end) {
+    if let Err(e) = write_all_bounded(&mut stream, ProbeKind::PjlRead, &request, budget_end) {
         report
             .evidence
             .push(format!("pjl: INFO ID write failed ({e})"));
@@ -1434,7 +1447,7 @@ fn probe_escl(
         let request = format!(
             "GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: TolbaPrintProbe/1.0\r\n\r\n"
         );
-        if write_all_bounded(&mut stream, request.as_bytes(), budget_end).is_err() {
+        if write_all_bounded(&mut stream, ProbeKind::HttpRead, request.as_bytes(), budget_end).is_err() {
             continue;
         }
         let window = budget_end
@@ -1790,7 +1803,7 @@ fn probe_ipp_post(
     );
     let mut request = header.into_bytes();
     request.extend_from_slice(ipp_body);
-    if let Err(e) = write_all_bounded(&mut stream, &request, budget_end) {
+    if let Err(e) = write_all_bounded(&mut stream, ProbeKind::IppGetPrinterAttributes, &request, budget_end) {
         return PostOutcome::NoIpp(format!("write failed ({e})"));
     }
     let window = budget_end
@@ -2473,6 +2486,54 @@ fn clamp_conf(value: u32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 51.4 (row 51.18): a refused probe puts nothing on the wire. Catches a guard placed
+    /// after the write, which would record a refusal for bytes the device already received.
+    #[test]
+    fn t_a_refused_probe_writes_nothing_to_the_socket() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let accepted = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            let _ = socket.set_read_timeout(Some(Duration::from_millis(400)));
+            let mut buffer = [0u8; 64];
+            socket.read(&mut buffer).unwrap_or(0)
+        });
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        let error = write_all_bounded(
+            &mut stream,
+            ProbeKind::LpdQueueState,
+            b"\x01lp\n",
+            Instant::now() + Duration::from_millis(800),
+        )
+        .expect_err("op 01 is not a read");
+        assert!(error.contains("LPD_OPERATION_NOT_READ"), "{error}");
+        assert!(
+            error.contains("LPD_QUEUE_STATE"),
+            "the refusal names the probe: {error}"
+        );
+        assert_eq!(accepted.join().expect("join"), 0, "a refused probe wrote bytes");
+    }
+
+    /// Spec 51.4 (row 51.18): every write in this module is the one guarded function. Catches a
+    /// probe added later that calls the socket directly and so never reaches the list.
+    #[test]
+    fn t_every_socket_write_in_this_module_goes_through_the_guard() {
+        let source = include_str!("adaptive_probe.rs");
+        // Built from two pieces so this test's own source is not one of the matches it counts.
+        let needle = concat!("write", "_all(");
+        let writes = source.matches(needle).count();
+        assert_eq!(writes, 1, "one write in this module, inside write_all_bounded");
+        let guarded = source
+            .split("fn write_all_bounded(")
+            .nth(1)
+            .expect("write_all_bounded exists");
+        let guarded_body = &guarded[..guarded.find("\n}").unwrap_or(guarded.len())];
+        assert!(
+            guarded_body.contains("probe_guard::check("),
+            "write_all_bounded must check the probe list before writing"
+        );
+    }
 
     /// Doc 08 section 5: a decoded RFC 1179 6.2 queue state identifies a
     /// printer, a bare status byte does not, and neither does a message that
