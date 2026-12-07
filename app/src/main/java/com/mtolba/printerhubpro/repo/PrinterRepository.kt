@@ -4895,7 +4895,12 @@ class PrinterRepository(
         return runCatching {
             // 30.2 stage B: the tap on print-to-favourites is the human's answer for every send it starts.
             targets.forEach {
-                printPreparedFiles(it, files, protocol, payload, currentSettings, planConfirmed = true).getOrThrow()
+                printPreparedFiles(
+                    it, files, protocol, payload, currentSettings, planConfirmed = true,
+                    // 38.21: nothing calls this path today, and a path nobody calls should not be handed a
+                    // yes - it would print office text because a flag defaulted, not because anyone said so.
+                    officeTextApproved = false
+                ).getOrThrow()
             }
         }
     }

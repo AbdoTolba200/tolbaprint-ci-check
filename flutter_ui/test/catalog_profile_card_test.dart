@@ -78,8 +78,11 @@ void main() {
     expect(laser, findsOneWidget);
     expect(find.descendant(of: find.byType(CatalogProfileCard), matching: laser), findsOneWidget);
     expect(find.textContaining('from catalog'), findsNWidgets(2));
-    // The device card still says the device proved nothing.
-    expect(find.text('not reported by this device'), findsNWidgets(5));
+    // The device card still says the device proved nothing. The count follows the card's own field list
+    // rather than a literal, so adding or removing a device field moves this with it instead of breaking it.
+    // The reach fields carry a different empty label on purpose: an address the app never had was never the
+    // device's to report, so they are not counted here.
+    expect(find.text('not reported by this device'), findsNWidgets(DerivedIdentityVm.deviceKeys.length));
   });
 
   testWidgets('GenericShowsOnlyTheBadgeAndNoCatalogValues', (t) async {
