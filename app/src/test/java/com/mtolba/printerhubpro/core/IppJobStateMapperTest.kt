@@ -107,18 +107,6 @@ class IppJobStateMapperTest {
     }
 
     @Test
-    fun jobStateNameCoversRfc8011Values() {
-        assertEquals("pending", IppJobStateMapper.jobStateName(3))
-        assertEquals("pending-held", IppJobStateMapper.jobStateName(4))
-        assertEquals("processing", IppJobStateMapper.jobStateName(5))
-        assertEquals("processing-stopped", IppJobStateMapper.jobStateName(6))
-        assertEquals("canceled", IppJobStateMapper.jobStateName(7))
-        assertEquals("aborted", IppJobStateMapper.jobStateName(8))
-        assertEquals("completed", IppJobStateMapper.jobStateName(9))
-        assertEquals("unknown", IppJobStateMapper.jobStateName(99))
-    }
-
-    @Test
     fun impressionsProgressDivisionIsGuarded() {
         assertEquals(10, IppJobStateMapper.progressFromImpressions(0, null, 10))
         assertEquals(10, IppJobStateMapper.progressFromImpressions(0, 0, 10))

@@ -2433,6 +2433,10 @@ object RustNetBridge {
 
     private external fun nativeSsdpSearch(timeoutMs: Int, limit: Int): String
 
+    private external fun nativeIppJobStateName(state: Int): String
+
+    private external fun nativeIppErrorKeyword(failureText: String): String
+
     private external fun nativeSsdpIdentity(location: String): String
 
     private external fun nativeSsdpDiscover(timeoutMs: Int): String
@@ -2518,6 +2522,32 @@ object RustNetBridge {
         if (!isRuntimeLoaded()) {
             throw DiscoveryChannelUnavailable("$channel discovery did not run: the native engine is not loaded")
         }
+    }
+
+    /** Same rule as [requireEngine], for a call that is not a discovery run. */
+    private fun requireIppEngine(what: String) {
+        if (!isRuntimeLoaded()) {
+            throw DiscoveryChannelUnavailable("$what did not run: the native engine is not loaded")
+        }
+    }
+
+    /**
+     * RFC 8011 job-state name for a raw job-state value. Throws [DiscoveryChannelUnavailable]
+     * when the engine is not loaded: a state nobody can name is not "unknown".
+     */
+    fun ippJobStateName(state: Int): String {
+        requireIppEngine("IPP job-state")
+        return nativeIppJobStateName(state)
+    }
+
+    /**
+     * §11.2: the IPP error keyword a failure text carries, or "" when it carries none. Throws
+     * [DiscoveryChannelUnavailable] when the engine is not loaded: "no error code" and "nobody
+     * could read the text" are different answers and only one of them is about the printer.
+     */
+    fun ippErrorKeyword(failureText: String): String {
+        requireIppEngine("IPP error code")
+        return nativeIppErrorKeyword(failureText)
     }
 
     /**

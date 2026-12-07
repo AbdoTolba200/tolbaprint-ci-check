@@ -22,6 +22,15 @@ pub mod ipp;
 #[path = "../src/snmp.rs"]
 pub mod snmp;
 
+// Phase 3 made the probe note each port's answer through crate::discovery::fingerprint_answers while
+// a classification scan is open. The other include-based wire tests compile the whole discovery
+// module; this one compiles adaptive_probe alone, so it re-exports the library's own module at the
+// path the engine code expects. Nothing about the code under test changes: it is the same
+// fingerprint_answers the shipped library uses.
+pub mod discovery {
+    pub use printer_core::discovery::fingerprint_answers;
+}
+
 #[path = "../src/discovery/adaptive_probe.rs"]
 mod adaptive_probe;
 

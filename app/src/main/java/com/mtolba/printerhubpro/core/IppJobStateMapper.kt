@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.core
 
 import com.mtolba.printerhubpro.model.JobStatus
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 
 /**
  * Maps an RFC 8011 job-state value returned by IPP Get-Job-Attributes to a truthful
@@ -19,16 +20,12 @@ object IppJobStateMapper {
         val terminal: Boolean
     )
 
-    fun jobStateName(state: Int): String = when (state) {
-        3 -> "pending"
-        4 -> "pending-held"
-        5 -> "processing"
-        6 -> "processing-stopped"
-        7 -> "canceled"
-        8 -> "aborted"
-        9 -> "completed"
-        else -> "unknown"
-    }
+    /**
+     * The RFC 8011 name for a job-state value, answered by the engine
+     * (native/printer_core/src/ipp.rs, job_state_name). This used to be a second copy of the
+     * same seven cases; the copy here was the older of the two answers.
+     */
+    fun jobStateName(state: Int): String = RustNetBridge.ippJobStateName(state)
 
     fun map(
         ippJobState: Int,

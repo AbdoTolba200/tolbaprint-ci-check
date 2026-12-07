@@ -36,9 +36,10 @@ use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
-    cancel_job, get_held_jobs, get_job_attributes, get_printer_attributes, last_seen_tls_fingerprint,
-    print_job, pull_print_support, release_job,
-    set_ipp_credentials, set_tls_pin, IppEndpointInput, IppJobOptions,
+    cancel_job, get_held_jobs, get_job_attributes, get_printer_attributes,
+    ipp_error_keyword_from_failure_text, job_state_name, last_seen_tls_fingerprint, print_job,
+    pull_print_support, release_job, set_ipp_credentials, set_tls_pin, IppEndpointInput,
+    IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
@@ -230,6 +231,34 @@ fn endpoint_classification(
         "protocolHint": protocol_hint,
         "endpointUrl": endpoint_url,
         "printerUri": printer_uri,
+    })
+}
+
+/// RFC 8011 job-state name for a raw job-state value. The mapping is the engine's, so the
+/// app does not carry a second copy of it.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppJobStateName(
+    mut env: JNIEnv,
+    _class: JClass,
+    state: jint,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        env.new_string(job_state_name(state)).unwrap().into_raw()
+    })
+}
+
+/// §11.2: the IPP error keyword a failure text carries, or "" when it carries none.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppErrorKeyword(
+    mut env: JNIEnv,
+    _class: JClass,
+    failure_text: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, failure_text);
+        env.new_string(ipp_error_keyword_from_failure_text(&text))
+            .unwrap()
+            .into_raw()
     })
 }
 

@@ -475,12 +475,6 @@ object DiscoveryFingerprint {
         }.toString()
         return com.mtolba.printerhubpro.nativecore.RustNetBridge
             .fingerprintWithProbeRecords(json, recordsJson)
-    }") || json.contains("\"probes\":")) return json
-        val items = records.joinToString(",") {
-            "{\"kind\":\"${escape(it.kind.name)}\",\"attempt\":${it.attempt}," +
-                "\"result\":\"${escape(it.result)}\",\"durationMs\":${it.durationMs}}"
-        }
-        return json.dropLast(1) + ",\"probes\":[$items]}"
     }
 
     /**

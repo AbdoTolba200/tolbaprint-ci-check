@@ -1904,7 +1904,7 @@ fn build_release_job_request(
     out
 }
 
-fn job_state_name(state: i32) -> &'static str {
+pub fn job_state_name(state: i32) -> &'static str {
     match state {
         3 => "pending",
         4 => "pending-held",
@@ -1915,6 +1915,60 @@ fn job_state_name(state: i32) -> &'static str {
         9 => "completed",
         _ => "unknown",
     }
+}
+
+/// §11.2: the IPP error keyword a failure text carries, or "" when it carries none.
+///
+/// The text is an operation's own message and may quote `ipp=<code>:<keyword>`. Only a real
+/// error counts: the status code must be an error code (0x0400 and up) and the word must be an
+/// RFC 8011 `client-error-*` or `server-error-*` keyword. A bare number, free text, a success
+/// status or nothing at all gives "". This is the rule the app's error code came from; it lives
+/// here so the answer is one rule and not two.
+pub fn ipp_error_keyword_from_failure_text(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut search_from = 0usize;
+    while let Some(found) = text[search_from..].find("ipp=") {
+        let start = search_from + found + 4;
+        let mut cursor = start;
+        if cursor < bytes.len() && (bytes[cursor] == b'-' || bytes[cursor] == b'+') {
+            cursor += 1;
+        }
+        let digits_start = cursor;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+            cursor += 1;
+        }
+        if cursor > digits_start && cursor < bytes.len() && bytes[cursor] == b':' {
+            let code: i64 = text[digits_start..cursor].parse().unwrap_or(-1);
+            let word_start = cursor + 1;
+            let mut word_end = word_start;
+            while word_end < bytes.len()
+                && !matches!(bytes[word_end], b',' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+            {
+                word_end += 1;
+            }
+            let word = text[word_start..word_end].trim().to_ascii_lowercase();
+            if code >= 0x0400 && is_ipp_error_keyword(&word) {
+                return word;
+            }
+        }
+        search_from = start;
+    }
+    String::new()
+}
+
+/// RFC 8011's two error classes, and nothing else: a keyword that merely looks like one is
+/// not a status the printer can send.
+fn is_ipp_error_keyword(word: &str) -> bool {
+    let Some(rest) = word
+        .strip_prefix("client-error-")
+        .or_else(|| word.strip_prefix("server-error-"))
+    else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest.split('-').all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
 
 /// RFC 8011 Cancel-Job: operation-attributes only (charset, natural-language,
@@ -4063,9 +4117,63 @@ mod tests {
     }
 
     #[test]
+    fn row_11_2_only_a_real_error_keyword_is_an_error_code() {
+        // Catches a reader that takes any word after a colon, or takes a success status as an
+        // error: either would put a code on a job that failed for another reason. Every case the
+        // app's own test asserted is here, because that test is deleted with this patch.
+        assert_eq!(
+            ipp_error_keyword_from_failure_text("ipp=1024:client-error-not-found"),
+            "client-error-not-found"
+        );
+        assert_eq!(
+            ipp_error_keyword_from_failure_text(
+                "Get-Job-Attributes failed, ipp=1280:server-error-internal-error, host=10.0.0.5"
+            ),
+            "server-error-internal-error"
+        );
+        assert_eq!(
+            ipp_error_keyword_from_failure_text(
+                "IPP Print-Job failed: refused [class=PRINTER_REJECTED, http=200, ipp=1033:client-error-document-format-not-supported, outcome=FAILED, code=E]"
+            ),
+            "client-error-document-format-not-supported"
+        );
+        assert_eq!(
+            ipp_error_keyword_from_failure_text("x ipp=1292:server-error-busy]"),
+            "server-error-busy"
+        );
+        // A success status is not an error.
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=0:successful-ok"), "");
+        // A number without a keyword, and a keyword without an error code, are both nothing.
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=1024:something went wrong"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=0:client-error-not-found"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("connection refused"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text(""), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=-1:"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("[ipp=1030:, outcome=X]"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=1030:Bad"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=1030:client-error"), "");
+        assert_eq!(ipp_error_keyword_from_failure_text("ipp=1030:something-else-entirely"), "");
+        // The case of the keyword does not matter, and the scan continues past a bad token.
+        assert_eq!(
+            ipp_error_keyword_from_failure_text("ipp=1024:CLIENT-ERROR-NOT-FOUND]"),
+            "client-error-not-found"
+        );
+        assert_eq!(
+            ipp_error_keyword_from_failure_text("ipp=-1: later ipp=1030:client-error-not-possible"),
+            "client-error-not-possible"
+        );
+    }
+
+    #[test]
     fn job_state_name_covers_rfc8011_states() {
+        // All seven RFC 8011 states plus the out-of-range answer, because the app's copy of
+        // this table is gone and this test is now the only place it is pinned.
         assert_eq!(job_state_name(3), "pending");
+        assert_eq!(job_state_name(4), "pending-held");
         assert_eq!(job_state_name(5), "processing");
+        assert_eq!(job_state_name(6), "processing-stopped");
+        assert_eq!(job_state_name(7), "canceled");
+        assert_eq!(job_state_name(8), "aborted");
         assert_eq!(job_state_name(9), "completed");
         assert_eq!(job_state_name(-1), "unknown");
         assert_eq!(job_state_name(99), "unknown");

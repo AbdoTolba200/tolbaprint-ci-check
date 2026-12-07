@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.repo
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+
 /**
  * 11.2 structured error code. Reads the IPP status keyword out of a failure text that contains
  * "ipp=<decimal status code>:<status text>". Only a real error keyword counts: the status code must be an error
@@ -7,15 +9,13 @@ package com.mtolba.printerhubpro.repo
  * free-text message, a successful status or nothing at all gives null. Pure. Written, not compiled, not run.
  */
 object IppErrorCode {
-    private val field = Regex("ipp=(-?\\d+):([^,\\]\\s]*)")
-    private val keyword = Regex("^(client-error|server-error)-[a-z0-9]+(-[a-z0-9]+)*$")
-
-    fun fromFailureText(text: String): String? {
-        for (m in field.findAll(text)) {
-            val code = m.groupValues[1].toIntOrNull() ?: continue
-            val word = m.groupValues[2].trim().lowercase()
-            if (code >= 0x0400 && keyword.matches(word)) return word
-        }
-        return null
-    }
+    /**
+     * The keyword, answered by the engine (native/printer_core/src/ipp.rs,
+     * ipp_error_keyword_from_failure_text), or null when the text carries no real error.
+     * The rule - an error status code AND an RFC 8011 keyword - lives there now; this object
+     * used to parse the text itself, which made two answers to one question.
+     */
+    fun fromFailureText(text: String): String? =
+        RustNetBridge.ippErrorKeyword(text).ifBlank { null }
 }
+
