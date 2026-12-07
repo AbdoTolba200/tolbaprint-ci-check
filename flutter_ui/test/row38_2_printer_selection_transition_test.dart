@@ -67,45 +67,68 @@ void main() {
     return bridge;
   }
 
+  /// Runs [body] against a bootstrapped bridge and then owns the bridge's teardown.
+  ///
+  /// The bridge starts a periodic Timer the moment bootstrap() runs (TolbaBridge._startPolling:
+  /// 30s while live events flow, 15s while the event stream is missing), and dispose() is not
+  /// idempotent - the same trap ai_rescue_test.dart documents. A test that only returns the bridge
+  /// leaves that timer alive past the widget tree, and flutter_test then fails the test with
+  /// "A Timer is still pending even after the widget tree was disposed" no matter what the
+  /// assertions proved. So the lifecycle lives here, not in each test body: detach the tree first
+  /// (which is what makes the screen remove its listener), then cancel the timer, whatever the
+  /// body did.
+  Future<void> withBootstrappedBridge(
+    WidgetTester tester,
+    Future<void> Function(TolbaBridge bridge, List<AppSection> sections) body,
+  ) async {
+    final bridge = await bootstrappedBridge();
+    final sections = <AppSection>[];
+    try {
+      await body(bridge, sections);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      bridge.dispose();
+    }
+  }
+
   testWidgets('a tap on a device card selects that device and moves the user on',
       (tester) async {
     tester.view.physicalSize = const Size(800, 3200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final bridge = await bootstrappedBridge();
-    final sections = <AppSection>[];
+    await withBootstrappedBridge(tester, (bridge, sections) async {
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: DiscoveryResultsScreen(bridge: bridge, setSection: sections.add),
+        ),
+      ));
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(MaterialApp(
-      locale: const Locale('ar'),
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      home: Scaffold(
-        body: DiscoveryResultsScreen(bridge: bridge, setSection: sections.add),
-      ),
-    ));
-    await tester.pumpAndSettle();
+      expect(bridge.selectedPrinterId, isNull,
+          reason: 'nothing is selected before the user picks a device');
+      expect(sections, isEmpty, reason: 'the screen does not navigate on its own');
 
-    expect(bridge.selectedPrinterId, isNull,
-        reason: 'nothing is selected before the user picks a device');
-    expect(sections, isEmpty, reason: 'the screen does not navigate on its own');
+      await tester.tap(find.byKey(const ValueKey('printer-p1')));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('printer-p1')));
-    await tester.pumpAndSettle();
+      expect(bridge.selectedPrinterId, 'p1',
+          reason: 'the tapped card must select its own printer id');
+      expect(sections, isNotEmpty,
+          reason: 'a selection that leaves the user on the same screen is the defect this row names');
+      expect(sections.last, AppSection.printerDetails,
+          reason: 'with no document loaded the selected printer opens its details');
 
-    expect(bridge.selectedPrinterId, 'p1',
-        reason: 'the tapped card must select its own printer id');
-    expect(sections, isNotEmpty,
-        reason: 'a selection that leaves the user on the same screen is the defect this row names');
-    expect(sections.last, AppSection.printerDetails,
-        reason: 'with no document loaded the selected printer opens its details');
+      sections.clear();
+      await tester.tap(find.byKey(const ValueKey('printer-p2')));
+      await tester.pumpAndSettle();
 
-    sections.clear();
-    await tester.tap(find.byKey(const ValueKey('printer-p2')));
-    await tester.pumpAndSettle();
-
-    expect(bridge.selectedPrinterId, 'p2',
-        reason: 'a second selection replaces the first instead of latching it');
-    expect(sections.last, AppSection.printerDetails);
+      expect(bridge.selectedPrinterId, 'p2',
+          reason: 'a second selection replaces the first instead of latching it');
+      expect(sections.last, AppSection.printerDetails);
+    });
   });
 }
