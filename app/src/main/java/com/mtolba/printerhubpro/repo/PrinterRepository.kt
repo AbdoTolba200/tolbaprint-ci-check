@@ -82,6 +82,7 @@ import com.mtolba.printerhubpro.model.parseOnlineState
 import com.mtolba.printerhubpro.model.parsePaperTelemetryState
 import com.mtolba.printerhubpro.model.parseTrayTelemetryState
 import com.mtolba.printerhubpro.model.protocolGuessResolved
+import com.mtolba.printerhubpro.model.HostShape
 import com.mtolba.printerhubpro.model.resolvedIppUrl
 import com.mtolba.printerhubpro.model.resolveRequestedProtocol
 import com.mtolba.printerhubpro.model.safeColorMode
@@ -2804,6 +2805,16 @@ class PrinterRepository(
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
         }.getOrDefault(false)
+        if (!HostShape.isHostShaped(endpoint.host)) {
+            return createIppBridgeFailureResult(
+                operationName = "Release-Job",
+                endpoint = endpoint,
+                attemptedHost = endpoint.host,
+                classification = baseIppClassification(endpoint),
+                reason = "the configured host is not an address: '${endpoint.host}'",
+                traceRequestId = nextSubmissionId("IPP_RELEASE")
+            )
+        }
         val rustEndpoint = RustNetBridge.IppEndpoint(
             host = endpoint.host,
             port = endpoint.port,
@@ -3738,6 +3749,10 @@ class PrinterRepository(
     ): PrintJob? {
         if (now < tracking.nextPollAtMs) return null
         if (now - tracking.submittedAtMs > ippPollGiveUpAgeMs) {
+            removeIppJobTracking(job.traceId)
+            return null
+        }
+        if (!HostShape.isHostShaped(tracking.host)) {
             removeIppJobTracking(job.traceId)
             return null
         }
@@ -5492,7 +5507,8 @@ class PrinterRepository(
         val tracking = peekIppJobTracking(job.traceId)
         // 34.1: a cable or Bluetooth job cannot have an IPP handle, whatever its protocol column says.
         val isIppJob = protocolReportsJobState(job.protocolUsed, job.transport)
-        val attemptedIppCancel = isIppJob && tracking != null && tracking.jobId > 0
+        val attemptedIppCancel = isIppJob && tracking != null && tracking.jobId > 0 &&
+            HostShape.isHostShaped(tracking.host)
 
         // Real IPP Cancel-Job (op 0x0008) against the submission-time endpoint — the proven one,
         // so no endpoint-fallback dance here. Without a live handle there is nothing to send.
@@ -7771,6 +7787,9 @@ class PrinterRepository(
                 submissionId = submissionId,
                 jobId = finalResult.jobId,
                 endpoint = endpoint,
+                // The host the bridge actually dialled and got an answer from, not the configured one:
+                // endpoint.host can be a name while the job went to the address.
+                answeredHost = finalResult.host,
                 allowSelfSignedTls = allowSelfSignedTls,
                 pageCount = guessPageCount(documentName, bytes).coerceAtLeast(1),
                 copies = effectiveCopies,
@@ -7789,6 +7808,8 @@ class PrinterRepository(
         submissionId: String,
         jobId: Int,
         endpoint: IppEndpointConfig,
+        /** The host the submission answered on, as the bridge reported it. */
+        answeredHost: String,
         allowSelfSignedTls: Boolean,
         pageCount: Int,
         copies: Int,
@@ -7796,12 +7817,20 @@ class PrinterRepository(
         submissionKey: String = ""
     ) {
         if (jobId <= 0 || submissionId.isBlank()) return
+        // A poll dials this host. Recording a value that is not an address would move the poll onto a
+        // host that cannot answer, so a submission with no usable answer host is not tracked at all,
+        // and the absence is logged here instead of being found later as a job that never moves.
+        val trackedHost = answeredHost.trim()
+        if (!HostShape.isHostShaped(trackedHost)) {
+            logPipeline(submissionId, "ipp tracking skipped: answer host is not an address ('$trackedHost')")
+            return
+        }
         synchronized(ippJobTrackingLock) {
             pruneIppJobTrackingLocked(System.currentTimeMillis())
             ippJobTrackingByTrace[submissionId] = IppJobTrackingInfo(
                 jobId = jobId,
                 submissionKey = submissionKey,
-                host = endpoint.host,
+                host = trackedHost,
                 resolvedIp = endpoint.resolvedIp,
                 port = endpoint.port,
                 path = endpoint.path,
@@ -8361,7 +8390,11 @@ class PrinterRepository(
                 hostnameResolutionFailed = false
                 hostnameResolutionError = ""
                 hostnameResolvedIp = ""
-                candidates += IppEndpointCandidate(host = discoveredHost, source = "hostname-direct")
+                // A name is dialled only when it is shaped like a host. SNMP sysName is a model, and a
+                // model is not an address: no candidate is better than a dial that cannot answer.
+                if (HostShape.isHostShaped(discoveredHost)) {
+                    candidates += IppEndpointCandidate(host = discoveredHost, source = "hostname-direct")
+                }
             }
         }
 

@@ -65,7 +65,11 @@ fun PrinterDetailsScreen(
                     InfoLine("الاسم الأساسي", printer.name)
                     InfoLine("العلامة التجارية", printer.brandHint.ifBlank { "غير معروف" })
                     InfoLine("الموديل", printer.modelHint.ifBlank { "غير معروف" })
-                    InfoLine("نقطة الاتصال", "${printer.endpointHost}:${printer.endpointPort}")
+                    InfoLine(
+                        "نقطة الاتصال",
+                        if (printer.endpointPort > 0) "${printer.endpointHost}:${printer.endpointPort}"
+                        else printer.endpointHost
+                    )
                     
                     if (printer.isDefault) {
                         Spacer(modifier = Modifier.height(8.dp))
