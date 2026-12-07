@@ -1109,8 +1109,10 @@ def _tls_fixture_checks(checker, only=None):
     from .ipp_server import DEFAULT_CERT
     keys = [k for k in sorted(scenarios.SCENARIOS)
             if scenarios.SCENARIOS[k].get("selftest_skip") and (not only or k in only)]
+    ran = []
     for index, key in enumerate(keys):
         scenario = scenarios.SCENARIOS[key]
+        ran.append(key)
         print("\n%s  (%s)" % (scenario["title"], key), flush=True)
         ports = {name: port + 700 + index * 10 for name, port in TEST_PORTS.items()}
         run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
@@ -1145,9 +1147,23 @@ def _tls_fixture_checks(checker, only=None):
         finally:
             run_harness.stop()
             time.sleep(0.15)
+    return ran
 
 
 def run(verbose=True, only=None):
+    # A subset that names nothing is a run that tests nothing, and it used to
+    # finish green and say every scenario was fine. Refuse before a single check
+    # runs: an --only typo in CI must not be able to look like a full pass.
+    if only:
+        unknown = sorted(key for key in only if key not in scenarios.SCENARIOS)
+        if unknown:
+            print("TolbaPrint simulator self-test")
+            print("=" * 78)
+            print("--only names scenarios that do not exist: %s" % ", ".join(unknown))
+            print("Known scenarios: %s" % ", ".join(sorted(scenarios.SCENARIOS)))
+            print("Refusing to run: a subset that matches nothing would pass "
+                  "without testing a single scenario.")
+            return 2
     checker = Checker(verbose=verbose)
     print("TolbaPrint simulator self-test")
     print("=" * 78)
@@ -1156,11 +1172,13 @@ def run(verbose=True, only=None):
     _allow_list_checks(checker)
     _pjl_checks(checker)
     _wirelog_checks(checker)
-    _tls_fixture_checks(checker, only=only)
+    fixture_ran = _tls_fixture_checks(checker, only=only)
     keys = [k for k in sorted(scenarios.SCENARIOS)
             if (not only or k in only) and not scenarios.SCENARIOS[k].get("selftest_skip")]
+    walked = []
     for index, key in enumerate(keys):
         scenario = scenarios.SCENARIOS[key]
+        walked.append(key)
         print("\n%s  (%s)" % (scenario["title"], key), flush=True)
         # Every scenario gets its own ports so a socket held open by one
         # scenario can never make the next one fail to bind.
@@ -1182,17 +1200,29 @@ def run(verbose=True, only=None):
             run_harness.stop()
             time.sleep(0.15)
 
-    total = len(checker.results)
+    checks = len(checker.results)
     failures = checker.failed()
+    ran = list(fixture_ran) + walked
+    total_scenarios = len(scenarios.SCENARIOS)
+    not_run = [key for key in sorted(scenarios.SCENARIOS) if key not in ran]
     print("\n" + "=" * 78)
-    print("%d checks, %d passed, %d failed" % (total, total - len(failures),
+    print("%d checks, %d passed, %d failed" % (checks, checks - len(failures),
                                                len(failures)))
+    # How much of the rig this run actually covered. Without this line a subset
+    # reads exactly like a full run, and a green subset is the expensive kind of
+    # green: nobody goes looking for the scenarios that never started.
+    print("%d of %d scenarios ran (%d in the main walk, %d TLS certificate fixtures)"
+          % (len(ran), total_scenarios, len(walked), len(fixture_ran)))
+    if not_run:
+        print("Not run (%d): %s" % (len(not_run), ", ".join(not_run)))
     if failures:
         print("\nFailures:")
         for scenario, name, ok, detail in failures:
             print("  [%s] %s  %s" % (scenario, name, detail))
         return 1
-    print("Every scenario behaves as its expectations describe.")
+    print("Every scenario that ran behaves as its expectations describe."
+          if not_run else
+          "Every scenario behaves as its expectations describe.")
     print("This proves the simulator, not the app: point the app at it next.")
     return 0
 

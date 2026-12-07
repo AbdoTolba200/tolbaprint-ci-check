@@ -48,4 +48,18 @@ Thumbs.db
 /*.diff.txt
 
 # simulator TLS material is generated in CI, never committed
-tools/printer-sim/tolbaprint_sim/certs/
+# The simulator's TLS fixtures: self-signed test certificates and their keys, used only by the scenario
+# walk in tools/printer-sim. No secrets and no real certificate. The directory stays ignored except for
+# these files, because a bare directory rule stops git descending into it and would silently drop the next
+# fixture that lands.
+tools/printer-sim/tolbaprint_sim/certs/*
+!tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
+!tools/printer-sim/tolbaprint_sim/certs/printer-key.pem
+!tools/printer-sim/tolbaprint_sim/certs/expired-cert.pem
+!tools/printer-sim/tolbaprint_sim/certs/expired-key.pem
+!tools/printer-sim/tolbaprint_sim/certs/broken-chain-cert.pem
+!tools/printer-sim/tolbaprint_sim/certs/broken-chain-key.pem
+!tools/printer-sim/tolbaprint_sim/certs/expired-only-cert.pem
+!tools/printer-sim/tolbaprint_sim/certs/expired-only-key.pem
+!tools/printer-sim/tolbaprint_sim/certs/untrusted-cert.pem
+!tools/printer-sim/tolbaprint_sim/certs/untrusted-key.pem

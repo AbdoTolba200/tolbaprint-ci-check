@@ -605,6 +605,12 @@ jobs:
       - name: The simulator's unit tests
         working-directory: tools/printer-sim
         run: python3 -m unittest discover -s tests -t . -v
+      # The unit tests above are five timestamp tests. The simulator's own walk - 36 scenarios, 439 checks -
+      # was not run by anything in this pipeline, so a rig nothing exercised reported green through a job
+      # that looked like it covered it. Exit 0 only when every check passed.
+      - name: The simulator's self-test
+        working-directory: tools/printer-sim
+        run: python3 -m tolbaprint_sim.selftest
 
   # A workflow file is the only file in this tree whose mistakes no test in the tree can catch: nothing
   # runs .github/workflows/*.yml until GitHub runs it, and a bad one fails before a single step starts.
