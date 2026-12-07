@@ -2036,9 +2036,14 @@ fn plan_keyword_media_source(paper_source: &str) -> String {
     match paper_source {
         "TRAY1" => "tray-1",
         "TRAY2" => "tray-2",
-        // The multipurpose tray is "multipurpose" on the wire. The transport used to send
-        // "manual" for it, which is a different physical feed on a device that has both.
-        "MP" => "multipurpose",
+        // The multipurpose tray's registered media-source keyword is "by-pass-tray", not
+        // "multipurpose": PWG 5101.1 (cs-pwgmsn21-20230915) Table 10 has no "multipurpose" value,
+        // and PWG's own strings file gives the display name "Multipurpose tray" to by-pass-tray
+        // (https://ftp.pwg.org/pub/pwg/ipp/examples/ipp.strings: "media-source.by-pass-tray" =
+        // "Multipurpose tray"). "manual" is a separate feed with its own keyword and display name.
+        // The transport used to send "manual" for this tray; replacing it with an unregistered
+        // keyword was still wrong, because a printer is free to ignore a value it does not know.
+        "MP" => "by-pass-tray",
         _ => "",
     }
     .to_string()
@@ -4290,15 +4295,19 @@ mod tests {
     }
 
     #[test]
-    fn the_media_source_keyword_is_multipurpose_and_a_reported_wire_value_wins() {
-        // (Row6_13PaperSourceWireTest `choosing multipurpose sends the multipurpose keyword, not
-        // manual`, `a manual feed the printer reported is sent as manual and never as
-        // multipurpose`, `a third tray the printer reported survives from the report to the plan`.)
+    fn the_media_source_keyword_is_by_pass_tray_and_a_reported_wire_value_wins() {
+        // (Row6_13PaperSourceWireTest `choosing the multipurpose tray sends the by-pass-tray
+        // keyword, not manual`, `a manual feed the printer reported is sent as manual and never as
+        // the multipurpose tray`, `a third tray the printer reported survives from the report to
+        // the plan`.) The keyword is asserted against PWG 5101.1 rather than against this file: the
+        // registered value for the multipurpose tray is "by-pass-tray" and "multipurpose" is not a
+        // media-source keyword at all, which is what this test asserted until it was corrected.
         let mut multipurpose = plan_input();
         multipurpose.paper_source = "MP".to_string();
         let plan = build_job_attribute_plan(&multipurpose);
-        assert_eq!(plan.media_source, "multipurpose");
+        assert_eq!(plan.media_source, "by-pass-tray");
         assert_ne!(plan.media_source, "manual");
+        assert_ne!(plan.media_source, "multipurpose");
 
         let mut manual = plan_input();
         manual.paper_source_wire = " manual ".to_string();
