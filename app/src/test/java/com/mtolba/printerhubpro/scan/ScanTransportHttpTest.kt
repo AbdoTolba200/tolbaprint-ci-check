@@ -39,16 +39,22 @@ class ScanTransportHttpTest {
 
     @Volatile
     private var serveEmptyBody = false
+
+    /** 16a16: how many NextDocument questions the device answers 409 before it gives the page. */
+    @Volatile
+    private var busyResponses = 0
     private val pageBody = ByteArray(4096) { 0x11 }
 
     @Before
     fun start() {
         dir = Files.createTempDirectory("scan-transport").toFile()
         served = 0
+        busyResponses = 0
         server = FakeScanner(
             pagesToServe = { pagesToServe },
             body = { pageBody },
             emptyBody = { serveEmptyBody },
+            busy = { busyResponses },
             onPageRequest = { served++ }
         )
         server.start()
@@ -71,10 +77,12 @@ class ScanTransportHttpTest {
         private val pagesToServe: () -> Int,
         private val body: () -> ByteArray,
         private val emptyBody: () -> Boolean,
+        private val busy: () -> Int,
         private val onPageRequest: () -> Unit
     ) {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         private var pagesServed = 0
+        private var busyServed = 0
 
         @Volatile
         private var running = true
@@ -139,6 +147,12 @@ class ScanTransportHttpTest {
                 path.endsWith("/NextDocument") -> {
                     val index = pagesServed++
                     onPageRequest()
+                    // 16a16: a device still working on the page answers 409 and expects to be asked
+                    // again. Counted before the page decision, because no page exists yet.
+                    if (busyServed++ < busy()) {
+                        respond(out, 409, emptyList(), null)
+                        return
+                    }
                     when {
                         emptyBody() -> respond(out, 200, listOf("Content-Type" to "image/jpeg"), ByteArray(0))
                         // 16a13: a real eSCL feeder answers 404 once the last sheet is gone, and that is
@@ -199,6 +213,7 @@ class ScanTransportHttpTest {
             200 -> "OK"
             201 -> "Created"
             404 -> "Not Found"
+            409 -> "Conflict"
             else -> "OK"
         }
     }
@@ -361,5 +376,56 @@ class ScanTransportHttpTest {
         assertEquals(result.reason, true, result.ok)
         assertEquals("the 404 after the last sheet is the end of the feeder, not a failure", 1, assembled.size)
         assertEquals(1, result.pages)
+    }
+
+    /**
+     * 16a16: a device that is still working answers 409, and this used to be reported as HTTP_409, a
+     * failed scan. Catches the failure coming back for a device that was only busy, and a page read
+     * twice because the retry re-entered the copy instead of asking again.
+     */
+    @Test
+    fun aDeviceThatIsStillWorkingIsAskedAgainInsteadOfFailing() {
+        pagesToServe = 1
+        busyResponses = 2
+        val result = scan(useAdf = false)
+        assertEquals(result.reason, true, result.ok)
+        assertEquals("the page arrives after the device stops working on it", 1, result.pages)
+        assertTrue(
+            "the bytes are the page the device finally gave, not a partial answer",
+            File(result.outputPath).readBytes().contentEquals(pageBody)
+        )
+        assertEquals("two 409s are two more questions, not two pages", 3, served)
+    }
+
+    /**
+     * 16a16: a device that never finishes ends saying so. Catches the 409 branch turning into an
+     * endless poll, catches it reporting HTTP_409, and catches it collapsing into a bare timeout that
+     * does not say the device was still working. The plain timeout is pinned separately by
+     * [aDeadlineThatPassesAfterTheFirstPageLeavesNothing], so the two reasons cannot merge silently.
+     */
+    @Test
+    fun a409ThatNeverResolvesEndsSayingTheDeviceNeverFinished() {
+        pagesToServe = 1
+        busyResponses = Int.MAX_VALUE
+        // The clock is past the deadline after the first 409, so the second question is never asked.
+        val result = scan(useAdf = false, nowMs = { if (served >= 1) 10_000_000L else 0L })
+        assertEquals("SCAN_DEVICE_STILL_WORKING", result.reason)
+        assertFalse(result.ok)
+        assertEquals("a job that never produced a page leaves nothing behind", 0, dir.listFiles().orEmpty().size)
+    }
+
+    /**
+     * 16a16: a stop while the device is still working is a cancelled scan, not a timeout. Catches a
+     * cancel that is only read between pages: a device answering 409 keeps the loop polling, so a
+     * stop that is not checked inside that wait leaves the scan running after the user stopped it.
+     */
+    @Test
+    fun aCancelWhileTheDeviceIsStillWorkingStopsTheScan() {
+        pagesToServe = 1
+        busyResponses = Int.MAX_VALUE
+        val result = scan(useAdf = false, cancelled = { served >= 1 })
+        assertEquals("SCAN_CANCELLED", result.reason)
+        assertFalse(result.ok)
+        assertEquals("a cancelled job leaves no pages behind", 0, dir.listFiles().orEmpty().size)
     }
 }

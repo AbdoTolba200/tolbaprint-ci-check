@@ -190,6 +190,9 @@ object FlutterUiBridgeContract {
         // 16a9: the scan stopped itself rather than the device failing.
         const val SCAN_TOO_LARGE = "SCAN_TOO_LARGE"
         const val SCAN_TIMEOUT = "SCAN_TIMEOUT"
+        // 16a16: the device answered 409, "still working", until the deadline passed. The scan did not
+        // fail, it never finished, and the sentence the user reads says so.
+        const val SCAN_DEVICE_STILL_WORKING = "SCAN_DEVICE_STILL_WORKING"
         const val SCAN_CANCELLED = "SCAN_CANCELLED"
         const val REGION_TOO_LARGE = "REGION_TOO_LARGE"
 

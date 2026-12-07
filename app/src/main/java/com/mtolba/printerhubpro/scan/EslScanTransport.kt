@@ -8,6 +8,9 @@ import java.util.UUID
 /** Minimal eSCL acquisition transport. It never reports success without a
  * non-empty document written to the requested output file. */
 object EslScanTransport {
+    /** 16a16: how long to wait before asking a device that answered 409 for its page again. */
+    private const val SCAN_BUSY_POLL_MS = 500L
+
     data class Result(
         val available: Boolean,
         val ok: Boolean,
@@ -103,8 +106,15 @@ object EslScanTransport {
         caps: ScannerCapabilityProbe.Capabilities?,
         maxPages: Int = 50,
         timeoutMs: Int = 15_000,
-        /** 16a9: true when the caller wants this scan abandoned. Checked before each page. */
-        cancelled: () -> Boolean = { false },
+        /**
+         * 16a9: true when the caller wants this scan abandoned. Checked before each page, and again
+         * per chunk inside the copy, which is the only place a blocking read can be interrupted.
+         *
+         * 16a16: no default any more. A scan with nothing to set this is a scan the user cannot stop,
+         * which is what the only production caller had: it passed nothing, so this was `{ false }`.
+         * Every caller now has to say where its stop comes from.
+         */
+        cancelled: () -> Boolean,
         /** 16a11: the clock the deadline is read from, so the whole rule can be tested on the JVM. */
         nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
         /**
@@ -230,6 +240,10 @@ object EslScanTransport {
             trustedJob = accepted
             val ext = if (format == "image/jpeg") "jpg" else "pdf"
             var busyRetries = 0
+            // 16a16: true while the device is telling us it is still working (409) and has not yet
+            // handed over this page. It is what separates "the scanner never finished" from "the
+            // scanner stopped answering", and the two are reported differently.
+            var deviceStillWorking = false
             // 16a9: the job budget. Checked before every page and again on every chunk inside the copy,
             // because a scanner that trickles bytes never trips a read timeout.
             val deadlineMs = ScanBounds.deadlineBudgetMs(maxPages)
@@ -245,7 +259,10 @@ object EslScanTransport {
             while (pageFiles.size < maxPages) {
                 if (cancelled()) return failed("SCAN_CANCELLED")
                 if (ScanBounds.deadlinePassed(startedAtMs, nowMs(), deadlineMs)) {
-                    return failed("SCAN_TIMEOUT")
+                    // 16a16: name what happened. A device that was still working when the deadline
+                    // passed did not fail the scan, it never finished it, and the person is told
+                    // which of the two it was instead of a bare timeout.
+                    return failed(if (deviceStillWorking) "SCAN_DEVICE_STILL_WORKING" else "SCAN_TIMEOUT")
                 }
                 val next = (URL(resolveNextDocument(jobLocation)).openConnection() as HttpURLConnection).apply {
                     connectTimeout = timeout
@@ -261,9 +278,21 @@ object EslScanTransport {
                         Thread.sleep(1000)
                         continue
                     }
+                    // 16a16: a real eSCL scanner answers 409 while it is still working on the page.
+                    // This used to fall through to HTTP_409, so a device that was working read as a
+                    // failed scan. Ask again inside the same deadline: the loop's own deadline check
+                    // turns a device that never finishes into SCAN_DEVICE_STILL_WORKING, which says
+                    // the scanner never finished rather than naming an HTTP status.
+                    if (code == 409) {
+                        deviceStillWorking = true
+                        Thread.sleep(SCAN_BUSY_POLL_MS)
+                        continue
+                    }
                     if (code !in 200..299) {
                         return failed("HTTP_$code")
                     }
+                    // The device answered with the page itself, so it is no longer "still working".
+                    deviceStillWorking = false
                     // 16a11: what the job already holds, read BEFORE this page is registered.
                     val jobBytesBefore = pageFiles.sumOf { it.length() }
                     val file = File(outputDir, "scanpage_${UUID.randomUUID()}.$ext")

@@ -147,6 +147,10 @@ const Map<String, Map<String, String>> _scan = {
     'ar': 'لم يرد الماسح في الوقت المناسب. قد لا يكون المسح قد تم.',
     'en': 'The scanner did not answer in time. The scan may not have happened.',
   },
+  'refStillWorking': {
+    'ar': 'ظل الماسح يعمل حتى انتهت المدة ولم يسلّم الصفحة. لم يكتمل المسح.',
+    'en': 'The scanner was still working when the time ran out and never handed over the page. The scan did not finish.',
+  },
   'refHttp': {'ar': 'ردّ الماسح بخطأ HTTP', 'en': 'The scanner answered with an HTTP error'},
   'refGeneric': {
     'ar': 'تعذّر المسح لسبب غير متوقع. جرّب مرة أخرى.',

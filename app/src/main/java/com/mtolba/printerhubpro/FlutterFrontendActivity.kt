@@ -918,6 +918,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ).toBridgeMap()
                 }
                 val port = Regex(":(\\d+)/").find(caps.sourceUrl)?.groupValues?.get(1)?.toIntOrNull() ?: ports.first()
+                // 16a16: the scan's stop, made real. The flag is set when this bridge job is cancelled,
+                // which is what the screen going away or the activity stopping does, and the copy loop
+                // checks it per 16 KB chunk. Before this the call passed no `cancelled` at all, so it was
+                // `{ false }` and a blocking socket read could not be stopped.
+                val scanStop = com.mtolba.printerhubpro.scan.ScanCancellation.flagFor(
+                    kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                        ?: error("a scan must run inside a coroutine, or it cannot be stopped")
+                )
                 // 16a10: an interrupted or cancelled scan call is its own answer, not a bridge error.
                 val scan = try {
                     EslScanTransport.scanDocument(
@@ -932,7 +940,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                         resolutionDpi = call.argument<Int>("resolutionDpi") ?: 300,
                         colorMode = call.argument<String>("colorMode") ?: "RGB24"
                     ),
-                    caps = caps
+                    caps = caps,
+                    cancelled = { scanStop.get() }
                     )
                 } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()

@@ -138,6 +138,10 @@ String? scanReasonKey(String? reason) {
     'JOB_LOCATION_OFF_DEVICE' => 'refOffDevice',
     'HOST_NOT_ON_PRIVATE_NETWORK' => 'refNotPrivate',
     'TIMEOUT' => 'refTimeout',
+    // 16a16: the transport's own timeout, which used to fall to refGeneric, and a device that was
+    // still working when the deadline passed, which is a different thing to say.
+    'SCAN_TIMEOUT' => 'refTimeout',
+    'SCAN_DEVICE_STILL_WORKING' => 'refStillWorking',
     _ => 'refGeneric',
   };
 }
