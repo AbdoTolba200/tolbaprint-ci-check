@@ -33,7 +33,14 @@ object IppLayoutCapabilities {
          * reported with one non-zero edge is false, and a printer that did not report all four is null.
          * Null is unknown - it is never read as "cannot print borderless".
          */
-        val borderless: Boolean? = null
+        val borderless: Boolean? = null,
+        /**
+         * 6.27: collation, from multiple-document-handling-supported. True only when the printer listed
+         * separate-documents-collated-copies; false when it listed the attribute without that keyword;
+         * null when it did not list the attribute at all, because a printer that said nothing about
+         * collation has refused nothing and the rule must stay silent.
+         */
+        val collation: Boolean? = null
     )
 
     /**
@@ -50,7 +57,7 @@ object IppLayoutCapabilities {
         }?.takeIf { it.isNotEmpty() }
         val margin = if (answer.isNull("minMarginMm")) null else answer.optInt("minMarginMm")
         val borderless = if (answer.isNull("borderless")) null else answer.getBoolean("borderless")
-        return Layout(scalings, margin, numberUpFrom(attributes), borderless)
+        return Layout(scalings, margin, numberUpFrom(attributes), borderless, collationFrom(attributes))
     }
 
     /**
@@ -168,6 +175,29 @@ object IppLayoutCapabilities {
      * 6.20: what a capability read stored about borderless, or null when this row never stored it. Null is
      * unknown: a printer whose margins were never read has not refused anything.
      */
+    /**
+     * 6.27: collation from the printer's own keyword list. One keyword, no enum mapping: IPP names the
+     * collated handling exactly, so there is nothing here to guess at.
+     *
+     * Null is "the printer did not list multiple-document-handling-supported at all". An attribute that
+     * is present with an empty value is the same silence, not a refusal.
+     */
+    fun collationFrom(attributes: List<Pair<String, String>>): Boolean? {
+        val raw = attributes.firstOrNull { it.first.trim().equals("multiple-document-handling-supported", true) }
+            ?.second?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val keywords = raw.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        if (keywords.isEmpty()) return null
+        return keywords.any { it.equals("separate-documents-collated-copies", true) }
+    }
+
+    /** 6.27: what a capability read stored about collation, or null when this row never stored it. */
+    fun storedCollationSupported(capabilitiesJson: String): Boolean? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        if (!obj.has("ippCollationSupported") || obj.isNull("ippCollationSupported")) return null
+        return obj.optBoolean("ippCollationSupported")
+    }
+
     fun storedBorderlessSupported(capabilitiesJson: String): Boolean? {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
         if (!obj.has("ippBorderlessSupported") || obj.isNull("ippBorderlessSupported")) return null
@@ -191,7 +221,8 @@ object IppLayoutCapabilities {
         verifiedAt: Long
     ): String? {
         if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
-            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null
+            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null &&
+            layout.collation == null
         ) return null
         val obj = runCatching {
             if (existing.isBlank()) JSONObject() else JSONObject(existing)
@@ -209,6 +240,9 @@ object IppLayoutCapabilities {
         // 6.20: written only when all four margins were reported, so a silent device keeps null - unknown,
         // not "cannot print borderless".
         layout.borderless?.let { obj.put("ippBorderlessSupported", it) }
+        // 6.27: written only when the printer listed the attribute, so a silent device keeps null and the
+        // collation rule stays silent with it.
+        layout.collation?.let { obj.put("ippCollationSupported", it) }
         obj.put("ippLayoutSource", "IPP_GET_PRINTER_ATTRIBUTES")
         obj.put("ippLayoutVerifiedAt", verifiedAt)
         return obj.toString()

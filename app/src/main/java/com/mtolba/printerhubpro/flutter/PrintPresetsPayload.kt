@@ -77,7 +77,12 @@ object PrintPresetsPayload {
         resolutions: String, mediaTypes: String, paperSources: String,
         copiesMin: Int?, copiesMax: Int?,
         pagesPerSheet: Set<Int> = emptySet(),
-        capabilitiesJson: String = ""
+        capabilitiesJson: String = "",
+        /**
+         * 6.27: what the printer said about collation, or null when it never listed it. The caller passes
+         * PrintDecisionInputs.snapshot(printer).supportsCollate, which reads the same stored key.
+         */
+        collationSupported: Boolean? = null
     ) = PrintSettingsSupport(
         paperSizes = tokens(paperSizes), qualities = tokens(qualities), colorModes = tokens(colorModes),
         duplexModes = tokens(duplexModes), resolutions = tokens(resolutions), mediaTypes = tokens(mediaTypes),
@@ -89,7 +94,10 @@ object PrintPresetsPayload {
         // line existed the blob was handed in and never read, so the validator's borderless rule
         // could not fire and the screen offered a control it had never checked.
         borderlessSupported = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
-            .storedBorderlessSupported(capabilitiesJson)
+            .storedBorderlessSupported(capabilitiesJson),
+        // 6.27: the collation answer the validator refuses on. Null means the printer never listed the
+        // attribute, and null refuses nothing.
+        collationSupported = collationSupported
     )
 
     /** True when the printer reported something the validator can check against. */

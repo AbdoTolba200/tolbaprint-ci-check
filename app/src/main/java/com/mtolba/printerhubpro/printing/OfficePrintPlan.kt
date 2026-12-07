@@ -22,7 +22,12 @@ object OfficePrintPlan {
     sealed class Plan {
         object NotOffice : Plan()
         data class Native(val mime: String, val jobMessage: String) : Plan()
-        data class Text(val text: String, val jobMessage: String) : Plan()
+        /**
+         * 38.21: the extracted text, and whether the policy requires the user's approval before it replaces the
+         * file. A caller that sends a Text plan with [needsUserApproval] true is sending a job the user was asked
+         * about and did not answer.
+         */
+        data class Text(val text: String, val jobMessage: String, val needsUserApproval: Boolean = false) : Plan()
         data class Refused(val reason: String, val message: String) : Plan()
     }
 
@@ -34,15 +39,40 @@ object OfficePrintPlan {
     sealed class Route {
         object NotOffice : Route()
         data class Native(val mime: String) : Route()
-        object Text : Route()
+        /**
+         * 38.21: the text route. [needsUserApproval] is true when the policy asks before the file is replaced by
+         * its text - the default - and false only when the user's policy already says to print text.
+         */
+        data class Text(val needsUserApproval: Boolean = false) : Route()
         data class Refused(val reason: String, val message: String) : Route()
+    }
+
+    /**
+     * 38.21: what may happen without asking when the printer did not advertise the file's own format.
+     *
+     * The policy chooses between outcomes that already exist - send the file as it is when the printer takes it,
+     * print the extracted text with its warning, or refuse and say what to save as. It never turns one of them
+     * into another: a file the printer accepts is never downgraded to text, and a text print is never presented
+     * as the document. There is no silent conversion on any setting.
+     */
+    enum class FallbackPolicy {
+        /**
+         * Ask first. The default, because printing the text instead of the file is a different job: the layout,
+         * the tables, the images and the colour are gone, and that is the user's call to make.
+         */
+        ASK,
+        /** Print the extracted text without asking, with the warning attached to the job and to the screen. */
+        SEND_TEXT,
+        /** Refuse, and tell the user what to save as. Nothing is extracted and nothing is sent. */
+        REFUSE
     }
 
     fun route(
         name: String,
         protocol: PrinterProtocol,
         isNetwork: Boolean,
-        advertised: List<String>
+        advertised: List<String>,
+        policy: FallbackPolicy = FallbackPolicy.ASK
     ): Route {
         val fmt = FORMATS[extOf(name)] ?: return Route.NotOffice
         val advertisesIt = advertised.any { it.equals(fmt.mime, ignoreCase = true) }
@@ -55,14 +85,23 @@ object OfficePrintPlan {
                 "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX)."
             )
         }
-        return Route.Text
+        return when (policy) {
+            FallbackPolicy.ASK -> Route.Text(needsUserApproval = true)
+            FallbackPolicy.SEND_TEXT -> Route.Text(needsUserApproval = false)
+            FallbackPolicy.REFUSE -> Route.Refused(
+                "POLICY_REFUSES_TEXT_ONLY_" + extOf(name).uppercase(Locale.US),
+                "${fmt.label}: الطابعة لم تعلن أنها تقبل هذا النوع، وسياستك لا تسمح بطباعة النص بدلًا من الملف — " +
+                    "أرسل الملف بصيغة PDF أو احفظه بصيغة تقبلها الطابعة."
+            )
+        }
     }
 
     /** The one sentence for a route; "" when the file is not an Office file at all. */
     fun noteFor(route: Route): String = when (route) {
         is Route.NotOffice -> ""
         is Route.Native -> NATIVE_NOTE
-        is Route.Text -> TEXT_NOTE
+        // 38.21: the loss is always said; the question is added when the policy has not been answered yet.
+        is Route.Text -> if (route.needsUserApproval) "$TEXT_NOTE $TEXT_ASK_NOTE" else TEXT_NOTE
         is Route.Refused -> route.message
     }
 
@@ -70,6 +109,8 @@ object OfficePrintPlan {
     fun routeName(route: Route): String = when (route) {
         is Route.NotOffice -> "NOT_OFFICE"
         is Route.Native -> "NATIVE"
+        // 38.21: the route keeps its name whatever the policy says, so the screen's contract does not change
+        // with a setting; whether the user still has to answer is a separate value.
         is Route.Text -> "TEXT"
         is Route.Refused -> "REFUSED"
     }
@@ -105,6 +146,9 @@ object OfficePrintPlan {
         "أُرسل الملف الأصلي كما هو، والطابعة تتولى معالجته. الطابعة أعلنت أنها تقبل هذا النوع، لكننا لا نستطيع ضمان شكل الطباعة."
     const val TEXT_NOTE =
         "الطابعة لم تعلن أنها تقبل هذا النوع، فاستخرجنا النص وطبعناه؛ التنسيق والجداول والصور والألوان لا تُطبع."
+    /** 38.21: shown beside [TEXT_NOTE] while the policy is ASK - the text print is not the file. */
+    const val TEXT_ASK_NOTE =
+        "طباعة النص ليست طباعة الملف؛ لن أطبعها بدلًا منه قبل موافقتك: اطبع النص، أو احفظ الملف بصيغة PDF."
 
     fun mimeFor(fileName: String): String? = FORMATS[extOf(fileName)]?.mime
 
@@ -120,16 +164,16 @@ object OfficePrintPlan {
         bytes: ByteArray,
         protocol: PrinterProtocol,
         isNetwork: Boolean,
-        advertised: List<String>
+        advertised: List<String>,
+        policy: FallbackPolicy = FallbackPolicy.ASK
     ): Plan {
         val fmt = FORMATS[extOf(name)] ?: return Plan.NotOffice
-        // One decision: the route the screen's note comes from is the route the job takes.
-        when (val decided = route(name, protocol, isNetwork, advertised)) {
-            Route.NotOffice -> return Plan.NotOffice
-            is Route.Native -> return Plan.Native(decided.mime, NATIVE_NOTE)
-            is Route.Refused -> return Plan.Refused(decided.reason, decided.message)
-            Route.Text -> Unit
-        }
+        // One decision: the route the screen's note comes from is the route the job takes. A policy that refuses
+        // the text route stops here, so the bytes are never read and no text is produced to be sent later.
+        val decided = route(name, protocol, isNetwork, advertised, policy)
+        if (decided is Route.Native) return Plan.Native(decided.mime, NATIVE_NOTE)
+        if (decided is Route.Refused) return Plan.Refused(decided.reason, decided.message)
+        if (decided !is Route.Text) return Plan.NotOffice
         val result = if (extOf(name) == "docx") {
             val d = DocxTextExtractor.extractText(bytes)
             if (d.success) DocumentTextExtractor.TextResult(true, d.text, d.paragraphs) else
@@ -143,7 +187,7 @@ object OfficePrintPlan {
                 "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}"
             )
         }
-        return Plan.Text(result.text, TEXT_NOTE)
+        return Plan.Text(result.text, TEXT_NOTE, needsUserApproval = decided.needsUserApproval)
     }
 
     private fun extOf(name: String): String {

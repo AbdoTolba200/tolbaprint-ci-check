@@ -25,6 +25,8 @@ class JobDetailsScreen extends StatefulWidget {
 
 class _JobDetailsScreenState extends State<JobDetailsScreen> {
   Future<List<JobDetailLineVm>>? _lines;
+  /// 11.1: what the printer confirmed per copy, from the journal record. Empty means no record.
+  Future<List<JobDetailLineVm>>? _copyLines;
   String _loadedFor = '';
 
   JobVm? get _job {
@@ -58,6 +60,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
     if (_loadedFor != job.id) {
       _loadedFor = job.id;
       _lines = widget.bridge.getJobDetails(job.id);
+      _copyLines = widget.bridge.getJobCopyProgress(job.id);
     }
     return SafeArea(
       child: ListView(
@@ -95,6 +98,37 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                           // words for why it failed): it reads in its own direction. The label above is ours.
                           BidiText(
                             lines[i].recorded ? lines[i].value : l10n.jobDetailsNotRecorded,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          // 11.1: the per-copy, per-page reading, beside the job-level lines above. Nothing is drawn
+          // when the job has no journal record: a row of zeros would claim each copy printed nothing.
+          FutureBuilder<List<JobDetailLineVm>>(
+            future: _copyLines,
+            builder: (context, snap) {
+              final copies = snap.data ?? const <JobDetailLineVm>[];
+              if (copies.isEmpty) return const SizedBox.shrink();
+              return Column(
+                key: const ValueKey('job-copy-progress'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < copies.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        key: ValueKey('job-copy-progress-line-$i'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(copies[i].label, style: Theme.of(context).textTheme.labelMedium),
+                          const SizedBox(height: 2),
+                          BidiText(
+                            copies[i].recorded ? copies[i].value : l10n.jobDetailsNotRecorded,
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ],

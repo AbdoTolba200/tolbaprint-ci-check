@@ -1721,6 +1721,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 11.1: the per-copy progress lines from the same job-details response. Empty when the job has no
+  /// journal record, which the screen draws as nothing at all.
+  Future<List<JobDetailLineVm>> getJobCopyProgress(String jobId) async {
+    if (kIsWeb || jobId.isEmpty) return const [];
+    try {
+      return jobCopyProgressLinesFrom(await _channel.invokeMethod<Object?>('getJobDetails', {'jobId': jobId}));
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Row 19.14: the professional print options this printer reported, as
   /// `[{key, label, values[], reported}]`. Null when the host cannot answer. Only `reported: true` entries are kept.
   Future<List<ProfessionalOptionVm>?> getProfessionalPrintOptions(String printerId) async {

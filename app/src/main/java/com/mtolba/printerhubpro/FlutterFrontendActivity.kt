@@ -4608,7 +4608,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             pagesPerSheet = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
                 .storedNumberUp(printer.capabilitiesJson)?.toSet() ?: emptySet(),
             // 6.20: the blob itself, so a rule that needs more than the token strings above reads it there.
-            capabilitiesJson = printer.capabilitiesJson
+            capabilitiesJson = printer.capabilitiesJson,
+            // 6.27: the collation answer, so a collate request is refused on a printer that said it
+            // cannot collate. Null when it never listed the attribute, and null refuses nothing.
+            collationSupported = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .storedCollationSupported(printer.capabilitiesJson)
         )
         val stamp = com.mtolba.printerhubpro.printing.PresetCapabilityStamp.of(
             com.mtolba.printerhubpro.printing.PrinterCapabilityStrings(

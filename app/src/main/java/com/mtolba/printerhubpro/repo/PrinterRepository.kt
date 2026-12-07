@@ -7265,10 +7265,15 @@ class PrinterRepository(
             isNetwork = printer.jobTransport() == JobTransport.NETWORK,
             advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson)
         )
+        // 38.21: whether the policy still wants the user's answer before the file is replaced by its text.
+        // Sent beside the route and the note so the screen asks the question the same decision produced.
+        val needsAnswer = decided is com.mtolba.printerhubpro.printing.OfficePrintPlan.Route.Text &&
+            decided.needsUserApproval
         return mapOf(
             "ok" to true,
             "route" to com.mtolba.printerhubpro.printing.OfficePrintPlan.routeName(decided),
             "note" to com.mtolba.printerhubpro.printing.OfficePrintPlan.noteFor(decided),
+            "needsUserApproval" to needsAnswer,
             "protocol" to first.name
         )
     }

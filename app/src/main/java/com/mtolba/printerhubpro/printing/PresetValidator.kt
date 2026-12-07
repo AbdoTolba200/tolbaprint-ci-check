@@ -363,9 +363,10 @@ data class JobSettingLimits(
          * so a printer that said nothing refuses nothing; a range like "1-5" gives both bounds.
          * 6.19: pages per sheet comes from `number-up-supported` through IppLayoutCapabilities, and
          * it is null when the printer said nothing - unknown stays unknown instead of being filled
-         * with a default, and silence never refuses a choice. Collation stays null because it is by
-         * construction (TransportOwnership sends each segment COPIES=1), not because the app has no
-         * evidence for it.
+         * with a default, and silence never refuses a choice. 6.27: collation is read from the stored
+         * keyword answer; it is null only when the printer never listed it, which refuses nothing. It
+         * used to be hardcoded null on the reasoning that RAW and USB collate by construction - true
+         * for those transports, false for an IPP job, which is the one that carries the attribute.
          */
         fun fromCapabilities(capabilitiesJson: String): JobSettingLimits {
             val obj = runCatching { org.json.JSONObject(capabilitiesJson) }.getOrNull()
@@ -381,7 +382,8 @@ data class JobSettingLimits(
                 copiesMax = max,
                 // 6.19: what the printer advertised for n-up, or null when it said nothing.
                 pagesPerSheetSupported = IppLayoutCapabilities.storedNumberUp(capabilitiesJson),
-                collationSupported = null,
+                // 6.27: the stored answer, or null when this printer's collation support was never read.
+                collationSupported = IppLayoutCapabilities.storedCollationSupported(capabilitiesJson),
                 // 6.20: the stored margin answer, or null when the margins were never read.
                 borderlessSupported = IppLayoutCapabilities.storedBorderlessSupported(capabilitiesJson)
             )

@@ -196,3 +196,16 @@ List<JobDetailLineVm> jobDetailLinesFrom(Object? raw) {
       if (e is Map) JobDetailLineVm(label: '${e['label'] ?? ''}', value: '${e['value'] ?? ''}', recorded: e['recorded'] == true),
   ];
 }
+
+/// 11.1: what the printer confirmed per copy, page by page, from the journal record.
+///
+/// Absent means the job has no record, and the caller draws nothing rather than a row of zeros: a zero
+/// would read as "this copy printed nothing" when the truth is that nobody knows.
+List<JobDetailLineVm> jobCopyProgressLinesFrom(Object? raw) {
+  final list = raw is Map ? raw['copyProgressLines'] : null;
+  if (list is! List) return const [];
+  return [
+    for (final e in list)
+      if (e is Map) JobDetailLineVm(label: '${e['label'] ?? ''}', value: '${e['value'] ?? ''}', recorded: e['recorded'] == true),
+  ];
+}
