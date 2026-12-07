@@ -215,7 +215,13 @@ data class RecordedJobNeeds(
             mediaSize = mediaSize,
             mediaType = mediaType,
             quality = quality,
-            selectedPages = selectedPages
+            selectedPages = selectedPages,
+            // 29.2: the document facts the record already holds travel to the engine. Without these two
+            // lines the engine never sees a page size or an orientation from the production path: the
+            // record has them, the checkpoint stores them, and the decision was built as if the file
+            // had one unnamed size.
+            orientation = orientation,
+            pageSizes = pageSizes ?: emptyList()
         )
     }
 }

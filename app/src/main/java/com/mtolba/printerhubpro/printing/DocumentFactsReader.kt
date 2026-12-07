@@ -40,6 +40,12 @@ data class DocumentReadResult(
      */
     val degraded: Boolean = false,
     /**
+     * 8.31/8.32: the label of a legacy binary Office file this app cannot read, or "" when the file is
+     * not one. Decided in [DocumentFactsReader.read] from the name and the first bytes, and carried here
+     * so the claim on this read gives the same answer as the pre-send verdict.
+     */
+    val legacyBinaryLabel: String = "",
+    /**
      * Row 7.2: whether colour was SEEN. true as soon as any sampled page carried colour, even when
      * only some pages were sampled; false only when every page was sampled and rendered and none had
      * colour; null when it cannot be told. Never false on a partly sampled document.
@@ -51,7 +57,10 @@ data class DocumentReadResult(
      * named as, so a photo that failed to decode is not offered as a photo.
      */
     fun claimFor(originalKind: DocumentTypeRouter.Kind): FormatClaims.Claim =
-        FormatClaims.claimFor(if (degraded) DocumentTypeRouter.Kind.TEXT else originalKind)
+        FormatClaims.claimFor(
+            if (degraded) DocumentTypeRouter.Kind.TEXT else originalKind,
+            legacyBinaryLabel
+        )
 
     /** Spec §29.2: whether duplex changes this document at all. One page cannot. */
     val duplexRelevant: Boolean get() = (facts.totalPages ?: 0) > 1
@@ -100,13 +109,17 @@ object DocumentFactsReader {
         val mime = mimeType.ifBlank {
             runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
         }
-        val plan = DocumentTypeRouter.plan(name, mime, readHead(context, uri))
+        val head = readHead(context, uri)
+        val plan = DocumentTypeRouter.plan(name, mime, head)
+        // 8.31/8.32: the legacy binary label is decided here, where the name and the first bytes are both
+        // in hand, and carried on the result so the claim answers the way the verdict does.
+        val legacy = SourceFormatPolicy.legacyBinaryLabel(name, head).orEmpty()
         return when (plan.primary) {
             DocumentTypeRouter.Route.PDF_RENDER -> readPdf(context, uri, notes)
             DocumentTypeRouter.Route.IMAGE_RENDER,
             DocumentTypeRouter.Route.IMAGE_CONVERT -> readImage(context, uri, plan, notes)
             else -> readText(context, uri, plan, notes)
-        }
+        }.copy(legacyBinaryLabel = legacy)
     }
 
     /** Spec §8.18/§8.22: an image is one page, and its pixels are not a paper size. */

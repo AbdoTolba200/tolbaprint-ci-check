@@ -84,6 +84,9 @@ object OfficePrintPlan {
         "xlsx" to Fmt("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSX)"),
         "xlsm" to Fmt("application/vnd.ms-excel.sheet.macroEnabled.12", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSM)"),
         "xls" to Fmt("application/vnd.ms-excel", DocumentTypeRouter.Kind.SHEET, false, "ملف جداول Excel القديم (XLS)"),
+        // BIFF12: a zip container with no xl/worksheets part, so there is no text to read out of it. Refused
+        // as text like the other legacy binaries, and sent unchanged only when the printer takes the MIME.
+        "xlsb" to Fmt("application/vnd.ms-excel.sheet.binary.macroEnabled.12", DocumentTypeRouter.Kind.SHEET, false, "ملف جداول Excel الثنائي (XLSB)"),
         "xltx" to Fmt("application/vnd.openxmlformats-officedocument.spreadsheetml.template", DocumentTypeRouter.Kind.SHEET, true, "قالب جداول Excel (XLTX)"),
         "pptx" to Fmt("application/vnd.openxmlformats-officedocument.presentationml.presentation", DocumentTypeRouter.Kind.SLIDES, true, "ملف عرض تقديمي (PPTX)"),
         "ppt" to Fmt("application/vnd.ms-powerpoint", DocumentTypeRouter.Kind.SLIDES, false, "ملف عرض تقديمي قديم (PPT)"),

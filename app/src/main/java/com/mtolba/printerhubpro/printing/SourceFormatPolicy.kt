@@ -44,8 +44,7 @@ object SourceFormatPolicy {
             return Verdict(
                 status = Status.PRINTABLE_TEXT_ONLY,
                 label = legacy,
-                note = "$legacy: لا يمكن قراءة نصه داخل التطبيق، فلا يُطبع إلا إذا كانت الطابعة تقبل هذا النوع مباشرة. " +
-                    "احفظه بصيغة حديثة (DOCX/XLSX/PPTX) أو أرسله PDF لطباعته كنص."
+                note = legacyBinaryNote(legacy)
             )
         }
         val status = when (plan.primary) {
@@ -84,16 +83,26 @@ object SourceFormatPolicy {
     private val LEGACY_BINARY: Map<String, String> = mapOf(
         "doc" to "مستند Word قديم (DOC)",
         "xls" to "ملف جداول Excel قديم (XLS)",
+        "xlsb" to "ملف جداول Excel الثنائي (XLSB)",
         "ppt" to "ملف عرض تقديمي قديم (PPT)"
     )
+
+    /** The one sentence for a legacy binary file: unreadable here, printable only by the printer itself. */
+    internal fun legacyBinaryNote(label: String): String =
+        "$label: لا يمكن قراءة نصه داخل التطبيق، فلا يُطبع إلا إذا كانت الطابعة تقبل هذا النوع مباشرة. " +
+            "احفظه بصيغة حديثة (DOCX/XLSX/PPTX) أو أرسله PDF لطباعته كنص."
 
     /**
      * The label for a legacy binary Office file, or null when the file is not one. [head] is the first
      * bytes when the caller has them: a zip signature means the name lies and the file is a modern
      * Office package, so the ordinary kind note stands.
      */
-    private fun legacyBinaryLabel(fileName: String, head: ByteArray): String? {
-        val label = LEGACY_BINARY[extensionOf(fileName)] ?: return null
+    internal fun legacyBinaryLabel(fileName: String, head: ByteArray): String? {
+        val extension = extensionOf(fileName)
+        val label = LEGACY_BINARY[extension] ?: return null
+        // .xlsb is a zip container as well, so for it the extension decides before the sniff does: a
+        // BIFF12 workbook must not be read as a modern package just because it starts with PK.
+        if (extension == "xlsb") return label
         if (head.size >= 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) return null
         return label
     }
@@ -122,7 +131,14 @@ object FormatClaims {
         val printable: Boolean get() = fidelity != Fidelity.NONE
     }
 
-    fun claimFor(kind: DocumentTypeRouter.Kind): Claim {
+    fun claimFor(kind: DocumentTypeRouter.Kind, legacyBinaryLabel: String = ""): Claim {
+        // 8.31/8.32: a legacy binary Office file is claimed as NONE. The app reads no text out of it, so
+        // nothing of it prints here, and the printer prints it only if it takes the format itself. The
+        // label comes from the caller that held the file's name and first bytes, so the claim and the
+        // pre-send verdict cannot disagree about the same file.
+        if (legacyBinaryLabel.isNotEmpty()) {
+            return Claim(Fidelity.NONE, SourceFormatPolicy.legacyBinaryNote(legacyBinaryLabel))
+        }
         val fidelity = when (kind) {
             DocumentTypeRouter.Kind.PDF,
             DocumentTypeRouter.Kind.IMAGE -> Fidelity.WHOLE
