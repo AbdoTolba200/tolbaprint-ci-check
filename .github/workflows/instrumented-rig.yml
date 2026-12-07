@@ -37,13 +37,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
+      # Only what is known before a runner exists. The four temp paths below are
+      # exported in the first step instead: the runner context is not available in
+      # a job-level env, and a workflow that uses it is rejected as invalid.
       SIM_DIR: tools/printer-sim
-      CAPTURE_DIR: ${{ runner.temp }}/capture
-      HARNESS_LOG_DIR: ${{ runner.temp }}/harness-logs
-      HARNESS_OUT: ${{ runner.temp }}/harness.out
-      ARTIFACTS: ${{ runner.temp }}/artifacts
     steps:
       - uses: actions/checkout@v4
+
+      - name: Export the run's temp paths
+        run: |
+          set -euo pipefail
+          {
+            echo "CAPTURE_DIR=$RUNNER_TEMP/capture"
+            echo "HARNESS_LOG_DIR=$RUNNER_TEMP/harness-logs"
+            echo "HARNESS_OUT=$RUNNER_TEMP/harness.out"
+            echo "ARTIFACTS=$RUNNER_TEMP/artifacts"
+          } >> "$GITHUB_ENV"
+          echo "temp paths exported from $RUNNER_TEMP"
 
       - name: Enable KVM group perms
         # Documented setup for hardware acceleration on 2-vCPU hosted Linux
