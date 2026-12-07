@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'app_models.dart';
+
 /// Rows 50.2, 50.3, 50.4 and 50.7: the short path for a file that already
 /// arrived (share sheet) or a job the user prints every day.
 ///
@@ -141,11 +143,17 @@ class ShareConfirm {
     required this.pages,
     required this.printerName,
     required this.settingsSummary,
+    this.printer,
   });
   final String fileName;
   final int? pages;
   final String printerName;
   final String settingsSummary;
+
+  /// 50.31: the chosen printer itself, so the confirm step can show the photo
+  /// and the note that tell two printers of the same model apart. Null when the
+  /// app has no default printer: the card says so instead of guessing one.
+  final PrinterSummaryVm? printer;
 
   /// Print is offered only when every part is known. A missing printer or file
   /// name sends the user to the full path instead of printing blind.

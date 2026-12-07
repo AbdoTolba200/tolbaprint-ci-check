@@ -49,6 +49,28 @@ class TolbaColors {
   static const Color success = Color(0xFF16A34A);
   static const Color warning = Color(0xFFF59E0B);
   static const Color error = Color(0xFFEF4444);
+
+  /// 50.75: the red text uses. The brand red above reads at 3.60 on the app
+  /// background and 3.76 on white, under the 4.5 AA floor, so the scheme's
+  /// error - which InputDecoration error text and every other error sentence
+  /// take - uses this one. Icons and borders keep the brand red.
+  static const Color errorStrong = Color(0xFFD32F2F);
+
+  /// 50.75: the same floor on the dark theme. The brand red reads at 3.89 on
+  /// the dark card, so dark error text uses this lighter red (5.27 there).
+  static const Color errorOnDark = Color(0xFFFF6B6B);
+
+  /// 50.75: the status colours as text. The brand green and amber above read at
+  /// 3.30 and 2.15 on the light surface, both under the 4.5 floor, so status
+  /// text takes these darker variants (5.02 each). Icons and fills keep the
+  /// brand colours, so the design does not flatten into three dark swatches.
+  static const Color successStrong = Color(0xFF15803D);
+  static const Color warningStrong = Color(0xFFB45309);
+
+  /// 50.75: the same floor on the dark theme, where the brand colours are too
+  /// dark to read on the dark card, so status text takes these lighter ones.
+  static const Color successOnDark = Color(0xFF4ADE80);
+  static const Color warningOnDark = Color(0xFFFCD34D);
   static const Color info = primary;
 
   /// Brand gradient for hero/highlight elements only (logo, progress ring).
@@ -362,7 +384,7 @@ ThemeData buildTolbaTheme(Brightness brightness) {
     surfaceContainerHighest: isDark ? TolbaColors.darkSurface : const Color(0xFFEDF2FB),
     primary: TolbaColors.primary,
     secondary: TolbaColors.accent,
-    error: TolbaColors.error,
+    error: isDark ? TolbaColors.errorOnDark : TolbaColors.errorStrong,
   );
   TextStyle sized(
     double size,
@@ -458,8 +480,13 @@ ThemeData buildTolbaTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: TolbaColors.primary,
-        textStyle: sized(TolbaType.button, FontWeight.w700, TolbaColors.primary),
+        // 50.75: the brand blue reads at 3.21 on the light surface and 4.36 on
+        // the dark card, both under the 4.5 floor a 14px bold label needs, so a
+        // text button takes the readable variant of the same hue on each theme.
+        foregroundColor:
+            isDark ? TolbaColors.primaryOnDark : TolbaColors.primaryStrong,
+        textStyle: sized(TolbaType.button, FontWeight.w700,
+            isDark ? TolbaColors.primaryOnDark : TolbaColors.primaryStrong),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

@@ -391,19 +391,25 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     }
   }
 
-  Color _statusColor(String status) {
+  Color _statusColor(String status, BuildContext context) {
+    // 50.75: status text uses the measured variants, not the brand colours that
+    // icons and fills keep. The scheme's error is already the measured one.
+    final dark = Theme.of(context).brightness == Brightness.dark;
     switch (status.toLowerCase()) {
       case 'completed':
-        return TolbaColors.success;
+        return dark ? TolbaColors.successOnDark : TolbaColors.successStrong;
       case 'failed':
       case 'cancelled':
-        return TolbaColors.error;
+        return Theme.of(context).colorScheme.error;
       case 'unknown':
         // Not red (nothing is known to have failed) and not the active accent either.
-        return TolbaColors.warning;
+        return dark ? TolbaColors.warningOnDark : TolbaColors.warningStrong;
       case 'printing':
       case 'processing':
-        return TolbaColors.primary;
+        // 50.75: the accent as text. The brand blue reads 3.36 on the light
+        // surface and 4.36 on the dark card, so live status takes the readable
+        // variant of the same hue on each theme.
+        return dark ? TolbaColors.primaryOnDark : TolbaColors.primaryStrong;
       default:
         return TolbaColors.accent;
     }
@@ -444,7 +450,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     Widget buildCard(JobVm job) => _HistoryJobCard(
           job: job,
           numerals: widget.bridge.numerals.value,
-          statusColor: _statusColor(job.status),
+          statusColor: _statusColor(job.status, context),
           statusLabel: _statusLabel(l10n, job.status),
           badgeVariant: _badgeVariant(job.status),
           retryDisabledReason: l10n.jobsRetryDisabledReason,
@@ -885,34 +891,39 @@ class _HistoryJobCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            Row(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    job.explanation.isNotEmpty ? job.explanation : l10n.qualityMonitorNote,
+                Text(
+                  job.explanation.isNotEmpty ? job.explanation : l10n.qualityMonitorNote,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+                const SizedBox(height: 4),
+                // 50.75: the actions wrap onto their own line instead of sharing
+                // one row with the text, so each keeps its full 48 tap target at
+                // 200% text without the row overflowing.
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
                 // Job details (spec 19.1): the lines the host recorded for this job.
                 IconButton.filledTonal(
                   key: Key('history-details-${job.id}'),
                   tooltip: AppLocalizations.of(context).jobDetailsOpenTooltip,
                   onPressed: onOpenDetails,
                   icon: const Icon(Icons.info_outline_rounded, size: TolbaSizes.iconMd),
-                  visualDensity: VisualDensity.compact,
                 ),
                 // Open live monitor.
                 IconButton.filledTonal(
                   tooltip: pfs(l10n.localeName, 'historyOpenTooltip'),
                   onPressed: onOpenLive,
                   icon: const Icon(Icons.monitor_heart_rounded, size: TolbaSizes.iconMd),
-                  visualDensity: VisualDensity.compact,
                 ),
                 // Retry — only when the core allows it.
                 if (job.canRetry)
@@ -920,7 +931,6 @@ class _HistoryJobCard extends StatelessWidget {
                     key: Key('history-retry-${job.id}'),
                     onPressed: busy ? null : onRetry,
                     icon: const Icon(Icons.replay_rounded, size: TolbaSizes.iconMd),
-                    visualDensity: VisualDensity.compact,
                   )
                 else if (job.status.toLowerCase() == 'failed' || job.status.toLowerCase() == 'cancelled')
                   IconButton.filledTonal(
@@ -928,7 +938,6 @@ class _HistoryJobCard extends StatelessWidget {
                     onPressed: null,
                     tooltip: retryDisabledReason,
                     icon: const Icon(Icons.replay_rounded, size: TolbaSizes.iconMd),
-                    visualDensity: VisualDensity.compact,
                   ),
                 // Reprint a finished job (50.67): the host re-checks first.
                 if (!_isActive)
@@ -937,14 +946,12 @@ class _HistoryJobCard extends StatelessWidget {
                     tooltip: reprintText(l10n.localeName, 'button'),
                     onPressed: busy ? null : onReprint,
                     icon: const Icon(Icons.print_rounded, size: TolbaSizes.iconMd),
-                    visualDensity: VisualDensity.compact,
                   ),
                 // Cancel active jobs behind a confirm sheet.
                 if (job.canCancel)
                   IconButton.filledTonal(tooltip: a11yLabel(context, 'cancel'), 
                     onPressed: busy ? null : onCancel,
                     icon: const Icon(Icons.close_rounded, size: TolbaSizes.iconMd),
-                    visualDensity: VisualDensity.compact,
                     style: IconButton.styleFrom(
                       foregroundColor: Theme.of(context).colorScheme.error,
                     ),
@@ -959,7 +966,8 @@ class _HistoryJobCard extends StatelessWidget {
                     size: TolbaSizes.iconMd,
                     color: Theme.of(context).colorScheme.error,
                   ),
-                  visualDensity: VisualDensity.compact,
+                ),
+                  ],
                 ),
               ],
             ),

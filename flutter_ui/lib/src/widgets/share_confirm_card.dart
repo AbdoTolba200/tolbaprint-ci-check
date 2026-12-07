@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../models/quick_print.dart';
+import 'printer_card.dart';
+import 'printer_location_widgets.dart';
 import 'bidi_text.dart';
 
 /// 50.3: one confirm card for a shared file. File name, page count, the
@@ -61,6 +63,26 @@ class ShareConfirmCard extends StatelessWidget {
                     ? data.printerName
                     : quickPrintText(l, 'noPrinter'),
                 key: const Key('share-printer')),
+            // 50.31: two printers of the same model look identical by name, so
+            // the confirm step carries the photo and the note that tell them
+            // apart. Nothing is drawn when the app has no default printer.
+            if (data.printer != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  PrinterVisual(printer: data.printer!, size: 44),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PrinterNoteLine(
+                      note: data.printer!.notes,
+                      localeName: l,
+                      emphasis: true,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (printerAction != null) ...[
               const SizedBox(height: 8),
               Align(

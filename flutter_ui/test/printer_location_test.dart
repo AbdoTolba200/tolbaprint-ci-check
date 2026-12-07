@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/printer_location.dart';
+import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_location_widgets.dart';
 
 Widget wrap(Widget c) => MaterialApp(home: Scaffold(body: c));
@@ -93,5 +97,63 @@ void main() {
     await t.tap(find.byKey(const Key('location-allow')));
     await t.pumpAndSettle();
     expect(r, isTrue);
+  });
+
+  // Row 50.31: same vendor, same model, same name. The photo and the note are
+  // the only things that tell the two cards apart, so both are asserted here.
+  group('row 31: two printers of the same model are told apart', () {
+    PrinterSummaryVm vm(String id, String photo, String note) =>
+        PrinterSummaryVm(
+          id: id,
+          displayName: 'طابعة المكتب',
+          vendor: 'HP',
+          model: 'LaserJet 400',
+          family: 'laser',
+          imageUrl: '',
+          imageAssetKey: photo,
+          onlineState: 'ONLINE',
+          readinessState: 'READY',
+          confidenceLabel: 'مؤكد',
+          confidenceScore: 1,
+          connectionKind: 'network',
+          primaryProtocol: 'ipp',
+          ipAddress: '192.168.1.20',
+          lastSeenText: 'الآن',
+          hasConsumables: false,
+          hasTrayData: false,
+          hasLiveStatus: true,
+          catalogMatchType: '',
+          catalogMatchConfidence: 0,
+          catalogDisplayLabel: '',
+          visualRepresentative: false,
+          notes: note,
+        );
+
+    Widget cards() => MaterialApp(
+          theme: buildTolbaTheme(Brightness.light),
+          locale: const Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(children: [
+                PrinterCard(
+                    printer: vm('a', 'photo-pixma', 'غرفة 204، الدور الثاني')),
+                PrinterCard(
+                    printer: vm('b', 'label-thermal', 'الرف الثاني، المخزن')),
+              ]),
+            ),
+          ),
+        );
+
+    testWidgets('the photo and the note differ, so the cards do', (t) async {
+      await t.pumpWidget(cards());
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('printer-image-frame')), findsNWidgets(2));
+      expect(find.byIcon(Icons.photo_camera_front_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.receipt_long_rounded), findsOneWidget);
+      expect(find.textContaining('غرفة 204'), findsOneWidget);
+      expect(find.textContaining('الرف الثاني'), findsOneWidget);
+    });
   });
 }

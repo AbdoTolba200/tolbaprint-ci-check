@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
+import '../models/arrival_hold.dart';
 import '../models/job_group_status.dart';
 import '../navigation/app_destinations.dart';
 import '../models/brain_models.dart';
@@ -80,6 +81,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// that a check landed or failed, so the card re-reads `getCatalogInfo`
   /// itself. Incremented once per event.
   final ValueNotifier<int> catalogRefreshTick = ValueNotifier<int>(0);
+
+  /// 50.18: bumped when the printer facts may have changed under the capability
+  /// summary cards (a discovery sweep finished). The card reads its sentence
+  /// again on this, so a rescan cannot leave the previous capabilities on
+  /// screen for the user to act on.
+  final ValueNotifier<int> capabilityTick = ValueNotifier<int>(0);
 
   /// The last `undo_hold_failed` event: {holdId, failureCode}. A hold that fails
   /// while dispatching announces itself here; the card refreshes on it instead of
@@ -854,6 +861,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
 
+    // 50.18: a sweep is exactly when capabilities can change, so the summary
+    // cards are told to regenerate instead of keeping the old sentence.
+    capabilityTick.value++;
     await _tick();
   }
 
@@ -1854,6 +1864,82 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'releasePrintJob',
         {'jobId': jobId},
+      );
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Spec 50.32: asks the host to hold one job until the condition the user
+  /// stated. The host reports the signals it sees; the app decides and claims
+  /// the send, so a held job never moves on a guess. Returns the hold id the
+  /// host took, or null when it took none - a missing hold is never reported as
+  /// a hold.
+  Future<String?> holdJobUntilCondition({
+    required String jobId,
+    required HoldCondition condition,
+    Duration timeout = const Duration(hours: 2),
+  }) async {
+    if (kIsWeb || jobId.isEmpty || !condition.isExplicit) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'holdJobUntilCondition',
+        <String, dynamic>{
+          'jobId': jobId,
+          'holdKind': condition.kind.name,
+          if (condition.value.isNotEmpty) 'holdValue': condition.value,
+          if (condition.at != null)
+            'holdAt': condition.at!.toUtc().toIso8601String(),
+          'holdTimeoutMinutes': timeout.inMinutes,
+        },
+      );
+      final id = raw?['holdId']?.toString() ?? '';
+      return id.isEmpty ? null : id;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Spec 50.37: the app claims the send for a hold whose condition was met.
+  /// True only when the host accepted the claim, so a release that was refused
+  /// is never counted as a send.
+  Future<bool> releaseHeldJob(String holdId, {String reason = ''}) async {
+    if (kIsWeb || holdId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'releaseHeldJob',
+        <String, dynamic>{
+          'holdId': holdId,
+          if (reason.isNotEmpty) 'holdReason': reason,
+        },
+      );
+      return raw != null && raw['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Spec 50.35: the user cancelled a held job. True only when the host dropped
+  /// the hold, so the app does not show a cancel the queue still holds.
+  Future<bool> cancelHeldJob(String holdId) async {
+    if (kIsWeb || holdId.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'cancelHeldJob',
+        {'holdId': holdId},
       );
       return raw != null && raw['ok'] == true;
     } on MissingPluginException {
@@ -4309,6 +4395,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// `suggestSettings` for the current printer. Short budget: the setup screen
   /// never waits on it.
   Future<SuggestionVm> suggestPrintSettings(String printerId) async {
+    // 50.42: the one chokepoint for the setting. With suggestions switched off
+    // the host is not asked at all, and the answer says why instead of looking
+    // like a host that simply had nothing. Every caller goes through here, so
+    // no screen can bypass the switch later.
+    if (!_settings.suggestionsEnabled) return const SuggestionVm.disabled();
     final args = <String, dynamic>{'printerId': printerId, ..._documentHints()};
     final raw = await _brainCall('suggestSettings', args, 4);
     return raw == null ? const SuggestionVm.none() : SuggestionVm.fromMap(raw);
@@ -4577,80 +4668,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> saveAppSettings(Map<String, dynamic> patch) async {
     if (kIsWeb) return;
-    _settings = _settings.copyWith(
-      aiProvider: (patch['aiProviderId'] as String?) ?? _settings.aiProvider,
-      aiEnabled: (patch['aiEnabled'] as bool?) ?? _settings.aiEnabled,
-      ippJobPollingEnabled: (patch['ippJobPollingEnabled'] as bool?) ??
-          _settings.ippJobPollingEnabled,
-      eventNotificationsEnabled:
-          (patch['eventNotificationsEnabled'] as bool?) ??
-              _settings.eventNotificationsEnabled,
-      ippAllowSelfSignedTls: (patch['ippAllowSelfSignedTls'] as bool?) ??
-          _settings.ippAllowSelfSignedTls,
-      snmpEnabled: (patch['snmpEnabled'] as bool?) ?? _settings.snmpEnabled,
-      snmpCommunity:
-          (patch['snmpCommunity'] as String?) ?? _settings.snmpCommunity,
-      lanDiscoveryEnabled: (patch['lanDiscoveryEnabled'] as bool?) ??
-          _settings.lanDiscoveryEnabled,
-      mdnsEnabled: (patch['mdnsEnabled'] as bool?) ?? _settings.mdnsEnabled,
-      vendorFallbackEnabled: (patch['vendorFallbackEnabled'] as bool?) ??
-          _settings.vendorFallbackEnabled,
-      askBeforePrinting:
-          (patch['askBeforePrinting'] as bool?) ?? _settings.askBeforePrinting,
-      suggestionsEnabled: (patch['suggestionsEnabled'] as bool?) ??
-          _settings.suggestionsEnabled,
-      useLastSettings:
-          (patch['useLastSettings'] as bool?) ?? _settings.useLastSettings,
-      saveRecentFiles:
-          (patch['saveRecentFiles'] as bool?) ?? _settings.saveRecentFiles,
-      privacyLogEnabled:
-          (patch['privacyLogEnabled'] as bool?) ?? _settings.privacyLogEnabled,
-      securityLockEnabled: (patch['securityLockEnabled'] as bool?) ??
-          _settings.securityLockEnabled,
-      foregroundFriendlyTasks: (patch['foregroundFriendlyTasks'] as bool?) ??
-          _settings.foregroundFriendlyTasks,
-      quickTextTemplate: (patch['quickTextTemplate'] as String?) ??
-          _settings.quickTextTemplate,
-      costCurrency:
-          (patch['costCurrency'] as String?) ?? _settings.costCurrency,
-      paperCostPerSheet: (patch['paperCostPerSheet'] as num?)?.toDouble() ??
-          _settings.paperCostPerSheet,
-      pageCost: (patch['pageCost'] as num?)?.toDouble() ?? _settings.pageCost,
-      colorSurchargePerPage:
-          (patch['colorSurchargePerPage'] as num?)?.toDouble() ??
-              _settings.colorSurchargePerPage,
-      tonerCostPerPercent: (patch['tonerCostPerPercent'] as num?)?.toDouble() ??
-          _settings.tonerCostPerPercent,
-      // Row 18.1: the switch is tri-state on the host too, so a patch that
-      // omits it must not look like an explicit off.
-      costEstimationEnabled: patch.containsKey('costEstimationEnabled')
-          ? patch['costEstimationEnabled'] as bool?
-          : _settings.costEstimationEnabled,
-      paperCostByType: patch.containsKey('paperCostByType')
-          ? parsePaperCostByType(patch['paperCostByType'])
-          : _settings.paperCostByType,
-      themeMode: (patch['darkMode'] as bool?) == null
-          ? null
-          : ((patch['darkMode'] as bool) ? ThemeMode.dark : ThemeMode.light),
-    );
-    _scheduleNotify();
+    // The patch is deliberately NOT applied to the bridge's own copy before the
+    // host answers. It used to be, so a refused save left the bridge claiming a
+    // value the host never stored: the switch on screen rolled back, but the
+    // bridge's copy did not, and opening Settings again showed the refused
+    // value. The copy now moves only on a confirmed answer; an answer that
+    // never comes keeps the old value and says so.
+    final before = _settings;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'saveAppSettings', patch);
       if (raw != null) {
         // previous: an omitted languageCode/webService key must not reset the
-        // last known values (M1/M6).
-        _settings = AppSettingsVm.fromMap(raw, previous: _settings);
+        // last known values (M1/M6). It is the copy from before this save, so
+        // nothing the host did not answer with is taken as stored.
+        _settings = AppSettingsVm.fromMap(raw, previous: before);
         final webFromSettings = _settings.webService;
         if (webFromSettings != null) {
           _webService = webFromSettings;
         }
-        _scheduleNotify();
+      } else {
+        _settings = before;
+        bootstrapMessage = 'Could not save settings: the host answered nothing';
       }
     } catch (e) {
+      _settings = before;
       bootstrapMessage = 'Could not save settings: $e';
-      _scheduleNotify();
     }
+    _scheduleNotify();
   }
 
   /// Row 20.2: saves the network scan settings and reports what the host

@@ -76,6 +76,10 @@ class _SuggestionLineState extends State<SuggestionLine> with DialectRebuild<Sug
       return;
     }
     if (!mounted) return;
+    // 50.42: the switch is enforced in the bridge, which answers disabled
+    // without asking the host. Disabled is treated exactly like none: the setup
+    // stays at the printer's defaults and nothing is drawn.
+    if (s.disabled) return;
     if (s.ok && s.docKind.isNotEmpty) widget.onDocKind?.call(s.docKind);
     if (!s.hasValues) return;
     final current = widget.readCurrent();

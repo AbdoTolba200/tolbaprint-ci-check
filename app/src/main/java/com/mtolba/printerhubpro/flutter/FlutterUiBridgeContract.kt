@@ -238,6 +238,39 @@ object FlutterUiBridgeContract {
         const val FAILED = "FAILED"
         const val UNKNOWN_HOLD = "UNKNOWN_HOLD"
     }
+    // ---- Spec 50.32-50.37: "print when I arrive" ----
+    // The app states one condition (a Wi-Fi network, a place, or a clock time).
+    // The host reports the signals it can see; the app decides and claims the
+    // send, so a held job never moves on a guess. The kind and state strings are
+    // the Dart HoldKind and HoldStatus enum names, spelled once here so neither
+    // side invents its own.
+    const val METHOD_HOLD_JOB_UNTIL_CONDITION = "holdJobUntilCondition"
+    const val METHOD_RELEASE_HELD_JOB = "releaseHeldJob"
+    const val METHOD_CANCEL_HELD_JOB = "cancelHeldJob"
+
+    /** Host to app, on the events channel: a signal the app's held condition may match. */
+    const val EVENT_TYPE_HOLD_SIGNAL = "hold_signal"
+
+    const val ARG_HOLD_ID = "holdId"
+    const val ARG_HOLD_KIND = "holdKind"
+    const val ARG_HOLD_VALUE = "holdValue"
+    const val ARG_HOLD_AT = "holdAt"
+    const val ARG_HOLD_TIMEOUT_MINUTES = "holdTimeoutMinutes"
+
+    object HoldKinds {
+        const val NETWORK = "network"
+        const val PLACE = "place"
+        const val TIME = "time"
+    }
+
+    object HoldStates {
+        const val WAITING = "waiting"
+        const val SENDING = "sending"
+        const val NEEDS_DECISION = "needsDecision"
+        const val CANCELED = "canceled"
+        const val SENT = "sent"
+    }
+
     // Phase 61a: platform document scanner (GMS). isDocumentScannerAvailable gates the entry point.
     const val METHOD_IS_DOCUMENT_SCANNER_AVAILABLE = "isDocumentScannerAvailable"
     const val METHOD_SCAN_DOCUMENT_WITH_CAMERA = "scanDocumentWithCamera"

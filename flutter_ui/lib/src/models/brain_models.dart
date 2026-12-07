@@ -250,10 +250,12 @@ class SuggestionVm {
     this.refusals = const <RefusalVm>[],
     this.overwriteAsk = const OverwriteAskVm.none(),
     this.answer = '',
+    this.disabled = false,
   });
 
   const SuggestionVm.none()
       : ok = false,
+        disabled = false,
         values = const <String, String>{},
         reason = '',
         docKind = '',
@@ -263,6 +265,25 @@ class SuggestionVm {
         answer = '';
 
   final bool ok;
+
+  /// 50.42: the user switched suggestions off in Settings, so the bridge
+  /// answered without asking the host. Kept apart from [SuggestionVm.none] on
+  /// purpose - a caller must be able to tell "you turned this off" from "the
+  /// host had nothing to suggest", or the next caller draws the wrong thing.
+  final bool disabled;
+
+  /// The answer when suggestions are switched off: no values, and a flag that
+  /// says why it is empty.
+  const SuggestionVm.disabled()
+      : ok = false,
+        disabled = true,
+        values = const <String, String>{},
+        reason = '',
+        docKind = '',
+        clarification = const ClarificationVm.none(),
+        refusals = const <RefusalVm>[],
+        overwriteAsk = const OverwriteAskVm.none(),
+        answer = '';
 
   /// Only keys in [kSuggestionKeys] and [kRequestExtraKeys], only non-empty
   /// strings.

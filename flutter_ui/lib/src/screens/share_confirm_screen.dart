@@ -8,6 +8,8 @@ import '../models/app_models.dart';
 import '../models/quick_print.dart';
 import '../navigation/app_destinations.dart';
 import '../widgets/banner.dart';
+import '../widgets/printer_card.dart';
+import '../widgets/printer_location_widgets.dart';
 import '../widgets/share_confirm_card.dart';
 import 'print_confirm_screen.dart';
 
@@ -73,6 +75,9 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
     if (_working) return;
     final printers = _bridge.printers;
     if (printers.isEmpty) return;
+    // 50.29: the row carries the same photo and note as the printer card, so
+    // the choice is made on what tells two printers apart, not on the IP.
+    final locale = Localizations.localeOf(context).languageCode;
     final chosen = await showModalBottomSheet<PrinterSummaryVm>(
       context: context,
       showDragHandle: true,
@@ -93,12 +98,10 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
                 shrinkWrap: true,
                 children: [
                   for (final p in printers)
-                    ListTile(
+                    PrinterPickTile(
                       key: Key('share-pick-${p.id}'),
-                      leading: const Icon(Icons.print_outlined),
-                      title: BidiText(p.displayName),
-                      subtitle: p.ipAddress.isEmpty ? null : BidiText(p.ipAddress),
-                      trailing: p.isDefault ? const Icon(Icons.push_pin_rounded) : null,
+                      printer: p,
+                      localeName: locale,
                       onTap: () => Navigator.of(sheetContext).pop(p),
                     ),
                 ],
@@ -136,6 +139,7 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
       fileName: loaded ? preview.fileName : (_pending?.fileName ?? ''),
       pages: loaded && preview.totalPages > 0 ? preview.totalPages : null,
       printerName: _defaultPrinter?.displayName ?? '',
+      printer: _defaultPrinter,
       settingsSummary: summary,
     );
   }
@@ -295,6 +299,43 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+
+/// 50.29: one row of the printer picker. Two printers of the same vendor and
+/// model share a name, so the row shows the photo and the note the printer card
+/// shows; name and IP alone leave the user guessing at the exact moment the
+/// choice is made. The pin still marks the app's default, and the whole row is
+/// the tap target.
+class PrinterPickTile extends StatelessWidget {
+  const PrinterPickTile({
+    super.key,
+    required this.printer,
+    required this.localeName,
+    required this.onTap,
+  });
+
+  final PrinterSummaryVm printer;
+  final String localeName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      leading: PrinterVisual(printer: printer, size: 40),
+      title: BidiText(printer.displayName),
+      subtitle: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (printer.ipAddress.isNotEmpty) BidiText(printer.ipAddress),
+          PrinterNoteLine(note: printer.notes, localeName: localeName),
+        ],
+      ),
+      trailing: printer.isDefault ? const Icon(Icons.push_pin_rounded) : null,
     );
   }
 }

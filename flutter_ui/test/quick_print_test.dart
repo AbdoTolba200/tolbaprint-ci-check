@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/quick_print.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/share_confirm_card.dart';
 
@@ -56,5 +59,131 @@ void main() {
     await t.tap(find.byKey(const Key('share-print')), warnIfMissed: false);
     expect(printed, 0);
     expect(find.text('لا توجد طابعة افتراضية، اختر طابعة أولًا'), findsOneWidget);
+  });
+
+  // Row 50.31: the photo and the note have to be on the confirm step itself,
+  // before the job is sent - not only on the printer card the user left.
+  PrinterSummaryVm vm(String photo, String note) => PrinterSummaryVm(
+        id: 'p1',
+        displayName: 'HP LaserJet 400',
+        vendor: 'HP',
+        model: 'LaserJet 400',
+        family: 'laser',
+        imageUrl: '',
+        imageAssetKey: photo,
+        onlineState: 'ONLINE',
+        readinessState: 'READY',
+        confidenceLabel: 'مؤكد',
+        confidenceScore: 1,
+        connectionKind: 'network',
+        primaryProtocol: 'ipp',
+        ipAddress: '192.168.1.20',
+        lastSeenText: 'الآن',
+        hasConsumables: false,
+        hasTrayData: false,
+        hasLiveStatus: true,
+        catalogMatchType: '',
+        catalogMatchConfidence: 0,
+        catalogDisplayLabel: '',
+        visualRepresentative: false,
+        notes: note,
+      );
+
+  testWidgets('row 31: the confirm step shows the printer photo and note',
+      (t) async {
+    await t.pumpWidget(h(
+        ShareConfirm(
+            fileName: 'a.pdf',
+            pages: 10,
+            printerName: 'HP LaserJet 400',
+            settingsSummary: 'A4',
+            printer: vm('photo-pixma', 'غرفة 204، الدور الثاني')),
+        () {},
+        () {}));
+    expect(find.byKey(const Key('printer-image-frame')), findsOneWidget);
+    expect(find.byIcon(Icons.photo_camera_front_rounded), findsOneWidget);
+    expect(find.byKey(const Key('printer-note-line')), findsOneWidget);
+    expect(find.textContaining('غرفة 204'), findsOneWidget);
+
+    await t.pumpWidget(h(
+        const ShareConfirm(
+            fileName: 'a.pdf',
+            pages: 10,
+            printerName: 'HP LaserJet 400',
+            settingsSummary: ''),
+        () {},
+        () {}));
+    expect(find.byKey(const Key('printer-image-frame')), findsNothing);
+    expect(find.byKey(const Key('printer-note-line')), findsNothing);
+  });
+
+  // Row 50.7, the timing half. This measures the DART path only: the second tap
+  // on the confirm card, then the two bridge calls the screen makes for it, on a
+  // host that answers immediately. It does not measure the five seconds the row
+  // is really about - opening a 10-page PDF and building the job on a device -
+  // and it must never be read as if it did. What it does catch is a path that
+  // starts waiting on itself: an added poll, a fixed delay, a timeout on the way.
+  testWidgets('row 7: a 10-page PDF reaches submitPrintPlan inside five seconds',
+      (t) async {
+    const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'confirmSharedFile':
+          return {
+            'hasSource': true,
+            'fileName': 'report.pdf',
+            'totalPages': 10,
+            'pageRange': 'All',
+          };
+        case 'submitPrintPlan':
+          return {'ok': true, 'jobId': 'j1'};
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final bridge = TolbaBridge();
+    var printed = 0;
+    final watch = Stopwatch()..start();
+
+    await t.pumpWidget(h(
+        const ShareConfirm(
+            fileName: 'report.pdf',
+            pages: 10,
+            printerName: 'HP LaserJet 400',
+            settingsSummary: 'A4'),
+        () => printed++,
+        () {}));
+    await t.tap(find.byKey(const Key('share-print')));
+    await t.pump();
+    expect(printed, 1, reason: 'step two is one tap, and it is the tap');
+
+    final opened = await bridge.confirmSharedFile();
+    expect(opened.ok, isTrue);
+    final result = await bridge.submitPrintPlan(
+      printerId: 'p1',
+      copies: 1,
+      protocol: 'ipp',
+      orientation: 'portrait',
+      paperSize: 'A4',
+      paperSource: 'tray1',
+      colorMode: 'mono',
+      duplexMode: 'simplex',
+      scalingMode: 'fit',
+      mediaType: 'plain',
+      pageRange: '1-10',
+    );
+    watch.stop();
+
+    expect(result['ok'], isTrue);
+    expect(calls, containsAllInOrder(['confirmSharedFile', 'submitPrintPlan']));
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)),
+        reason: 'Dart path only: ${watch.elapsedMilliseconds} ms on a fake host');
   });
 }

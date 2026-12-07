@@ -1580,8 +1580,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         ((keyStatus?.hasKey ?? false) || (keyStatus?.unreadable ?? false)) && !_clearingKey;
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
-        foregroundColor: TolbaColors.error,
-        side: BorderSide(color: TolbaColors.error.withValues(alpha: 0.5)),
+        // 50.75: the brand red reads 3.60 on the light surface, under the 4.5
+        // floor a button label needs. The scheme's error is the measured one.
+        foregroundColor: Theme.of(context).colorScheme.error,
+        side: BorderSide(
+            color: Theme.of(context).colorScheme.error.withValues(alpha: 0.5)),
         minimumSize: const Size(0, TolbaSizes.buttonH),
       ),
       onPressed: canClear ? _clearKey : null,

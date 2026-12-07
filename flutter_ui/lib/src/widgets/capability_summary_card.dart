@@ -51,8 +51,33 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
       : widget.bridge.getPrinterCapabilities(widget.printerId);
 
   @override
+  void initState() {
+    super.initState();
+    // 50.18: the sentence is only true for the capabilities it was built from.
+    // A sweep that changed them makes the old sentence wrong, so the card
+    // follows the bridge's own signal and reads again instead of keeping the
+    // sentence the previous capabilities produced.
+    widget.bridge.capabilityTick.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.bridge.capabilityTick.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() => _f = _load());
+  }
+
+  @override
   void didUpdateWidget(CapabilitySummaryCard old) {
     super.didUpdateWidget(old);
+    if (old.bridge != widget.bridge) {
+      old.bridge.capabilityTick.removeListener(_reload);
+      widget.bridge.capabilityTick.addListener(_reload);
+    }
     if (old.printerId != widget.printerId) _f = _load();
   }
 

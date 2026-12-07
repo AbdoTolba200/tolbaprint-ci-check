@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/arrival_hold.dart';
 import 'package:tolbaprint_flutter_ui/src/models/failure_reroute.dart';
 import 'package:tolbaprint_flutter_ui/src/models/history_query.dart';
 import 'package:tolbaprint_flutter_ui/src/models/printer_location.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/discovery_results_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/job_history_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/arrival_hold_section.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/failure_reroute_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/history_tiles.dart';
@@ -122,4 +130,81 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  // Row 77: the main screens themselves at 200%, in both directions. An overflow
+  // fails the test in flutter_test, which is exactly what the row asks about:
+  // text that is cut off or elements that overlap. The TalkBack half of this row
+  // is stopped by the scope decision and is deliberately not tested here.
+  group('row 77: main screens at 200%', () {
+    const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+    setUp(() {
+      // An empty host: every read answers nothing, so the screens show their
+      // empty states instead of failing on a missing platform channel.
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async => null);
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    Future<void> pumpScreen(
+        WidgetTester t, Widget screen, TextDirection dir) async {
+      t.view.physicalSize = const Size(360, 740);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+        theme: buildTolbaTheme(Brightness.light),
+        locale: Locale(dir == TextDirection.rtl ? 'ar' : 'en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (c, w) => MediaQuery(
+          data: MediaQuery.of(c)
+              .copyWith(textScaler: const TextScaler.linear(2.0)),
+          child: Directionality(textDirection: dir, child: w!),
+        ),
+        home: Scaffold(body: screen),
+      ));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+    }
+
+    for (final dir in [TextDirection.rtl, TextDirection.ltr]) {
+      final name = dir == TextDirection.rtl ? 'rtl' : 'ltr';
+
+      testWidgets('discovery results at 200% $name', (t) async {
+        await pumpScreen(
+            t,
+            DiscoveryResultsScreen(bridge: TolbaBridge(), setSection: (_) {}),
+            dir);
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('job history at 200% $name', (t) async {
+        await pumpScreen(
+            t, JobHistoryScreen(bridge: TolbaBridge(), setSection: (_) {}), dir);
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('settings at 200% $name', (t) async {
+        await pumpScreen(
+            t,
+            SettingsScreen(
+              bridge: TolbaBridge(),
+              onSimpleModeChanged: (_) async {},
+              onReplayOnboarding: () {},
+              setSection: (_) {},
+            ),
+            dir);
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('diagnostics at 200% $name', (t) async {
+        await pumpScreen(t, DiagnosticsScreen(bridge: TolbaBridge()), dir);
+        expect(t.takeException(), isNull);
+      });
+    }
+  });
 }

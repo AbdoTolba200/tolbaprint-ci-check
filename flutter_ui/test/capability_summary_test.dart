@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/capability_summary.dart';
+import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/capability_summary_card.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 
 Map<String, dynamic> a(String id, String state, [String value = '', Map<String, dynamic> extra = const {}]) =>
     {'id': id, 'name': id, 'state': state, 'value': value, ...extra};
@@ -108,5 +113,86 @@ void main() {
     await t.pumpWidget(line({'attributes': [a('duplex', 'unknown')]}, 'y'));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('capsum-line')), findsNothing);
+  });
+
+  // Row 50.58: the row is about what the card shows, so this pumps the real
+  // PrinterCard and not the summary component on its own. The card reads its
+  // capabilities from the bridge, so the channel is answered here.
+  group('row 58: the printer card itself carries the line', () {
+    const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+    void answer(Map<String, dynamic>? caps) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getPrinterCapabilities') return caps;
+        return null;
+      });
+    }
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    PrinterSummaryVm vm(String id) => PrinterSummaryVm(
+          id: id,
+          displayName: 'طابعة $id',
+          vendor: 'HP',
+          model: 'LaserJet 400',
+          family: 'laser',
+          imageUrl: '',
+          imageAssetKey: '',
+          onlineState: 'ONLINE',
+          readinessState: 'READY',
+          confidenceLabel: 'مؤكد',
+          confidenceScore: 1,
+          connectionKind: 'network',
+          primaryProtocol: 'ipp',
+          ipAddress: '192.168.1.20',
+          lastSeenText: 'الآن',
+          hasConsumables: false,
+          hasTrayData: false,
+          hasLiveStatus: true,
+          catalogMatchType: '',
+          catalogMatchConfidence: 0,
+          catalogDisplayLabel: '',
+          visualRepresentative: false,
+        );
+
+    Widget card(String id) => MaterialApp(
+          theme: buildTolbaTheme(Brightness.light),
+          locale: const Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PrinterCard(
+                printer: vm(id),
+                actions: PrinterCardActions(bridge: TolbaBridge()),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('confirmed capabilities put the sentence on the card',
+        (t) async {
+      answer({
+        'attributes': [a('color', 'supported', 'Mono')]
+      });
+      await t.pumpWidget(card('p1'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('card-capsum-p1')), findsOneWidget);
+      expect(find.byKey(const Key('capsum-line')), findsOneWidget);
+      expect(find.textContaining('أبيض وأسود'), findsOneWidget);
+    });
+
+    testWidgets('nothing confirmed draws no line on the card', (t) async {
+      answer({
+        'attributes': [a('color', 'unknown')]
+      });
+      await t.pumpWidget(card('p2'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('capsum-line')), findsNothing);
+    });
   });
 }
