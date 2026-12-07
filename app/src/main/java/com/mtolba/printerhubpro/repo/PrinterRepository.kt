@@ -6691,8 +6691,24 @@ class PrinterRepository(
         val next = protocols.getOrNull(protocols.indexOf(failed) + 1)
         val failedWasEncrypted = failed == PrinterProtocol.IPP &&
             (runCatching { resolveIppEndpointConfig(printer) }.getOrNull()?.let { ippEndpointIsEncrypted(it) } ?: true)
-        return TransportFallbackPolicy.mayFallback(failedWasEncrypted, next, error)
+        // 10.3: the class gates the resend. It can only narrow what the policy allows, never widen it,
+        // because the flag it reads is derived from the policy's own pre-send rule (see failureClass).
+        return TransportFallbackPolicy.mayFallback(failedWasEncrypted, next, error) &&
+            failureClass(error).autoRetrySafe
     }
+
+    /**
+     * 10.3 Error Classification, wired at the retry decision. The class of a send failure, with the
+     * "may anything have reached the printer" fact taken from the rule the fallback policy already
+     * uses: only a provably pre-connect failure counts as nothing sent. Anything else is treated as
+     * possibly sent, so a timeout or a reset classifies as UNCERTAIN_OUTCOME instead of as a safe retry.
+     */
+    private fun failureClass(error: Throwable): com.mtolba.printerhubpro.printing.PrintErrorClass =
+        com.mtolba.printerhubpro.printing.PrintErrorClassifier.classify(
+            error,
+            error.message,
+            dataMayHaveBeenSent = !TransportFallbackPolicy.mayFallbackAfter(rootCause(error))
+        )
 
     private fun rootCause(error: Throwable): Throwable {
         var current = error

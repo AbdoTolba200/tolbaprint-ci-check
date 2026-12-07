@@ -707,7 +707,7 @@ pub fn evaluate(signals: &Signals) -> Verdict {
     if signals.lpd_acked {
         evidence.push(Evidence {
             layer: Layer::Protocol,
-            source: "LPD status probe 0x01 (read-only)".to_string(),
+            source: "LPD status probe 0x03 (send queue state, short, read-only)".to_string(),
             claim: "LPD answered the queue-status probe".to_string(),
             weight: 25,
             observed_at_ms: at,
@@ -2114,6 +2114,34 @@ mod tests {
         assert!(!built.lpd_acked);
         assert!(!built.raw_greeting_has_pjl);
         assert!(built.pjl_info_id_model.is_empty());
+    }
+
+    #[test]
+    fn s51_18_the_lpd_evidence_names_the_operation_the_probe_writes() {
+        // §51.18: verification may send only queries that produce no printing. The LPD probe
+        // writes RFC 1179 op 03 (send queue state, short) - never op 01, which is "print any
+        // waiting jobs" - and adaptive_probe's is_lpd_probe accepts only 03 and 04. The evidence
+        // line is what a user reads in the "why did this appear" panel, so it has to name the op
+        // that actually went on the wire. This label used to read "0x01 (read-only)", which names
+        // the one LPD operation the ladder refuses to send: the wire was right and the label
+        // contradicted it, which is the worst kind of defect to leave in an evidence panel.
+        let built = signals_from_probe(&probe(Some(AnswerContent::LpdAck(0))));
+        assert!(built.lpd_acked);
+        let verdict = evaluate(&built);
+        let lpd_source = verdict
+            .evidence
+            .iter()
+            .map(|item| item.source.clone())
+            .find(|source| source.contains("LPD"))
+            .expect("an LPD answer leaves an evidence line");
+        assert!(
+            lpd_source.contains("0x03"),
+            "the evidence must name the op the probe writes: {lpd_source}"
+        );
+        assert!(
+            !lpd_source.contains("0x01"),
+            "0x01 is print-any-waiting-jobs, the one op the ladder forbids: {lpd_source}"
+        );
     }
 
     #[test]

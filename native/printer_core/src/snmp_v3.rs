@@ -412,6 +412,244 @@ pub fn from_hex(text: &str) -> Vec<u8> {
     out
 }
 
+// ---------------------------------------------------------------- the exchange
+
+use crate::snmp_keys::{auth_parameter, localized_key, AuthProtocol};
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::Duration;
+
+pub const DEFAULT_PORT: i32 = 161;
+pub const IDENTITY_OIDS: [(&str, &str); 4] = [
+    ("sysDescr", "1.3.6.1.2.1.1.1.0"),
+    ("sysObjectID", "1.3.6.1.2.1.1.2.0"),
+    ("hrDeviceDescr", "1.3.6.1.2.1.25.3.2.1.3.1"),
+    ("prtGeneralPrinterName", "1.3.6.1.2.1.43.5.1.1.16.1"),
+];
+
+/// The credentials as the settings screen stores them. `is_usable` is the same test the Kotlin
+/// made: a user name, and either no auth or a passphrase of at least eight characters, which is the
+/// RFC 3414 minimum and the reason a short passphrase is refused before any network call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnmpV3Credentials {
+    pub user: String,
+    pub auth_protocol: AuthProtocol,
+    pub auth_passphrase: String,
+}
+
+impl Default for SnmpV3Credentials {
+    fn default() -> Self {
+        SnmpV3Credentials {
+            user: String::new(),
+            auth_protocol: AuthProtocol::None,
+            auth_passphrase: String::new(),
+        }
+    }
+}
+
+impl SnmpV3Credentials {
+    pub fn is_usable(&self) -> bool {
+        !self.user.trim().is_empty()
+            && (self.auth_protocol == AuthProtocol::None || self.auth_passphrase.chars().count() >= 8)
+    }
+}
+
+/// The result the bridge hands to Kotlin: the same four fields, the same reason strings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SnmpV3Result {
+    pub ok: bool,
+    pub engine_id: String,
+    pub values: Vec<(String, String)>,
+    pub reason: String,
+}
+
+impl SnmpV3Result {
+    pub fn value(&self, name: &str) -> String {
+        self.values
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    }
+}
+
+pub fn probe_result_json(result: &SnmpV3Result) -> Value {
+    let mut values = serde_json::Map::new();
+    for (name, value) in &result.values {
+        values.insert(name.clone(), Value::String(value.clone()));
+    }
+    json!({
+        "ok": result.ok,
+        "engineId": result.engine_id,
+        "values": Value::Object(values),
+        "reason": result.reason,
+    })
+}
+
+static NEXT_MSG_ID: AtomicI32 = AtomicI32::new(1);
+
+/// A message id per exchange, as the Kotlin took one from the clock. A counter keeps two probes in
+/// the same millisecond apart, which the clock-based id could not.
+fn next_msg_id() -> i32 {
+    NEXT_MSG_ID.fetch_add(1, Ordering::Relaxed) & 0x7FFF_FFFF
+}
+
+/// One request and its answer. An error is the exchange failing, which is what the Kotlin's
+/// runCatching caught; it is not the same thing as a device that answers with something unusable.
+fn exchange(
+    socket: &UdpSocket,
+    host: &str,
+    port: i32,
+    payload: &[u8],
+) -> Result<ParsedResponse, std::io::Error> {
+    socket.send_to(payload, (host, port as u16))?;
+    let mut buffer = [0u8; 2048];
+    let (length, _) = socket.recv_from(&mut buffer)?;
+    Ok(parse_response(&buffer[..length]))
+}
+
+/// The Kotlin's reason for a failed exchange names the exception class. Kept as the same string,
+/// because it is what the app shows: a timeout is "SocketTimeoutException", anything else on the
+/// socket is "IOException".
+fn exchange_failure(error: &std::io::Error) -> String {
+    let name = match error.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => "SocketTimeoutException",
+        _ => "IOException",
+    };
+    format!("SNMP v3 exchange failed: {name}")
+}
+
+/// Full exchange: discover the engine id, then read the identity OIDs.
+///
+/// The two steps are the Kotlin's: discovery is noAuthNoPriv with an empty engine id, because the
+/// localized key cannot exist before the engine id is known; the identity request then carries the
+/// key localized against that engine id and the HMAC over the message with the auth field zeroed.
+pub fn probe(host: &str, credentials: &SnmpV3Credentials, timeout_ms: i32, port: i32) -> SnmpV3Result {
+    if !credentials.is_usable() {
+        return SnmpV3Result {
+            reason: "SNMP v3 credentials incomplete".to_string(),
+            ..Default::default()
+        };
+    }
+    let timeout = timeout_ms.clamp(300, 5000) as u64;
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(socket) => socket,
+        Err(error) => {
+            return SnmpV3Result {
+                reason: exchange_failure(&error),
+                ..Default::default()
+            }
+        }
+    };
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(timeout)));
+
+    // Engine discovery: empty engine id, no auth, reportable.
+    let discovery_msg_id = next_msg_id();
+    let discovery_request = get_request(
+        discovery_msg_id,
+        &[],
+        0,
+        0,
+        &credentials.user,
+        &[],
+        false,
+        true,
+        &[],
+        discovery_msg_id,
+    );
+    let discovery = match exchange(&socket, host, port, &discovery_request) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return SnmpV3Result {
+                reason: exchange_failure(&error),
+                ..Default::default()
+            }
+        }
+    };
+    if discovery.engine_id.is_empty() {
+        return SnmpV3Result {
+            reason: "device did not return an engine id".to_string(),
+            ..Default::default()
+        };
+    }
+
+    let oids: Vec<String> = IDENTITY_OIDS
+        .iter()
+        .map(|(_, oid_text)| oid_text.to_string())
+        .collect();
+    let identity_msg_id = next_msg_id();
+    let authenticated =
+        credentials.auth_protocol != AuthProtocol::None && !discovery.engine_id.is_empty();
+    let localized = if authenticated {
+        localized_key(
+            &credentials.auth_passphrase,
+            &discovery.engine_id,
+            credentials.auth_protocol,
+        )
+    } else {
+        Vec::new()
+    };
+    let assemble = |auth_field: &[u8]| {
+        get_request(
+            identity_msg_id,
+            &discovery.engine_id,
+            discovery.engine_boots,
+            discovery.engine_time,
+            &credentials.user,
+            auth_field,
+            authenticated,
+            true,
+            &oids,
+            identity_msg_id,
+        )
+    };
+    let auth_field = if authenticated {
+        let zeroed = assemble(&[0u8; 12]);
+        let mut field = auth_parameter(credentials.auth_protocol, &localized, &zeroed);
+        field.resize(12, 0);
+        field
+    } else {
+        Vec::new()
+    };
+    let identity_request = assemble(&auth_field);
+
+    let response = match exchange(&socket, host, port, &identity_request) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return SnmpV3Result {
+                reason: exchange_failure(&error),
+                ..Default::default()
+            }
+        }
+    };
+
+    let mut values: Vec<(String, String)> = Vec::new();
+    for (name, oid_text) in IDENTITY_OIDS.iter() {
+        let value = response
+            .values
+            .iter()
+            .find(|(key, _)| key == oid_text)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default();
+        if !value.trim().is_empty() {
+            values.push((name.to_string(), value));
+        }
+    }
+    let reason = if !values.is_empty() {
+        String::new()
+    } else if response.is_report {
+        "device answered with a REPORT (check user/auth)".to_string()
+    } else {
+        "device answered without identity values".to_string()
+    };
+    SnmpV3Result {
+        ok: !values.is_empty(),
+        engine_id: hex(&discovery.engine_id),
+        values,
+        reason,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -726,5 +964,287 @@ mod tests {
         assert_eq!(from_hex("8000ff"), vec![0x80, 0x00, 0xff]);
         assert_eq!(from_hex(""), Vec::<u8>::new());
         assert_eq!(from_hex("zz"), Vec::<u8>::new());
+    }
+
+    // ------------------------------------------------------------ the exchange
+
+    use std::net::UdpSocket;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    struct FakeDevice {
+        port: u16,
+        handle: thread::JoinHandle<Vec<Vec<u8>>>,
+    }
+
+    /// A UDP device on loopback that answers each datagram with the next scripted reply, and hands
+    /// back every request it saw. `None` means "receive this one and say nothing".
+    fn spawn_device(replies: Vec<Option<Vec<u8>>>) -> FakeDevice {
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind the fake device");
+        let port = socket.local_addr().expect("local addr").port();
+        let handle = thread::spawn(move || {
+            let _ = socket.set_read_timeout(Some(Duration::from_millis(1200)));
+            let mut seen = Vec::new();
+            let mut buffer = [0u8; 4096];
+            for reply in replies {
+                match socket.recv_from(&mut buffer) {
+                    Ok((length, peer)) => {
+                        seen.push(buffer[..length].to_vec());
+                        if let Some(payload) = reply {
+                            let _ = socket.send_to(&payload, peer);
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            seen
+        });
+        FakeDevice { port, handle }
+    }
+
+    fn sha1_credentials() -> SnmpV3Credentials {
+        SnmpV3Credentials {
+            user: "monitor".to_string(),
+            auth_protocol: AuthProtocol::Sha1,
+            auth_passphrase: "maplesyrup".to_string(),
+        }
+    }
+
+    fn identity_response(values: &[(&str, &str)]) -> Vec<u8> {
+        response_with(0xA2, values)
+    }
+
+    /// Catches: a probe that reads the discovery answer and never asks for the identity OIDs, or
+    /// that keeps the BER OIDs instead of the four names the caller looks up by.
+    #[test]
+    fn probe_reads_the_identity_values_from_a_device_that_answers() {
+        let device = spawn_device(vec![
+            Some(response_with(0xA8, &[])),
+            Some(identity_response(&[
+                ("1.3.6.1.2.1.1.1.0", "Brother NC-8800W"),
+                ("1.3.6.1.2.1.43.5.1.1.16.1", "Office Printer"),
+            ])),
+        ]);
+        let result = probe("127.0.0.1", &sha1_credentials(), 1500, device.port as i32);
+        let seen = device.handle.join().expect("device thread");
+
+        assert!(result.ok, "reason={}", result.reason);
+        assert_eq!(result.reason, "");
+        assert_eq!(result.engine_id, "8000000001020304");
+        assert_eq!(result.value("sysDescr"), "Brother NC-8800W");
+        assert_eq!(result.value("prtGeneralPrinterName"), "Office Printer");
+        assert_eq!(result.values.len(), 2, "an absent OID is absent, not blank");
+        assert_eq!(seen.len(), 2, "discovery, then identity");
+    }
+
+    /// A reply with no engine id at all: the shape a v3 device sends before it is configured, and
+    /// the one case where the probe must stop rather than localize a key against nothing.
+    fn response_without_engine_id() -> Vec<u8> {
+        let pdu = tlv(
+            0xA2,
+            &[integer(5), integer(0), integer(0), sequence(&[])].concat(),
+        );
+        let scoped = sequence(&[octet_string_bytes(&[]), octet_string(""), pdu]);
+        let usm = sequence(&[
+            octet_string_bytes(&[]),
+            integer(0),
+            integer(0),
+            octet_string("monitor"),
+            octet_string_bytes(&[]),
+            octet_string_bytes(&[]),
+        ]);
+        sequence(&[
+            integer(3),
+            sequence(&[
+                integer(1),
+                integer(MAX_MSG_SIZE),
+                octet_string_bytes(&[0x04]),
+                integer(SECURITY_MODEL_USM),
+            ]),
+            octet_string_bytes(&usm),
+            scoped,
+        ])
+    }
+
+    /// Catches: a probe that goes on to the identity request with an empty engine id, where the
+    /// localized key cannot exist, and reports "no values" instead of what went wrong.
+    #[test]
+    fn probe_reports_a_device_that_returns_no_engine_id() {
+        let device = spawn_device(vec![Some(response_without_engine_id())]);
+        let result = probe("127.0.0.1", &sha1_credentials(), 1500, device.port as i32);
+        device.handle.join().expect("device thread");
+
+        assert!(!result.ok);
+        assert_eq!(result.reason, "device did not return an engine id");
+        assert_eq!(result.engine_id, "");
+    }
+
+    /// Catches: a REPORT on the identity request read as "the device has nothing", which hides a
+    /// credentials problem behind an empty result.
+    #[test]
+    fn probe_reports_a_report_on_the_identity_request() {
+        let device = spawn_device(vec![
+            Some(response_with(0xA8, &[])),
+            Some(response_with(0xA8, &[])),
+        ]);
+        let result = probe("127.0.0.1", &sha1_credentials(), 1500, device.port as i32);
+        device.handle.join().expect("device thread");
+
+        assert!(!result.ok);
+        assert_eq!(result.reason, "device answered with a REPORT (check user/auth)");
+    }
+
+    /// Catches: a GetResponse with no values being reported as a success with an empty map.
+    #[test]
+    fn probe_reports_a_device_that_answers_without_identity_values() {
+        let device = spawn_device(vec![
+            Some(response_with(0xA8, &[])),
+            Some(identity_response(&[])),
+        ]);
+        let result = probe("127.0.0.1", &sha1_credentials(), 1500, device.port as i32);
+        device.handle.join().expect("device thread");
+
+        assert!(!result.ok);
+        assert_eq!(result.reason, "device answered without identity values");
+    }
+
+    /// Catches: a short passphrase reaching the network, where it produces a REPORT that reads like
+    /// a device fault instead of a settings mistake.
+    #[test]
+    fn probe_refuses_incomplete_credentials_before_any_datagram() {
+        let device = spawn_device(vec![None]);
+        let credentials = SnmpV3Credentials {
+            user: "monitor".to_string(),
+            auth_protocol: AuthProtocol::Sha1,
+            auth_passphrase: "short".to_string(),
+        };
+        let result = probe("127.0.0.1", &credentials, 1000, device.port as i32);
+        let seen = device.handle.join().expect("device thread");
+
+        assert!(!result.ok);
+        assert_eq!(result.reason, "SNMP v3 credentials incomplete");
+        assert!(seen.is_empty(), "no datagram may leave the app for unusable credentials");
+    }
+
+    /// The Kotlin's exchange() never returned null: a silent device threw a SocketTimeoutException,
+    /// which the outer catch turned into this reason. So the "no response to engine discovery"
+    /// branch was unreachable there, and the port keeps the reason the app actually shows.
+    #[test]
+    fn probe_reports_a_timeout_as_the_same_reason_the_kotlin_did() {
+        let device = spawn_device(vec![None]);
+        let started = std::time::Instant::now();
+        let result = probe("127.0.0.1", &sha1_credentials(), 300, device.port as i32);
+        device.handle.join().expect("device thread");
+
+        assert!(!result.ok);
+        assert_eq!(result.reason, "SNMP v3 exchange failed: SocketTimeoutException");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "a silent device must not hang the probe"
+        );
+    }
+
+    /// Catches: an identity request whose auth field is not the HMAC of the zeroed message - a wrong
+    /// key, a wrong engine id, or the field computed over a message that already carried the zeros.
+    /// A printer answers such a request with a REPORT and the identity silently never arrives.
+    #[test]
+    fn the_identity_request_carries_a_verifiable_hmac_over_the_zeroed_message() {
+        let device = spawn_device(vec![
+            Some(response_with(0xA8, &[])),
+            Some(identity_response(&[("1.3.6.1.2.1.1.1.0", "Brother NC-8800W")])),
+        ]);
+        let credentials = sha1_credentials();
+        let result = probe("127.0.0.1", &credentials, 1500, device.port as i32);
+        let seen = device.handle.join().expect("device thread");
+        assert!(result.ok, "reason={}", result.reason);
+
+        let identity_request = seen.get(1).expect("the identity request");
+        let outer = read(identity_request, 0).expect("the request reads");
+        let parts = children(&outer.content);
+        let msg_id = integer_value(children(&parts[1].content).first());
+        let usm = children(&read(&parts[2].content, 0).expect("usm reads").content);
+        let on_the_wire = usm[4].content.clone();
+        assert_eq!(on_the_wire.len(), 12, "an auth parameter is twelve bytes");
+        assert!(on_the_wire.iter().any(|byte| *byte != 0), "not the zeroed field");
+
+        let scoped = children(&parts[3].content);
+        let pdu = scoped.last().expect("the PDU");
+        let request_id = integer_value(children(&pdu.content).first());
+
+        let oids: Vec<String> = IDENTITY_OIDS
+            .iter()
+            .map(|(_, oid_text)| oid_text.to_string())
+            .collect();
+        let zeroed = get_request(
+            msg_id,
+            &rfc_engine_id(),
+            2,
+            345,
+            "monitor",
+            &[0u8; 12],
+            true,
+            true,
+            &oids,
+            request_id,
+        );
+        let key = crate::snmp_keys::localized_key(
+            &credentials.auth_passphrase,
+            &rfc_engine_id(),
+            credentials.auth_protocol,
+        );
+        let expected = crate::snmp_keys::auth_parameter(credentials.auth_protocol, &key, &zeroed);
+        assert_eq!(
+            on_the_wire,
+            expected[..12].to_vec(),
+            "the field must be the HMAC of the zeroed message under the localized key"
+        );
+
+        // And a different passphrase gives a different field: this is what a printer checks, and a
+        // wrong key is the failure that is silent on the wire.
+        let other_key = crate::snmp_keys::localized_key("maple-syrup", &rfc_engine_id(), credentials.auth_protocol);
+        let other = crate::snmp_keys::auth_parameter(credentials.auth_protocol, &other_key, &zeroed);
+        assert_ne!(on_the_wire, other[..12].to_vec());
+    }
+
+    /// Catches: a noAuthNoPriv request that sets the auth flag over an empty field, which a v3
+    /// printer answers with a REPORT.
+    #[test]
+    fn no_auth_credentials_send_an_empty_auth_field_and_clear_the_flag() {
+        let device = spawn_device(vec![
+            Some(response_with(0xA8, &[])),
+            Some(identity_response(&[("1.3.6.1.2.1.1.1.0", "Brother NC-8800W")])),
+        ]);
+        let credentials = SnmpV3Credentials {
+            user: "monitor".to_string(),
+            auth_protocol: AuthProtocol::None,
+            auth_passphrase: String::new(),
+        };
+        let result = probe("127.0.0.1", &credentials, 1500, device.port as i32);
+        let seen = device.handle.join().expect("device thread");
+        assert!(result.ok, "reason={}", result.reason);
+
+        let outer = read(seen.get(1).expect("identity request"), 0).expect("reads");
+        let parts = children(&outer.content);
+        let usm = children(&read(&parts[2].content, 0).expect("usm reads").content);
+        assert_eq!(usm[4].content.len(), 0);
+        assert_eq!(children(&parts[1].content)[2].content[0], 0x04, "reportable only");
+    }
+
+    /// Catches: a discovery step that carries an engine id, an auth field or varbinds it cannot have
+    /// yet - and pins that the probe uses the ported writer rather than its own assembly.
+    #[test]
+    fn the_discovery_request_is_the_ported_writer_with_an_empty_engine_id() {
+        let device = spawn_device(vec![Some(response_with(0xA8, &[])), Some(identity_response(&[]))]);
+        let result = probe("127.0.0.1", &sha1_credentials(), 1500, device.port as i32);
+        let seen = device.handle.join().expect("device thread");
+        assert!(!result.ok, "this device returns an engine id but no values");
+
+        let discovery = seen.get(0).expect("the discovery request");
+        let outer = read(discovery, 0).expect("reads");
+        let parts = children(&outer.content);
+        let msg_id = integer_value(children(&parts[1].content).first());
+        let expected = get_request(msg_id, &[], 0, 0, "monitor", &[], false, true, &[], msg_id);
+        assert_eq!(discovery, &expected);
     }
 }

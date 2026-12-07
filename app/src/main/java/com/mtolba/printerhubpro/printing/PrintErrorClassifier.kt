@@ -28,6 +28,7 @@ object PrintErrorClassifier {
         val name = error?.javaClass?.simpleName.orEmpty()
         return when {
             error is PrintJobCanceledSignal -> PrintErrorClass.CANCELED_BY_USER
+            error is PrintOutcomeUncertainException -> PrintErrorClass.UNCERTAIN_OUTCOME
             "uncertain" in text -> PrintErrorClass.UNCERTAIN_OUTCOME
             name.contains("SSL") || name.contains("Certificate") || "handshake" in text || "certificate" in text -> PrintErrorClass.SECURITY
             name.contains("UnknownHost") || name.contains("NoRouteToHost") || "unreachable" in text || "no route" in text ->
