@@ -60,10 +60,12 @@ void main() {
     expect(order, ['captureStillPhoto', 'crop', 'readScreenText']);
   });
 
-  testWidgets('52.4: a code the table carries gets its explanation and next step', (tester) async {
+  testWidgets('52.4: a code the table carries gets its explanation and its steps', (tester) async {
     await _run(tester, _read('E03', 0.9));
     expect(find.byKey(const Key('faultRead.explanation')), findsOneWidget);
-    expect(find.byKey(const Key('faultRead.nextStep')), findsOneWidget);
+    // The panel draws numbered steps whenever the record carries them; nextStep is the fallback for a
+    // match with no steps at all, so asserting it here asserts a branch this record never reaches.
+    expect(find.byKey(const Key('faultRead.step.0')), findsOneWidget);
     expect(find.byKey(const Key('faultRead.unknown')), findsNothing);
   });
 
@@ -98,7 +100,12 @@ void main() {
     await _run(tester, _read('E03 Paper jam', 0.9));
     final explanation =
         tester.widget<Text>(find.byKey(const Key('faultRead.explanation'))).data ?? '';
-    final step = tester.widget<Text>(find.byKey(const Key('faultRead.nextStep'))).data ?? '';
+    final step = tester
+        .widget<Text>(find.descendant(
+          of: find.byKey(const Key('faultRead.step.0')),
+          matching: find.byType(Text),
+        ))
+        .data ?? '';
     expect(explanation.trim(), isNotEmpty);
     expect(step.trim(), isNotEmpty);
   });

@@ -29,15 +29,34 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
 
-def _parse_time(text):
-    if not text:
-        return None
+def _parse_time(value):
+    """A timestamp from a log line, in either shape the logs have carried, and which shape it was.
+
+    The harness writes ISO-8601 strings. The android run log has also carried epoch seconds as a
+    JSON number, and the first version of this function assumed every timestamp was a string: it
+    called .strip() on a float and the reporter died with AttributeError. Both shapes are read
+    here, and neither is coerced into the other's - a string is parsed by its own format, a number
+    is read as epoch seconds in UTC - because a str() would have made "1765000000.0" look like an
+    unparseable date instead of a number, and hidden the type change instead of reporting it.
+
+    Returns (datetime, kind) with kind one of "iso", "epoch" or None when nothing was readable.
+    """
+    if value is None or value == "":
+        return None, None
+    if isinstance(value, bool):
+        return None, None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.utcfromtimestamp(float(value)), "epoch"
+        except (OverflowError, OSError, ValueError):
+            return None, None
+    text = str(value)
     for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
         try:
-            return datetime.strptime(text.strip(), fmt)
+            return datetime.strptime(text.strip(), fmt), "iso"
         except ValueError:
             continue
-    return None
+    return None, None
 
 
 def read_results(path):
@@ -58,7 +77,7 @@ def read_results(path):
             continue
         suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
         for suite in suites:
-            suite_start = _parse_time(suite.get("timestamp"))
+            suite_start, _ = _parse_time(suite.get("timestamp"))
             for case in suite.findall("testcase"):
                 outcome, message = "passed", ""
                 for tag in ("failure", "error", "skipped"):
@@ -92,8 +111,11 @@ def read_log(path):
                 entry = json.loads(line)
             except ValueError:
                 continue
-            when = _parse_time(entry.get("ts") or entry.get("time") or "")
-            entries.append({"at": when, "text": line})
+            raw = entry.get("ts")
+            if raw is None:
+                raw = entry.get("time")
+            when, kind = _parse_time(raw)
+            entries.append({"at": when, "kind": kind, "text": line})
     return entries
 
 
@@ -135,6 +157,10 @@ def report(results, run_log=None, capture_dir=None, verbose=True):
         counts[test["outcome"]] = counts.get(test["outcome"], 0) + 1
     log = read_log(run_log)
     captures = read_capture(capture_dir)
+    kinds = {}
+    for entry in log:
+        kinds[entry["kind"]] = kinds.get(entry["kind"], 0) + 1
+    counts["log_timestamp_kinds"] = kinds
 
     if verbose:
         print("Instrumented run")
@@ -142,6 +168,13 @@ def report(results, run_log=None, capture_dir=None, verbose=True):
         print("  %d tests: %d passed, %d failed, %d errored, %d skipped, %d unreadable"
               % (counts["total"], counts["passed"], counts["failed"], counts["errored"],
                  counts["skipped"], counts["unreadable"]))
+        if log:
+            # Which shape the log's timestamps had, said out loud: a log that changes shape again
+            # should be visible in this line, not absorbed by a parse that guesses.
+            print("  run log: %d lines, timestamps %s"
+                  % (len(log), ", ".join("%s x%d" % (kind or "unreadable", n)
+                                         for kind, n in sorted(kinds.items(),
+                                                               key=lambda kv: str(kv[0])))))
         if counts["total"] == 0:
             print("  No test results found at %r. A suite that did not run is not a pass."
                   % results)

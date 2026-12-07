@@ -75,7 +75,16 @@ void main() {
       // The explanation on the screen is the table's own words for that code, not any text.
       final table = matchPrinterErrorText('E03').entry!;
       expect(tester.widget<Text>(find.byKey(const Key('faultRead.explanation'))).data, table.explanationAr.trim());
-      expect(tester.widget<Text>(find.byKey(const Key('faultRead.nextStep'))).data, table.nextStepAr.trim());
+      // The record carries steps, so the panel numbers them; the step's own words are the table's.
+      expect(
+        tester
+            .widget<Text>(find.descendant(
+              of: find.byKey(const Key('faultRead.step.0')),
+              matching: find.byType(Text),
+            ))
+            .data,
+        '1. ${table.stepsAr.first.trim()}',
+      );
       expect(find.byKey(const Key('faultRead.unknown')), findsNothing);
       expect(find.byKey(const Key('faultRead.retake')), findsOneWidget);
       // The raw-only reader view is replaced, not stacked under the panel.
