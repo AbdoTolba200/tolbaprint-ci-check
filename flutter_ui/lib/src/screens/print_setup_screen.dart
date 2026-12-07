@@ -261,7 +261,12 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
 
   /// Fills draft fields from a suggestion (or its undo). Draft only: nothing
   /// is submitted, the user still reviews and continues.
-  void _applySuggestedValues(Map<String, String> values) {
+  ///
+  /// [setup] is the payload the caller built the suggestion widget with - the
+  /// same one it hands to SuggestionLine/PrintRequestField. It is a parameter
+  /// and not read from a field because this method has no setup of its own: the
+  /// screen only ever holds the future, and the builder owns the resolved one.
+  void _applySuggestedValues(PrintSetupVm setup, Map<String, String> values) {
     setState(() {
       values.forEach((key, value) {
         switch (key) {
@@ -286,7 +291,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             // 6.34: the field holds what this printer accepts, not the app's own ceiling. A value
             // outside the reported range is pulled to the nearest end the printer named, so the
             // refusal happens here instead of at send after every other choice was made.
-            _copies = clampCopies(n, setup?.copiesMin, setup?.copiesMax);
+            _copies = clampCopies(n, setup.copiesMin, setup.copiesMax);
             widget.bridge.updatePrintDraftValue(key, _copies);
             return;
           default:
@@ -807,7 +812,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                         'duplexMode': _duplexMode,
                         'quality': _quality,
                       },
-                      onApply: _applySuggestedValues,
+                      onApply: (values) => _applySuggestedValues(setup, values),
                       onDocKind: _setDocKind,
                     ),
                   if (selectedPrinter != null)
@@ -825,7 +830,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                       },
                       supportsCopies: _isAvailable(setup.support['copies']),
                       supportsTray: _isAvailable(setup.support['tray']),
-                      onApply: _applySuggestedValues,
+                      onApply: (values) => _applySuggestedValues(setup, values),
                       onDocKind: _setDocKind,
                     ),
                   // Document + printer identity.
