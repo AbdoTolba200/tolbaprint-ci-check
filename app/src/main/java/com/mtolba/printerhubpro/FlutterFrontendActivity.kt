@@ -300,7 +300,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         } else {
             null
         }
-        requestNotificationPermissionOnce()
+        // Not at launch. A permission prompt on a cold start has no context: the user has not asked
+        // for anything yet, so "don't allow" is the reasonable answer and notifications are then off
+        // for good for a reason nobody understood. It is asked when a job is first submitted, where
+        // the answer means something - see requestNotificationPermissionOnce's callers.
         // USB printing needs the user's permission per device; the gate owns the request and its receiver.
         usbGate.register()
         // Model catalog: background download or 30-day refresh, only when due. Never on the print path.
@@ -756,6 +759,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_PLAN -> respondAsync(result) {
+                // The first job is where a notification means something: "your print finished" is the
+                // message this permission exists for. Asked here, once per install, never at launch.
+                requestNotificationPermissionOnce()
                 submitPrintPlan(call)
             }
 

@@ -168,7 +168,12 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     await _takeSharedFile();
     if (!mounted) return;
     setState(() {
-      _showOnboarding = !hasSeenOnboarding;
+      // A share pre-empts first-run, always. Someone who shares a document to this app has chosen
+      // it, with a file, and is waiting: a permission dialog and then onboarding in front of that
+      // is the worst first impression the app can make, at the exact moment a new user decides
+      // whether it works. The preview wins; onboarding waits for a session that is not a share,
+      // and hasSeenOnboarding is left alone so it still runs next time.
+      _showOnboarding = !hasSeenOnboarding && pendingSharedFile.value == null;
       _ready = true;
       // A document shared from another Android app is already prepared by
       // the native bridge; land directly in the real preview step after the

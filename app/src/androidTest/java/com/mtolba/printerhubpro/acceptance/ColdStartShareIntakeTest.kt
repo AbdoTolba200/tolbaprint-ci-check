@@ -43,24 +43,20 @@ class ColdStartShareIntakeTest {
     private val context: Context = instrumentation.targetContext
 
     /**
-     * First-run state is cleared before the share, and run 18 is why: the first attempt at this test
-     * failed with the screen saying "Allow TolbaPrint to send you notifications? | Allow | Don't
-     * allow", because the activity asks for POST_NOTIFICATIONS on its first launch and that dialog
-     * sits in front of everything. The simulator's own first-run step clears the same two things.
+     * A genuinely first launch, which is the case a new user is in.
      *
-     * This test is about where a share lands, not about first-run UX, so the permission is granted
-     * and onboarding is marked seen. That is a deliberate narrowing, and it is also a finding of its
-     * own: on a genuinely first-ever launch, a share lands on a permission dialog and then on
-     * onboarding before the preview - the one flow a new user is most likely to try first.
+     * This test used to clear first-run state instead, because run 18 failed here with the screen
+     * saying "Allow TolbaPrint to send you notifications? | Allow | Don't allow". That narrowing is
+     * gone: a share now pre-empts first-run - the preview comes first whatever the app's start-up
+     * state, and POST_NOTIFICATIONS is not requested at launch at all but when a job is first
+     * submitted. Onboarding is left unseen here on purpose, so this test fails if either of those
+     * ever comes back in front of a shared document.
      */
     @Before
-    fun clearFirstRunState() {
-        instrumentation.uiAutomation.executeShellCommand(
-            "pm grant " + context.packageName + " android.permission.POST_NOTIFICATIONS"
-        ).close()
+    fun aGenuinelyFirstLaunch() {
         context.getSharedPreferences("flutter_ui_prefs", Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("has_seen_onboarding", true)
+            .putBoolean("has_seen_onboarding", false)
             .commit()
     }
 

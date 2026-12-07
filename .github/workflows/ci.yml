@@ -416,6 +416,57 @@ jobs:
           done
       # A dependency download failure runs no tests at all. Zero executed tests must say so
       # in words: it is neither a pass nor a red suite, and it must never read as either.
+      - name: The failing tests, named in the run summary
+        # A failing test whose name and message exist only inside the job log is a failure nobody can
+        # read: the API answers 403 for a non-admin and the job page serves a truncated tail, so the
+        # one agent trying to fix 28 of them cannot see any of them. The step summary is on the run
+        # page, needs no rights, and survives the run. It writes the count and every failing test
+        # with its own message, which is the difference between "red" and "28 things to fix".
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+          total = failed = skipped = 0
+          rows = []
+          for path in files:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as error:
+                  rows.append(('(unreadable result file)', path, str(error)))
+                  continue
+              for case in root.iter('testcase'):
+                  total += 1
+                  for child in case:
+                      if child.tag in ('failure', 'error'):
+                          failed += 1
+                          message = (child.get('message') or child.text or '').strip()
+                          rows.append((case.get('classname', ''), case.get('name', ''), message))
+                      elif child.tag == 'skipped':
+                          skipped += 1
+
+          out = ['## Kotlin unit tests: %d tests, %d failed, %d skipped' % (total, failed, skipped), '']
+          if not rows:
+              out.append('No failing test. %d result file(s) read.' % len(files))
+          else:
+              out.append('| class | test | message |')
+              out.append('|---|---|---|')
+              for klass, name, message in rows:
+                  flat = ' '.join(message.split())[:400].replace('|', '\\|')
+                  out.append('| %s | %s | %s |' % (klass.rsplit('.', 1)[-1], name, flat))
+
+          summary = os.environ.get('GITHUB_STEP_SUMMARY')
+          if not summary:
+              print('\n'.join(out))
+          else:
+              with open(summary, 'a', encoding='utf-8') as handle:
+                  handle.write('\n'.join(out) + '\n')
+          print('\n'.join(out))
+          PY
+
       - name: Fail loudly when no Kotlin test executed
         if: always()
         run: |
