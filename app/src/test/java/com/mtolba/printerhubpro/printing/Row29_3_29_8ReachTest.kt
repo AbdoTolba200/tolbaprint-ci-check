@@ -15,9 +15,8 @@ import org.robolectric.annotation.Config
  *  - 29.3: PrintDecisionInputs.snapshot is the one place a stored PrinterDevice becomes a
  *    PrinterSnapshot (PrintDecisionEngine.kt:739 says so), and it is called at
  *    PrinterRepository.kt:486, :502, :675, :775 and FlutterFrontendActivity.kt:2513.
- *  - 29.8: PrintOrchestrator.plan is called at PrintPlanService.kt:90, from
- *    PrintPlanService.build, from PrinterRepository.planPrintTarget (:503), from the channel
- *    handlers.
+ *  - 29.8: PrintOrchestrator.plan is called at PrintPlanService.kt:90 inside PrintPlanService.build,
+ *    which PrinterRepository.planPrintTarget calls at :503 (the function itself starts at :491).
  *
  * What each test does NOT cover:
  *  - 29.3: the printer's own answers. This proves the mapping from stored fields into the
@@ -50,9 +49,13 @@ class Row29_3_29_8ReachTest {
         val s = PrintDecisionInputs.snapshot(printer(), nowMs = 5_000L)
         assertEquals("p1", s.printerId)
         assertEquals("HP LaserJet Pro", s.displayName)
-        assertEquals(2, s.supportedMediaSizes.size)
-        assertTrue(s.supportedMediaSizes.any { it.equals("A4", ignoreCase = true) })
-        assertTrue(s.supportedMediaSizes.any { it.equals("LETTER", ignoreCase = true) })
+        // supportedMediaSizes is nullable on the snapshot: null is "the printer did not say", which
+        // is not the same as an empty list. This device did say, so the size assertion still fails
+        // if the mapping stops carrying it.
+        val sizes = s.supportedMediaSizes ?: emptyList()
+        assertEquals(2, sizes.size)
+        assertTrue(sizes.any { it.equals("A4", ignoreCase = true) })
+        assertTrue(sizes.any { it.equals("LETTER", ignoreCase = true) })
         // Nothing was reported about supplies, so nothing is claimed: an empty list, not a zero level.
         assertTrue(s.supplies.isEmpty())
     }

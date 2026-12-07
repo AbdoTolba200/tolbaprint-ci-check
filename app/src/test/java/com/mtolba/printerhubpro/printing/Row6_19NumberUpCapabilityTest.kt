@@ -10,7 +10,9 @@ import org.junit.Test
  * Row 6.19 route 1: n-up comes from what the printer advertised, and silence is not a refusal.
  *
  * The chain this guards: number-up-supported is requested and parsed by the engine, stamped into the
- * printer's capability record, read back here, and used to gate the picker and the validator. A printer
+ * printer's capability record, read back here, and used to gate the picker and the validator. The parse
+ * answers with the list itself (numberUpFrom), and the whole-layout read carries the same list as
+ * Layout.numberUp; this file used to read one as the other, which is what stopped it compiling. A printer
  * that said nothing must read as "the app cannot tell", never as "this printer refuses n-up" - the same
  * absent-is-not-zero rule the margins row was about, in a new place.
  */
@@ -20,16 +22,17 @@ class Row6_19NumberUpCapabilityTest {
 
     @Test
     fun `the advertised values are kept exactly as reported`() {
-        val layout = IppLayoutCapabilities.numberUpFrom(
+        // numberUpFrom answers with the list itself; the same rule fills Layout.numberUp when the whole
+        // layout is read (IppLayoutCapabilities.from, :53), so this pins the parse both ways round.
+        val numberUp = IppLayoutCapabilities.numberUpFrom(
             attrs("number-up-supported" to "1, 2, 4, 6, 9, 16")
         )
-        assertEquals(listOf(1, 2, 4, 6, 9, 16), layout.numberUp)
+        assertEquals(listOf(1, 2, 4, 6, 9, 16), numberUp)
     }
 
     @Test
     fun `a printer that says nothing gives null, not an empty list`() {
-        val layout = IppLayoutCapabilities.numberUpFrom(attrs("print-scaling-supported" to "fit"))
-        assertNull(layout.numberUp)
+        assertNull(IppLayoutCapabilities.numberUpFrom(attrs("print-scaling-supported" to "fit")))
         // And the picker must not be offered on that: the app cannot tell either way.
         assertEquals(OptionAvailability.UNKNOWN, IppLayoutCapabilities.numberUpAvailability("{}"))
         assertEquals(OptionAvailability.UNKNOWN, IppLayoutCapabilities.numberUpAvailability(""))
@@ -37,11 +40,11 @@ class Row6_19NumberUpCapabilityTest {
 
     @Test
     fun `nonsense values are dropped rather than carried`() {
-        val layout = IppLayoutCapabilities.numberUpFrom(
+        val numberUp = IppLayoutCapabilities.numberUpFrom(
             attrs("number-up-supported" to "0, 2, -4, two, 2")
         )
         // Zero and negative are not sheet counts, text is not a number, and a repeat is one value.
-        assertEquals(listOf(2), layout.numberUp)
+        assertEquals(listOf(2), numberUp)
     }
 
     @Test

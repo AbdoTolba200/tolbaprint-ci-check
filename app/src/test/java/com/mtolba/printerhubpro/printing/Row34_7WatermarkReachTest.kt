@@ -19,7 +19,9 @@ import org.junit.Test
  */
 class Row34_7WatermarkReachTest {
 
-    private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore()) { 1_000L }
+    // The clock is the second parameter, not the last one: a trailing lambda would bind to
+    // maxEntries: Int. Every other journal test in this tree passes it in parentheses.
+    private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { 1_000L })
 
     /**
      * Mutation that must make it fail: in applyPrinterJournalEvidence, delete the
@@ -49,7 +51,7 @@ class Row34_7WatermarkReachTest {
     /**
      * The other half of the row: the three marks are separate, and a late report never moves one
      * backwards. Mutation: change recordUnitConfirmed to assign instead of keeping the maximum
-     * (JobCheckpointJournal.kt:588) and the second assertion goes red.
+     * (JobCheckpointJournal.kt:600, the maxOf at :602) and the second assertion goes red.
      */
     @Test
     fun theThreeMarksAreSeparateAndNeverMoveBackwards() {
