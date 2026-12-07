@@ -4321,7 +4321,13 @@ mod tests {
 
     #[test]
     fn the_scaling_ladder_is_the_apps_own_table() {
-        // (TransportOwnershipScalingTest, all seven methods, with their literals.)
+        // (TransportOwnershipScalingTest, all seven methods, with their literals.) This test is
+        // now only the device that reports nothing: that mapping is the app's own table, and it
+        // is the one thing here that is not read off the printer. The cases below that do read
+        // the printer's report moved to
+        // `the_users_scaling_choice_is_sent_even_when_the_printer_does_not_list_it`, because
+        // their rule is not "this table" - it is "the user's choice goes out and the device
+        // answers for it".
         let plan = |scaling: &str, reported: Option<Vec<String>>| {
             let mut input = plan_input();
             input.scaling_mode = scaling.to_string();
@@ -4334,6 +4340,20 @@ mod tests {
         assert_eq!(plan("Actual size", None).print_scaling, "none");
         assert_eq!(plan("", None).print_scaling, "");
         assert!(plan("Fit to page", None).scaling_note.is_empty());
+    }
+
+    #[test]
+    fn the_users_scaling_choice_is_sent_even_when_the_printer_does_not_list_it() {
+        // The rule the ladder ended at after the F3 correction: a reported list is the printer's
+        // preference, not its permission. A mode it does not list is still sent, and the note
+        // says so, because a device that refuses it answers in the job result and that is a
+        // better outcome than a print silently made at a scale the user did not choose.
+        let plan = |scaling: &str, reported: Option<Vec<String>>| {
+            let mut input = plan_input();
+            input.scaling_mode = scaling.to_string();
+            input.reported_scalings = reported;
+            build_job_attribute_plan(&input)
+        };
         // The printer's own word, and its own spelling.
         let reported = Some(vec!["fit".into(), "fill".into(), "none".into()]);
         assert_eq!(plan("Fit to page", reported.clone()).print_scaling, "fit");
@@ -4348,11 +4368,14 @@ mod tests {
         let substituted_fill = plan("Fill", Some(vec!["auto".into()]));
         assert_eq!(substituted_fill.print_scaling, "auto");
         assert!(substituted_fill.scaling_note.contains("fill"));
-        // Neither the mode nor auto: no attribute, and the reason is recorded.
-        let none_sent = plan("Fit to page", Some(vec!["fill".into(), "none".into()]));
-        assert_eq!(none_sent.print_scaling, "");
-        assert!(!none_sent.scaling_note.is_empty());
-        assert!(none_sent.scaling_note.contains("fit"));
+        // Neither the mode nor auto: the user's choice is still sent, and the reason is recorded.
+        // This case asserted "" until the F3 correction; the assertion was the old rule, not a
+        // witness to the new one.
+        let sent_anyway = plan("Fit to page", Some(vec!["fill".into(), "none".into()]));
+        assert_eq!(sent_anyway.print_scaling, "fit");
+        assert!(!sent_anyway.scaling_note.is_empty());
+        assert!(sent_anyway.scaling_note.contains("fit"));
+        assert!(sent_anyway.scaling_note.contains("fill,none"));
         assert_eq!(plan("Fill", Some(vec!["fill".into(), "none".into()])).print_scaling, "fill");
         // Nothing chosen sends nothing whatever the printer reports.
         assert_eq!(plan("", Some(vec!["fit".into(), "auto".into()])).print_scaling, "");

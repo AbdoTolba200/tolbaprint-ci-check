@@ -4490,7 +4490,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     // the host is not asked at all, and the answer says why instead of looking
     // like a host that simply had nothing. Every caller goes through here, so
     // no screen can bypass the switch later.
-    if (!_settings.suggestionsEnabled) return const SuggestionVm.disabled();
+    // `!= true` and not `!`: the switch is tri-state since 714a7b8a, and null means the host
+    // never reported it. A switch nobody reported is not ON, so null takes this branch.
+    if (_settings.suggestionsEnabled != true) return const SuggestionVm.disabled();
     final args = <String, dynamic>{'printerId': printerId, ..._documentHints()};
     final raw = await _brainCall('suggestSettings', args, 4);
     return raw == null ? const SuggestionVm.none() : SuggestionVm.fromMap(raw);
