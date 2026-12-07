@@ -18,7 +18,13 @@ import com.mtolba.printerhubpro.model.PrinterDevice
  * as never seen and yields nothing at all. And a protocol flag is not turned into proven protocol evidence: the row records
  * that a protocol was supported, not how it answered, so the derived verdict does not upgrade it.
  */
-fun PrinterDevice.storedVerdict(): FingerprintVerdict? {
+fun PrinterDevice.storedVerdict(
+    /**
+     * Doc 12 step 3: the engine call, injectable for the test that reads this request. The default
+     * is the real bridge, so every caller gets the engine.
+     */
+    send: (String) -> String = { DiscoveryFingerprint.signalsFromProbeBridge(it) }
+): FingerprintVerdict? {
     if (lastSeen <= 0L) return null
     val ports = lastOpenPorts.split(',')
         .mapNotNull { it.trim().toIntOrNull() }
@@ -52,7 +58,10 @@ fun PrinterDevice.storedVerdict(): FingerprintVerdict? {
         macVendor = "",
         mdnsServiceType = serviceType,
         mdnsTxtRecords = endpointTxtRecords.lines().filter { it.isNotBlank() },
-        reverseDnsName = hostName
+        reverseDnsName = hostName,
+        // Doc 12 step 3: this verdict comes from the row, so it reads none of a live scan's answers.
+        fromStored = true,
+        send = send
     )
     return DiscoveryFingerprint.evaluate(signals).takeIf { it.evidence.isNotEmpty() }
 }

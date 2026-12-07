@@ -274,7 +274,20 @@ object DiscoveryFingerprint {
         faviconHash: String = "",
         faviconVendor: String = "",
         /** 51.24: the model the user typed for this device, or empty. It is evidence the user gave, not something the device reported. */
-        manualModel: String = ""
+        manualModel: String = "",
+        /**
+         * Doc 12 step 3: true when the request was built from a stored row rather than from a live
+         * probe. The engine then reads none of the open scan's answers: a stored verdict is built
+         * from what the row stored, or the same row would derive a stronger verdict during a sweep
+         * than outside one.
+         */
+        fromStored: Boolean = false,
+        /**
+         * Doc 12 step 3: the one call that reaches the engine. Injectable so a JVM test can read the
+         * request a caller builds - a stored row's request in particular - without the native
+         * runtime, which is the only way to prove that a stored row still says it is one.
+         */
+        send: (String) -> String = { signalsFromProbeBridge(it) }
     ): FingerprintSignals {
         // The protocol word and its confidence are not part of the request: a word at a
         // threshold is what let an open port stand in for an answer. The engine reads the
@@ -309,11 +322,14 @@ object DiscoveryFingerprint {
             put("faviconHash", faviconHash)
             put("faviconVendor", faviconVendor)
             put("manualModel", manualModel)
+            put("fromStored", fromStored)
         }.toString()
-        return signalsFromJson(
-            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromProbe(request)
-        )
+        return signalsFromJson(send(request))
     }
+
+    /** Doc 12 step 3: the §51 signal set for one probe request, as the engine returns it. */
+    internal fun signalsFromProbeBridge(requestJson: String): String =
+        com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromProbe(requestJson)
 
     /**
      * §51.29/§51.10: the signal set for a candidate that exists only because a print service

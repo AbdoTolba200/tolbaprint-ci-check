@@ -27,10 +27,17 @@ fn key(host: &str, port: u16) -> String {
     format!("{}:{}", host.trim().to_lowercase(), port)
 }
 
-/// Opens a scan. The answers noted before this call are dropped, so one scan never reads
-/// another's.
+/// Opens a scan and returns its generation, or 0 when a scan is already open.
+///
+/// Two overlapping scans are refused, never merged and never reset: the same rule the mDNS run
+/// registry uses (discovery/mdns.rs begin). Without the refusal a second scan would clear the
+/// first one's answers and then note its own into the same map, so a note from one pass could be
+/// read by another - a printer classified on evidence that came from a different scan.
 pub fn begin() -> u64 {
     let mut guard = registry().lock().unwrap_or_else(|error| error.into_inner());
+    if guard.open {
+        return 0;
+    }
     guard.open = true;
     guard.generation = guard.generation.wrapping_add(1);
     guard.kinds.clear();
@@ -84,12 +91,26 @@ pub fn is_open() -> bool {
         .open
 }
 
+/// One scan at a time across every module's tests that touch the registry, which is the rule the
+/// production code now enforces (begin refuses a second scan). `pub(crate)` so the classification
+/// bridge's test holds the same lock: two tests running as the two scans the app cannot be is the
+/// flake this stops, not a race the app can have.
+#[cfg(test)]
+pub(crate) fn test_scan_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::test_scan_guard as scan_guard;
 
     #[test]
     fn a_kind_noted_during_a_scan_is_read_back_for_that_host_and_port_only() {
+        let _guard = scan_guard();
         begin();
         note("192.168.1.20", 631, "PrinterAttributes");
         note("192.168.1.20", 9100, "Banner");
@@ -102,15 +123,46 @@ mod tests {
 
     #[test]
     fn a_note_outside_a_scan_is_dropped_and_a_new_scan_starts_empty() {
+        let _guard = scan_guard();
         end();
         note("192.168.1.20", 631, "PrinterAttributes");
         assert_eq!(kind_for("192.168.1.20", 631), "", "no scan open, nothing noted");
-        begin();
-        assert_eq!(kind_for("192.168.1.20", 631), "", "a new scan starts empty");
-        note("192.168.1.20", 631, "LpdAck");
         let first = begin();
         assert!(first > 0);
-        assert_eq!(kind_for("192.168.1.20", 631), "", "a newer scan dropped the older answers");
+        assert_eq!(kind_for("192.168.1.20", 631), "", "a new scan starts empty");
+        note("192.168.1.20", 631, "LpdAck");
+        assert_eq!(kind_for("192.168.1.20", 631), "LpdAck");
         end();
+        // The old third assertion here was "a newer scan dropped the older answers", which only
+        // held because a second begin() used to reset the open scan. That reset is the defect:
+        // the refusal is asserted in a_second_scan_is_refused_and_cannot_clear_or_read_the_first
+        // _ones_answers. What a NEW scan does to the previous one is still checked here.
+        begin();
+        assert_eq!(kind_for("192.168.1.20", 631), "", "a scan started after an end() starts empty");
+        end();
+    }
+
+    #[test]
+    fn a_second_scan_is_refused_and_cannot_clear_or_read_the_first_ones_answers() {
+        // Catches the overlap defect: begin() used to open a second scan on top of the first,
+        // clearing its answers and then noting into the same map. Two passes running at once would
+        // then classify a printer on evidence from the other pass.
+        let _guard = scan_guard();
+        end();
+        let first = begin();
+        assert!(first > 0);
+        note("192.168.1.20", 631, "PrinterAttributes");
+
+        let second = begin();
+        assert_eq!(second, 0, "a second scan must be refused, not opened on top of the first");
+        assert_eq!(
+            kind_for("192.168.1.20", 631),
+            "PrinterAttributes",
+            "the refused scan must not have cleared the open scan's answers"
+        );
+        note("192.168.1.21", 9100, "Banner");
+        assert_eq!(kind_for("192.168.1.21", 9100), "Banner", "the open scan still notes");
+        end();
+        assert!(!is_open());
     }
 }

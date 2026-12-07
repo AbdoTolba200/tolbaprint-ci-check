@@ -559,29 +559,36 @@ object PrinterNetworkTools {
             )
             emptyMap()
         }
-        val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
-        val probed = reachable.map { host ->
-            async(Dispatchers.IO) {
-                probeGate.acquire()
-                try {
-                    runCatching {
-                        probe(
-                            ip = host.ip,
-                            timeoutMs = settings.timeoutMs,
-                            snmpEnabled = settings.snmpEnabled,
-                            snmpCommunity = settings.snmpCommunity,
-                            aggressiveWebFingerprint = settings.advancedWebFingerprint,
-                            snmpV3 = snmpV3From(settings),
-                            ssdpByHost = ssdpByHost
-                        )
-                    }.onFailure { error ->
-                        android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
-                    }.getOrNull()
-                } finally {
-                    probeGate.release()
+        // Doc 12 step 3 / §51.5: the answers these probes decode are noted in Rust under an open
+        // classification scan, and each host's §51 classification reads them back by host:port. The
+        // scan is open here, around the probes and the classification they feed: with no scan open
+        // the probe notes nothing, so a device that answered IPP printer attributes, an LPD queue
+        // probe or a PJL greeting is classified on the port connection alone.
+        val probed = withinClassificationScan {
+            val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
+            reachable.map { host ->
+                async(Dispatchers.IO) {
+                    probeGate.acquire()
+                    try {
+                        runCatching {
+                            probe(
+                                ip = host.ip,
+                                timeoutMs = settings.timeoutMs,
+                                snmpEnabled = settings.snmpEnabled,
+                                snmpCommunity = settings.snmpCommunity,
+                                aggressiveWebFingerprint = settings.advancedWebFingerprint,
+                                snmpV3 = snmpV3From(settings),
+                                ssdpByHost = ssdpByHost
+                            )
+                        }.onFailure { error ->
+                            android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
+                        }.getOrNull()
+                    } finally {
+                        probeGate.release()
+                    }
                 }
-            }
-        }.awaitAll().filterNotNull()
+            }.awaitAll().filterNotNull()
+        }
         android.util.Log.d("PrinterNetworkTools", "LAN scan found ${probed.size} candidates")
 
         val byIp = linkedMapOf<String, PrinterDevice>()
@@ -596,6 +603,34 @@ object PrinterNetworkTools {
             hostsNotReached = sweep.hostsNotReached,
             coverage = coverage
         )
+    }
+
+    /**
+     * Doc 12 step 3 / §51.5: everything the probe answers have to reach runs inside this block.
+     *
+     * The probe notes each port's decoded answer in Rust, keyed by host and port, and the §51
+     * classification reads it back. The two only see each other while a classification scan is
+     * open, so the scan is opened here, around the probes and the classification they feed. A scan
+     * that cannot open - the engine refused it because one is already open, or it answered nothing -
+     * throws: a sweep whose answers were dropped must not read as a device that answered nothing,
+     * and the caller's safeDiscover turns this into a notice row instead of an empty list.
+     */
+    internal suspend fun <T> withinClassificationScan(
+        open: () -> Long = { RustNetBridge.fingerprintAnswersBegin() },
+        close: () -> Unit = { RustNetBridge.fingerprintAnswersEnd() },
+        body: suspend () -> T
+    ): T {
+        val generation = open()
+        if (generation <= 0L) {
+            throw DiscoveryChannelUnavailable(
+                "classification did not run: another classification scan is already open"
+            )
+        }
+        return try {
+            body()
+        } finally {
+            close()
+        }
     }
 
     private fun probe(
@@ -1105,13 +1140,11 @@ object PrinterNetworkTools {
         // next probe cannot silently undo it. The correction is only ever read from this
         // one saved printer (51.26), never from a shared store.
         DiscoveryFingerprint.correctionBand(printer.kindOverride)?.arabicLabel
-            ?: when (DiscoveryFingerprint.bandOf(printer.diagnosticsJson)) {
-                // §51.21: the card states the classification in the spec's own words.
-                DeviceBand.CONFIRMED_PRINTER -> "طابعة مؤكدة"
-                DeviceBand.PRINTER_CANDIDATE -> "جهاز محتمل"
-                DeviceBand.UNKNOWN_DEVICE -> "جهاز غير معروف"
-                null -> legacyDeviceKind(printer)
-            }
+            // §51.21: the card states the classification in the spec's own words, read from the one
+            // place they are spelled. The same three labels used to be typed a second time here, so
+            // a change to DeviceBand's labels would have left the card saying the old words.
+            ?: DiscoveryFingerprint.bandOf(printer.diagnosticsJson)?.arabicLabel
+            ?: legacyDeviceKind(printer)
 
     private fun legacyDeviceKind(printer: PrinterDevice): String = when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> {

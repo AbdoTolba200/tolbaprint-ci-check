@@ -71,16 +71,22 @@ fn observation_from_request(request: &str) -> Option<Observation> {
     let open_ports = ports(&value, "openPorts");
     // Doc 12 step 3: the answers this scan decoded stay in Rust. Each port's kind is read back
     // from the run the probe noted it in, so nothing about the answer is carried by the caller.
-    let answer_kinds: Vec<(u16, AnswerKind)> = open_ports
-        .iter()
-        .map(|port| {
-            (
-                *port,
-                AnswerKind::from_name(&fingerprint_answers::kind_for(&ip, *port)),
-            )
-        })
-        .filter(|(_, kind)| *kind != AnswerKind::None)
-        .collect();
+    // A request built from a stored row says so and reads none of them: a stored verdict is built
+    // from what the row stored, or the same row would derive a stronger verdict during a sweep.
+    let answer_kinds: Vec<(u16, AnswerKind)> = if flag(&value, "fromStored") {
+        Vec::new()
+    } else {
+        open_ports
+            .iter()
+            .map(|port| {
+                (
+                    *port,
+                    AnswerKind::from_name(&fingerprint_answers::kind_for(&ip, *port)),
+                )
+            })
+            .filter(|(_, kind)| *kind != AnswerKind::None)
+            .collect()
+    };
     Some(Observation {
         ip,
         observed_at_ms: count(&value, "observedAtMs"),
@@ -395,5 +401,105 @@ fn correction_of(band: Band, at: i64) -> UserCorrection {
     UserCorrection {
         band,
         corrected_at_ms: at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::adaptive_probe::{answer_kind_name, AnswerContent};
+
+    #[test]
+    fn an_answer_the_probe_noted_during_a_scan_reaches_the_signal_set() {
+        // Catches the seam the sweep now wires: the probe notes each port's decoded answer in Rust
+        // while a classification scan is open, and the classification reads it back for the ports
+        // the caller reported. With no scan open every answer was dropped, so a device that
+        // answered an LPD queue probe was classified on the port connection alone.
+        let _guard = fingerprint_answers::test_scan_guard();
+        let ip = "192.168.1.20";
+        let request = json!({
+            "ip": ip,
+            "observedAtMs": 1_700_000_000_000i64,
+            "openPorts": [515, 9100],
+        })
+        .to_string();
+        let noted = answer_kind_name(Some(&AnswerContent::LpdAck(0)));
+
+        fingerprint_answers::end();
+        fingerprint_answers::note(ip, 515, &noted);
+        let outside = signals_from_request(&request).expect("signals outside a scan");
+        assert!(
+            !outside.lpd_acked,
+            "a note made with no scan open must not reach the signals"
+        );
+
+        fingerprint_answers::begin();
+        fingerprint_answers::note(ip, 515, &noted);
+        let inside = signals_from_request(&request).expect("signals inside a scan");
+        assert!(
+            inside.lpd_acked,
+            "the answer the probe noted for port 515 must reach the signals"
+        );
+        fingerprint_answers::end();
+    }
+
+    #[test]
+    fn a_stored_rows_verdict_never_reads_the_live_scans_answers() {
+        // Catches the window this closes: a stored verdict is derived from the row's own fields,
+        // and while a sweep is open the engine would otherwise attach the answers that sweep noted
+        // for the same ip:port. The same stored row would then derive a stronger verdict during a
+        // sweep than outside one, which the stored-verdict promise rules out.
+        let _guard = fingerprint_answers::test_scan_guard();
+        let ip = "192.168.1.20";
+        let at = 1_700_000_000_000i64;
+        let stored = json!({
+            "ip": ip,
+            "observedAtMs": at,
+            "openPorts": [515],
+            "fromStored": true,
+        })
+        .to_string();
+        let live = json!({
+            "ip": ip,
+            "observedAtMs": at,
+            "openPorts": [515],
+        })
+        .to_string();
+        let noted = answer_kind_name(Some(&AnswerContent::LpdAck(0)));
+
+        fingerprint_answers::end();
+        fingerprint_answers::begin();
+        fingerprint_answers::note(ip, 515, &noted);
+
+        let stored_signals = signals_from_request(&stored).expect("stored signals");
+        assert!(
+            !stored_signals.lpd_acked,
+            "a stored row's verdict must not include the live scan's answers"
+        );
+        let live_signals = signals_from_request(&live).expect("live signals");
+        assert!(
+            live_signals.lpd_acked,
+            "the live probe path still reads the answers it noted"
+        );
+
+        fingerprint_answers::end();
+    }
+
+    #[test]
+    fn the_stored_correction_crosses_the_wire_as_band_name_pipe_time() {
+        // Catches the format agreement: this exact string is what the Kotlin side splits on '|'
+        // (DiscoveryFingerprint.kt:826-828, substringBefore/substringAfter). Nothing else pins the
+        // separator or the field order, so a change here would make every saved correction vanish
+        // - the parse returns null and the row falls back to no override - with nothing red.
+        assert_eq!(
+            stored_correction(Band::PrinterCandidate.arabic_label(), 5_000),
+            "PRINTER_CANDIDATE|5000"
+        );
+        assert_eq!(
+            stored_correction(Band::ConfirmedPrinter.arabic_label(), 5_000),
+            "CONFIRMED_PRINTER|5000"
+        );
+        assert_eq!(stored_correction("ليست طابعة", 5_000), "");
+        assert_eq!(stored_correction(Band::UnknownDevice.arabic_label(), 0), "");
     }
 }
