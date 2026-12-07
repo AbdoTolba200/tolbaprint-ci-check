@@ -399,7 +399,7 @@ soft_confirm_network_trust() {
   # the host answers askUser, shows "Do you trust this network?" with "I trust this
   # network" and "Not now". A fresh emulator is always askUser: NetworkTrustGate.decide
   # returns ASK_USER for a private LAN whose id is not in the confirmed set
-  # (NetworkTrustGate.kt:20-24). Nothing scans until that is confirmed - the host's own
+  # (the network-trust gate: RustNetBridge.evaluateNetworkTrust, answered by the engine). Nothing scans until that is confirmed - the host's own
   # gate returns an empty list first (PrinterRepository.kt:2054-2060), which from outside
   # looks exactly like a scan that found nothing.
   # [source] the strings are _trustStrings in network_trust_gate.dart.

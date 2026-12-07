@@ -427,7 +427,7 @@ confirm_network_trust() {
   # The scan waits for the trust question on a fresh emulator: ensureNetworkTrusted
   # (flutter_ui/lib/src/widgets/network_trust_gate.dart) shows "Do you trust this
   # network?" when the host answers askUser, and NetworkTrustGate.decide answers ASK_USER
-  # for an unconfirmed private LAN (NetworkTrustGate.kt:20-24). Nothing is probed until
+  # for an unconfirmed private LAN (the network-trust gate: RustNetBridge.evaluateNetworkTrust, answered by the engine). Nothing is probed until
   # it is confirmed.
   local i
   for i in 1 2 3; do

@@ -419,7 +419,7 @@ confirm_network_trust() {
   # The scan waits for the trust question on a fresh emulator: ensureNetworkTrusted
   # (flutter_ui/lib/src/widgets/network_trust_gate.dart) shows "Do you trust this
   # network?" when the host answers askUser, and NetworkTrustGate.decide answers ASK_USER
-  # for an unconfirmed private LAN (NetworkTrustGate.kt:20-24). Nothing is probed until
+  # for an unconfirmed private LAN (the network-trust gate: RustNetBridge.evaluateNetworkTrust, answered by the engine). Nothing is probed until
   # it is confirmed.
   local i
   for i in 1 2 3; do
@@ -1040,9 +1040,18 @@ ensure_printer() {
     return 0
   fi
   if try_discovery; then return 0; fi
-  note "manual add: IPPS on $IPPS_PORT cannot be expressed in this build's form (protocol AUTO/IPP/RAW/LPD only, manual_add_printer_screen.dart:112), so the device is added over plain IPP on $SIM_PORT"
+  # The scenario is named for secure IPP, so secure IPP is what it tries first. The manual-add
+  # form accepts IPPS - the field is free text, _validateProtocol in manual_add_printer_screen.dart
+  # accepts AUTO/IPP/IPPS/HTTPS/RAW/LPD, and protocolHelper tells the user so in both languages -
+  # so there is no build limitation to work around here. A fallback to plain IPP is recorded as a
+  # fallback, not as a limit of the app: a scenario that only ever sends plain IPP and says its
+  # name is secure IPP is a green run that never tested what it is named for.
+  if try_add_and_save ipps "$IPPS_PORT" IPPS; then
+    summary "the printer was added over IPPS on $IPPS_PORT, the transport this scenario is named for"
+    return 0
+  fi
+  note "manual add: IPPS on $IPPS_PORT did not save, so the device is added over plain IPP on $SIM_PORT; the job below is therefore not the secure transport this scenario is named for"
   if try_add_and_save ipp "$SIM_PORT" IPP; then
-    note "the job below was sent over plain IPP on $SIM_PORT: the same device, a different transport than the scenario's name"
     return 0
   fi
   return 1
