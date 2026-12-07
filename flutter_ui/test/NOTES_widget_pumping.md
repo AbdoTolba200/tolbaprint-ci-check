@@ -44,3 +44,23 @@ What that means in practice:
 - A rise with no matching change in `#[test]` counts is noise. Say so and move on.
 - The signals that do mean something are the failure, error and skip counts, and whether the job
   concluded success. Those have matched every time.
+
+# addTearDown is not where a timer gets released
+
+The pending-timer invariant is checked at the end of the test body, before tearDown callbacks run.
+A test that starts a timer and releases it from `addTearDown` therefore still fails the invariant -
+`TolbaBridge.bootstrap()` starts a 15 s ticker, `StaggeredEntrance` starts entrance timers - and a
+test that passes in that shape is passing because the check did not run, which is indistinguishable
+from passing because the behaviour is right.
+
+Release it inside the body, through the same path the app uses:
+
+```dart
+final bridge = TolbaBridge();
+await bridge.bootstrap();
+// ... assertions ...
+bridge.dispose(); // last line of the body, not addTearDown
+```
+
+`addTearDown` is for cleanup that cannot fail the test if it runs late: a viewport reset, a mock
+handler being removed. It is not for a timer the test itself started.

@@ -20,6 +20,7 @@ mod net;
 mod pjl;
 mod snmp;
 mod snmp_keys;
+mod snmp_v3;
 
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
@@ -36,6 +37,7 @@ use device_identity::{
 use discovery::discovery_result::DiscoveredDevice;
 use merge::MergedCapabilityStatusResult;
 use protocol_readers::{pjl_model_from_reply, tls_subject_identity};
+use snmp_v3::{from_hex, get_request, parse_response_json};
 use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
