@@ -1205,8 +1205,8 @@ class AppSettingsVm {
     required this.aiProvider,
     this.aiEnabled = false,
     this.webService,
-    this.ippJobPollingEnabled = true,
-    this.eventNotificationsEnabled = true,
+    this.ippJobPollingEnabled,
+    this.eventNotificationsEnabled,
     this.ippAllowSelfSignedTls = false,
     this.snmpEnabled = false,
     this.snmpCommunity = 'public',
@@ -1223,7 +1223,7 @@ class AppSettingsVm {
     this.saveRecentFiles,
     this.privacyLogEnabled,
     this.securityLockEnabled = false,
-    this.foregroundFriendlyTasks = true,
+    this.foregroundFriendlyTasks,
     this.quickTextTemplate = 'اختبار طباعة TolbaPrint',
     this.costCurrency = '',
     this.paperCostPerSheet = 0,
@@ -1255,8 +1255,10 @@ class AppSettingsVm {
   /// Hydrated from `settings.webService` (BRIDGE_CONTRACT_V2.md §1 M6) in both
   /// native and bootstrap payloads. Null when the host predates the key.
   final WebServiceVm? webService;
-  final bool ippJobPollingEnabled;
-  final bool eventNotificationsEnabled;
+  /// Same rule as the discovery switches below: null when the host did not report the key at
+  /// all, which is neither on nor off.
+  final bool? ippJobPollingEnabled;
+  final bool? eventNotificationsEnabled;
   final bool ippAllowSelfSignedTls;
   final bool snmpEnabled;
   final String snmpCommunity;
@@ -1281,7 +1283,7 @@ class AppSettingsVm {
   final bool? saveRecentFiles;
   final bool? privacyLogEnabled;
   final bool securityLockEnabled;
-  final bool foregroundFriendlyTasks;
+  final bool? foregroundFriendlyTasks;
   final String quickTextTemplate;
   final String costCurrency;
   final double paperCostPerSheet;
@@ -1344,8 +1346,8 @@ class AppSettingsVm {
       webService: webRaw is Map
           ? WebServiceVm.fromMap(webRaw)
           : previous?.webService,
-      eventNotificationsEnabled: map['eventNotificationsEnabled'] != false,
-      ippJobPollingEnabled: map['ippJobPollingEnabled'] != false,
+      eventNotificationsEnabled: _hostSwitch(map, 'eventNotificationsEnabled', previous?.eventNotificationsEnabled),
+      ippJobPollingEnabled: _hostSwitch(map, 'ippJobPollingEnabled', previous?.ippJobPollingEnabled),
       ippAllowSelfSignedTls: map['ippAllowSelfSignedTls'] == true,
       snmpEnabled: map['snmpEnabled'] == true,
       snmpCommunity: map['snmpCommunity']?.toString().isNotEmpty == true
@@ -1364,7 +1366,7 @@ class AppSettingsVm {
       saveRecentFiles: _hostSwitch(map, 'saveRecentFiles', previous?.saveRecentFiles),
       privacyLogEnabled: _hostSwitch(map, 'privacyLogEnabled', previous?.privacyLogEnabled),
       securityLockEnabled: map['securityLockEnabled'] == true,
-      foregroundFriendlyTasks: map['foregroundFriendlyTasks'] != false,
+      foregroundFriendlyTasks: _hostSwitch(map, 'foregroundFriendlyTasks', previous?.foregroundFriendlyTasks),
       quickTextTemplate: map['quickTextTemplate']?.toString() ?? 'اختبار طباعة TolbaPrint',
       costCurrency: map['costCurrency']?.toString() ?? '',
       paperCostPerSheet: (map['paperCostPerSheet'] as num?)?.toDouble() ?? 0,

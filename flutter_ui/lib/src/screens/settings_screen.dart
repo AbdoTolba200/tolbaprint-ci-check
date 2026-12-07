@@ -1098,7 +1098,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         title: l10n.settingsGroupPrinting,
         child: Column(
           children: [
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'ippJobPollingEnabled',
               title: l10n.settingsIppPolling,
               subtitle: l10n.settingsIppPollingSub,
@@ -1107,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   _saveSetting('ippJobPollingEnabled', {'ippJobPollingEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'eventNotificationsEnabled',
               title: l10n.settingsEventNotifications,
               subtitle: l10n.settingsEventNotificationsSub,
@@ -1115,7 +1115,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) =>
                   _saveSetting('eventNotificationsEnabled', {'eventNotificationsEnabled': v}),
             ),
-            if (settings.eventNotificationsEnabled)
+            if (settings.eventNotificationsEnabled == true)
               ..._notifEventRows(Localizations.localeOf(context).languageCode == 'ar'),
             _divider(),
             _toggleRow(
@@ -1310,7 +1310,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('saveRecentFiles', {'saveRecentFiles': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'foregroundFriendlyTasks',
               title: l10n.settingsForegroundTasks,
               subtitle: l10n.settingsForegroundTasksSub,

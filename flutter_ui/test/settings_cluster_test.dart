@@ -1277,8 +1277,8 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // A switch the host never reported must not read as ON. These ten were
-  // parsed as `map['x'] != false`, so a snapshot without them produced ten
+  // A switch the host never reported must not read as ON. These thirteen were
+  // parsed as `map['x'] != false`, so a snapshot without them produced thirteen
   // switches reading ON: the user was told discovery includes mDNS, Bluetooth,
   // NFC and USB on the strength of a key that was never sent. Absence is now a
   // third state, shown in words, and the switch is locked.
@@ -1295,6 +1295,9 @@ void main() {
       'suggestionsEnabled',
       'saveRecentFiles',
       'privacyLogEnabled',
+      'ippJobPollingEnabled',
+      'eventNotificationsEnabled',
+      'foregroundFriendlyTasks',
     ];
     const notReported = 'لا يُبلِغ عن هذا الإعداد';
 
@@ -1306,8 +1309,8 @@ void main() {
       WidgetTester tester, {
       required Map<String, dynamic> settings,
     }) async {
-      // Taller than the screen: the ten switches span the whole page, and a ListView only mounts
-      // what is near the viewport, so a short one would silently test fewer than ten rows.
+      // Taller than the screen: the thirteen switches span the whole page, and a ListView only
+      // mounts what is near the viewport, so a short one would silently test fewer than all.
       tester.view.physicalSize = const Size(900, 12000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -1391,6 +1394,9 @@ void main() {
         'suggestionsEnabled': false,
         'saveRecentFiles': true,
         'privacyLogEnabled': false,
+        'ippJobPollingEnabled': true,
+        'eventNotificationsEnabled': false,
+        'foregroundFriendlyTasks': true,
       };
       final (bridge, calls, _) = await bootHost(tester, settings: explicit);
 
