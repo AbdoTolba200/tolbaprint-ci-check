@@ -1062,10 +1062,21 @@ private fun normalizeEndpointPath(raw: String): String {
     return if (clean.startsWith("/")) clean else "/$clean"
 }
 
+/**
+ * The host a request may be addressed to.
+ *
+ * A host is an address, so a value that is not host-shaped is skipped instead of returned. SNMP
+ * sysName is the model ("TolbaPrint Lab LP-100"), it was stored in endpointHost, and it reached both
+ * the dial path and the icon path as if it were an address: a URL with spaces in it, and a dial that
+ * could not answer. The address the device answered on is the last fallback and the only one that is
+ * always usable.
+ */
 fun PrinterDevice.endpointHostResolved(): String {
-    return endpointHost.trim().trimEnd('.')
-        .ifBlank { hostName.trim().trimEnd('.') }
-        .ifBlank { ip.trim() }
+    val endpoint = endpointHost.trim().trimEnd('.')
+    if (HostShape.isHostShaped(endpoint)) return endpoint
+    val name = hostName.trim().trimEnd('.')
+    if (HostShape.isHostShaped(name)) return name
+    return ip.trim()
 }
 
 fun PrinterDevice.endpointPortResolved(): Int {

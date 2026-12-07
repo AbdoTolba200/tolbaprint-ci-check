@@ -900,9 +900,11 @@ object PrinterNetworkTools {
             lpd -> "LPD"
             else -> "UNKNOWN"
         }
-        val endpointHost = snmp?.sysName.orEmpty().trim().trimEnd('.')
-            .ifBlank { reverseHost.trim().trimEnd('.') }
-            .ifBlank { ip }
+        // The address this device answered on, then the reverse-DNS name when the address is empty.
+        // This used to prefer the SNMP sysName, which is the model: a name stored in the field whose
+        // whole job is to hold an address, and it reached the dial path through endpointHostResolved.
+        // sysName still names the device, through `name` and hostName, where a name belongs.
+        val endpointHost = ip.trim().ifBlank { reverseHost.trim().trimEnd('.') }
         val endpointPort = when {
             protocolGuess == "RAW" -> 9100
             protocolGuess == "LPD" -> 515
