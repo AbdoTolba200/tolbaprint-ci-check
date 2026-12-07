@@ -2175,7 +2175,7 @@ class PrinterRepository(
 
     /** 11.1: the journal's per-copy, per-page reading for this job. Empty when it has no record. */
     fun jobCopyProgress(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> {
-        val record = com.mtolba.printerhubpro.printing.JobCheckpointJournal.get(job.submissionKey)
+        val record = jobJournal.get(job.submissionKey)
             ?: return com.mtolba.printerhubpro.printing.JobCentre.copyProgressLines(
                 com.mtolba.printerhubpro.printing.PerCopyProgress.Reading(emptyList(), false)
             )
