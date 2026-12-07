@@ -1491,7 +1491,7 @@ object PrinterNetworkTools {
         )
         onProgress?.invoke(pdfBytes.size.toLong(), pdfBytes.size.toLong())
         if (!result.ok) {
-            error("IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}]")
+            error(com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result, outcome = null, error = null))
         }
     }
 

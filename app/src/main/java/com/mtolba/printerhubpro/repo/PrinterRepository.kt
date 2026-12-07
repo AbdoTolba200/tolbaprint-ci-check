@@ -7235,11 +7235,11 @@ class PrinterRepository(
                         // triggers fallback and never auto-resubmits).
                         throw PrintOutcomeUncertainException(
                             "نتيجة إرسال المهمة غير مؤكدة — وصلت البيانات للطابعة وانقطعت الاستجابة؛ تحقق من الطابعة قبل إعادة المحاولة. " +
-                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
+                                com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                         )
                     }
                     throw IllegalStateException(
-                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
+                        com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
@@ -7274,7 +7274,7 @@ class PrinterRepository(
                         )
                         if (!fallbackResult.ok) {
                             throw IllegalStateException(
-                                "IPP fallback copy $copyIndex failed: ${fallbackResult.reason} [class=${fallbackResult.classification}, http=${fallbackResult.httpStatus}, ipp=${fallbackResult.ippStatusCode}:${fallbackResult.ippStatusText}]"
+                                com.mtolba.printerhubpro.printing.IppFailureText.fallbackCopyFailed(copyIndex, fallbackResult)
                             )
                         }
                         journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
@@ -7526,11 +7526,11 @@ class PrinterRepository(
                         // triggers fallback and never auto-resubmits).
                         throw PrintOutcomeUncertainException(
                             "نتيجة إرسال المهمة غير مؤكدة — وصلت البيانات للطابعة وانقطعت الاستجابة؛ تحقق من الطابعة قبل إعادة المحاولة. " +
-                                "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
+                                com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                         )
                     }
                     throw IllegalStateException(
-                        "IPP Print-Job failed: ${result.reason} [class=${result.classification}, http=${result.httpStatus}, ipp=${result.ippStatusCode}:${result.ippStatusText}, outcome=${result.outcome}, code=${result.error}]"
+                        com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                     )
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
@@ -7566,7 +7566,7 @@ class PrinterRepository(
                         }
                         if (!fallbackResult.ok) {
                             throw IllegalStateException(
-                                "IPP fallback copy $copyIndex failed: ${fallbackResult.reason} [class=${fallbackResult.classification}, http=${fallbackResult.httpStatus}, ipp=${fallbackResult.ippStatusCode}:${fallbackResult.ippStatusText}]"
+                                com.mtolba.printerhubpro.printing.IppFailureText.fallbackCopyFailed(copyIndex, fallbackResult)
                             )
                         }
                         journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
