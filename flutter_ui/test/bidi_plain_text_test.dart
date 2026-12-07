@@ -363,7 +363,7 @@ void main() {
     tall(t);
     await t.pumpWidget(englishScroll(FailureRerouteCard(
       localeName: 'en',
-      outcomes: PageOutcomes(total: 3, confirmed: const [1]),
+      counts: const FailureCounts(confirmed: 1, unconfirmed: 0, notSent: 2),
       reason: hostReason,
       diffs: const [],
       onReroute: (_) {},

@@ -5,7 +5,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 
-/// Row 50.45: the one button the clause names, on the failure block, opening the recovery sheet for THIS job.
+/// Row 50.45: the one button the clause names, on the failure card, opening the recovery sheet for THIS job.
 ///
 /// This is the reach proof, not a render check: remove the button from the failure block and this test fails,
 /// because nothing then carries the key the job recorded to getRecoveryPlan. The key it must pass is the job's
@@ -119,13 +119,13 @@ void main() {
     // Diagnostic: the screen falls back to an idle placeholder when no job reaches it, and then the negative
     // test below passes for the wrong reason. Assert the fixture actually arrived before asserting on widgets.
     expect(bridge.jobs, isNotEmpty, reason: 'the mocked job list never reached the bridge');
-    final door = find.byKey(const ValueKey('recovery-open-job-1'));
+    final door = find.byKey(const Key('failure-reroute-button'));
     // The live job screen is a ListView, so the failure block is built only when it comes into view. Drag it in
     // rather than raise the viewport: a viewport tall enough to build it says nothing about a real phone.
     // scrollUntilVisible throws if it never appears, so a missing block still fails here, for its own reason.
     await tester.scrollUntilVisible(door, 200, scrollable: find.byType(Scrollable).first);
     await tester.pump();
-    expect(door, findsOneWidget, reason: 'the failure block must carry the recovery button');
+    expect(door, findsOneWidget, reason: 'the failure card must carry the recovery button');
     // The clause's own words on the door, not a shorter paraphrase of them.
     expect(find.text('Print the rest on another printer'), findsOneWidget);
 
@@ -138,8 +138,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 50));
 
+    // Two asks can be here: the card's own count fetch when it mounted, and the sheet's. Both carry the
+    // job's key, so the key assertion below holds for either, and the sheet's own key proves the tap
+    // opened it.
     final asked = calls.where((c) => c.method == 'getRecoveryPlan').toList();
-    expect(asked, isNotEmpty, reason: 'the button must open the sheet, which asks for the plan');
+    expect(asked, isNotEmpty, reason: 'the card asks for the plan, and the sheet asks again');
     // The key the job carried, not one derived from printer and time.
     expect((asked.first.arguments as Map<dynamic, dynamic>)['originalKey'], 'key-1');
     expect(find.byKey(const Key('recovery-approve')), findsOneWidget);
@@ -149,7 +152,15 @@ void main() {
     jobs = failedJob(submissionKey: '');
     final bridge = await pumpLiveJob(tester);
     expect(bridge.jobs, isNotEmpty, reason: 'the mocked job list never reached the bridge');
-    expect(find.byKey(const ValueKey('recovery-open-job-1')), findsNothing);
-    expect(calls.where((c) => c.method == 'getRecoveryPlan'), isEmpty);
+    // The card itself is still there - the counts and the diagnostics do not need a journal key - so this
+    // negative is a real absence and not a block that was never built. Drag it in first for that reason.
+    await tester.scrollUntilVisible(find.byKey(const Key('failure-reroute-card')), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pump();
+    expect(find.byKey(const Key('failure-reroute-card')), findsOneWidget);
+    expect(find.byKey(const Key('failure-reroute-button')), findsNothing,
+        reason: 'no key means there is no journal entry to open');
+    expect(calls.where((c) => c.method == 'getRecoveryPlan'), isEmpty,
+        reason: 'a plan asked for under a guessed key is worse than none');
   });
 }

@@ -6,12 +6,15 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/failure_reroute.dart';
+import '../models/recovery_plan.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/failure_reroute_card.dart';
 import '../widgets/fault_explanation_line.dart';
 import '../widgets/job_adjustments_block.dart';
 import '../widgets/job_progress_strings.dart';
@@ -412,42 +415,29 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                             bridge: widget.bridge,
                             jobId: active.id,
                           ),
-                          // 50.45: the clause's button, in the clause's own words - it is his sentence, and the
-                          // app matching the document matters more than the app being more precise one tap early.
-                          // It opens the recovery sheet for THIS job, under the key the job carried, never a job
-                          // matched to a checkpoint by printer and time. The sheet's own button then states the
-                          // fact with its conditional label, once a plan exists to be accurate about. No surface
-                          // is offered when the row recorded no key: there is nothing to open.
-                          if (active.submissionKey.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            FilledButton.icon(
-                              key: ValueKey('recovery-open-${active.id}'),
-                              onPressed: () => showRecoveryPlanSheet(
-                                context,
-                                bridge: widget.bridge,
-                                submissionKey: active.submissionKey,
-                              ),
-                              icon: const Icon(Icons.print_rounded),
-                              label: Text(
-                                l10n.localeName == 'ar'
-                                    ? 'اطبع الباقي على طابعة أخرى'
-                                    : 'Print the rest on another printer',
-                              ),
-                            ),
-                          ],
-                          // 50.49: the sentence above explains the failure; this
-                          // opens the full diagnostics for whoever wants the detail.
-                          if (widget.setSection != null) ...[
-                            const SizedBox(height: 4),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: TextButton(
-                                key: const Key('job-failure-diagnostics'),
-                                onPressed: () => widget.setSection!(AppSection.diagnostics),
-                                child: Text(l10n.jobFailureOpenDiagnostics),
-                              ),
-                            ),
-                          ],
+                          // 50.45, 50.46, 50.48, 50.49: one card carries the three counts and the two
+                          // surfaces this block used to draw by hand. The counts are the journal's own three
+                          // buckets, read under the key THIS job carried, never a job matched to a checkpoint
+                          // by printer and time. The sentence stays where it already was, in the banner above,
+                          // so the card is not given a second copy of it. No key, no card surface and no
+                          // question to the host: there is no journal entry to read, and a plan asked for
+                          // under a guessed key is worse than none.
+                          _FailureCardMount(
+                            key: ValueKey('failure-card-${active.id}'),
+                            bridge: widget.bridge,
+                            submissionKey: active.submissionKey,
+                            localeName: l10n.localeName,
+                            onReroute: active.submissionKey.isEmpty
+                                ? null
+                                : () => showRecoveryPlanSheet(
+                                      context,
+                                      bridge: widget.bridge,
+                                      submissionKey: active.submissionKey,
+                                    ),
+                            onOpenDiagnostics: widget.setSection == null
+                                ? null
+                                : () => widget.setSection!(AppSection.diagnostics),
+                          ),
                         ],
                         if (hint.isNotEmpty) ...[
                           const SizedBox(height: 12),
@@ -1106,4 +1096,90 @@ class _TechRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 50.45 to 50.49: the failure card, fed by this job's own journal key.
+///
+/// The three counts are the three buckets the host builds for [submissionKey]: confirmed, sent but never
+/// confirmed, and certainly not sent. That plan is the same op the recovery sheet asks for, and it is the
+/// only place the app can learn those numbers - so it is asked once per failed job, not once per rebuild.
+/// Nothing is asked at all when the row recorded no key: there is no journal entry, and an op with a
+/// guessed key is a guess with a network call attached.
+class _FailureCardMount extends StatefulWidget {
+  const _FailureCardMount({
+    super.key,
+    required this.bridge,
+    required this.submissionKey,
+    required this.localeName,
+    this.onReroute,
+    this.onOpenDiagnostics,
+  });
+
+  final TolbaBridge bridge;
+  final String submissionKey;
+  final String localeName;
+  final VoidCallback? onReroute;
+  final VoidCallback? onOpenDiagnostics;
+
+  @override
+  State<_FailureCardMount> createState() => _FailureCardMountState();
+}
+
+class _FailureCardMountState extends State<_FailureCardMount> {
+  Future<RecoveryPlanOutcome?>? _plan;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FailureCardMount old) {
+    super.didUpdateWidget(old);
+    if (old.submissionKey != widget.submissionKey) _load();
+  }
+
+  void _load() {
+    _plan = widget.submissionKey.isEmpty
+        ? null
+        : widget.bridge.getRecoveryPlan(widget.submissionKey);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final future = _plan;
+    if (future == null) return _card(const FailureCounts());
+    return FutureBuilder<RecoveryPlanOutcome?>(
+      future: future,
+      builder: (context, snap) {
+        final plan = snap.data?.plan;
+        if (plan == null) {
+          // The host did not answer, or answered without a plan. All three counts are unknown, which is
+          // not zero, and the surfaces stay: the sheet is the thing that reads the journal and says why.
+          return _card(const FailureCounts());
+        }
+        return _card(FailureCounts(
+          confirmed: plan.confirmed.length,
+          unconfirmed: plan.unknown.length,
+          notSent: plan.toResend.length,
+        ));
+      },
+    );
+  }
+
+  Widget _card(FailureCounts counts) => FailureRerouteCard(
+        localeName: widget.localeName,
+        counts: counts,
+        // The sentence is the critical banner directly above this card. Printing it twice on one screen
+        // would be two copies of one fact, which reads as two different facts.
+        reason: '',
+        diffs: const <PlanDiff>[],
+        // The recovery sheet owns the "also resend the unconfirmed pages" question and asks it in its own
+        // words once a plan exists, so this card does not offer a checkbox whose answer it would drop.
+        showResendOption: false,
+        onReroute:
+            widget.onReroute == null ? null : (_) => widget.onReroute!(),
+        onOpenDiagnostics: widget.onOpenDiagnostics,
+      );
 }

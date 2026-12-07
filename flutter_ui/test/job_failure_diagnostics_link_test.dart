@@ -7,7 +7,8 @@ import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 
 /// Row 50.49, the half that is true today: a failed job shows one understandable
-/// sentence and a link that opens the full diagnostics.
+/// sentence and a link that opens the full diagnostics. The link lives in the failure card
+/// (FailureRerouteCard) since the inline block was replaced, so this test finds it there.
 ///
 /// This is a screen test on purpose. A test that mounts a button proves the
 /// button and nothing else; this one mounts the real LiveJobScreen and fails by
@@ -79,10 +80,10 @@ void main() {
     final seen = <AppSection>[];
     try {
       await mount(t, b, seen);
-      expect(find.byKey(const Key('job-failure-diagnostics')), findsOneWidget,
-          reason: 'the failure block carries the link');
+      expect(find.byKey(const Key('failure-diagnostics')), findsOneWidget,
+          reason: 'the failure card carries the link');
       expect(find.text('Open full diagnostics'), findsOneWidget);
-      await t.tap(find.byKey(const Key('job-failure-diagnostics')));
+      await t.tap(find.byKey(const Key('failure-diagnostics')));
       await t.pumpAndSettle();
       expect(seen, <AppSection>[AppSection.diagnostics]);
     } finally {
@@ -96,7 +97,7 @@ void main() {
     final seen = <AppSection>[];
     try {
       await mount(t, b, seen);
-      expect(find.byKey(const Key('job-failure-diagnostics')), findsNothing);
+      expect(find.byKey(const Key('failure-diagnostics')), findsNothing);
     } finally {
       await t.pumpWidget(const SizedBox());
       b.dispose();

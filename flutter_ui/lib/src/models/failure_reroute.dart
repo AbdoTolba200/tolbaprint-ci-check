@@ -47,6 +47,29 @@ class FailureSummary {
   bool get canReroute => unconfirmedCount + notSentCount > 0;
 }
 
+/// What the app actually knows about one failed job, as counts (50.45, 50.46, 50.48, 50.49).
+///
+/// Counts and not page sets, and the reason is the journal's own shape, not a preference:
+/// JobCheckpointJournal.kt:48-51 records a watermark per accepted unit, but its last confirmed unit is
+/// permanently zero for every job this app sends today, so the app is never told *which* pages printed.
+/// A page set drawn here would be invented, and an invented page set is the wrong number of sheets going
+/// to a printer.
+///
+/// A null bucket means the app has not been told. That is not zero and must never render as zero: it is
+/// the same rule as an unreported identity field, and it is the same mistake as reading silence as a no.
+class FailureCounts {
+  const FailureCounts({this.confirmed, this.unconfirmed, this.notSent});
+
+  /// Units the printer itself reported as printed.
+  final int? confirmed;
+
+  /// Units sent and never confirmed: they may already be on paper.
+  final int? unconfirmed;
+
+  /// Units that certainly did not go.
+  final int? notSent;
+}
+
 /// Compact page ranges: {1,2,3,6} becomes "1-3,6".
 String pageRange(Iterable<int> pages) {
   final s = pages.toSet().toList()..sort();

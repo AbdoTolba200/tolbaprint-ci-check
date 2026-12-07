@@ -136,18 +136,20 @@ void main() {
         ReprintVerdict.ready);
   });
 
-  testWidgets('row 46/49: card shows three parts, reason and diagnostics link',
+  testWidgets('row 46/49: card shows three counts, reason and diagnostics link',
       (t) async {
-    ReroutePlan? got;
+    // 50.46 counts and not page sets: JobCheckpointJournal.kt:48-51 says the app is never told which
+    // pages printed, so the card is fed the three bucket sizes and the button hands back consent only.
+    bool? got;
     var opened = false;
     await t.pumpWidget(wrap(FailureRerouteCard(
         localeName: 'ar',
-        outcomes: out(),
+        counts: const FailureCounts(confirmed: 3, unconfirmed: 2, notSent: 5),
         reason: 'الطابعة غير متصلة بالشبكة.',
         diffs: diffPlan(const PlanNeeds(duplex: true),
             const PrinterTraits(duplex: false)),
         onOpenDiagnostics: () => opened = true,
-        onReroute: (p) => got = p)));
+        onReroute: (resend) => got = resend)));
     expect(find.text('تأكدت طباعة 3 صفحة'), findsOneWidget);
     expect(find.textContaining('لم يتأكد 2 صفحة'), findsOneWidget);
     expect(find.text('لم تُرسل 5 صفحة'), findsOneWidget);
@@ -155,26 +157,24 @@ void main() {
     expect(find.text('الطابعة البديلة لا تطبع على الوجهين'), findsOneWidget);
     await t.tap(find.byKey(const Key('failure-diagnostics')));
     expect(opened, isTrue);
-    expect(find.text('ستُرسل الصفحات: 6-10'), findsOneWidget);
     await t.tap(find.byKey(const Key('failure-reroute-button')));
-    expect(got?.pages, [6, 7, 8, 9, 10]);
+    expect(got, isFalse);
   });
 
-  testWidgets('row 48: ticking resend adds unconfirmed pages and warns',
+  testWidgets('row 48: ticking resend reports consent to resending the unconfirmed pages',
       (t) async {
-    ReroutePlan? got;
+    bool? got;
     await t.pumpWidget(wrap(FailureRerouteCard(
         localeName: 'ar',
-        outcomes: out(),
+        counts: const FailureCounts(confirmed: 3, unconfirmed: 2, notSent: 5),
         reason: 'x',
         diffs: const [],
-        onReroute: (p) => got = p)));
+        onReroute: (resend) => got = resend)));
     expect(find.textContaining('قد تُطبع مرتين'), findsOneWidget);
     await t.tap(find.byKey(const Key('failure-resend-unconfirmed')));
     await t.pump();
-    expect(find.text('ستُرسل الصفحات: 4-10'), findsOneWidget);
     await t.tap(find.byKey(const Key('failure-reroute-button')));
-    expect(got?.unconfirmedIncluded, 2);
+    expect(got, isTrue);
   });
 
   testWidgets('row 68: unconfirmed job is labelled, not success or failure',

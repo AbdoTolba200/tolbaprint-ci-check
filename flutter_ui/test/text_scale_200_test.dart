@@ -84,7 +84,7 @@ void main() {
           t,
           FailureRerouteCard(
               localeName: 'ar',
-              outcomes: PageOutcomes(total: 10, confirmed: [1, 2], unconfirmed: [3]),
+              counts: const FailureCounts(confirmed: 2, unconfirmed: 1, notSent: 7),
               reason: 'الطابعة غير متصلة بالشبكة حاليًا.',
               diffs: diffPlan(const PlanNeeds(paper: 'A4', color: true, duplex: true),
                   const PrinterTraits(papers: {'Letter'}, color: false)),
