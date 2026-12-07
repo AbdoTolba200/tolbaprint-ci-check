@@ -4516,7 +4516,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             copiesMin = limits.copiesMin, copiesMax = limits.copiesMax,
             // 6.19: only what this printer advertised. Empty when it said nothing.
             pagesPerSheet = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
-                .storedNumberUp(printer.capabilitiesJson)?.toSet() ?: emptySet()
+                .storedNumberUp(printer.capabilitiesJson)?.toSet() ?: emptySet(),
+            // 6.20: the blob itself, so a rule that needs more than the token strings above reads it there.
+            capabilitiesJson = printer.capabilitiesJson
         )
         val stamp = com.mtolba.printerhubpro.printing.PresetCapabilityStamp.of(
             com.mtolba.printerhubpro.printing.PrinterCapabilityStrings(

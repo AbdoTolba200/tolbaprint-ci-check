@@ -67,11 +67,17 @@ object PrintPresetsPayload {
      * What the printer reported, from the comma strings its record stores. Blank means "did not say"
      * and stays an empty set, which the validator reads as "refuses nothing".
      */
+    /**
+     * 6.20: [capabilitiesJson] is the printer's stored capability blob, handed over so a rule that needs more
+     * than a token list can read it here instead of at the call site. The borderless rule reads it: the core
+     * computes borderlessSupported (ipp_extractor.rs:596) and it is stored under ippBorderlessSupported.
+     */
     fun supportFrom(
         paperSizes: String, qualities: String, colorModes: String, duplexModes: String,
         resolutions: String, mediaTypes: String, paperSources: String,
         copiesMin: Int?, copiesMax: Int?,
-        pagesPerSheet: Set<Int> = emptySet()
+        pagesPerSheet: Set<Int> = emptySet(),
+        capabilitiesJson: String = ""
     ) = PrintSettingsSupport(
         paperSizes = tokens(paperSizes), qualities = tokens(qualities), colorModes = tokens(colorModes),
         duplexModes = tokens(duplexModes), resolutions = tokens(resolutions), mediaTypes = tokens(mediaTypes),
