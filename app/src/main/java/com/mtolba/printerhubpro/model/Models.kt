@@ -64,8 +64,17 @@ fun protocolReportsJobState(protocolUsed: String?, transport: String?): Boolean 
     }
 }
 
+/**
+ * 6.16: the manual feed is its own physical feed, never a multipurpose tray.
+ *
+ * Rust keeps it separate (ipp_extractor.rs:273-274, and its test at :1948 proves manual and the
+ * bypass tray are two different kinds). An enum that cannot name it leaves the app with no honest
+ * word for a printer that reported one, so the manual feed is shown as the multipurpose tray -
+ * which is the defect the page records on this row. [MANUAL] is appended last so a stored ordinal
+ * keeps its meaning.
+ */
 enum class PaperSource(val label: String) {
-    AUTO("تلقائي"), TRAY1("الدرج 1"), TRAY2("الدرج 2"), MP("درج متعدد الأغراض")
+    AUTO("تلقائي"), TRAY1("الدرج 1"), TRAY2("الدرج 2"), MP("درج متعدد الأغراض"), MANUAL("تغذية يدوية")
 }
 
 enum class PageOrientation(val label: String) {

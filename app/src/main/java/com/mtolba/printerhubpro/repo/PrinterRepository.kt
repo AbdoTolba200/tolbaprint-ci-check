@@ -1363,7 +1363,11 @@ class PrinterRepository(
                 t in setOf("auto", "automatic", "default") -> PaperSource.AUTO.name
                 t.contains("tray-1") || t.contains("tray1") || t.contains("main") || t.contains("upper") -> PaperSource.TRAY1.name
                 t.contains("tray-2") || t.contains("tray2") || t.contains("lower") || t.contains("secondary") -> PaperSource.TRAY2.name
-                t.contains("manual") || t.contains("mp") || t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP.name
+                // 6.16: a manual feed normalises to its own name, not to MP. This is the stored
+                // supportedPaperSources list the setup screen falls back to, so folding it here
+                // would put the multipurpose tray back in front of the user on the next open.
+                t.contains("manual") -> PaperSource.MANUAL.name
+                t.contains("mp") || t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP.name
                 else -> null
             }
         }
@@ -6542,8 +6546,12 @@ class PrinterRepository(
                 token.contains("tray-2") ||
                 token.contains("lower") ||
                 token.contains("secondary") -> PaperSource.TRAY2
+            // 6.16: the manual feed is its own source here too. resolveTraySource decides whether
+            // a tray the printer reported empty is the one the user selected, so answering MP for
+            // a manual feed both renamed the feed and made the empty-tray warning point at the
+            // wrong tray.
+            token.contains("manual") -> PaperSource.MANUAL
             token == PaperSource.MP.name.lowercase(Locale.US) ||
-                token.contains("manual") ||
                 token.contains("bypass") ||
                 token.contains("multi-purpose") -> PaperSource.MP
             else -> PaperSource.AUTO

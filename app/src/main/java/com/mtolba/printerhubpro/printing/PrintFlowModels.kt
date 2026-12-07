@@ -610,11 +610,16 @@ private fun resolvedPaperSources(printer: PrinterDevice): List<PaperSource> {
             "auto", "automatic", "default" -> PaperSource.AUTO
             "tray1", "tray-1", "main", "upper" -> PaperSource.TRAY1
             "tray2", "tray-2", "lower", "secondary" -> PaperSource.TRAY2
-            "manual", "mp", "bypass", "multi-purpose" -> PaperSource.MP
+            // 6.16: the manual feed is its own source. Folding it into MP is what showed a manual
+            // feed as a multipurpose tray; bypass and multipurpose are one feed under two vendor
+            // names, and that folding is Rust's decision (ipp_extractor.rs:466-482).
+            "manual" -> PaperSource.MANUAL
+            "mp", "bypass", "multi-purpose" -> PaperSource.MP
             else -> when {
                 t.contains("tray1") || t.contains("tray-1") || t.contains("main") || t.contains("upper") -> PaperSource.TRAY1
                 t.contains("tray2") || t.contains("tray-2") || t.contains("lower") || t.contains("secondary") -> PaperSource.TRAY2
-                t.contains("manual") || t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP
+                t.contains("manual") -> PaperSource.MANUAL
+                t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP
                 else -> null
             }
         }

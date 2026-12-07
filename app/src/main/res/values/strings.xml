@@ -261,6 +261,7 @@
     <string name="print_source_tray1">الدرج 1</string>
     <string name="print_source_tray2">الدرج 2</string>
     <string name="print_source_mp">الدرج متعدد الأغراض</string>
+    <string name="print_source_manual">تغذية يدوية</string>
     <string name="print_orientation_portrait">عمودي</string>
     <string name="print_orientation_landscape">أفقي</string>
     <string name="print_size_letter">ليتر</string>

@@ -272,7 +272,9 @@ object PresetValidator {
             PaperSource.AUTO -> t in setOf("auto", "automatic", "default")
             PaperSource.TRAY1 -> t.contains("tray-1") || t.contains("tray1") || t.contains("main") || t.contains("upper")
             PaperSource.TRAY2 -> t.contains("tray-2") || t.contains("tray2") || t.contains("lower") || t.contains("secondary")
-            PaperSource.MP -> t.contains("manual") || t.contains("mp") || t.contains("bypass") || t.contains("multi-purpose")
+            // 6.16: a manual feed never answers to the multipurpose source. One token, one source.
+            PaperSource.MANUAL -> t.contains("manual")
+            PaperSource.MP -> t.contains("mp") || t.contains("bypass") || t.contains("multi-purpose")
         }
     }
 

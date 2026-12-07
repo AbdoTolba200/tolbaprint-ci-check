@@ -37,6 +37,7 @@ object UIUtils {
             PaperSource.TRAY1 -> stringResource(R.string.print_source_tray1)
             PaperSource.TRAY2 -> stringResource(R.string.print_source_tray2)
             PaperSource.MP -> stringResource(R.string.print_source_mp)
+            PaperSource.MANUAL -> stringResource(R.string.print_source_manual)
         }
     }
 

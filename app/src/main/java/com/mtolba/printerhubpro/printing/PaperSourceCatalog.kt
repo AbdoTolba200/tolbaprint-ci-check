@@ -23,11 +23,13 @@ data class PaperChoice(
  * 6.13-6.18: the list of paper sources the user chooses from, built from what the printer actually
  * reported rather than from a four-value enum.
  *
- * Why this exists at all: [PaperSource] has exactly AUTO, TRAY1, TRAY2 and MP, and the old list was
- * built from it. So a printer reporting a manual feed was shown a multipurpose tray (the defect the
- * page's note names on 6.16), a third tray and roll feed disappeared entirely (6.15, 6.18), and the
- * wire value for the multipurpose tray was the word "manual" - all three from the same four-value
- * assumption.
+ * Why this exists at all: [PaperSource] had exactly AUTO, TRAY1, TRAY2 and MP when the list was
+ * built from it, and the list had to stop depending on that. A printer reporting a manual feed was
+ * shown a multipurpose tray (the defect the page's note names on 6.16), a third tray and roll feed
+ * disappeared entirely (6.15, 6.18), and the wire value for the multipurpose tray was the word
+ * "manual" - all three from the same four-value assumption. 6.16 gave the enum a fifth value,
+ * [PaperSource.MANUAL], so the consumers that still read it can name a manual feed; the list itself
+ * keeps coming from the printer's report, which is what makes a third tray and a roll feed visible.
  *
  * Two rules, both deliberate:
  *  1. The printer's own report is the only source of the list. When it reported no trays, the list
@@ -59,6 +61,7 @@ object PaperSourceCatalog {
         PaperSource.TRAY1 -> "tray-1"
         PaperSource.TRAY2 -> "tray-2"
         PaperSource.MP -> "multipurpose"
+        PaperSource.MANUAL -> "manual"
     }
 
     /**
@@ -127,16 +130,19 @@ object PaperSourceCatalog {
     }
 
     /**
-     * The typed projection of a wire keyword: what the four-value enum can say about it.
+     * The typed projection of a wire keyword: what the enum can say about it.
      *
-     * "manual" has no enum value at all, so it projects to AUTO. That projection is never what the
-     * wire carries - the keyword travels in its own field - and this exists only for the consumers
-     * that still read the enum (the rules provider, the send plan's record, a preset).
+     * 6.16: "manual" projects to [PaperSource.MANUAL], because the enum now has a word for a manual
+     * feed. It used to project to AUTO, which is how a manual feed became a multipurpose tray in
+     * every consumer that still reads the enum (the rules provider, the send plan's record, a
+     * preset). A keyword the enum has no word for still projects to AUTO, and the wire keeps the
+     * keyword itself in its own field.
      */
     fun sourceFor(wire: String): PaperSource = when (wire.trim().lowercase(Locale.US)) {
         "tray-1" -> PaperSource.TRAY1
         "tray-2" -> PaperSource.TRAY2
         "multipurpose" -> PaperSource.MP
+        "manual" -> PaperSource.MANUAL
         else -> PaperSource.AUTO
     }
 
