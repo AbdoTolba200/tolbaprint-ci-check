@@ -109,12 +109,6 @@ class DiscoveryFingerprintSignalsTest {
             atMs
         )
 
-"
-        val out = verified(stored, "IPP", 631)
-        assertTrue(out.contains("\"probes\":[{\"kind\":\"HTTP_READ\""))
-        assertTrue(out.endsWith("}"))
-        assertTrue(DiscoveryFingerprint.storedVerdict(out) != null)
-    }
 
     private fun macOnly(vendor: String = "HP", at0: Long = at) = DiscoveryFingerprint.evidenceJson(
         DiscoveryFingerprint.evaluate(
@@ -129,9 +123,4 @@ class DiscoveryFingerprintSignalsTest {
             at + 5_000
         )
 
-"
-        val out = DiscoveryFingerprint.mergeScanKeepingVerification(stored, fresh)
-        assertTrue(out.contains("\"probes\":[{\"kind\":\"HTTP_READ\""))
-        assertTrue(out.endsWith("}"))
-    }
 }

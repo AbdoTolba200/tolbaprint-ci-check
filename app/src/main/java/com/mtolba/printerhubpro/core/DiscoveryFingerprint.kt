@@ -620,10 +620,6 @@ object DiscoveryFingerprint {
         }.toString()
         return com.mtolba.printerhubpro.nativecore.RustNetBridge
             .fingerprintApplyVerification(storedJson, answerJson, observedAtMs)
-    }") && json.endsWith("}")) {
-            json = json.dropLast(1) + "," + storedJson.substring(probesAt)
-        }
-        return carryForwardJson(storedJson, json)
     }
 
     /**
@@ -647,10 +643,6 @@ object DiscoveryFingerprint {
     fun mergeScanKeepingVerification(previousJson: String, freshJson: String): String {
         return com.mtolba.printerhubpro.nativecore.RustNetBridge
             .fingerprintMergeScanKeepingVerification(previousJson, freshJson)
-    }") && json.endsWith("}")) {
-            json = json.dropLast(1) + "," + freshJson.substring(probesAt)
-        }
-        return carryForwardJson(previousJson, json)
     }
 
     // ------------------------------------------------------------------
