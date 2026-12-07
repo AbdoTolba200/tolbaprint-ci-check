@@ -81,16 +81,16 @@ pub struct TrackerOutcome {
 }
 
 /// RFC 8011 5.3.7 job-state names, for the reason text only.
-///
-/// One table in this crate names a job state, and it is ipp.rs's: this function asks it for every
-/// number the spec defines. Only the two answers the spec does not define are decided here, and
-/// they are decided differently on purpose - a printer that reported no state at all said
-/// something other than a number this engine does not know, and collapsing the two into ipp.rs's
-/// single "unknown" would be the same class of mistake as the transposition this table had.
 pub fn job_state_name(state: i32) -> &'static str {
     match state {
+        JOB_STATE_PENDING => "pending",
+        JOB_STATE_PENDING_HELD => "pending-held",
+        JOB_STATE_PROCESSING => "processing",
+        JOB_STATE_PROCESSING_STOPPED => "processing-stopped",
+        JOB_STATE_CANCELED => "canceled",
+        JOB_STATE_ABORTED => "aborted",
+        JOB_STATE_COMPLETED => "completed",
         0 => "not reported",
-        JOB_STATE_PENDING..=JOB_STATE_COMPLETED => crate::ipp::job_state_name(state),
         _ => "unrecognised",
     }
 }
