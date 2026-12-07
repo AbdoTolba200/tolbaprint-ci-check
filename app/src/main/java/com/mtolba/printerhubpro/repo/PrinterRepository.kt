@@ -2349,21 +2349,34 @@ class PrinterRepository(
         labelHeightMm: Int
     ): Map<String, Any?> {
         val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId } ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
-        val T = com.mtolba.printerhubpro.network.ThermalPrint
-        val bytes: ByteArray = when (kind.lowercase()) {
-            "receipt" -> {
-                val roll = if (rollWidthMm >= 80) com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM80 else com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM58
-                // 44.1: the copy count used to be dropped here, so a receipt asked for three times printed once.
-                T.receipt(roll, text, autoCut, copies)
-            }
-            "zpl" -> T.zplLabel(labelWidthMm * 8, labelHeightMm * 8, copies, text)?.toByteArray(Charsets.UTF_8)
-                ?: return mapOf("ok" to false, "error" to "INVALID_LABEL")
-            "epl" -> T.eplLabel(copies, text)?.toByteArray(Charsets.US_ASCII)
-                ?: return mapOf("ok" to false, "error" to "INVALID_LABEL")
-            else -> return mapOf("ok" to false, "error" to "UNKNOWN_KIND")
+        // 44.2: the kind-to-bytes decision is pure and lives in ThermalPrint, so the path can be asserted
+        // without a printer row. "auto" takes the language from the printer's own CMD field; a printer
+        // that never declared one is refused by name instead of being guessed at.
+        val job = com.mtolba.printerhubpro.network.ThermalPrint.buildJob(
+            kind = kind,
+            text = text,
+            copies = copies,
+            rollWidthMm = rollWidthMm,
+            autoCut = autoCut,
+            labelWidthMm = labelWidthMm,
+            labelHeightMm = labelHeightMm,
+            deviceIdClaim = printer.reportedDeviceId
+        )
+        if (job is com.mtolba.printerhubpro.network.ThermalPrint.Job.Refused) {
+            return mapOf("ok" to false, "error" to job.code, "message" to job.message)
         }
+        val ready = job as com.mtolba.printerhubpro.network.ThermalPrint.Job.Ready
+        val bytes = ready.bytes
         return runCatching { sendThermalBytes(printer, bytes) }.fold(
-            onSuccess = { mapOf("ok" to true, "transport" to it, "bytes" to bytes.size, "confirmation" to "transport-accepted-only") },
+            onSuccess = {
+                mapOf(
+                    "ok" to true,
+                    "transport" to it,
+                    "bytes" to bytes.size,
+                    "language" to ready.language.name,
+                    "confirmation" to "transport-accepted-only"
+                )
+            },
             onFailure = { mapOf("ok" to false, "error" to (it.message ?: "SEND_FAILED")) }
         )
     }

@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.network
 
+import java.util.Locale
+
 /**
  * Spec 44: separate print path for thermal printers (ZPL, EPL, ESC/POS). Pure byte builders: they return the
  * exact bytes for the RAW (9100) path and open no socket. Nothing here has run on a real device.
@@ -15,6 +17,74 @@ object ThermalPrint {
 
     const val PREVIEW_WARNING =
         "Approximate preview. The printer draws its own fonts, so the printed label can look different."
+
+    /**
+     * 44.2: the printer's own command-set claim, read out of the IEEE 1284 device id it reported.
+     *
+     * Only the CMD field decides. A model name that happens to contain "ZPL" is not a claim about the
+     * command language, and a device id with no CMD field is silence, not a guess. Fields are separated
+     * by ';' as every 1284 id is; a bare "CMD:ZPL" string answers the same way.
+     */
+    fun languageFromDeviceId(deviceId: String): Language? {
+        val cmd = deviceId.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("CMD:", ignoreCase = true) }
+            ?.substringAfter(':')
+            ?: return null
+        return detectLanguage(cmd)
+    }
+
+    /** 44.2: one independent thermal job - the bytes for the RAW transport, or why there are none. */
+    sealed class Job {
+        data class Ready(val language: Language, val bytes: ByteArray) : Job()
+        data class Refused(val code: String, val message: String) : Job()
+    }
+
+    /**
+     * 44.2: the whole decision for one thermal job, in one pure place, so what the independent path
+     * sends can be asserted without a printer row and without a socket.
+     *
+     * [kind] is the language the caller asked for: "receipt" (ESC/POS), "zpl", "epl", or "auto" to take
+     * it from [deviceIdClaim], the printer's own CMD field. ESC/POS is also accepted spelled "escpos",
+     * "esc/pos" and "esc_pos", because the same language arrives spelled differently from different
+     * callers. An unknown kind and a label with no usable size are refused with a code; nothing is
+     * guessed into a byte stream.
+     */
+    fun buildJob(
+        kind: String,
+        text: String,
+        copies: Int,
+        rollWidthMm: Int,
+        autoCut: Boolean,
+        labelWidthMm: Int,
+        labelHeightMm: Int,
+        deviceIdClaim: String
+    ): Job {
+        val language = when (kind.trim().lowercase(Locale.US)) {
+            "receipt", "escpos", "esc/pos", "esc_pos" -> Language.ESC_POS
+            "zpl" -> Language.ZPL
+            "epl" -> Language.EPL
+            "auto" -> languageFromDeviceId(deviceIdClaim) ?: return Job.Refused(
+                "UNKNOWN_THERMAL_LANGUAGE",
+                "لم تُعلن هذه الطابعة لغة أوامر نعرفها (ZPL أو EPL أو ESC/POS)، فلم يُرسل شيء. اختر نوع الطباعة بنفسك."
+            )
+            else -> return Job.Refused("UNKNOWN_KIND", "نوع الطباعة الحرارية غير معروف: $kind")
+        }
+        return when (language) {
+            Language.ESC_POS -> Job.Ready(
+                language,
+                receipt(if (rollWidthMm >= 80) Roll.MM80 else Roll.MM58, text, autoCut, copies)
+            )
+            Language.ZPL -> zplLabel(labelWidthMm * 8, labelHeightMm * 8, copies, text)
+                ?.toByteArray(Charsets.UTF_8)
+                ?.let { Job.Ready(language, it) }
+                ?: Job.Refused("INVALID_LABEL", "مقاس الليبل أو عدد النسخ غير صالح لهذه الطباعة.")
+            Language.EPL -> eplLabel(copies, text)
+                ?.toByteArray(Charsets.US_ASCII)
+                ?.let { Job.Ready(language, it) }
+                ?: Job.Refused("INVALID_LABEL", "عدد النسخ غير صالح لهذه الطباعة.")
+        }
+    }
 
     /** The printer's own command-set claim (IEEE 1284 CMD / COMMAND SET). Unknown stays null, never guessed. */
     fun detectLanguage(commandSet: String): Language? {

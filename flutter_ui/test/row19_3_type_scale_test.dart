@@ -62,4 +62,29 @@ void main() {
     // The app bar's title is the page title, so it must be the same token the page heading uses.
     expect(theme.appBarTheme.titleTextStyle?.fontSize, TolbaType.screenTitle);
   });
+
+  /// 19.3's colour half. The tokens list says Material 3, #078EFA for core actions and #AD89EB for
+  /// technical highlights; nothing asserted that the theme the app actually builds is those values,
+  /// so buildTolbaTheme could have dropped the overrides, let ColorScheme.fromSeed derive its own
+  /// neighbours, and every test in the suite would still have passed.
+  ///
+  /// Mutation: change `useMaterial3: true` to false in buildTolbaTheme, or remove the `primary:` /
+  /// `secondary:` arguments from the ColorScheme.fromSeed call, and the matching expectation fails.
+  test('Row19_3 the built theme is Material 3 in the TolbaPrint blue and purple', () {
+    expect(TolbaColors.primary, const Color(0xFF078EFA),
+        reason: 'the spec names #078EFA for core actions; a different value is a different brand');
+    expect(TolbaColors.accent, const Color(0xFFAD89EB),
+        reason: 'the spec names #AD89EB for technical and highlight surfaces');
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      final theme = buildTolbaTheme(brightness);
+      expect(theme.useMaterial3, isTrue,
+          reason: '$brightness: the token list says Material 3; a Material 2 theme changes every '
+              'default control silently');
+      expect(theme.colorScheme.primary, TolbaColors.primary,
+          reason: '$brightness: core actions must be the brand blue itself, not a seed-derived neighbour');
+      expect(theme.colorScheme.secondary, TolbaColors.accent,
+          reason: '$brightness: the highlight purple must be the brand purple itself');
+    }
+  });
 }
