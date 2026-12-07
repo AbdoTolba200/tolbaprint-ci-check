@@ -94,7 +94,6 @@ jobs:
             --scenario healthy \
             --capture-dir "$CAPTURE_DIR" \
             --escl-port 8080 \
-            --control-port 8099 \
             --log-dir "$HARNESS_LOG_DIR" > "$HARNESS_OUT" 2>&1 &
           echo $! | sudo tee /var/run/tolba-harness.pid > /dev/null
 
