@@ -360,13 +360,26 @@ jobs:
             echo "$LOGCAT_PID" > artifacts/logcat-live.pid
             # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
             # a hung one, and the artifacts below never get written.
-            timeout 900 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
+            #
+            # 1800s, not 900: run 38 spent 13 of its 15 minutes before the share - cold start,
+            # onboarding, a 60s discovery wait, manual add, a 60s save watch - and was killed
+            # four minutes into a 60s preview wait. The ceiling ended that run, not the app, and
+            # a budget that small turns every slow-but-working path into a red with no cause.
+            timeout 1800 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
             drive_rc=$?
-            if [ "$drive_rc" -eq 124 ]; then
-              echo "drive-app.sh exceeded 900s and was killed; adb was not answering" \
-                >> artifacts/drive-exit.txt
-            fi
             echo "$drive_rc" > artifacts/drive-exit.txt
+            if [ "$drive_rc" -eq 124 ]; then
+              # The note used to be written and then overwritten by the line above, so a killed
+              # drive left one number and no cause. And a killed drive writes no failing step at
+              # all, so the run went red naming nothing - the same defect as a job that cannot
+              # say how much is wrong. Name the step it died inside, from the last row the drive
+              # itself wrote, and add a FAIL row so steps.jsonl agrees with the exit code.
+              last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1)
+              echo "drive-app.sh exceeded 1800s and was killed inside step '${last:-unknown}'; adb may not have been answering" \
+                >> artifacts/drive-exit.txt
+              printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 1800s budget and was killed inside step %s; every step before it is in this file"}\n' \
+                "${last:-unknown}" >> artifacts/steps.jsonl
+            fi
             # Restore the display even when the drive fails: the steps widen it for Manual add.
             if [ "$drive_rc" -ne 0 ]; then
               adb shell wm size reset

@@ -7,6 +7,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object RustNetBridge {
+    /** One tag for the sweep decision line, so `adb logcat -s TolbaSweep` answers the subnet question. */
+    private const val SWEEP_TAG = "TolbaSweep"
+
     private const val tag = "RustNetBridge"
 
     enum class Backend {
@@ -2168,9 +2171,11 @@ object RustNetBridge {
     ): SubnetChoice {
         if (!isRuntimeLoaded()) {
             // Spec 42.4/C7: an engine that is not there is its own state, never "no network found".
-            return SubnetChoice(range = null, engineUnavailable = true)
+            val missing = SubnetChoice(range = null, engineUnavailable = true)
+            Log.i(SWEEP_TAG, describeSweepChoice(missing, overridePrefix, storedPrefix))
+            return missing
         }
-        return runCatching {
+        val choice = runCatching {
             parseSubnetChoice(
                 nativeChooseSubnet(overridePrefix, storedPrefix, startHost, endHost, interfacesJson)
             )
@@ -2179,6 +2184,51 @@ object RustNetBridge {
                 range = null,
                 failure = error.message.orEmpty().ifBlank { "NATIVE_CALL_FAILED" }
             )
+        }
+        Log.i(SWEEP_TAG, describeSweepChoice(choice, overridePrefix, storedPrefix))
+        return choice
+    }
+
+    /**
+     * The sweep line: one sentence for every answer to "which range", logged here because this
+     * function is the only place every answer passes through and because the engine cannot reach
+     * logcat. It is logged before any host is probed, so a run that never sweeps still says why -
+     * "no sweep line at all" has to mean "the question was never asked", never "it ran silently".
+     *
+     * The three settings states are named, because they are the whole subnet argument: an override
+     * wins over a stored value, a stored value wins over the interfaces, and only then is a range
+     * derived. A line that named the range without saying which of the three produced it would
+     * leave the same question open.
+     */
+    internal fun describeSweepChoice(
+        choice: SubnetChoice,
+        overridePrefix: String,
+        storedPrefix: String
+    ): String {
+        val settings = when {
+            overridePrefix.isNotBlank() -> "override=" + overridePrefix
+            storedPrefix.isNotBlank() -> "stored=" + storedPrefix
+            else -> "no override, no stored value"
+        }
+        val range = choice.range
+        return when {
+            range != null ->
+                "sweep: range=" + range.prefix + " hosts=" + range.startHost + "-" + range.endHost +
+                    " source=" + range.source +
+                    " interface=" + range.interfaceName + " " + range.interfaceAddress + "/" +
+                    range.interfacePrefixLength +
+                    (if (range.interfaceNetwork.isBlank()) "" else " network=" + range.interfaceNetwork) +
+                    " narrowed=" + range.interfacePrefixIsNotA24 +
+                    " settings=" + settings
+            choice.engineUnavailable ->
+                "sweep: not run, the engine is not loaded; settings=" + settings
+            choice.failure.isNotBlank() ->
+                "sweep: not run, the engine refused (" + choice.failure + "); settings=" + settings
+            else ->
+                "sweep: not run, no usable range (" +
+                    choice.noRangeReason.ifBlank { "unstated" } + ")" +
+                    (if (choice.noRangeInterface.isBlank()) "" else " interface=" + choice.noRangeInterface) +
+                    "; settings=" + settings
         }
     }
 
