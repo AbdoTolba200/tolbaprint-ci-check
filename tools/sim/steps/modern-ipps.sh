@@ -314,14 +314,15 @@ nav_try() {
   # nav_try <index>: the bottom-bar selector attempts, with no side effects, so a tap that
   # hit a dialog on top can be retried once the dialog is answered.
   local index="$1" label
-  ui tap-desc "Tab $index of 5" > /dev/null 2>&1 && return 0
+  ui tap-desc "Tab $index of" > /dev/null 2>&1 && return 0
   local labels=()
   case "$index" in
     1) labels=("الرئيسية" "Home") ;;
     2) labels=("الطابعات" "Printers") ;;
     3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
     4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
-    5) labels=("الإعدادات" "Settings" "المزيد" "More") ;;
+    5) labels=("الإعدادات" "Settings") ;;
+    6) labels=("المزيد" "More") ;;
     *) return 1 ;;
   esac
   for label in "${labels[@]}"; do
@@ -337,7 +338,9 @@ tap_nav() {
   # tap_nav <index>: the bottom bar.
   #
   # Three shapes are known, and two of them use different labels:
-  #   [evidence] ad4ed689: the items carry "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5"
+  #   [evidence] ad4ed689: the items carry "Home\nTab 1 of 5" ... "Settings\nTab 5 of 5"; by
+  #   tonight the bar carries six (More joined), which is why the selector below matches the
+  #   description up to "Tab <n> of" and never the count.
   #     as descriptions, so the position is a language-proof handle;
   #   [evidence] the Flutter shell (flutter_ui/lib/src/navigation/app_destinations.dart):
   #     الرئيسية, الطابعات, الوظائف, الملفات, الإعدادات;
