@@ -12,9 +12,11 @@ beforehand is the difference between a BLOCKED run and a false failure.
     python3 -m tolbaprint_sim.rig_preflight            # human readable
     python3 -m tolbaprint_sim.rig_preflight --json     # for a CI step
 
-Exit status: 0 when every port the app probes is available, 1 when the rig is
-limited (the script says which paths are gone), 2 when the harness itself cannot
-start. It never reports a limited rig as ready.
+Exit status comes from the same single readiness value that prints the verdict
+word, so the two can never disagree: 0 only when the verdict says READY (or
+SELF-CHECK PASS), 1 when it says BLOCKED (or SELF-CHECK FAIL). A required check
+that fails blocks the run and is named in the verdict; the optional eSCL port is
+reported and does not.
 """
 
 import json
@@ -48,7 +50,10 @@ def _report(results, required_missing, limited, verbose, override=None):
     print("=" * 78)
     for item in results:
         if "port" in item:
-            mark = "PASS" if item["available"] else ("BLOCKED" if item["required"] else "MISSING")
+            if override and not item["required"]:
+                mark = "INFO" if not item["available"] else "PASS"
+            else:
+                mark = "PASS" if item["available"] else ("BLOCKED" if item["required"] else "MISSING")
             detail = "tcp/%d %s" % (item["port"], item["name"])
         else:
             mark = "PASS" if item["available"] else "BLOCKED"
@@ -60,26 +65,32 @@ def _report(results, required_missing, limited, verbose, override=None):
         # (the optional eSCL port is called "escl" too).
         green = all(r["available"] for r in results
                     if "port" not in r and r["name"] in ("harness", "capture", "escl"))
-        print("Verdict: SELF-CHECK %s on stand-in ports. The harness, the capture and the "
-              "scanner work;" % ("PASS" if green else "FAIL"))
+        print("Verdict: SELF-CHECK %s on stand-in ports. %s"
+              % ("PASS" if green else "FAIL",
+                 "The harness, the capture and the scanner work;" if green else
+                 "The rows marked BLOCKED above did not work, so the rig is not ready;"))
         print("that says nothing about tcp/631, tcp/515 or tcp/9100, which the app dials -")
         print("the rows above are the only statement about those.")
         print("Reminder: the emulator reaches this host as 10.0.2.2, which is the host's")
         print("loopback - so binding 127.0.0.1 is enough.")
         return
     if required_missing:
-        print("Verdict: BLOCKED for the paths the app actually probes.")
+        print("Verdict: BLOCKED - %d required check(s) failed, and this rig must not be "
+              "used for a run:" % len(required_missing))
         for item in required_missing:
-            print("  tcp/%d (%s) cannot be bound here: %s"
-                  % (item["port"], item["name"], item["error"]))
+            if "port" in item:
+                print("  tcp/%d (%s) cannot be bound here: %s"
+                      % (item["port"], item["name"], item["error"]))
+            else:
+                print("  %s: %s" % (item["name"], item["error"]))
         print("  The app dials 631, 9100 and 515 on the typed address. Without them the")
         print("  manual-add probe cannot see those services, so an emulator run would be")
         print("  reporting the rig's limits as the app's behaviour. Run the harness as root")
         print("  or with CAP_NET_BIND_SERVICE, or record the run as LIMITED to the paths")
         print("  that did bind.")
     elif limited:
-        print("Verdict: READY for the paths the app probes; missing optional: %s"
-              % ", ".join(item["name"] for item in limited))
+        print("Verdict: READY - every required check passed. Optional and missing: %s"
+              % ", ".join("%s (%s)" % (item["name"], item["error"]) for item in limited))
     else:
         print("Verdict: READY. Every port the app probes is available, the harness "
               "answers, and a capture is written.")
@@ -105,7 +116,10 @@ def check(host="127.0.0.1", verbose=True, override=None):
     usable = {}
     for port, name, why in PROBE_PORTS + OPTIONAL_PORTS:
         ok, error = _bindable(host, port)
-        required = (port, name, why) in PROBE_PORTS
+        # In a self-check the real ports are reported, never required: the run is
+        # deliberately not claiming anything about them, so letting them decide the
+        # exit code would print SELF-CHECK PASS and exit 1 in the same breath.
+        required = (port, name, why) in PROBE_PORTS and not override
         results.append({"port": port, "name": name, "why": why,
                         "required": required, "available": ok, "error": error})
         if ok:
@@ -131,13 +145,13 @@ def check(host="127.0.0.1", verbose=True, override=None):
         # report "harness BLOCKED", which says nothing useful: the harness is fine,
         # the rig's privileges are not. Say that instead of testing a thing that
         # cannot work.
-        results.append({"name": "harness", "available": False, "error":
+        results.append({"name": "harness", "available": False, "required": True, "error":
                         "not attempted: the ports the app probes are not bindable here",
                         "why": "the harness starts and answers"})
-        results.append({"name": "capture", "available": False,
+        results.append({"name": "capture", "available": False, "required": True,
                         "error": "not attempted, for the same reason",
                         "why": "a request that arrives is written to disk"})
-        results.append({"name": "escl", "available": False,
+        results.append({"name": "escl", "available": False, "required": True,
                         "error": "not attempted, for the same reason",
                         "why": "the eSCL scanner answers"})
         required_missing = [r for r in results if r.get("required") and not r["available"]]
@@ -159,18 +173,19 @@ def check(host="127.0.0.1", verbose=True, override=None):
             if status != 200 or ipp.parse_response(payload).status != 0:
                 harness_error = "IPP answered http %s" % status
         captured = len(harness.capture.summary()["counts"])
-        results.append({"name": "harness", "available": not harness_error,
+        results.append({"name": "harness", "available": not harness_error, "required": True,
                         "error": harness_error,
                         "why": "the harness starts and answers on the ports that exist"})
-        results.append({"name": "capture", "available": captured >= 1,
+        results.append({"name": "capture", "available": captured >= 1, "required": True,
                         "error": "" if captured else "nothing was captured",
                         "why": "a request that arrives is written to the capture directory"})
         results.append({"name": "escl", "available": harness.escl is not None,
+                        "required": True,
                         "error": "" if harness.escl else "scanner did not start",
                         "why": "the eSCL scanner answers on its own port"})
     except Exception as exc:
-        results.append({"name": "harness", "available": False, "error": repr(exc),
-                        "why": "the harness starts"})
+        results.append({"name": "harness", "available": False, "required": True,
+                        "error": repr(exc), "why": "the harness starts"})
     finally:
         if harness:
             try:
@@ -178,14 +193,17 @@ def check(host="127.0.0.1", verbose=True, override=None):
             except Exception:
                 pass
 
+    # One list decides both the verdict word and the exit status, so they cannot
+    # disagree. Anything marked required that failed blocks the run; the optional
+    # ports (eSCL) are reported but do not.
     required_missing = [r for r in results if r.get("required") and not r["available"]]
     limited = [r for r in results if not r.get("required") and not r["available"]]
-    ready = not required_missing and all(r["available"] for r in results if "required" not in r)
+    ready = not required_missing
 
     if verbose:
         _report(results, required_missing, limited, verbose, override=override)
 
-    return {"host": host, "ready": ready, "results": results,
+    return {"host": host, "ready": ready, "selfcheck": bool(override), "results": results,
             "blocked": [r["name"] for r in required_missing],
             "missing_optional": [r["name"] for r in limited]}
 
@@ -232,7 +250,8 @@ def main(argv=None):
     if "--selfcheck-ports" in argv:
         override = {"ipp": 1631, "raw": 19100, "lpd": 1515, "escl": 18080}
         print("SELF-CHECK: using stand-in ports %s. This checks the script, not the rig, "
-              "and proves nothing about the ports the app dials." % override)
+              "and proves nothing about the ports the app dials." % override,
+              file=sys.stderr if as_json else sys.stdout)
     report = check(host=host, verbose=not as_json, override=override)
     if as_json:
         print(json.dumps(report, indent=2))
