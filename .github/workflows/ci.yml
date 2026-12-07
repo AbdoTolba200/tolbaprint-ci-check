@@ -597,7 +597,11 @@ jobs:
   # dispatched, and a test that runs approximately never is not a test.
   python-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The self-test is not slow in CPU, it is slow in sleeps: 60.0s wall against 0.6s user on a laptop,
+    # because its scenarios wait out real timeouts. Five minutes was the whole job budget and the step was
+    # cancelled at 5m08s on a shared runner, so this job never reported a result at all - it showed
+    # "cancelled" on every run while its unit tests and its --only smoke check had already passed.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
