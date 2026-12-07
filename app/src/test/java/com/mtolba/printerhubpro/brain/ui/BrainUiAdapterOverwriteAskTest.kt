@@ -23,10 +23,20 @@ import com.mtolba.printerhubpro.brain.memory.HashedNgramEmbedder
 import com.mtolba.printerhubpro.brain.memory.LearningStore
 import com.mtolba.printerhubpro.brain.memory.MemoryLearningControls
 import com.mtolba.printerhubpro.brain.memory.PhraseLearning
+import com.mtolba.printerhubpro.brain.BrainFacts
+import com.mtolba.printerhubpro.brain.DocFacts
+import com.mtolba.printerhubpro.brain.FileFormat
+import com.mtolba.printerhubpro.brain.TextRequestReader
+import com.mtolba.printerhubpro.brain.printFlowGate
 import com.mtolba.printerhubpro.model.CapabilityAvailability
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.model.resolveRequestedProtocol
+import com.mtolba.printerhubpro.model.safeProtocol
+import com.mtolba.printerhubpro.printing.OptionAvailability
+import com.mtolba.printerhubpro.printing.PrintExecutionPath
+import com.mtolba.printerhubpro.printing.resolveCapabilityState
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -68,6 +78,9 @@ class BrainUiAdapterOverwriteAskTest {
 
     private val printerId = "p-ask-adapter"
     private val memoryRepo = FakeMemoryRepository()
+
+    /** The repository the last adapter was built on, so a diagnostic can read the row it reads. */
+    private var lastRepo: PrinterRepository? = null
 
     /** No setting word the rules can act on, so the route goes on to the model. */
     private val text = "please make the report look nicer on the page"
@@ -118,6 +131,7 @@ class BrainUiAdapterOverwriteAskTest {
     private suspend fun newAdapter(answer: (LocalTextRequest) -> BrainResult?): Pair<BrainUiAdapter, FakeText> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repo = PrinterRepository(context)
+        lastRepo = repo
         repo.upsertPrinterRaw(printer())
         assertNotNull(
             "test precondition: the printer the adapter will look up",
@@ -204,15 +218,65 @@ class BrainUiAdapterOverwriteAskTest {
      * The same reading without a question. This is the control: it proves the mark above is the ask branch's
      * doing and not something the adapter sets on every view. If a future change makes the adapter always
      * fill overwriteAsk, this goes red.
+     *
+     * It is also the only test in this class that reaches the print-flow gate, which is why it is the one that
+     * can go red with nothing wrong in the adapter's own logic: a reading the gate will not carry comes back as
+     * the current value, the suggestion equals the draft, and the adapter answers null. The assertions below
+     * read the same row and build the same gate the adapter builds, from outside it, so a red run names the
+     * input instead of ending at a null pointer.
+     *
+     * Recorded here, not asserted, because the Flutter side is not reachable from a JVM test: a null view
+     * leaves the bridge as `{ok: false, error: "NONE"}` (BrainUiBridge.kt:197 and :434) and the screen renders
+     * 'request.none', "Could not match that to a setting. Choose below." That sentence is false for this case -
+     * the request was matched to a setting, and the printer cannot carry it - and the app already has the true
+     * one, 'request.unsupported', "This printer does not offer that option. Nothing changed.", which nothing on
+     * this path can reach.
      */
     @Test
     fun anOrdinaryReadingIsNotMarkedAsAnAsk() = runBlocking {
-        val (adapter, _) = newAdapter { request ->
+        val (adapter, model) = newAdapter { request ->
             BrainResult.Settings(
                 request.current.copy(colorMode = ColorMode.COLOR),
                 BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
             )
         }
+
+        val row = lastRepo!!.printers.first().first { it.id == printerId }
+        assertEquals(
+            "capabilityTruth on the row the adapter reads",
+            CapabilityAvailability.AVAILABLE.name,
+            row.capabilityTruth
+        )
+        assertEquals("supportedColorModes on the row the adapter reads", "MONO,COLOR", row.supportedColorModes)
+        val support = resolveCapabilityState(
+            printer = row,
+            protocol = row.resolveRequestedProtocol(safeProtocol(row.defaultProtocol)),
+            hasPdfPageSelection = false
+        ).support
+        assertEquals(
+            "colour selectable for this row on the direct backend path",
+            OptionAvailability.AVAILABLE,
+            support.color
+        )
+        val probe = TextRequestReader.request(
+            BrainFacts.printer(row),
+            DocFacts(FileFormat.OTHER, pageCount = 1, fileCount = 1),
+            TextRequestReader.draftOf(draft(), BASE),
+            text
+        )
+        val gated = printFlowGate(support, PrintExecutionPath.DIRECT_BACKEND).validate(
+            probe.structuredRequest(),
+            BrainResult.Settings(
+                probe.current.copy(colorMode = ColorMode.COLOR),
+                BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+            )
+        )
+        assertEquals(
+            "the gate keeps the model's colour reading instead of substituting the draft",
+            ColorMode.COLOR,
+            (gated as? BrainResult.Settings)?.suggestion?.colorMode
+        )
+        assertEquals("the model was read once", 1, model.calls)
 
         val v = adapter.interpretRequest(printerId, text, draft(), null, null, null)!!
 
