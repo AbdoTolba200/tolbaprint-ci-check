@@ -5,6 +5,19 @@ import '../bridge/tolba_bridge.dart';
 /// Spec 7: the user's own presets, saved per printer. The host stores them;
 /// this bar lists, applies, saves (from the current settings) and deletes them.
 /// When the host does not answer, the bar renders nothing.
+/// The draft keys a saved preset holds. One list, used by every screen that saves one: a preset
+/// that captures a name and nothing else is a row the user made that does nothing when applied.
+const List<String> presetDraftKeys = [
+  'quality',
+  'colorMode',
+  'duplexMode',
+  'paperSize',
+  'paperSource',
+  'orientation',
+  'mediaType',
+  'copies',
+];
+
 class SavedPresetsBar extends StatefulWidget {
   const SavedPresetsBar({
     super.key,

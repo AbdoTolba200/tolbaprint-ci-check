@@ -265,7 +265,11 @@ object PresetValidator {
             PaperSize.LETTER -> t.contains("letter")
             PaperSize.LEGAL -> t.contains("legal")
             PaperSize.LEDGER -> t.contains("ledger")
-            PaperSize.TABLOID -> t.contains("tabloid")
+            // PWG 5101.1 registers no na_tabloid: Table 3's tabloid row carries
+            // na_ledger_11x17in, and ipp.rs lists it that way. Matching the word "tabloid" judged a
+            // printer that reports the size as not supporting it, and the validator then rewrote the
+            // user's saved size to UNKNOWN.
+            PaperSize.TABLOID -> t.contains("ledger_11x17") || t.contains("tabloid")
             PaperSize.UNKNOWN -> false
         }
     }

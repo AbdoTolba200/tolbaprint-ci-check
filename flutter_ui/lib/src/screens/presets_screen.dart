@@ -63,8 +63,13 @@ class PresetsScreen extends StatelessWidget {
               bridge: bridge,
               printerId: printerId,
               locale: l10n.localeName,
-              // Nothing to save from here: the current values live in Print setup.
-              currentValues: () => const <String, dynamic>{},
+              // The values a preset captures are the draft's, which is where the user's choices live
+              // whichever screen they were made on. Only keys the draft actually carries are stored,
+              // so a preset never records a default as if it were an answer.
+              currentValues: () => {
+                for (final key in presetDraftKeys)
+                  if (bridge.printDraft[key] != null) key: bridge.printDraft[key],
+              },
               onApply: (preset) => _apply(Map<String, Object?>.from(preset)),
             ),
           ],

@@ -136,7 +136,13 @@ enum class AttributeCheckStatus {
     /** The printer reported nothing for this attribute: nothing is claimed either way, and the keyword is sent as before. */
     SILENCE,
 
-    /** The printer reported a list for this attribute and this keyword is not in it: no attribute is sent. */
+    /**
+     * The printer reported a list for this attribute and this keyword is not in it. The keyword is
+     * still sent: a reported list is the printer's preference, not its permission, and a device that
+     * refuses the value answers in the job result, which is a better outcome than a print made at a
+     * setting the user did not choose. This doc said "no attribute is sent" while ipp.rs had already
+     * changed to send it, and the enum doc is what the UI reads.
+     */
     NOT_IN_REPORT,
 
     /** Nothing was chosen, so nothing is sent. */

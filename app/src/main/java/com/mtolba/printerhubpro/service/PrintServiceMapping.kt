@@ -400,8 +400,10 @@ object PrintServiceMapping {
      * that resolves to a size maps to [PaperSize.UNKNOWN], which is not a refusal - the keyword
      * itself travels in PrintPayload.paperSizeWire and is what the printer receives.
      *
-     * `na_govt-letter_8x10.5in` is its own PWG size and is not folded into LETTER: 8x10.5in sent as
-     * 8.5x11in is a different page. It resolves, so it round-trips as itself.
+     * `na_govt-letter_8x10in` is its own PWG size and is not folded into LETTER: 8x10in sent as
+     * 8.5x11in is a different page. It resolves, so it round-trips as itself. The spelling is the
+     * registry's - PWG 5101.1-2023 registers na_govt-letter_8x10in, and ipp.rs lists it that way -
+     * because a keyword this app invents is a keyword the printer ignores.
      */
     fun mapFrameworkMediaSizeId(mediaSizeId: String?): PaperSize? {
         val id = mediaSizeId?.trim()?.lowercase(java.util.Locale.US).orEmpty()

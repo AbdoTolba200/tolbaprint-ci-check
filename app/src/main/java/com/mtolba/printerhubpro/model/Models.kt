@@ -693,15 +693,18 @@ data class PrintPayload(
     val paperSize: PaperSize,
     /**
      * The media size the printer itself reported, exactly as its keyword reads
-     * ("iso_b5_176x250mm", "na_govt-letter_8x10.5in", "custom_100x150mm"), or blank when the job
+     * ("iso_b5_176x250mm", "na_govt-letter_8x10in", "custom_100x150mm"), or blank when the job
      * has no such keyword and [paperSize] is the whole answer.
      *
      * This follows [paperSourceWire] for the same reason that field exists: the enum cannot say
      * every size a printer can report, and a size the enum cannot say used to be a size the dialog
      * could not offer. When this is non-empty it is the truth and [paperSize] is its typed
-     * projection, which is UNKNOWN for a size the enum has no name for. Every path that sends media
-     * reads this field first and falls back to the enum only when it is blank, which is what a
-     * preset or an older record looks like.
+     * projection, which is UNKNOWN for a size the enum has no name for.
+     *
+     * The IPP path reads this field first and falls back to the enum only when it is blank, which is
+     * what a preset or an older record looks like. The PJL path deliberately does not: PJL's PAPER
+     * takes its own enumerated names and not IPP registry keywords, so a keyword there would be a
+     * value the printer cannot read. That path drops the line instead, and says so to the user.
      */
     val paperSizeWire: String = "",
     val quality: PrintQuality,

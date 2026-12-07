@@ -75,7 +75,10 @@ DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm
       .length;
   final unknownCount = printers.length - onlineCount - unavailableCount;
   final activeJobs = jobs.where((j) => jobStatusIsActive(j.status)).length;
-  final completedJobs = jobs.where((j) => j.status.toLowerCase() == 'completed').length;
+  // The same predicate the recent list uses, not the literal 'completed': a job whose status is
+  // 'success' is drawn as completed in that list, so counting it out of the tile made the screen
+  // give two answers about one job.
+  final completedJobs = jobs.where((j) => jobStatusIsRecent(j.status)).length;
 
   PrinterSummaryVm? defaultPrinter;
   for (final p in printers) {

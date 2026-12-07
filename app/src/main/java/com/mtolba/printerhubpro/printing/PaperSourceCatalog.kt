@@ -129,17 +129,23 @@ object PaperSourceCatalog {
         for (index in 0 until array.length()) {
             val keyword = array.optString(index).trim()
             if (keyword.isEmpty()) continue
+            val kind = kindOfKeyword(keyword)
+            // A keyword the app cannot name is dropped here, which is what the KDoc above says and what
+            // the code did not do: carrying it through made the `else -> null` in choiceFor unreachable
+            // for stored trays (source was always set, and choiceFor prefers source), and the picker
+            // drew the literal word "unknown" as a tray's label.
+            if (kind == "unknown") continue
             out += CapabilityTray(
                 id = keyword,
                 name = "",
-                kind = kindOfKeyword(keyword),
+                kind = kind,
                 source = keyword
             )
         }
         return out
     }
 
-    /** The app's reading of one media-source keyword. Anything unrecognised stays "unknown" and is dropped. */
+    /** The app's reading of one media-source keyword. Anything unrecognised is "unknown", and stored trays drop it. */
     private fun kindOfKeyword(keyword: String): String {
         val k = keyword.trim().lowercase(Locale.US)
         return when {

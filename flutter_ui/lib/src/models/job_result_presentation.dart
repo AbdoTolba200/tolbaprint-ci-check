@@ -26,8 +26,13 @@ bool jobStatusIsTerminal(String status) => const <String>{
 
 /// The one rule for what a job is, written here so every surface that counts or lists jobs answers
 /// the same way. The host has no definition of an "active" job, so the app owns this one: a job is
-/// active only while [jobStatusIsTerminal] is false, and every other job - 'unknown' with an
-/// unconfirmed result, 'success', and any status the app has never been taught - is finished.
+/// active only while [jobStatusIsTerminal] is false.
+///
+/// That makes a status the app has never been taught ACTIVE, not finished. This paragraph used to say
+/// the opposite, and the code was right: the terminal set is six literals, and an untaught status is
+/// not one of them. Calling it finished would be a claim nobody made - the app would drop a job it
+/// cannot describe into a list the user stops looking at - while keeping it in the active list leaves
+/// it in front of them until something reports what actually happened.
 ///
 /// The dashboard's two lists are exactly these two sets, so every job appears in exactly one of
 /// them and the "active jobs" count is exactly the number of jobs in the first. Before this rule
