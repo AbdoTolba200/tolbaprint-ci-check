@@ -4890,6 +4890,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 delayMs = holdSeconds * 1000L,
                 onCancel = {
                     cleanupTemp()
+                    // 50.13: the line first, so it exists even if the coroutine below never runs, and under
+                    // the plan's own request trace id - the id the held submit was recorded under - so a
+                    // reader following one journey sees the submit and the reason it stopped.
+                    com.mtolba.printerhubpro.printing.UndoCancelJourney.record(plan.requestId, printer.id, holdId)
                     // 50.9: the cancel that wins writes the record. Nothing was submitted - the send is
                     // inside the dispatch lambda, which the timer reaches only if it wins first - so the
                     // row says CANCELED and never FAILED. A second, idempotent tap never gets here, so one
