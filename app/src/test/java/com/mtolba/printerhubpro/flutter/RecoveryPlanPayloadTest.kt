@@ -28,8 +28,17 @@ class RecoveryPlanPayloadTest {
         assertEquals(
             setOf("jobId", "originalPrinterId", "targetPrinterId", "targetPrinterName", "toResend", "confirmed", "unknown", "copiesCompleted",
                 "copiesUntouched", "duplicateRisk", "needsUserApproval", "autoContinueAllowed", "orderPreserved",
-                "evidenceLevel", "evidenceStale", "mismatches", "reasons", "audit", "idempotencyKeys", "evidenceSources"), m.keys
+                "evidenceLevel", "evidenceStale", "mismatches", "reasons", "audit", "idempotencyKeys", "evidenceSources",
+                "collate", "duplex", "flipEdge", "paperSizes"), m.keys
         )
+        // 34.11: the four settings the plan says it preserves. This fixture sets none of them, so they arrive as
+        // their defaults - and the defaults are the point: collate and flipEdge are null because the job did not
+        // say, which is not the same as "no"; duplex is false, the value the planner's own unit count used;
+        // paperSizes is empty because the job named none.
+        assertEquals(null, m["collate"])
+        assertEquals(false, m["duplex"])
+        assertEquals(null, m["flipEdge"])
+        assertEquals(emptyList<String>(), m["paperSizes"])
         assertEquals(null, m["targetPrinterId"])
         assertEquals("JOB", m["evidenceLevel"])
         assertEquals(listOf(mapOf("copyIndex" to 0, "pageIndex" to 1, "sequenceIndex" to 1, "side" to 1, "stableKey" to "K:0:1:1")), m["toResend"])

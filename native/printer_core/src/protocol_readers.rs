@@ -162,6 +162,37 @@ mod tests {
         assert_eq!(&parsed[..18], "Canon iR-ADV C5535");
     }
 
+    /// The 120-character cap is the one place this port could differ from the Kotlin it replaced:
+    /// Kotlin cut with substring(0, 120), which counts UTF-16 code units, and this cuts by chars.
+    /// For every character outside the surrogate range the two agree, and Arabic model strings are
+    /// all in that range, so the case the app will actually meet is pinned here: 130 Arabic
+    /// characters cut to 120, character for character.
+    #[test]
+    fn the_cap_counts_the_same_way_kotlin_counted_for_a_non_ascii_model() {
+        let arabic = "\u{637}\u{627}\u{628}\u{629}\u{20}"; // 5 characters, repeated
+        let long: String = arabic.repeat(26); // 130 characters
+        let parsed = pjl_model_from_reply(&format!("@PJL INFO ID\r\n{long}\r\n"));
+        // 120 characters kept, then trimmed - the cut lands on the space the five-character unit
+        // ends with, and Kotlin's substring(0, 120).trim() does exactly the same, which is why the
+        // expectation is 119 and not 120.
+        assert_eq!(parsed.chars().count(), 119);
+        assert_eq!(parsed, arabic.repeat(24).trim_end());
+    }
+
+    /// The one case where the two languages can disagree, recorded rather than left to be
+    /// discovered: a surrogate pair is one char here and two UTF-16 units in Kotlin, so Kotlin's
+    /// substring(0, 120) would keep 60 of these where this keeps 120. It cannot reach this function
+    /// from a device today - the Kotlin reader decodes the reply with Charsets.US_ASCII, so every
+    /// character it hands over is one UTF-16 unit - and if that decode ever changes, the cap has to
+    /// count UTF-16 units to stay identical.
+    #[test]
+    fn a_surrogate_pair_is_the_one_shape_where_the_cap_would_differ() {
+        let astral = "\u{1F5A8}"; // one char, two UTF-16 units
+        let long: String = astral.repeat(130);
+        let parsed = pjl_model_from_reply(&format!("@PJL INFO ID\r\n{long}\r\n"));
+        assert_eq!(parsed.chars().count(), 120);
+    }
+
     #[test]
     fn a_subject_dn_yields_its_common_name_and_organization() {
         // A typical printer certificate.

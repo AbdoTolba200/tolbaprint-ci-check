@@ -2327,6 +2327,39 @@ mod tests {
         assert_eq!(band_for_score(85), Band::ConfirmedPrinter);
     }
 
+    /// §51.17 / §51.2: the arithmetic a band rests on, at its edges.
+    ///
+    /// Two layers summing to 100 with one contradiction land on 60, so the penalty is exactly
+    /// CONTRADICTION_PENALTY and it is charged once per contradiction. The same evidence with no
+    /// contradiction is 100. Three contradictions on that 100 clamp at 0 rather than wrapping.
+    /// One layer alone is capped just under the confirmed threshold however heavy the evidence.
+    ///
+    /// The three mutations that must turn this red: CONTRADICTION_PENALTY 40 -> 20 fails the
+    /// first case; removing `clamp(0, 100)` fails the third (100 - 120 wraps to 236 as a u8);
+    /// raising the single-layer cap to CONFIRMED_THRESHOLD fails the last case.
+    #[test]
+    fn s51_17_the_contradiction_penalty_and_the_single_layer_cap_at_their_edges() {
+        fn ev(layer: Layer, weight: i32) -> Evidence {
+            Evidence {
+                layer,
+                source: "t".to_string(),
+                claim: "c".to_string(),
+                weight,
+                observed_at_ms: 1,
+            }
+        }
+        let two_layers = [ev(Layer::Protocol, 60), ev(Layer::Banner, 40)];
+        assert_eq!(100, score_evidence(&two_layers, &[]));
+        assert_eq!(60, score_evidence(&two_layers, &["one".to_string()]));
+        assert_eq!(
+            0,
+            score_evidence(&two_layers, &["a".to_string(), "b".to_string(), "c".to_string()])
+        );
+        let one_layer = [ev(Layer::Protocol, 100)];
+        assert_eq!(MAX_SCORE_WITHOUT_CROSS_LAYER, score_evidence(&one_layer, &[]));
+        assert!(score_evidence(&one_layer, &[]) < CONFIRMED_THRESHOLD);
+    }
+
     #[test]
     fn s51_27_port_prior_with_a_printer_vendor_mac_is_a_candidate() {
         let mut built = signals(&[9100]);
