@@ -157,11 +157,19 @@ class SecurePrintGuardTest {
     fun `a capability read without the engine throws instead of answering`() {
         // Catches a bridge that answers "no PIN, no hold" when the native library is missing: that is
         // the printer being reported as supporting nothing, when the truth is nobody could ask it.
+        //
+        // The engine's absence is set here rather than assumed: `runtimeLoadedOverrideForTest` is the
+        // process-wide switch three other tests already use, and whether the library happens to load
+        // in a unit-test JVM is not something this test can depend on - it failed in CI precisely
+        // because the engine did load, so the call answered and nothing threw.
+        com.mtolba.printerhubpro.nativecore.RustNetBridge.runtimeLoadedOverrideForTest = false
         try {
             SecurePrintGuard.capabilitiesFrom(listOf("job-password-supported" to "4"), holdUntil = "")
             org.junit.Assert.fail("expected DiscoveryChannelUnavailable")
         } catch (expected: com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable) {
             // refused to answer, which is the point
+        } finally {
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.runtimeLoadedOverrideForTest = null
         }
     }
     @Test

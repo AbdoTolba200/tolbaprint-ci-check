@@ -8068,12 +8068,9 @@ class PrinterRepository(
 
     private fun deviceWebFaviconCandidates(endpoint: IppEndpointConfig): List<String> {
         val scheme = if (endpoint.protocolHint.equals("IPPS", true)) "https" else "http"
-        val defaultPort = if (scheme == "https") 443 else 80
-        val urls = mutableListOf("$scheme://${endpoint.host}/favicon.ico")
-        if (endpoint.port > 0 && endpoint.port != defaultPort) {
-            urls += "$scheme://${endpoint.host}:${endpoint.port}/favicon.ico"
-        }
-        return urls
+        // The address the device answered on, never the name it calls itself: SNMP sysName is the
+        // model, and a model name with spaces makes a URL no client can fetch.
+        return DeviceIconSources.faviconCandidates(endpoint.resolvedIp, endpoint.port, scheme)
     }
 
     private fun parseCopiesSupportedMax(raw: String): Int? {

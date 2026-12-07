@@ -1,4 +1,3 @@
-use crate::protocol_readers::pjl_model_from_reply;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -23,6 +22,69 @@ pub struct PjlProbeResult {
     pub raw_response: String,
     pub error: String,
 }
+
+const UEL: &str = "\u{1b}%-12345X";
+const QUERY: &str = "@PJL INFO ID";
+const MAX_MODEL_CHARS: usize = 120;
+
+/// 51.6: the model a `@PJL INFO ID` reply carries, or "" when it carries none.
+///
+/// The reply shapes handled here are the ones real devices send: a quoted model after the echoed
+/// query, an unquoted model, a model with no echoed query at all, and the shapes that must not be
+/// read as a model - a bare echo, an error line, a bare status number, an empty reply.
+pub fn pjl_model_from_reply(response: &str) -> String {
+    if response.trim().is_empty() {
+        return String::new();
+    }
+    let normalized = response.replace('\r', "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let query = QUERY.to_lowercase();
+    // A model is only a line that follows the query this app asked, or a line that follows an "ID"
+    // token. Anything else - a banner, a login prompt, a web page, plain garbage - is not an answer
+    // to the question, and reading its first line as a model would put an invented name on the card.
+    let query_line = lines.iter().position(|line| {
+        let lower = line.trim().to_lowercase();
+        lower.starts_with(&query) || lower.contains("info id")
+    });
+    let Some(index) = query_line else {
+        return String::new();
+    };
+    let candidate = lines[index + 1..]
+        .iter()
+        .find(|line| !line.trim().is_empty())
+        .copied()
+        .unwrap_or("");
+    clean_pjl_model(candidate)
+}
+
+fn clean_pjl_model(raw: &str) -> String {
+    let mut text = raw.trim().to_string();
+    if let Some(rest) = text.strip_prefix(UEL) {
+        text = rest.trim().to_string();
+    }
+    let lower = text.to_lowercase();
+    if lower.starts_with(&QUERY.to_lowercase()) {
+        return String::new();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() >= 2 && chars[0] == '"' && chars[chars.len() - 1] == '"' {
+        text = chars[1..chars.len() - 1].iter().collect::<String>().trim().to_string();
+    }
+    if text.to_lowercase().starts_with("@pjl") {
+        return String::new();
+    }
+    // A bare status or page count is not a model name.
+    if text.is_empty() || text.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()) {
+        return String::new();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() > MAX_MODEL_CHARS {
+        chars[..MAX_MODEL_CHARS].iter().collect::<String>().trim().to_string()
+    } else {
+        text
+    }
+}
+
 
 /// §51.6: the exact bytes the identity read writes - one UEL, one `@PJL INFO ID`, one UEL.
 ///

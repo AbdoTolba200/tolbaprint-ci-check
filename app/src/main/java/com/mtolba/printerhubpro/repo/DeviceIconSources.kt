@@ -153,6 +153,53 @@ object DeviceIconSources {
      * answer). The search, the socket and the header parse are the engine's, so there is no
      * second SSDP implementation left in Kotlin.
      */
-    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> =
-        RustNetBridge.ssdpUnicastLocations(host, timeoutMs)
+    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> {
+        // A name is not an address: a model name cannot be dialled, so there is nothing to search.
+        val address = urlHost(host) ?: return emptyList()
+        return RustNetBridge.ssdpUnicastLocations(address.trimStart('[').trimEnd(']'), timeoutMs)
+    }
+
+    /**
+     * 5.1: the bare favicon guesses for a printer, built from the address it answered on.
+     *
+     * [address] is a host the device was actually reached at, a literal IP or a name that resolved.
+     * It is never the name the device calls itself: SNMP sysName is the model, and the emulator run
+     * built "http://TolbaPrint Lab LP-100/favicon.ico" from it, a candidate no HTTP client can
+     * fetch. A name is not repaired into a host here, because a host is an address and not a name
+     * with its spaces taken out. Anything not shaped like a host yields no candidate at all.
+     */
+    fun faviconCandidates(address: String, port: Int, scheme: String = "http"): List<String> {
+        val host = urlHost(address) ?: return emptyList()
+        val secure = scheme.equals("https", true) || scheme.equals("ipps", true)
+        val safeScheme = if (secure) "https" else "http"
+        val defaultPort = if (secure) 443 else 80
+        val urls = mutableListOf("$safeScheme://$host/favicon.ico")
+        if (port > 0 && port != defaultPort) urls += "$safeScheme://$host:$port/favicon.ico"
+        return urls
+    }
+
+    /**
+     * [address] as it may stand in a URL's host position, or null when it is not host-shaped.
+     *
+     * An IPv6 literal comes back in brackets, because that is how a URL carries one. A token with a
+     * space, a slash, an at sign or any other separator is not a host and gets no repair.
+     */
+    private fun urlHost(address: String): String? {
+        val token = address.trim()
+        if (token.isEmpty() || token.length > 253) return null
+        if (token.any { it.isWhitespace() }) return null
+        if (token.count { it == ':' } >= 2) {
+            val bare = token.trimStart('[').trimEnd(']')
+            val hex = bare.isNotEmpty() && bare.all {
+                it in '0'..'9' || it.lowercaseChar() in 'a'..'f' || it == ':' || it == '.'
+            }
+            return if (hex) "[$bare]" else null
+        }
+        val allowed = token.all {
+            it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '-'
+        }
+        if (!allowed) return null
+        if (token.startsWith('.') || token.endsWith('.') || token.startsWith('-') || token.endsWith('-')) return null
+        return token
+    }
 }
