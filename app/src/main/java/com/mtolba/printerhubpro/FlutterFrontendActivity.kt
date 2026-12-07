@@ -282,6 +282,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // One-shot: a recreate (rotation) must not re-read the same shared file URIs.
         pendingExternalUris = if (savedInstanceState == null) extractExternalUris(intent) else emptyList()
+        // A share that cold-started the app left no trace anywhere: the screen did not move and
+        // nothing was logged, so "the share was dropped" and "the share never arrived" looked the
+        // same from outside. Log what the launch intent carried the moment it is read.
+        Log.i(SHARE_TAG, "launch intent action=" + (intent?.action ?: "none") +
+            " type=" + (intent?.type ?: "none") +
+            " uris=" + pendingExternalUris.size +
+            (if (pendingExternalUris.isEmpty()) "" else " first=" + pendingExternalUris.first()))
         // Only a fresh launch reads the link; a recreate (rotation, theme) must not
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
@@ -331,6 +338,8 @@ class FlutterFrontendActivity : FlutterActivity() {
         )
         flushPendingOpenSection()
         pendingExternalUris = extractExternalUris(intent)
+        Log.i(SHARE_TAG, "new intent action=" + intent.action + " type=" + (intent.type ?: "none") +
+            " uris=" + pendingExternalUris.size)
         extractSharedLink(intent)?.let { link ->
             pendingSharedLink = link
             // Doorbell only: no URL in the event. Flutter must call takePendingSharedLink,
@@ -1094,7 +1103,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_TAKE_PENDING_SHARED_FILE -> respondAsync(result) {
                 val uris = pendingExternalUris
                 val first = uris.firstOrNull()
-                if (!quickPrintCardAvailable || first == null) {
+                // The card-available flag gates the doorbell above, never this answer. A share that
+                // launched the app asks this question before the share card has ever been mounted,
+                // so gating the answer on that flag told Flutter "no file" on every cold start: the
+                // app came up on Home and the shared document was gone with no card and no message.
+                // printer-sim run 38 measured it - SEND at 19:36:31, process 12232 up at +3s290ms,
+                // the preview wait's own dump showing Home, 4 minutes of nothing after that.
+                Log.i(SHARE_TAG, "takePendingSharedFile: pending=" + uris.size +
+                    " cardMounted=" + quickPrintCardAvailable +
+                    " answering=" + (if (first == null) "none" else "file"))
+                if (first == null) {
                     com.mtolba.printerhubpro.flutter.SharedFilePayload.of(0, null, null, null, null, null, null)
                 } else {
                     // A content:// URI the app cannot read used to throw straight out of here. The
@@ -5975,6 +5993,8 @@ class FlutterFrontendActivity : FlutterActivity() {
     }
 
     companion object {
+        /** One tag for every share-intake line, so `adb logcat -s TolbaShare` answers a share question. */
+        private const val SHARE_TAG = "TolbaShare"
         /** 50.65: how many of the newest job rows carry their thumbnail bytes in a jobs payload. */
         private const val THUMBNAIL_ROWS = 30
         private const val REQUEST_PICK_PRINT_SOURCE = 42017
