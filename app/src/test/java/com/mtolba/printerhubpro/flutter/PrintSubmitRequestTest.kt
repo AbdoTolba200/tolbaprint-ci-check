@@ -27,7 +27,7 @@ class PrintSubmitRequestTest {
         original = PrintJourney.writer
         PrintJourney.clear()
         written.clear()
-        PrintJourney.writer = { line -> written += it }
+        PrintJourney.writer = { line -> written += line }
     }
 
     @After

@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -52,6 +53,10 @@ class Row8_46FormatSentenceTableTest {
     fun `every office extension carries the sentence of its own kind`() {
         extensions.forEach { ext ->
             val mime = OfficePrintPlan.mimeFor("file.$ext")
+            if (mime == null) {
+                fail("mimeFor returned null for file.$ext")
+                return@forEach
+            }
             assertTrue("$ext must be a format OfficePrintPlan knows", mime != null)
             val expected = legacyLabel[ext]?.let { SourceFormatPolicy.legacyBinaryNote(it) }
                 ?: sentenceOf[DocumentTypeRouter.plan("file.$ext", mime).kind]

@@ -100,7 +100,7 @@ class Row30_11PoolKeepsEachDeviceOwnJobsAndLogsTest {
             listOf(PrintQueueHealth.AuditEntry(1L, "j1", "ENQUEUED", "p1"))
         ) ?: return
         @Suppress("UNCHECKED_CAST")
-        val members = PrinterPools.viewMap(view)["members"] as List<Map<String, Any?>>
+        val members = pools.viewMap(view)["members"] as List<Map<String, Any?>>
         assertEquals(2, members.size)
         assertEquals(listOf("j1"), members.first { it["printerId"] == "p1" }["jobIds"])
         assertEquals(listOf("j2"), members.first { it["printerId"] == "p2" }["jobIds"])
