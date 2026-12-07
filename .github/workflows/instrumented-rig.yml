@@ -178,21 +178,14 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           emulator-boot-timeout: 600
           disable-animations: true
+          # ONE LINE ON PURPOSE. This action runs each line of `script` as its own `/usr/bin/sh -c`, so a shell
+          # variable set on one line is gone on the next and a multi-line `if` is a syntax error. That is the real
+          # mechanism behind run 47819355863, where this step reported SUCCESS while Gradle had failed inside it:
+          # `set -o pipefail` on its own line never applied to the pipeline on the next one. Everything below has
+          # to stay on a single line for the same reason.
           script: |
             adb logcat -c
-            # No pipe on purpose. `| tee` hands the step tee's exit status, so on run 47819355863 this step
-            # reported SUCCESS while Gradle had failed inside it: :flutter:mergeDebugAndroidTestAssets went red
-            # and the Flutter module's connected variant was never attempted, and the rig still showed a green
-            # suite step. A step that goes green because the last command in a pipeline went green costs a whole
-            # run to discover. Redirect instead, keep Gradle's own status, print the log, exit with that status.
-            ./gradlew --no-daemon connectedAndroidTest > "$RUNNER_TEMP/connected.out" 2>&1
-            gradle_status=$?
-            cat "$RUNNER_TEMP/connected.out"
-            echo "$gradle_status" > "$RUNNER_TEMP/connected.status"
-            if [ "$gradle_status" -ne 0 ]; then
-              echo "::error::the connected suite did not complete: Gradle exited $gradle_status"
-              exit "$gradle_status"
-            fi
+            ./gradlew --no-daemon connectedAndroidTest > "$RUNNER_TEMP/connected.out" 2>&1; s=$?; cat "$RUNNER_TEMP/connected.out"; echo "$s" > "$RUNNER_TEMP/connected.status"; if [ "$s" -ne 0 ]; then echo "::error::the connected suite did not complete: Gradle exited $s"; exit "$s"; fi
 
       - name: Print the instrumented counts to the log
         # Log lines survive a timeout; artifacts do not. On run 47811073767 this rig built the app,
@@ -234,12 +227,18 @@ jobs:
           cp -r app/build/reports/androidTests "$ARTIFACTS/" || true
           # PYTHONPATH, not cd: the two cp lines above name app/build paths
           # relative to the repo root, and this step has to keep that cwd.
-          PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-            python3 -m tolbaprint_sim.instrumented_report \
-            --results app/build/outputs/androidTest-results/connected \
-            --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
-            --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
-          cat "$ARTIFACTS/instrumented-report.txt" || true
+          # Same gate as the counts step: no counts, and no report, unless the suite completed.
+          connected_status=$(cat "$RUNNER_TEMP/connected.status" 2>/dev/null || echo missing)
+          if [ "$connected_status" != "0" ]; then
+            echo "the connected suite did not complete (Gradle exit: $connected_status) - no report written"
+          else
+            PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+              python3 -m tolbaprint_sim.instrumented_report \
+              --results app/build/outputs/androidTest-results/connected \
+              --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
+              --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
+            cat "$ARTIFACTS/instrumented-report.txt" || true
+          fi
 
       - name: Claim A and claim B, side by side
         # Claim A is the app's own account; claim B is the device's. They are
