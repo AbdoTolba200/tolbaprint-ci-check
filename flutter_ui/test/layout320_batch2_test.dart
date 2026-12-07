@@ -169,6 +169,11 @@ void main() {
         grab();
       }
     }
+    // StaggeredEntrance starts a 300 ms timer for every section it mounts (motion.dart:70), so the
+    // last scroll step leaves one pending and the framework reports it as an unfinished test rather
+    // than giving the layout check a verdict. Advance past the stagger, then unmount.
+    await t.pump(const Duration(milliseconds: 400));
+    grab();
     await t.pumpWidget(const SizedBox());
     b.dispose();
     expect(errors, isEmpty);

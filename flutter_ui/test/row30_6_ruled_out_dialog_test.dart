@@ -1,8 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/print_decision.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/print_confirm_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/print_decision_panel.dart';
 
 /// Spec 30.6, Print pressed on a printer the engine ruled out: a dialog with the engine's reasons, "print anyway"
@@ -69,17 +71,113 @@ void main() {
     expect(await open(t, cand, 'ruled-out-back', lang: 'ar'), isFalse);
   });
 
-  // The dialog only protects the user if the Print path calls it. The confirm screen is too heavy to mount here, so this
-  // reads its source: remove the call from _decisionStillValid and this fails.
-  test('the confirm screen asks before sending on a ruled-out printer', () {
-    final f = File('lib/src/screens/print_confirm_screen.dart');
-    expect(f.existsSync(), isTrue, reason: 'run from flutter_ui; this guard must load its fixture');
-    final src = f.readAsStringSync();
-    final start = src.indexOf('Future<bool> _decisionStillValid(');
-    expect(start, greaterThan(0));
-    final body = src.substring(start, start + 1400);
-    expect(body, contains('ruledOutSelection(shown, printerId)'));
-    expect(body, contains('showRuledOutChoiceDialog(context, ruledOut)'));
-    expect(body.indexOf('showRuledOutChoiceDialog'), lessThan(body.indexOf('shown.chosenPrinterId != printerId')));
+  // The dialog only protects the user if the Print path calls it. These tests pump the real confirm screen on a
+  // real bridge, with only the host channel answered, and press the real Print button.
+  group('the real confirm screen', () {
+    const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+    const eventsChannel = MethodChannel('com.mtolba.printerhubpro/events');
+
+    Future<List<MethodCall>> pumpConfirm(WidgetTester tester, {required bool selectedIsRuledOut}) async {
+      final calls = <MethodCall>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(eventsChannel, (c) async {
+        if (c.method == 'listen' || c.method == 'cancel') return null;
+        throw MissingPluginException();
+      });
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c);
+        switch (c.method) {
+          case 'getBootstrap':
+            return <String, Object?>{
+              'printers': [
+                {'id': 'pMine', 'displayName': 'My Printer'},
+                {'id': 'pBest', 'displayName': 'Best Printer'},
+              ],
+            };
+          case 'getPrintSetupState':
+            return <String, Object?>{'canSubmit': true, 'fileName': 'a.pdf', 'pageCount': 1};
+          case 'explainPrintDecision':
+            return <String, Object?>{
+              'ok': true,
+              'chosenPrinterId': 'pBest',
+              'chosenPrinterName': 'Best Printer',
+              'eligible': [
+                {'printerId': 'pBest', 'name': 'Best Printer', 'reasons': <String>[]}
+              ],
+              'rejected': [_mine],
+            };
+          case 'submitPrintPlan':
+            return <String, Object?>{'submitted': true};
+        }
+        throw MissingPluginException();
+      });
+      final bridge = TolbaBridge();
+      await tester.runAsync(() => bridge.bootstrap());
+      bridge.selectPrinter(selectedIsRuledOut ? 'pMine' : 'pBest');
+      tester.view.physicalSize = const Size(800, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+      ));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        bridge.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(eventsChannel, null);
+      });
+      return calls;
+    }
+
+    int submits(List<MethodCall> calls) =>
+        calls.where((c) => c.method == 'submitPrintPlan' || c.method == 'submitPrintJob').length;
+
+    testWidgets('Print on a ruled-out printer asks first and sends nothing; go back sends nothing',
+        (tester) async {
+      final calls = await pumpConfirm(tester, selectedIsRuledOut: true);
+      expect(calls.any((c) => c.method == 'explainPrintDecision'), isTrue, reason: 'the plan was loaded and shown');
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('ruled-out-dialog')), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const ValueKey('ruled-out-dialog')), matching: find.text('Out of paper')),
+        findsOneWidget,
+      );
+      expect(submits(calls), 0, reason: 'nothing is sent while the dialog is open');
+
+      await tester.tap(find.byKey(const ValueKey('ruled-out-back')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('ruled-out-dialog')), findsNothing);
+      expect(submits(calls), 0, reason: 'going back sends nothing');
+    });
+
+    testWidgets('print anyway sends exactly once, for the printer the user kept', (tester) async {
+      final calls = await pumpConfirm(tester, selectedIsRuledOut: true);
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(submits(calls), 0);
+      await tester.tap(find.byKey(const ValueKey('ruled-out-anyway')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      final sent = calls.where((c) => c.method == 'submitPrintPlan').toList();
+      expect(sent, hasLength(1));
+      expect((sent.single.arguments as Map)['printerId'], 'pMine', reason: 'never swapped to the suggested printer');
+    });
+
+    testWidgets('a printer the engine chose is not interrupted by the dialog', (tester) async {
+      final calls = await pumpConfirm(tester, selectedIsRuledOut: false);
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('ruled-out-dialog')), findsNothing);
+    });
   });
 }

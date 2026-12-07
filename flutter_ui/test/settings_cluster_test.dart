@@ -1128,6 +1128,17 @@ void main() {
     Finder tile(String label) =>
         find.ancestor(of: find.text(label), matching: find.byType(SwitchListTile));
 
+    // The three host runtime settings sit at the bottom of the settings list, below the fold of the
+    // test viewport. A tap by finder there derives an offset off-screen and only warns: the control
+    // never receives it, nothing is saved, and the assertion then reads null instead of the value it
+    // expected. Scroll it in first, every time.
+    Future<void> tapTile(WidgetTester tester, String label) async {
+      final f = tile(label);
+      await tester.ensureVisible(f);
+      await tester.pump();
+      await tester.tap(f);
+    }
+
     Future<void> settle(WidgetTester tester) async {
       for (var i = 0; i < 3; i++) {
         await tester.pump(const Duration(milliseconds: 300));
@@ -1137,7 +1148,12 @@ void main() {
     Future<void> applyPort(WidgetTester tester, String text) async {
       await tester.enterText(find.byKey(const Key('web-port-field')), text);
       await tester.pump();
-      await tester.tap(find.byKey(const Key('web-port-apply')));
+      // Same reason as tapTile: the apply button is below the fold, and a missed tap here reads as
+      // "the port was refused" rather than "the button was never pressed".
+      final apply = find.byKey(const Key('web-port-apply'));
+      await tester.ensureVisible(apply);
+      await tester.pump();
+      await tester.tap(apply);
       await settle(tester);
     }
 
@@ -1152,14 +1168,14 @@ void main() {
       final (bridge, calls, host) = await bootHost(tester);
       expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
 
-      await tester.tap(tile('بصمة متقدمة'));
+      await tapTile(tester, 'بصمة متقدمة');
       await settle(tester);
       expect(calls['saveAppSettings']!['advancedWebFingerprint'], false);
       expect(host['advancedWebFingerprint'], false);
       expect(bridge.settings.advancedWebFingerprint, false);
       expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isFalse);
 
-      await tester.tap(tile('بصمة متقدمة'));
+      await tapTile(tester, 'بصمة متقدمة');
       await settle(tester);
       expect(calls['saveAppSettings']!['advancedWebFingerprint'], true);
       expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
@@ -1171,7 +1187,7 @@ void main() {
       final (bridge, calls, host) = await bootHost(tester);
       expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).value, isTrue);
 
-      await tester.tap(tile('طلب الاقتران/الجلسة'));
+      await tapTile(tester, 'طلب الاقتران/الجلسة');
       await settle(tester);
       expect(calls['saveAppSettings']!['localWebServicePairingRequired'], false);
       expect(host['localWebServicePairingRequired'], false);
@@ -1214,13 +1230,13 @@ void main() {
         (tester) async {
       final (bridge, calls, host) = await bootHost(tester, stores: false);
 
-      await tester.tap(tile('بصمة متقدمة'));
+      await tapTile(tester, 'بصمة متقدمة');
       await settle(tester);
       expect(calls['saveAppSettings']!['advancedWebFingerprint'], false);
       expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
       expect(find.textContaining(notKept, findRichText: true), findsWidgets);
 
-      await tester.tap(tile('طلب الاقتران/الجلسة'));
+      await tapTile(tester, 'طلب الاقتران/الجلسة');
       await settle(tester);
       expect(calls['saveAppSettings']!['localWebServicePairingRequired'], false);
       expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).value, isTrue);

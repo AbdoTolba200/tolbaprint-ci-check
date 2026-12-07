@@ -353,6 +353,66 @@ jobs:
       #
       # The list is deliberately exact and deliberately temporary: a new skip anywhere fails the build
       # immediately, and when the cause is fixed these entries are deleted rather than forgotten.
+      # A hand-written set cannot see a class it does not name, and this one could not: at #176 it tracked
+      # 22 of the 24 test classes that instantiate EngineRequiredRule, and one of the two it could not see
+      # (Row20_3BackupRoundTripTest) had been skipping two tests since before #176 while the step printed a
+      # clean 27. That is the silent skip this whole gate exists to prevent, so the set is derived from the
+      # source here instead of trusted. This step fails if a class that uses the engine is missing from the
+      # set, and also if the set names a class that no longer uses it, so it cannot rot in either direction.
+      # Do not delete it for being redundant with the list below: it is the only thing that stops a new
+      # engine-backed class from skipping invisibly the day after it is added.
+      - name: Every engine-backed test class is tracked by the skip gate
+        run: |
+          python3 - <<'PYEOF'
+          import glob, re, sys
+          wf = open('.github/workflows/ci.yml', encoding='utf-8').read()
+          m = re.search(r'engine = \{(.*?)\}', wf, re.S)
+          if not m:
+              print('::error title=The skip gate is gone::could not find the engine-backed set in ci.yml')
+              sys.exit(1)
+          tracked = set(re.findall(r"'([^']+)'", m.group(1)))
+          derived = {}
+          for f in glob.glob('app/src/test/**/*.kt', recursive=True):
+              if f.endswith('testing/EngineRequiredRule.kt'):
+                  continue
+              lines = open(f, encoding='utf-8', errors='replace').read().split('\n')
+              owner = None
+              for i, line in enumerate(lines):
+                  if 'EngineRequiredRule()' in line:
+                      for j in range(i, -1, -1):
+                          mm = re.match(r'\s*(?:open |abstract |internal |private )*class\s+([A-Za-z0-9_]+)', lines[j])
+                          if mm:
+                              owner = mm.group(1)
+                              break
+                      break
+              if owner:
+                  derived[owner] = f
+          missing = sorted(set(derived) - tracked)
+          stale = sorted(tracked - set(derived))
+          print(f'engine-backed classes in source: {len(derived)}   tracked by the skip gate: {len(tracked)}')
+          if missing or stale:
+              width = max([len(n) for n in list(derived) + list(tracked)] + [24])
+              print(f'  {"derived from app/src/test":<{width}}   tracked by the gate')
+              for n in sorted(set(derived) | tracked):
+                  left = n if n in derived else '-'
+                  right = n if n in tracked else '-'
+                  mark = '' if (n in derived and n in tracked) else (
+                      '   MISSING from the gate' if n in derived else '   STALE in the gate')
+                  print(f'  {left:<{width}}   {right}{mark}')
+          if missing:
+              print('::error title=An engine-backed class is not tracked by the skip gate::these instantiate '
+                    'EngineRequiredRule, so the gate cannot see their skips:')
+              for n in missing:
+                  print(f'  {n}  ({derived[n]})')
+          if stale:
+              print('::error title=The skip gate names a class that no longer uses the engine::remove these, '
+                    'or fix the name:')
+              for n in stale:
+                  print(f'  {n}')
+          if missing or stale:
+              sys.exit(1)
+          print('every engine-backed class is tracked, and every tracked class still uses the engine')
+          PYEOF
       - name: The engine-backed tests must have run
         if: always()
         run: |
@@ -366,18 +426,25 @@ jobs:
               'Row3_2DiscoveryFeaturesTest', 'Row51_24CorrectionSurvivesReloadTest',
               'PrinterRepositoryOpsTest', 'FailedJobPrinterStateTest', 'SavePrinterClaimsClearTest',
               'PrinterPresetMarginsTest', 'MdnsOwnershipTest', 'SsdpOwnershipTest',
-              'Row51_27And51_28DeviceStateDisplayTest',
+              'Row51_27And51_28DeviceStateDisplayTest', 'Row20_3BackupRoundTripTest',
+              'Row37_3DiscoveryHistoryGuardTest',
           }
-          # Robolectric classes that cannot load the native library, with the skips recorded when this
-          # list was written. More than the recorded number is a new skip and fails.
+          # Robolectric classes that cannot load the native library, with the skips observed at #178 -
+          # the first run after the save path stopped asking the engine for answers it already had, which
+          # freed fourteen of the assertions this list used to account for (engine-backed ran 93 -> 108,
+          # skipped 27 -> 13). More than the recorded number is a new skip and fails; a class recorded at
+          # 0 must not skip at all. These are observed numbers, not estimates: a count nobody has seen in
+          # an artifact does not belong here.
           robolectric_known = {
-              'ExportRedactionTest': 7,
-              'Row3_2DiscoveryFeaturesTest': 5,
-              'PrinterRepositoryOpsTest': 4,
+              'ExportRedactionTest': 2,
+              'Row3_2DiscoveryFeaturesTest': 2,
+              'PrinterRepositoryOpsTest': 0,
               'Row51_24CorrectionSurvivesReloadTest': 4,
               'FailedJobPrinterStateTest': 3,
-              'PrinterPresetMarginsTest': 2,
+              'PrinterPresetMarginsTest': 0,
               'SavePrinterClaimsClearTest': 2,
+              'Row20_3BackupRoundTripTest': 2,
+              'Row37_3DiscoveryHistoryGuardTest': 0,
           }
           ran = 0
           per_class = {}

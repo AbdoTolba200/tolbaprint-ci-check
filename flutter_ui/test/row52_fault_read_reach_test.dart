@@ -1,17 +1,17 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/printer_error_match.dart';
 import 'package:tolbaprint_flutter_ui/src/models/still_photo.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/camera_error_flow_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_error_fault_matcher.dart';
 
 /// Rows 52.4 / 52.6 / 52.7 / 52.8: the fault panel is reachable from the camera
 /// flow, the maker's table sits behind its matcher seam, and a read that carries
-/// a confidence is what makes the panel appear. The last test is the reach
-/// guard: if the caller or the matcher is removed from the flow screen, it fails.
+/// a confidence is what makes the panel appear. The tests in 'the panel after a
+/// read' pump the real flow screen, so they are the reach guard: if the caller or the matcher is removed from the
+/// screen, they fail.
 const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 
 void _host(Future<Object?> Function(MethodCall) h) =>
@@ -72,6 +72,10 @@ void main() {
       expect(find.byKey(const Key('faultRead.raw')), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const Key('faultRead.raw'))).data, 'E03');
       expect(find.byKey(const Key('faultRead.explanation')), findsOneWidget);
+      // The explanation on the screen is the table's own words for that code, not any text.
+      final table = matchPrinterErrorText('E03').entry!;
+      expect(tester.widget<Text>(find.byKey(const Key('faultRead.explanation'))).data, table.explanationAr.trim());
+      expect(tester.widget<Text>(find.byKey(const Key('faultRead.nextStep'))).data, table.nextStepAr.trim());
       expect(find.byKey(const Key('faultRead.unknown')), findsNothing);
       expect(find.byKey(const Key('faultRead.retake')), findsOneWidget);
       // The raw-only reader view is replaced, not stacked under the panel.
@@ -97,13 +101,5 @@ void main() {
       expect(find.byKey(const Key('cameraErr.raw')), findsOneWidget);
       expect(find.byKey(const Key('faultRead.raw')), findsNothing);
     });
-  });
-
-  test('the flow screen is the caller of the panel and of the table matcher', () {
-    final src = File('lib/src/screens/camera_error_flow_screen.dart').readAsStringSync();
-    expect(src.contains("import '../widgets/fault_read_panel.dart';"), isTrue);
-    expect(src.contains("import '../widgets/printer_error_fault_matcher.dart';"), isTrue);
-    expect(src.contains('FaultReadPanel('), isTrue);
-    expect(src.contains('const PrinterErrorTableMatcher()'), isTrue);
   });
 }
