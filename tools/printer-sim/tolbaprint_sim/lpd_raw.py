@@ -46,7 +46,7 @@ class ReceivedJob:
 
 class LpdServer:
     def __init__(self, host, port, device, log, mode="answer", queue_names=("lp", "print"),
-                 ack_delay=0.0, stop_event=None):
+                 ack_delay=0.0, stop_event=None, capture=None):
         self.host = host
         self.port = port
         self.device = device
@@ -55,6 +55,7 @@ class LpdServer:
         self.queue_names = tuple(queue_names)
         self.ack_delay = ack_delay
         self.stop_event = stop_event or threading.Event()
+        self.capture = capture
         self.jobs = []
         self._sock = None
         self._thread = None
@@ -73,13 +74,13 @@ class LpdServer:
                 "cannot bind LPD port %d: ports below 1024 need root/admin. "
                 "The app's LPD client connects to 515 only, so run the harness "
                 "elevated, or use a scenario without LPD." % self.port)
+        sock.listen(8)
+        sock.settimeout(0.3)
         # The port the socket actually holds, not the one we were asked for: with port 0 the kernel
         # picks it for the process that owns the socket, and the log line below is how a caller learns
         # which one it got. Same rule as the IPP server, and the reason a caller never has to find a
         # free port by binding and dropping one - that leaves a window for anything else on the box.
         self.port = sock.getsockname()[1]
-        sock.listen(8)
-        sock.settimeout(0.3)
         self._sock = sock
         self._thread = threading.Thread(target=self._accept_loop, name="lpd", daemon=True)
         self._thread.start()
@@ -146,6 +147,11 @@ class LpdServer:
                         with self._lock:
                             self.jobs.append(job)
                         self.device.jobs_accepted += 1
+                        if self.capture is not None:
+                            try:
+                                self.capture.lpd(job.queue, job.control, job.data, peer[0])
+                            except Exception as exc:
+                                self.log("lpd", "capture failed: %s" % exc)
                         self.log("lpd", "job complete for queue %r, %d data bytes"
                                  % (job.queue, len(job.data)))
                     self._ack(conn)
@@ -235,7 +241,7 @@ class RawServer:
     """
 
     def __init__(self, host, port, device, log, mode="answer", read_timeout=30.0,
-                 stop_event=None, pjl_mode="answer"):
+                 stop_event=None, pjl_mode="answer", capture=None):
         self.host = host
         self.port = port
         self.device = device
@@ -248,6 +254,7 @@ class RawServer:
         self.pjl_queries = 0
         self.read_timeout = read_timeout
         self.stop_event = stop_event or threading.Event()
+        self.capture = capture
         self.received = []
         self._sock = None
         self._thread = None
@@ -289,12 +296,26 @@ class RawServer:
     def _handle(self, conn, peer):
         conn.settimeout(self.read_timeout)
         data = bytearray()
+        pjl_answered = False
         try:
             while True:
                 chunk = conn.recv(65536)
                 if not chunk:
                     break
                 data.extend(chunk)
+                if (self.mode == "answer" and self.pjl_mode == "answer"
+                        and not pjl_answered and _pjl_answerable(bytes(data))):
+                    reply = _pjl_reply(bytes(data), self.device.model.make_model)
+                    if reply:
+                        try:
+                            conn.sendall(reply)
+                            pjl_answered = True
+                            self.pjl_queries += 1
+                            self.log("raw", "PJL query answered with the connection "
+                                            "still open (%d bytes back)"
+                                     % len(reply))
+                        except OSError:
+                            pass
                 if self.mode == "silent":
                     # A device that accepts the connection and swallows the job
                     # without ever reading it to the end.
@@ -313,26 +334,30 @@ class RawServer:
             except OSError:
                 pass
         payload = bytes(data)
-        if _looks_like_pjl(payload):
-            self.pjl_queries += 1
-            answered = False
-            if self.pjl_mode == "answer":
-                reply = _pjl_reply(payload, self.device.model.make_model)
-                try:
-                    conn.sendall(reply)
-                    answered = True
-                except OSError:
-                    pass
-            self.received.append({
-                "from": peer[0],
-                "kind": "pjl",
-                "bytes": len(payload),
-                "commands": _pjl_commands(payload),
-                "answered": answered,
-            })
-            self.log("raw", "PJL query (%s), answered=%s"
-                     % (", ".join(_pjl_commands(payload)) or "none", answered))
-            return
+        pjl = _looks_like_pjl(payload)
+        document = _pjl_document(payload) if pjl else payload
+        if pjl:
+            if not pjl_answered:
+                self.pjl_queries += 1
+                if self.pjl_mode == "answer":
+                    try:
+                        conn.sendall(_pjl_reply(payload, self.device.model.make_model))
+                        pjl_answered = True
+                    except OSError:
+                        pass
+            if not document:
+                self.received.append({
+                    "from": peer[0],
+                    "kind": "pjl",
+                    "bytes": len(payload),
+                    "commands": _pjl_commands(payload),
+                    "answered": pjl_answered,
+                })
+                self.log("raw", "PJL query (%s), answered=%s"
+                         % (", ".join(_pjl_commands(payload)) or "none", pjl_answered))
+                return
+            self.log("raw", "PJL preamble (%d commands) then %d bytes of job"
+                     % (len(_pjl_commands(payload)), len(document)))
 
         entry = {
             "from": peer[0],
@@ -341,8 +366,18 @@ class RawServer:
             "sha256": hashlib.sha256(payload).hexdigest()[:16],
             "head": payload[:8].hex(),
         }
+        if pjl:
+            entry["pjl"] = True
+            entry["commands"] = _pjl_commands(payload)
+            entry["document_bytes"] = len(document)
         self.received.append(entry)
         self.device.jobs_accepted += 1
+        if self.capture is not None:
+            try:
+                saved = self.capture.raw(payload, peer[0])
+                entry["capture"] = saved["files"].get("body")
+            except Exception as exc:  # capture must never change what the device does
+                self.log("raw", "capture failed: %s" % exc)
         self.log("raw", "received %d bytes from %s" % (len(payload), peer[0]))
 
     def _hold(self, conn):
@@ -374,6 +409,31 @@ UEL = b"\x1b%-12345X"
 def _looks_like_pjl(payload):
     head = payload[:64].upper()
     return b"@PJL" in head or (payload.startswith(UEL) and b"@PJL" in payload.upper())
+
+
+def _pjl_answerable(payload):
+    """True when these bytes are a PJL query complete enough to answer now."""
+    if not _looks_like_pjl(payload):
+        return False
+    tail = payload.rstrip(b" \t")
+    return tail.endswith(b"\n") or tail.endswith(b"\r") or tail.endswith(UEL)
+
+
+def _pjl_document(payload):
+    """The job bytes after a PJL preamble, for the "is there a job here" test.
+
+    Only used to tell a bare query from a query plus a job, so it does not try to
+    be byte-exact for binary data: it drops the UEL markers and the @PJL lines and
+    reports whether anything is left.
+    """
+    if not _looks_like_pjl(payload):
+        return payload
+    kept = bytearray()
+    for line in payload.replace(UEL, b"\n").split(b"\n"):
+        if line.strip().upper().startswith(b"@PJL"):
+            continue
+        kept.extend(line)
+    return bytes(kept).strip(b"\r\n \t\x00\x0c")
 
 
 def _pjl_commands(payload):

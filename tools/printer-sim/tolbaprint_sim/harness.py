@@ -8,6 +8,7 @@ import threading
 import time
 
 from . import ipp_server, lpd_raw, mdns, scenarios, snmp
+from .capture import Capture
 from .device import Device
 from .printer_model import PrinterModel
 
@@ -176,7 +177,10 @@ class Harness:
         self.model.state_machine = bool(self.scenario.get("state_machine"))
         self.model.state_pinned = False
         if self.capture_dir:
-            from .capture import Capture
+            # Imported at module level, not here: a missing module must fail when the
+            # harness is loaded, not halfway through starting a device where it reads
+            # as a device fault. Capture is part of the package; if it is ever absent,
+            # nothing that uses the harness should start at all.
             self.capture = Capture(self.capture_dir, log=self.log)
             self.log("harness", "capturing request bodies to %s" % self.capture_dir)
 
