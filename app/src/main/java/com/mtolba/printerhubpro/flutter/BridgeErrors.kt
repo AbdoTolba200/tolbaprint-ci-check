@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.flutter
 
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.InterruptedSendException
@@ -21,6 +22,15 @@ object BridgeErrors {
     const val NO_SOURCE_SELECTED = "NO_SOURCE_SELECTED"
     const val CAPABILITIES_UNKNOWN = "CAPABILITIES_UNKNOWN"
 
+    /**
+     * 38.21: the four Office refusals, one code each, so a screen can name a next step instead of only
+     * showing a sentence. A refused file was never sent, so every one of these means nothing printed.
+     */
+    const val OFFICE_NO_EXTRACTOR = "NO_EXTRACTOR_FOR"
+    const val OFFICE_POLICY_REFUSES_TEXT = "POLICY_REFUSES_TEXT_ONLY"
+    const val OFFICE_TEXT_NOT_APPROVED = "TEXT_ROUTE_NOT_APPROVED"
+    const val OFFICE_NO_TEXT_IN_FILE = "NO_TEXT_IN"
+
     /** Codes a lower layer may put at the start or inside of a message. */
     val CODES_IN_MESSAGES = listOf(
         "PLAINTEXT_DOCUMENT_BLOCKED",
@@ -33,6 +43,7 @@ object BridgeErrors {
     fun codeOf(error: Throwable): String {
         when (error) {
             is UsbPermissionRefused -> return error.code
+            is OfficeRefused -> return error.code
             is PrintDecisionChangedException -> return PRINT_DECISION_CHANGED
             is JobSettingsRefused -> return JOB_SETTINGS_REFUSED
             is UnidentifiedPrinterRefused -> return PRINTER_UNIDENTIFIED

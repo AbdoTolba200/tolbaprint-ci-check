@@ -241,3 +241,15 @@ object OfficePrintPlan {
         return if (dot < 0) "" else t.substring(dot + 1)
     }
 }
+
+/**
+ * 38.21: a refused Office file, carrying the refusal's own reason beside the sentence the person reads.
+ *
+ * The message stays the sentence alone, so a job record shows no machine token, and [code] is the stable
+ * name the screen can branch on. It is an IllegalStateException, so every catch that already handles a
+ * refused send still holds.
+ */
+class OfficeRefused(val reason: String, message: String) : IllegalStateException(message) {
+    /** The reason without the "_<EXT>" it ends with: NO_EXTRACTOR_FOR, NO_TEXT_IN, TEXT_ROUTE_NOT_APPROVED. */
+    val code: String get() = reason.substringBeforeLast('_')
+}

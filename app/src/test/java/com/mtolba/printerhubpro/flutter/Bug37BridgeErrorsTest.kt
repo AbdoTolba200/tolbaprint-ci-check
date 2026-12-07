@@ -2,9 +2,11 @@ package com.mtolba.printerhubpro.flutter
 
 import com.mtolba.printerhubpro.printing.InterruptedSendException
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.repo.UnidentifiedPrinterRefused
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
@@ -26,5 +28,16 @@ class Bug37BridgeErrorsTest {
     @Test fun Bug37_AnythingElseStaysGeneric() {
         assertEquals(BridgeErrors.GENERIC, BridgeErrors.codeOf(RuntimeException("socket closed")))
         assertEquals(BridgeErrors.GENERIC, BridgeErrors.codeOf(RuntimeException()))
+    }
+
+    @Test fun Bug37_OfficeRefusalsKeepTheirIdentity() {
+        assertEquals(BridgeErrors.OFFICE_NO_EXTRACTOR, BridgeErrors.codeOf(OfficeRefused("NO_EXTRACTOR_FOR_DOC", "s")))
+        assertEquals(BridgeErrors.OFFICE_POLICY_REFUSES_TEXT, BridgeErrors.codeOf(OfficeRefused("POLICY_REFUSES_TEXT_ONLY_XLS", "s")))
+        assertEquals(BridgeErrors.OFFICE_TEXT_NOT_APPROVED, BridgeErrors.codeOf(OfficeRefused("TEXT_ROUTE_NOT_APPROVED_DOCX", "s")))
+        assertEquals(BridgeErrors.OFFICE_NO_TEXT_IN_FILE, BridgeErrors.codeOf(OfficeRefused("NO_TEXT_IN_PPTX", "s")))
+        // The message is the sentence alone, and the type still reads as the refusal every catch expects.
+        val refused = OfficeRefused("NO_TEXT_IN_DOCX", "sentence")
+        assertEquals("sentence", refused.message)
+        assertTrue(refused is IllegalStateException)
     }
 }

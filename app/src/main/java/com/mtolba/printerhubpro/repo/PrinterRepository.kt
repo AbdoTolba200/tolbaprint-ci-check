@@ -7402,7 +7402,7 @@ class PrinterRepository(
             }
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Refused -> {
                 logPipeline(submissionId, "office refused file=$name reason=${officePlan.reason}")
-                throw IllegalStateException(officePlan.message)
+                throw com.mtolba.printerhubpro.printing.OfficeRefused(officePlan.reason, officePlan.message)
             }
         }
         JobTrackingEngine.markPreparing(submissionId, 12, message = "Preparing file payload for ${protocol.name}")
