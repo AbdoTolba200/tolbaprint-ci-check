@@ -165,8 +165,9 @@ object RustNetBridge {
         /** Spec 22.1: the user allowed this printer to receive a document over plain ipp://. Default false. */
         val allowPlaintextDocument: Boolean = false,
         /**
-         * Spec 43.2: IPP `job-account-id`. Only what the user entered, never defaulted; "" = omitted.
-         * Treated like the PIN: never logged, toString redacts it.
+         * Spec 43.2/43.6: IPP `job-account-id`. What the user entered for this job, or the default saved
+         * for this printer when the job named none (printing/AccountingPrefill); "" = omitted. Treated
+         * like the PIN: never logged, toString redacts it.
          */
         val jobAccountId: String = "",
         /** Spec 43.2: IPP `job-accounting-user-id`. Same rules as [jobAccountId]. */

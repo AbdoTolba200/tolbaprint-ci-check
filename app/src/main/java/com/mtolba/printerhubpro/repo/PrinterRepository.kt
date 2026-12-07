@@ -7688,13 +7688,19 @@ class PrinterRepository(
         val safeCopies = sanitizeCopies(copies)
         // The only place resendUncertain is set: from a user confirmation consumed here, once.
         val resendConfirmed = idempotencyKey.isNotEmpty() && consumeConfirmedResend(idempotencyKey)
-        val ippJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
+        val namedJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
             idempotencyKey = idempotencyKey,
             resendUncertain = resendConfirmed,
             allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port),
             // 43.2/43.5: only what setJobAccounting stored after the printer declared both fields.
             jobAccountId = jobAccountingStore.peek(accountingKey)?.accountId.orEmpty(),
             jobAccountingUserId = jobAccountingStore.peek(accountingKey)?.accountingUserId.orEmpty()
+        )
+        // 43.6: what this job named first, then the accounting defaults saved for this printer. Without
+        // this hop the saved value reached the settings screen and never the job.
+        val ippJobOptions = com.mtolba.printerhubpro.printing.AccountingPrefill.apply(
+            namedJobOptions,
+            com.mtolba.printerhubpro.printing.PrinterAccountingDefaults.forPrinter(printer.id)
         )
         val allowSelfSignedTls = runCatching {
             runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
