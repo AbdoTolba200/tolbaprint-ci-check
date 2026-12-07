@@ -1,0 +1,217 @@
+package com.mtolba.printerhubpro.brain.ui
+
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mtolba.printerhubpro.brain.BASE
+import com.mtolba.printerhubpro.brain.BrainHandles
+import com.mtolba.printerhubpro.brain.BrainMeta
+import com.mtolba.printerhubpro.brain.BrainResult
+import com.mtolba.printerhubpro.brain.BrainRouter
+import com.mtolba.printerhubpro.brain.BrainSource
+import com.mtolba.printerhubpro.brain.Budgets
+import com.mtolba.printerhubpro.brain.FakeConsent
+import com.mtolba.printerhubpro.brain.FakeEnv
+import com.mtolba.printerhubpro.brain.FakeMemory
+import com.mtolba.printerhubpro.brain.LocalTextProvider
+import com.mtolba.printerhubpro.brain.LocalTextRequest
+import com.mtolba.printerhubpro.brain.PASS_ALL
+import com.mtolba.printerhubpro.brain.PastPrint
+import com.mtolba.printerhubpro.brain.PrintHistorySource
+import com.mtolba.printerhubpro.brain.ReasonKey
+import com.mtolba.printerhubpro.brain.RulesProvider
+import com.mtolba.printerhubpro.brain.memory.FakeMemoryRepository
+import com.mtolba.printerhubpro.brain.memory.HashedNgramEmbedder
+import com.mtolba.printerhubpro.brain.memory.LearningStore
+import com.mtolba.printerhubpro.brain.memory.MemoryLearningControls
+import com.mtolba.printerhubpro.brain.memory.PhraseLearning
+import com.mtolba.printerhubpro.model.ColorMode
+import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.repo.PrinterRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+
+/**
+ * The one hop of the ask path that had no test: the adapter, between the router's [BrainResult.Ask] and the
+ * view the bridge sends to Flutter.
+ *
+ * What is being held here is the row's actual claim, not a flag value: when the on-device model answers with
+ * a question, the adapter reports the values it would change *marked as an ask*, and applies none of them.
+ * The mark is [TextInterpretationView.overwriteAsk], because that is the field the screen tests before it
+ * returns ahead of its apply block (print_request_field.dart:177, before onApply at :235): a view carrying
+ * these same values with a null overwriteAsk is exactly the shape the app applies unasked.
+ *
+ * The mutation this test is built to catch: drop the `if (result is BrainResult.Ask)` branch in
+ * [BrainUiAdapter.interpretRequest] and the answer falls to `result as? BrainResult.Settings` and returns
+ * null; rename or bypass the `overwriteAsk = proposed.keys.toList()` argument and the view loses its mark.
+ * Both turn this red. [BrainUiBridgeQuestionAnswerTest] cannot see either, because it builds the view it
+ * feeds to the bridge itself.
+ *
+ * The adapter is reached through its own private constructor by reflection: it has no test seam, and adding
+ * one would be a production change made for a test, which is a different kind of patch. Everything else is
+ * the real object - a real [BrainRouter] over a real [PrinterRepository] under Robolectric, with only the
+ * on-device model replaced, since that is the thing that produces an ask.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class BrainUiAdapterOverwriteAskTest {
+
+    private val printerId = "p-ask-adapter"
+    private val memoryRepo = FakeMemoryRepository()
+
+    /** No setting word the rules can act on, so the route goes on to the model. */
+    private val text = "please make the report look nicer on the page"
+
+    /**
+     * The print setup draft the screen sends, spelled out as [BASE] so this request is the one
+     * BrainRouterTest.routeTextOrAskReturnsTheQuestionInsteadOfNoChange already proves reaches the model
+     * with an ask instead of stopping at the rules. Left as an empty map the draft would be the adapter's
+     * own DEFAULT_DRAFT, which is all-AUTO and could make the routing rule read the request as
+     * "nothing to change" - a different row of the router, not the one under test here.
+     */
+    private fun draft(): Map<String, String> = mapOf(
+        "paperSize" to BASE.paperSize.name,
+        "colorMode" to BASE.colorMode.name,
+        "duplexMode" to BASE.duplexMode.name,
+        "quality" to BASE.quality.name,
+        "paperSource" to BASE.paperSource.name
+    )
+
+    /** The on-device model. Its answer is read from the request, so the ask's baseline is the request's own. */
+    private class FakeText(private val answer: (LocalTextRequest) -> BrainResult?) : LocalTextProvider {
+        var calls = 0
+        override suspend fun interpret(request: LocalTextRequest): BrainResult.Settings? = null
+        override suspend fun interpretOrAsk(request: LocalTextRequest): BrainResult? {
+            calls++
+            return answer(request)
+        }
+    }
+
+    private fun printer() = PrinterDevice(
+        id = printerId,
+        name = "Office",
+        ip = "10.20.30.40",
+        ippSupported = true,
+        onlineTruth = PrinterOnlineState.ONLINE.name,
+        supportedPaperSources = "AUTO,TRAY1",
+        supportedPaperSizes = "A4,LETTER",
+        supportedQualities = "DRAFT,NORMAL,HIGH",
+        supportedColorModes = "MONO,COLOR",
+        supportedDuplexModes = "SIMPLEX,DUPLEX_LONG"
+    )
+
+    private suspend fun newAdapter(answer: (LocalTextRequest) -> BrainResult?): Pair<BrainUiAdapter, FakeText> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val repo = PrinterRepository(context)
+        repo.upsertPrinterRaw(printer())
+        assertNotNull(
+            "test precondition: the printer the adapter will look up",
+            repo.printers.first().firstOrNull { it.id == printerId }
+        )
+        val textProvider = FakeText(answer)
+        val router = BrainRouter(
+            RulesProvider(), null, null, PASS_ALL, FakeConsent(), FakeMemory(), FakeEnv(),
+            Budgets(300, 300, 1000),
+            localText = textProvider
+        )
+        val history = object : PrintHistorySource {
+            override suspend fun recent(printerId: String, limit: Int): List<PastPrint> = emptyList()
+        }
+        val embedder = HashedNgramEmbedder()
+        val ctor = BrainUiAdapter::class.java.declaredConstructors.first { it.parameterCount == 5 }
+        ctor.isAccessible = true
+        val built = ctor.newInstance(
+            repo,
+            BrainHandles(router, history),
+            LearningStore(memoryRepo, embedder),
+            PhraseLearning(memoryRepo, embedder, MemoryLearningControls()),
+            BrainUiAdapter.SettingsSnapshot()
+        ) as BrainUiAdapter
+        return built to textProvider
+    }
+
+    /** Nothing the adapter can write from this call: no example, term, habit, cache row, audit row or print. */
+    private fun assertNothingWasRecorded() {
+        assertTrue("no example recorded", memoryRepo.examples.isEmpty())
+        assertTrue("no glossary term recorded", memoryRepo.glossary.isEmpty())
+        assertTrue("no habit recorded", memoryRepo.prefs.isEmpty())
+        assertTrue("no cache row recorded", memoryRepo.cache.isEmpty())
+        assertTrue("no audit row recorded", memoryRepo.audit.isEmpty())
+        assertTrue("no print recorded", memoryRepo.prints.isEmpty())
+    }
+
+    @Test
+    fun theModelsQuestionReachesTheScreenAsAnAskCarryingTheValuesItWouldChange() = runBlocking {
+        val (adapter, model) = newAdapter { request ->
+            BrainResult.Ask(
+                request.current,
+                request.current.copy(colorMode = ColorMode.COLOR),
+                BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+            )
+        }
+
+        val view = adapter.interpretRequest(printerId, text, draft(), null, null, null)
+
+        assertEquals("the model was read once", 1, model.calls)
+        assertNotNull("an ask is a view, not a null", view)
+        val v = view!!
+        assertEquals(mapOf("colorMode" to "COLOR"), v.values)
+        assertEquals("every value it reports is named by the ask", v.values.keys.toList(), v.overwriteAsk)
+        assertNull("an ask is not a rule answer", v.answer)
+        assertNothingWasRecorded()
+    }
+
+    /**
+     * The model asked but kept every setting. The view still has to arrive marked as an ask with no keys,
+     * because that is what the bridge turns into a bare `true` (BrainUiBridge.kt:201-217) and what the screen
+     * reads as "ask, nothing named". A null here would be read as an ordinary suggestion.
+     */
+    @Test
+    fun anAskThatKeepsEverySettingArrivesMarkedWithNoKeys() = runBlocking {
+        val (adapter, model) = newAdapter { request ->
+            BrainResult.Ask(
+                request.current,
+                request.current,
+                BrainMeta(0.75f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+            )
+        }
+
+        val v = adapter.interpretRequest(printerId, text, draft(), null, null, null)!!
+
+        assertEquals("the model was read once", 1, model.calls)
+        assertTrue("nothing to propose", v.values.isEmpty())
+        assertEquals(emptyList<String>(), v.overwriteAsk)
+        assertNull(v.answer)
+        assertNothingWasRecorded()
+    }
+
+    /**
+     * The same reading without a question. This is the control: it proves the mark above is the ask branch's
+     * doing and not something the adapter sets on every view. If a future change makes the adapter always
+     * fill overwriteAsk, this goes red.
+     */
+    @Test
+    fun anOrdinaryReadingIsNotMarkedAsAnAsk() = runBlocking {
+        val (adapter, _) = newAdapter { request ->
+            BrainResult.Settings(
+                request.current.copy(colorMode = ColorMode.COLOR),
+                BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+            )
+        }
+
+        val v = adapter.interpretRequest(printerId, text, draft(), null, null, null)!!
+
+        assertEquals(mapOf("colorMode" to "COLOR"), v.values)
+        assertNull("a reading that asked nothing carries no mark", v.overwriteAsk)
+        assertNull(v.answer)
+    }
+}
