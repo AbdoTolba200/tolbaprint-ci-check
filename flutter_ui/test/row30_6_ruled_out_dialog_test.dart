@@ -173,7 +173,7 @@ void main() {
     });
 
     testWidgets('a printer the engine chose is not interrupted by the dialog', (tester) async {
-      final calls = await pumpConfirm(tester, selectedIsRuledOut: false);
+      await pumpConfirm(tester, selectedIsRuledOut: false);
       await tester.tap(find.byKey(const Key('confirm-submit')));
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
