@@ -23,6 +23,7 @@ import com.mtolba.printerhubpro.brain.memory.HashedNgramEmbedder
 import com.mtolba.printerhubpro.brain.memory.LearningStore
 import com.mtolba.printerhubpro.brain.memory.MemoryLearningControls
 import com.mtolba.printerhubpro.brain.memory.PhraseLearning
+import com.mtolba.printerhubpro.model.CapabilityAvailability
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
@@ -106,7 +107,12 @@ class BrainUiAdapterOverwriteAskTest {
         supportedPaperSizes = "A4,LETTER",
         supportedQualities = "DRAFT,NORMAL,HIGH",
         supportedColorModes = "MONO,COLOR",
-        supportedDuplexModes = "SIMPLEX,DUPLEX_LONG"
+        supportedDuplexModes = "SIMPLEX,DUPLEX_LONG",
+        // A printer whose capabilities were read and confirmed, which is the state production holds for a
+        // probed printer. Without a confirmed truth every option resolves UNKNOWN, the gate normalises a
+        // reading back to the current value, and the adapter answers null - a state a real probed printer
+        // does not reach, so a fixture that describes it tests nothing.
+        capabilityTruth = CapabilityAvailability.AVAILABLE.name
     )
 
     private suspend fun newAdapter(answer: (LocalTextRequest) -> BrainResult?): Pair<BrainUiAdapter, FakeText> {

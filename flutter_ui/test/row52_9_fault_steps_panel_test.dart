@@ -28,7 +28,7 @@ void main() {
       home: Scaffold(
         body: SingleChildScrollView(
           child: FaultReadPanel(
-            read: const FaultScreenRead(rawText: 'Jam Inside', readConfidence: 1.0),
+            read: const FaultScreenRead(rawText: 'Paper jam in the document feeder', readConfidence: 1.0),
             matcher: matcher,
             lang: lang,
             onRetake: () {},
@@ -46,7 +46,8 @@ void main() {
     for (var i = 0; i < 4; i++) {
       final finder = find.byKey(Key('faultRead.step.$i'));
       expect(finder, findsOneWidget, reason: 'step $i is drawn');
-      final text = t.widget<Text>(finder).data!;
+      // The key sits on the Padding that spaces the step, and the instruction is its child Text.
+      final text = t.widget<Text>(find.descendant(of: finder, matching: find.byType(Text))).data!;
       expect(text, startsWith('${i + 1}. '),
           reason: 'step ${i + 1} carries its own number, so the order is readable');
       steps.add(text);

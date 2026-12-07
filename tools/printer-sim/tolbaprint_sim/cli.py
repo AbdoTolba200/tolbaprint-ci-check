@@ -84,7 +84,9 @@ def cmd_serve(args):
     try:
         run = harness_mod.Harness(args.scenario, host=args.host, ports=ports,
                                   log_path=log_path, echo=not args.quiet,
-                                  mdns_enabled=not args.no_mdns)
+                                  mdns_enabled=not args.no_mdns,
+                                  capture_dir=args.capture_dir,
+                                  escl_port=args.escl_port)
         run.start()
     except PermissionError as exc:
         print("cannot bind: %s" % exc, file=sys.stderr)
@@ -163,6 +165,10 @@ def main(argv=None):
     serve.add_argument("--no-mdns", action="store_true",
                        help="do not advertise: for machines where multicast is absent or "
                             "shared, and for the emulator pass where it cannot be reached")
+    serve.add_argument("--capture-dir",
+                       help="write every request body and payload here, with index.jsonl")
+    serve.add_argument("--escl-port", type=int,
+                       help="serve the eSCL scanner half on this port")
     serve.set_defaults(func=cmd_serve)
 
     expectations = sub.add_parser("expectations", help="write the expectations document")

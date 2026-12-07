@@ -131,6 +131,12 @@ class Device:
                             job.impressions = self.policy.get("impressions", 1)
                             job.sheets = self.policy.get("sheets", 1)
                             job.completed_at = now
+                            if getattr(self.model, "state_machine", False) and not getattr(self.model, "state_pinned", False):
+                                still_busy = any(j.state in (STATE_PENDING, STATE_PROCESSING)
+                                                 for j in self.jobs.values())
+                                if not still_busy:
+                                    self.model.state = "idle"
+                                    self.model.state_reasons = ["none"]
 
     # ---- IPP: printer attributes ---------------------------------------
     def printer_attributes(self, requested=None):
@@ -207,6 +213,12 @@ class Device:
                       media=media, copies=copies, fmt=fmt)
             self.jobs[job_id] = job
             self.jobs_accepted += 1
+        # Opt-in per scenario: a device that moves to processing when it takes a job.
+        # Off by default because the existing scenarios pin a state for their own
+        # assertions, and moving it under them would change what they measure.
+        if getattr(self.model, "state_machine", False) and not getattr(self.model, "state_pinned", False):
+            self.model.state = "processing"
+            self.model.state_reasons = ["job-printing"]
         self.log("ipp", "Print-Job accepted: id=%d name=%r format=%s media=%s bytes=%d"
                  % (job_id, name, fmt or "(none)", media or "(none)", len(document)))
         if self.on_job_accepted:

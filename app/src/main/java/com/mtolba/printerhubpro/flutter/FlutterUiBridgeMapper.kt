@@ -181,9 +181,13 @@ object FlutterUiBridgeMapper {
 
     private fun formatJobTimestamp(epochMs: Long): String {
         if (epochMs <= 0L) return ""
+        // The platform type is nullable in practice: a span the framework cannot resolve comes back as null
+        // (Robolectric's shadow returns null for this overload). A row with no readable time reads as empty,
+        // which the screen already handles - throwing here would take the whole job row down with it.
         return android.text.format.DateUtils
             .getRelativeTimeSpanString(epochMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
-            .toString()
+            ?.toString()
+            .orEmpty()
     }
 
     fun printerCapabilities(printer: PrinterDevice): Map<String, Any?> {

@@ -107,6 +107,10 @@ class Row51_18EveryProbeGoesThroughTheGuardTest {
     fun aDocumentAppendedToTheRealProbeBytesIsRefused() {
         val withDoc = PjlIdentityReader.requestBytes() + "%PDF-1.4\n".toByteArray(Charsets.US_ASCII)
         val verdict = DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.PJL_READ, withDoc))
-        assertEquals("PJL_COMMAND_NOT_READ", (verdict as ProbeVerdict.Refused).code)
+        // The refusal names bytes, not a command, and that is the right order: the guard strips the UEL from
+        // both ends first, the appended document sits after the trailing UEL, so stripping stops there and the
+        // ESC byte in what remains trips the non-text check before any line of it is parsed. A guard that named
+        // a command here would have had to read bytes it had already decided are not text.
+        assertEquals("PJL_NON_TEXT_BYTES", (verdict as ProbeVerdict.Refused).code)
     }
 }

@@ -141,6 +141,15 @@ class IppRequest:
             if name in IppRequest.SECRET_ATTRIBUTES and value:
                 length = len(value) if isinstance(value, (bytes, str)) else 0
                 out[name] = "<redacted: %d octets>" % length
+            elif name in out:
+                # The same attribute may legitimately appear more than once
+                # (requested-attributes does). Collapsing it into one key would
+                # lose what the client asked for, so the repeats are kept.
+                existing = out[name]
+                if isinstance(existing, list) and not isinstance(existing, (bytes, str)):
+                    existing.append(value)
+                else:
+                    out[name] = [existing, value]
             else:
                 out[name] = value
         return out

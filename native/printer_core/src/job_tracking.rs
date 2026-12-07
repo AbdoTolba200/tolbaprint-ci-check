@@ -12,8 +12,11 @@
 
 use serde::Serialize;
 
-pub const JOB_STATE_PENDING_HELD: i32 = 3;
-pub const JOB_STATE_PENDING: i32 = 4;
+// RFC 8011 5.3.7 job-state values, in the spec's own numbering: 3 is pending and 4 is
+// pending-held. The names must follow the numbers, not the other way round - a swapped pair here
+// puts the wrong word on the screen for a job the printer merely parked.
+pub const JOB_STATE_PENDING: i32 = 3;
+pub const JOB_STATE_PENDING_HELD: i32 = 4;
 pub const JOB_STATE_PROCESSING: i32 = 5;
 pub const JOB_STATE_PROCESSING_STOPPED: i32 = 6;
 pub const JOB_STATE_CANCELED: i32 = 7;
@@ -80,8 +83,8 @@ pub struct TrackerOutcome {
 /// RFC 8011 5.3.7 job-state names, for the reason text only.
 pub fn job_state_name(state: i32) -> &'static str {
     match state {
-        JOB_STATE_PENDING_HELD => "pending-held",
         JOB_STATE_PENDING => "pending",
+        JOB_STATE_PENDING_HELD => "pending-held",
         JOB_STATE_PROCESSING => "processing",
         JOB_STATE_PROCESSING_STOPPED => "processing-stopped",
         JOB_STATE_CANCELED => "canceled",

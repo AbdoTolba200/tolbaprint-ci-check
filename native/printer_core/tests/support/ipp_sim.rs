@@ -17,7 +17,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The failure a test asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +61,50 @@ pub struct SimConfig {
     pub port: u16,
     /// JSONL request log. None disables logging.
     pub log_path: Option<std::path::PathBuf>,
+}
+
+/// The job-states this simulator answers Get-Job-Attributes with, in order, one per poll; the last
+/// one repeats. The sequence is the caller's, so a test names the job's life instead of hoping for
+/// one - and so the fixture is not built to match what the engine happens to expect.
+///
+/// `error_status` exists for the case RFC 8011 allows and a stopped printer produces: a reply that
+/// is NOT successful and still carries the job attributes. A test needs it to prove the engine does
+/// not read a state out of a refused answer.
+#[derive(Debug, Clone)]
+pub struct JobScript {
+    pub states: Vec<i32>,
+    pub error_status: Option<u16>,
+}
+
+impl Default for JobScript {
+    fn default() -> Self {
+        Self { states: vec![3], error_status: None }
+    }
+}
+
+static JOB_SCRIPT: Mutex<Option<JobScript>> = Mutex::new(None);
+static JOB_INDEX: AtomicUsize = AtomicUsize::new(0);
+
+/// Starts the simulator with a scripted job life. Tests that script a job must serialise
+/// themselves: the script is process-wide, the same shape the engine's own registries use.
+pub fn start_with_job_script(config: SimConfig, script: JobScript) -> std::io::Result<RunningSim> {
+    *JOB_SCRIPT.lock().unwrap() = Some(script);
+    JOB_INDEX.store(0, Ordering::SeqCst);
+    start(config)
+}
+
+fn next_job_state() -> i32 {
+    let guard = JOB_SCRIPT.lock().unwrap();
+    let Some(script) = guard.as_ref() else { return 3 };
+    if script.states.is_empty() {
+        return 3;
+    }
+    let index = JOB_INDEX.fetch_add(1, Ordering::SeqCst);
+    script.states[index.min(script.states.len() - 1)]
+}
+
+fn job_script_error_status() -> Option<u16> {
+    JOB_SCRIPT.lock().unwrap().as_ref().and_then(|script| script.error_status)
 }
 
 pub struct RunningSim {
@@ -428,6 +472,15 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
 
     match request.operation_id {
         OP_GET_PRINTER_ATTRIBUTES => {}
+        OP_GET_JOB_ATTRIBUTES => {
+            // A job state is only readable from a successful answer, except when the device says
+            // so: RFC 8011 lets an unsuccessful response carry attributes, and a printer that has
+            // stopped a job can both refuse and report. This arm produces that shape on request.
+            if let Some(code) = job_script_error_status() {
+                status = code;
+                reason = Some("job-state-not-readable");
+            }
+        }
         OP_VALIDATE_JOB => {
             if scenario == Scenario::UnsupportedFormat {
                 status = 0x040A;
@@ -500,6 +553,14 @@ fn build_response(request: &IppRequest, scenario: Scenario, complete: bool) -> V
         // is a keyword list. Verify against the spec text.
         encoder.integer("job-password-supported", 255);
         encoder.keywords("job-hold-until-supported", &["no-hold", "indefinite"]);
+    } else if request.operation_id == OP_GET_JOB_ATTRIBUTES {
+        // The job's life, one scripted state per poll. Sent even when `status` is an error, which
+        // is the point of the error_status scenario.
+        encoder.delimiter(0x02); // job attributes
+        encoder.integer("job-id", 1);
+        encoder.text(0x45, "job-uri", "ipp://127.0.0.1/jobs/1");
+        encoder.enum_value("job-state", next_job_state());
+        encoder.keywords("job-state-reasons", &["none"]);
     } else if complete && status == 0x0000 {
         // A refused job has no job attributes: a printer that said no did not create a job.
         encoder.delimiter(0x02); // job attributes
