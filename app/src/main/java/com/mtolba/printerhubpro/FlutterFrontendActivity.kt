@@ -4945,7 +4945,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                         val typed = com.mtolba.printerhubpro.flutter.BridgeErrors.codeOf(error)
                         com.mtolba.printerhubpro.core.UndoDispatchResult.failed(
                             if (typed == com.mtolba.printerhubpro.flutter.BridgeErrors.GENERIC) "DISPATCH_FAILED" else typed,
-                            error.message.orEmpty().take(300)
+                            // 38.21: the sentence belongs in the field a screen may render. failureKey is an
+                            // opaque key that resolveInterruptedSend owns, so it stays empty on this path.
+                            message = error.message.orEmpty().take(300)
                         )
                     } finally {
                         if (!sendMayHaveHappened) cleanupTemp()

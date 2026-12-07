@@ -107,4 +107,18 @@ class UndoHoldStateViewTest {
         assertEquals("INTERRUPTED_SEND_DECISION_REQUIRED", failed.failureCode)
         assertEquals("trace-42", failed.failureKey)
     }
+
+    @Test
+    fun `a failure sentence travels in its own field, never in the key`() {
+        val sentence = "لم يوافق المستخدم على طباعة النص"
+        val finish = finishOf(UndoDispatchResult.failed("DISPATCH_FAILED", message = sentence))
+        assertEquals("FAILED", finish.state)
+        assertEquals("", finish.failureKey)
+        assertEquals(sentence, finish.failureMessage)
+        val state = UndoHoldStateView.of(
+            "FAILED", finish.failureCode, finish.failureKey, 0L, "report.pdf", "Office printer", finish.failureMessage
+        )
+        assertEquals(sentence, state["failureMessage"])
+        assertNull(state["failureKey"])
+    }
 }

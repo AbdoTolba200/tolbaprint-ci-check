@@ -53,6 +53,8 @@ object UndoHoldRegistry {
         @Volatile var failureCode: String = ""
         /** The key resolveInterruptedSend needs, when the failure was an interrupted send. */
         @Volatile var failureKey: String = ""
+        /** 38.21: the sentence to show beside [failureCode]; never a key, so it may be rendered. */
+        @Volatile var failureMessage: String = ""
         @Volatile var finishedElapsed: Long = 0L
         /** True once the UI has read this hold's failure, so it is not pruned before it is seen. */
         @Volatile var acknowledged: Boolean = false
@@ -144,6 +146,7 @@ object UndoHoldRegistry {
     private fun applyFinish(entry: Entry, finish: UndoFinish) {
         entry.failureCode = finish.failureCode
         entry.failureKey = finish.failureKey
+        entry.failureMessage = finish.failureMessage
         entry.state.set(if (finish.state == "DISPATCHED") State.DISPATCHED else State.FAILED)
     }
 
@@ -157,7 +160,9 @@ object UndoHoldRegistry {
         } else 0L
         // Reading the state is how the UI learns about a failure, so a read acknowledges it.
         if (st == State.FAILED) e.acknowledged = true
-        return UndoHoldStateView.of(st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName)
+        return UndoHoldStateView.of(
+            st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName, e.failureMessage
+        )
     }
 
     /** Holds that were still HELD when the previous process died. Returned once, then cleared. */

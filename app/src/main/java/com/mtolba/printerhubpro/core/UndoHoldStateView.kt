@@ -6,6 +6,10 @@ package com.mtolba.printerhubpro.core
  * A failed hold carries `failureCode` and, when the failure was an interrupted send, `failureKey`:
  * that is the key `resolveInterruptedSend` needs, so the UI can offer the same choice it gets on the
  * immediate path instead of a bare "dispatch failed".
+ *
+ * 38.21: `failureMessage` is the sentence a person reads. It is a separate field because `failureKey`
+ * is an opaque key: a refusal sentence put there could never be shown, and would look like a key that
+ * does not resolve.
  */
 object UndoHoldStateView {
     fun of(
@@ -14,7 +18,9 @@ object UndoHoldStateView {
         failureKey: String,
         remainingMs: Long?,
         label: String,
-        printerName: String
+        printerName: String,
+        /** 38.21: the sentence to show beside the code. Empty when the failure carries none. */
+        failureMessage: String = ""
     ): Map<String, Any?> = mapOf(
         "state" to state,
         "remainingMs" to remainingMs,
@@ -24,6 +30,7 @@ object UndoHoldStateView {
         "printerName" to printerName.ifEmpty { null },
         "failureCode" to failureCode.ifEmpty { null },
         "failureKey" to failureKey.ifEmpty { null },
+        "failureMessage" to failureMessage.ifEmpty { null },
         // true only while undo can still work
         "undoPossible" to (state == "HELD" && (remainingMs ?: 0L) > 0L)
     )
