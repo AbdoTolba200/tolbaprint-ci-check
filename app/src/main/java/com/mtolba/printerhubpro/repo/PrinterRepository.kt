@@ -4513,6 +4513,12 @@ class PrinterRepository(
         currentSettings: AppSettings? = null,
         /** 7f9: the decision the user approved, so the submission links to that row and not a guess. */
         decisionId: String? = null,
+        /**
+         * 38.21: the answer this submit carries for the office text route, from the bridge argument
+         * officeTextApproved. Null means the caller has no answer of its own, and
+         * [OfficePrintPlan.textAnswerFrom] falls back to the plan's confirmation.
+         */
+        officeTextApproved: Boolean? = null,
         /** Spec 32/34: the job's needs, stored on the journal checkpoint before sending. Null records nothing. */
         needs: RecordedJobNeeds? = null,
         /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
@@ -4768,8 +4774,14 @@ class PrinterRepository(
                                 printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
                                 unitsAreWholeSubmission = files.size == 1,
                                 // 38.21: the answer this submit carries, and the plan's confirmation as a second condition.
+                                // 38.21: the fallback resolves "no answer" to the plan's confirmation, and
+                                // textRouteApproved is still the second condition - a plan nobody confirmed
+                                // prints nothing, even when an answer says yes.
                                 textApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textRouteApproved(
-                                    officeTextApproved, planConfirmed
+                                    com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
+                                        officeTextApproved, planConfirmed
+                                    ),
+                                    planConfirmed
                                 )
                             )
                             used = candidate
