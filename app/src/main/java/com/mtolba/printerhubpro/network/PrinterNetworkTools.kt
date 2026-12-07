@@ -1933,9 +1933,23 @@ object PrinterNetworkTools {
             )
         }.getOrNull() ?: return null
         if (!result.ok) return null
-        val sysDescr = result.values["sysDescr"].orEmpty()
-        val deviceDescr = result.values["hrDeviceDescr"].orEmpty()
-        val printerName = result.values["prtGeneralPrinterName"].orEmpty()
+        return snmpV3IdentityOf(result.values)
+    }
+
+    /**
+     * 51.9: what a v3 answer says about the device, and only that - the mapping on its own, so it can be
+     * read without a socket or the engine.
+     *
+     * Null when the answer carries none of the three identity values: a printer that answered nothing has
+     * no identity, and an empty [SnmpMetadata] would read as one that answered with blanks. The v3 read
+     * gets sysDescr, hrDeviceDescr and the printer name; it does not get a location, a serial or a sysName,
+     * so those stay empty rather than being copied from another read.
+     */
+    internal fun snmpV3IdentityOf(values: Map<String, String>): SnmpMetadata? {
+        val sysDescr = values["sysDescr"].orEmpty()
+        val deviceDescr = values["hrDeviceDescr"].orEmpty()
+        val printerName = values["prtGeneralPrinterName"].orEmpty()
+        if (sysDescr.isBlank() && deviceDescr.isBlank() && printerName.isBlank()) return null
         val combined = listOf(sysDescr, deviceDescr, printerName).joinToString(" ")
         return SnmpMetadata(
             sysDescr = sysDescr,
