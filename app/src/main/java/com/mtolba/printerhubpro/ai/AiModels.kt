@@ -312,12 +312,12 @@ fun AiChatRequest.toJson(): JSONObject {
 private fun PrinterIdentitySnapshot.toJson(): JSONObject {
     return JSONObject().apply {
         put("printerId", printerId)
-        put("name", name)
         put("vendor", vendor)
         put("model", model)
         put("family", family)
-        // The network address stays on this device. The provider needs the printer's name, model
-        // and protocol to answer a question; a LAN IP in someone else's logs buys nothing.
+        // The network address stays on this device, and so does the name: it is what the user typed
+        // for their own printer, and the model and family already say what the device is. Neither a
+        // LAN IP nor someone's own label for their printer buys the model a better answer.
         put("endpointClass", endpointClass)
         put("protocolGuess", protocolGuess)
     }
@@ -370,7 +370,11 @@ internal fun PrintAttemptSnapshot.toJson(): JSONObject {
         if (protocol.isNotBlank()) put("protocol", protocol)
         if (!transport.isNullOrBlank()) put("transport", transport)
         put("status", status)
-        put("message", message)
+        // The message is copied verbatim from the print path, so on the IPP path it can be a
+        // diagnostic dump, and an exception there carries the document's local path with it. The
+        // consent screen promises file names never leave, so the field is scrubbed where it is
+        // serialised: no caller can put it in a prompt unscrubbed.
+        put("message", AiPromptRedaction.scrub(message))
         put("createdAt", createdAt)
         put("completedAt", completedAt)
         put("pageRange", pageRange)

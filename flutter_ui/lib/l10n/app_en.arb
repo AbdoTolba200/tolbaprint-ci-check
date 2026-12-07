@@ -99,7 +99,7 @@
     }
   },
   "aiChatTitle": "Your questions",
-  "aiChatEmpty": "Ask about any printing problem or option. Only the printer state and recent jobs are shared.",
+  "aiChatEmpty": "Ask about any printing problem or option. Your question is sent with the printer's model, its reported state and diagnostics, the last few print attempts and the earlier messages in this chat. Network addresses are removed before sending.",
   "aiChatHint": "Type your question…",
   "discoveryTitle": "Printer discovery",
   "discoverySubtitle": "We are looking for printing devices available on your network",
@@ -599,7 +599,7 @@
   "helpFaqConnectionQ": "How do I keep a stable printer connection?",
   "helpFaqConnectionA": "Keep the printer and phone on the same network, reserve the printer’s IP (DHCP reservation) when possible, and enable “IPP job tracking” to catch dropouts early.",
   "helpFaqAiQ": "What is Ask about printing?",
-  "helpFaqAiA": "After you add your own cloud key in Settings, you can ask about printer state and failures. It uses real diagnostic data only, separates confirmed facts from inferences, and suggests practical steps.",
+  "helpFaqAiA": "After you add your own cloud key in Settings, you can ask about printer state and failures. It sends the printer's model, its reported state and diagnostics, the last few print attempts and the earlier messages in that chat, with network addresses removed. It separates confirmed facts from inferences and suggests practical steps.",
   "savedTitle": "Manage saved printers",
   "savedSubtitle": "Your saved and favorite printers",
   "visualTapHint": "Tap any marker to see component details. Positions follow the catalog’s device-family layout.",

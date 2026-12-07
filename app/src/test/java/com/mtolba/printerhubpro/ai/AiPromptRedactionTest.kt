@@ -5,9 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The consent screen promises the provider gets the printer's name, model, status, diagnostics
- * and the typed question, and no network address. These assertions hold that promise for the
- * free-form parts of the prompt, where a diagnostics line can carry an address of its own.
+ * The consent screen promises the provider gets the printer's model, status, diagnostics, recent
+ * attempts and the typed question, and no network address and no file path. These assertions hold
+ * that promise for the free-form parts of the prompt, where a diagnostics line can carry an address
+ * or a local path of its own.
  */
 class AiPromptRedactionTest {
 
@@ -41,6 +42,30 @@ class AiPromptRedactionTest {
     fun aNamedLiteralNeverEatsPartOfALongerWord() {
         val text = "the shop-office suite"
         assertTrue(AiPromptRedaction.scrub(text, listOf("hp-office")) == text)
+    }
+
+    @Test
+    fun removesAbsoluteFilePathsFromAFreeFormMessage() {
+        // A print attempt's message is copied verbatim from the print path, and an exception there
+        // carries the document's own path. The file name is the user's business, not the provider's.
+        val raw = "IPP send failed: java.io.FileNotFoundException: " +
+            "/storage/emulated/0/DCIM/lease-agreement.pdf, source " +
+            "C:\\Users\\me\\Documents\\report.docx, fault PAPER_JAMMED"
+        val out = AiPromptRedaction.scrub(raw)
+
+        assertFalse(out.contains("lease-agreement.pdf"))
+        assertFalse(out.contains("/storage/emulated/0"))
+        assertFalse(out.contains("report.docx"))
+        assertTrue(out.contains("IPP send failed"))
+        assertTrue(out.contains("PAPER_JAMMED"))
+    }
+
+    @Test
+    fun aDateIsNotAPath() {
+        // Two slashes are not a file path: a scrub that ate 3/4/2026 would quietly rewrite the facts
+        // it was asked to keep.
+        val raw = "job sent 3/4/2026, pages 2-3, quality High"
+        assertTrue(AiPromptRedaction.scrub(raw) == raw)
     }
 
     @Test

@@ -229,7 +229,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiChatEmpty =>
-      'Ask about any printing problem or option. Only the printer state and recent jobs are shared.';
+      'Ask about any printing problem or option. Your question is sent with the printer\'s model, its reported state and diagnostics, the last few print attempts and the earlier messages in this chat. Network addresses are removed before sending.';
 
   @override
   String get aiChatHint => 'Type your question…';
@@ -1559,7 +1559,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpFaqAiA =>
-      'After you add your own cloud key in Settings, you can ask about printer state and failures. It uses real diagnostic data only, separates confirmed facts from inferences, and suggests practical steps.';
+      'After you add your own cloud key in Settings, you can ask about printer state and failures. It sends the printer\'s model, its reported state and diagnostics, the last few print attempts and the earlier messages in that chat, with network addresses removed. It separates confirmed facts from inferences and suggests practical steps.';
 
   @override
   String get savedTitle => 'Manage saved printers';

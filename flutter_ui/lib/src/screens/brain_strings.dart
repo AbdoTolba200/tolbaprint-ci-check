@@ -226,12 +226,12 @@ const Map<String, Map<String, String>> _brainStrings = {
   },
   'consent.assistant': {
     'en': 'When you type a question, it also sends the printer\'s '
-        'name and model, its current status and diagnostics, the last few print '
-        'attempts, and the words you typed. The printer\'s network address is '
-        'removed before anything is sent.',
-    'ar': 'لما تسأل المساعد، بيتبعت كمان اسم الطابعة وطرازها وحالتها وتشخيصها، '
-        'وآخر محاولات الطباعة، والكلام اللي كتبته. عنوان الطابعة على الشبكة '
-        'بيتشال قبل ما أي حاجة تتبعت.',
+        'model, its current status and diagnostics, the last few print '
+        'attempts, the earlier messages in this chat, and the words you typed. '
+        'The printer\'s network address is removed before anything is sent.',
+    'ar': 'لما تسأل المساعد، بيتبعت كمان طراز الطابعة وحالتها وتشخيصها، '
+        'وآخر محاولات الطباعة، والرسائل السابقة في المحادثة، والكلام اللي كتبته. '
+        'عنوان الطابعة على الشبكة بيتشال قبل ما أي حاجة تتبعت.',
   },
   'consent.to': {
     'en': 'Sent to: the provider you chose',
