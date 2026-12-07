@@ -24,27 +24,56 @@ data class DeviceIdentityDerived(
     val technology: DerivedField? = null,
     val colour: DerivedField? = null,
     val multifunction: DerivedField? = null,
-    val deviceType: DerivedField? = null
+    val deviceType: DerivedField? = null,
+    // §4.2, the eight fields the app stored and never showed. Each one carries its own evidence
+    // like the five above; none of them is ever filled from a name the app invented.
+    val manufacturer: DerivedField? = null,
+    val model: DerivedField? = null,
+    val serial: DerivedField? = null,
+    val description: DerivedField? = null,
+    val macAddress: DerivedField? = null,
+    val hostName: DerivedField? = null,
+    val connectionType: DerivedField? = null,
+    val ipAddress: DerivedField? = null
 ) {
-    /** True when this device has proven nothing about its identity yet. */
-    val isEmpty: Boolean
-        get() = firmware == null && technology == null && colour == null &&
-            multifunction == null && deviceType == null
+    /** The thirteen fields, in the order the card shows them. */
+    private val all: List<DerivedField?>
+        get() = listOf(
+            deviceType, technology, colour, multifunction, firmware,
+            manufacturer, model, serial, description,
+            macAddress, hostName, connectionType, ipAddress
+        )
 
-    /** Stable tokens plus their evidence, for the Flutter bridge. Never localised here. */
+    /**
+     * True when nothing at all is known about this device yet - not even the address the app
+     * reached it on. Every one of the thirteen fields counts, because the card shows all thirteen.
+     */
+    val isEmpty: Boolean
+        get() = all.all { it == null }
+
+    /** Value plus evidence for the Flutter bridge. Never localised here. */
     fun toBridgeMap(): Map<String, Any?> = mapOf(
         "isEmpty" to isEmpty,
         "firmware" to firmware?.toMap(),
         "technology" to technology?.toMap(),
         "colour" to colour?.toMap(),
         "multifunction" to multifunction?.toMap(),
-        "deviceType" to deviceType?.toMap()
+        "deviceType" to deviceType?.toMap(),
+        "manufacturer" to manufacturer?.toMap(),
+        "model" to model?.toMap(),
+        "serial" to serial?.toMap(),
+        "description" to description?.toMap(),
+        "macAddress" to macAddress?.toMap(),
+        "hostName" to hostName?.toMap(),
+        "connectionType" to connectionType?.toMap(),
+        "ipAddress" to ipAddress?.toMap()
     )
 }
 
 /**
- * §4.2: derives firmware, print technology, colour, multifunction and device type from the
- * evidence a [PrinterDevice] row already holds.
+ * §4.2: derives the thirteen identity fields from the evidence a [PrinterDevice] row already
+ * holds. Every field is `{value, source}` or null; a null is shown as "not reported by this
+ * device", never as a blank that reads like zero and never as a plausible guess.
  *
  * The rules only fire on evidence the device itself produced:
  * - firmware: the word "firmware" or "fw" plus a version in the device's own text;
@@ -53,7 +82,14 @@ data class DeviceIdentityDerived(
  * - colour: the colour modes the device reports, else a colour marker in the model name;
  * - multifunction: a scanning service (eSCL, AirScan, _uscan, a scanner page) actually seen;
  * - device type: MFP only from a scanning service, printer only from a printing protocol that
- *   answered, otherwise unknown.
+ *   answered, otherwise unknown;
+ * - manufacturer, model, serial, description: the IEEE 1284 device id the printer reported
+ *   (MFG/MDL/SN/DESC), then the device's own SNMP serial, the model it reported about itself, or
+ *   the title of its own page. An inferred model is never used for any of them;
+ * - MAC: the address it answered with at the link layer, and only when it parses as one;
+ * - host name: the mDNS service name it advertises, else the name the network has for it;
+ * - connection type: the channel it was found on, and nothing when the row was typed by hand;
+ * - IP: the address this app reached it on - the app's own observation, and the source says so.
  */
 object DeviceIdentity {
 
@@ -125,13 +161,119 @@ object DeviceIdentity {
                 DerivedField(PRINTER, "a printing protocol answered on this device")
             else -> null
         }
+        // The eight remaining fields come from the printer's own answers, never from a name the
+        // app resolved for itself: modelHintInferred and catalogModelName are deliberately absent
+        // here, because a model read off a catalog page is the app's guess at what the box is.
+        val deviceId = deviceIdFields(device.reportedDeviceId)
         return DeviceIdentityDerived(
             firmware = firmware,
             technology = technology,
             colour = colour,
             multifunction = multifunction,
-            deviceType = deviceType
+            deviceType = deviceType,
+            manufacturer = deviceId["MFG"]?.let {
+                DerivedField(it, "the device id the printer reported: \"MFG:$it\"")
+            },
+            model = modelFrom(deviceId, device.modelHint),
+            serial = serialFrom(deviceId, device.serialHint),
+            description = descriptionFrom(deviceId, device.webTitle),
+            macAddress = macFrom(device.macHint),
+            hostName = hostNameFrom(device.mdnsName, device.hostName),
+            connectionType = connectionTypeFrom(device.connectionType),
+            ipAddress = ipFrom(device.ip)
         )
+    }
+
+    /**
+     * The fields of an IEEE 1284 device id, as the printer itself reported it
+     * ("MFG:HP;MDL:LaserJet Pro M404dn;CMD:...;"). Empty when the device id is blank or carries no
+     * "KEY:value" pair - an unparsed id proves nothing, and must not be shown as a field.
+     */
+    internal fun deviceIdFields(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        return raw.split(';')
+            .mapNotNull { part ->
+                val colon = part.indexOf(':')
+                if (colon <= 0) return@mapNotNull null
+                val key = part.substring(0, colon).trim().uppercase(Locale.US)
+                val value = part.substring(colon + 1).trim()
+                if (key.isEmpty() || value.isEmpty()) null else key to value
+            }
+            .toMap()
+    }
+
+    /**
+     * The model the device stated. MDL in the device id first, then [modelHint], which Models.kt
+     * defines as the device's own answer and never a catalog or web page. A row that only holds an
+     * inferred model has no model here: "unknown" is the truth, and a plausible guess is not.
+     */
+    private fun modelFrom(deviceId: Map<String, String>, modelHint: String): DerivedField? {
+        deviceId["MDL"]?.let { return DerivedField(it, "the device id the printer reported: \"MDL:$it\"") }
+        val hint = modelHint.trim()
+        if (hint.isEmpty()) return null
+        return DerivedField(hint, "the model the device reported about itself")
+    }
+
+    /** The serial the device stated. SN in the device id, then the SNMP serial. Never derived. */
+    private fun serialFrom(deviceId: Map<String, String>, serialHint: String): DerivedField? {
+        deviceId["SN"]?.let { return DerivedField(it, "the device id the printer reported: \"SN:$it\"") }
+        val hint = serialHint.trim()
+        if (hint.isEmpty()) return null
+        return DerivedField(hint, "the serial number the device answered over SNMP")
+    }
+
+    /** What the device calls itself: DESC in the device id, then the title of its own web page. */
+    private fun descriptionFrom(deviceId: Map<String, String>, webTitle: String): DerivedField? {
+        deviceId["DESC"]?.let { return DerivedField(it, "the device id the printer reported: \"DESC:$it\"") }
+        val title = webTitle.trim()
+        if (title.isEmpty()) return null
+        return DerivedField(title, "the title of the page this device serves")
+    }
+
+    private val MAC_PATTERN = Regex("^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
+
+    /** The MAC the device answered with at the link layer. Anything that is not a MAC is not one. */
+    private fun macFrom(macHint: String): DerivedField? {
+        val raw = macHint.trim()
+        if (!MAC_PATTERN.matches(raw)) return null
+        val normalized = raw.replace('-', ':').uppercase(Locale.US)
+        return DerivedField(normalized, "the MAC address this device answered with on the local network")
+    }
+
+    /**
+     * The name to reach this device by. The mDNS service name is the device advertising itself;
+     * [hostName] is second because it may be an SNMP sysName (the device's own) or a reverse-DNS
+     * name the network made up, and the row does not say which - so the source line says both.
+     */
+    private fun hostNameFrom(mdnsName: String, hostName: String): DerivedField? {
+        val mdns = mdnsName.trim()
+        if (mdns.isNotEmpty()) return DerivedField(mdns, "the service name this device advertises over mDNS")
+        val host = hostName.trim()
+        if (host.isEmpty()) return null
+        // Do not narrow this to "the printer's own name". PrinterNetworkTools.kt:485 and :1045 both
+        // write hostName as snmp?.sysName.ifBlank { reverseHost }, so this one column holds either
+        // the device's own sysName or a name DNS handed back for its address, and nothing in the
+        // row records which writer won. Calling it the printer's name would be a guess the stored
+        // bytes cannot support, so the line names both possibilities and stays that way.
+        return DerivedField(host, "a host name the network has for this device (SNMP sysName or reverse DNS)")
+    }
+
+    /**
+     * How this device is reached, and only when something other than the user said so: "يدوي" and
+     * "Manual" mean the row was typed in by hand, which is not the device reporting anything.
+     */
+    private fun connectionTypeFrom(connectionType: String): DerivedField? {
+        val raw = connectionType.trim()
+        if (raw.isEmpty()) return null
+        if (raw == "يدوي" || raw.equals("manual", ignoreCase = true)) return null
+        return DerivedField(raw, "the channel this device was found on")
+    }
+
+    /** The address this app reached the device on. The app dialled it; the printer did not say it. */
+    private fun ipFrom(ip: String): DerivedField? {
+        val raw = ip.trim()
+        if (raw.isEmpty()) return null
+        return DerivedField(raw, "the address this app reached this device on")
     }
 
     private fun firmwareFrom(text: String): DerivedField? {

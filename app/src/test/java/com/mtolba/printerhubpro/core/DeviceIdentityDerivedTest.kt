@@ -38,7 +38,9 @@ class DeviceIdentityDerivedTest {
 
     @Test
     fun aDeviceWithNothingProvenHasAnEmptyIdentity() {
-        val identity = DeviceIdentity.from(device())
+        // §4.2: the IP address is one of the thirteen fields now, and this fixture's address is
+        // real, so "nothing proven" needs a device the app cannot even place.
+        val identity = DeviceIdentity.from(device().copy(ip = ""))
         assertTrue(identity.isEmpty)
         assertNull(identity.firmware)
         assertNull(identity.technology)

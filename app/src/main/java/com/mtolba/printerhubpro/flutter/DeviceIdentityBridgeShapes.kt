@@ -12,9 +12,11 @@ import com.mtolba.printerhubpro.model.PrinterDevice
  *
  * The host answers these two method names on its existing method channel:
  * - [METHOD_GET_DERIVED_IDENTITY] → a map with `isEmpty`, `firmware`, `technology`, `colour`,
- *   `multifunction` and `deviceType`; each proven field is `{value, source}` and each unproven
- *   field is null. The values are stable tokens ([DeviceIdentity.LASER], [DeviceIdentity.COLOUR],
- *   [DeviceIdentity.MFP], …) for the UI to localise.
+ *   `multifunction`, `deviceType`, `manufacturer`, `model`, `serial`, `description`,
+ *   `macAddress`, `hostName`, `connectionType` and `ipAddress`; each proven field is
+ *   `{value, source}` and each unproven field is null. The capability values are stable tokens
+ *   ([DeviceIdentity.LASER], [DeviceIdentity.COLOUR], [DeviceIdentity.MFP], …) for the UI to
+ *   localise; the eight identity fields carry the device's own words.
  * - [METHOD_GET_DERIVED_IDENTITY_EXPLANATION] → a list of lines, one per proven field, each
  *   naming the evidence. An empty list means the device has proven nothing yet, which the UI
  *   shows as "not reported by this device" rather than as a blank row.
@@ -41,5 +43,13 @@ object DeviceIdentityBridgeShapes {
         identity.colour?.let { add("colour ${it.value} — ${it.source}") }
         identity.multifunction?.let { add("multifunction — ${it.source}") }
         identity.deviceType?.let { add("device type ${it.value} — ${it.source}") }
+        identity.manufacturer?.let { add("manufacturer ${it.value} — ${it.source}") }
+        identity.model?.let { add("model ${it.value} — ${it.source}") }
+        identity.serial?.let { add("serial ${it.value} — ${it.source}") }
+        identity.description?.let { add("description ${it.value} — ${it.source}") }
+        identity.macAddress?.let { add("MAC address ${it.value} — ${it.source}") }
+        identity.hostName?.let { add("host name ${it.value} — ${it.source}") }
+        identity.connectionType?.let { add("connection type ${it.value} — ${it.source}") }
+        identity.ipAddress?.let { add("IP address ${it.value} — ${it.source}") }
     }
 }

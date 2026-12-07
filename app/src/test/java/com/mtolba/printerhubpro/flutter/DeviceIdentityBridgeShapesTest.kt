@@ -60,7 +60,9 @@ class DeviceIdentityBridgeShapesTest {
 
     @Test
     fun aDeviceWithNothingProvenExplainsNothing() {
-        val bare = device()
+        // The IP address counts as a known field since §4.2's eight were added, so a device that
+        // has proven nothing must also have no address here.
+        val bare = device().copy(ip = "")
         @Suppress("UNCHECKED_CAST")
         val map = DeviceIdentityBridgeShapes.payload(
             DeviceIdentityBridgeShapes.METHOD_GET_DERIVED_IDENTITY,
