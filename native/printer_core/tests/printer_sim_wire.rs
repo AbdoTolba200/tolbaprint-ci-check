@@ -753,7 +753,9 @@ fn concurrent_requests_leave_every_log_line_intact() {
 
 // ---------------------------------------------------------------------------
 // Row 41.5 (area E batch E5): the whole journey, discovery to send to status, with no
-// printer connected. Written, not compiled, not run.
+// printer connected. Compiled and run against the simulator over loopback on the machine that cut
+// it: green with the status poll, and red with the poll removed (the first read after the send is
+// state 3, PENDING) - which is why the poll is part of the test and not an optimisation.
 // ---------------------------------------------------------------------------
 
 /// Step 1 finds the device (the port answers), step 2 reads its capabilities through the
