@@ -35,7 +35,17 @@ PrintSetupVm _withPaper() => PrintSetupVm(
       orientations: const <OptionItemVm>[],
       mediaTypes: const <OptionItemVm>[],
       support: const <String, String>{},
-      defaults: const <String, dynamic>{'paperSize': 'letter'},
+      // 50.42's guard reads the default and the current value of EVERY key in
+      // kSuggestionKeys before it fills anything, because a value it cannot put
+      // back is a value Undo cannot restore. A setup that carries one default
+      // therefore gets no suggestion at all, so the smallest fixture that can
+      // exercise the apply path carries all four.
+      defaults: const <String, dynamic>{
+        'paperSize': 'letter',
+        'colorMode': 'color',
+        'duplexMode': 'simplex',
+        'quality': 'normal',
+      },
       warnings: const <String>[],
       canSubmit: true,
       catalogMatchType: '',
@@ -117,7 +127,6 @@ void main() {
     suggestionsOn = false;
     final bridge = TolbaBridge();
     await bridge.bootstrap();
-    addTearDown(bridge.dispose);
     final applied = <Map<String, String>>[];
 
     await t.pumpWidget(host(bridge, _withPaper(), applied));
@@ -126,13 +135,13 @@ void main() {
     expect(find.byKey(const Key('suggestion-line')), findsNothing);
     expect(applied, isEmpty, reason: 'no field may be filled with the switch off');
     expect(hostAsks(), 0, reason: 'the host is not asked at all when it is off');
+    bridge.dispose();
   });
 
   testWidgets('switched on: the suggestion still applies as it did before',
       (t) async {
     final bridge = TolbaBridge();
     await bridge.bootstrap();
-    addTearDown(bridge.dispose);
     final applied = <Map<String, String>>[];
 
     await t.pumpWidget(host(bridge, _withPaper(), applied));
@@ -143,6 +152,7 @@ void main() {
     expect(applied.single['paperSize'], 'a4');
     expect(find.byKey(const Key('suggestion-line')), findsOneWidget);
     expect(find.byKey(const Key('suggestion-undo')), findsOneWidget);
+    bridge.dispose();
   });
 
   testWidgets('switched on with a silent host: nothing drawn, nothing filled',
@@ -150,7 +160,6 @@ void main() {
     hostSuggestion = null;
     final bridge = TolbaBridge();
     await bridge.bootstrap();
-    addTearDown(bridge.dispose);
     final applied = <Map<String, String>>[];
 
     await t.pumpWidget(host(bridge, _withPaper(), applied));
@@ -159,5 +168,6 @@ void main() {
     expect(hostAsks(), 1);
     expect(applied, isEmpty);
     expect(find.byKey(const Key('suggestion-line')), findsNothing);
+    bridge.dispose();
   });
 }

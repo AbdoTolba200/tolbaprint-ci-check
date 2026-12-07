@@ -129,7 +129,6 @@ void main() {
       'reasonAr': 'طُبعت هذه المهمة من قبل',
     };
     final bridge = await boot();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(app(bridge));
     await t.pumpAndSettle();
 
@@ -152,6 +151,7 @@ void main() {
     expect(find.text(reprintText('ar', 'confirmTitle')), findsNothing);
     expect(reprints(), isEmpty,
         reason: 'declining the duplicate warning must not print anything');
+    bridge.dispose();
   });
 
   testWidgets('the yes reaches the host as confirmed: true', (t) async {
@@ -163,7 +163,6 @@ void main() {
       'reasonAr': 'طُبعت هذه المهمة من قبل',
     };
     final bridge = await boot();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(app(bridge));
     await t.pumpAndSettle();
 
@@ -183,6 +182,7 @@ void main() {
     expect(args['jobId'], 'j1');
     expect(args['confirmed'], isTrue);
     expect(find.text(reprintText('ar', 'sent')), findsOneWidget);
+    bridge.dispose();
   });
 
   testWidgets('a refusal shows the host reason and never calls reprintJob',
@@ -195,7 +195,6 @@ void main() {
       'reasonAr': 'الطابعة غير متاحة الآن',
     };
     final bridge = await boot();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(app(bridge));
     await t.pumpAndSettle();
 
@@ -206,13 +205,13 @@ void main() {
         reason: 'a refused job must not be offered as a maybe');
     expect(reprints(), isEmpty,
         reason: 'the host said no, so nothing may be sent');
+    bridge.dispose();
   });
 
   testWidgets('an unreadable answer is never read as allowed', (t) async {
     tallSurface(t);
     decision = null;
     final bridge = await boot();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(app(bridge));
     await t.pumpAndSettle();
 
@@ -220,6 +219,7 @@ void main() {
 
     expect(find.text(reprintText('ar', 'noDecision')), findsOneWidget);
     expect(reprints(), isEmpty);
+    bridge.dispose();
   });
 
   testWidgets('a job the host allows plainly reprints without a warning',
@@ -232,7 +232,6 @@ void main() {
       'reasonAr': '',
     };
     final bridge = await boot();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(app(bridge));
     await t.pumpAndSettle();
 
@@ -243,5 +242,6 @@ void main() {
     expect(sent, hasLength(1));
     expect((sent.single.arguments as Map<dynamic, dynamic>)['confirmed'],
         isFalse);
+    bridge.dispose();
   });
 }

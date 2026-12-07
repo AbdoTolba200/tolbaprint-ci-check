@@ -68,7 +68,6 @@ void main() {
       (t) async {
     suggestionsOn = false;
     final bridge = await boot(t);
-    addTearDown(bridge.dispose);
 
     final s = await bridge.suggestPrintSettings('p1');
 
@@ -76,12 +75,12 @@ void main() {
     expect(s.hasValues, isFalse);
     expect(hostAsks(), 0,
         reason: 'switched off means the host is not asked at all');
+    bridge.dispose();
   });
 
   testWidgets('switched on: the host is asked and the suggestion comes through',
       (t) async {
     final bridge = await boot(t);
-    addTearDown(bridge.dispose);
 
     final s = await bridge.suggestPrintSettings('p1');
 
@@ -89,11 +88,11 @@ void main() {
     expect(hostAsks(), 1);
     expect(s.hasValues, isTrue);
     expect(s.values['paperSize'], 'a4');
+    bridge.dispose();
   });
 
   testWidgets('off is not the same answer as nothing to suggest', (t) async {
     final bridge = await boot(t);
-    addTearDown(bridge.dispose);
 
     // On, but the host has nothing: that is "none", not "disabled".
     hostSuggestion = null;
@@ -106,10 +105,11 @@ void main() {
     // Now the user switches it off: same emptiness, different answer.
     suggestionsOn = false;
     final bridge2 = await boot(t);
-    addTearDown(bridge2.dispose);
     final off = await bridge2.suggestPrintSettings('p1');
     expect(off.disabled, isTrue);
     expect(off.hasValues, isFalse);
     expect(hostAsks(), 1, reason: 'still only the one ask, from before the switch');
+    bridge.dispose();
+    bridge2.dispose();
   });
 }

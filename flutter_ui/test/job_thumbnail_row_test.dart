@@ -69,7 +69,10 @@ void main() {
   });
 
   testWidgets('the history row draws the thumbnail state the job actually has', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(600, 2400));
+    // 50.65's timeline entries sit beside the open action now (p42), so a row is
+    // taller than it was when this surface was chosen. Four rows have to be laid
+    // out for the fourth state to exist at all.
+    await tester.binding.setSurfaceSize(const Size(600, 4200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final TolbaBridge bridge = TolbaBridge();
@@ -93,5 +96,6 @@ void main() {
         reason: 'a job with real bytes must draw the image');
     expect(find.byKey(const Key('job-thumb-notloaded')), findsOneWidget,
         reason: 'an image that was not sent is its own state');
+    bridge.dispose();
   });
 }

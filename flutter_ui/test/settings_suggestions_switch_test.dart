@@ -38,7 +38,13 @@ void main() {
             throw PlatformException(code: 'SAVE_FAILED', message: 'disk full');
           }
           calls['saveAppSettings'] = args;
-          return null;
+          // The real host answers with the settings snapshot it stored. A null
+          // answer means "nothing was stored", which is now reported as a failed
+          // save (the case below tests exactly that host), so a save that is
+          // meant to land has to come back the way the host sends it.
+          return <String, dynamic>{
+            'suggestionsEnabled': args['suggestionsEnabled'] ?? true,
+          };
         case 'getAiKeyStatus':
           return <String, dynamic>{
             'ok': true,

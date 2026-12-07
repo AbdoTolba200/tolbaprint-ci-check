@@ -68,7 +68,11 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
 
   void _reload() {
     if (!mounted) return;
-    setState(() => _f = _load());
+    // A block body, not an arrow: setState's callback must return void, and an
+    // arrow whose expression is an assignment returns the assigned Future.
+    setState(() {
+      _f = _load();
+    });
   }
 
   @override

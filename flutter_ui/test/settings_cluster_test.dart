@@ -196,10 +196,11 @@ void main() {
 
       await tester.tap(find.text('تلقائي'));
       await tester.pump(const Duration(milliseconds: 800));
-      // The bridge stores a backend boolean: "system" survives in memory and
-      // lands as the light boolean on the real save path — honest bridge
-      // behavior, asserted verbatim.
-      expect(bridge.settings.themeMode, ThemeMode.light);
+      // The bridge keeps what the user picked: "system" stays system in memory,
+      // and only the stored value is the backend's darkMode boolean (false here).
+      // A relaunch cannot restore "system" from that boolean and comes back
+      // light — a real wart, on the page, not this test's to paper over.
+      expect(bridge.settings.themeMode, ThemeMode.system);
       expect(calls['saveAppSettings']!['darkMode'], false);
 
       bridge.dispose();
