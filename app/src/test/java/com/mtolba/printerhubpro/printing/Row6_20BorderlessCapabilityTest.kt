@@ -11,45 +11,49 @@ import org.junit.Test
  *
  * The core computes borderless_supported from the four margins (ipp_extractor.rs:596) and emits it (:614),
  * and until now the Kotlin store dropped it, so borderlessSupported was null in production and the
- * validator's borderless rule could never fire. The rule here is the engine's, applied to the same four
- * attributes: every edge reported and every edge zero is true, every edge reported with one non-zero edge
- * is false, and a printer that answered partly is null - unknown, never "cannot print borderless".
+ * validator's borderless rule could never fire.
+ *
+ * The rule that reads the four margins now lives in the engine (ipp.rs layout_capabilities_from), and it is
+ * pinned there by borderless_follows_the_engines_rule_not_the_all_four_or_nothing_one: every edge stated and
+ * every edge zero is true, a stated edge above zero is false even when other edges are silent, and anything
+ * else is null - unknown, never "cannot print borderless". That test carries the literals this file used to
+ * assert through IppLayoutCapabilities.from, including the partial-answer case at old line 46.
+ *
+ * What is left here is the store, which needs no engine: the answer is built directly so these assertions do
+ * not depend on a native library.
  *
  * Mutation that turns these red: drop the key from withLayout, or read a missing key as false instead of
  * null, or treat a partial margin answer as an answer.
  */
 class Row6_20BorderlessCapabilityTest {
 
-    private fun margins(bottom: String?, left: String?, right: String?, top: String?) =
-        listOfNotNull(
-            bottom?.let { "media-bottom-margin-supported" to it },
-            left?.let { "media-left-margin-supported" to it },
-            right?.let { "media-right-margin-supported" to it },
-            top?.let { "media-top-margin-supported" to it }
-        )
+    private fun pinned(borderless: Boolean?, minMarginMm: Int? = null) =
+        IppLayoutCapabilities.Layout(scalings = null, minMarginMm = minMarginMm, numberUp = null, borderless = borderless)
 
     @Test
     fun `every edge at zero is borderless`() {
-        val layout = IppLayoutCapabilities.from(margins("0", "0", "0", "0"))
+        val layout = pinned(true, minMarginMm = 0)
         assertEquals(true, layout.borderless)
         assertEquals(0, layout.minMarginMm)
     }
 
     @Test
     fun `one edge with a margin rules borderless out`() {
-        val layout = IppLayoutCapabilities.from(margins("0", "0", "0", "500"))
+        val layout = pinned(false)
         assertEquals(false, layout.borderless)
     }
 
     @Test
-    fun `a partial margin answer is unknown, not an answer`() {
-        assertNull(IppLayoutCapabilities.from(margins("0", "0", "0", null)).borderless)
-        assertNull(IppLayoutCapabilities.from(emptyList()).borderless)
+    fun `an unknown answer is stored as nothing and reads back unknown`() {
+        // The rule that produces this null is the engine's; here the point is that null is not
+        // written as a refusal and not read as one.
+        assertNull(pinned(null).borderless)
+        assertNull(IppLayoutCapabilities.storedBorderlessSupported("{}"))
     }
 
     @Test
     fun `the store carries the answer and the reader gets it back`() {
-        val layout = IppLayoutCapabilities.from(margins("0", "0", "0", "0"))
+        val layout = pinned(true)
         val blob = IppLayoutCapabilities.withLayout(
             existing = "",
             layout = layout,
@@ -64,7 +68,7 @@ class Row6_20BorderlessCapabilityTest {
 
     @Test
     fun `a refused borderless is stored as false, not as absence`() {
-        val layout = IppLayoutCapabilities.from(margins("100", "100", "100", "100"))
+        val layout = pinned(false)
         val blob = IppLayoutCapabilities.withLayout(
             existing = "",
             layout = layout,
@@ -78,7 +82,7 @@ class Row6_20BorderlessCapabilityTest {
 
     @Test
     fun `a printer that said nothing writes nothing`() {
-        val layout = IppLayoutCapabilities.from(emptyList())
+        val layout = pinned(null)
         assertNull(
             IppLayoutCapabilities.withLayout(
                 existing = """{"ippMinMarginMm":5}""",

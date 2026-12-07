@@ -45,26 +45,18 @@ class SecurePrintWiringTest {
         assertFalse(store.wasRequested("t1"))
     }
 
-    @Test
-    fun capabilitiesAreReadFromPrinterAttributes() {
-        val attrs = listOf(
-            "printer-name" to "X",
-            "job-password-supported" to "4",
-            "job-hold-until-supported" to "no-hold",
-            "job-hold-until-supported" to "indefinite"
-        )
-        val caps = SecurePrintGuard.capabilitiesFrom(attrs, "indefinite")
-        assertEquals(true, caps.passwordSupported)
-        assertEquals(true, caps.holdSupported)
-    }
+    // capabilitiesAreReadFromPrinterAttributes moved to the engine: the rows are read by
+    // ipp.rs's secure_print_capabilities_from, pinned by
+    // holding_a_job_and_announcing_the_keyword_i_send_are_two_answers and
+    // the_pin_limit_is_the_strictest_length_the_printer_announced. capabilitiesFrom is the bridge
+    // call now, so on the JVM it throws; the guard half below takes a Capabilities built here.
 
     @Test
     fun missingOrZeroCapabilitiesAreNotSupported() {
-        val none = SecurePrintGuard.capabilitiesFrom(listOf("printer-name" to "X"), "indefinite")
+        // "Nobody could ask" and "the printer said no" are different facts and both must refuse.
+        val none = SecurePrintGuard.Capabilities(passwordSupported = null, holdSupported = null)
+        val zero = SecurePrintGuard.Capabilities(passwordSupported = false, holdSupported = false)
         assertNull(none.passwordSupported); assertNull(none.holdSupported)
-        val zero = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-password-supported" to "0", "job-hold-until-supported" to "no-hold"), "indefinite"
-        )
         assertEquals(false, zero.passwordSupported)
         assertEquals(false, zero.holdSupported)
         // and the guard turns both into a refusal

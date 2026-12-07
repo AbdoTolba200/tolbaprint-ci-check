@@ -309,15 +309,20 @@ object DocumentTextExtractor {
     private fun extractWord(bytes: ByteArray): TextResult {
         val docx = DocxTextExtractor.extractText(bytes)
         if (docx.success) return TextResult(true, docx.text, docx.paragraphs, "", NOTE_TEXT_ONLY)
-        // A .doc is not a zip at all. Read what is readable rather than refusing the file.
-        val runs = readableRuns(bytes)
-        if (runs.isBlank()) return TextResult(false, "", 0, docx.reason)
+        // A legacy .doc is an OLE compound file, not a zip, and its text is not a byte run: Word keeps it
+        // in the WordDocument stream as UTF-16LE whenever the document is not plain Latin, so every other
+        // byte is 0x00 and a byte-level reader sees nothing at all; on a Latin document the same reader
+        // returns the body mixed with the file's own structures (author, template path, style names, and
+        // binary runs that happen to be printable). Neither is the document's text, so this refuses with
+        // the format named - the same answer OfficePrintPlan.route already gives for the same file -
+        // instead of printing runs of binary and calling them text. A printer that advertises
+        // application/msword still gets the original bytes: what is refused here is the app's own text
+        // claim, not the format.
         return TextResult(
-            true,
-            runs,
-            0,
+            false,
             "",
-            "مستند Word قديم (DOC): تُطبع أجزاء النص المقروءة فقط، والتنسيق غير محفوظ."
+            0,
+            "مستند Word قديم (DOC): لا يمكن قراءة نصه داخل التطبيق — احفظه بصيغة DOCX أو أرسله PDF، أو استخدم طابعة تقبل ملفات DOC مباشرة."
         )
     }
 

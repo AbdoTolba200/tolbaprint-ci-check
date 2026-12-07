@@ -4697,6 +4697,21 @@ class PrinterRepository(
                                 unitsAreWholeSubmission = files.size == 1
                             )
                             used = candidate
+                            // 8.30-8.32: the promise was made from the first candidate, but a fallback can
+                            // print the same file by a different route. Record the route that actually ran so
+                            // the note the screen reads says that, and so the job log names both.
+                            com.mtolba.printerhubpro.printing.OfficeRouteAttempts.of(
+                                name = file.displayName,
+                                attempted = protocols.take(protocols.indexOf(candidate) + 1),
+                                isNetwork = printer.jobTransport() == JobTransport.NETWORK,
+                                advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson)
+                            )?.takeIf { it.changed }?.let { outcome ->
+                                recordOfficeRouteOutcome(printer.id, file.displayName, outcome)
+                                logPipeline(
+                                    submissionId,
+                                    "office route changed file=${file.displayName} promised=${outcome.promised}/${outcome.promisedProtocol} actual=${outcome.actual}/${outcome.protocol}"
+                                )
+                            }
                             logPipeline(submissionId, "protocol completed file=${file.displayName} protocol=${candidate.name} success=true")
                             break
                         } catch (t: Throwable) {
@@ -7142,6 +7157,28 @@ class PrinterRepository(
     }
 
     /**
+     * 8.30-8.32: the route a job actually ran, per printer and file name. Written by the send loop when
+     * a fallback changed the route, and read back by [officeRouteNote] so the note answers with what
+     * happened instead of what was predicted. Empty until a job falls back.
+     */
+    private val officeRouteOutcomes = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+
+    private fun recordOfficeRouteOutcome(
+        printerId: String,
+        fileName: String,
+        outcome: com.mtolba.printerhubpro.printing.OfficeRouteAttempts.Outcome
+    ) {
+        officeRouteOutcomes["$printerId|${fileName.trim()}"] = mapOf(
+            "ok" to true,
+            "route" to outcome.actual,
+            "note" to outcome.note,
+            "protocol" to outcome.protocol,
+            "promised" to outcome.promised,
+            "promisedProtocol" to outcome.promisedProtocol
+        )
+    }
+
+    /**
      * Spec 8.30-8.32: the Office route note the screen prints before sending.
      *
      * It is the decision the send itself makes, not a second opinion: the same protocol resolution
@@ -7159,6 +7196,9 @@ class PrinterRepository(
                 "route" to "NOT_OFFICE",
                 "note" to ""
             )
+        // 8.30-8.32: once a job for this printer and file has run by a different route than the promise
+        // named, the answer is what happened, not a second prediction.
+        officeRouteOutcomes["${printer.id}|${fileName.trim()}"]?.let { return it }
         val currentSettings = settings.first()
         val selected = PrinterProtocol.entries.firstOrNull {
             it.name.equals(currentSettings.lastJobProtocol.orEmpty().trim(), ignoreCase = true)

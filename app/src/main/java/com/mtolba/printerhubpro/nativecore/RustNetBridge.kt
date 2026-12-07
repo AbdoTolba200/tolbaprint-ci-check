@@ -2517,6 +2517,10 @@ object RustNetBridge {
 
     private external fun nativeIppErrorKeyword(failureText: String): String
 
+    private external fun nativeIppSecurePrintCapabilities(attributesJson: String, holdUntil: String): String
+
+    private external fun nativeIppLayoutCapabilities(attributesJson: String): String
+
     private external fun nativeSsdpIdentity(location: String): String
 
     private external fun nativeSsdpDiscover(timeoutMs: Int): String
@@ -2628,6 +2632,34 @@ object RustNetBridge {
     fun ippErrorKeyword(failureText: String): String {
         requireIppEngine("IPP error code")
         return nativeIppErrorKeyword(failureText)
+    }
+
+    /** The attribute rows as the engine reads them: one [name, value] pair per row. */
+    private fun attributeRowsJson(attributes: List<Pair<String, String>>): String {
+        val rows = JSONArray()
+        for ((name, value) in attributes) rows.put(JSONArray().put(name).put(value))
+        return rows.toString()
+    }
+
+    /**
+     * §43/§34.20: what the printer said about secure print. The rows go in, the engine's answer
+     * comes back as JSON; every rule about the PIN limit, the tri-state support, the two hold
+     * questions and the hold-until keywords is the engine's. Throws
+     * [DiscoveryChannelUnavailable] when the engine is not loaded.
+     */
+    fun ippSecurePrintCapabilities(attributes: List<Pair<String, String>>, holdUntil: String): String {
+        requireIppEngine("IPP secure-print capabilities")
+        return nativeIppSecurePrintCapabilities(attributeRowsJson(attributes), holdUntil)
+    }
+
+    /**
+     * §6.20-6.26: the layout facts the app may offer, from the rows the engine already returned.
+     * Borderless is part of the answer by the engine's own rule. Throws
+     * [DiscoveryChannelUnavailable] when the engine is not loaded.
+     */
+    fun ippLayoutCapabilities(attributes: List<Pair<String, String>>): String {
+        requireIppEngine("IPP layout capabilities")
+        return nativeIppLayoutCapabilities(attributeRowsJson(attributes))
     }
 
     /**

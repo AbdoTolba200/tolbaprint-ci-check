@@ -5,13 +5,15 @@ import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.printing.PresetValidator
 
 /**
  * Level one. Always on, no model, no network, never throws for a valid request.
  *
  * Settings come from what the user did on this printer for this kind of file (frequency, newest
- * wins a tie), else from a fixed per-kind default. Printer facts (SmartAdvisor protocol and
- * readiness) are read from [PrinterFacts]; they are mapped from the device in BrainFacts.
+ * wins a tie), else from a per-kind default kept inside the printer's confirmed capabilities
+ * (spec 50.5). Printer facts (SmartAdvisor protocol and readiness) are read from [PrinterFacts];
+ * they are mapped from the device in BrainFacts.
  */
 class RulesProvider : DecisionProvider {
     override val source: BrainSource get() = BrainSource.RULES
@@ -51,26 +53,132 @@ class RulesProvider : DecisionProvider {
             )
         }
 
-        val d = defaultFor(kind, r.doc.pageCount, r.current)
-            ?: return BrainResult.Settings(r.current, meta(0f, ReasonKey.NO_CHANGE))
-        return BrainResult.Settings(d, meta(DEFAULT_CONFIDENCE, ReasonKey.DOC_TYPE_DEFAULT))
+        return defaultFor(kind, r.doc.pageCount, r.current, r.printer)
+            ?: BrainResult.Settings(r.current, meta(0f, ReasonKey.NO_CHANGE))
     }
 
-    private fun defaultFor(kind: DocKind, pages: Int, current: SettingsChoice): SettingsChoice? {
-        val base = current.copy(paperSize = PaperSize.A4, paperSource = PaperSource.AUTO)
-        return when (kind) {
-            DocKind.PHOTO -> base.copy(colorMode = ColorMode.COLOR, quality = PrintQuality.HIGH, duplexMode = DuplexMode.SIMPLEX)
-            DocKind.TEXT_DOCUMENT -> base.copy(
-                colorMode = ColorMode.MONO,
-                quality = PrintQuality.NORMAL,
-                duplexMode = if (pages >= LONG_DOC_PAGES) DuplexMode.DUPLEX_LONG else DuplexMode.SIMPLEX
-            )
-            DocKind.SPREADSHEET, DocKind.FORM, DocKind.RECEIPT ->
-                base.copy(colorMode = ColorMode.MONO, quality = PrintQuality.NORMAL, duplexMode = DuplexMode.SIMPLEX)
-            DocKind.SLIDES -> base.copy(colorMode = ColorMode.AUTO, quality = PrintQuality.NORMAL, duplexMode = DuplexMode.SIMPLEX)
-            DocKind.ID_CARD -> base.copy(colorMode = ColorMode.COLOR, quality = PrintQuality.HIGH, duplexMode = DuplexMode.SIMPLEX)
-            DocKind.OTHER -> null
+    /**
+     * Spec 50.5: with no history, the per-kind default is derived from the printer's confirmed
+     * capabilities, never asserted over them.
+     *
+     * A field the printer listed stays inside that list: a colour default on a mono-only printer
+     * becomes MONO, a two-sided default on a printer that reports no two-sided mode becomes
+     * SIMPLEX, and a paper size the printer does not list becomes [PaperSize.UNKNOWN], the print
+     * flow's own "let the printer decide" value, so no concrete size is invented for it. The
+     * printer's own reported default size is used instead when the printer lists it.
+     *
+     * A field the printer said nothing about (blank supported list) is left exactly as it is on the
+     * screen. Nothing is claimed for a silent printer: no paper source becomes AUTO and no size
+     * becomes A4 unless the printer's own lists say so. The reason is [ReasonKey.DOC_TYPE_DEFAULT]
+     * when the per-kind default survived untouched and [ReasonKey.PRINTER_LIMITS] when a capability
+     * changed a field.
+     */
+    private fun defaultFor(
+        kind: DocKind,
+        pages: Int,
+        current: SettingsChoice,
+        printer: PrinterFacts
+    ): BrainResult.Settings? {
+        val preferred = kindDefault(kind, pages, current) ?: return null
+        val safe = safeFor(preferred, current, printer)
+        val reason = if (safe == preferred) ReasonKey.DOC_TYPE_DEFAULT else ReasonKey.PRINTER_LIMITS
+        return BrainResult.Settings(safe, meta(DEFAULT_CONFIDENCE, reason))
+    }
+
+    /** The per-kind default applied to what is on the screen. Printer facts are not consulted here. */
+    private fun kindDefault(kind: DocKind, pages: Int, current: SettingsChoice): SettingsChoice? = when (kind) {
+        DocKind.PHOTO -> current.copy(colorMode = ColorMode.COLOR, quality = PrintQuality.HIGH, duplexMode = DuplexMode.SIMPLEX)
+        DocKind.TEXT_DOCUMENT -> current.copy(
+            colorMode = ColorMode.MONO,
+            quality = PrintQuality.NORMAL,
+            duplexMode = if (pages >= LONG_DOC_PAGES) DuplexMode.DUPLEX_LONG else DuplexMode.SIMPLEX
+        )
+        DocKind.SPREADSHEET, DocKind.FORM, DocKind.RECEIPT ->
+            current.copy(colorMode = ColorMode.MONO, quality = PrintQuality.NORMAL, duplexMode = DuplexMode.SIMPLEX)
+        DocKind.SLIDES -> current.copy(colorMode = ColorMode.AUTO, quality = PrintQuality.NORMAL, duplexMode = DuplexMode.SIMPLEX)
+        DocKind.ID_CARD -> current.copy(colorMode = ColorMode.COLOR, quality = PrintQuality.HIGH, duplexMode = DuplexMode.SIMPLEX)
+        DocKind.OTHER -> null
+    }
+
+    /**
+     * Keeps [preferred] inside the printer's confirmed capability lists. Matching is the print
+     * flow's own [PresetValidator] matching, so "supported" means here what it means before a job
+     * is sent, including raw IPP tokens such as iso_a4_210x297mm.
+     */
+    private fun safeFor(preferred: SettingsChoice, current: SettingsChoice, printer: PrinterFacts): SettingsChoice {
+        val sizes = PresetValidator.supportedTokens(printer.supportedPaperSizes)
+        val sources = PresetValidator.supportedTokens(printer.supportedPaperSources)
+        val colors = PresetValidator.supportedTokens(printer.supportedColorModes)
+        val duplexes = PresetValidator.supportedTokens(printer.supportedDuplexModes)
+        val qualities = PresetValidator.supportedTokens(printer.supportedQualities)
+
+        val paperSize = when {
+            sizes.isEmpty() -> preferred.paperSize
+            sizes.any { PresetValidator.matchesPaperSize(it, preferred.paperSize) } -> preferred.paperSize
+            printer.defaultPaperSizeSource == DefaultPaperSizeSource.PRINTER_SAID ->
+                reportedDefaultSize(printer.defaultPaperSize, sizes) ?: PaperSize.UNKNOWN
+            else -> PaperSize.UNKNOWN
         }
+
+        val paperSource = when {
+            sources.isEmpty() -> preferred.paperSource
+            sources.any { PresetValidator.matchesPaperSource(it, preferred.paperSource) } -> preferred.paperSource
+            // R-PAPER-SOURCE: automatic is always physically safe, the printer picks a usable tray.
+            else -> PaperSource.AUTO
+        }
+
+        val colorMode = when {
+            colors.isEmpty() -> preferred.colorMode
+            preferred.colorMode != ColorMode.COLOR -> preferred.colorMode
+            colors.any { PresetValidator.matchesColorMode(it, ColorMode.COLOR) } -> ColorMode.COLOR
+            colors.any { PresetValidator.matchesColorMode(it, ColorMode.MONO) } -> ColorMode.MONO
+            // A list that names neither mode is not evidence of a mono printer: keep the screen value.
+            else -> current.colorMode
+        }
+
+        val duplexMode = when {
+            duplexes.isEmpty() -> preferred.duplexMode
+            preferred.duplexMode != DuplexMode.DUPLEX_LONG && preferred.duplexMode != DuplexMode.DUPLEX_SHORT ->
+                preferred.duplexMode
+            duplexes.any {
+                PresetValidator.matchesDuplexMode(it, DuplexMode.DUPLEX_LONG) ||
+                    PresetValidator.matchesDuplexMode(it, DuplexMode.DUPLEX_SHORT)
+            } -> preferred.duplexMode
+            else -> DuplexMode.SIMPLEX
+        }
+
+        val quality = when {
+            qualities.isEmpty() -> preferred.quality
+            supportsQuality(qualities, preferred.quality) -> preferred.quality
+            supportsQuality(qualities, current.quality) -> current.quality
+            // Not named either way: let the printer's own default stand rather than guess a level.
+            else -> PrintQuality.UNKNOWN
+        }
+
+        return preferred.copy(
+            paperSize = paperSize,
+            paperSource = paperSource,
+            colorMode = colorMode,
+            duplexMode = duplexMode,
+            quality = quality
+        )
+    }
+
+    /** The printer's own reported default media, when it is one the printer also lists. */
+    private fun reportedDefaultSize(reported: String, sizes: List<String>): PaperSize? {
+        if (reported.isBlank()) return null
+        val size = PaperSize.entries.firstOrNull { PresetValidator.matchesPaperSize(reported, it) } ?: return null
+        return if (sizes.any { PresetValidator.matchesPaperSize(it, size) }) size else null
+    }
+
+    /**
+     * Quality has no capability rule in the print flow's own validator, so this is name equality
+     * only. A printer that names its quality levels differently is not evidence either way, and the
+     * caller keeps the value already on the screen.
+     */
+    private fun supportsQuality(tokens: List<String>, quality: PrintQuality): Boolean {
+        if (quality == PrintQuality.UNKNOWN) return true
+        return tokens.any { it.trim().equals(quality.name, ignoreCase = true) }
     }
 
     /** Values are newest first; the most frequent wins and a tie goes to the newest. Returns value and its share. */

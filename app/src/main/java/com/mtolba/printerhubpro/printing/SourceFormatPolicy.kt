@@ -34,6 +34,20 @@ object SourceFormatPolicy {
      */
     fun classify(fileName: String, mimeType: String, head: ByteArray = ByteArray(0)): Verdict {
         val plan = DocumentTypeRouter.plan(fileName, mimeType, head)
+        // 8.31/8.32: the legacy binary Office formats are a container this app cannot read. Word keeps
+        // its text in the WordDocument stream as UTF-16LE, so the text route returns nothing at all on an
+        // Arabic document and the body mixed with the file's own structures on a Latin one, and
+        // OfficePrintPlan.route refuses these three unless the printer advertises the MIME. The verdict
+        // must not promise "text only" for a file the send path will refuse. The bytes win when they say
+        // zip: a .doc name over a modern package is a renamed document and keeps the ordinary verdict.
+        legacyBinaryLabel(fileName, head)?.let { legacy ->
+            return Verdict(
+                status = Status.PRINTABLE_TEXT_ONLY,
+                label = legacy,
+                note = "$legacy: لا يمكن قراءة نصه داخل التطبيق، فلا يُطبع إلا إذا كانت الطابعة تقبل هذا النوع مباشرة. " +
+                    "احفظه بصيغة حديثة (DOCX/XLSX/PPTX) أو أرسله PDF لطباعته كنص."
+            )
+        }
         val status = when (plan.primary) {
             DocumentTypeRouter.Route.PDF_RENDER,
             DocumentTypeRouter.Route.IMAGE_RENDER ->
@@ -64,6 +78,24 @@ object SourceFormatPolicy {
         DocumentTypeRouter.Kind.ARCHIVE -> "ملف مضغوط: تُطبع قائمة أسماء الملفات داخله، لا محتواها."
         DocumentTypeRouter.Kind.MEDIA -> "ملف وسائط: تُطبع بياناته والنص المقروء منه، لا الصوت أو الفيديو."
         DocumentTypeRouter.Kind.UNKNOWN -> "نوع غير معروف: تُطبع أجزاء النص المقروءة من بايتاته فقط."
+    }
+
+    /** The legacy binary Office extensions this app cannot read, with the label the screen shows. */
+    private val LEGACY_BINARY: Map<String, String> = mapOf(
+        "doc" to "مستند Word قديم (DOC)",
+        "xls" to "ملف جداول Excel قديم (XLS)",
+        "ppt" to "ملف عرض تقديمي قديم (PPT)"
+    )
+
+    /**
+     * The label for a legacy binary Office file, or null when the file is not one. [head] is the first
+     * bytes when the caller has them: a zip signature means the name lies and the file is a modern
+     * Office package, so the ordinary kind note stands.
+     */
+    private fun legacyBinaryLabel(fileName: String, head: ByteArray): String? {
+        val label = LEGACY_BINARY[extensionOf(fileName)] ?: return null
+        if (head.size >= 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) return null
+        return label
     }
 }
 

@@ -20,7 +20,7 @@ class Row6_19NumberUpCapabilityTest {
 
     @Test
     fun `the advertised values are kept exactly as reported`() {
-        val layout = IppLayoutCapabilities.from(
+        val layout = IppLayoutCapabilities.numberUpFrom(
             attrs("number-up-supported" to "1, 2, 4, 6, 9, 16")
         )
         assertEquals(listOf(1, 2, 4, 6, 9, 16), layout.numberUp)
@@ -28,7 +28,7 @@ class Row6_19NumberUpCapabilityTest {
 
     @Test
     fun `a printer that says nothing gives null, not an empty list`() {
-        val layout = IppLayoutCapabilities.from(attrs("print-scaling-supported" to "fit"))
+        val layout = IppLayoutCapabilities.numberUpFrom(attrs("print-scaling-supported" to "fit"))
         assertNull(layout.numberUp)
         // And the picker must not be offered on that: the app cannot tell either way.
         assertEquals(OptionAvailability.UNKNOWN, IppLayoutCapabilities.numberUpAvailability("{}"))
@@ -37,7 +37,7 @@ class Row6_19NumberUpCapabilityTest {
 
     @Test
     fun `nonsense values are dropped rather than carried`() {
-        val layout = IppLayoutCapabilities.from(
+        val layout = IppLayoutCapabilities.numberUpFrom(
             attrs("number-up-supported" to "0, 2, -4, two, 2")
         )
         // Zero and negative are not sheet counts, text is not a number, and a repeat is one value.

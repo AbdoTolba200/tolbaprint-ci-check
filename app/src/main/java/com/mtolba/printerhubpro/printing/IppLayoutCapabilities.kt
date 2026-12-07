@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,25 +36,33 @@ object IppLayoutCapabilities {
         val borderless: Boolean? = null
     )
 
-    private val sides = listOf("media-bottom-margin-supported", "media-left-margin-supported", "media-right-margin-supported", "media-top-margin-supported")
-
+    /**
+     * The scaling, margin and borderless rules are the engine's (§32.3, §6.20), read from the same
+     * four margin attributes by ipp.rs's layout_capabilities_from. Throws
+     * [DiscoveryChannelUnavailable] when the engine is not loaded: an empty layout would say the
+     * printer reported no scaling and no margin, which is a fact about nothing.
+     */
     fun from(attributes: List<Pair<String, String>>): Layout {
+        val answer = JSONObject(RustNetBridge.ippLayoutCapabilities(attributes))
+        val array = answer.optJSONArray("scalings")
+        val scalings = array?.let { rows ->
+            (0 until rows.length()).map { rows.optString(it) }.filter { it.isNotBlank() }
+        }?.takeIf { it.isNotEmpty() }
+        val margin = if (answer.isNull("minMarginMm")) null else answer.optInt("minMarginMm")
+        val borderless = if (answer.isNull("borderless")) null else answer.getBoolean("borderless")
+        return Layout(scalings, margin, numberUpFrom(attributes), borderless)
+    }
+
+    /**
+     * 6.19: number-up-supported as reported, or null when the printer said nothing. This one stays
+     * Kotlin on purpose: the engine's layout answer does not carry it yet, and the rows already
+     * stored on phones were written from this rule.
+     */
+    fun numberUpFrom(attributes: List<Pair<String, String>>): List<Int>? {
         fun tokens(name: String) = attributes.filter { it.first.equals(name, true) }
             .flatMap { it.second.split(',', ';', '\n', '[', ']', ' ') }.map { it.trim() }.filter { it.isNotEmpty() }
-        val mapped = mapScalings(tokens("print-scaling-supported")) ?: emptyList()
-        val perSide = sides.map { side ->
-            tokens(side).mapNotNull { it.toIntOrNull() }.filter { it >= 0 }.minOrNull()
-        }
-        val margin = if (perSide.all { it != null }) {
-            val hundredths = perSide.filterNotNull().max()
-            (hundredths + 99) / 100
-        } else null
-        val numberUp = tokens("number-up-supported").mapNotNull { it.toIntOrNull() }
+        return tokens("number-up-supported").mapNotNull { it.toIntOrNull() }
             .filter { it > 0 }.distinct().sorted().takeIf { it.isNotEmpty() }
-        // 6.20: the same rule the engine applies to the same four attributes. Silence on any edge leaves
-        // this null, so a device that answered partly never claims either answer.
-        val borderless = if (perSide.all { it != null }) perSide.all { it == 0 } else null
-        return Layout(mapped.takeIf { it.isNotEmpty() }, margin, numberUp, borderless)
     }
 
     /**

@@ -85,9 +85,10 @@ use identity::{
     confidence_score, detect_model_family, detect_vendor, normalize_identity,
 };
 use ipp::{
-    cancel_job, get_held_jobs, get_job_attributes, get_printer_attributes,
-    ipp_error_keyword_from_failure_text, job_state_name, last_seen_tls_fingerprint, print_job,
-    pull_print_support, release_job, set_ipp_credentials, set_tls_pin, IppEndpointInput,
+    attribute_rows_from_json, cancel_job, get_held_jobs, get_job_attributes,
+    get_printer_attributes, ipp_error_keyword_from_failure_text, job_state_name,
+    last_seen_tls_fingerprint, layout_capabilities_from, print_job, pull_print_support, release_job,
+    secure_print_capabilities_from, set_ipp_credentials, set_tls_pin, IppEndpointInput,
     IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
@@ -280,6 +281,42 @@ fn endpoint_classification(
         "protocolHint": protocol_hint,
         "endpointUrl": endpoint_url,
         "printerUri": printer_uri,
+    })
+}
+
+/// §43/§34.20: what the printer said about secure print, from the attribute rows the caller
+/// sends and the hold-until keyword it is asking about. The answer carries both hold questions:
+/// whether the list holds the keyword asked about, and whether the printer holds jobs at all.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSecurePrintCapabilities(
+    mut env: JNIEnv,
+    _class: JClass,
+    attributes_json: JString,
+    hold_until: JString,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let rows_json = to_rust_string(env, attributes_json);
+        let hold = to_rust_string(env, hold_until);
+        let capabilities = secure_print_capabilities_from(&attribute_rows_from_json(&rows_json), &hold);
+        let json = serde_json::to_string(&capabilities).unwrap_or_else(|_| "{}".to_string());
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// §6.20-6.26: the layout facts the app may offer, from the attribute rows the caller sends.
+/// Borderless is part of the answer by the engine's rule (ipp_extractor::borderless_from): a stated
+/// edge above zero rules it out, all four stated at zero allows it, anything else is unknown.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLayoutCapabilities(
+    mut env: JNIEnv,
+    _class: JClass,
+    attributes_json: JString,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let rows_json = to_rust_string(env, attributes_json);
+        let layout = layout_capabilities_from(&attribute_rows_from_json(&rows_json));
+        let json = serde_json::to_string(&layout).unwrap_or_else(|_| "{}".to_string());
+        env.new_string(json).unwrap().into_raw()
     })
 }
 

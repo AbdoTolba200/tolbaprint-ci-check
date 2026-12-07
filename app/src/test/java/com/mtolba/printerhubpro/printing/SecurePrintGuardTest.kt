@@ -122,42 +122,6 @@ class SecurePrintGuardTest {
     }
 
     @Test
-    fun `the limit is the strictest length the printer announced`() {
-        val caps = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-password-supported" to "4", "job-password-supported" to "8"),
-            holdUntil = ""
-        )
-        assertEquals(4, caps.maxPasswordLength)
-        assertEquals(true, caps.passwordSupported)
-    }
-
-    @Test
-    fun `a character range wins over the octet attribute`() {
-        // PWG 5100.11: job-password-length-supported is the 2024 attribute and counts characters;
-        // job-password-supported is kept for backward compatibility and counts octets.
-        val caps = SecurePrintGuard.capabilitiesFrom(
-            listOf(
-                "job-password-supported" to "4",
-                "job-password-length-supported" to "4-8"
-            ),
-            holdUntil = ""
-        )
-        assertEquals(true, caps.passwordSupported)
-        assertEquals(8, caps.maxPasswordLength)
-        assertEquals(SecurePrintGuard.PinLengthUnit.CHARACTERS, caps.pinLengthUnit)
-    }
-
-    @Test
-    fun `octets are the fallback when only the old attribute answered`() {
-        val caps = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-password-supported" to "4"),
-            holdUntil = ""
-        )
-        assertEquals(4, caps.maxPasswordLength)
-        assertEquals(SecurePrintGuard.PinLengthUnit.OCTETS, caps.pinLengthUnit)
-    }
-
-    @Test
     fun `four Arabic-Indic digits are four characters and eight octets`() {
         val pin = "\u0661\u0662\u0663\u0664"
         // A printer whose range is 4 to 4 characters accepts it; the same PIN is eight octets.
@@ -173,26 +137,45 @@ class SecurePrintGuardTest {
 
     @Test
     fun `neither attribute means the printer does not offer a PIN`() {
-        val caps = SecurePrintGuard.capabilitiesFrom(emptyList(), holdUntil = "")
+        // The rule that reads the rows is the engine's (ipp.rs
+        // neither_attribute_means_the_printer_never_offered_a_pin). This keeps the guard's half:
+        // an unknown capability is a refusal with its own code, not a silent open print.
+        val caps = SecurePrintGuard.Capabilities(passwordSupported = null, holdSupported = null)
         assertEquals(null, caps.passwordSupported)
         assertEquals("SECURE_PRINT_CAPABILITY_UNKNOWN", code(decide(passwordSupported = caps.passwordSupported, maxPasswordLength = caps.maxPasswordLength)))
     }
 
     @Test
     fun `a zero octet limit is support that is administratively disabled`() {
-        val caps = SecurePrintGuard.capabilitiesFrom(listOf("job-password-supported" to "0"), holdUntil = "")
+        // Engine rule: a_zero_octet_limit_is_support_that_is_administratively_disabled.
+        val caps = SecurePrintGuard.Capabilities(passwordSupported = false, holdSupported = null, maxPasswordLength = 0)
         assertEquals(false, caps.passwordSupported)
         assertEquals(0, caps.maxPasswordLength)
     }
 
     @Test
+    fun `a capability read without the engine throws instead of answering`() {
+        // Catches a bridge that answers "no PIN, no hold" when the native library is missing: that is
+        // the printer being reported as supporting nothing, when the truth is nobody could ask it.
+        try {
+            SecurePrintGuard.capabilitiesFrom(listOf("job-password-supported" to "4"), holdUntil = "")
+            org.junit.Assert.fail("expected DiscoveryChannelUnavailable")
+        } catch (expected: com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable) {
+            // refused to answer, which is the point
+        }
+    }
+    @Test
     fun `a non ascii pin is refused when the printer never said which characters it takes`() {
         // PWG 5100.11 makes a repertoire attribute mandatory beside the character range. A printer
         // that omits it still supports job-password, so the feature is not refused - but a PIN we
-        // cannot prove it accepts is, because the device would reject the job.
-        val caps = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-password-length-supported" to "4-4"),
-            holdUntil = ""
+        // cannot prove it accepts is, because the device would reject the job. The row reading that
+        // produced these values is pinned in the engine by a_character_range_wins_over_the_octet_attribute.
+        val caps = SecurePrintGuard.Capabilities(
+            passwordSupported = true,
+            holdSupported = null,
+            maxPasswordLength = 4,
+            pinLengthUnit = SecurePrintGuard.PinLengthUnit.CHARACTERS,
+            passwordRepertoireConfigured = null
         )
         assertEquals(
             "SECURE_PRINT_PIN_REPERTOIRE_UNKNOWN",
@@ -202,12 +185,12 @@ class SecurePrintGuardTest {
 
     @Test
     fun `the same pin is allowed when the printer names a repertoire that takes it`() {
-        val caps = SecurePrintGuard.capabilitiesFrom(
-            listOf(
-                "job-password-length-supported" to "4-4",
-                "job-password-repertoire-configured" to "arabic-digits"
-            ),
-            holdUntil = ""
+        val caps = SecurePrintGuard.Capabilities(
+            passwordSupported = true,
+            holdSupported = null,
+            maxPasswordLength = 4,
+            pinLengthUnit = SecurePrintGuard.PinLengthUnit.CHARACTERS,
+            passwordRepertoireConfigured = "arabic-digits"
         )
         assertTrue(
             decide(pin = "\u0661\u0662\u0663\u0664", maxPasswordLength = caps.maxPasswordLength, pinLengthUnit = caps.pinLengthUnit, repertoire = caps.passwordRepertoireConfigured)

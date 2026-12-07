@@ -1084,9 +1084,7 @@ pub fn pull_print_support(attributes_json: &str) -> String {
             _ => {}
         }
     }
-    let holds = hold_values
-        .iter()
-        .any(|value| matches!(value.as_str(), "indefinite" | "night" | "second-shift" | "third-shift" | "weekend"));
+    let holds = hold_values.iter().any(|value| is_holding_keyword(value));
     serde_json::json!({
         "pullPrintSupported": holds,
         "pinReleaseSupported": password_supported,
@@ -2011,6 +2009,232 @@ fn is_ipp_error_keyword(word: &str) -> bool {
         && rest.split('-').all(|part| {
             !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         })
+}
+
+/// The attribute rows a bridge caller sends, as (name, value) pairs: `[["name","value"], ...]`.
+/// A payload that is not that shape is no rows, which answers "the printer said nothing" rather
+/// than inventing a capability.
+pub fn attribute_rows_from_json(json: &str) -> Vec<(String, String)> {
+    serde_json::from_str::<Vec<(String, String)>>(json).unwrap_or_default()
+}
+
+/// §43/§34.20: what the printer said about secure print, in the shape the app asks for it.
+///
+/// This is deliberately NOT `ipp_extractor::job_password_support`, and the two must not be
+/// collapsed. PWG 5100.11 §6.4.7 types `job-password-supported` as integer(0:255), so a
+/// conformant printer sends a number and both readings agree on every conformant value. They
+/// disagree on one case only: a text-typed value such as "true". `job_password_support` reads a
+/// text value as a character limit and answers UpTo(4) for "true"; this function answers
+/// "supported, length unknown", which is the answer the submit guard takes, because refusing a
+/// PIN the printer would have accepted is the worse error and a character count read off a value
+/// the spec does not define as text is not a claim the printer made. Pinned by
+/// a_text_typed_pin_limit_is_supported_with_no_length, which is the test that fails if the two
+/// rules are ever merged into one.
+
+///
+/// This is the rule the app used to run over the attribute rows itself. It is ported here
+/// exactly - including the tri-state answers, because "the printer never said" and "the printer
+/// said no" are different facts and the PIN field is hidden on one and disabled on the other.
+/// PWG 5100.11 `job-hold-until` keywords that mean the job waits for a person. "no-hold" and
+/// "no-hold-never" print now, so a printer announcing only those does not hold.
+pub fn is_holding_keyword(word: &str) -> bool {
+    matches!(
+        word.trim().to_ascii_lowercase().as_str(),
+        "indefinite" | "night" | "second-shift" | "third-shift" | "weekend"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurePrintCapabilities {
+    /// None when the printer never said, Some(false) when it said no, Some(true) when it takes one.
+    pub password_supported: Option<bool>,
+    /// None when the printer listed no hold-until keyword at all.
+    ///
+    /// This answers the caller's question - does the list contain the keyword I am about to send -
+    /// and it is NOT the same question as `hold_announced`. A caller that passes "" gets Some(false)
+    /// here even from a printer that holds jobs, which is why the other answer exists.
+    pub hold_supported: Option<bool>,
+    /// 43.2: does the printer hold jobs at all - at least one holding keyword in its list. None when
+    /// it listed no keyword. This is the answer the offer path reads, and it is a property of the
+    /// printer rather than of the caller's argument.
+    pub hold_announced: Option<bool>,
+    pub max_password_length: u32,
+    /// "CHARACTERS" or "OCTETS": PWG 5100.11 counts the 2024 range attribute in characters and
+    /// the older integer attribute in octets.
+    pub pin_length_unit: String,
+    pub password_repertoire_configured: String,
+}
+
+/// Attribute rows as the app passes them: one (name, value) pair per row, name compared
+/// case-insensitively, value trimmed, empty values dropped.
+fn attribute_values(attributes: &[(String, String)], name: &str) -> Vec<String> {
+    attributes
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+fn numbers_in(value: &str) -> Vec<u32> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if let Ok(number) = value[start..i].parse::<u32>() {
+                out.push(number);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn secure_print_capabilities_from(attributes: &[(String, String)], hold_until: &str) -> SecurePrintCapabilities {
+    let password = attribute_values(attributes, "job-password-supported");
+    // 43: one attribute row can carry several hold keywords ("no-hold,indefinite"). Without the
+    // split such a printer reads as announcing nothing, so it is split here exactly as the Kotlin
+    // rule split it - and only this list: the password values above are a length bound, and
+    // splitting them would change how the bound is counted.
+    let hold: Vec<String> = attribute_values(attributes, "job-hold-until-supported")
+        .iter()
+        .flat_map(|value| value.split(|c: char| matches!(c, ',' | ';' | '\n')))
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let length_values = attribute_values(attributes, "job-password-length-supported");
+    let char_upper = length_values
+        .iter()
+        .flat_map(|value| numbers_in(value))
+        .max()
+        .unwrap_or(0);
+    let octet_limit = password
+        .iter()
+        .filter_map(|value| value.parse::<u32>().ok())
+        .filter(|limit| *limit > 0)
+        .min()
+        .unwrap_or(0);
+    let password_supported = if char_upper > 0 {
+        Some(true)
+    } else if !length_values.is_empty() {
+        Some(false)
+    } else if password.is_empty() {
+        None
+    } else {
+        Some(password.iter().any(|value| {
+            value.eq_ignore_ascii_case("true") || value.parse::<u32>().map(|n| n > 0).unwrap_or(false)
+        }))
+    };
+    SecurePrintCapabilities {
+        password_supported,
+        hold_supported: if hold.is_empty() {
+            None
+        } else {
+            Some(hold.iter().any(|value| value.eq_ignore_ascii_case(hold_until.trim())))
+        },
+        hold_announced: if hold.is_empty() {
+            None
+        } else {
+            Some(hold.iter().any(|value| is_holding_keyword(value)))
+        },
+        max_password_length: if char_upper > 0 { char_upper } else { octet_limit },
+        pin_length_unit: if char_upper > 0 { "CHARACTERS" } else { "OCTETS" }.to_string(),
+        password_repertoire_configured: attribute_values(attributes, "job-password-repertoire-configured")
+            .first()
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
+/// §6.20-6.26: the layout facts the app offers, read from the printer's own keywords.
+///
+/// `scalings` is None when the printer reported no scaling keyword at all; `min_margin_mm` is
+/// None unless every side reported a margin, because a partial answer is not a margin.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutCapabilities {
+    pub scalings: Option<Vec<String>>,
+    pub min_margin_mm: Option<i32>,
+    /// 6.20: borderless, by the engine's own rule. A stated edge above zero rules it out even when
+    /// the other edges are silent, because a printer that needs a margin on one edge cannot print to
+    /// it; all four stated at zero is borderless; anything else is unknown. The Kotlin card used to
+    /// answer unknown whenever any edge was silent, which withheld a fact it had been given.
+    pub borderless: Option<bool>,
+}
+
+fn attribute_tokens(attributes: &[(String, String)], name: &str) -> Vec<String> {
+    attributes
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+        .flat_map(|(_, value)| {
+            value
+                .split(|c: char| matches!(c, ',' | ';' | '\n' | '[' | ']' | ' '))
+                .map(|token| token.trim().to_string())
+                .collect::<Vec<String>>()
+        })
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+/// The one place the printer's keywords become the engine's names. "auto" and anything else the
+/// engine cannot offer is dropped, so the result never says the printer reported a mode it did not.
+fn map_scalings(keywords: &[String]) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for keyword in keywords {
+        let mapped = match keyword.trim().to_ascii_lowercase().as_str() {
+            "fit" | "auto-fit" => "fit",
+            "fill" => "fill",
+            "none" => "actual",
+            _ => continue,
+        };
+        if !out.iter().any(|existing| existing == mapped) {
+            out.push(mapped.to_string());
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+pub fn layout_capabilities_from(attributes: &[(String, String)]) -> LayoutCapabilities {
+    let mapped = map_scalings(&attribute_tokens(attributes, "print-scaling-supported"));
+    let sides = [
+        "media-bottom-margin-supported",
+        "media-left-margin-supported",
+        "media-right-margin-supported",
+        "media-top-margin-supported",
+    ];
+    let mut per_side: Vec<Option<i32>> = Vec::new();
+    for side in sides {
+        per_side.push(
+            attribute_tokens(attributes, side)
+                .iter()
+                .filter_map(|token| token.parse::<i32>().ok())
+                .filter(|value| *value >= 0)
+                .min(),
+        );
+    }
+    let min_margin_mm = if per_side.iter().all(|value| value.is_some()) {
+        let hundredths = per_side.iter().filter_map(|value| *value).max().unwrap_or(0);
+        Some((hundredths + 99) / 100)
+    } else {
+        None
+    };
+    // 6.20: the same rule `capabilities::ipp_extractor::borderless_from` applies to the same four
+    // margins, restated for the attribute rows this function is given.
+    let borderless = if per_side.iter().any(|edge| matches!(edge, Some(margin) if *margin > 0)) {
+        Some(false)
+    } else if per_side.iter().all(|edge| *edge == Some(0)) {
+        Some(true)
+    } else {
+        None
+    };
+    LayoutCapabilities { scalings: mapped, min_margin_mm, borderless }
 }
 
 /// RFC 8011 Cancel-Job: operation-attributes only (charset, natural-language,
@@ -4303,6 +4527,219 @@ mod tests {
             ipp_error_keyword_from_failure_text("ipp=-1: later ipp=1030:client-error-not-possible"),
             "client-error-not-possible"
         );
+    }
+
+    fn rows(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn the_pin_limit_is_the_strictest_length_the_printer_announced() {
+        // Catches a reader that takes the first integer it sees: a printer announcing 4 and 8
+        // accepts four-character PINs, and a longer one is refused by the device after the user
+        // typed it.
+        let caps = secure_print_capabilities_from(
+            &rows(&[("job-password-supported", "4"), ("job-password-supported", "8")]),
+            "",
+        );
+        assert_eq!(caps.max_password_length, 4);
+        assert_eq!(caps.password_supported, Some(true));
+        assert_eq!(caps.pin_length_unit, "OCTETS");
+    }
+
+    #[test]
+    fn a_character_range_wins_over_the_octet_attribute() {
+        // PWG 5100.11: job-password-length-supported is the 2024 attribute and counts characters;
+        // job-password-supported is kept for backward compatibility and counts octets. Catches a
+        // reader that lets the older attribute win, which shortens every non-ASCII PIN.
+        let caps = secure_print_capabilities_from(
+            &rows(&[("job-password-supported", "4"), ("job-password-length-supported", "4-8")]),
+            "",
+        );
+        assert_eq!(caps.password_supported, Some(true));
+        assert_eq!(caps.max_password_length, 8);
+        assert_eq!(caps.pin_length_unit, "CHARACTERS");
+    }
+
+    #[test]
+    fn neither_attribute_means_the_printer_never_offered_a_pin() {
+        // "Never said" is not "said no": the field is hidden on one and disabled on the other.
+        let caps = secure_print_capabilities_from(&[], "");
+        assert_eq!(caps.password_supported, None);
+        assert_eq!(caps.max_password_length, 0);
+        assert_eq!(caps.hold_supported, None);
+    }
+
+    #[test]
+    fn a_text_typed_pin_limit_is_supported_with_no_length() {
+        // The one case where this rule and ipp_extractor::job_password_support disagree, pinned
+        // on purpose. The spec types the attribute integer(0:255); a printer that sends "true" is
+        // out of spec, and counting its four characters as a four-character limit would refuse a
+        // five-character PIN the device would very likely accept. Catches anyone merging the two
+        // rules: the merged version answers 4 here and this test fails.
+        let caps = secure_print_capabilities_from(&rows(&[("job-password-supported", "true")]), "");
+        assert_eq!(caps.password_supported, Some(true));
+        assert_eq!(caps.max_password_length, 0, "no length is claimed from a value the spec does not define as text");
+    }
+
+    #[test]
+    fn a_zero_octet_limit_is_support_that_is_administratively_disabled() {
+        let caps = secure_print_capabilities_from(&rows(&[("job-password-supported", "0")]), "");
+        assert_eq!(caps.password_supported, Some(false));
+        assert_eq!(caps.max_password_length, 0);
+    }
+
+    #[test]
+    fn the_hold_answer_is_about_the_keyword_the_caller_asked_for() {
+        // The printer listed the keywords; whether it takes this one is a comparison, not a guess.
+        let attributes = rows(&[("job-hold-until-supported", "indefinite"), ("job-hold-until-supported", "no-hold")]);
+        assert_eq!(secure_print_capabilities_from(&attributes, "indefinite").hold_supported, Some(true));
+        assert_eq!(secure_print_capabilities_from(&attributes, "DAY-TIME").hold_supported, Some(false));
+        assert_eq!(
+            secure_print_capabilities_from(&rows(&[("job-password-supported", "4")]), "indefinite").hold_supported,
+            None,
+            "no keyword reported is not a no"
+        );
+    }
+
+    #[test]
+    fn holding_a_job_and_announcing_the_keyword_i_send_are_two_answers() {
+        // 43.2: the offer path asks "does this printer hold jobs" and used to get the answer to the
+        // other question, because it passes "". A printer that holds jobs then read as not holding
+        // them and the hold control disappeared. Both answers now come from the same rows.
+        let holds = rows(&[("job-hold-until-supported", "indefinite")]);
+        assert_eq!(secure_print_capabilities_from(&holds, "").hold_supported, Some(false));
+        assert_eq!(secure_print_capabilities_from(&holds, "").hold_announced, Some(true));
+        // A printer that announces only no-hold does not hold, and the keyword it does announce is
+        // still found when asked about.
+        let no_hold_only = rows(&[("job-hold-until-supported", "no-hold")]);
+        assert_eq!(secure_print_capabilities_from(&no_hold_only, "").hold_announced, Some(false));
+        assert_eq!(secure_print_capabilities_from(&no_hold_only, "no-hold").hold_supported, Some(true));
+        // Silence is not a no, on either answer.
+        let silent = rows(&[("job-password-supported", "4")]);
+        assert_eq!(secure_print_capabilities_from(&silent, "indefinite").hold_announced, None);
+        assert_eq!(secure_print_capabilities_from(&silent, "indefinite").hold_supported, None);
+    }
+
+    #[test]
+    fn the_layout_scalings_are_the_printers_keywords_in_the_engines_names() {
+        // Catches a reader that drops "fill": a printer reporting only fill then offers no
+        // scaling choice at all, and the user cannot pick the one mode the device has.
+        let caps = layout_capabilities_from(&rows(&[("print-scaling-supported", "auto,fit,fill,none")]));
+        assert_eq!(caps.scalings, Some(vec!["fit".to_string(), "fill".to_string(), "actual".to_string()]));
+        assert_eq!(layout_capabilities_from(&[]).scalings, None);
+        assert_eq!(
+            layout_capabilities_from(&rows(&[("print-scaling-supported", "auto")])).scalings,
+            None,
+            "a keyword the engine has no name for is not a mode"
+        );
+        // The rows below are the ones Row32_3LayoutCapabilitiesTest asserted against Kotlin's
+        // mapScalings before the reader moved here, with the same expected values. mapScalings is
+        // still in Kotlin for stored rows, so this is the cross-check: if either side's table
+        // drifts, one of the two tests fails.
+        let s = |v: &str| layout_capabilities_from(&rows(&[("print-scaling-supported", v)])).scalings;
+        assert_eq!(s("auto,fit,none,fill"), Some(vec!["fit".to_string(), "actual".to_string(), "fill".to_string()]));
+        assert_eq!(s("auto-fit"), Some(vec!["fit".to_string()]));
+        assert_eq!(s("auto,fill"), Some(vec!["fill".to_string()]));
+        assert!(!s("fit,none").unwrap().contains(&"custom".to_string()));
+    }
+
+    #[test]
+    fn a_margin_needs_every_side_before_it_is_a_margin() {
+        // A partial answer is not a margin: offering the smallest reported side as "the" margin
+        // would print into a margin the printer cannot honour.
+        let all_sides = rows(&[
+            ("media-left-margin-supported", "635"),
+            ("media-right-margin-supported", "635"),
+            ("media-top-margin-supported", "423"),
+            ("media-bottom-margin-supported", "423"),
+        ]);
+        assert_eq!(layout_capabilities_from(&all_sides).min_margin_mm, Some(7));
+        let one_side_missing = rows(&[
+            ("media-left-margin-supported", "635"),
+            ("media-right-margin-supported", "635"),
+            ("media-top-margin-supported", "423"),
+        ]);
+        assert_eq!(layout_capabilities_from(&one_side_missing).min_margin_mm, None);
+        assert_eq!(layout_capabilities_from(&[]).min_margin_mm, None);
+    }
+
+    #[test]
+    fn the_smallest_margin_is_the_strictest_side_rounded_up() {
+        // Catches a reader that takes the mean or the first side: the value is the largest per-side
+        // minimum, rounded UP to whole millimetres so a request at it is never below what the
+        // printer allows. These are the four rows Row32_3LayoutCapabilitiesTest pinned against
+        // Kotlin's own arithmetic before it moved here.
+        let margin = |b: &str, l: &str, r: &str, t: &str| {
+            layout_capabilities_from(&rows(&[
+                ("media-bottom-margin-supported", b),
+                ("media-left-margin-supported", l),
+                ("media-right-margin-supported", r),
+                ("media-top-margin-supported", t),
+            ]))
+            .min_margin_mm
+        };
+        assert_eq!(margin("0", "0", "0", "0"), Some(0));
+        assert_eq!(margin("50", "100", "100", "100"), Some(1));
+        assert_eq!(margin("423", "100", "100", "100"), Some(5));
+        // A side that lists several values contributes its smallest: 423 of "423,1000", so the
+        // answer is max(423, 423, 500, 317) = 500 hundredths = 5 mm.
+        assert_eq!(margin("423,1000", "423", "500", "317"), Some(5));
+    }
+
+    #[test]
+    fn a_hold_row_carrying_two_keywords_still_matches() {
+        // 43: one attribute row can carry several keywords. Without the split a printer that
+        // reports "no-hold,indefinite" in a single row reads as announcing no hold at all, and the
+        // hold-until control disappears on a printer that supports it.
+        let packed = rows(&[("job-hold-until-supported", "no-hold,indefinite")]);
+        assert_eq!(secure_print_capabilities_from(&packed, "indefinite").hold_supported, Some(true));
+        assert_eq!(secure_print_capabilities_from(&packed, "no-hold").hold_supported, Some(true));
+        assert_eq!(secure_print_capabilities_from(&packed, "DAY-TIME").hold_supported, Some(false));
+        // The other separators the Kotlin rule split on.
+        let semicolons = rows(&[("job-hold-until-supported", "no-hold; indefinite")]);
+        assert_eq!(secure_print_capabilities_from(&semicolons, "indefinite").hold_supported, Some(true));
+        let newlines = rows(&[("job-hold-until-supported", "no-hold\nindefinite")]);
+        assert_eq!(secure_print_capabilities_from(&newlines, "indefinite").hold_supported, Some(true));
+        // And the password values are deliberately not split: they are a length bound.
+        let password = rows(&[("job-password-supported", "4,8")]);
+        assert_eq!(secure_print_capabilities_from(&password, "").password_supported, Some(false));
+    }
+
+    #[test]
+    fn borderless_follows_the_engines_rule_not_the_all_four_or_nothing_one() {
+        // 6.20: this is the one case where the card's old rule and the engine's disagreed. A printer
+        // that states a margin on one edge cannot print to that edge, and silence about the other
+        // three cannot unprove it, so the answer is false - not unknown.
+        let stated_non_zero_and_silent = rows(&[
+            ("media-top-margin-supported", "500"),
+            ("media-left-margin-supported", "0"),
+        ]);
+        assert_eq!(layout_capabilities_from(&stated_non_zero_and_silent).borderless, Some(false));
+        // All four stated at zero is borderless.
+        let all_zero = rows(&[
+            ("media-bottom-margin-supported", "0"),
+            ("media-left-margin-supported", "0"),
+            ("media-right-margin-supported", "0"),
+            ("media-top-margin-supported", "0"),
+        ]);
+        assert_eq!(layout_capabilities_from(&all_zero).borderless, Some(true));
+        // All four stated with one above zero rules it out.
+        let one_edge = rows(&[
+            ("media-bottom-margin-supported", "0"),
+            ("media-left-margin-supported", "0"),
+            ("media-right-margin-supported", "0"),
+            ("media-top-margin-supported", "500"),
+        ]);
+        assert_eq!(layout_capabilities_from(&one_edge).borderless, Some(false));
+        // Nothing stated, or zeros with an edge silent and no edge above zero, is unknown.
+        assert_eq!(layout_capabilities_from(&[]).borderless, None);
+        let zeros_partial = rows(&[
+            ("media-bottom-margin-supported", "0"),
+            ("media-left-margin-supported", "0"),
+            ("media-right-margin-supported", "0"),
+        ]);
+        assert_eq!(layout_capabilities_from(&zeros_partial).borderless, None);
     }
 
     #[test]

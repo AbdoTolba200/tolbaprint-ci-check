@@ -10,39 +10,26 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class Row32_3LayoutCapabilitiesTest {
     private fun a(vararg p: Pair<String, String>) = p.toList()
-    private fun m(b: String, l: String, r: String, t: String) = a(
-        "media-bottom-margin-supported" to b, "media-left-margin-supported" to l,
-        "media-right-margin-supported" to r, "media-top-margin-supported" to t
-    )
 
-    @Test fun nothingReportedMeansNothingStored() {
-        val l = IppLayoutCapabilities.from(emptyList())
-        assertNull(l.scalings); assertNull(l.minMarginMm)
-    }
-
-    @Test fun scalingNamesMapAndUnmappableOnesAreDropped() {
-        // fill is a name the engine has (spec 8.21), so it survives beside fit and none. The order is the
-        // printer's own keyword order, which is why fill comes after actual here. "auto" still has no name
-        // and is still dropped, which is what this case is for, so the last line keeps it on its own.
-        assertEquals(listOf("fit", "actual", "fill"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fit,none,fill")).scalings)
-        assertEquals(listOf("fit"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto-fit")).scalings)
-        assertEquals(listOf("fill"), IppLayoutCapabilities.from(a("print-scaling-supported" to "auto,fill")).scalings)
-        assertNull(IppLayoutCapabilities.from(a("print-scaling-supported" to "auto")).scalings)
-    }
-
-    @Test fun customIsNeverInvented() {
-        assertEquals(false, IppLayoutCapabilities.from(a("print-scaling-supported" to "fit,none")).scalings!!.contains("custom"))
-    }
-
-    @Test fun minimumMarginIsTheStrictestSideRoundedUp() {
-        assertEquals(0, IppLayoutCapabilities.from(m("0", "0", "0", "0")).minMarginMm)
-        assertEquals(1, IppLayoutCapabilities.from(m("50", "100", "100", "100")).minMarginMm)
-        assertEquals(5, IppLayoutCapabilities.from(m("423", "100", "100", "100")).minMarginMm)
-        assertEquals(5, IppLayoutCapabilities.from(m("423,1000", "423", "500", "317")).minMarginMm)
-    }
-
-    @Test fun aPartialMarginAnswerIsNotReported() {
-        assertNull(IppLayoutCapabilities.from(a("media-bottom-margin-supported" to "0", "media-left-margin-supported" to "0")).minMarginMm)
+    // The scaling and margin tables this file used to assert are now pinned in the engine
+    // (native/printer_core/src/ipp.rs) with the same literals, because the rule moved there:
+    //   nothingReportedMeansNothingStored          -> the_layout_scalings_are_the_printers_keywords_in_the_engines_names
+    //                                                 and a_margin_needs_every_side_before_it_is_a_margin
+    //   scalingNamesMapAndUnmappableOnesAreDropped -> the_layout_scalings_are_the_printers_keywords_in_the_engines_names
+    //   customIsNeverInvented                      -> the same test (asserts "custom" is absent)
+    //   minimumMarginIsTheStrictestSideRoundedUp   -> the_smallest_margin_is_the_strictest_side_rounded_up
+    //   aPartialMarginAnswerIsNotReported          -> a_margin_needs_every_side_before_it_is_a_margin
+    // What is left here needs no engine: the stored record, and the fact that a read without an
+    // engine refuses to answer.
+    @Test fun aReadWithoutTheEngineThrowsInsteadOfAnswering() {
+        // Catches a bridge that answers an empty layout when the engine is missing: the printer would
+        // then look like it reported no scaling and no margin, which is a fact about nothing.
+        try {
+            IppLayoutCapabilities.from(a("print-scaling-supported" to "fit"))
+            org.junit.Assert.fail("expected DiscoveryChannelUnavailable")
+        } catch (expected: com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable) {
+            // the read refused to answer, which is the point
+        }
     }
 
     @Test fun storedValuesReadBackAndAbsenceStaysNull() {

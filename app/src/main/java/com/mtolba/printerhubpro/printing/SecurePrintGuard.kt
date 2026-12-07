@@ -1,5 +1,8 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import org.json.JSONObject
+
 /**
  * Secure print must fail closed (spec 43).
  *
@@ -166,66 +169,37 @@ object SecurePrintGuard {
         val requestedHoldAnnounced: Boolean = false
     )
 
-    /**
-     * The job-hold-until keywords that mean the job waits. "no-hold" and "no-hold-never" say the job
-     * prints now, so a printer announcing only those does not hold.
-     */
-    private val holdingKeywords =
-        setOf("indefinite", "night", "second-shift", "third-shift", "weekend")
-
     /** How a printer's PIN length limit is counted. */
     enum class PinLengthUnit { OCTETS, CHARACTERS }
 
     /**
-     * Reads `job-password-supported` (integer, maximum PIN length, 0 = none) and
-     * `job-hold-until-supported` (keywords) out of Get-Printer-Attributes attribute
-     * rows (name, one value per row). An absent attribute stays `null`.
+     * Reads `job-password-supported`, `job-password-length-supported`, the repertoire and
+     * `job-hold-until-supported` out of Get-Printer-Attributes rows. The rules are the engine's
+     * (native/printer_core/src/ipp.rs, secure_print_capabilities_from): the limit is the strictest
+     * length announced, the 2024 character range wins over the older octet attribute, an absent
+     * attribute stays null rather than becoming "no", and one row may carry several hold keywords.
+     * This function is the marshalling only: rows in, the engine's answer out. Throws
+     * [DiscoveryChannelUnavailable] when the engine is not loaded - a printer is never reported as
+     * supporting nothing because nobody could ask it.
+     *
+     * The engine answers two hold questions and they are not interchangeable: holdAnnounced is "does
+     * this printer hold jobs", the printer's own property, which is the one the offer path reads (it
+     * passes ""); holdSupported is "does the list contain the keyword I am about to send", a property
+     * of the caller's argument, and it is what [Capabilities.requestedHoldAnnounced] carries.
      */
-    /** Every integer in a rangeOfInteger value, however the bridge rendered it ("4-8", "4..8", "4:8"). */
-    private fun numbersIn(value: String): List<Int> =
-        Regex("\\d+").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
-
     fun capabilitiesFrom(attributes: List<Pair<String, String>>, holdUntil: String): Capabilities {
-        fun values(name: String) = attributes
-            .filter { it.first.equals(name, ignoreCase = true) }
-            .map { it.second.trim() }
-            .filter { it.isNotEmpty() }
-        val password = values("job-password-supported")
-        // Only the hold list is split on separators: one attribute row can carry several keywords
-        // ("no-hold,indefinite"), and without the split such a printer reads as announcing nothing.
-        // The password attributes above are deliberately NOT split, because those values are a length
-        // bound and splitting them would change how the bound is counted.
-        val hold = values("job-hold-until-supported")
-            .flatMap { it.split(',', ';', '\n') }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        // PWG 5100.11: job-password-length-supported is rangeOfInteger(4:1020) counted in CHARACTERS
-        // and is the 2024 attribute; job-password-supported is integer(0:255) counted in OCTETS and is
-        // kept for backward compatibility. When both are present the range is the limit. When neither
-        // is present the printer does not offer a PIN at all, and 255 is never assumed.
-        val charRange = values("job-password-length-supported").flatMap { numbersIn(it) }
-        val charUpper = charRange.maxOrNull() ?: 0
-        val octetLimit = password.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.minOrNull() ?: 0
-        val passwordSupported = when {
-            charUpper > 0 -> true
-            values("job-password-length-supported").isNotEmpty() -> false
-            password.isEmpty() -> null
-            else -> password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 }
-        }
-        // 43.2: holdSupported answers "does this printer hold jobs", which is a property of the
-        // printer. It used to be "does the list contain the value we happened to ask about", so every
-        // caller that passed "" read false for a printer that announced indefinite - including
-        // PrinterRepository.securePrintOffer, which passes "". The keyword question is kept
-        // separately as requestedHoldAnnounced.
+        val answer = JSONObject(RustNetBridge.ippSecurePrintCapabilities(attributes, holdUntil))
         return Capabilities(
-            passwordSupported = passwordSupported,
-            holdSupported = if (hold.isEmpty()) null
-            else hold.any { it.lowercase() in holdingKeywords },
-            requestedHoldAnnounced = holdUntil.isNotBlank() &&
-                hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
-            maxPasswordLength = if (charUpper > 0) charUpper else octetLimit,
-            pinLengthUnit = if (charUpper > 0) PinLengthUnit.CHARACTERS else PinLengthUnit.OCTETS,
-            passwordRepertoireConfigured = values("job-password-repertoire-configured").firstOrNull()
+            passwordSupported = if (answer.isNull("passwordSupported")) null else answer.getBoolean("passwordSupported"),
+            holdSupported = if (answer.isNull("holdAnnounced")) null else answer.getBoolean("holdAnnounced"),
+            requestedHoldAnnounced = if (answer.isNull("holdSupported")) false else answer.getBoolean("holdSupported"),
+            maxPasswordLength = answer.optInt("maxPasswordLength", 0),
+            pinLengthUnit = if (answer.optString("pinLengthUnit") == "CHARACTERS") {
+                PinLengthUnit.CHARACTERS
+            } else {
+                PinLengthUnit.OCTETS
+            },
+            passwordRepertoireConfigured = answer.optString("passwordRepertoireConfigured").ifBlank { null }
         )
     }
 

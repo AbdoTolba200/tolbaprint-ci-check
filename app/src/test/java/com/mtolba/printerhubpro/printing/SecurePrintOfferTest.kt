@@ -53,57 +53,19 @@ class SecurePrintOfferTest {
         assertEquals(SecurePrintGuard.OfferState.UNKNOWN, offer.state)
     }
 
-    @Test
-    fun `job-password-supported is read as the printer's maximum length`() {
-        val parsed = SecurePrintGuard.capabilitiesFrom(
-            listOf(
-                "job-password-supported" to "6",
-                "job-hold-until-supported" to "indefinite"
-            ),
-            holdUntil = "indefinite"
-        )
-        assertEquals(true, parsed.passwordSupported)
-        assertEquals(6, parsed.maxPasswordLength)
-        assertEquals(true, parsed.holdSupported)
-    }
-
-    @Test
-    fun `hold support is the printer's answer and not the value the caller asked about`() {
-        // securePrintOffer asks with holdUntil = "", so the old rule ("does the announced list
-        // contain the value we asked for") reported false for every printer that announces a hold.
-        val parsed = SecurePrintGuard.capabilitiesFrom(
-            listOf(
-                "job-hold-until-supported" to "no-hold",
-                "job-hold-until-supported" to "indefinite"
-            ),
-            holdUntil = ""
-        )
-        assertEquals(true, parsed.holdSupported)
-        assertFalse(parsed.requestedHoldAnnounced)
-        // and the keyword question is still answerable on its own
-        val named = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-hold-until-supported" to "indefinite"), holdUntil = "indefinite"
-        )
-        assertTrue(named.requestedHoldAnnounced)
-    }
-
-    @Test
-    fun `a zero maximum is no support at all`() {
-        val parsed = SecurePrintGuard.capabilitiesFrom(
-            listOf("job-password-supported" to "0"),
-            holdUntil = ""
-        )
-        assertEquals(false, parsed.passwordSupported)
-        assertEquals(0, parsed.maxPasswordLength)
-    }
-
-    @Test
-    fun `a missing attribute stays unknown instead of defaulting to supported`() {
-        val parsed = SecurePrintGuard.capabilitiesFrom(emptyList(), holdUntil = "")
-        assertNull(parsed.passwordSupported)
-        assertEquals(0, parsed.maxPasswordLength)
-    }
-
+    // The four row-reading tests that used to live here are pinned in the engine now, because the
+    // reading moved to native/printer_core/src/ipp.rs:
+    //   job-password-supported is read as the printer's maximum length
+    //        -> the_pin_limit_is_the_strictest_length_the_printer_announced and
+    //           the_hold_answer_is_about_the_keyword_the_caller_asked_for
+    //   hold support is the printer's answer and not the value the caller asked about
+    //        -> holding_a_job_and_announcing_the_keyword_i_send_are_two_answers
+    //   a zero maximum is no support at all
+    //        -> a_zero_octet_limit_is_support_that_is_administratively_disabled
+    //   a missing attribute stays unknown instead of defaulting to supported
+    //        -> neither_attribute_means_the_printer_never_offered_a_pin
+    // capabilitiesFrom is the bridge call now, so on the JVM it throws rather than parsing; the offer
+    // rules below take a Capabilities built here, which is what the app does with the engine's answer.
     @Test
     fun `SUPPORTED always carries a positive length`() {
         val inputs = listOf(
