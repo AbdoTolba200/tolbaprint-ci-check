@@ -242,7 +242,7 @@ jobs:
       - name: Fail loudly when no androidTest APK was produced
         if: always()
         run: |
-          found=$(ls app/build/outputs/apk/androidTest/debug/*.apk 2>/dev/null | wc -l)
+          found=$(find app/build/outputs/apk/androidTest/debug -name '*.apk' 2>/dev/null | wc -l)
           echo "androidTest APKs: $found"
           if [ "$found" -eq 0 ]; then
             echo "::error title=No androidTest APK::the androidTest sources produced no test APK, so this job proves nothing about them. This is NOT a pass and NOT a test failure. Read the Gradle step for the compile error."
