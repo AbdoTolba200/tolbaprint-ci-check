@@ -257,8 +257,10 @@ void main() {
       expect(retained.webService!.running, isTrue);
       expect(retained.themeMode, ThemeMode.dark);
 
-      // No previous value → honest default.
-      expect(AppSettingsVm.fromMap(const {}).languageCode, 'ar');
+      // No previous value → nothing stored, not 'ar'. Arabic is the last resort, applied by
+      // app.dart's resolveAppLocale only when the phone speaks a language the app does not have;
+      // filling in 'ar' here made an English phone draw Arabic until the host answered.
+      expect(AppSettingsVm.fromMap(const {}).languageCode, '');
       expect(AppSettingsVm.fromMap(const {}).webService, isNull);
     });
   });

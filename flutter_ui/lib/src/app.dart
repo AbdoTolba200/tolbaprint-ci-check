@@ -34,6 +34,26 @@ import 'screens/splash_screen.dart';
 import 'screens/web_service_screen.dart';
 import 'theme/app_theme.dart';
 
+/// Which language the app speaks, in this order and no other:
+///
+/// 1. a language that has been stored - by the user or by the settings screen - wins, and keeps
+///    winning even if the phone's language changes later;
+/// 2. nothing stored: the phone's own language, when the app speaks it;
+/// 3. Arabic last, and only when the phone speaks a language this app does not have.
+///
+/// Arabic is the last resort, not the default. It used to be the default - the settings model
+/// filled in 'ar' before anything had been stored - which meant an English phone drew Arabic until
+/// the host answered, and then switched. A user on an Arabic phone must get Arabic from the first
+/// frame; a user on any other phone gets their own language, or Arabic if we do not speak it.
+Locale resolveAppLocale(String storedCode, Locale deviceLocale) {
+  const supported = AppLocalizations.supportedLocales;
+  bool speaks(String code) => supported.any((l) => l.languageCode == code);
+  final stored = storedCode.trim();
+  if (stored.isNotEmpty && stored != 'system' && speaks(stored)) return Locale(stored);
+  if (speaks(deviceLocale.languageCode)) return Locale(deviceLocale.languageCode);
+  return const Locale('ar');
+}
+
 class TolbaPrintFlutterApp extends StatefulWidget {
   const TolbaPrintFlutterApp({super.key});
 
@@ -164,16 +184,8 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     });
   }
 
-  Locale? _resolveLocale(String languageCode) {
-    // No explicit choice: let Flutter resolve the device locale against
-    // supportedLocales, so an en-US device gets English and an ar device Arabic.
-    if (languageCode.isEmpty || languageCode == 'system') return null;
-    const supported = AppLocalizations.supportedLocales;
-    for (final locale in supported) {
-      if (locale.languageCode == languageCode) return locale;
-    }
-    return null; // Unsupported pref → let Flutter resolve from the system.
-  }
+  Locale? _resolveLocale(String languageCode) =>
+      resolveAppLocale(languageCode, WidgetsBinding.instance.platformDispatcher.locale);
 
   Future<void> _completeOnboarding() async {
     await _bridge.setUiPrefs(hasSeenOnboarding: true);

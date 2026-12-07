@@ -1328,17 +1328,22 @@ class AppSettingsVm {
   final bool? localWebServicePairingRequired;
 
   /// [previous] carries the last in-memory settings so an absent
-  /// `languageCode`/`webService` key NEVER resets them (M1: keep last value;
-  /// 'ar' only when there is no previous value at all).
+  /// `languageCode`/`webService` key NEVER resets them: a stored language keeps winning, whatever
+  /// the phone says later. With no previous value the code stays empty, and app.dart's
+  /// resolveAppLocale takes the phone's language, falling back to Arabic last.
   factory AppSettingsVm.fromMap(Map<dynamic, dynamic> map, {AppSettingsVm? previous}) {
     final languageRaw = map['languageCode']?.toString() ?? '';
     final webRaw = map['webService'];
     return AppSettingsVm(
       themeMode: map['darkMode'] == true ? ThemeMode.dark : ThemeMode.light,
       simpleMode: true,
+      // Nothing stored stays nothing stored: an empty code lets app.dart take the phone's own
+      // language and fall back to Arabic only when the app does not speak it. Filling in 'ar' here
+      // made the last resort into a default, and an English phone drew Arabic until the host
+      // answered.
       languageCode: languageRaw.isNotEmpty
           ? languageRaw
-          : (previous?.languageCode ?? 'ar'),
+          : (previous?.languageCode ?? ''),
       discoveryProfile: 'balanced',
       preferredProtocol: 'auto',
       aiProvider: map['aiProviderId']?.toString() ?? '',
