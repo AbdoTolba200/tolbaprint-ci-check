@@ -1106,6 +1106,56 @@ void main() {
       bridge.dispose();
     });
 
+    testWidgets(
+        'the record keeps the document page count and the kept selection apart',
+        (tester) async {
+      useTallViewport(tester);
+      final records = <Map<String, dynamic>>[];
+      final bridge = await bootstrappedBridge(
+        printers: [printerMap()],
+        onMethod: (call) {
+          // A ten-page document with pages 1-2 kept: the two numbers differ, which is the whole
+          // point of the assertion below.
+          if (call.method == 'getPrintSetupState') return setupPayload();
+          if (call.method == 'recordPrintDecision') {
+            records.add({
+              for (final e in (call.arguments as Map).entries) '${e.key}': e.value,
+            });
+            return {'ok': true, 'id': 'dec-1'};
+          }
+          if (call.method == 'submitPrintPlan') {
+            return {
+              'submitted': true,
+              'job': {'id': 'j-1'},
+            };
+          }
+          return null;
+        },
+      );
+      bridge.selectPrinter('p1');
+
+      await tester.pumpWidget(
+        harness(bridge,
+            (context) => PrintConfirmScreen(bridge: bridge, setSection: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pumpAndSettle();
+
+      expect(records, hasLength(1));
+      // 50.25: the two numbers the exclusion is computed from. While both were the kept selection,
+      // pages minus selectedPages was always 0 and the plan section's "left out" line could never
+      // come from a job the user actually ran - only from the hand-built record in print_plan_test.
+      expect(records.single['pages'], 10,
+          reason: 'the document page count, not the kept selection');
+      expect(records.single['selectedPages'], 2);
+      expect((records.single['pages'] as int) - (records.single['selectedPages'] as int), 8,
+          reason: 'the exclusion the plan section renders');
+
+      bridge.dispose();
+    });
+
     testWidgets('a different print records its own decision, never the old id',
         (tester) async {
       useTallViewport(tester);

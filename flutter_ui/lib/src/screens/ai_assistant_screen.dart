@@ -223,11 +223,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   void _scrollChatToBottom() {
+    // 50.74: this was the one animation in the app that did not go through TolbaMotion.of, so the
+    // chat scroll kept moving with reduce motion on while every transition stopped. Read at call
+    // time, before the frame callback, so the callback never touches a context that may be gone.
+    final duration = TolbaMotion.of(context, TolbaMotion.medium);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScroll.hasClients) return;
       _chatScroll.animateTo(
         _chatScroll.position.maxScrollExtent,
-        duration: TolbaMotion.medium,
+        duration: duration,
         curve: TolbaMotion.decelerate,
       );
     });

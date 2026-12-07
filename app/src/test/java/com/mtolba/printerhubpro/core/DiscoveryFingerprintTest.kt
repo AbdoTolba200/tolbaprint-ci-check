@@ -62,28 +62,42 @@ class DiscoveryFingerprintSignalsTest {
     )
 
     @Test
-    fun ippAnswerBecomesProtocolEvidence() {
-        val signals = probeSignals(protocol = "ipp", confidence = 92)
-        assertTrue(signals.ippAttributesAnswered)
-        assertFalse(signals.lpdAcked)
-        assertFalse(signals.rawGreetingHasPjl)
+    fun aProtocolWordIsNotProtocolEvidence() {
+        // What this pins now: a protocol word and a confidence are not evidence, at any confidence.
+        // Doc 12 step 3 moved the classification into Rust and removed "protocol" and
+        // "protocolConfidence" from the request entirely (DiscoveryFingerprint.kt:279-281 builds it),
+        // so the engine reads only the answer the probe actually decoded for a port, noted by host
+        // and port during an open scan (fingerprint.rs:529-543, fingerprint_bridge.rs:72-90).
+        // The assertion this replaces - ippAttributesAnswered true for protocol "ipp" at confidence
+        // 92 - was the pre-port Kotlin rule (strongProtocol && proto.contains("ipp")), which §51.5's
+        // "response pattern" does not support: an open port has proved nothing about what it says.
+        // It could never be true again under this engine, so it is pinned the other way. The 41 case
+        // that used to be its own test is folded in here: it passed only because no answers existed
+        // at all, not because 41 sat below a bar that no longer exists.
+        for (confidence in listOf(0, 41, 60, 92, 100)) {
+            val signals = probeSignals(protocol = "ipp", confidence = confidence)
+            assertFalse("confidence $confidence is not evidence", signals.ippAttributesAnswered)
+            assertFalse(signals.lpdAcked)
+            assertFalse(signals.rawGreetingHasPjl)
+        }
     }
 
     @Test
-    fun weakProtocolAnswerIsNotAdopted() {
-        // §51.5: below the evidence bar the protocol stays unproven.
-        val signals = probeSignals(protocol = "ipp", confidence = 41)
-        assertFalse(signals.ippAttributesAnswered)
-    }
-
-    @Test
-    fun pjlBannerOnTheRawChannelIsBannerEvidence() {
+    fun aRawCandidateLabelIsNotAGrabbedBanner() {
+        // What this pins now: §51.6 asks for a banner that was grabbed - a Banner answer carrying a
+        // PJL marker (fingerprint.rs:543) - not for a label saying the port looks like a raw
+        // candidate. The banner text still reaches the engine, as serviceBanner, and that is the
+        // point: text alone is not enough without the answer kind behind it.
+        // The assertion this replaces - rawGreetingHasPjl true for "raw-jetdirect-candidate" at
+        // confidence 85 - was the pre-port Kotlin rule (strongProtocol && proto.contains("raw") &&
+        // banner contains "pjl"), and it can never be true again now that protocol and
+        // protocolConfidence are not in the request.
         val signals = probeSignals(
             protocol = "raw-jetdirect-candidate",
             confidence = 85,
             banner = "@PJL INFO ID\r\nHP LaserJet"
         )
-        assertTrue(signals.rawGreetingHasPjl)
+        assertFalse(signals.rawGreetingHasPjl)
     }
 
     @Test

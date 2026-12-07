@@ -1053,4 +1053,197 @@ void main() {
       bridge.dispose();
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Host settings that only the Compose screen had: advancedWebFingerprint,
+  // localWebServicePairingRequired, localWebServicePort. Each test taps the
+  // real control and asserts what the (fake) host received AND what the
+  // screen shows afterwards. The fake host really stores what it knows, so a
+  // key the host ignores shows up as a value that does not change.
+  // -------------------------------------------------------------------------
+  group('settings: host runtime settings', () {
+    const keys = [
+      'advancedWebFingerprint',
+      'localWebServicePort',
+      'localWebServicePairingRequired',
+    ];
+    const notKept = 'لم يحفظ التطبيق هذا التغيير';
+
+    Future<(TolbaBridge, Map<String, Map<Object?, Object?>>, Map<String, dynamic>)> bootHost(
+      WidgetTester tester, {
+      bool reports = true,
+      bool stores = true,
+    }) async {
+      useTallViewport(tester);
+      final host = <String, dynamic>{
+        if (reports) ...{
+          'advancedWebFingerprint': true,
+          'localWebServicePort': 18737,
+          'localWebServicePairingRequired': true,
+        },
+      };
+      Map<String, dynamic> webOf() => {
+            'enabled': true,
+            'running': true,
+            'url': 'http://127.0.0.1:${host['localWebServicePort'] ?? 18737}',
+            'port': host['localWebServicePort'] ?? 18737,
+            'pairingRequired': host['localWebServicePairingRequired'] ?? true,
+          };
+      final (bridge, calls) = bootBridge(
+        bootstrapPayload: {
+          'printers': <Map<String, dynamic>>[],
+          'jobs': <Map<String, dynamic>>[],
+          'settings': {...host, 'webService': webOf()},
+        },
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {'ok': true, 'webService': webOf()},
+          'saveAppSettings' => () {
+              // A host that does not know a key ignores it, as the real handler does.
+              if (stores) {
+                for (final k in keys) {
+                  if (args.containsKey(k)) host[k] = args[k];
+                }
+              }
+              return {...host, 'webService': webOf()};
+            }(),
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return (bridge, calls, host);
+    }
+
+    Finder tile(String label) =>
+        find.ancestor(of: find.text(label), matching: find.byType(SwitchListTile));
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    Future<void> applyPort(WidgetTester tester, String text) async {
+      await tester.enterText(find.byKey(const Key('web-port-field')), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('web-port-apply')));
+      await settle(tester);
+    }
+
+    String portResult(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const Key('web-port-result'))).data ?? '';
+
+    String portField(WidgetTester tester) =>
+        tester.widget<TextField>(find.byKey(const Key('web-port-field'))).controller!.text;
+
+    testWidgets('بصمة متقدمة: tap sends advancedWebFingerprint and the switch follows the host',
+        (tester) async {
+      final (bridge, calls, host) = await bootHost(tester);
+      expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
+
+      await tester.tap(tile('بصمة متقدمة'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['advancedWebFingerprint'], false);
+      expect(host['advancedWebFingerprint'], false);
+      expect(bridge.settings.advancedWebFingerprint, false);
+      expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isFalse);
+
+      await tester.tap(tile('بصمة متقدمة'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['advancedWebFingerprint'], true);
+      expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
+      bridge.dispose();
+    });
+
+    testWidgets('طلب الاقتران/الجلسة: tap sends localWebServicePairingRequired and the switch follows the host',
+        (tester) async {
+      final (bridge, calls, host) = await bootHost(tester);
+      expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).value, isTrue);
+
+      await tester.tap(tile('طلب الاقتران/الجلسة'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['localWebServicePairingRequired'], false);
+      expect(host['localWebServicePairingRequired'], false);
+      expect(bridge.settings.localWebServicePairingRequired, false);
+      expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).value, isFalse);
+      bridge.dispose();
+    });
+
+    testWidgets('منفذ الخدمة: a valid port is sent as an int and the screen reports the port the service runs on',
+        (tester) async {
+      final (bridge, calls, host) = await bootHost(tester);
+      expect(portField(tester), '18737');
+
+      await applyPort(tester, '19000');
+      expect(calls['saveAppSettings']!['localWebServicePort'], 19000);
+      expect(calls['saveAppSettings']!['localWebServicePort'], isA<int>());
+      expect(host['localWebServicePort'], 19000);
+      expect(bridge.settings.localWebServicePort, 19000);
+      expect(bridge.webService.port, 19000);
+      expect(portField(tester), '19000');
+      expect(portResult(tester), contains('الخدمة تعمل الآن على المنفذ 19000'));
+      bridge.dispose();
+    });
+
+    testWidgets('منفذ الخدمة: a port outside 1025..65535 is refused on screen and never sent',
+        (tester) async {
+      final (bridge, calls, host) = await bootHost(tester);
+
+      await applyPort(tester, '80');
+      expect(calls.containsKey('saveAppSettings'), isFalse);
+      expect(portResult(tester), 'اكتب منفذًا بين 1025 و 65535.');
+
+      await applyPort(tester, '70000');
+      expect(calls.containsKey('saveAppSettings'), isFalse);
+      expect(host['localWebServicePort'], 18737);
+      bridge.dispose();
+    });
+
+    testWidgets('a host that reports the keys but ignores the save: every control goes back and says so',
+        (tester) async {
+      final (bridge, calls, host) = await bootHost(tester, stores: false);
+
+      await tester.tap(tile('بصمة متقدمة'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['advancedWebFingerprint'], false);
+      expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).value, isTrue);
+      expect(find.textContaining(notKept, findRichText: true), findsWidgets);
+
+      await tester.tap(tile('طلب الاقتران/الجلسة'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['localWebServicePairingRequired'], false);
+      expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).value, isTrue);
+
+      await applyPort(tester, '19000');
+      expect(calls['saveAppSettings']!['localWebServicePort'], 19000);
+      expect(portField(tester), '18737');
+      expect(portResult(tester), contains(notKept));
+      expect(host['localWebServicePort'], 18737);
+      bridge.dispose();
+    });
+
+    testWidgets('a host that does not report the keys: the controls are locked and say "not reported", nothing is sent',
+        (tester) async {
+      final (bridge, calls, _) = await bootHost(tester, reports: false);
+
+      expect(tester.widget<SwitchListTile>(tile('بصمة متقدمة')).onChanged, isNull);
+      expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).onChanged, isNull);
+      expect(tester.widget<TextField>(find.byKey(const Key('web-port-field'))).enabled, isFalse);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('web-port-apply'))).onPressed, isNull);
+      expect(find.textContaining('لا يُبلِغ عن هذا الإعداد'), findsNWidgets(2));
+      expect(calls.containsKey('saveAppSettings'), isFalse);
+      bridge.dispose();
+    });
+  });
 }

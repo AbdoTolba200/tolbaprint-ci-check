@@ -54,7 +54,7 @@ class Row37_3DiscoveryHistoryGuardTest {
         PrinterRepository(InstrumentationRegistry.getInstrumentation().targetContext)
 
     @Test
-    fun `an already saved printer writes no discovery history row when rediscovered`() = runBlocking {
+    fun `an already saved printer writes no discovery history row when rediscovered`(): Unit = runBlocking {
         val mac = "aa:bb:cc:00:73:10"
         val firstIp = "192.168.73.10"
         val secondIp = "192.168.73.11"

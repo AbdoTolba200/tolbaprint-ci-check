@@ -245,13 +245,6 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return '$printerId|${setup.fileName}|${setup.pageCount}|$range|$copies';
   }
 
-  /// The page count this print puts through the printer: the same number the
-  /// cost estimate uses. 0 means it is not known, and then it is not sent.
-  int _printPages(PrintSetupVm setup) =>
-      setup.supportsPageSelection && setup.selectedPages.isNotEmpty
-          ? setup.selectedPages.length
-          : setup.pageCount;
-
   /// The decision id for this print, written once per print. Null when the host
   /// cannot write one: the submit then goes without an id instead of not going.
   Future<String?> _decisionIdFor(String printerId, PrintSetupVm setup,
@@ -264,7 +257,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     _decisionId = null;
     final duplex = _draftValue(draft, 'duplexMode', 'SIMPLEX').toUpperCase();
     final id = await widget.bridge.recordPrintDecision(
-      pages: _printPages(setup),
+      // 50.25: two different numbers, not the same one twice. `pages` is the document's own page
+      // count - what the setup screen shows and what the identity above is built on - and
+      // `selectedPages` is how many of them the user kept. This used to pass the kept selection for
+      // both, so a real submit recorded pages == selectedPages, the exclusion computed to 0 every
+      // time, and the plan section's "left out" line could only ever appear from a hand-built
+      // record. What the job prints is decided on the send path and does not read this.
+      pages: setup.pageCount > 0 ? setup.pageCount : null,
       selectedPages: widget.bridge.preview.pageSelectionSupported ? widget.bridge.preview.selectedPages.length : null,
       copies: _copiesFor(setup, draft),
       // Colour content of the document is not known here, so it is not claimed.

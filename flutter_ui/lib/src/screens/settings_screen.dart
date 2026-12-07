@@ -1,5 +1,6 @@
 import '../widgets/job_retention_card.dart';
 import '../widgets/scan_settings_card.dart';
+import '../widgets/web_port_card.dart';
 import '../widgets/a11y_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -287,6 +288,69 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       // edit cannot turn a failed save into a silent one (50.42).
       _settingsError = (after != before && after.isNotEmpty) ? after : null;
     });
+  }
+
+  /// Saves one of the host settings that are verified by the host's answer (see
+  /// [TolbaBridge.saveRuntimeSettings]). Says so when the host did not keep the value.
+  Future<void> _saveRuntime(String busyKey, {bool? fingerprint, bool? pairing}) async {
+    if (_busyKeys.contains(busyKey)) return;
+    final lang = Localizations.localeOf(context).languageCode;
+    setState(() {
+      _busyKeys.add(busyKey);
+      _settingsError = null;
+    });
+    SettingsSaveOutcome outcome;
+    try {
+      outcome = await widget.bridge
+          .saveRuntimeSettings(
+            advancedWebFingerprint: fingerprint,
+            localWebServicePairingRequired: pairing,
+          )
+          .timeout(const Duration(seconds: 20), onTimeout: () => SettingsSaveOutcome.failed);
+    } catch (_) {
+      outcome = SettingsSaveOutcome.failed;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busyKeys.remove(busyKey);
+      final bridgeMessage = widget.bridge.bootstrapMessage;
+      _settingsError = switch (outcome) {
+        SettingsSaveOutcome.saved => null,
+        SettingsSaveOutcome.notStored => sc(lang, 'runtimeNotStored'),
+        SettingsSaveOutcome.failed =>
+          bridgeMessage.isNotEmpty ? bridgeMessage : sc(lang, 'runtimeFailed'),
+      };
+    });
+  }
+
+  /// A toggle for a host setting that may be unreported. Null is shown as "not reported" and the
+  /// switch is locked, never as an off the user did not choose.
+  Widget _hostToggleRow({
+    required String busyKey,
+    required String title,
+    required String subtitle,
+    required bool? value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    if (value != null) {
+      return _toggleRow(
+        busyKey: busyKey,
+        title: title,
+        subtitle: subtitle,
+        value: value,
+        onChanged: onChanged,
+      );
+    }
+    return Material(
+      type: MaterialType.transparency,
+      child: SwitchListTile.adaptive(
+        value: false,
+        onChanged: null,
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text(sc(Localizations.localeOf(context).languageCode, 'hostNotReported'),
+            style: const TextStyle(fontSize: 12)),
+      ),
+    );
   }
 
   /// Reads the consent record so the AI section can say, plainly, when the
@@ -999,6 +1063,14 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               value: settings.vendorFallbackEnabled,
               onChanged: (v) =>
                   _saveSetting('vendorFallbackEnabled', {'vendorFallbackEnabled': v}),
+            ),
+            _divider(),
+            _hostToggleRow(
+              busyKey: 'advancedWebFingerprint',
+              title: sc(lang, 'fingerprintTitle'),
+              subtitle: sc(lang, 'fingerprintSub'),
+              value: settings.advancedWebFingerprint,
+              onChanged: (v) => _saveRuntime('advancedWebFingerprint', fingerprint: v),
             ),
           ],
         ),
@@ -1803,6 +1875,20 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 color: Theme.of(context).colorScheme.outline,
                 fontSize: TolbaType.caption)),
         const SizedBox(height: 8),
+        WebPortCard(
+          settings: widget.bridge.settings,
+          runningPort: web.port,
+          languageCode: lang,
+          onSave: (port) => widget.bridge.saveRuntimeSettings(localWebServicePort: port),
+        ),
+        _hostToggleRow(
+          busyKey: 'localWebServicePairingRequired',
+          title: sc(lang, 'webPairingTitle'),
+          subtitle: sc(lang, 'webPairingSub'),
+          value: widget.bridge.settings.localWebServicePairingRequired,
+          onChanged: (v) => _saveRuntime('localWebServicePairingRequired', pairing: v),
+        ),
+        const SizedBox(height: 8),
         _mt(
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -1971,6 +2057,25 @@ IconData _forwardChevron(BuildContext context) =>
 /// primary UX language; 'en' stays coherent. Never user data — UI copy only.
 const Map<String, Map<String, String>> _clusterStrings = {
   'settingsGroupLanguage': {'ar': 'اللغة', 'en': 'Language'},
+  'fingerprintTitle': {'ar': 'بصمة متقدمة', 'en': 'Advanced fingerprint'},
+  'fingerprintSub': {
+    'ar': 'تحليل أعمق لنقاط الاتصال',
+    'en': 'Deeper analysis of connection points',
+  },
+  'webPairingTitle': {'ar': 'طلب الاقتران/الجلسة', 'en': 'Require pairing/session'},
+  'webPairingSub': {
+    'ar': 'موصى به عند الوصول من الهاتف أو أي جهاز على الشبكة المحلية.',
+    'en': 'Recommended when reaching it from a phone or any device on the local network.',
+  },
+  'hostNotReported': {
+    'ar': 'هذا الإصدار لا يُبلِغ عن هذا الإعداد، فلا يمكن تغييره هنا.',
+    'en': 'This build does not report this setting, so it cannot be changed here.',
+  },
+  'runtimeNotStored': {
+    'ar': 'لم يحفظ التطبيق هذا التغيير. القيمة المعروضة هي المخزَّنة.',
+    'en': 'The app did not keep that change. The value shown is the stored one.',
+  },
+  'runtimeFailed': {'ar': 'تعذّر الحفظ.', 'en': 'Could not save.'},
   'langArabic': {'ar': 'العربية', 'en': 'Arabic'},
   'langSystem': {'ar': 'حسب النظام', 'en': 'System'},
   'langEnglish': {'ar': 'English', 'en': 'English'},

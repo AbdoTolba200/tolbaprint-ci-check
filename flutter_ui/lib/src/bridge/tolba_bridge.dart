@@ -4693,6 +4693,34 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         : SettingsSaveOutcome.notStored;
   }
 
+  /// The three host settings the Compose screen had and this one did not. Unlike the other toggles this
+  /// does NOT apply the value locally first: the screen shows what the host answered. A host that does
+  /// not know a key ignores it and answers without it, and [AppSettingsVm.fromMap] then keeps the old
+  /// value, so the result is [SettingsSaveOutcome.notStored] and the control goes back to what is stored.
+  Future<SettingsSaveOutcome> saveRuntimeSettings({
+    bool? advancedWebFingerprint,
+    int? localWebServicePort,
+    bool? localWebServicePairingRequired,
+  }) async {
+    final patch = <String, dynamic>{
+      if (advancedWebFingerprint != null) 'advancedWebFingerprint': advancedWebFingerprint,
+      if (localWebServicePort != null) 'localWebServicePort': localWebServicePort,
+      if (localWebServicePairingRequired != null)
+        'localWebServicePairingRequired': localWebServicePairingRequired,
+    };
+    if (patch.isEmpty) return SettingsSaveOutcome.notStored;
+    final messageBefore = bootstrapMessage;
+    await saveAppSettings(patch);
+    if (bootstrapMessage != messageBefore) return SettingsSaveOutcome.failed;
+    final stored = _settings;
+    final ok = (advancedWebFingerprint == null ||
+            stored.advancedWebFingerprint == advancedWebFingerprint) &&
+        (localWebServicePort == null || stored.localWebServicePort == localWebServicePort) &&
+        (localWebServicePairingRequired == null ||
+            stored.localWebServicePairingRequired == localWebServicePairingRequired);
+    return ok ? SettingsSaveOutcome.saved : SettingsSaveOutcome.notStored;
+  }
+
   void initializePrintDraft(PrintSetupVm setup) {
     if (_printDraft.isNotEmpty) return;
     // Only what the printer actually reported is seeded. A key that is absent

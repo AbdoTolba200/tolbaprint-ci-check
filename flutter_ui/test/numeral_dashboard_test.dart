@@ -66,6 +66,9 @@ void main() {
     expect(find.textContaining('٣ / ١٢'), findsOneWidget);
     expect(find.text('1/1'), findsNothing);
     expect(find.textContaining('3 / 12'), findsNothing);
+    // Nothing on the dashboard is left in western digits, the header date
+    // included: the date is formatted through the same style, not beside it.
+    expect(find.textContaining(RegExp(r'[0-9]')), findsNothing);
     b.dispose();
   });
 }

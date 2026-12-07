@@ -35,8 +35,6 @@ void main() {
     for (final e in Directory('lib').listSync(recursive: true)) {
       if (e is! File || !e.path.endsWith('.dart')) continue;
       if (e.path.endsWith('app_theme.dart') || e.path.endsWith('widgets/motion.dart')) continue;
-      // A scroll animation, not a transition; the AI assistant screen is out of scope here.
-      if (e.path.endsWith('ai_assistant_screen.dart')) continue;
       final lines = e.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         if (RegExp(r'duration:\s*TolbaMotion\.(?!of)').hasMatch(lines[i])) {

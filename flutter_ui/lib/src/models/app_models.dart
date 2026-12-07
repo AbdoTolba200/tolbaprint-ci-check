@@ -1219,6 +1219,9 @@ class AppSettingsVm {
     this.scanStart,
     this.scanEnd,
     this.scanTimeoutMs,
+    this.advancedWebFingerprint,
+    this.localWebServicePort,
+    this.localWebServicePairingRequired,
   });
 
   final ThemeMode themeMode;
@@ -1295,6 +1298,12 @@ class AppSettingsVm {
   final int? scanEnd;
   final int? scanTimeoutMs;
 
+  /// Host settings the Compose screen offered and this one did not. Null means the host did not report
+  /// the key (an older build), which is not the same as off: the control then says so and stays locked.
+  final bool? advancedWebFingerprint;
+  final int? localWebServicePort;
+  final bool? localWebServicePairingRequired;
+
   /// [previous] carries the last in-memory settings so an absent
   /// `languageCode`/`webService` key NEVER resets them (M1: keep last value;
   /// 'ar' only when there is no previous value at all).
@@ -1355,6 +1364,15 @@ class AppSettingsVm {
       scanEnd: map['scanEnd'] is num ? (map['scanEnd'] as num).toInt() : previous?.scanEnd,
       scanTimeoutMs:
           map['timeoutMs'] is num ? (map['timeoutMs'] as num).toInt() : previous?.scanTimeoutMs,
+      advancedWebFingerprint: map['advancedWebFingerprint'] is bool
+          ? map['advancedWebFingerprint'] as bool
+          : previous?.advancedWebFingerprint,
+      localWebServicePort: map['localWebServicePort'] is num
+          ? (map['localWebServicePort'] as num).toInt()
+          : previous?.localWebServicePort,
+      localWebServicePairingRequired: map['localWebServicePairingRequired'] is bool
+          ? map['localWebServicePairingRequired'] as bool
+          : previous?.localWebServicePairingRequired,
     );
   }
 
@@ -1399,6 +1417,9 @@ class AppSettingsVm {
     int? scanStart,
     int? scanEnd,
     int? scanTimeoutMs,
+    bool? advancedWebFingerprint,
+    int? localWebServicePort,
+    bool? localWebServicePairingRequired,
   }) {
     return AppSettingsVm(
       themeMode: themeMode ?? this.themeMode,
@@ -1441,6 +1462,10 @@ class AppSettingsVm {
       scanStart: scanStart ?? this.scanStart,
       scanEnd: scanEnd ?? this.scanEnd,
       scanTimeoutMs: scanTimeoutMs ?? this.scanTimeoutMs,
+      advancedWebFingerprint: advancedWebFingerprint ?? this.advancedWebFingerprint,
+      localWebServicePort: localWebServicePort ?? this.localWebServicePort,
+      localWebServicePairingRequired:
+          localWebServicePairingRequired ?? this.localWebServicePairingRequired,
     );
   }
 }

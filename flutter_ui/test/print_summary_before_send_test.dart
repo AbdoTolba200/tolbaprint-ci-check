@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +26,8 @@ void main() {
   // The engine's answer to getUndoHoldState, changed between pumps.
   var holdState = 'HELD';
   var submits = 0;
+  /// When set, the host leaves the submit unanswered until this completes.
+  Completer<void>? submitHold;
   var submitAnswer = <String, dynamic>{};
   var previewComplete = true;
   var previewPages = 2;
@@ -33,6 +37,7 @@ void main() {
   setUp(() {
     holdState = 'HELD';
     submits = 0;
+    submitHold = null;
     previewComplete = true;
     previewPages = 2;
     traceIds.clear();
@@ -140,6 +145,8 @@ void main() {
           return <String, dynamic>{'ok': true};
         case 'submitPrintPlan':
           submits++;
+          final hold = submitHold;
+          if (hold != null) await hold.future;
           return submitAnswer;
         case 'getUndoHoldState':
           return holdAnswer();
@@ -236,6 +243,44 @@ void main() {
     // The engine ends the hold, so the bridge stops watching it and no timer is
     // left behind. A hold that never ends is the test's gap, not the app's: the
     // watch is bounded and the bridge stops it on dispose.
+    holdState = 'DISPATCHED';
+    await advance(tester, 5);
+  });
+
+  testWidgets(
+      'row 73: submit shows progress on the button and never sends twice',
+      (tester) async {
+    await pumpScreen(tester);
+    final hold = Completer<void>();
+    submitHold = hold;
+    // The host is left holding the submit. The Completer is completed in a
+    // teardown as well as in the test body, so a failed assertion turns into a
+    // red test instead of a job that never finishes.
+    addTearDown(() {
+      if (!hold.isCompleted) hold.complete();
+    });
+
+    await tapPrint(tester);
+    await tester.pump();
+
+    final progress = find.descendant(
+      of: find.byKey(const Key('confirm-submit')),
+      matching: find.byType(CircularProgressIndicator),
+    );
+    expect(progress, findsOneWidget,
+        reason: 'the button shows the submit is in flight');
+
+    // A second press while the first is unanswered sends nothing again.
+    await tester.tap(find.byKey(const Key('confirm-submit')));
+    await tester.pump();
+    expect(submits, 1, reason: 'one press is one submit');
+
+    hold.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(progress, findsNothing,
+        reason: 'progress ends when the host answers');
+
     holdState = 'DISPATCHED';
     await advance(tester, 5);
   });

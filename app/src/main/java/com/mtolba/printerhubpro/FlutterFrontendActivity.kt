@@ -1394,6 +1394,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val scanEnd = call.argument<Int>("scanEnd")
                 val scanTimeoutMs = call.argument<Int>("timeoutMs")
                 val jobRetentionDays = call.argument<Int>("jobRetentionDays")
+                // Absent means "not sent": it must not change the stored value. The port is clamped here
+                // as well as in repo.startLocalWebService, so the snapshot never reports a port the service did not use.
+                val advancedWebFingerprint = call.argument<Boolean>("advancedWebFingerprint")
+                val localWebServicePort = call.argument<Int>("localWebServicePort")
+                val localWebServicePairingRequired = call.argument<Boolean>("localWebServicePairingRequired")
                 val current = repo.settings.first()
                 val updated = ScanSettingsRules.apply(current, defaultSubnet, scanStart, scanEnd, scanTimeoutMs)
                     .copy(jobRetentionDays = JobRetentionRules.apply(current.jobRetentionDays, jobRetentionDays)).copy(
@@ -1422,7 +1427,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                     colorSurchargePerPage = colorSurchargePerPage ?: current.colorSurchargePerPage,
                     tonerCostPerPercent = tonerCostPerPercent ?: current.tonerCostPerPercent,
                     costEstimationEnabled = costEstimationEnabled ?: current.costEstimationEnabled,
-                    paperCostByType = paperCostByType ?: current.paperCostByType
+                    paperCostByType = paperCostByType ?: current.paperCostByType,
+                    advancedWebFingerprint = advancedWebFingerprint ?: current.advancedWebFingerprint,
+                    localWebServicePort = localWebServicePort?.coerceIn(1025, 65535) ?: current.localWebServicePort,
+                    localWebServicePairingRequired = localWebServicePairingRequired ?: current.localWebServicePairingRequired
                 )
                 repo.saveSettings(updated)
                 // If the prune refuses, the choice is put back so the screen reports it was not kept.

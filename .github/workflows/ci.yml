@@ -366,6 +366,7 @@ jobs:
               'Row3_2DiscoveryFeaturesTest', 'Row51_24CorrectionSurvivesReloadTest',
               'PrinterRepositoryOpsTest', 'FailedJobPrinterStateTest', 'SavePrinterClaimsClearTest',
               'PrinterPresetMarginsTest', 'MdnsOwnershipTest', 'SsdpOwnershipTest',
+              'Row51_27And51_28DeviceStateDisplayTest',
           }
           # Robolectric classes that cannot load the native library, with the skips recorded when this
           # list was written. More than the recorded number is a new skip and fails.

@@ -1658,6 +1658,21 @@ class PrinterRepository(
             .distinct()
             .joinToString("\n")
 
+        // 51.24 / §51.22: a saved correction is the only thing the engine has to answer for on this
+        // path, so it is asked only when there is one, and the stored evidence is carried forward only
+        // when there is stored evidence to carry. The engine's answers for the blank inputs are the
+        // identity the Kotlin below already assumes, so the stored row is identical either way - the
+        // cost of asking was three engine round-trips on every save, including every plain save with no
+        // correction and no prior diagnostics.
+        //
+        // One difference, stated rather than left implicit: skipping the call also skips the
+        // engine-not-loaded throw, so a save with blank inputs on a phone where the engine failed to load
+        // now carries the fresh value forward silently instead of surfacing a classification that did not
+        // run. Nothing is lost - the stored value is the same - and the discovery scan still throws
+        // loudly through safeDiscover, which is where a missing engine stays visible.
+        val storedKindOverride = currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride }
+        val storedKindOverrideAt = maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt)
+        val previousDiagnosticsJson = currentByIp?.diagnosticsJson.orEmpty()
         val endpointAware = printer.copy(
             endpointHost = mergedEndpointHost,
             endpointPort = mergedEndpointPort,
@@ -1700,13 +1715,20 @@ class PrinterRepository(
             kindOverrideAt = maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt),
             // 51.24 / §51.22: a saved correction is shown as the correction and its date,
             // never as a machine score that contradicts the band the user chose.
-            healthSummary = DiscoveryFingerprint.correctedSummaryLine(
-                currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride },
-                maxOf(currentByIp?.kindOverrideAt ?: 0L, printer.kindOverrideAt)
+            healthSummary = (
+                if (storedKindOverride.isNotBlank()) {
+                    DiscoveryFingerprint.correctedSummaryLine(storedKindOverride, storedKindOverrideAt)
+                } else {
+                    ""
+                }
             ).ifBlank { printer.healthSummary.ifBlank { currentByIp?.healthSummary.orEmpty() } },
-            deviceKind = DiscoveryFingerprint.correctionBand(
-                currentByIp?.kindOverride.orEmpty().ifBlank { printer.kindOverride }
-            )?.arabicLabel ?: printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
+            deviceKind = (
+                if (storedKindOverride.isNotBlank()) {
+                    DiscoveryFingerprint.correctionBand(storedKindOverride)?.arabicLabel
+                } else {
+                    null
+                }
+            ) ?: printer.deviceKind.ifBlank { currentByIp?.deviceKind ?: deriveDeviceKind(printer) },
             serviceSummary = printer.serviceSummary.ifBlank { currentByIp?.serviceSummary ?: deriveServiceSummary(printer.lastOpenPorts.split(',').mapNotNull { it.trim().toIntOrNull() }) },
             supportedPaperSources = incoming.supportedPaperSources.ifBlank {
                 if (canReuseCurrentCapabilities) currentByIp?.supportedPaperSources.orEmpty() else ""
@@ -1765,9 +1787,15 @@ class PrinterRepository(
             // read, so a later save never presents an old observation as a new one and what
             // is already known is not collected again from scratch. A fresh claim still
             // replaces the stored one; only the read time is carried forward.
-            diagnosticsJson = DiscoveryFingerprint.carryForwardJson(
-                previousJson = currentByIp?.diagnosticsJson.orEmpty(),
-                freshJson = printer.diagnosticsJson
+            diagnosticsJson = (
+                if (previousDiagnosticsJson.isNotBlank()) {
+                    DiscoveryFingerprint.carryForwardJson(
+                        previousJson = previousDiagnosticsJson,
+                        freshJson = printer.diagnosticsJson
+                    )
+                } else {
+                    printer.diagnosticsJson
+                }
             ).ifBlank { "{}" },
             jobTrackingJson = printer.jobTrackingJson.ifBlank { currentByIp?.jobTrackingJson ?: "{}" },
             tag = printer.tag.ifBlank { currentByIp?.tag.orEmpty() },
