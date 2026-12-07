@@ -183,13 +183,30 @@ jobs:
             adb logcat -c
             ./gradlew --no-daemon connectedAndroidTest | tee "$RUNNER_TEMP/connected.out"
 
-      - name: Collect artifacts
+      - name: Print the instrumented counts to the log
+        # Log lines survive a timeout; artifacts do not. On run 47811073767 this rig built the app,
+        # assembled the test APK and finished the suite, then sat in "Collect artifacts" for twenty
+        # minutes on an adb call with no device attached, and the run's only copy of the counts was
+        # one artifact away from going with the runner. So the reporter runs here, before collect,
+        # and prints what it finds: total, passed, failed, skipped and the failing test names.
         if: always()
         run: |
           set -uo pipefail
+          PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -m tolbaprint_sim.instrumented_report \
+            --results app/build/outputs/androidTest-results/connected \
+            --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
+            --capture "$CAPTURE_DIR" || true
+
+      - name: Collect artifacts
+        if: always()
+        # A collect step that can hang decides the run's colour on its own, and it did once.
+        timeout-minutes: 5
+        run: |
+          set -uo pipefail
           mkdir -p "$ARTIFACTS"
-          adb logcat -d > "$ARTIFACTS/logcat.txt" || true
-          adb exec-out screencap -p > "$ARTIFACTS/screen.png" || true
+          timeout 60 adb logcat -d > "$ARTIFACTS/logcat.txt" || true
+          timeout 60 adb exec-out screencap -p > "$ARTIFACTS/screen.png" || true
           cp -r "$CAPTURE_DIR" "$ARTIFACTS/capture" || true
           cp -r "$HARNESS_LOG_DIR" "$ARTIFACTS/harness-logs" || true
           cp "$HARNESS_OUT" "$ARTIFACTS/harness.out" || true
