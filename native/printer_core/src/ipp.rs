@@ -2964,14 +2964,20 @@ fn append_attr_octets(out: &mut Vec<u8>, name: &str, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-/// RFC 8011 5.3.6 `orientation-requested` enum values. Only the two we can map
-/// with certainty from the UI are claimed: 3=landscape, 4=portrait. Empty/AUTO
-/// and any other token (reverse-landscape=5, reverse-portrait=6, unknown text)
-/// return None so the attribute is omitted and the printer default applies.
+/// `orientation-requested` enum values, as the IANA IPP registry defines them
+/// (`orientation-requested,3,portrait` and `orientation-requested,4,landscape`,
+/// both `[RFC 8011]`): 3 = portrait, 4 = landscape, 5 = reverse-landscape,
+/// 6 = reverse-portrait. Only the two the UI can name are claimed. Empty/AUTO
+/// and any other token return None so the attribute is omitted and the printer
+/// default applies.
+///
+/// This mapping was inverted until now - portrait was sent as 4 and landscape as
+/// 3 - and the wire test asserted the inverted values, so nothing caught it. A
+/// rotation is a visible defect on every job that carries an orientation.
 fn orientation_requested_enum(token: &str) -> Option<i32> {
     match token.trim().to_ascii_lowercase().as_str() {
-        "landscape" => Some(3),
-        "portrait" => Some(4),
+        "portrait" => Some(3),
+        "landscape" => Some(4),
         _ => None,
     }
 }
@@ -4207,6 +4213,26 @@ mod tests {
         assert_eq!(plan_status(&dropped, "printQuality"), "NOT_IN_REPORT");
     }
 
+    /// The registry is the authority, not this file: IANA's IPP registrations
+    /// (`ipp-registrations-6.csv`) list `orientation-requested,3,portrait` and
+    /// `orientation-requested,4,landscape`, both referenced to RFC 8011, and CUPS's
+    /// `ipp_orient_t` agrees (`IPP_ORIENT_PORTRAIT = 3`, `IPP_ORIENT_LANDSCAPE = 4`).
+    /// Catches the inversion that shipped: portrait asked for landscape and landscape
+    /// asked for portrait, and the wire test asserted the same wrong numbers, so a test
+    /// that reads its expectations off this function would not have caught it either.
+    #[test]
+    fn orientation_requested_enum_matches_the_iana_registry() {
+        assert_eq!(orientation_requested_enum("portrait"), Some(3));
+        assert_eq!(orientation_requested_enum("PORTRAIT"), Some(3));
+        assert_eq!(orientation_requested_enum(" landscape "), Some(4));
+        assert_eq!(orientation_requested_enum("landscape"), Some(4));
+        // Values the UI cannot name are not guessed at: the printer default applies.
+        assert_eq!(orientation_requested_enum("reverse-landscape"), None);
+        assert_eq!(orientation_requested_enum("reverse-portrait"), None);
+        assert_eq!(orientation_requested_enum("auto"), None);
+        assert_eq!(orientation_requested_enum(""), None);
+    }
+
     #[test]
     fn orientation_is_uncheckable_and_still_sent() {
         // (AttributeCheckTableTest `orientation is uncheckable and is sent as it always was`.)
@@ -4708,7 +4734,10 @@ mod tests {
 
     #[test]
     fn print_job_request_encodes_orientation_requested_enum() {
-        for (token, expected_enum) in [("landscape", 3), ("portrait", 4)] {
+        // The registry's numbers: 3 is portrait, 4 is landscape (IANA IPP registrations,
+        // `orientation-requested,3,portrait` and `orientation-requested,4,landscape`,
+        // both [RFC 8011]). This loop asserted the reverse until the inversion was found.
+        for (token, expected_enum) in [("portrait", 3), ("landscape", 4)] {
             let options = IppJobOptions {
                 orientation: token.to_string(),
                 ..IppJobOptions::default()

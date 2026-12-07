@@ -337,7 +337,7 @@ fn chunked_ipp_response_is_decoded() {
 }
 
 // ---------------------------------------------------------------------------
-// P-2: orientation-requested (RFC 8011 5.3.6: enum 3=landscape, 4=portrait)
+// P-2: orientation-requested (IANA IPP registry, [RFC 8011]: enum 3=portrait, 4=landscape)
 // ---------------------------------------------------------------------------
 
 /// Full IPP attribute encoding of `orientation-requested`: TAG_ENUM (0x23),
@@ -367,11 +367,14 @@ fn print_job_with_options(
     )
 }
 
-/// (m) orientation "landscape" travels on the wire as enum 3; "portrait" as
-/// enum 4; diagnostics flag set, rejection note empty.
+/// (m) orientation "portrait" travels on the wire as enum 3 and "landscape" as
+/// enum 4, which is what the IANA IPP registry says (`orientation-requested,3,portrait`
+/// and `orientation-requested,4,landscape`, both referenced to RFC 8011); diagnostics
+/// flag set, rejection note empty. This test used to assert the reverse, which is how the
+/// inversion in `orientation_requested_enum` survived: the test was wrong, not the code.
 #[test]
 fn orientation_requested_is_encoded_on_the_wire() {
-    for (token, expected_enum) in [("landscape", 3i32), ("portrait", 4i32)] {
+    for (token, expected_enum) in [("portrait", 3i32), ("landscape", 4i32)] {
         let body = print_job_success_body(72, 42, 9);
         let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
         let result = print_job_with_options(
