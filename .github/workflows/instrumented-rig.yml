@@ -196,12 +196,14 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
-          # Counts only when the suite actually completed. A partial count printed as though it were the whole
-          # suite is worse than no count at all: it reads like the run measured everything.
+          # What a failed suite withholds is the CLAIM, never the diagnosis. A partial count presented as
+          # the suite's result is worse than no count: it reads like the run measured everything. A partial
+          # count labelled as partial is the only thing that says why the run is red, so it is printed.
           connected_status=$(cat "$RUNNER_TEMP/connected.status" 2>/dev/null || echo missing)
           if [ "$connected_status" != "0" ]; then
-            echo "the connected suite did not complete (Gradle exit: $connected_status) - counts withheld"
-            exit 0
+            echo "the connected suite did not complete (Gradle exit: $connected_status) - the claim is withheld. The counts below are DIAGNOSTIC: the run stopped early, so they are what it reached, not the suite's result."
+          else
+            echo "the connected suite completed (Gradle exit 0) - the counts below are the suite's result"
           fi
           PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
             python3 -m tolbaprint_sim.instrumented_report \
@@ -227,18 +229,20 @@ jobs:
           cp -r app/build/reports/androidTests "$ARTIFACTS/" || true
           # PYTHONPATH, not cd: the two cp lines above name app/build paths
           # relative to the repo root, and this step has to keep that cwd.
-          # Same gate as the counts step: no counts, and no report, unless the suite completed.
+          # Same rule as the counts step: the report is written even when the suite did not complete, and
+          # its first line says which of the two it is. A withheld report is a red run nobody can read.
           connected_status=$(cat "$RUNNER_TEMP/connected.status" 2>/dev/null || echo missing)
           if [ "$connected_status" != "0" ]; then
-            echo "the connected suite did not complete (Gradle exit: $connected_status) - no report written"
+            echo "the connected suite did not complete (Gradle exit: $connected_status) - the claim is withheld; this report is DIAGNOSTIC, not the suite's result" > "$ARTIFACTS/instrumented-report.txt"
           else
-            PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-              python3 -m tolbaprint_sim.instrumented_report \
-              --results app/build/outputs/androidTest-results/connected \
-              --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
-              --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
-            cat "$ARTIFACTS/instrumented-report.txt" || true
+            echo "the connected suite completed (Gradle exit 0) - this report is the suite's result" > "$ARTIFACTS/instrumented-report.txt"
           fi
+          PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -m tolbaprint_sim.instrumented_report \
+            --results app/build/outputs/androidTest-results/connected \
+            --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
+            --capture "$CAPTURE_DIR" >> "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
+          cat "$ARTIFACTS/instrumented-report.txt" || true
 
       - name: Claim A and claim B, side by side
         # Claim A is the app's own account; claim B is the device's. They are
