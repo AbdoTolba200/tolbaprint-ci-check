@@ -293,9 +293,13 @@ class BrainUiAdapterOverwriteAskTest {
             ColorMode.COLOR,
             (gated as? BrainResult.Settings)?.suggestion?.colorMode
         )
-        assertEquals("the model was read once", 1, model.calls)
-
         val v = adapter.interpretRequest(printerId, text, draft(), null, null, null)!!
+
+        // After the call, not before it. This line used to sit above interpretRequest and asserted that the
+        // model had been read once at a point where nothing had asked it anything, so it could never pass; the
+        // row assertion above it failed first on every run and kept that hidden. Run 223 is the first run where
+        // the row survived the purge, which is why the second defect in this test became visible at all.
+        assertEquals("the model was read once", 1, model.calls)
 
         assertEquals(mapOf("colorMode" to "COLOR"), v.values)
         assertNull("a reading that asked nothing carries no mark", v.overwriteAsk)
