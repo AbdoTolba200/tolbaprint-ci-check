@@ -20,10 +20,14 @@ class JourneyLogTest {
     @Test
     fun `every step of the journey produces a line carrying the same id`() {
         val id = JourneyLog.newCorrelationId()
-        val lines = JourneyLog.Step.values().map { JourneyLog.line(id, it, "ok", printerId = "p1")!! }
-        assertEquals(6, lines.size)
+        val steps = JourneyLog.Step.values()
+        val lines = steps.map { JourneyLog.line(id, it, "ok", printerId = "p1")!! }
+        // The count is the enum's own size, not a number to keep in step by hand: what this test is
+        // about is that every step produces a line and that no two steps share a name, and a hardcoded
+        // 6 turned adding a step into a test edit instead of a fact the test already covers.
+        assertEquals(steps.size, lines.size)
         lines.forEach { assertTrue(it.startsWith("journey=$id ")) }
-        assertEquals(6, lines.map { it.substringAfter("step=").substringBefore(' ') }.distinct().size)
+        assertEquals(steps.size, lines.map { it.substringAfter("step=").substringBefore(' ') }.distinct().size)
     }
 
     @Test
