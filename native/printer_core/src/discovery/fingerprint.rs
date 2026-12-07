@@ -2312,6 +2312,21 @@ mod tests {
         assert_eq!(verdict.band, Band::PrinterCandidate);
     }
 
+    /// Row 51.15 names the band by its edges ("from 50 to 84"), so the edges are
+    /// what this pins: 49 is not a candidate, 50 is the first candidate score,
+    /// 84 is the last, and 85 is confirmed.
+    ///
+    /// The two mutations that must turn this red:
+    ///  - `CANDIDATE_THRESHOLD` 50 -> 51 fails the 50 case.
+    ///  - `CONFIRMED_THRESHOLD` 85 -> 86 fails the 85 case.
+    #[test]
+    fn s51_15_the_candidate_band_runs_from_50_to_84_and_85_is_confirmed() {
+        assert_eq!(band_for_score(49), Band::UnknownDevice);
+        assert_eq!(band_for_score(50), Band::PrinterCandidate);
+        assert_eq!(band_for_score(84), Band::PrinterCandidate);
+        assert_eq!(band_for_score(85), Band::ConfirmedPrinter);
+    }
+
     #[test]
     fn s51_27_port_prior_with_a_printer_vendor_mac_is_a_candidate() {
         let mut built = signals(&[9100]);

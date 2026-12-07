@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.printing.DocumentFacts
 import com.mtolba.printerhubpro.printing.DocumentReadResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Status: written, not compiled, not run. Mapper only; the activity wiring is tested by nothing. */
@@ -44,5 +45,26 @@ class DocumentFactsPayloadTest {
         assertEquals(true, DocumentFactsPayload.from(DocumentReadResult(DocumentFacts(totalPages = 2, colourPages = 1), emptyList()), "PDF")["colourNeed"])
         assertEquals(false, DocumentFactsPayload.from(DocumentReadResult(DocumentFacts(totalPages = 2, colourPages = 0), emptyList()), "PDF")["colourNeed"])
         assertNull(DocumentFactsPayload.from(DocumentReadResult(DocumentFacts(totalPages = 2), emptyList()), "PDF")["colourNeed"])
+    }
+
+    @Test fun `page orientations are sent page by page in page order`() {
+        val m = DocumentFactsPayload.from(
+            DocumentReadResult(
+                DocumentFacts(totalPages = 3, pageOrientations = listOf("portrait", "landscape", "portrait")),
+                emptyList()
+            ), "PDF")
+        // The key must be present and carry the reader's list, not a summary of it: a document that is
+        // half landscape is the case the row exists for.
+        assertTrue("pageOrientations key missing from the payload", m.containsKey("pageOrientations"))
+        assertEquals(listOf("portrait", "landscape", "portrait"), m["pageOrientations"])
+    }
+
+    @Test fun `page orientations are null when the reader did not measure every page`() {
+        // PageOrientationList.of returns null as soon as one page went unmeasured; the payload must
+        // repeat that, because a short list would claim an orientation for a page nobody looked at.
+        val unmeasured = DocumentReadResult(DocumentFacts(totalPages = 3), emptyList())
+        assertTrue(DocumentFactsPayload.from(unmeasured, "PDF").containsKey("pageOrientations"))
+        assertNull(DocumentFactsPayload.from(unmeasured, "PDF")["pageOrientations"])
+        assertNull(DocumentFactsPayload.from(null, "PDF")["pageOrientations"])
     }
 }

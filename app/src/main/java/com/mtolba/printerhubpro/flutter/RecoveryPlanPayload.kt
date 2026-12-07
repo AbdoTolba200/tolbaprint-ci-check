@@ -46,7 +46,13 @@ object RecoveryPlanPayload {
         "idempotencyKeys" to p.idempotencyKeys,
         // 34.14: which sources answered when the evidence was collected. Empty means the plan was built from units
         // handed in directly. The gaps travel beside the plan (evidenceGaps), not inside it.
-        "evidenceSources" to p.evidenceSources
+        "evidenceSources" to p.evidenceSources,
+        // 34.11: the settings the plan says it preserves, so the card can state them instead of asserting
+        // that "the rest" will come out the same. null and empty are "the job did not say", never a value.
+        "collate" to p.collate,
+        "duplex" to p.duplex,
+        "flipEdge" to p.flipEdge,
+        "paperSizes" to p.paperSizes
     )
 
     fun of(

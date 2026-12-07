@@ -121,7 +121,24 @@ object PrintRecoveryPlanner {
          */
         val evidenceSources: List<String> = emptyList(),
         /** 34.14: what could not be read, in the user's terms, carried from the evidence intake. */
-        val evidenceGaps: List<String> = emptyList()
+        val evidenceGaps: List<String> = emptyList(),
+        /**
+         * 34.11: the collation the job asked for, copied from its needs. null means the job did not say,
+         * which is not the same as "not collated": the plan echoes, it does not decide.
+         */
+        val collate: Boolean? = null,
+        /**
+         * 34.11: the duplex flag the plan was built with, copied from the needs. false is what the planner
+         * itself used when the job did not ask for duplex, so the plan states the value its unit count rests on.
+         */
+        val duplex: Boolean = false,
+        /** 34.11: duplex flip direction, "long" or "short" edge. null means the job did not say. */
+        val flipEdge: String? = null,
+        /**
+         * 34.11: the paper sizes the job needs, in the order the reader reported them, copied from the needs.
+         * Empty means the job named none - the plan then continues on whatever the target printer holds.
+         */
+        val paperSizes: List<String> = emptyList()
     )
 
     /**
@@ -396,7 +413,12 @@ object PrintRecoveryPlanner {
             audit = audit,
             idempotencyKeys = (notPrinted + unknown).map { it.stableKey(jobId) },
             evidenceSources = evidenceSources,
-            evidenceGaps = evidenceGaps
+            evidenceGaps = evidenceGaps,
+            // 34.11: what the plan is preserving, stated rather than implied by the needs it was handed.
+            collate = needs.collate,
+            duplex = needs.wantsDuplex,
+            flipEdge = needs.flipEdge,
+            paperSizes = needs.pageSizes
         )
     }
 

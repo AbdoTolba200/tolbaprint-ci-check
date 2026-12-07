@@ -23,6 +23,10 @@ import com.mtolba.printerhubpro.printing.UNKNOWN_PAGE_SIZE
  *  - blankPages: how many pages carry no ink, when the reader looked at every page and every render
  *    succeeded. null otherwise, because a count from a partial scan would understate the document.
  *    This is the number the setup screen offers for saving paper; 0 is a real answer, null is not.
+ *  - pageOrientations: one entry per page, in page order, "portrait" or "landscape". A square page
+ *    is "portrait" because nothing has to be rotated for it. null when any page went unmeasured,
+ *    because a list with a hole in it would claim an orientation for a page nobody looked at. This is
+ *    the fact the setup screen needs to say that a mixed-orientation document will come out sideways.
  *  - notes: human-readable limits from the reader; empty list when none.
  */
 object DocumentFactsPayload {
@@ -38,6 +42,9 @@ object DocumentFactsPayload {
             "totalPages" to pages,
             "pageSizes" to known.takeIf { it.isNotEmpty() },
             "pageSizesIncludeUnknown" to if (named.isEmpty()) null else named.any { it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) },
+            // 32.2: measured by the reader for every page it sized, and dropped here until now, so the
+            // screen could not tell a portrait document from one that is half landscape.
+            "pageOrientations" to facts.pageOrientations?.takeIf { it.isNotEmpty() },
             "colourNeed" to result.colourNeed,
             "duplexRelevant" to pages?.let { it > 1 },
             "blankPages" to facts.blankPages,
@@ -51,6 +58,7 @@ object DocumentFactsPayload {
         "totalPages" to null,
         "pageSizes" to null,
         "pageSizesIncludeUnknown" to null,
+        "pageOrientations" to null,
         "colourNeed" to null,
         "duplexRelevant" to null,
         "blankPages" to null,

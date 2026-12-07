@@ -22,6 +22,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "0.26"
 # SHA-256 for the TOFU certificate fingerprint pin (spec 42).
 sha2 = "0.10"
+# SNMP v3 key derivation (RFC 3414 A.2) needs MD5 and SHA-1, and the auth parameter needs
+# HMAC. RustCrypto only: no C, no OpenSSL, nothing the Android cross-build cannot compile.
+md-5 = "=0.10.6"
+sha1 = "=0.10.6"
+hmac = "=0.12.1"
 
 [dev-dependencies]
 # Used only by tests/ to set SO_REUSEADDR on the fake LPD server: the engine

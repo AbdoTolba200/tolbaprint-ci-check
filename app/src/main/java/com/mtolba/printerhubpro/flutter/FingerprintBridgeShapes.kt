@@ -170,13 +170,7 @@ object FingerprintBridgeShapes {
         val storedBand = DiscoveryFingerprint.bandForRow(kindOverride, kindOverrideAtMs, diagnosticsJson)
         val band = storedBand ?: verdict?.band
         val looksLikeNonPrinter = verdict?.looksLikeNonPrinter ?: false
-        val action = when {
-            ignored -> DeviceAction.IGNORE
-            looksLikeNonPrinter -> DeviceAction.IGNORE
-            band == DeviceBand.CONFIRMED_PRINTER -> DeviceAction.PRINT
-            band == DeviceBand.PRINTER_CANDIDATE -> DeviceAction.VERIFY
-            else -> DeviceAction.IGNORE
-        }
+        val action = actionFor(band, looksLikeNonPrinter, ignored)
         val listing = when {
             band == null -> DeviceListing.HIDDEN
             looksLikeNonPrinter -> DeviceListing.LISTED_UNKNOWN
@@ -262,4 +256,21 @@ object FingerprintBridgeShapes {
         "ignored" to ignored,
         "action" to DeviceAction.IGNORE.name
     )
+
+    /**
+     * §51.23: the one action a row carries for its state.
+     *
+     * Pure, so a JVM test can hold it against [com.mtolba.printerhubpro.core.FingerprintVerdict.primaryAction].
+     * The rule is written twice - once there for the verdict, once here for the payload - and this is the copy
+     * that ships, so the two are pinned to each other instead of to a third table. The decision is separated
+     * out because classificationRow itself cannot be reached from a JVM test: it reads the row's stored band
+     * through DiscoveryFingerprint.bandForRow, which needs the engine. Same inputs, same outputs, one `when`.
+     */
+    fun actionFor(band: DeviceBand?, looksLikeNonPrinter: Boolean, ignored: Boolean): DeviceAction = when {
+        ignored -> DeviceAction.IGNORE
+        looksLikeNonPrinter -> DeviceAction.IGNORE
+        band == DeviceBand.CONFIRMED_PRINTER -> DeviceAction.PRINT
+        band == DeviceBand.PRINTER_CANDIDATE -> DeviceAction.VERIFY
+        else -> DeviceAction.IGNORE
+    }
 }

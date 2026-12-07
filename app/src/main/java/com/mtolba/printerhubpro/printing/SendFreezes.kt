@@ -39,4 +39,19 @@ class SendFreezes(
     /** Why [printerId] is frozen in either registry, or null. */
     fun reasonFor(printerId: String): String? =
         queue.freezeReason(printerId) ?: PrinterSendFreeze.active(printerId, clock())?.reason
+
+    /**
+     * 34.13: the freeze that must refuse an IPP send right now, or null when the send may go.
+     *
+     * A resend the user confirmed after being told the first job may have printed is his own decision, so it passes
+     * here exactly as it passes at the queue entrance. The refusal is the caller's: this only answers which freeze
+     * applies, so a JVM test can hold the rule without an endpoint.
+     */
+    fun wireFreeze(printerId: String, resendConfirmed: Boolean): PrinterSendFreeze.Freeze? =
+        if (resendConfirmed) null else PrinterSendFreeze.active(printerId, clock())
+
+    /** 34.13: the sentence the refusal carries, so the wire and the queue cannot say different things. */
+    fun wireRefusalText(frozen: PrinterSendFreeze.Freeze): String =
+        "Sending to this printer is paused because it stopped answering (${frozen.reason}). " +
+            PrinterSendFreeze.NOT_ASSUMED
 }

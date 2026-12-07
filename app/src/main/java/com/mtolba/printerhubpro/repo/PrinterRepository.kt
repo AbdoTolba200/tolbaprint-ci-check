@@ -7387,21 +7387,18 @@ class PrinterRepository(
             )
         }
         // Spec 34.13: a printer that stopped answering gets no new units. A confirmed resend of an uncertain job is the
-        // user's own decision and is not blocked by it.
-        if (!resendConfirmed) {
-            com.mtolba.printerhubpro.network.PrinterSendFreeze.active(printer.id)?.let { frozen ->
-                logPipeline(submissionId, "print blocked reason=printer_sends_frozen since=${frozen.sinceMs}")
-                return createIppBridgeFailureResult(
-                    operationName = "Print-Job",
-                    endpoint = endpoint,
-                    attemptedHost = endpoint.host,
-                    classification = "Unsupported",
-                    reason = "Sending to this printer is paused because it stopped answering (${frozen.reason}). " +
-                        com.mtolba.printerhubpro.network.PrinterSendFreeze.NOT_ASSUMED,
-                    error = "PRINTER_SENDS_FROZEN",
-                    traceRequestId = submissionId
-                )
-            }
+        // user's own decision and is not blocked by it. The rule lives in SendFreezes so a JVM test can hold it.
+        sendFreezes.wireFreeze(printer.id, resendConfirmed)?.let { frozen ->
+            logPipeline(submissionId, "print blocked reason=printer_sends_frozen since=${frozen.sinceMs}")
+            return createIppBridgeFailureResult(
+                operationName = "Print-Job",
+                endpoint = endpoint,
+                attemptedHost = endpoint.host,
+                classification = "Unsupported",
+                reason = sendFreezes.wireRefusalText(frozen),
+                error = "PRINTER_SENDS_FROZEN",
+                traceRequestId = submissionId
+            )
         }
         val copiesSupport = if (safeCopies > 1) {
             resolveIppCopiesSupport(

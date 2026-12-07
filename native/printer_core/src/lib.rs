@@ -19,6 +19,7 @@ mod merge;
 mod net;
 mod pjl;
 mod snmp;
+mod snmp_keys;
 
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
