@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.nativecore
 import com.mtolba.printerhubpro.network.InterfaceAddressFact
 import com.mtolba.printerhubpro.network.InterfaceFact
 import com.mtolba.printerhubpro.network.NetworkInterfaceFacts
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,8 +51,8 @@ class ScanPlanBridgeTest {
 
     @Test
     fun theInterfaceFactsEmitExactlyTheKeysRustAccepts() {
-        val facts = JSONObject(NetworkInterfaceFacts.toJson(interfaces))
-        val first = facts.getJSONArray(0).let { array -> array.getJSONObject(0) }
+        val facts = JSONArray(NetworkInterfaceFacts.toJson(interfaces))
+        val first = facts.getJSONObject(0)
         assertEquals(listOf("addresses", "isDefault", "isUp", "name"), keys(first))
         assertEquals(
             listOf("address", "prefixLen"),
