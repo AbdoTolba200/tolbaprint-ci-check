@@ -4490,9 +4490,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     // the host is not asked at all, and the answer says why instead of looking
     // like a host that simply had nothing. Every caller goes through here, so
     // no screen can bypass the switch later.
-    // `!= true` and not `!`: the switch is tri-state since 714a7b8a, and null means the host
-    // never reported it. A switch nobody reported is not ON, so null takes this branch.
-    if (_settings.suggestionsEnabled != true) return const SuggestionVm.disabled();
+    // `== false`, not `!= true`: the switch is tri-state since 714a7b8a and null means the host
+    // never reported it. Two questions, two reads, and they must not share a rule. The switch
+    // RENDERS `!= true` - silence is never claimed as ON, which is display honesty. This line
+    // is BEHAVIOUR: suggestions are the app's own feature, the documented default is on, and a
+    // host that never mentions the setting is an old host rather than a host that turned it off.
+    // Deleting a feature because a setting went unreported is the same harm as claiming ON, in
+    // the other direction, and the user cannot see why.
+    if (_settings.suggestionsEnabled == false) return const SuggestionVm.disabled();
     final args = <String, dynamic>{'printerId': printerId, ..._documentHints()};
     final raw = await _brainCall('suggestSettings', args, 4);
     return raw == null ? const SuggestionVm.none() : SuggestionVm.fromMap(raw);

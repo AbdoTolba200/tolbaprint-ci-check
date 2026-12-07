@@ -27,7 +27,9 @@ import org.junit.Test
  *  - the framework spool PDF is already laid out, so the plan's page-range owner is
  *    the framework and the payload carries "All";
  *  - copies stay with the TolbaPrint transport exactly once (clamped 1..999);
- *  - dialog color/duplex/media override the preset when explicitly chosen.
+ *  - dialog color/duplex/media override the preset when explicitly chosen;
+ *  - the framework lays the spool out itself and reports no orientation, so the plan sends no
+ *    orientation either: blank on the wire, not the printer row's stored default.
  */
 class PrintServicePlanConsistencyTest {
 
@@ -120,6 +122,162 @@ class PrintServicePlanConsistencyTest {
         val second = PrintServiceMapping.buildTraceId(2000L)
         assertFalse(first == second)
         assertTrue(PrintServiceMapping.isValidTraceId(first))
+    }
+
+    private fun planFor(payload: PrintPayload) = buildCanonicalPrintPlan(
+        printer = printer(),
+        selectedProtocol = payload.protocol,
+        requestedPayload = payload,
+        executionPath = PrintExecutionPath.ANDROID_PRINT_SERVICE,
+        sourceUris = emptyList(),
+        selectedPages = emptySet(),
+        totalPages = 10,
+        pageRangeText = "All",
+        preparedDocuments = listOf(
+            CanonicalPreparedDocument(
+                displayName = "spool.pdf",
+                mimeType = "application/pdf",
+                sizeBytes = 4096,
+                pageCount = 10,
+                fromPageFiltering = false
+            )
+        )
+    )
+
+    @Test
+    fun `print service plan sends no orientation the dialog did not choose`() {
+        // PrinterDevice.buildPayload puts the row's stored default on the wire
+        // (orientationWire = safeOrientation(defaultOrientation).name). The dialog never reports an
+        // orientation - android.print.PrintAttributes has no getter for one - so on this path that
+        // value is a choice nobody made, and sending it would rotate a spool the framework already
+        // laid out.
+        val base = basePayload(copies = 1).copy(orientationWire = PageOrientation.LANDSCAPE.name)
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = base,
+                colorMode = null,
+                duplexMode = null,
+                paperSize = null,
+                mediaSizeId = null,
+                orientation = null
+            )
+        )
+        assertEquals("", plan.effectivePayload.orientationWire)
+        // The preset's enum default still stands in for the plan; it just is not sent.
+        assertEquals(PageOrientation.PORTRAIT, plan.effectivePayload.orientation)
+        // And the untouched options still come from the preset.
+        assertEquals(PaperSize.A4, plan.effectivePayload.paperSize)
+        assertEquals(ColorMode.MONO, plan.effectivePayload.colorMode)
+    }
+
+    @Test
+    fun `print service plan keeps an orientation the dialog did choose`() {
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = basePayload(copies = 1),
+                colorMode = null,
+                duplexMode = null,
+                paperSize = null,
+                mediaSizeId = null,
+                orientation = PageOrientation.LANDSCAPE
+            )
+        )
+        assertEquals(PageOrientation.LANDSCAPE.name, plan.effectivePayload.orientationWire)
+    }
+
+    @Test
+    fun `print service plan still takes the dialog paper size and colour`() {
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = basePayload(copies = 1),
+                colorMode = ColorMode.COLOR,
+                duplexMode = DuplexMode.DUPLEX_LONG,
+                paperSize = PaperSize.LETTER,
+                mediaSizeId = "na_letter_8.5x11in",
+                orientation = null
+            )
+        )
+        assertEquals(PaperSize.LETTER, plan.effectivePayload.paperSize)
+        // A named size needs no keyword of its own: the engine's registry table knows the one for
+        // LETTER, so the wire stays blank rather than repeating it.
+        assertEquals("", plan.effectivePayload.paperSizeWire)
+        assertEquals(ColorMode.COLOR, plan.effectivePayload.colorMode)
+        assertEquals(DuplexMode.DUPLEX_LONG, plan.effectivePayload.duplexMode)
+    }
+
+    @Test
+    fun `print service plan carries a size the enum cannot name`() {
+        // A printer that reports government letter, ledger or a custom width is offered that size in
+        // the dialog; the enum has no word for some of them, so the keyword itself is what travels. If
+        // the plan dropped it, the job would print at the printer's default while the dialog showed
+        // the size the user picked.
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = basePayload(copies = 1),
+                colorMode = null,
+                duplexMode = null,
+                paperSize = PaperSize.UNKNOWN,
+                mediaSizeId = "custom_max_18x36in",
+                orientation = null
+            )
+        )
+        assertEquals("custom_max_18x36in", plan.effectivePayload.paperSizeWire)
+        assertEquals(PaperSize.UNKNOWN, plan.effectivePayload.paperSize)
+    }
+
+    @Test
+    fun `a media id that is not a keyword sends nothing`() {
+        // PWG 5101.1 5.1.1: a custom size is custom_<size-name>_<w>x<h><unit>. Bare dimensions after
+        // custom_ are not a name the grammar produces, so the job asks for no size at all instead of
+        // sending something no printer accepts.
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = basePayload(copies = 1),
+                colorMode = null,
+                duplexMode = null,
+                paperSize = PaperSize.UNKNOWN,
+                mediaSizeId = "custom_100x150mm",
+                orientation = null
+            )
+        )
+        assertEquals("", plan.effectivePayload.paperSizeWire)
+    }
+
+    @Test
+    fun `a named size clears the preset keyword it replaces`() {
+        // The dialog's answer replaces the preset's, wire included: a preset that carried a keyword
+        // must not survive a dialog that chose A4, or the printer would be asked for the preset's
+        // size while the dialog showed A4.
+        val base = basePayload(copies = 1).copy(paperSizeWire = "custom_max_18x36in")
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = base,
+                colorMode = null,
+                duplexMode = null,
+                paperSize = PaperSize.A4,
+                mediaSizeId = "iso_a4_210x297mm",
+                orientation = null
+            )
+        )
+        assertEquals(PaperSize.A4, plan.effectivePayload.paperSize)
+        assertEquals("", plan.effectivePayload.paperSizeWire)
+    }
+
+    @Test
+    fun `a dialog that chose no size leaves the preset answer standing`() {
+        val base = basePayload(copies = 1).copy(paperSizeWire = "iso_a4_210x297mm")
+        val plan = planFor(
+            PrintServiceMapping.printServicePayload(
+                base = base,
+                colorMode = null,
+                duplexMode = null,
+                paperSize = null,
+                mediaSizeId = null,
+                orientation = null
+            )
+        )
+        assertEquals(PaperSize.A4, plan.effectivePayload.paperSize)
+        assertEquals("iso_a4_210x297mm", plan.effectivePayload.paperSizeWire)
     }
 }
 

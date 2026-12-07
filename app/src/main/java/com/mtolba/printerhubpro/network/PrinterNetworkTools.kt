@@ -1737,30 +1737,52 @@ object PrinterNetworkTools {
     internal fun buildPjlPrefix(payload: PrintPayload, language: DocumentLanguage): ByteArray {
         // 6.13-6.18: PJL's own tokens, from the keyword the user chose. The enum fallback keeps a
         // preset or an older record sending exactly what it sent before.
-        val tray = when (
-            payload.paperSourceWire.trim().ifEmpty {
-                com.mtolba.printerhubpro.printing.PaperSourceCatalog.pjlToken(payload.paperSource)
-            }
-        ) {
-            "tray-1" -> "TRAY1"
-            "tray-2" -> "TRAY2"
+        val trayKeyword = payload.paperSourceWire.trim().ifEmpty {
+            com.mtolba.printerhubpro.printing.PaperSourceCatalog.pjlToken(payload.paperSource)
+        }
+        // 6.13-6.18: PJL's own names for the sources it has. Empty means NO MEDIASOURCE line at all:
+        // "AUTO" is a decision to let the printer choose, and nobody made it - the same rule the IPP
+        // path follows for a blank media-source. A source this table has no name for (a printer's
+        // fourth tray, say) is left out rather than replaced by AUTO, which would silently send a
+        // different tray from the one the user chose.
+        val tray = when {
+            trayKeyword == "tray-1" -> "TRAY1"
+            trayKeyword == "tray-2" -> "TRAY2"
             // The stored token is "multipurpose"; the keyword a user's choice now carries is
             // "by-pass-tray". Both select the same PJL command.
-            "multipurpose", "by-pass-tray" -> "MPTRAY"
-            "manual" -> "MANUAL"
-            "tray-3" -> "TRAY3"
-            "roll" -> "ROLL"
-            else -> "AUTO"
+            trayKeyword == "multipurpose" || trayKeyword == "by-pass-tray" -> "MPTRAY"
+            trayKeyword == "manual" -> "MANUAL"
+            trayKeyword == "tray-3" -> "TRAY3"
+            // The picker's roll wire value is the registry's roll-1 (PWG 5101.1-2023 Table 10); PJL's
+            // own name for the feed is ROLL. Any roll-N selects it.
+            trayKeyword.startsWith("roll") -> "ROLL"
+            else -> ""
         }
-        val orientation = when (payload.orientation) {
-            PageOrientation.PORTRAIT -> "PORTRAIT"
-            PageOrientation.LANDSCAPE -> "LANDSCAPE"
-        }
+        // 6.20: the orientation the sheet asked for, or nothing. [PrintPayload.orientationWire] is blank
+        // when nobody chose, and PORTRAIT is the setup default rather than a decision - the IPP path
+        // already reads it that way (see that field's own doc). Forcing ORIENTATION=PORTRAIT here
+        // overrode the printer's panel setting and turned landscape documents sideways on the one
+        // transport that frames every job this app sends.
+        val orientation = PageOrientation.values()
+            .firstOrNull { it.name == payload.orientationWire.trim().uppercase() }
+            ?.name
+            .orEmpty()
         val paper = when (payload.paperSize) {
             PaperSize.A4 -> "A4"
+            PaperSize.A3 -> "A3"
+            PaperSize.A5 -> "A5"
+            // PJL's PAPER values are an enumerated set and printers disagree about A6, JISB5 and the
+            // ledger/tabloid names. The token is sent anyway: a device that does not know it falls
+            // back to its own default, which is exactly what sending nothing would have done, so the
+            // two failure modes are the same and one of them sometimes works. Do not remove it as a
+            // guess.
+            PaperSize.A6 -> "A6"
+            PaperSize.B5 -> "B5"
+            PaperSize.JIS_B5 -> "JISB5"
             PaperSize.LETTER -> "LETTER"
             PaperSize.LEGAL -> "LEGAL"
-            PaperSize.A5 -> "A5"
+            PaperSize.LEDGER -> "LEDGER"
+            PaperSize.TABLOID -> "TABLOID"
             PaperSize.UNKNOWN -> ""
         }
         val quality = when (payload.quality) {
@@ -1783,11 +1805,13 @@ object PrinterNetworkTools {
         val builder = StringBuilder()
         builder.append("\u001B%-12345X@PJL JOB NAME=\"TolbaPrint\"\r\n")
         builder.append("@PJL SET COPIES=${payload.copies.coerceAtLeast(1)}\r\n")
-        builder.append("@PJL SET ORIENTATION=$orientation\r\n")
+        // UNKNOWN and unchosen: the whole line is left out, never sent with an empty value and never
+        // filled in with the setup default.
+        if (orientation.isNotEmpty()) builder.append("@PJL SET ORIENTATION=$orientation\r\n")
         // UNKNOWN: the whole line is left out, never sent with an empty value.
         if (paper.isNotEmpty()) builder.append("@PJL SET PAPER=$paper\r\n")
         if (quality.isNotEmpty()) builder.append("@PJL SET RESOLUTION=$quality\r\n")
-        builder.append("@PJL SET MEDIASOURCE=$tray\r\n")
+        if (tray.isNotEmpty()) builder.append("@PJL SET MEDIASOURCE=$tray\r\n")
         builder.append(duplex)
         builder.append(color)
         when (language) {

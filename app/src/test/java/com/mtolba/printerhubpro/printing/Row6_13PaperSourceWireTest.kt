@@ -42,10 +42,8 @@ class Row6_13PaperSourceWireTest {
         margins = "Normal"
     )
 
-    private fun json(vararg trays: String): String = """{"inputTrays":[${trays.joinToString(",")}]}"""
-
-    private fun tray(id: String, kind: String, name: String = id): String =
-        """{"id":"$id","name":"$name","kind":"$kind"}"""
+    /** What TruthfulStateEngine writes: the printer's own media-source keywords, as strings. */
+    private fun json(vararg keywords: String): String = """{"trays":[${keywords.joinToString(",")}]}"""
 
     private fun support(tray: OptionAvailability) = PrintOptionSupport(
         copies = OptionAvailability.AVAILABLE,
@@ -70,7 +68,7 @@ class Row6_13PaperSourceWireTest {
 
     @Test
     fun `a manual feed the printer reported is sent as manual and never as multipurpose`() {
-        val report = json(tray("manual", "manual"), tray("tray-1", "tray-1"))
+        val report = json("manual", "tray-1")
         val choice = PaperSourceCatalog.resolve("manual", report, "")
         assertEquals("manual", choice?.wire)
         assertEquals("manual", choice!!.wire)
@@ -78,7 +76,7 @@ class Row6_13PaperSourceWireTest {
 
     @Test
     fun `a third tray the printer reported survives from the report to the plan`() {
-        val report = json(tray("tray-1", "tray-1"), tray("tray-2", "tray-2"), tray("tray-3", "tray-3"))
+        val report = json("tray-1", "tray-2", "tray-3")
         val choice = PaperSourceCatalog.resolve("tray-3", report, "")
         assertEquals("tray-3", choice?.wire)
         // The enum cannot hold a third tray, and that projection must not be what is sent.
@@ -137,7 +135,7 @@ class Row6_13PaperSourceWireTest {
     fun `a keyword the printer no longer lists is kept rather than replaced`() {
         // The draft was made when the printer reported a manual feed. It does not now. The choice
         // stays a labelled request instead of becoming the automatic source without a word.
-        val choice = PaperSourceCatalog.resolve("manual", json(tray("tray-1", "tray-1")), "")
+        val choice = PaperSourceCatalog.resolve("manual", json("tray-1"), "")
         assertEquals("manual", choice?.wire)
         assertEquals("تغذية يدوية", choice?.label)
     }

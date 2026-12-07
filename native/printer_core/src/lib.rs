@@ -95,7 +95,6 @@ use ipp::{
     get_printer_attributes, ipp_error_keyword_from_failure_text, job_state_name,
     last_seen_tls_fingerprint, layout_capabilities_from, print_job, pull_print_support, release_job,
     secure_print_capabilities_from, set_ipp_credentials, set_tls_pin, IppEndpointInput,
-    IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
@@ -1053,10 +1052,27 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             allow_self_signed_tls != 0,
         );
         let payload = load_binary(env, payload);
-        let job_options =
-            serde_json::from_str::<IppJobOptions>(&to_rust_string(env, job_options_json))
-                .unwrap_or_default();
         let trace_id = to_rust_string(env, request_trace_id);
+        // Spec: an option set that does not parse is refused, never replaced by the defaults.
+        // The defaults drop the user's media, sides and colour and clear the secure-print PIN.
+        let job_options =
+            match ipp::parse_job_options(&to_rust_string(env, job_options_json)) {
+                Ok(options) => options,
+                Err(error) => {
+                    let refused =
+                        ipp::job_options_refusal("Print-Job", input, &trace_id, &error);
+                    let json = serde_json::to_string(&refused).unwrap_or_else(|_| {
+                        safe_json_string(json!({
+                            "ok": false,
+                            "operation": "Print-Job",
+                            "classification": "Unsupported",
+                            "reason": "INVALID_JOB_OPTIONS",
+                            "error": "The job options could not be read, so nothing was sent."
+                        }))
+                    });
+                    return env.new_string(json).unwrap().into_raw();
+                }
+            };
         let result = print_job(
             input,
             &to_rust_string(env, document_name),

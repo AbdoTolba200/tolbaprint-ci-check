@@ -1,8 +1,10 @@
 package com.mtolba.printerhubpro.service
 
+import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +59,36 @@ class Row6_3MediaSizeWideningTest {
     fun `a keyword that says nothing about its size is not advertised`() {
         val json = """{"ippMediaKeywordsReported":["custom-media","iso_a4_210x297mm"]}"""
         assertEquals(listOf("iso_a4_210x297mm"), PrintServiceMapping.advertisedMediaSizeTokens(printer(json)))
+    }
+
+    @Test
+    fun `every advertised size comes home as a size, named or carried as its own keyword`() {
+        // The rule behind the widening: the dialog's answer comes home through
+        // mapFrameworkMediaSizeId, and null there is read as "the dialog did not specify", so an
+        // offered size must never come home as null. A size the enum can name comes home as that
+        // name; one it cannot (government letter, a custom width) comes home as UNKNOWN and travels
+        // as the printer's own keyword in PrintPayload.paperSizeWire.
+        val json = """{"ippMediaKeywordsReported":["iso_a4_210x297mm","na_letter_8.5x11in","na_legal_8.5x14in","iso_a5_148x210mm","iso_a3_297x420mm","iso_b5_176x250mm","na_ledger_11x17in","na_govt-letter_8x10.5in","custom_max_18x36in","custom_100x150mm"]}"""
+        val tokens = PrintServiceMapping.advertisedMediaSizeTokens(printer(json))
+        // Nine of the ten: the bare "custom_100x150mm" is not a name PWG 5101.1 5.1.1 produces, so
+        // the job cannot ask for it and the dialog is not offered it.
+        assertEquals(9, tokens.size)
+        for (token in tokens) {
+            assertNotNull(
+                "$token is offered to the dialog but comes home as no size at all",
+                PrintServiceMapping.mapFrameworkMediaSizeId(token)
+            )
+        }
+        assertEquals(PaperSize.A4, PrintServiceMapping.mapFrameworkMediaSizeId("iso_a4_210x297mm"))
+        assertEquals(PaperSize.A3, PrintServiceMapping.mapFrameworkMediaSizeId("iso_a3_297x420mm"))
+        assertEquals(PaperSize.B5, PrintServiceMapping.mapFrameworkMediaSizeId("iso_b5_176x250mm"))
+        assertEquals(PaperSize.LEDGER, PrintServiceMapping.mapFrameworkMediaSizeId("na_ledger_11x17in"))
+        // Government letter is 8x10.5in, a PWG size of its own, and is never sent as 8.5x11in.
+        assertEquals(PaperSize.UNKNOWN, PrintServiceMapping.mapFrameworkMediaSizeId("na_govt-letter_8x10.5in"))
+        assertEquals(PaperSize.UNKNOWN, PrintServiceMapping.mapFrameworkMediaSizeId("custom_max_18x36in"))
+        // A custom size with no size-name part is not a keyword, so it is not offered and not sent.
+        assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId("custom_100x150mm"))
+        assertFalse(tokens.contains("custom_100x150mm"))
     }
 
     @Test

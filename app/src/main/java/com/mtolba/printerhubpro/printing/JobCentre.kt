@@ -143,7 +143,7 @@ object JobCentre {
             j.lifecycleState, r.phase.name, r.confirmation.name,
             j.progressPercent.toString(), j.truthfulEstimate.toString(), j.traceId, j.ippJobId?.toString().orEmpty(), j.statusSource,
             j.submittedAt.toString(), j.completedAt.toString(), j.message, j.createdAt.toString(), j.fileType, j.copies.toString(),
-            j.durationMs.toString(), j.fileSizeBytes.toString(), j.pageCount.toString(), j.confirmedPages?.toString().orEmpty(),
+            j.durationMs.toString(), j.fileSizeBytes.toString(), j.pageCount.takeIf { it > 0 }?.toString().orEmpty(), j.confirmedPages?.toString().orEmpty(),
             j.paperSize.orEmpty(), j.colorMode.orEmpty(), j.duplex?.toString().orEmpty(), j.presetName, j.retried.toString(),
             j.pageRange, j.scalingMode, j.targetGroup
         )

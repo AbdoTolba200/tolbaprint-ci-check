@@ -1092,6 +1092,36 @@ pub fn pull_print_support(attributes_json: &str) -> String {
     .to_string()
 }
 
+/// Spec: one rule for a job option set the engine cannot read. A malformed set is refused before
+/// anything is sent. The default set is not a harmless fallback here: it drops the media, sides,
+/// colour, scaling and page range the user chose and clears the secure-print PIN, so a job the
+/// user asked to hold with a password would print openly on the first sheet through the tray.
+///
+/// An empty or blank string is not malformed: it is "no options", which is the default set, and
+/// that is what the caller sends when the user changed nothing.
+pub fn parse_job_options(json: &str) -> Result<IppJobOptions, String> {
+    if json.trim().is_empty() {
+        return Ok(IppJobOptions::default());
+    }
+    serde_json::from_str::<IppJobOptions>(json)
+        .map_err(|error| format!("The job options could not be read, so nothing was sent: {error}"))
+}
+
+/// The result for a job refused because its options could not be read: ok=false, outcome failed,
+/// nothing written to the printer. Same shape as every other pre-send refusal, with its own
+/// reason so the caller can tell "we refused this" from "the printer refused it".
+pub fn job_options_refusal(
+    operation: &str,
+    input: IppEndpointInput,
+    trace_request_id: &str,
+    error: &str,
+) -> IppOperationResult {
+    let mut result = base_result(operation, &input, trace_request_id);
+    result.reason = "INVALID_JOB_OPTIONS".to_string();
+    result.error = error.to_string();
+    result
+}
+
 pub fn print_job(
     input: IppEndpointInput,
     document_name: &str,
@@ -1962,6 +1992,9 @@ pub struct JobAttributePlanInput {
     /// Set only when the caller overrides the payload's own count.
     pub copies_override: Option<i32>,
     pub paper_size: String,
+    /// The printer's own self-describing media size the caller already holds, if any. Non-empty
+    /// wins over `paper_size`, exactly as `paper_source_wire` wins for the source.
+    pub paper_size_wire: String,
     pub paper_source: String,
     pub paper_source_wire: String,
     pub duplex_mode: String,
@@ -2019,12 +2052,101 @@ pub struct JobAttributePlan {
     pub attribute_checks: Vec<AttributeCheck>,
 }
 
+/// PWG 5101.1-2023 (cs-pwgmsn21-20230915) 5.1.9: the self-describing media size names this
+/// engine knows. Table 3 (North American sheet sizes) gives na_letter_8.5x11in,
+/// na_legal_8.5x14in, na_ledger_11x17in and na_govt-letter_8x10in; Table 5 (ISO) gives the
+/// iso_ names; Table 7 (Japanese) gives jis_b5_182x257mm. Each spelling was checked against
+/// PWG's published strings file, ftp.pwg.org/pub/pwg/ipp/examples/ipp.strings, which lists it
+/// as `media.<name>`.
+const REGISTRY_MEDIA_SIZES: [&str; 10] = [
+    "iso_a3_297x420mm",
+    "iso_a4_210x297mm",
+    "iso_a5_148x210mm",
+    "iso_a6_105x148mm",
+    "iso_b5_176x250mm",
+    "jis_b5_182x257mm",
+    "na_letter_8.5x11in",
+    "na_legal_8.5x14in",
+    "na_ledger_11x17in",
+    "na_govt-letter_8x10in",
+];
+
+/// PWG 5101.1-2023 5.1.1 ABNF, the "custom" class only:
+/// `media-size-name = class "_" size-name "_" width-dim "x" length-dim ("in" / "mm")`,
+/// `base-name = ( ALPHA / DIGIT ) *( ALPHA / DIGIT / "-" / "." )`, `dim = integer-part
+/// [fraction-part]`. A size name with no size-name part, such as "custom_210x297mm", is not a
+/// name this ABNF produces, so it is not invented here.
+fn is_custom_media_size(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("custom_") else {
+        return false;
+    };
+    let Some((size_name, dims)) = rest.rsplit_once('_') else {
+        return false;
+    };
+    let base_ok = size_name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && size_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    if !base_ok {
+        return false;
+    }
+    let dims = match dims.strip_suffix("mm").or_else(|| dims.strip_suffix("in")) {
+        Some(dims) => dims,
+        None => return false,
+    };
+    let Some((width, length)) = dims.split_once('x') else {
+        return false;
+    };
+    is_dimension(width) && (is_dimension(length) || length == "0")
+}
+
+/// `dim = integer-part [fraction-part] / "0" fraction-part`: digits, optionally a decimal part.
+fn is_dimension(text: &str) -> bool {
+    let (integer, fraction) = match text.split_once('.') {
+        Some((integer, fraction)) => (integer, Some(fraction)),
+        None => (text, None),
+    };
+    let integer_ok = !integer.is_empty() && integer.chars().all(|c| c.is_ascii_digit());
+    match fraction {
+        None => integer_ok && integer != "0",
+        Some(fraction) => {
+            integer_ok
+                && !fraction.is_empty()
+                && fraction.chars().all(|c| c.is_ascii_digit())
+                && !fraction.ends_with('0')
+        }
+    }
+}
+
+/// The media size keyword for the app's own size id, and for a registry name handed over as-is.
+/// The table is the fallback: a caller that already holds the printer's self-describing name
+/// sends that instead (see `paper_size_wire` in the plan input), so nothing is guessed here.
 fn plan_keyword_media(paper_size: &str) -> String {
-    match paper_size {
+    let name = paper_size.trim();
+    if name.is_empty() {
+        return String::new();
+    }
+    let lower = name.to_ascii_lowercase();
+    if REGISTRY_MEDIA_SIZES.contains(&lower.as_str()) || is_custom_media_size(&lower) {
+        return lower;
+    }
+    match name.to_ascii_uppercase().as_str() {
+        "A3" => "iso_a3_297x420mm",
         "A4" => "iso_a4_210x297mm",
+        "A5" => "iso_a5_148x210mm",
+        "A6" => "iso_a6_105x148mm",
+        "B5" => "iso_b5_176x250mm",
+        "JIS_B5" | "JISB5" => "jis_b5_182x257mm",
         "LETTER" => "na_letter_8.5x11in",
         "LEGAL" => "na_legal_8.5x14in",
-        "A5" => "iso_a5_148x210mm",
+        // Tabloid and ledger are one registry size under one name: 5101.1-2023 Table 3 gives the
+        // "tabloid" row the self-describing name na_ledger_11x17in, and there is no na_tabloid_*.
+        "LEDGER" | "TABLOID" => "na_ledger_11x17in",
+        // Table 3's government-letter row is na_govt-letter_8x10in.
+        "GOVT_LETTER" | "GOVT-LETTER" | "GOVERNMENT_LETTER" => "na_govt-letter_8x10in",
         // UNKNOWN, and any name this engine has no keyword for: no media attribute, and the
         // printer decides. An unrecognised name is not evidence of a size.
         _ => "",
@@ -2078,8 +2200,10 @@ fn plan_quality_number(quality: &str) -> i32 {
     }
 }
 
-/// P-2 (RFC 8011 5.3.6): landscape is enum 3 and portrait enum 4. The reverse variants (5/6)
-/// are never claimed, so an unmapped token is omitted and the printer's default applies.
+/// P-2 (RFC 8011 5.3.6 orientation-requested): portrait is enum 3, landscape is enum 4,
+/// reverse-portrait is 5 and reverse-landscape is 6. The encoder below only produces the tokens
+/// "portrait" and "landscape"; the reverse variants are never claimed, so an unmapped token is
+/// omitted and the printer's default applies.
 fn plan_keyword_orientation(orientation: &str) -> String {
     match orientation {
         "LANDSCAPE" => "landscape",
@@ -2089,19 +2213,47 @@ fn plan_keyword_orientation(orientation: &str) -> String {
     .to_string()
 }
 
-/// P-3 (PWG 5100.13 media-type keywords). Anything unknown or Auto stays blank so the attribute
-/// is omitted and the printer's default media type applies.
+/// P-3 (PWG 5101.1-2023 media-type names). The picker hands over the printer's own
+/// `media-type-supported` keyword, so a registered name is sent unchanged; the app's short words
+/// stay as aliases for any caller that still sends them. Anything unknown or Auto stays blank so
+/// the attribute is omitted and the printer's default media type applies.
+///
+/// The list is the vocabulary `capabilities/ipp_extractor.rs` reads back, so a keyword this
+/// function sends is one the app can recognise in the printer's report. That includes the three
+/// prefix families the reader accepts: a variant name it recognises must not be dropped here.
 fn plan_keyword_media_type(media_type: &str) -> String {
-    match media_type.trim().to_lowercase().as_str() {
-        "plain" => "stationery",
-        "photo" => "photographic",
-        "labels" => "labels",
-        "envelope" => "envelope",
-        "transparency" => "transparency",
-        "thick" | "heavy" => "stationery-heavy",
-        _ => "",
+    let keyword = media_type.trim().to_lowercase();
+    match keyword.as_str() {
+        // The app's own words.
+        "plain" => "stationery".to_string(),
+        "photo" => "photographic".to_string(),
+        "thick" | "heavy" => "stationery-heavyweight".to_string(),
+        // PWG 5101.1-2023 names, sent exactly as the printer reported them.
+        "stationery"
+        | "stationery-letterhead"
+        | "stationery-preprinted"
+        | "stationery-prepunched"
+        | "stationery-colored"
+        | "stationery-heavyweight"
+        | "stationery-lightweight"
+        | "photographic"
+        | "photographic-glossy"
+        | "photographic-high-gloss"
+        | "photographic-matte"
+        | "cardstock"
+        | "labels"
+        | "envelope"
+        | "transparency" => keyword,
+        // The prefix families the reader accepts verbatim, so a printer that names its own
+        // variant ("envelope-dl", "labels-jis", "cardstock-letter") is sent back its own word.
+        other if other.starts_with("cardstock-")
+            || other.starts_with("envelope-")
+            || other.starts_with("labels-") =>
+        {
+            keyword
+        }
+        _ => String::new(),
     }
-    .to_string()
 }
 
 /// What the user's pick means as a device keyword, before anything is known about the device.
@@ -2163,7 +2315,15 @@ fn resolve_plan_keyword(
 
 /// Builds the IPP job-template attribute plan from a normalized payload.
 pub fn build_job_attribute_plan(input: &JobAttributePlanInput) -> JobAttributePlan {
-    let media_keyword = plan_keyword_media(&input.paper_size);
+    // The wire value the user's choice already carries wins, for the size as for the source: a
+    // caller holding the printer's own self-describing name is not second-guessed by the table,
+    // which is the fallback for the paths that have only the app's own size id.
+    let trimmed_size_wire = input.paper_size_wire.trim();
+    let media_keyword = if trimmed_size_wire.is_empty() {
+        plan_keyword_media(&input.paper_size)
+    } else {
+        trimmed_size_wire.to_string()
+    };
     // The wire value the user's choice already carries wins; the enum fallback is for the paths
     // that have no printer report to read (a preset, a reprint of an older record).
     let trimmed_wire = input.paper_source_wire.trim();
@@ -3773,6 +3933,12 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
         let parsed_name = String::from_utf8_lossy(&body[index..index + name_len]).to_string();
         index += name_len;
 
+        // The name length was bounds-checked above; the value length that follows the name was
+        // read unchecked, so a reply whose name ends at the end of the buffer indexed past the
+        // slice and panicked the engine mid-send. Every neighbouring branch returns Err.
+        if index + 2 > body.len() {
+            return Err("Truncated IPP attribute value length.".to_string());
+        }
         let value_len = u16::from_be_bytes([body[index], body[index + 1]]) as usize;
         index += 2;
         if index + value_len > body.len() {
@@ -3791,10 +3957,15 @@ fn parse_ipp_response(body: &[u8]) -> Result<ParsedIppResponse, String> {
         }
 
         let value = decode_ipp_value(tag, value_bytes);
-        if name.eq_ignore_ascii_case("job-id") {
+        // RFC 8011 5.3.7: job-state is an enum and job-id an integer. Read by tag, not by name:
+        // a device that answers job-state as text ("completed") had the bytes of the word read as
+        // an int32, which reported 1702126948 as the job's state. Integer is accepted for
+        // job-state as well, because devices in the field send it that way.
+        let numeric_tag = tag == TAG_INTEGER || tag == TAG_ENUM;
+        if numeric_tag && name.eq_ignore_ascii_case("job-id") {
             job_id = parse_int(value_bytes).unwrap_or(job_id);
         }
-        if name.eq_ignore_ascii_case("job-state") {
+        if numeric_tag && name.eq_ignore_ascii_case("job-state") {
             job_state = parse_int(value_bytes).unwrap_or(job_state);
         }
         if name.eq_ignore_ascii_case("media-ready") && !value.trim().is_empty() {
@@ -3922,9 +4093,9 @@ fn group_tag_name(tag: u8) -> &'static str {
 
 fn decode_ipp_value(tag: u8, value: &[u8]) -> String {
     match tag {
-        TAG_INTEGER | TAG_ENUM => parse_int(value)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "0".to_string()),
+        // A zero-length integer carries no value: the device sent none, so none is reported.
+        // "0" was a number the device never gave, and every reader downstream believed it.
+        TAG_INTEGER | TAG_ENUM => parse_int(value).map(|v| v.to_string()).unwrap_or_default(),
         TAG_RANGE_OF_INTEGER => parse_range_of_integer(value),
         TAG_RESOLUTION => parse_resolution(value),
         TAG_BOOLEAN => {
@@ -4106,6 +4277,7 @@ mod tests {
             copies: 1,
             copies_override: None,
             paper_size: "A4".to_string(),
+            paper_size_wire: String::new(),
             paper_source: "TRAY1".to_string(),
             paper_source_wire: String::new(),
             duplex_mode: "AUTO".to_string(),
@@ -4321,7 +4493,13 @@ mod tests {
 
     #[test]
     fn the_scaling_ladder_is_the_apps_own_table() {
-        // (TransportOwnershipScalingTest, all seven methods, with their literals.)
+        // (TransportOwnershipScalingTest, all seven methods, with their literals.) This test is
+        // now only the device that reports nothing: that mapping is the app's own table, and it
+        // is the one thing here that is not read off the printer. The cases below that do read
+        // the printer's report moved to
+        // `the_users_scaling_choice_is_sent_even_when_the_printer_does_not_list_it`, because
+        // their rule is not "this table" - it is "the user's choice goes out and the device
+        // answers for it".
         let plan = |scaling: &str, reported: Option<Vec<String>>| {
             let mut input = plan_input();
             input.scaling_mode = scaling.to_string();
@@ -4334,6 +4512,20 @@ mod tests {
         assert_eq!(plan("Actual size", None).print_scaling, "none");
         assert_eq!(plan("", None).print_scaling, "");
         assert!(plan("Fit to page", None).scaling_note.is_empty());
+    }
+
+    #[test]
+    fn the_users_scaling_choice_is_sent_even_when_the_printer_does_not_list_it() {
+        // The rule the ladder ends at: a reported list is the printer's preference, not its
+        // permission. A mode it does not list is still sent, and the note says so, because a
+        // device that refuses it answers in the job result - a better outcome than a print made
+        // at a scale the user did not choose.
+        let plan = |scaling: &str, reported: Option<Vec<String>>| {
+            let mut input = plan_input();
+            input.scaling_mode = scaling.to_string();
+            input.reported_scalings = reported;
+            build_job_attribute_plan(&input)
+        };
         // The printer's own word, and its own spelling.
         let reported = Some(vec!["fit".into(), "fill".into(), "none".into()]);
         assert_eq!(plan("Fit to page", reported.clone()).print_scaling, "fit");
@@ -4348,11 +4540,14 @@ mod tests {
         let substituted_fill = plan("Fill", Some(vec!["auto".into()]));
         assert_eq!(substituted_fill.print_scaling, "auto");
         assert!(substituted_fill.scaling_note.contains("fill"));
-        // Neither the mode nor auto: no attribute, and the reason is recorded.
-        let none_sent = plan("Fit to page", Some(vec!["fill".into(), "none".into()]));
-        assert_eq!(none_sent.print_scaling, "");
-        assert!(!none_sent.scaling_note.is_empty());
-        assert!(none_sent.scaling_note.contains("fit"));
+        // Neither the mode nor auto: the user's choice is still sent, and the reason is recorded.
+        // This case asserted "" until the F3 correction; that assertion was the old rule, not a
+        // witness to the new one.
+        let sent_anyway = plan("Fit to page", Some(vec!["fill".into(), "none".into()]));
+        assert_eq!(sent_anyway.print_scaling, "fit");
+        assert!(!sent_anyway.scaling_note.is_empty());
+        assert!(sent_anyway.scaling_note.contains("fit"));
+        assert!(sent_anyway.scaling_note.contains("fill,none"));
         assert_eq!(plan("Fill", Some(vec!["fill".into(), "none".into()])).print_scaling, "fill");
         // Nothing chosen sends nothing whatever the printer reports.
         assert_eq!(plan("", Some(vec!["fit".into(), "auto".into()])).print_scaling, "");
@@ -6731,5 +6926,72 @@ mod cert_expiry_tests {
             guard.insert(key, "2999-01-01T00:00:00+00:00".to_string());
         }
         assert_eq!(last_seen_tls_expired("expiry-recorded.local", 443), Some(false));
+    }
+}
+
+#[cfg(test)]
+mod malformed_reply_tests {
+    use super::*;
+
+    /// One attribute: header, group, tag, name, then whatever follows the name. A device that
+    /// cuts its reply short can cut it anywhere after the name, so every such point must be Err.
+    fn reply_after_name(name: &str, tag: u8, tail: &[u8]) -> Vec<u8> {
+        let mut body = vec![0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07];
+        body.push(TAG_OPERATION_ATTRIBUTES);
+        body.push(tag);
+        body.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        body.extend_from_slice(name.as_bytes());
+        body.extend_from_slice(tail);
+        body
+    }
+
+    fn reply_with(name: &str, tag: u8, value: &[u8]) -> Vec<u8> {
+        let mut tail = Vec::new();
+        tail.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        tail.extend_from_slice(value);
+        reply_after_name(name, tag, &tail)
+    }
+
+    #[test]
+    fn a_reply_truncated_inside_an_attribute_is_an_error_not_a_panic() {
+        // The name ends exactly at the end of the buffer, so the value length that follows it is
+        // not there. The name length was bounds-checked; the value length was read unchecked.
+        let reply = reply_after_name("job-state", TAG_ENUM, &[]);
+        let parsed = parse_ipp_response(&reply);
+        assert!(
+            parsed.is_err(),
+            "a reply truncated inside an attribute parsed as a complete reply"
+        );
+    }
+
+    #[test]
+    fn a_reply_truncated_inside_a_value_is_an_error() {
+        // The neighbouring branch: the value length is there, the value it promises is not.
+        let reply = reply_after_name("job-state", TAG_ENUM, &[0x00, 0x04, 0x00]);
+        assert!(parse_ipp_response(&reply).is_err());
+    }
+
+    #[test]
+    fn job_state_is_read_by_tag_not_out_of_text() {
+        // A device answering job-state as text: the bytes of "completed" read as an int32 are
+        // 1702126948, which is not a job state and was reported as one.
+        let reply = reply_with("job-state", TAG_TEXT_WITHOUT_LANGUAGE, b"completed");
+        let parsed = parse_ipp_response(&reply).expect("the reply is well formed");
+        assert_eq!(parsed.job_state, -1, "text was read as a job state");
+        // The enum form RFC 8011 5.3.7 defines is still read.
+        let reply = reply_with("job-state", TAG_ENUM, &5i32.to_be_bytes());
+        assert_eq!(parse_ipp_response(&reply).expect("well formed").job_state, 5);
+        // So is the integer tag, which some devices send instead of the enum.
+        let reply = reply_with("job-state", TAG_INTEGER, &9i32.to_be_bytes());
+        assert_eq!(parse_ipp_response(&reply).expect("well formed").job_state, 9);
+    }
+
+    #[test]
+    fn a_zero_length_integer_does_not_become_zero() {
+        // Nothing was sent, so nothing is reported: "0" is a value the device never gave.
+        assert_eq!(decode_ipp_value(TAG_INTEGER, &[]), "");
+        assert_eq!(decode_ipp_value(TAG_ENUM, &[]), "");
+        // A real value is unchanged.
+        assert_eq!(decode_ipp_value(TAG_ENUM, &5i32.to_be_bytes()), "5");
     }
 }

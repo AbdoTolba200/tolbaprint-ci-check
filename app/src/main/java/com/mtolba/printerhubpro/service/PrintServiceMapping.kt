@@ -3,7 +3,9 @@ package com.mtolba.printerhubpro.service
 import android.print.PrintAttributes
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PageOrientation
 import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 
@@ -40,8 +42,13 @@ object PrintServiceMapping {
      */
     const val SESSION_REFRESH_DEBOUNCE_MS: Long = 500L
 
-    /** Canonical paper-size tokens persisted in PrinterDevice.supportedPaperSizes. */
-    val KNOWN_PAPER_SIZE_TOKENS = listOf("A4", "LETTER", "LEGAL", "A5")
+    /**
+     * Canonical paper-size tokens persisted in PrinterDevice.supportedPaperSizes: every size the
+     * enum can name. Derived rather than listed, so widening [PaperSize] cannot leave this list
+     * behind and quietly drop a size a stored row already carries.
+     */
+    val KNOWN_PAPER_SIZE_TOKENS: List<String> =
+        PaperSize.entries.filter { it != PaperSize.UNKNOWN }.map { it.name }
 
     /**
      * Eligibility predicate for offering a saved printer as READY in the system print
@@ -107,13 +114,21 @@ object PrintServiceMapping {
      * back to its four canonical names, so an existing printer keeps exactly what it had and no
      * stored row is rewritten. A keyword that cannot be resolved to a framework size is dropped
      * rather than replaced with a guess.
+     *
+     * A keyword the job cannot carry back is dropped for the same reason: the dialog's answer comes
+     * home through [mapFrameworkMediaSizeId], and an id that maps to null is read by the caller as
+     * "the dialog did not specify", so the job would go out at the row's stored default while the
+     * dialog showed the user a size that was never sent. Both filters are the same rule - the dialog
+     * may only offer what the send can honour - and a keyword that resolves to a size passes both,
+     * because the job carries it as the printer's own keyword.
      */
     fun advertisedMediaSizeTokens(printer: PrinterDevice): List<String> {
         val reported = com.mtolba.printerhubpro.printing.ReportedMediaSizes
             .storedKeywords(printer.capabilitiesJson)
         if (reported != null) {
             return reported.filter {
-                com.mtolba.printerhubpro.printing.ReportedMediaSizes.resolve(it) != null
+                com.mtolba.printerhubpro.printing.ReportedMediaSizes.resolve(it) != null &&
+                    mapFrameworkMediaSizeId(it) != null
             }
         }
         return parsePaperSizeTokens(printer.supportedPaperSizes)
@@ -357,19 +372,106 @@ object PrintServiceMapping {
     // itself, so the backend must not second-guess it.
 
     /**
-     * Framework MediaSize ids are free-form ("iso_a4_210x297mm", "na_letter_8.5x11in"...).
-     * Only sizes TolbaPrint's PaperSize enum actually models are mapped; anything else
-     * returns null so the preset default stays (never an invented size).
+     * The media sizes this app can name, as the PWG prefix of their framework ids, one table read in
+     * both directions: [mapFrameworkMediaSizeId] reads the dialog's answer through these entries, and
+     * a keyword that matches none of them still round-trips as the printer's own keyword
+     * (PrintPayload.paperSizeWire) with [PaperSize.UNKNOWN] as its typed projection.
+     *
+     * What the table adds is a name: a job record and the app's own pickers can say "B5" instead of
+     * "some size the enum cannot say". A size missing here is not a size the dialog refuses to offer.
+     */
+    private val CARRYABLE_MEDIA_IDS: List<Pair<String, PaperSize>> = listOf(
+        "iso_a4" to PaperSize.A4,
+        "iso_a3" to PaperSize.A3,
+        "iso_a5" to PaperSize.A5,
+        "iso_a6" to PaperSize.A6,
+        "iso_b5" to PaperSize.B5,
+        "jis_b5" to PaperSize.JIS_B5,
+        "na_letter" to PaperSize.LETTER,
+        "na_legal" to PaperSize.LEGAL,
+        "na_ledger" to PaperSize.LEDGER,
+        "na_tabloid" to PaperSize.TABLOID
+    )
+
+    /**
+     * Framework MediaSize ids are free-form ("iso_a4_210x297mm", "na_letter_8.5x11in"...). Every id
+     * that names a size comes back non-null, so the caller can tell "the dialog did not specify"
+     * (null) from "the dialog chose a size": a named size maps to its enum value, and any other id
+     * that resolves to a size maps to [PaperSize.UNKNOWN], which is not a refusal - the keyword
+     * itself travels in PrintPayload.paperSizeWire and is what the printer receives.
+     *
+     * `na_govt-letter_8x10.5in` is its own PWG size and is not folded into LETTER: 8x10.5in sent as
+     * 8.5x11in is a different page. It resolves, so it round-trips as itself.
      */
     fun mapFrameworkMediaSizeId(mediaSizeId: String?): PaperSize? {
         val id = mediaSizeId?.trim()?.lowercase(java.util.Locale.US).orEmpty()
         if (id.isEmpty()) return null
-        return when {
-            id.startsWith("iso_a4") -> PaperSize.A4
-            id.startsWith("na_letter") || id.startsWith("na_govt-letter") -> PaperSize.LETTER
-            id.startsWith("na_legal") -> PaperSize.LEGAL
-            id.startsWith("iso_a5") -> PaperSize.A5
-            else -> null
-        }
+        CARRYABLE_MEDIA_IDS.firstOrNull { (prefix, _) -> id.startsWith(prefix) }?.let { return it.second }
+        // Unnamed but carryable: a size this enum has no word for. Not null, because the dialog did
+        // choose something and the job can carry it back as its own keyword.
+        return if (carryableMediaKeyword(id) != null) PaperSize.UNKNOWN else null
+    }
+
+    /**
+     * The keyword the job puts on the wire for a media id, or null when the engine's own registry
+     * table is the whole answer - which is every size [CARRYABLE_MEDIA_IDS] names, because that table
+     * knows the registry keyword for each of them.
+     *
+     * What is left are the sizes no enum can name, and the standard decides which of those may be
+     * sent at all (PWG 5101.1-2023 §5.1.1):
+     *  - a custom size is `custom_<size-name>_<w>x<h><unit>`, so bare dimensions after `custom_` are
+     *    not a name that grammar produces and nothing is sent for them. The standard's own examples
+     *    are `custom_max_18x36in` and `custom_min_2x3in`.
+     *  - a media keyword is self-describing, so a name with no dimensions in it is not a size a
+     *    printer can be asked for, and it is not sent either.
+     *  - there is no `na_tabloid` in the registry: the tabloid row's self-describing name is
+     *    `na_ledger_11x17in`, which is what the table answers for [PaperSize.TABLOID]. Sending
+     *    `na_tabloid_11x17in` would get the size ignored and the printer's default printed.
+     */
+    fun carryableMediaKeyword(mediaSizeId: String?): String? {
+        val id = mediaSizeId?.trim().orEmpty()
+        if (id.isEmpty()) return null
+        val lower = id.lowercase(java.util.Locale.US)
+        if (CARRYABLE_MEDIA_IDS.any { (prefix, _) -> lower.startsWith(prefix) }) return null
+        if (lower.startsWith("custom_")) return if (CUSTOM_WITH_NAME.matches(lower)) id else null
+        if (lower.none { it.isDigit() }) return null
+        return if (com.mtolba.printerhubpro.printing.ReportedMediaSizes.resolve(lower) != null) id else null
+    }
+
+    /** §5.1.1: `custom_<size-name>_<w>x<h><unit>`, with a non-empty size-name part. */
+    private val CUSTOM_WITH_NAME = Regex("""^custom_[^_]+_\d+(?:\.\d+)?x\d+(?:\.\d+)?(?:mm|in)$""")
+
+    /**
+     * The payload a PrintService job carries, given what the framework dialog actually chose.
+     *
+     * A null argument means the dialog did not specify that option, so the printer's stored preset
+     * stands in for it - except for the orientation, which the framework never reports at all: it
+     * renders the spool PDF in the chosen orientation before handing it over, so the pages are
+     * already laid out. [PrintPayload.orientationWire] is therefore blank unless the caller really
+     * has a chosen orientation, because a value there tells the printer to rotate pages the
+     * framework already placed. Blank is "nobody chose", not portrait, and it is what the app's own
+     * direct path sends (FlutterFrontendActivity: "an absent argument is not a portrait choice").
+     */
+    fun printServicePayload(
+        base: PrintPayload,
+        colorMode: ColorMode?,
+        duplexMode: DuplexMode?,
+        paperSize: PaperSize?,
+        mediaSizeId: String?,
+        orientation: PageOrientation?
+    ): PrintPayload {
+        val choseSize = !mediaSizeId.isNullOrBlank()
+        return base.copy(
+            colorMode = colorMode ?: base.colorMode,
+            duplexMode = duplexMode ?: base.duplexMode,
+            paperSize = paperSize ?: base.paperSize,
+            // A dialog that chose a size replaces the preset's answer, wire included: a size the enum
+            // can name goes out through the engine's registry table, one it cannot travels as its own
+            // keyword, and one that is not a keyword at all sends nothing. Only a dialog that chose
+            // nothing leaves the preset's keyword standing.
+            paperSizeWire = if (choseSize) carryableMediaKeyword(mediaSizeId).orEmpty() else base.paperSizeWire,
+            orientation = orientation ?: base.orientation,
+            orientationWire = orientation?.name.orEmpty()
+        )
     }
 }

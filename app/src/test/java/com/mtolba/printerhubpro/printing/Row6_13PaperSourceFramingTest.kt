@@ -67,9 +67,11 @@ class Row6_13PaperSourceFramingTest {
     }
 
     @Test
-    fun `an automatic source sends the automatic token and no escape`() {
+    fun `an automatic source sends no media-source line and no escape`() {
         val prefix = pcl("")
-        assertTrue(prefix.contains("@PJL SET MEDIASOURCE=AUTO\r\n"))
+        // 6.13: AUTO is the printer's own choice. Saying it out loud replaced whatever the panel was
+        // set to with a value nobody picked.
+        assertFalse(prefix.contains("@PJL SET MEDIASOURCE"))
         assertFalse(prefix.contains("\u001B&l"))
     }
 

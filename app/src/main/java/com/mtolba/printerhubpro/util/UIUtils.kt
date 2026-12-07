@@ -53,9 +53,15 @@ object UIUtils {
     fun getPaperSizeLabel(size: PaperSize): String {
         return when (size) {
             PaperSize.A4 -> "A4"
+            PaperSize.A3 -> "A3"
+            PaperSize.A5 -> "A5"
+            PaperSize.A6 -> "A6"
+            PaperSize.B5 -> "B5"
+            PaperSize.JIS_B5 -> "JIS B5"
             PaperSize.LETTER -> stringResource(R.string.print_size_letter)
             PaperSize.LEGAL -> stringResource(R.string.print_size_legal)
-            PaperSize.A5 -> "A5"
+            PaperSize.LEDGER -> size.label
+            PaperSize.TABLOID -> size.label
             PaperSize.UNKNOWN -> size.label
         }
     }

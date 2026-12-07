@@ -48,9 +48,15 @@ object AndroidPrintDispatcher {
         // invented to avoid it.
         val media: PrintAttributes.MediaSize? = when (payload.paperSize) {
             PaperSize.A4 -> PrintAttributes.MediaSize.ISO_A4
+            PaperSize.A3 -> PrintAttributes.MediaSize.ISO_A3
+            PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.A6 -> PrintAttributes.MediaSize.ISO_A6
+            PaperSize.B5 -> PrintAttributes.MediaSize.ISO_B5
+            PaperSize.JIS_B5 -> PrintAttributes.MediaSize.JIS_B5
             PaperSize.LETTER -> PrintAttributes.MediaSize.NA_LETTER
             PaperSize.LEGAL -> PrintAttributes.MediaSize.NA_LEGAL
-            PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.LEDGER -> PrintAttributes.MediaSize.NA_LEDGER
+            PaperSize.TABLOID -> PrintAttributes.MediaSize.NA_TABLOID
             PaperSize.UNKNOWN -> null
         }
         val resolutionDpi: Int? = when (payload.quality) {

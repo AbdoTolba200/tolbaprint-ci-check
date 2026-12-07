@@ -193,10 +193,31 @@ class PrintServiceMappingTest {
     }
 
     @Test
-    fun frameworkMediaSizeIdsMapOnlyToModeledSizes() {
+    fun frameworkMediaSizeIdsComeHomeAsASize() {
         assertEquals(
             com.mtolba.printerhubpro.model.PaperSize.A4,
             PrintServiceMapping.mapFrameworkMediaSizeId("iso_a4_210x297mm")
+        )
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.A3,
+            PrintServiceMapping.mapFrameworkMediaSizeId("iso_a3_297x420mm")
+        )
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.A5,
+            PrintServiceMapping.mapFrameworkMediaSizeId("iso_a5_148x210mm")
+        )
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.A6,
+            PrintServiceMapping.mapFrameworkMediaSizeId("iso_a6_105x148mm")
+        )
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.B5,
+            PrintServiceMapping.mapFrameworkMediaSizeId("iso_b5_176x250mm")
+        )
+        // JIS B5 is a different size from ISO B5, and its keyword says so.
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.JIS_B5,
+            PrintServiceMapping.mapFrameworkMediaSizeId("jis_b5_182x257mm")
         )
         assertEquals(
             com.mtolba.printerhubpro.model.PaperSize.LETTER,
@@ -207,12 +228,63 @@ class PrintServiceMappingTest {
             PrintServiceMapping.mapFrameworkMediaSizeId("na_legal_8.50x14.00in")
         )
         assertEquals(
-            com.mtolba.printerhubpro.model.PaperSize.A5,
-            PrintServiceMapping.mapFrameworkMediaSizeId("iso_a5_148x210mm")
+            com.mtolba.printerhubpro.model.PaperSize.LEDGER,
+            PrintServiceMapping.mapFrameworkMediaSizeId("na_ledger_11x17in")
         )
-        // Unmodeled sizes fall back to the preset default, never an invented size.
-        assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId("iso_b0_1000x1414mm"))
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.TABLOID,
+            PrintServiceMapping.mapFrameworkMediaSizeId("na_tabloid_11x17in")
+        )
+        // A size the enum has no name for still comes home as a size: UNKNOWN here says "the enum
+        // cannot name this", not "nobody chose". The keyword itself travels in paperSizeWire, so the
+        // job is asked for the size the dialog showed instead of the printer's default.
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.UNKNOWN,
+            PrintServiceMapping.mapFrameworkMediaSizeId("iso_b0_1000x1414mm")
+        )
+        // Government letter is 8x10.5in, a PWG size of its own: sent as 8.5x11in it is a different
+        // page, so it is not folded into LETTER.
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.UNKNOWN,
+            PrintServiceMapping.mapFrameworkMediaSizeId("na_govt-letter_8x10.5in")
+        )
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.UNKNOWN,
+            PrintServiceMapping.mapFrameworkMediaSizeId("custom_max_18x36in")
+        )
+        // The cases that stay null are ids that name no size this job can ask for, which is what
+        // "the dialog did not specify" looks like: a bare name, a name with no dimensions, and a
+        // custom size with no size-name part.
+        assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId("na_govt-letter"))
+        assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId("custom-media"))
+        assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId("custom_100x150mm"))
         assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId(null))
         assertEquals(null, PrintServiceMapping.mapFrameworkMediaSizeId(""))
+    }
+
+    @Test
+    fun carryableMediaKeywordsFollowTheRegistryNotOurEnum() {
+        // A size the engine's registry table knows needs no wire value of its own.
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword("iso_a4_210x297mm"))
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword("na_ledger_11x17in"))
+        // There is no na_tabloid in PWG 5101.1: the tabloid row's self-describing name is
+        // na_ledger_11x17in, so Android's NA_TABLOID id is the same sheet and the table answers for
+        // it. Nothing is sent as "na_tabloid_11x17in".
+        assertEquals(
+            com.mtolba.printerhubpro.model.PaperSize.TABLOID,
+            PrintServiceMapping.mapFrameworkMediaSizeId("na_tabloid_11x17in")
+        )
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword("na_tabloid_11x17in"))
+        // A size no enum can name travels as the printer's own keyword.
+        assertEquals(
+            "na_govt-letter_8x10.5in",
+            PrintServiceMapping.carryableMediaKeyword("na_govt-letter_8x10.5in")
+        )
+        assertEquals("custom_max_18x36in", PrintServiceMapping.carryableMediaKeyword("custom_max_18x36in"))
+        // 5.1.1: a custom size is custom_<size-name>_<w>x<h><unit>, and a keyword is self-describing.
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword("custom_100x150mm"))
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword("custom-media"))
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword(null))
+        assertEquals(null, PrintServiceMapping.carryableMediaKeyword(""))
     }
 }

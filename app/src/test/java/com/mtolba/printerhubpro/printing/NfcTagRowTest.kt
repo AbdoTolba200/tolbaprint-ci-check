@@ -62,6 +62,15 @@ class NfcTagRowTest {
     }
 
     @Test
+    fun aTagNameNeverBecomesTheUsersNameForThePrinter() {
+        // customName outranks every discovered name for good, so a sticker that set it would rename
+        // the printer permanently on one tap. The tag's name stays the discovered name, which a probe
+        // replaces with what the device actually calls itself.
+        assertEquals("", row().customName)
+        assertEquals("Office", row().name)
+    }
+
+    @Test
     fun aTagWithoutAnAddressIsANotice() {
         val r = row(ip = "")
         assertEquals("Notice", r.category)

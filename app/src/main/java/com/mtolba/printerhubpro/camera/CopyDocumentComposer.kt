@@ -27,6 +27,10 @@ object CopyDocumentComposer {
         "LETTER" -> PageBox(612, 792)
         "LEGAL" -> PageBox(612, 1008)
         "B5" -> PageBox(499, 709)
+        // Every size PaperSize can name has a box here, or a preset in that size would be composed at
+        // the A4 default while paperSizeUsed reported the size the user chose.
+        "JIS_B5" -> PageBox(516, 728)
+        "LEDGER", "TABLOID" -> PageBox(792, 1224)
         // A4 is the app's own default page box, and the answer says which box was used, so this is never silent.
         else -> PageBox(595, 842)
     }
@@ -65,7 +69,11 @@ object CopyDocumentComposer {
     /** The paper size the document was composed at, so the caller can say what was used. */
     fun paperSizeUsed(paperSize: String?): String {
         val name = paperSize?.trim()?.uppercase().orEmpty()
-        return if (name in setOf("A3", "A4", "A5", "A6", "LETTER", "LEGAL", "B5")) name else "A4"
+        return if (name in setOf("A3", "A4", "A5", "A6", "LETTER", "LEGAL", "B5", "JIS_B5", "LEDGER", "TABLOID")) {
+            name
+        } else {
+            "A4"
+        }
     }
 
     /**

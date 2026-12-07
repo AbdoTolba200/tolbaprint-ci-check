@@ -9,7 +9,7 @@ import org.json.JSONObject
 /**
  * 6.13-6.18: one paper source the user can choose, with the exact value the wire will carry.
  *
- * [wire] is the media-source keyword itself ("tray-1", "manual", "tray-3", "roll", ...), never an
+ * [wire] is the media-source keyword itself ("tray-1", "manual", "tray-3", "roll-1", ...), never an
  * app-side name: what the user picks is what is sent. Empty means "send no media-source at all",
  * which is what an automatic choice means.
  */
@@ -108,7 +108,48 @@ object PaperSourceCatalog {
     private fun reportedTrays(capabilitiesJson: String): List<CapabilityTray> {
         if (capabilitiesJson.isBlank()) return emptyList()
         val json = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return emptyList()
-        return CapabilityTrayParser.inputTrays(json)
+        // 6.13-6.18: the shape the app actually stores. TruthfulStateEngine.capabilitySnapshot writes
+        // "trays" as the media-source keywords the printer reported, an array of strings. Nothing in the
+        // app writes the object shape below - that is the capability query's own JSON, kept because a
+        // caller may still hold it - and reading that shape alone is why the reported list was always
+        // empty and the picker always fell back to the four-value stored list.
+        val stored = storedTrayKeywords(json)
+        return if (stored.isNotEmpty()) stored else CapabilityTrayParser.inputTrays(json)
+    }
+
+    /**
+     * 6.13-6.18: the reported trays as the app stores them - the printer's own media-source keywords.
+     *
+     * The keyword is the wire value, because it is the word the printer listed and will accept back. The
+     * label comes from the kind: a keyword is not a name a person reads.
+     */
+    private fun storedTrayKeywords(json: JSONObject): List<CapabilityTray> {
+        val array = json.optJSONArray("trays") ?: return emptyList()
+        val out = ArrayList<CapabilityTray>(array.length())
+        for (index in 0 until array.length()) {
+            val keyword = array.optString(index).trim()
+            if (keyword.isEmpty()) continue
+            out += CapabilityTray(
+                id = keyword,
+                name = "",
+                kind = kindOfKeyword(keyword),
+                source = keyword
+            )
+        }
+        return out
+    }
+
+    /** The app's reading of one media-source keyword. Anything unrecognised stays "unknown" and is dropped. */
+    private fun kindOfKeyword(keyword: String): String {
+        val k = keyword.trim().lowercase(Locale.US)
+        return when {
+            k == "manual" -> "manual"
+            k == "multipurpose" || k == "bypass" || k == "by-pass-tray" || k.startsWith("bypass-tray") -> "multipurpose"
+            k.startsWith("roll") -> "roll"
+            k == "envelope" || k.startsWith("envelope-") -> "envelope"
+            k.startsWith("tray-") -> k
+            else -> "unknown"
+        }
     }
 
     /**
@@ -126,7 +167,9 @@ object PaperSourceCatalog {
     private fun keywordForKind(kind: String): String? = when {
         kind == "manual" -> "manual"
         kind == "multipurpose" -> MP_IPP_KEYWORD
-        kind == "roll" -> "roll"
+        // PWG 5101.1-2023 Table 10 registers roll-1 .. roll-10; the bare word "roll" is in the
+        // DEPRECATED list and is never sent. Only reached when the printer named no source of its own.
+        kind == "roll" -> "roll-1"
         kind == "envelope" -> "envelope"
         kind == "output" -> null // an output bin is not a paper source
         kind.startsWith("tray-") -> kind

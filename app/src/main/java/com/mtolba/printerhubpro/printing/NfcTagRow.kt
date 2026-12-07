@@ -12,6 +12,11 @@ import com.mtolba.printerhubpro.model.PrinterDevice
  *
  * The model string a tag may carry is deliberately dropped: a stored row's modelHint is read back
  * as if a probe had reported it, so keeping a sticker's model would turn a claim into evidence.
+ *
+ * The name works the same way. It is kept as the discovered name, which the first probe that reaches
+ * the host overwrites, and never as the user's own name for the printer: customName outranks every
+ * discovered name for good (PrintServiceMapping.displayPrinterName), so one tap on a sticker would
+ * rename the printer permanently. A tag may identify a printer; it may not name it.
  */
 object NfcTagRow {
     fun from(
@@ -27,7 +32,8 @@ object NfcTagRow {
         val isNotice = address.isBlank() || address == "0.0.0.0"
         return PrinterDevice(
             name = name,
-            customName = name,
+            // Never the custom name: that is the user's own label and it outranks discovery for good.
+            customName = "",
             ip = address.ifBlank { "0.0.0.0" },
             category = if (isNotice) "Notice" else "NFC",
             connectionType = "NFC",

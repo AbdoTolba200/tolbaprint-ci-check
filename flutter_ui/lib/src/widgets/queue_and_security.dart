@@ -193,7 +193,9 @@ class _QueuePanelState extends State<QueuePanel> {
   List<Widget> _suggestionFor(String lang, QueueRowVm r) {
     // Row 42: the user's own switch decides whether suggestions are shown at
     // all. Off means the panel says nothing about moving the job.
-    if (widget.bridge.settings.suggestionsEnabled != true) return const [];
+    // Behaviour, so `== false` and not `!= true`: see the same read in the bridge. The switch
+    // renders silence as not-reported; the feature falls back to its own documented default.
+    if (widget.bridge.settings.suggestionsEnabled == false) return const [];
     final d = _distribution;
     if (d == null || r.state != 'QUEUED') return const [];
     if (d.needsNotRecorded.contains(r.jobId)) {

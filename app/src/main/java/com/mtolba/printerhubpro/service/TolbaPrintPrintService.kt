@@ -154,6 +154,9 @@ class TolbaPrintPrintService : PrintService() {
                 colorMode = PrintServiceMapping.mapFrameworkColorMode(attributes?.colorMode),
                 duplexMode = PrintServiceMapping.mapFrameworkDuplex(attributes?.duplexMode),
                 paperSize = PrintServiceMapping.mapFrameworkMediaSizeId(attributes?.mediaSize?.id),
+                // The dialog's own media id: the enum above is only a name for the sizes it has,
+                // and the id is what the printer is actually asked for.
+                mediaSizeId = attributes?.mediaSize?.id,
                 orientation = null,
                 preparedDocument = preparedDocument
             )
@@ -187,15 +190,30 @@ class TolbaPrintPrintService : PrintService() {
     }
 
     /**
-     * Writes the framework spool (PrintDocument data descriptor, already-formatted PDF)
-     * to cacheDir/printservice/<sanitized label>.pdf and returns the file.
+     * Writes the framework spool (PrintDocument data descriptor, already-formatted PDF) to a fresh
+     * file under cacheDir/printservice and returns it.
+     *
+     * The file is named by the platform, never by the job label. Every queued job runs in its own
+     * coroutine on ioScope, and the label is the user's document name - "Document.pdf" is what a
+     * browser or a mail app sends every single time - so a label-named file is one file that two
+     * jobs write, read and delete under each other. That ends in one app's document printing under
+     * another app's name, or in a job failing with an empty spool, and nothing tells the user. The
+     * label still travels as the job's display name (CanonicalPreparedDocument.displayName); it just
+     * does not choose the file.
+     *
+     * The name carries the job's own id as well as the platform's random suffix, so a spool left
+     * behind by a crash or a kill can be traced back to the job that owns it: the suffix keeps two
+     * jobs apart, the id says which job it was.
      */
     private fun spoolToTempFile(printJob: PrintJob): File {
         val document = printJob.document
         val descriptor = document.data ?: error("print document data descriptor is null")
         val dir = File(cacheDir, "printservice").apply { mkdirs() }
-        val label = printJob.info.label?.toString().orEmpty().ifBlank { printJob.id.toString() }
-        val file = File(dir, PrintServiceMapping.safeSpoolFileName(label))
+        val jobToken = printJob.id.toString()
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(40)
+            .ifBlank { "job" }
+        val file = File.createTempFile("spool-$jobToken-", ".pdf", dir)
         descriptor.use { pfd ->
             FileInputStream(pfd.fileDescriptor).use { input ->
                 FileOutputStream(file).use { output -> input.copyTo(output) }
@@ -360,9 +378,15 @@ class TolbaPrintPrintService : PrintService() {
     private fun PaperSize.toMediaSize(): PrintAttributes.MediaSize {
         return when (this) {
             PaperSize.A4 -> PrintAttributes.MediaSize.ISO_A4
+            PaperSize.A3 -> PrintAttributes.MediaSize.ISO_A3
+            PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.A6 -> PrintAttributes.MediaSize.ISO_A6
+            PaperSize.B5 -> PrintAttributes.MediaSize.ISO_B5
+            PaperSize.JIS_B5 -> PrintAttributes.MediaSize.JIS_B5
             PaperSize.LETTER -> PrintAttributes.MediaSize.NA_LETTER
             PaperSize.LEGAL -> PrintAttributes.MediaSize.NA_LEGAL
-            PaperSize.A5 -> PrintAttributes.MediaSize.ISO_A5
+            PaperSize.LEDGER -> PrintAttributes.MediaSize.NA_LEDGER
+            PaperSize.TABLOID -> PrintAttributes.MediaSize.NA_TABLOID
             PaperSize.UNKNOWN -> throw IllegalArgumentException("UNKNOWN has no framework media size")
         }
     }
@@ -480,11 +504,34 @@ private class TolbaPrintDiscoverySession(
         // Framework contract: adding an already-added printer UPDATES it, and the
         // framework only forwards genuinely new/changed printers — so additions and
         // status/capability changes both travel through addPrinters.
-        if (diff.added.isNotEmpty()) {
-            runCatching { addPrinters(diff.added.map { service.toFrameworkPrinter(it) }) }
+        addDescribable(diff.added)
+        addDescribable(diff.updated)
+    }
+
+    /**
+     * MAIN THREAD ONLY. Delivers the printers of [snapshots] that can be described.
+     *
+     * One printer that cannot be described must not take the rest of the batch with it. The diff has
+     * already recorded the whole batch as offered ([lastOffered]), so a batch that throws loses every
+     * printer in it until something else changes: one saved row with no reported media size used to
+     * empty the whole dialog. Each snapshot is built on its own, and [toFrameworkPrinter] logs the
+     * row it cannot describe.
+     */
+    private fun addDescribable(snapshots: List<PrinterSessionSnapshot>) {
+        if (snapshots.isEmpty()) return
+        val described = snapshots.mapNotNull { snapshot ->
+            runCatching { service.toFrameworkPrinter(snapshot) }
+                .onFailure { error ->
+                    android.util.Log.w(
+                        "TolbaPrintService",
+                        "printer ${snapshot.printerId} could not be described for the dialog; " +
+                            "the rest of the batch is still offered",
+                        error
+                    )
+                }
+                .getOrNull()
         }
-        if (diff.updated.isNotEmpty()) {
-            runCatching { addPrinters(diff.updated.map { service.toFrameworkPrinter(it) }) }
-        }
+        if (described.isEmpty()) return
+        runCatching { addPrinters(described) }
     }
 }

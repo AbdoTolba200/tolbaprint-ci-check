@@ -101,8 +101,10 @@ class RawFramingTest {
         // Deliberately no explicit PDF entry either: auto-detection is the safe default.
         assertFalse(frameText.contains("ENTER LANGUAGE=PDF"))
         // PJL SETs are retained (PJL remains the active session language).
-        assertTrue(frameText.contains("@PJL SET ORIENTATION=PORTRAIT\r\n"))
         assertTrue(frameText.contains("@PJL SET PAPER=A4\r\n"))
+        // 6.20: this payload chose no orientation, so no ORIENTATION line goes out at all. The forced
+        // "@PJL SET ORIENTATION=PORTRAIT" this used to assert is what turned landscape pages sideways.
+        assertFalse(frameText.contains("@PJL SET ORIENTATION"))
     }
 
     @Test

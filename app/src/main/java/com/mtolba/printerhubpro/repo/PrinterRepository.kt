@@ -100,6 +100,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
 import com.mtolba.printerhubpro.security.CredentialVault
 import com.mtolba.printerhubpro.service.PrintTaskService
+import com.mtolba.printerhubpro.service.PrintServiceMapping
 import com.mtolba.printerhubpro.tile.QuickPrintTileService
 import com.mtolba.printerhubpro.service.PrinterEventNotifications
 import com.mtolba.printerhubpro.network.PrinterNetworkTools
@@ -170,6 +171,7 @@ import com.mtolba.printerhubpro.printing.TransportFallbackPolicy
 import com.mtolba.printerhubpro.printing.TransportPayloadLimits
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.buildIppJobAttributePlan
+import com.mtolba.printerhubpro.printing.recordFor
 import com.mtolba.printerhubpro.printing.effectivePageRange
 import com.mtolba.printerhubpro.printing.ippCopiesDecision
 import com.mtolba.printerhubpro.printing.applyPrinterJournalEvidence
@@ -184,6 +186,7 @@ import java.net.URI
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
@@ -3788,7 +3791,14 @@ class PrinterRepository(
             removeIppJobTracking(job.traceId)
             return null
         }
-        val expectedImpressions = tracking.pageCount.coerceAtLeast(1) * tracking.copies.coerceAtLeast(1)
+        // 0 means the page total was never measured. With no expectation there is nothing to compare
+        // the printer's own job-impressions-completed against, and IppJobStateMapper.progressFromImpressions
+        // already keeps the previous progress when the expectation is 0 instead of dividing by it.
+        val expectedImpressions = if (tracking.pageCount > 0) {
+            tracking.pageCount * tracking.copies.coerceAtLeast(1)
+        } else {
+            0
+        }
         val result = runCatching {
             ippGetJobAttributesCall(
                 RustNetBridge.IppEndpoint(
@@ -4026,9 +4036,13 @@ class PrinterRepository(
             else -> now
         }
         val elapsed = (now - startedAt).coerceAtLeast(0L)
-        val pageFactor = job.pageCount.coerceAtLeast(1)
         val copyFactor = job.copies.coerceAtLeast(1)
-        val estimatedTotal = (18_000L + (pageFactor * copyFactor * 7_500L)).coerceIn(20_000L, 240_000L)
+        // 0 is not known: estimate from the copies alone rather than pretending the document is one page.
+        val estimatedTotal = if (job.pageCount > 0) {
+            (18_000L + (job.pageCount * copyFactor * 7_500L)).coerceIn(20_000L, 240_000L)
+        } else {
+            (18_000L + (copyFactor * 7_500L)).coerceIn(20_000L, 240_000L)
+        }
         val printerState = printer?.let { parseOnlineState(it.status) } ?: PrinterOnlineState.UNKNOWN
 
         val event = when {
@@ -4602,6 +4616,10 @@ class PrinterRepository(
      * The framework dialog attributes (color/duplex/media size/orientation) override the
      * printer preset when explicitly chosen; anything unspecified falls back to the
      * preset. The plan then goes through the same validation as every other path.
+     *
+     * The override rule itself lives in [PrintServiceMapping.printServicePayload] so it can be
+     * tested without a repository; the one thing it does differently from a plain "null keeps the
+     * preset" is the orientation wire, which stays blank for a dialog that reported none.
      */
     fun buildCanonicalPlanForPrintService(
         printer: PrinterDevice,
@@ -4609,15 +4627,18 @@ class PrinterRepository(
         colorMode: ColorMode?,
         duplexMode: DuplexMode?,
         paperSize: PaperSize?,
+        /** The dialog's own media id, so the printer is asked for the size the user saw. */
+        mediaSizeId: String?,
         orientation: PageOrientation?,
         preparedDocument: CanonicalPreparedDocument
     ): CanonicalPrintPlan {
-        val base = printer.buildPayload(copies = copies)
-        val payload = base.copy(
-            colorMode = colorMode ?: base.colorMode,
-            duplexMode = duplexMode ?: base.duplexMode,
-            paperSize = paperSize ?: base.paperSize,
-            orientation = orientation ?: base.orientation
+        val payload = PrintServiceMapping.printServicePayload(
+            base = printer.buildPayload(copies = copies),
+            colorMode = colorMode,
+            duplexMode = duplexMode,
+            paperSize = paperSize,
+            mediaSizeId = mediaSizeId,
+            orientation = orientation
         )
         return buildCanonicalPrintPlan(
             printer = printer,
@@ -4823,7 +4844,7 @@ class PrinterRepository(
                         message = "Prepared file sent",
                         durationMs = System.currentTimeMillis() - started,
                         fileSizeBytes = if (file.sizeBytes >= 0) file.sizeBytes else bytes.size.toLong(),
-                        pageCount = file.pageCount ?: guessPageCount(file.displayName, bytes),
+                        pageCount = pageCountOf(file),
                         payload = trackedPayload,
                         retried = retried,
                         diagnosticLog = "Queue state: prepared file"
@@ -4971,6 +4992,7 @@ class PrinterRepository(
                 uris.forEachIndexed { index, uri ->
                     val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: error("Cannot read file")
                     val name = guessFileName(uri, index)
+                    val fileType = resolver.getType(uri).orEmpty()
                     var used: PrinterProtocol? = null
                     var lastError: Throwable? = null
                     var retried = false
@@ -5007,12 +5029,12 @@ class PrinterRepository(
                         printer,
                         name,
                         finalProtocol,
-                        resolver.getType(uri).orEmpty(),
+                        fileType,
                         trackedPayload.copies,
                         "File sent",
                         System.currentTimeMillis() - started,
                         bytes.size.toLong(),
-                        guessPageCount(name, bytes),
+                        pageCountOf(uri, fileType),
                         trackedPayload,
                         retried,
                         "Queue state: immediate",
@@ -5149,6 +5171,10 @@ class PrinterRepository(
         .put("paperSourceWire", payload.paperSourceWire)
         .put("copies", payload.copies).put("orientation", payload.orientation.name)
         .put("paperSize", payload.paperSize.name).put("quality", payload.quality.name)
+        // The printer's own media keyword, for the same reason as paperSourceWire above: the enum
+        // cannot name every size a printer reports, so a reprint of a B5 or a custom-size job would
+        // come back as UNKNOWN and print the printer's default instead of the page that was chosen.
+        .put("paperSizeWire", payload.paperSizeWire)
         .put("colorMode", payload.colorMode.name).put("duplexMode", payload.duplexMode.name)
         .put("margins", payload.margins).put("pageRange", payload.pageRange)
         // 34.26: the number behind the preset name. Without it a reprint of a margined job loses the
@@ -5177,6 +5203,9 @@ class PrinterRepository(
         // The record's own orientation is what that send chose; a reprint replays the choice.
         orientationWire = o.optString("orientation"),
         paperSize = PaperSize.valueOf(o.getString("paperSize")),
+        // No key means a record written before the wire was carried, and that record sent what the
+        // enum says - which is exactly what a blank field falls back to.
+        paperSizeWire = o.optString("paperSizeWire"),
         quality = PrintQuality.valueOf(o.getString("quality")),
         colorMode = ColorMode.valueOf(o.getString("colorMode")),
         duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
@@ -5876,6 +5905,9 @@ class PrinterRepository(
         submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 6.3/32.3: when the scaling ladder substituted a mode, the row says so in the app's own words.
+        val planSentence = takeIppPlanSentence(traceId)
+        fun withPlanSentence(base: String): String = if (planSentence.isBlank()) base else "$base $planSentence"
         // 34.1: the same classifier the send dispatch used, on the same printer row.
         val transport = printer.jobTransport()
         // IPP acceptance is not completion: when the printer returned a job-id we keep the
@@ -5906,7 +5938,7 @@ class PrinterRepository(
                     else -> "$message (تأكيد التسليم عبر المسار فقط؛ ${carrierLabelAr(protocol.name, transport)} لا يوفر إشارة اكتمال من الطابعة)"
                 }
             )
-        }.message
+        }.message.let { withPlanSentence(it) }
         val completedEvent = JobTrackingEngine.snapshot(traceId)
         val updatedPrinter = printer.copy(
             // Transport delivery alone never proves a successful physical print.
@@ -6004,6 +6036,9 @@ class PrinterRepository(
         submissionKey: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // 6.3/32.3: a job that failed still sent a mode, so the row still says which one it sent.
+        val planSentence = takeIppPlanSentence(traceId)
+        fun withPlanSentence(base: String): String = if (planSentence.isBlank()) base else "$base $planSentence"
         // 34.1: the same classifier the send dispatch used, on the same printer row.
         val transport = printer.jobTransport()
         // 11.2: the structured code is the IPP status keyword the printer itself answered with, read from the failure
@@ -6053,7 +6088,7 @@ class PrinterRepository(
                 statusSource = failedEvent?.statusSource ?: JobTrackingEngine.SOURCE_UNKNOWN,
                 traceId = traceId,
                 submissionKey = submissionKey,
-                message = message,
+                message = withPlanSentence(message),
                 fileType = fileType,
                 copies = copies,
                 durationMs = durationMs,
@@ -7409,9 +7444,13 @@ class PrinterRepository(
         }
         JobTrackingEngine.markPreparing(submissionId, 12, message = "Preparing file payload for ${protocol.name}")
         val copies = sanitizeCopies(payload.copies)
-        val pageCount = guessPageCount(name, bytes).coerceAtLeast(1)
+        // This path holds the bytes and nothing that can count pages: the document was read from a
+        // content Uri and is not kept. So there is no page total to report, and the progress below is
+        // the copy being sent and how much of its bytes has gone out. It used to divide by a number
+        // guessPageCount invented by scanning the bytes for "/Type /Page" - 1 for every PDF whose page
+        // tree sits in an object stream - and print it to the user as "page 1/1".
         val transportCopies = copies
-        val totalSteps = transportCopies * pageCount
+        val totalSteps = transportCopies
         var lastReportedStep = 0
 
         // Payload hygiene (spec E): refuse empty/oversized payloads before opening any
@@ -7432,24 +7471,19 @@ class PrinterRepository(
 
         val progressCallback: (Int, Long, Long) -> Unit = { copyIdx, currentByte, totalByte ->
             val bytesProgress = if (totalByte > 0) currentByte.toDouble() / totalByte.toDouble() else 1.0
-            val currentProgressInStep = (copyIdx * pageCount) + (bytesProgress * pageCount)
-            val currentStep = currentProgressInStep.toInt().coerceIn(1, totalSteps)
+            val currentStep = (copyIdx + bytesProgress).toInt().coerceIn(1, totalSteps)
             if (currentStep != lastReportedStep) {
                 lastReportedStep = currentStep
-                val displayPage = ((currentStep - 1) % pageCount) + 1
-                val displayCopy = ((currentStep - 1) / pageCount) + 1
-                val percent = ((currentStep.toDouble() / totalSteps.toDouble()) * 100.0).toInt().coerceIn(1, 99)
+                val percent = (((copyIdx + bytesProgress) / copies.toDouble()) * 100.0).toInt().coerceIn(1, 99)
+                val statusText = com.mtolba.printerhubpro.printing.SpoolingText
+                    .pageCountUnknown(name, copyIdx + 1, copies)
                 JobTrackingEngine.markPrinting(
                     submissionId,
                     progressPercent = percent,
                     truthfulEstimate = true,
-                    message = "Spooling $name copy $displayCopy/$copies page $displayPage/$pageCount"
+                    // The sentence carries its own verb: it is Arabic and "Spooling" is not.
+                    message = statusText
                 )
-                val statusText = if (pageCount > 1) {
-                    "$name copy $displayCopy/$copies - page $displayPage/$pageCount"
-                } else {
-                    "$name copy $displayCopy/$copies"
-                }
                 updateServiceProgress(statusText, currentStep, totalSteps)
             }
         }
@@ -7702,7 +7736,16 @@ class PrinterRepository(
         val safeCopies = sanitizeCopies(copies)
         // The only place resendUncertain is set: from a user confirmation consumed here, once.
         val resendConfirmed = idempotencyKey.isNotEmpty() && consumeConfirmedResend(idempotencyKey)
-        val namedJobOptions = (payloadOptions?.toIppJobOptions() ?: RustNetBridge.IppJobOptions()).copy(
+        val plannedOptions = payloadOptions?.toIppJobOptions(printer)
+        // 6.3/32.3: what the plan decided goes into this job's own log (DiagnosticsEngine keeps it under
+        // the trace the job row reads back) and, when the scaling ladder substituted a mode, into the
+        // sentence the row will carry to the user.
+        plannedOptions?.record?.let { record ->
+            val traceForRecord = payloadOptions?.requestTraceId?.takeIf { it.isNotBlank() } ?: submissionId
+            record.diagnosticLines().forEach { logPipeline(traceForRecord, it) }
+            rememberIppPlanSentence(traceForRecord, record.userSentence())
+        }
+        val namedJobOptions = (plannedOptions?.options ?: RustNetBridge.IppJobOptions()).copy(
             idempotencyKey = idempotencyKey,
             resendUncertain = resendConfirmed,
             allowPlaintextDocument = com.mtolba.printerhubpro.security.PlaintextAllowStore.allowed(endpoint.host, endpoint.port),
@@ -7913,7 +7956,8 @@ class PrinterRepository(
                 // endpoint.host can be a name while the job went to the address.
                 answeredHost = finalResult.host,
                 allowSelfSignedTls = allowSelfSignedTls,
-                pageCount = guessPageCount(documentName, bytes).coerceAtLeast(1),
+                // 6.x: bytes only on this path, so the total is not known. 0, not 1.
+                pageCount = 0,
                 copies = effectiveCopies,
                 // 34.1: the same key runJournaled wrote this submission under, so the poll can move it on.
                 submissionKey = idempotencyKey
@@ -7968,6 +8012,24 @@ class PrinterRepository(
             submissionId,
             "ipp job tracking captured printerJobId=$jobId endpoint=${endpoint.host}:${endpoint.port}${endpoint.path} polling=candidate"
         )
+    }
+
+    // 6.3/32.3: the sentence a job row owes the user when the scaling ladder sent a different mode from
+    // the one they chose. Written where the plan is built, read where the row is written, removed on the
+    // way out so one trace can never carry a stale sentence into a later job. Bounded like the IPP
+    // tracking map next to it: a sentence nobody collected must not accumulate.
+    private val ippPlanSentencesByTrace = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 32
+    }
+
+    private fun rememberIppPlanSentence(traceId: String, sentence: String) {
+        if (traceId.isBlank() || sentence.isBlank()) return
+        synchronized(ippPlanSentencesByTrace) { ippPlanSentencesByTrace[traceId] = sentence }
+    }
+
+    private fun takeIppPlanSentence(traceId: String): String {
+        if (traceId.isBlank()) return ""
+        return synchronized(ippPlanSentencesByTrace) { ippPlanSentencesByTrace.remove(traceId) }.orEmpty()
     }
 
     private fun peekIppJobTracking(traceId: String): IppJobTrackingInfo? {
@@ -8690,13 +8752,44 @@ class PrinterRepository(
         return normalizeHostToken(raw).substringBefore('%').takeUnless { it == "0.0.0.0" }.orEmpty()
     }
 
-    private fun PrintPayload.toIppJobOptions(): RustNetBridge.IppJobOptions {
+    /**
+     * The IPP job options and the record of what the plan decided about them. The record is for the job
+     * row: the plan is the only thing that knows whether the scaling ladder substituted a mode, and the
+     * row is written after the send, so it travels back with the options instead of being recomputed.
+     */
+    private data class IppJobOptionsWithRecord(
+        val options: RustNetBridge.IppJobOptions,
+        val record: com.mtolba.printerhubpro.printing.IppPlanRecord
+    )
+
+    private fun PrintPayload.toIppJobOptions(printer: PrinterDevice): IppJobOptionsWithRecord {
         // Delegates to the single-owner attribute plan (printing/TransportOwnership.kt):
         // copies encoded once via the Rust `copies` attribute; pageRange blank/"All"
         // encodes NO page-ranges attribute, which keeps pre-filtered PDFs single-owner.
         // P-2/P-3 (spec §7,§10): orientation and media type now travel to the IPP
         // engine as well (blank = printer default; mapping lives in the plan builder).
-        val plan = buildIppJobAttributePlan(this)
+        //
+        // 6.3/32.3: the printer's own report goes with the payload. Without it the plan could not tell a
+        // keyword the device listed from one it never mentioned, so the check table came back empty and
+        // the scaling ladder could never substitute - the user's fit-to-page was sent as auto on every
+        // printer and nothing said so.
+        // The printer's own scaling keywords AND the app's reading of them, because the ladder needs
+        // both to be honest. The reading is what lets a user's "fit" match a printer that said
+        // "auto-fit" (the registered IPP word for it), and the raw words are what let the ladder see a
+        // printer that reported only "auto" - the one case where it substitutes, and the case the job
+        // row now has to say out loud. Neither half is invented: both come from the same report.
+        val reportedScalings = (
+            com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .storedScalingKeywords(printer.capabilitiesJson).orEmpty().toSet() +
+                com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                    .storedScalings(printer.capabilitiesJson).orEmpty()
+            ).takeIf { it.isNotEmpty() }
+        val plan = buildIppJobAttributePlan(
+            payload = this,
+            reportedScalings = reportedScalings,
+            reportedKeywords = com.mtolba.printerhubpro.printing
+                .reportedPrintKeywordsFrom(printer.capabilitiesJson)
+        )
         // Read the store ONCE: two peeks could straddle the TTL purge and send the PIN with an
         // empty hold (or no PIN at all). A secure print whose entry is gone fails closed here.
         val secureEntry = securePrintStore.peek(requestTraceId)
@@ -8709,7 +8802,7 @@ class PrinterRepository(
                     "the app to enter the PIN."
             )
         }
-        return RustNetBridge.IppJobOptions(
+        val options = RustNetBridge.IppJobOptions(
             media = plan.media,
             mediaSource = plan.mediaSource,
             sides = plan.sides,
@@ -8730,6 +8823,7 @@ class PrinterRepository(
             // travel with the job rather than living only in this process's store.
             securePrintRequested = secureEntry != null
         )
+        return IppJobOptionsWithRecord(options, plan.recordFor(this, reportedScalings))
     }
 
     private fun isLiteralIpAddress(raw: String): Boolean {
@@ -8878,12 +8972,34 @@ class PrinterRepository(
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "file_${index + 1}"
     }
 
-    private fun guessPageCount(name: String, bytes: ByteArray): Int {
-        val lower = name.lowercase()
-        return when {
-            lower.endsWith(".pdf") -> Regex("/Type\\s*/Page[^s]").findAll(bytes.toString(Charsets.ISO_8859_1)).count().coerceAtLeast(1)
-            lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") -> 1
-            else -> 1
+    /**
+     * The pages this prepared file really has, or 0 when the total cannot be known.
+     *
+     * The prepared file's own count is the truth when it has one; otherwise the PDF reader counts the
+     * pages. An image is one sheet, which is a fact rather than a guess. Anything else is 0, the app's
+     * word for "not known" - never a number derived from scanning the bytes for "/Type /Page", which
+     * returns 0 for every PDF whose page tree sits in an object stream and then had to be coerced to 1.
+     */
+    private fun pageCountOf(file: PreparedPrintFile): Int {
+        file.pageCount?.takeIf { it > 0 }?.let { return it }
+        if (file.mimeType.contains("pdf", true)) {
+            return file.tempFile?.let { readPdfPageCount(it) } ?: 0
+        }
+        return if (file.mimeType.startsWith("image/")) 1 else 0
+    }
+
+    /** The same rule for a document that arrived as a Uri and was never written to a file we keep. */
+    private fun pageCountOf(uri: Uri, mimeType: String): Int {
+        if (mimeType.contains("pdf", true)) return readPdfPageCount(uri)
+        return if (mimeType.startsWith("image/")) 1 else 0
+    }
+
+    private fun readPdfPageCount(uri: Uri): Int {
+        val descriptor = runCatching { resolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return 0
+        descriptor.use { pfd ->
+            return runCatching {
+                PdfRenderer(pfd).use { renderer -> renderer.pageCount.coerceAtLeast(0) }
+            }.getOrDefault(0)
         }
     }
 

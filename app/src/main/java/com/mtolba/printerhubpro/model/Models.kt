@@ -85,9 +85,18 @@ enum class PageOrientation(val label: String) {
  * UNKNOWN means nobody chose a size and the printer reported none: the media attribute is OMITTED
  * from the job and the printer uses its own setting ("Printer default"). It is never a capability.
  * Rust already omits an empty media; this brings Kotlin up to the same rule.
+ *
+ * The named sizes are the ones the job can send by name. They exist because the system print dialog
+ * offers what the printer reported, and an offered size this enum cannot name is an offered size the
+ * job cannot carry back: the answer would come home as null, read as "the dialog did not specify",
+ * and the job would print at the printer's default while the dialog showed something else. A size
+ * with no name here still round-trips through [PrintPayload.paperSizeWire], which carries the
+ * printer's own keyword.
  */
 enum class PaperSize(val label: String) {
-    A4("A4"), LETTER("ليتر"), LEGAL("ليجال"), A5("A5"), UNKNOWN("حسب الطابعة")
+    A4("A4"), A3("A3"), A5("A5"), A6("A6"), B5("B5"), JIS_B5("JIS B5"),
+    LETTER("ليتر"), LEGAL("ليجال"), LEDGER("ليجر"), TABLOID("تابلويد"),
+    UNKNOWN("حسب الطابعة")
 }
 
 /** UNKNOWN: print-quality is omitted from the job (printer default). See [PaperSize]. */
@@ -682,6 +691,19 @@ data class PrintPayload(
      */
     val orientationWire: String = "",
     val paperSize: PaperSize,
+    /**
+     * The media size the printer itself reported, exactly as its keyword reads
+     * ("iso_b5_176x250mm", "na_govt-letter_8x10.5in", "custom_100x150mm"), or blank when the job
+     * has no such keyword and [paperSize] is the whole answer.
+     *
+     * This follows [paperSourceWire] for the same reason that field exists: the enum cannot say
+     * every size a printer can report, and a size the enum cannot say used to be a size the dialog
+     * could not offer. When this is non-empty it is the truth and [paperSize] is its typed
+     * projection, which is UNKNOWN for a size the enum has no name for. Every path that sends media
+     * reads this field first and falls back to the enum only when it is blank, which is what a
+     * preset or an older record looks like.
+     */
+    val paperSizeWire: String = "",
     val quality: PrintQuality,
     val colorMode: ColorMode,
     val duplexMode: DuplexMode,

@@ -255,9 +255,17 @@ object PresetValidator {
         if (t == size.name.lowercase(Locale.US)) return true
         return when (size) {
             PaperSize.A4 -> t.contains("a4")
+            PaperSize.A3 -> t.contains("a3")
+            PaperSize.A5 -> t.contains("a5")
+            PaperSize.A6 -> t.contains("a6")
+            // JIS B5 is a different size from ISO B5 and its keyword contains "b5" too, so the JIS
+            // branch owns every token that says jis and B5 refuses those.
+            PaperSize.JIS_B5 -> t.contains("jis") && t.contains("b5")
+            PaperSize.B5 -> t.contains("b5") && !t.contains("jis")
             PaperSize.LETTER -> t.contains("letter")
             PaperSize.LEGAL -> t.contains("legal")
-            PaperSize.A5 -> t.contains("a5")
+            PaperSize.LEDGER -> t.contains("ledger")
+            PaperSize.TABLOID -> t.contains("tabloid")
             PaperSize.UNKNOWN -> false
         }
     }

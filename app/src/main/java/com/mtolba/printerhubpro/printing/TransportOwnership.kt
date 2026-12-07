@@ -188,6 +188,10 @@ fun buildIppJobAttributePlan(
     val request = JSONObject()
         .put("copies", payload.copies)
         .put("paperSize", payload.paperSize.name)
+        // The printer's own media keyword when the job has one (a size the enum cannot name, or a
+        // size the system dialog reported). The engine prefers it over the enum name, the way
+        // paperSourceWire already wins over the paper-source enum; blank means the enum is the answer.
+        .put("paperSizeWire", payload.paperSizeWire)
         .put("paperSource", payload.paperSource.name)
         .put("paperSourceWire", payload.paperSourceWire)
         .put("duplexMode", payload.duplexMode.name)
@@ -239,6 +243,132 @@ fun buildIppJobAttributePlan(
                 status = AttributeCheckStatus.valueOf(check.optString("status"))
             )
         }
+    )
+}
+
+/**
+ * Spec 6.3/6.13-6.27: the printer's own keyword lists for the attributes the IPP plan sends, read from
+ * the envelope TruthfulStateEngine.capabilitySnapshot stores.
+ *
+ * Null when the row carries no report at all. That is not the same as an empty set: a plan built with
+ * null records no checks, while a report whose list for one attribute is empty records SILENCE for it -
+ * "the printer said nothing about this attribute" and "nobody ever asked the printer" are different
+ * facts and the check table says which one it is.
+ *
+ * The keys are the ones capabilitySnapshot writes and the values are the printer's own IPP keywords
+ * (merge.rs values_of: media-supported, media-source-supported, sides-supported,
+ * print-color-mode-supported, print-quality-supported, media-type-supported). That is the same
+ * vocabulary the plan's keywords are built in, so a check compares words the device itself printed.
+ * Nothing here maps or renames.
+ */
+fun reportedPrintKeywordsFrom(capabilitiesJson: String): ReportedPrintKeywords? {
+    if (capabilitiesJson.isBlank()) return null
+    val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+    fun words(key: String): Set<String> {
+        val array = obj.optJSONArray(key) ?: return emptySet()
+        return (0 until array.length()).map { array.optString(it).trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val report = ReportedPrintKeywords(
+        mediaSizes = words("paperSizes"),
+        mediaSources = words("trays"),
+        sides = words("duplexModes"),
+        colorModes = words("colorModes"),
+        qualities = words("qualityModes"),
+        mediaTypes = words("mediaTypes")
+    )
+    val anyReported = report.mediaSizes.isNotEmpty() || report.mediaSources.isNotEmpty() ||
+        report.sides.isNotEmpty() || report.colorModes.isNotEmpty() ||
+        report.qualities.isNotEmpty() || report.mediaTypes.isNotEmpty()
+    return report.takeIf { anyReported }
+}
+
+/**
+ * What the plan decided that has to outlive the send: the attribute-check table, and - when the scaling
+ * ladder sent something other than the mode the user chose - the two words a person needs to read.
+ *
+ * The plan is built inside the IPP send and the job row is written after it returns, so this is what
+ * travels between the two. The engine's own note is deliberately not what a person sees: it is written
+ * for a log ("print-scaling: the printer does not report fit; sent auto instead"), not for a reader of
+ * this app.
+ */
+data class IppPlanRecord(
+    val checks: List<AttributeCheck>,
+    val requestedScaling: String,
+    val sentScaling: String,
+    val substitutedScaling: Boolean
+) {
+    /** The checks that say the printer listed this attribute's values and did not list this one. */
+    val notInReport: List<AttributeCheck>
+        get() = checks.filter { it.status == AttributeCheckStatus.NOT_IN_REPORT }
+
+    /** One line per check for the job's own log: what was sent, and what the printer had said about it. */
+    fun diagnosticLines(): List<String> {
+        val lines = checks.map { check ->
+            "ipp attribute ${check.field}=${check.keyword} ${check.status.name}"
+        }.toMutableList()
+        if (substitutedScaling) {
+            lines += "ipp scaling substituted requested=${requestedScaling.ifBlank { "-" }} " +
+                "sent=${sentScaling.ifBlank { "-" }}"
+        }
+        return lines
+    }
+
+    /**
+     * What a person reads when the job does not carry the mode they chose. Empty when nothing was
+     * substituted: a sentence about something that did not happen is noise. Empty too when either mode
+     * has no word in the app's own vocabulary, because inventing one would be worse than saying nothing.
+     */
+    fun userSentence(): String {
+        if (!substitutedScaling) return ""
+        val requested = scalingWordInArabic(requestedScaling)
+        val sent = scalingWordInArabic(sentScaling)
+        if (requested.isEmpty() || sent.isEmpty()) return ""
+        return "الطابعة لا تُبلغ عن $requested، فأُرسل $sent بدلًا منها."
+    }
+}
+
+/** The app's own word for one print-scaling mode, in either vocabulary the mode arrives in. */
+private fun scalingWordInArabic(mode: String): String = when (mode.trim().lowercase()) {
+    "fit to page", "fit", "fit_to_page" -> "ملاءمة الصفحة"
+    "fill", "fill_page" -> "تعبئة الصفحة"
+    "actual size", "actual", "none", "actual_size" -> "الحجم الفعلي"
+    "auto" -> "تلقائي"
+    else -> ""
+}
+
+/** The mode the user chose in the engine's own vocabulary ("fit", "fill", "none"), or "" for a mode it has no name for. */
+private fun engineScalingName(mode: String): String = when (mode.trim().lowercase()) {
+    "fit to page", "fit", "auto" -> "fit"
+    "fill" -> "fill"
+    "actual size", "actual", "none" -> "none"
+    else -> ""
+}
+
+/**
+ * The record for this plan: the checks it made, and whether the job carries a different scaling mode
+ * from the one the user chose.
+ *
+ * The decision is the two keywords plus what the printer reported, not
+ * [IppJobAttributePlan.scalingNote]. Two cases write a note and neither is a substitution:
+ *  - the printer listed modes and none matched, so the user's own choice is sent anyway;
+ *  - the printer listed nothing at all, and the engine's vocabulary turns "fit" into the keyword "auto"
+ *    because that is the word IPP has for it.
+ * A substitution is a mode the job carries that differs from the one asked for *because the printer's
+ * report pointed elsewhere*, so [reportedScalings] has to be non-empty for one to be possible.
+ */
+fun IppJobAttributePlan.recordFor(
+    payload: PrintPayload,
+    reportedScalings: Set<String>?
+): IppPlanRecord {
+    val requested = engineScalingName(payload.scalingMode)
+    val sent = printScaling.trim()
+    val substituted = !reportedScalings.isNullOrEmpty() &&
+        requested.isNotEmpty() && sent.isNotEmpty() && !sent.equals(requested, ignoreCase = true)
+    return IppPlanRecord(
+        checks = attributeChecks,
+        requestedScaling = payload.scalingMode,
+        sentScaling = sent,
+        substitutedScaling = substituted
     )
 }
 
