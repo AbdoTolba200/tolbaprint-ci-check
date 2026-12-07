@@ -468,7 +468,12 @@ try_discovery() {
     fi
     sleep 1
   done
-  note "discovery: ${DISCOVERY_WAIT}s of scanning put neither $SIM_HOST nor the model on the Printers screen. The LAN sweep scans settings.defaultSubnet, which is 192.168.1 (Models.kt:183, SettingsStore.kt:331) and never derived from the current network; the emulator is on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field, so discovery alone cannot find the host on this build."
+  # This line used to assert a cause: that the sweep was pinned to 192.168.1 by
+  # AppSettings.defaultSubnet, citing line numbers. By the time it was read the default was blank
+  # and the engine derived the range from the live interface, so the sentence described a tree we
+  # no longer had and was mistaken for a measurement. It now reports only what the step saw, and
+  # names the symbols a reader has to check rather than line numbers that move.
+  note "discovery: ${DISCOVERY_WAIT}s of scanning put neither $SIM_HOST nor the model on the Printers screen. What this step saw is the screen, not the reason: the range the sweep used is in logcat-live.txt (PrinterNetworkTools logs the chosen range, or 'LAN sweep not started' with a code). Where the range comes from is choose_sweep_range in native/printer_core/src/discovery/subnet_choice.rs - override, then a non-blank stored prefix (AppSettings.defaultSubnet), then the interfaces the platform reported. Check the range before blaming the interface."
   return 1
 }
 

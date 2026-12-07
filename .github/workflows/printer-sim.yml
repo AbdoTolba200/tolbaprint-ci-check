@@ -350,6 +350,14 @@ jobs:
             adb shell am start -W -n com.mtolba.printerhubpro/.FlutterFrontendActivity
             sleep 10
             adb exec-out screencap -p > artifacts/01-launch.png
+            # Logcat is streamed to a file for the whole drive, not dumped at the end. A dump
+            # asks a wedged device to answer, and the run that most needed logcat was the one
+            # where that ask timed out: artifacts/logcat.txt was one line and the stall was
+            # unanswerable. This stream keeps everything up to the moment the device stopped,
+            # which is exactly the evidence a stall needs.
+            (adb logcat -v threadtime > artifacts/logcat-live.txt 2>&1 &) 
+            LOGCAT_PID=$!
+            echo "$LOGCAT_PID" > artifacts/logcat-live.pid
             # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
             # a hung one, and the artifacts below never get written.
             timeout 900 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1

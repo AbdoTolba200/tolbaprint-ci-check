@@ -1038,7 +1038,10 @@ try_discovery() {
     fi
     sleep 1
   done
-  note_transport "discovery: 60s of scanning put neither $SIM_HOST nor $MODEL_HINT on the Printers screen. discovery: the LAN sweep scans settings.defaultSubnet, which is "192.168.1" (Models.kt:183, SettingsStore.kt:331) and is never derived from the current network; the emulator sits on 10.0.2.x, so the sweep cannot reach $SIM_HOST. The Flutter settings screen has no subnet field (settings_screen.dart), so discovery alone cannot find the host on this build."
+  # Reports what the step saw, not a cause it cannot see: the sweep's own range is in
+  # logcat-live.txt, and where the range comes from is choose_sweep_range in
+  # native/printer_core/src/discovery/subnet_choice.rs.
+  note_transport "discovery: 60s of scanning put neither $SIM_HOST nor $MODEL_HINT on the Printers screen. What this step saw is the screen, not the reason: the range the sweep used is in logcat-live.txt (PrinterNetworkTools logs the chosen range, or 'LAN sweep not started' with a code). Check the range before blaming the interface."
   return 1
 }
 
