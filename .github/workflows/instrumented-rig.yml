@@ -153,7 +153,10 @@ jobs:
           cp "$RUNNER_TEMP/connected.out" "$ARTIFACTS/" || true
           cp -r app/build/outputs/androidTest-results "$ARTIFACTS/" || true
           cp -r app/build/reports/androidTests "$ARTIFACTS/" || true
-          python3 -m tolbaprint_sim.instrumented_report \
+          # PYTHONPATH, not cd: the two cp lines above name app/build paths
+          # relative to the repo root, and this step has to keep that cwd.
+          PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -m tolbaprint_sim.instrumented_report \
             --results app/build/outputs/androidTest-results/connected \
             --run-log "$(ls "$HARNESS_LOG_DIR"/*.jsonl 2>/dev/null | head -1)" \
             --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
@@ -168,7 +171,16 @@ jobs:
         run: |
           set -uo pipefail
           A=0; B=0
-          if grep -q 'PrinterNetworkTools' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
+          # The marker is the subnet sweep's count line, not the log tag: the tag
+          # prints on every sweep, including one where nothing answered, so it
+          # proves the code path ran and nothing about a device. A non-zero count
+          # means at least one host answered a probe.
+          # CAVEAT: that line belongs to the sweep. The manual-add path probes one
+          # typed address and never sweeps, so a job that drives manual add will
+          # never emit it and needs that path's own marker. A grep that cannot
+          # match reads as "the app did nothing" when it means "we looked for the
+          # wrong thing".
+          if grep -Eq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
           if [ -s "$CAPTURE_DIR/index.jsonl" ]; then
             B=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || echo 0)
           fi
