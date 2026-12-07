@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -14,6 +15,9 @@ import org.junit.Test
  */
 class PrinterStateEditsTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     /**
      * The engine answers only where libprinter_core is loaded. A JVM unit test has no such library,
      * so an engine-backed assertion here is skipped rather than failed: the same assertion runs on a

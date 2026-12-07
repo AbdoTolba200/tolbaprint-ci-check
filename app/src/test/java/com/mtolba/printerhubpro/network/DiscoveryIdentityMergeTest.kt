@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.model.PrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -13,6 +14,9 @@ import org.junit.Test
  */
 class DiscoveryIdentityMergeTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private fun printer(
         id: String,
         ip: String,

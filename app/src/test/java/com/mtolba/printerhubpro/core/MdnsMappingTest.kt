@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -21,6 +22,9 @@ import org.junit.Test
  */
 class MdnsMappingTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     /** Catches a field renamed on one side of the bridge: the Rust names are the contract. */
     @Test
     fun theBridgeReadsTheEnginesServiceJson() {

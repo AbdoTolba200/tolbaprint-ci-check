@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -20,6 +21,9 @@ import org.junit.Test
  */
 class MdnsOwnershipTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private fun source(relative: String): String {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).firstOrNull { it.isDirectory }
         assertNotNull("guard must find the Kotlin sources from ${File(".").absolutePath}", root)
@@ -48,7 +52,7 @@ class MdnsOwnershipTest {
     fun theNsdBridgeAsksTheEngineAboutEveryAnnouncementAndResolve() {
         val text = source("core/MdnsDiscovery.kt")
         listOf("RustNetBridge.mdnsPlan(", "RustNetBridge.mdnsBegin()", "RustNetBridge.mdnsOffer(",
-            "RustNetBridge.mdnsNextToResolve()", "RustNetBridge.mdnsResolved(", "RustNetBridge.mdnsFinish()")
+            "RustNetBridge.mdnsNextToResolve(", "RustNetBridge.mdnsResolved(", "RustNetBridge.mdnsFinish(")
             .forEach { call -> assertTrue("MdnsDiscovery must call $call", text.contains(call)) }
     }
 

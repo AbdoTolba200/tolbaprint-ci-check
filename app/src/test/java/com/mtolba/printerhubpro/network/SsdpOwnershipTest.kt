@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -26,6 +27,12 @@ import org.junit.Test
  */
 class SsdpOwnershipTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
+    private val repoRoot: java.io.File = java.io.File("").absoluteFile.let { start ->
+        generateSequence(start) { it.parentFile }.first { java.io.File(it, "settings.gradle").exists() }
+    }
     /** Gradle runs unit tests from app/, a plain checkout runs them from the repository root. */
     private fun productionSources(): List<File> {
         val root = listOf(File("src/main/java"), File("app/src/main/java"))
@@ -76,7 +83,7 @@ class SsdpOwnershipTest {
     fun theTwoSsdpReadersThatMovedAreGoneAndTheirCoverageWentWithThem() {
         // A file that is deleted but whose test is deleted too is a silent loss of coverage.
         // Both parsers are in Rust now, and their assertions are in tests/ssdp_wire.rs.
-        val rustTests = File("native/printer_core/tests/ssdp_wire.rs")
+        val rustTests = File(repoRoot, "native/printer_core/tests/ssdp_wire.rs")
         assertTrue("the Rust SSDP wire tests must exist", rustTests.isFile)
         val names = listOf(
             "src/main/java/com/mtolba/printerhubpro/network/SsdpReader.kt",

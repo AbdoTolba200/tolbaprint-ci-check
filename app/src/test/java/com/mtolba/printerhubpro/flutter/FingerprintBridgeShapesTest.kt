@@ -9,6 +9,7 @@ import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -19,6 +20,9 @@ import org.junit.Test
  */
 class FingerprintBridgeShapesTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private val at = 1_764_000_000_000L
     private val cairo: TimeZone = TimeZone.getTimeZone("Africa/Cairo")
 

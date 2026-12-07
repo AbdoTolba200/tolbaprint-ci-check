@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -17,6 +18,9 @@ import org.junit.Test
  * filters need a Room database and are not covered here.
  */
 class Row51_24DeviceOverridesTests {
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private val device = PrinterDevice(id = "p1", name = "P", ip = "10.0.0.5")
 
     @Test

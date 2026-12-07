@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.core
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -22,6 +23,9 @@ class DiscoveryFingerprintTest {
  */
 class DiscoveryFingerprintSignalsTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private val at = 1_764_000_000_000L
 
     private fun probeSignals(

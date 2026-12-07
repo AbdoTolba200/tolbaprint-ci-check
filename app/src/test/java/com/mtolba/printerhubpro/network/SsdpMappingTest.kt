@@ -6,6 +6,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -22,6 +23,9 @@ import org.junit.Test
  */
 class SsdpMappingTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private fun described(
         host: String = "192.168.1.42",
         manufacturer: String = "Brother",

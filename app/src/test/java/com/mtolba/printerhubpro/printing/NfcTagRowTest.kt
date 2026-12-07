@@ -5,11 +5,15 @@ import com.mtolba.printerhubpro.model.PrinterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 /** §51.29: a tag supplies an address, not a capability. */
 class NfcTagRowTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private fun row(ip: String = "192.168.1.50"): PrinterDevice =
         NfcTagRow.from(
             ip = ip,

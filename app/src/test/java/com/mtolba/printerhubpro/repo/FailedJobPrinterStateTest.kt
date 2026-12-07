@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,6 +56,9 @@ import java.util.UUID
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class FailedJobPrinterStateTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var repo: PrinterRepository
 

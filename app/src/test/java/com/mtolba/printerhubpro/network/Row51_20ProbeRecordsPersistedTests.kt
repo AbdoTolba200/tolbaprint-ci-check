@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -12,6 +13,9 @@ import org.junit.Test
  */
 class Row51_20ProbeRecordsPersistedTests {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     @Test fun pjlRequestBytesAreWhatTheGuardAllows() {
         assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.PJL_READ, PjlIdentityReader.requestBytes())))
     }

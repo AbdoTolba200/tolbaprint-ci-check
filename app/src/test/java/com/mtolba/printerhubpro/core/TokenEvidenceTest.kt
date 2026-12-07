@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.core
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -13,6 +14,9 @@ import org.junit.Test
  */
 class TokenEvidenceTest {
 
+
+    @get:Rule
+    val engineRequired = com.mtolba.printerhubpro.testing.EngineRequiredRule()
     private fun signals(
         title: String = "",
         server: String = "",
