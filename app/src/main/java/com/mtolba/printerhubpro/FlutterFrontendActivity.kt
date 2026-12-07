@@ -2735,6 +2735,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.printThermalFile(printerId, call.argument<String>("filePath") ?: error("filePath is required"))
             }
 
+            // 44.3: the approximate preview. Pure: it opens no socket and needs no printer row, so the
+            // screen can redraw it on every keystroke, and every answer carries the warning that the
+            // printer draws its own font.
+            FlutterUiBridgeContract.METHOD_THERMAL_PREVIEW -> respondAsync(result) {
+                com.mtolba.printerhubpro.network.ThermalPrint.previewReply(
+                    kind = call.argument<String>(FlutterUiBridgeContract.ARG_THERMAL_KIND).orEmpty(),
+                    text = call.argument<String>(FlutterUiBridgeContract.ARG_THERMAL_TEXT).orEmpty(),
+                    rollWidthMm = call.argument<Int>(FlutterUiBridgeContract.ARG_ROLL_WIDTH_MM) ?: 58,
+                    labelWidthMm = call.argument<Int>(FlutterUiBridgeContract.ARG_LABEL_WIDTH_MM) ?: 0,
+                    labelHeightMm = call.argument<Int>(FlutterUiBridgeContract.ARG_LABEL_HEIGHT_MM) ?: 0
+                )
+            }
+
             // 43.1/43.4: the description has to come from the printer's own Get-Printer-Attributes
             // answer, so the screen cannot claim a held release or accounting fields the printer
             // never declared. The booleans the caller used to send were the screen describing itself.

@@ -8,8 +8,9 @@ package com.mtolba.printerhubpro.printing
  * it a route, so this policy only translates that route into what the user is told. Every format is
  * printable.
  *
- * [Status.UNSUPPORTED] stays in the enum because the bridge compares against it; [classify] never
- * returns it.
+ * [Status.UNSUPPORTED] exists as a value nothing currently returns and nothing compares against: the
+ * gate that refused unsupported formats could never fire and was removed. Do not re-add a comparison
+ * to it without giving some path a way to produce it.
  */
 object SourceFormatPolicy {
     /** NEEDS_CONVERSION: HEIC/HEIF/AVIF photos; converted to JPEG on the device before printing. */

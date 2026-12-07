@@ -186,6 +186,96 @@ object ThermalPrint {
         return null
     }
 
+    /** 44.3: the preview grid. A 203 dpi head is 8 dots per millimetre. */
+    const val LABEL_DOTS_PER_MM = 8
+
+    /** 44.3: one character's advance and one line's height in the preview font, in dots (^A0N,40,40). */
+    const val PREVIEW_CHAR_WIDTH_DOTS = 20
+    const val PREVIEW_LINE_HEIGHT_DOTS = 40
+
+    /**
+     * 44.3: an approximate label preview: the lines that fit the label and the lines that do not.
+     *
+     * The printer draws its own font, so this is a sketch of the layout, never a picture of the paper -
+     * every answer carries [PREVIEW_WARNING]. [overflowLines] is what makes it useful: a label that
+     * cannot hold its text is the mistake a preview exists to catch.
+     */
+    data class LabelBoxPreview(
+        val lines: List<String>,
+        val overflowLines: List<String>,
+        val widthDots: Int,
+        val heightDots: Int,
+        val columns: Int,
+        val capacity: Int,
+        val warning: String
+    )
+
+    /** 44.3: the label preview for one size, or null when the size is not a label a printer could take. */
+    fun previewLabel(widthMm: Int, heightMm: Int, text: String): LabelBoxPreview? {
+        if (widthMm !in 1..300 || heightMm !in 1..300) return null
+        val widthDots = widthMm * LABEL_DOTS_PER_MM
+        val heightDots = heightMm * LABEL_DOTS_PER_MM
+        val columns = (widthDots / PREVIEW_CHAR_WIDTH_DOTS).coerceAtLeast(1)
+        val capacity = (heightDots / PREVIEW_LINE_HEIGHT_DOTS).coerceAtLeast(1)
+        val all = wrap(text, columns)
+        return LabelBoxPreview(
+            lines = all.take(capacity),
+            overflowLines = all.drop(capacity),
+            widthDots = widthDots,
+            heightDots = heightDots,
+            columns = columns,
+            capacity = capacity,
+            warning = PREVIEW_WARNING
+        )
+    }
+
+    /**
+     * 44.3: the answer the bridge hands the screen, built from the raw arguments, so one set of rules
+     * answers whatever calls it. Every answer that previews anything carries [PREVIEW_WARNING].
+     */
+    fun previewReply(
+        kind: String,
+        text: String,
+        rollWidthMm: Int,
+        labelWidthMm: Int,
+        labelHeightMm: Int
+    ): Map<String, Any?> {
+        val language = when (kind.trim().lowercase(Locale.US)) {
+            "receipt", "escpos", "esc/pos", "esc_pos" -> Language.ESC_POS
+            "zpl" -> Language.ZPL
+            "epl" -> Language.EPL
+            else -> return mapOf("ok" to false, "code" to "UNKNOWN_KIND", "warning" to PREVIEW_WARNING)
+        }
+        if (language == Language.ESC_POS) {
+            val roll = if (rollWidthMm >= 80) Roll.MM80 else Roll.MM58
+            val lines = wrap(text, roll.columns)
+            return mapOf(
+                "ok" to true,
+                "language" to language.name,
+                "lines" to lines,
+                "overflowLines" to emptyList<String>(),
+                "widthDots" to roll.printableDots,
+                "heightDots" to 0,
+                "columns" to roll.columns,
+                "capacity" to lines.size,
+                "warning" to PREVIEW_WARNING
+            )
+        }
+        val preview = previewLabel(labelWidthMm, labelHeightMm, text)
+            ?: return mapOf("ok" to false, "code" to "LABEL_SIZE_REQUIRED", "warning" to PREVIEW_WARNING)
+        return mapOf(
+            "ok" to true,
+            "language" to language.name,
+            "lines" to preview.lines,
+            "overflowLines" to preview.overflowLines,
+            "widthDots" to preview.widthDots,
+            "heightDots" to preview.heightDots,
+            "columns" to preview.columns,
+            "capacity" to preview.capacity,
+            "warning" to preview.warning
+        )
+    }
+
     data class LabelPreview(val lines: List<String>, val widthDots: Int, val warning: String)
 
     /** Approximate preview of the text; always carries [PREVIEW_WARNING]. */

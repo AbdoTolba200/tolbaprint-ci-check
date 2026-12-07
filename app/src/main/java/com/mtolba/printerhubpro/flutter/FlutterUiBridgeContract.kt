@@ -527,6 +527,19 @@ object FlutterUiBridgeContract {
     const val METHOD_REPLACEMENT_JOBS_FOR = "replacementJobsFor"
     const val METHOD_PRINT_THERMAL = "printThermal"
     const val METHOD_PRINT_THERMAL_FILE = "printThermalFile"
+
+    /**
+     * Spec 44.3: the approximate thermal preview. Args: kind, text, rollWidthMm, labelWidthMm,
+     * labelHeightMm. Answers {ok, language, lines, overflowLines, widthDots, heightDots, columns,
+     * capacity, warning} or {ok:false, code:"UNKNOWN_KIND"|"LABEL_SIZE_REQUIRED", warning}. Every
+     * answer carries the warning that the printer draws its own font.
+     */
+    const val METHOD_THERMAL_PREVIEW = "thermalPreview"
+    const val ARG_THERMAL_KIND = "kind"
+    const val ARG_THERMAL_TEXT = "text"
+    const val ARG_ROLL_WIDTH_MM = "rollWidthMm"
+    const val ARG_LABEL_WIDTH_MM = "labelWidthMm"
+    const val ARG_LABEL_HEIGHT_MM = "labelHeightMm"
     const val METHOD_DESCRIBE_RELEASE = "describeRelease"
     const val METHOD_FETCH_ARTICLE_HTML = "fetchArticleHtml"
 
