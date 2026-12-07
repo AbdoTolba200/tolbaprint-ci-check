@@ -777,3 +777,64 @@ fn copy_job_settings_arrive_at_printer_socket() {
             "printer did not receive {name}");
     }
 }
+
+/// §34.20 and the duplicate-print class: a second submission with the same idempotency key, after
+/// the first ended uncertain, must open no second connection at all.
+///
+/// Catches: a resend that reaches the printer after an outcome nobody resolved - the job prints
+/// twice - and a refusal that still opens a socket before deciding. The first call reads a full
+/// request and gets no response (CloseWithoutResponse), which is the uncertain outcome: the printer
+/// may have processed it. The second call targets the same host and port with the same key, and the
+/// server is given room for a second connection on purpose, so if the guard is missing the second
+/// connection is made and counted here rather than being invisible.
+#[test]
+fn a_resend_after_an_uncertain_outcome_opens_no_second_connection() {
+    let mut server = spawn_fake_http_server(2, support::HttpBehavior::CloseWithoutResponse);
+
+    let mut options = IppJobOptions::default();
+    options.idempotency_key = "wire-duplicate-1".to_string();
+    options.resend_uncertain = false;
+
+    let first = print_job_with_options(server.port, options.clone());
+    assert_eq!(
+        first.outcome, "uncertain",
+        "a full request with no response is uncertain, reason={}",
+        first.reason
+    );
+    assert_eq!(server.connections(), 1, "the first submission must reach the wire");
+
+    let second = print_job_with_options(server.port, options);
+    // Not server.join(): the fake server is holding a second connection slot open on purpose, and
+    // joining would block on a connection that must never come. Give a real resend time to arrive
+    // instead, then count.
+    std::thread::sleep(Duration::from_millis(200));
+
+    assert!(
+        !second.ok,
+        "a refused resend is not a success: {}",
+        second.reason
+    );
+    assert_eq!(
+        second.classification, "PossiblyAlreadyPrinted",
+        "the refusal must say why it refused: {}",
+        second.reason
+    );
+    assert!(
+        second.reason.contains("Nothing was sent"),
+        "the refusal must state that nothing went out: {}",
+        second.reason
+    );
+    assert_eq!(
+        server.connections(),
+        1,
+        "the refused resend must open no second connection"
+    );
+    assert!(
+        server.request(0).is_some(),
+        "the first submission's request must be recorded"
+    );
+    assert!(
+        server.request(1).is_none(),
+        "exactly one request body may reach the printer"
+    );
+}
