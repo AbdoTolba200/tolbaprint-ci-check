@@ -1167,7 +1167,7 @@ void main() {
     testWidgets('DIAG: where the host tiles actually are, and which node owns them', (tester) async {
       final handle = tester.ensureSemantics();
       final (bridge, calls, host) = await bootHost(tester);
-      print('DIAG view=${tester.view.physicalSize} dpr=${tester.view.devicePixelRatio}');
+      print('DIAG view=${tester.view.physicalSize}');
       final all = find.byType(SwitchListTile).evaluate().toList();
       print('DIAG tiles=${all.length} '
           'MergeSemanticsInTree=${find.byType(MergeSemantics).evaluate().length}');
@@ -1185,50 +1185,23 @@ void main() {
             .ancestor(of: find.byWidget(e.widget), matching: find.byType(MergeSemantics))
             .evaluate()
             .length;
-        SemanticsNode? node;
-        String label = '';
-        try {
-          node = tester.getSemantics(find.byWidget(e.widget));
-          label = node.getSemanticsData().label;
-        } catch (err) {
-          label = 'ERR $err';
-        }
+        final node = tester.getSemantics(find.byWidget(e.widget));
+        final data = node.getSemanticsData();
         print('DIAG tile[$i] top=${tl.dy.toStringAsFixed(1)} x=${tl.dx.toStringAsFixed(1)} '
-            'h=${box.size.height.toStringAsFixed(1)} mergeAbove=$above '
-            'node=${node?.id} nodeRect=${node?.rect} nodeLabel="${label.replaceAll('\n', ' | ')}" '
-            'text=$texts');
+            'h=${box.size.height.toStringAsFixed(1)} mergeAbove=$above nodeId=${node.id} '
+            'nodeRect=${node.rect} nodeLabel="${data.label.replaceAll('\n', ' | ')}" text=$texts');
       }
       for (final label in ['بصمة متقدمة', 'طلب الاقتران/الجلسة']) {
-        final f = tile(label);
-        final els = f.evaluate().toList();
+        final els = tile(label).evaluate().toList();
         print('DIAG finder "$label" matches=${els.length}');
         for (final e in els) {
           final box = e.renderObject as RenderBox;
           final tl = box.localToGlobal(Offset.zero);
-          SemanticsNode? node;
-          try {
-            node = tester.getSemantics(find.byWidget(e.widget));
-          } catch (err) {
-            print('DIAG   semantics error: $err');
-          }
+          final node = tester.getSemantics(find.byWidget(e.widget));
           print('DIAG   top=${tl.dy.toStringAsFixed(1)} h=${box.size.height.toStringAsFixed(1)} '
-              'node=${node?.id} nodeRect=${node?.rect}');
+              'nodeId=${node.id} nodeRect=${node.rect}');
         }
       }
-      print('DIAG semantics nodes carrying a label:');
-      void walk(SemanticsNode n, int depth) {
-        final d = n.getSemanticsData();
-        if (d.label.isNotEmpty && depth < 40) {
-          print('DIAGSEM ${'  ' * depth}id=${n.id} rect=${n.rect} label="${d.label.replaceAll('\n', ' | ')}"');
-        }
-        for (final c in n.childrenInTraversalOrder) {
-          walk(c, depth + 1);
-        }
-      }
-
-      final root = tester.binding.pipelineOwner.semanticsOwner?.rootSemanticsNode;
-      if (root != null) walk(root, 0);
-
       await tester.tap(find.text('بصمة متقدمة'));
       await settle(tester);
       print('DIAG after TEXT tap: save=${calls['saveAppSettings']} '
