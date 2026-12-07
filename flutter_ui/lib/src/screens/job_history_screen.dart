@@ -464,6 +464,82 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
           onOpenDetails: () => _openJobDetails(job),
         );
 
+    // 50.65: a dated timeline. One heading per day, and a job whose time
+    // cannot be read is filed under its own heading instead of being guessed
+    // into a day it may not belong to.
+    Widget dayHeading(String key, DateTime? day) => Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Semantics(
+            header: true,
+            child: Text(
+              day == null
+                  ? (locale == 'ar' ? 'بلا تاريخ' : 'No date')
+                  : formatDate(day, widget.bridge.numerals.value),
+              key: Key('history-day-$key'),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: Theme.of(context).colorScheme.outline,
+              ),
+            ),
+          ),
+        );
+
+    List<Widget> timeline(List<List<JobVm>> groups) {
+      final out = <Widget>[];
+      String? lastDay;
+      for (final group in groups) {
+        final day = DateTime.tryParse(group.first.createdAtText);
+        final key =
+            day == null ? 'unknown' : '${day.year}-${day.month}-${day.day}';
+        if (key != lastDay) {
+          lastDay = key;
+          out.add(dayHeading(key, day));
+        }
+        out.add(
+Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: StaggeredEntrance(
+                      index: jobs.indexOf(group.first).clamp(0, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          buildCard(group.first),
+                          // 50.65: the same document on the same printer on the
+                          // same day folds under its newest job. Every job keeps
+                          // its own card and its own result inside the fold.
+                          if (group.length > 1)
+                            ExpansionTile(
+                              key: Key('history-group-more-${group.first.id}'),
+                              title: Text(
+                                historyText(
+                                    l10n.localeName,
+                                    'similarMore',
+                                    applyNumerals('${group.length - 1}',
+                                        widget.bridge.numerals.value)),
+                              ),
+                              subtitle: group.any((j) =>
+                                      _statusLabel(l10n, j.status) !=
+                                      _statusLabel(l10n, group.first.status))
+                                  ? Text(historyText(l10n.localeName, 'mixed'))
+                                  : null,
+                              children: [
+                                for (final other in group.skip(1))
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: buildCard(other),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  )
+        );
+      }
+      return out;
+    }
+
     return Stack(
       children: [
         const BackgroundGlows(),
@@ -638,46 +714,7 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   ),
                 )
               else
-                ..._groupSimilarJobs(jobs).map(
-                  (group) => Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: StaggeredEntrance(
-                      index: jobs.indexOf(group.first).clamp(0, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          buildCard(group.first),
-                          // 50.65: the same document on the same printer on the
-                          // same day folds under its newest job. Every job keeps
-                          // its own card and its own result inside the fold.
-                          if (group.length > 1)
-                            ExpansionTile(
-                              key: Key('history-group-more-${group.first.id}'),
-                              title: Text(
-                                historyText(
-                                    l10n.localeName,
-                                    'similarMore',
-                                    applyNumerals('${group.length - 1}',
-                                        widget.bridge.numerals.value)),
-                              ),
-                              subtitle: group.any((j) =>
-                                      _statusLabel(l10n, j.status) !=
-                                      _statusLabel(l10n, group.first.status))
-                                  ? Text(historyText(l10n.localeName, 'mixed'))
-                                  : null,
-                              children: [
-                                for (final other in group.skip(1))
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: buildCard(other),
-                                  ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                ...timeline(_groupSimilarJobs(jobs)),
               const SizedBox(height: 40),
             ],
           ),

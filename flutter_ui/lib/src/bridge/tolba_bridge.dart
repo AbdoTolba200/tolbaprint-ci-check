@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
-import '../models/arrival_hold.dart';
 import '../models/job_group_status.dart';
 import '../navigation/app_destinations.dart';
 import '../models/brain_models.dart';
@@ -1864,82 +1863,6 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'releasePrintJob',
         {'jobId': jobId},
-      );
-      return raw != null && raw['ok'] == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Spec 50.32: asks the host to hold one job until the condition the user
-  /// stated. The host reports the signals it sees; the app decides and claims
-  /// the send, so a held job never moves on a guess. Returns the hold id the
-  /// host took, or null when it took none - a missing hold is never reported as
-  /// a hold.
-  Future<String?> holdJobUntilCondition({
-    required String jobId,
-    required HoldCondition condition,
-    Duration timeout = const Duration(hours: 2),
-  }) async {
-    if (kIsWeb || jobId.isEmpty || !condition.isExplicit) return null;
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'holdJobUntilCondition',
-        <String, dynamic>{
-          'jobId': jobId,
-          'holdKind': condition.kind.name,
-          if (condition.value.isNotEmpty) 'holdValue': condition.value,
-          if (condition.at != null)
-            'holdAt': condition.at!.toUtc().toIso8601String(),
-          'holdTimeoutMinutes': timeout.inMinutes,
-        },
-      );
-      final id = raw?['holdId']?.toString() ?? '';
-      return id.isEmpty ? null : id;
-    } on MissingPluginException {
-      return null;
-    } on PlatformException {
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Spec 50.37: the app claims the send for a hold whose condition was met.
-  /// True only when the host accepted the claim, so a release that was refused
-  /// is never counted as a send.
-  Future<bool> releaseHeldJob(String holdId, {String reason = ''}) async {
-    if (kIsWeb || holdId.isEmpty) return false;
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'releaseHeldJob',
-        <String, dynamic>{
-          'holdId': holdId,
-          if (reason.isNotEmpty) 'holdReason': reason,
-        },
-      );
-      return raw != null && raw['ok'] == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Spec 50.35: the user cancelled a held job. True only when the host dropped
-  /// the hold, so the app does not show a cancel the queue still holds.
-  Future<bool> cancelHeldJob(String holdId) async {
-    if (kIsWeb || holdId.isEmpty) return false;
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'cancelHeldJob',
-        {'holdId': holdId},
       );
       return raw != null && raw['ok'] == true;
     } on MissingPluginException {

@@ -688,7 +688,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               // their state on each failed save (an open field, a switch that
               // is rolling back), which is how a failed save starts to look
               // saved.
-              _settingsErrorSlot(),
+              _settingsErrorSlot(lang),
               _buildDiscoverySection(context, l10n, settings),
               const SizedBox(height: 20),
               _buildPrintingSection(context, l10n, settings),
@@ -714,12 +714,17 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     );
   }
 
-  Widget _settingsErrorSlot() {
-    final message = _settingsError;
-    if (message == null) return const SizedBox.shrink();
+  Widget _settingsErrorSlot(String lang) {
+    final detail = _settingsError;
+    if (detail == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: InlineBanner(variant: InlineBannerVariant.critical, message: message),
+      child: InlineBanner(
+        variant: InlineBannerVariant.critical,
+        // The app says what happened in its own language; the bridge's own
+        // words stay underneath as the detail, never as the headline.
+        message: '${sc(lang, 'saveFailed')}\n$detail',
+      ),
     );
   }
 
@@ -2117,6 +2122,7 @@ const Map<String, Map<String, String>> _clusterStrings = {
   'defaultPrinterTitle': {'ar': 'الطابعة الافتراضية', 'en': 'Default printer'},
   'defaultPrinterNone': {'ar': 'لم تُحدَّد طابعة افتراضية', 'en': 'No default printer set'},
   'defaultPrinterFailed': {'ar': 'تعذر حفظ الطابعة الافتراضية', 'en': 'Could not save the default printer'},
+  'saveFailed': {'ar': 'تعذر حفظ الإعدادات', 'en': 'Could not save the settings'},
   'savedPathLabel': {'ar': 'مسار الملف', 'en': 'File path'},
   'aiKeyFieldHint': {'ar': 'الصق مفتاح المزود هنا', 'en': 'Paste your provider key here'},
   'aiEnableTitle': {'ar': 'تشغيل الذكاء الاصطناعي', 'en': 'Turn on AI'},

@@ -19,7 +19,7 @@ double contrast(Color a, Color b) {
 
 double _required(TextStyle style) {
   final size = style.fontSize ?? 14;
-  final bold = (style.fontWeight?.index ?? 4) >= 6;
+  final bold = (style.fontWeight?.value ?? 500) >= 700;
   final large = size >= 24 || (size >= 18.66 && bold);
   return large ? 3.0 : 4.5;
 }

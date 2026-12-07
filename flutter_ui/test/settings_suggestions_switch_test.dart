@@ -126,6 +126,10 @@ void main() {
     expect(find.byKey(const Key('settings.suggestions.saveFailed')),
         findsOneWidget,
         reason: 'a save that failed has to say so');
+    // The banner the screen shows is the app's own sentence, with the bridge's
+    // words under it: an English banner inside an Arabic screen is the wart
+    // this line prevents.
+    expect(find.textContaining('تعذر حفظ الإعدادات'), findsOneWidget);
     expect(switchAt(t).value, isTrue,
         reason: 'nothing was stored, so the switch must not show it as off');
     bridge.dispose();
