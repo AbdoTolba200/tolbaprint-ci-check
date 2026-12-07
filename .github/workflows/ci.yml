@@ -44,14 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - name: Pub get
-        working-directory: flutter_ui
-        run: flutter pub get
+      - uses: ./.github/actions/setup-flutter
       - name: Upload regenerated pubspec.lock
         uses: actions/upload-artifact@v4
         with:
@@ -122,14 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - name: Pub get
-        working-directory: flutter_ui
-        run: flutter pub get
+      - uses: ./.github/actions/setup-flutter
       - name: Flutter tests
         working-directory: flutter_ui
         run: flutter test --no-pub
@@ -177,14 +163,7 @@ jobs:
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
       # `flutter pub get` (the folder is gitignored).
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - name: Generate Flutter module (.android)
-        working-directory: flutter_ui
-        run: flutter pub get
+      - uses: ./.github/actions/setup-flutter
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -226,14 +205,7 @@ jobs:
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only
       # exists after `flutter pub get` (the folder is gitignored).
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - name: Generate Flutter module (.android)
-        working-directory: flutter_ui
-        run: flutter pub get
+      - uses: ./.github/actions/setup-flutter
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -542,6 +514,45 @@ jobs:
           # how a tree that had not compiled since R3 kept reporting on tests that never executed.
           if-no-files-found: error
 
+
+  # The printer simulator's own tests: the only python tests in this tree, and until today the package
+  # had none. They live here rather than in the rig workflow because the rig only runs when it is
+  # dispatched, and a test that runs approximately never is not a test.
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: The simulator's unit tests
+        working-directory: tools/printer-sim
+        run: python3 -m unittest discover -s tests -t . -v
+
+  # A workflow file is the only file in this tree whose mistakes no test in the tree can catch: nothing
+  # runs .github/workflows/*.yml until GitHub runs it, and a bad one fails before a single step starts.
+  # That is what happened on 7 Dec 2026, when the rig's start step was given an argument its script never
+  # accepted. That fault was a runtime fact about the script and no lint would have seen it; this job
+  # catches the other class - an unknown key, a bad expression, a step that reads an output nobody sets.
+  workflow-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install actionlint 1.7.7 from its own release, checksum verified
+        run: |
+          set -euo pipefail
+          version=1.7.7
+          base="https://github.com/rhysd/actionlint/releases/download/v${version}"
+          curl -fsSL -o "$RUNNER_TEMP/actionlint_${version}_linux_amd64.tar.gz" "${base}/actionlint_${version}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/checksums.txt" "${base}/actionlint_${version}_checksums.txt"
+          ( cd "$RUNNER_TEMP" && grep " actionlint_${version}_linux_amd64.tar.gz\$" checksums.txt | sha256sum -c - )
+          tar -xzf "$RUNNER_TEMP/actionlint_${version}_linux_amd64.tar.gz" -C "$RUNNER_TEMP" actionlint
+          sudo install -m 0755 "$RUNNER_TEMP/actionlint" /usr/local/bin/actionlint
+          actionlint --version
+      - name: Lint the workflow files
+        run: actionlint .github/workflows/*.yml
 
   # Release job template — enable after the owner provides keystore secrets:
   # release-aab:

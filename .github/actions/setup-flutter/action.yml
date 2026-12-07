@@ -1,0 +1,21 @@
+name: setup-flutter
+description: The Flutter toolchain and the generated module this repository builds against, in one place.
+
+# One definition, two workflows: ci.yml's four flutter jobs and instrumented-rig.yml. The rig had no
+# Flutter at all, so its `assembleDebug` died evaluating settings.gradle - which includes
+# flutter_ui/.android/include_flutter.groovy, a folder that only exists after `flutter pub get` - and
+# six rig runs failed before the app was ever built. A comment asking the next person to keep two
+# copies in step is not a mechanism; this is.
+
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.47.7
+        channel: stable
+        cache: true
+    - name: Flutter toolchain and generated module
+      shell: bash
+      working-directory: flutter_ui
+      run: flutter pub get

@@ -2,10 +2,11 @@
 //! test. Nothing here opens a socket and nothing sleeps, so the elapsed times asserted below are
 //! exact rather than approximate.
 
-#[path = "../src/job_tracking.rs"]
-pub mod job_tracking;
-
-use job_tracking::{track_job, PollAnswer, TrackerOutcome, TrackerPolicy};
+// The tracker comes from the CRATE, not a copy compiled by path: job_tracking.rs names a job state
+// through ipp.rs (crate::ipp::job_state_name), so a path-compiled copy would have to declare the
+// whole module graph here to resolve it. job_tracking_seam.rs made the same choice for the same
+// reason - a second copy is its own type, and a disagreement between it and the crate is invisible.
+use printer_core::job_tracking::{track_job, PollAnswer, TrackerOutcome, TrackerPolicy};
 use std::cell::RefCell;
 
 /// Runs one track against a scripted device. The script is replayed in order and its last answer

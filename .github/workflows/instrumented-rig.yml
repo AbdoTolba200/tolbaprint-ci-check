@@ -42,6 +42,8 @@ jobs:
       # exported from $RUNNER_TEMP in the first step below and read from $GITHUB_ENV
       # after that. A workflow that sets them here is rejected before any job runs.
       SIM_DIR: tools/printer-sim
+      # Same NDK the app's build.gradle pins and the same one ci.yml installs.
+      NDK_VERSION: 28.2.13676358
     steps:
       - uses: actions/checkout@v4
 
@@ -115,19 +117,46 @@ jobs:
           cat "$HARNESS_OUT" || true
           exit 1
 
+      - name: Record the capture baseline
+        # The port check above connects to every port the app dials, and the
+        # harness records each connection as a capture entry. That entry is the
+        # rig talking to itself, not the app reaching a device, so claim B is
+        # measured against this count rather than against zero. Without it the
+        # gate reports "the device recorded traffic that no app path accounts
+        # for" on a run where the app never started (run 47808357273: one
+        # 0-byte entry on 9100, the preflight's own probe).
+        run: |
+          set -uo pipefail
+          count=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || true)
+          echo "${count:-0}" > "$RUNNER_TEMP/capture-baseline.txt"
+          echo "capture entries before the app runs: ${count:-0} (the rig's own port check)"
+
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
-      # `flutter pub get` (the folder is gitignored). These two steps mirror the android jobs in
-      # ci.yml on purpose and should be changed with them: two copies that drift apart is how this
-      # rig ended up with a build step and no Flutter in front of it, and a rig that cannot build the
-      # app is a harness talking to a port while the log says "the app did not reach the device".
-      - uses: subosito/flutter-action@v2
+      # `flutter pub get`. The setup itself lives in .github/actions/setup-flutter, shared with ci.yml,
+      # so there is one place where the Flutter version is written.
+      - uses: ./.github/actions/setup-flutter
+
+      # Mirrors the Rust and NDK setup in ci.yml's kotlin-compile and
+      # android-unit-tests jobs. app/build.gradle wires :app:buildRustCore into
+      # preBuild, and that task shells out to cargo-ndk once per Android target;
+      # without these four steps the APK cannot be assembled at all and the rig
+      # reports a build fault as if it were a rig limit (run 47808357273 failed
+      # at :app:buildRustCore with "cargo-ndk missing").
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-      - name: Generate Flutter module (.android)
-        working-directory: flutter_ui
-        run: flutter pub get
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install Android platform and NDK
+        run: |
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Make the Gradle wrapper and the Rust build script executable
+        run: chmod +x ./gradlew native/printer_core/build-android.sh
 
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
@@ -194,9 +223,14 @@ jobs:
           # match reads as "the app did nothing" when it means "we looked for the
           # wrong thing".
           if grep -Eq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
-          if [ -s "$CAPTURE_DIR/index.jsonl" ]; then
-            B=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || echo 0)
-          fi
+          # Claim B is what the device recorded that the rig itself did not cause.
+          # The baseline is the count taken after the port check, because that
+          # check's connections are recorded too. Both numbers are printed so a
+          # reader can see which side the entries came from.
+          BASE=$(cat "$RUNNER_TEMP/capture-baseline.txt" 2>/dev/null || echo 0)
+          TOTAL=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || true)
+          B=$(( ${TOTAL:-0} - ${BASE:-0} ))
+          echo "capture entries: ${TOTAL:-0} total, ${BASE:-0} from the rig's own port check, $B from the app"
           echo "claim A (the app's own log lines naming the network tools): $A"
           echo "claim B (capture entries the device recorded):              $B"
           if [ "$A" -eq 0 ] && [ "$B" -eq 0 ]; then
