@@ -391,6 +391,13 @@ object FlutterUiBridgeContract {
     const val METHOD_CLEAR_SECURE_PRINT = "clearSecurePrint"
     // What the PRINTER says about a print PIN, so the field is offered only when it can be honoured.
     const val METHOD_SECURE_PRINT_OFFER = "securePrintOffer"
+    // 43.2: the printer's OWN held queue and the release of one job in it. Not the app's queue holds
+    // (METHOD_HOLD_PRINT_JOB / METHOD_RELEASE_PRINT_JOB, which hold a job this app has not sent yet)
+    // and not the undo-window release (METHOD_RELEASE_HELD_JOB). Those never read the printer's list.
+    const val METHOD_PRINTER_HELD_JOBS = "printerHeldJobs"
+    const val METHOD_RELEASE_PRINTER_HELD_JOB = "releasePrinterHeldJob"
+    /** The printer's own job id from its Get-Jobs answer. ARG_JOB_ID is this app's row id. */
+    const val ARG_IPP_JOB_ID = "ippJobId"
     // What a job will do before it is sent: first transport, encrypted or not, and what follows.
     // Args: printerId, protocol (the setting, AUTO allowed), requestTraceId (optional, for secure print).
     const val METHOD_GET_TRANSPORT_PREVIEW = "getTransportPreview"

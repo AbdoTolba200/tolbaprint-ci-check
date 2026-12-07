@@ -1156,6 +1156,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final pin = securePrintFieldAvailable(flags: _flags, protocol: protocol) ? _pinController.text : '';
     _lastAttemptHadPin = pin.isNotEmpty;
     final traceId = pin.isEmpty ? null : 'ui-${DateTime.now().microsecondsSinceEpoch}';
+    // Row 43.2: a printer that says it can neither hold a job nor take a PIN would print this now,
+    // so a secure job is refused here rather than sent while the card says it is waiting.
+    if (pin.isNotEmpty && _release?.secureRefused == true) {
+      setState(() => _submitError = securePrintText(l10n.localeName, 'errNoHold'));
+      return;
+    }
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -1185,6 +1191,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         final code = await widget.bridge.setSecurePrint(
           requestTraceId: traceId,
           pin: pin,
+          // Row 43.2: the printer's own keyword, and only the one it listed. Empty when it never
+          // offered "indefinite", so the job is held by the PIN alone instead of on a guess.
+          holdUntil: _release?.holdUntil ?? '',
           protocol: protocol,
         );
         if (code != null) {

@@ -2740,7 +2740,59 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "waitsForRelease" to o.waitsForRelease,
                     "missing" to o.missing.map { it.name },
                     "message" to o.message,
-                    "declaredByPrinter" to true
+                    "declaredByPrinter" to true,
+                    // 43.2: the keyword to send as job-hold-until (empty when the printer never
+                    // listed "indefinite"), and whether a secure job must be refused outright.
+                    "holdUntil" to o.holdUntil,
+                    "secureRefused" to o.secureRefused,
+                    "passwordSupported" to o.printerSupportsPassword
+                )
+            }
+
+            // 43.2: the printer's own held queue. Every open asks the printer, so the screen cannot
+            // show a stale list; the state it returns is one of four, and an empty list is only ever
+            // the printer's own answer.
+            FlutterUiBridgeContract.METHOD_PRINTER_HELD_JOBS -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val screen = repo.printerHeldJobs(printerId)
+                if (screen == null) mapOf("ok" to false, "error" to "PRINTER_NOT_SAVED")
+                else mapOf(
+                    "ok" to true,
+                    "state" to screen.view.state.name,
+                    "declaresRelease" to screen.declaresRelease,
+                    "passwordSupported" to screen.passwordSupported,
+                    "reason" to screen.view.reason,
+                    "jobs" to screen.view.rows.map { row ->
+                        mapOf(
+                            "ippJobId" to row.jobId,
+                            "name" to row.jobName,
+                            "user" to row.user,
+                            "holdUntil" to row.holdUntil,
+                            "reasons" to row.reasons,
+                            "sizeKOctets" to row.sizeKOctets
+                        )
+                    }
+                )
+            }
+
+            // 43.2: release one job the printer is holding. A refusal (plain ipp://, an untrusted
+            // certificate, a wrong PIN) comes back with the engine's reason and nothing is claimed.
+            FlutterUiBridgeContract.METHOD_RELEASE_PRINTER_HELD_JOB -> respondAsync(result) {
+                val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
+                    ?: error("printerId is required")
+                val ippJobId = call.argument<Int>(FlutterUiBridgeContract.ARG_IPP_JOB_ID)
+                    ?: error("ippJobId is required")
+                if (ippJobId <= 0) error("ippJobId must be a printer job id")
+                val pin = call.argument<String>(FlutterUiBridgeContract.ARG_PIN).orEmpty()
+                val answer = repo.releasePrinterHeldJob(printerId, ippJobId, pin)
+                    ?: return@respondAsync mapOf("ok" to false, "error" to "PRINTER_NOT_SAVED")
+                mapOf(
+                    "ok" to answer.ok,
+                    "reason" to answer.reason,
+                    "classification" to answer.classification,
+                    "ippStatusCode" to answer.ippStatusCode,
+                    "ippStatusText" to answer.ippStatusText
                 )
             }
 

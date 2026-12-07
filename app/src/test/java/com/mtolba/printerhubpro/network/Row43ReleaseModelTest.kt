@@ -51,8 +51,13 @@ class Row43ReleaseModelTest {
         assertEquals(listOf(Field.PIN), o.missing)
         assertFalse(o.waitsForRelease)
         assertEquals("Needs: PIN", o.message)
-        val ok = ReleaseModel.describe(true, true, false, false, true, false, false)
+        // 43.2: a PIN alone only waits on a printer that said it takes one. Before this the rule
+        // was "the printer declares release", which never said which mechanism would hold the job.
+        val ok = ReleaseModel.describe(
+            true, true, false, false, true, false, false, holdValues = listOf("indefinite")
+        )
         assertTrue(ok.waitsForRelease)
+        assertEquals("indefinite", ok.holdUntil)
         assertEquals("Will wait at the printer until released with the PIN.", ok.message)
     }
 
@@ -66,10 +71,34 @@ class Row43ReleaseModelTest {
         assertFalse(full.waitsForRelease)
     }
 
+    @Test fun theMechanismDecidesWhetherTheJobReallyWaits() {
+        // 43.2: "indefinite" is the only keyword that waits for a release, and it is sent only when
+        // the printer listed it.
+        val indefinite = ReleaseModel.describe(
+            true, true, false, false, true, false, false, holdValues = listOf("indefinite")
+        )
+        assertTrue(indefinite.waitsForRelease)
+        assertFalse(indefinite.secureRefused)
+        // A printer that only offers a PIN still holds a job, by the PIN alone.
+        val pinOnly = ReleaseModel.describe(
+            true, true, false, false, true, false, false, passwordSupported = true
+        )
+        assertTrue(pinOnly.waitsForRelease)
+        assertEquals("", pinOnly.holdUntil)
+        // "night" is a hold that prints on a timer, so it is not a release.
+        val nightOnly = ReleaseModel.describe(
+            true, true, false, false, true, false, false, holdValues = listOf("night")
+        )
+        assertFalse(nightOnly.waitsForRelease)
+        assertTrue(nightOnly.secureRefused)
+    }
+
     @Test fun pinAndAccountingTogether() {
         val o = ReleaseModel.describe(true, true, true, true, false, false, true)
         assertEquals(listOf(Field.PIN, Field.ACCOUNT_ID), o.missing)
-        val all = ReleaseModel.describe(true, true, true, true, true, true, true)
+        val all = ReleaseModel.describe(
+            true, true, true, true, true, true, true, holdValues = listOf("indefinite")
+        )
         assertTrue(all.waitsForRelease); assertTrue(all.missing.isEmpty())
     }
 }

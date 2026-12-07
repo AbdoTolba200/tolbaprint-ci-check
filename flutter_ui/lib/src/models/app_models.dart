@@ -2000,6 +2000,8 @@ class ReleaseDescriptionVm {
     required this.missing,
     required this.message,
     required this.declaredByPrinter,
+    this.holdUntil = '',
+    this.secureRefused = false,
   });
 
   final bool waitsForRelease;
@@ -2007,11 +2009,87 @@ class ReleaseDescriptionVm {
   final String message;
   final bool declaredByPrinter;
 
+  /// Row 43.2: the job-hold-until keyword to send. Empty when the printer never listed
+  /// "indefinite", which is the only keyword that means "wait until released".
+  final String holdUntil;
+
+  /// Row 43.2: the printer cannot hold a job and takes no PIN, so a secure job must not be sent.
+  final bool secureRefused;
+
   factory ReleaseDescriptionVm.fromMap(Map<dynamic, dynamic> map) => ReleaseDescriptionVm(
         waitsForRelease: map['waitsForRelease'] == true,
         missing: (map['missing'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[],
         message: map['message']?.toString() ?? '',
         declaredByPrinter: map['declaredByPrinter'] == true,
+        holdUntil: map['holdUntil']?.toString() ?? '',
+        secureRefused: map['secureRefused'] == true,
+      );
+}
+
+/// Row 43.2: one job the printer itself is holding, as its own Get-Jobs answer described it.
+class HeldJobRowVm {
+  const HeldJobRowVm({
+    required this.ippJobId,
+    required this.name,
+    required this.user,
+    required this.holdUntil,
+    required this.reasons,
+    required this.sizeKOctets,
+  });
+
+  final int ippJobId;
+  final String name;
+  final String user;
+  final String holdUntil;
+  final List<String> reasons;
+  final int sizeKOctets;
+
+  factory HeldJobRowVm.fromMap(Map<dynamic, dynamic> map) => HeldJobRowVm(
+        ippJobId: map['ippJobId'] is num ? (map['ippJobId'] as num).toInt() : -1,
+        name: map['name']?.toString() ?? '',
+        user: map['user']?.toString() ?? '',
+        holdUntil: map['holdUntil']?.toString() ?? '',
+        reasons: (map['reasons'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[],
+        sizeKOctets: map['sizeKOctets'] is num ? (map['sizeKOctets'] as num).toInt() : -1,
+      );
+}
+
+/// Row 43.2: the four things the held-jobs card may show. An empty [rows] is only ever the
+/// printer's own "holding nothing" answer: a failed question and a printer that never said it
+/// holds jobs are separate states, so neither can be mistaken for an empty queue.
+class HeldJobsVm {
+  const HeldJobsVm({
+    required this.state,
+    required this.declaresRelease,
+    required this.passwordSupported,
+    required this.reason,
+    required this.rows,
+  });
+
+  final String state;
+  final bool declaresRelease;
+
+  /// The printer said it takes a job password, so a PIN field in the release dialog can be honoured.
+  final bool passwordSupported;
+
+  /// The printer's own words when the question failed. Empty in every other state.
+  final String reason;
+  final List<HeldJobRowVm> rows;
+
+  bool get couldNotAsk => state == 'COULD_NOT_ASK';
+  bool get notDeclared => state == 'NOT_DECLARED';
+  bool get none => state == 'NONE';
+
+  factory HeldJobsVm.fromMap(Map<dynamic, dynamic> map) => HeldJobsVm(
+        state: map['state']?.toString() ?? 'COULD_NOT_ASK',
+        declaresRelease: map['declaresRelease'] == true,
+        passwordSupported: map['passwordSupported'] == true,
+        reason: map['reason']?.toString() ?? '',
+        rows: (map['jobs'] as List?)
+                ?.whereType<Map>()
+                .map((e) => HeldJobRowVm.fromMap(e))
+                .toList() ??
+            const <HeldJobRowVm>[],
       );
 }
 

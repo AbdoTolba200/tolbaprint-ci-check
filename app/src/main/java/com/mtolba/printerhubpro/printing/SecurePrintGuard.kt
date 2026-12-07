@@ -149,14 +149,29 @@ object SecurePrintGuard {
     /** What the printer announced. `null` = it never said (treated as unsupported). */
     data class Capabilities(
         val passwordSupported: Boolean?,
+        /**
+         * A property of the PRINTER: it announced at least one holding keyword. null = it never said.
+         * The question "did it announce the exact keyword I want to send" is a property of the
+         * caller's argument and is [requestedHoldAnnounced]; the two are not the same question, and
+         * the old code answered the second while every caller read it as the first.
+         */
         val holdSupported: Boolean?,
         /** The printer's maximum PIN length; 0 = it stated none. */
         val maxPasswordLength: Int = 0,
         /** How [maxPasswordLength] is counted. Characters only when the range attribute supplied it. */
         val pinLengthUnit: PinLengthUnit = PinLengthUnit.OCTETS,
         /** `job-password-repertoire-configured`, null when the printer named none. */
-        val passwordRepertoireConfigured: String? = null
+        val passwordRepertoireConfigured: String? = null,
+        /** True only when the printer's own list contains the exact keyword the caller asked about. */
+        val requestedHoldAnnounced: Boolean = false
     )
+
+    /**
+     * The job-hold-until keywords that mean the job waits. "no-hold" and "no-hold-never" say the job
+     * prints now, so a printer announcing only those does not hold.
+     */
+    private val holdingKeywords =
+        setOf("indefinite", "night", "second-shift", "third-shift", "weekend")
 
     /** How a printer's PIN length limit is counted. */
     enum class PinLengthUnit { OCTETS, CHARACTERS }
@@ -176,7 +191,14 @@ object SecurePrintGuard {
             .map { it.second.trim() }
             .filter { it.isNotEmpty() }
         val password = values("job-password-supported")
+        // Only the hold list is split on separators: one attribute row can carry several keywords
+        // ("no-hold,indefinite"), and without the split such a printer reads as announcing nothing.
+        // The password attributes above are deliberately NOT split, because those values are a length
+        // bound and splitting them would change how the bound is counted.
         val hold = values("job-hold-until-supported")
+            .flatMap { it.split(',', ';', '\n') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
         // PWG 5100.11: job-password-length-supported is rangeOfInteger(4:1020) counted in CHARACTERS
         // and is the 2024 attribute; job-password-supported is integer(0:255) counted in OCTETS and is
         // kept for backward compatibility. When both are present the range is the limit. When neither
@@ -190,10 +212,17 @@ object SecurePrintGuard {
             password.isEmpty() -> null
             else -> password.any { it.equals("true", ignoreCase = true) || (it.toIntOrNull() ?: 0) > 0 }
         }
+        // 43.2: holdSupported answers "does this printer hold jobs", which is a property of the
+        // printer. It used to be "does the list contain the value we happened to ask about", so every
+        // caller that passed "" read false for a printer that announced indefinite - including
+        // PrinterRepository.securePrintOffer, which passes "". The keyword question is kept
+        // separately as requestedHoldAnnounced.
         return Capabilities(
             passwordSupported = passwordSupported,
             holdSupported = if (hold.isEmpty()) null
-            else hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
+            else hold.any { it.lowercase() in holdingKeywords },
+            requestedHoldAnnounced = holdUntil.isNotBlank() &&
+                hold.any { it.equals(holdUntil.trim(), ignoreCase = true) },
             maxPasswordLength = if (charUpper > 0) charUpper else octetLimit,
             pinLengthUnit = if (charUpper > 0) PinLengthUnit.CHARACTERS else PinLengthUnit.OCTETS,
             passwordRepertoireConfigured = values("job-password-repertoire-configured").firstOrNull()

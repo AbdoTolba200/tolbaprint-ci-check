@@ -3362,6 +3362,39 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return ReleaseDescriptionVm.fromMap(payload);
   }
 
+  /// `printerHeldJobs` — the jobs the printer itself is holding, asked fresh on every call so the
+  /// list cannot claim a quiet queue while something waits. Null means the host could not be asked
+  /// at all, which the card shows as "could not ask" and never as an empty list.
+  Future<HeldJobsVm?> printerHeldJobs(String printerId) async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('printerHeldJobs', <String, dynamic>{'printerId': printerId});
+    final payload = outcome.payload;
+    if (!outcome.available || payload == null || payload['ok'] != true) return null;
+    return HeldJobsVm.fromMap(payload);
+  }
+
+  /// `releasePrinterHeldJob` — release one job from the printer's own queue. Null when the printer
+  /// accepted it; otherwise the engine's own reason (a plain ipp:// connection and an untrusted
+  /// certificate are refused there, and the reason is what the user is shown).
+  Future<String?> releasePrinterHeldJob({
+    required String printerId,
+    required int ippJobId,
+    String pin = '',
+  }) async {
+    if (kIsWeb) return 'UNAVAILABLE';
+    final outcome = await _invokeOp('releasePrinterHeldJob', <String, dynamic>{
+      'printerId': printerId,
+      'ippJobId': ippJobId,
+      'pin': pin,
+    });
+    if (!outcome.available) return 'UNAVAILABLE';
+    final payload = outcome.payload;
+    if (payload == null) return outcome.error.isNotEmpty ? outcome.error : 'UNKNOWN';
+    if (payload['ok'] == true) return null;
+    final reason = payload['reason']?.toString() ?? '';
+    return reason.isNotEmpty ? reason : (payload['error']?.toString() ?? 'UNKNOWN');
+  }
+
   /// `pickPrinterImage` — opens the system photo picker and stores the chosen
   /// image as this printer's photo (spec §5.1). Returns `ok`, `cancelled`, or an
   /// error code (IMAGE_TOO_LARGE, NOT_AN_IMAGE, ...).

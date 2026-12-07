@@ -32,6 +32,7 @@ import '../widgets/catalog_provenance_card.dart';
 import '../widgets/derived_identity_card.dart';
 import '../widgets/print_refusal.dart';
 import '../widgets/supplies_panel.dart';
+import '../widgets/held_jobs_section.dart';
 import '../widgets/tls_pin_card.dart';
 import 'live_job_screen.dart';
 import 'preview_screen.dart';
@@ -991,6 +992,16 @@ class _OverviewTab extends StatelessWidget {
           // The fingerprint is what the user compared on screen, not an argument.
           trust: (_) => bridge.trustPrinterTlsCertificate(printer.id),
           clear: () => bridge.clearPrinterTlsPin(printer.id),
+        ),
+        const SizedBox(height: 16),
+        // Row 43.2: the printer's own held queue, with a release on each job. It asks the printer
+        // every time it is built, and its four states keep "could not ask" apart from "nothing held".
+        HeldJobsSection(
+          key: ValueKey('held-jobs-${printer.id}'),
+          load: () => bridge.printerHeldJobs(printer.id),
+          release: (ippJobId, pin) =>
+              bridge.releasePrinterHeldJob(printerId: printer.id, ippJobId: ippJobId, pin: pin),
+          lang: Localizations.localeOf(context).languageCode,
         ),
         const SizedBox(height: 16),
         // Per-printer choice to send documents unencrypted. Hides itself when the host cannot answer.

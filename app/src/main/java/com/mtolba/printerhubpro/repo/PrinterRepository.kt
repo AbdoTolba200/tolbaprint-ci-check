@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+import com.mtolba.printerhubpro.printing.HeldJobsView
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
 import com.mtolba.printerhubpro.printing.JobSettingsValidator
 import com.mtolba.printerhubpro.printing.toJobSettingsRequest
@@ -1187,6 +1188,30 @@ class PrinterRepository(
                 endpoint = endpoint,
                 jobId = jobId,
                 message = message,
+                timeoutMs = timeoutMs,
+                requestTraceId = requestTraceId
+            )
+        }
+
+    // Seam only, no behaviour change: the printer's own held queue is read and released through
+    // these, and production keeps the native calls. A test replaces one to answer with a Get-Jobs
+    // reply of its choosing.
+    internal var ippHeldJobsCall: (RustNetBridge.IppEndpoint, Int, String) -> RustNetBridge.HeldJobsResult =
+        { endpoint, timeoutMs, requestTraceId ->
+            RustNetBridge.ippGetHeldJobs(
+                endpoint = endpoint,
+                timeoutMs = timeoutMs,
+                requestTraceId = requestTraceId
+            )
+        }
+
+    internal var ippReleaseJobCall:
+        (RustNetBridge.IppEndpoint, Int, String, Int, String) -> RustNetBridge.IppOperationResult =
+        { endpoint, jobId, jobPassword, timeoutMs, requestTraceId ->
+            RustNetBridge.ippReleaseJob(
+                endpoint = endpoint,
+                jobId = jobId,
+                jobPassword = jobPassword,
                 timeoutMs = timeoutMs,
                 requestTraceId = requestTraceId
             )
@@ -2671,8 +2696,109 @@ class PrinterRepository(
             accountingRequired = accountingRequired,
             hasPin = pin.isNotEmpty(),
             hasAccountId = accountId.isNotBlank(),
-            hasAccountingUserId = accountingUserId.isNotBlank()
+            hasAccountingUserId = accountingUserId.isNotBlank(),
+            // 43.2: which mechanism the printer actually offers. The screen sends "indefinite" only
+            // to a printer that listed it, so a job is never described as waiting when it would print.
+            holdValues = declared.holdValues,
+            passwordSupported = declared.password
         )
+    }
+
+    /** 43.2: what the held-jobs screen needs, both answers coming from the printer itself. */
+    data class HeldJobsScreen(
+        val declaresRelease: Boolean,
+        /**
+         * The printer said it takes a job password. The release dialog offers a PIN field only when
+         * this is true: a printer that never declared one cannot honour a PIN, so a field there
+         * would only invite a value it will refuse.
+         */
+        val passwordSupported: Boolean,
+        val view: HeldJobsView.View
+    )
+
+    /**
+     * 43.2: the printer's own held queue, asked fresh every time the screen opens. A cached list
+     * would tell the user nothing is waiting while something is. The declaration is asked first, so a
+     * printer that never said it holds anything is reported as such instead of as an empty list, and
+     * a probe that fails does not hide rows the printer did answer with.
+     *
+     * Written, not compiled, not run.
+     */
+    suspend fun printerHeldJobs(printerId: String): HeldJobsScreen? {
+        val printer = printerDao.getById(printerId.trim()) ?: return null
+        val declaration = runCatching {
+            describeRelease(
+                printerId = printerId,
+                holdForRelease = true,
+                accountingRequired = false,
+                pin = "",
+                accountId = "",
+                accountingUserId = ""
+            )
+        }.getOrNull()
+        val endpoint = resolveIppEndpointConfig(printer) ?: return HeldJobsScreen(
+            declaresRelease = declaration?.printerDeclaresRelease == true,
+            passwordSupported = declaration?.printerSupportsPassword == true,
+            view = HeldJobsView.from(null, declaration?.printerDeclaresRelease)
+        )
+        val allowSelfSignedTls = runCatching {
+            runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+        }.getOrDefault(false)
+        val traceId = nextSubmissionId("IPP_HELD")
+        val plan = buildIppEndpointPlan(printer, endpoint)
+        var last: RustNetBridge.HeldJobsResult? = null
+        // Get-Jobs is a read, so the same endpoint fallback the other IPP reads use is safe here.
+        for (candidate in plan.candidates) {
+            val rustEndpoint = RustNetBridge.IppEndpoint(
+                host = candidate.host,
+                port = plan.port,
+                path = plan.path,
+                serviceType = plan.serviceType,
+                protocolHint = plan.protocolHint,
+                allowSelfSignedTls = allowSelfSignedTls
+            )
+            val answer = runCatching { ippHeldJobsCall(rustEndpoint, 4000, traceId) }.getOrNull()
+                ?: continue
+            last = answer
+            if (answer.ok) break
+        }
+        return HeldJobsScreen(
+            declaresRelease = declaration?.printerDeclaresRelease == true,
+            passwordSupported = declaration?.printerSupportsPassword == true,
+            view = HeldJobsView.from(last, declaration?.printerDeclaresRelease)
+        )
+    }
+
+    /**
+     * 43.2: release one job from the printer's own hold queue. The PIN travels only where the Rust
+     * engine allows it (encrypted and trusted); a refusal comes back as a reason on the result, never
+     * as a silent success. A release is a write, so it goes to the resolved endpoint and is not
+     * retried against a second one - the same rule cancelJob follows.
+     *
+     * Written, not compiled, not run.
+     */
+    suspend fun releasePrinterHeldJob(
+        printerId: String,
+        ippJobId: Int,
+        pin: String
+    ): RustNetBridge.IppOperationResult? {
+        val printer = printerDao.getById(printerId.trim()) ?: return null
+        val endpoint = resolveIppEndpointConfig(printer) ?: return null
+        val allowSelfSignedTls = runCatching {
+            runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+        }.getOrDefault(false)
+        val rustEndpoint = RustNetBridge.IppEndpoint(
+            host = endpoint.host,
+            port = endpoint.port,
+            path = endpoint.path,
+            serviceType = endpoint.serviceType,
+            protocolHint = endpoint.protocolHint,
+            allowSelfSignedTls = allowSelfSignedTls
+        )
+        val traceId = nextSubmissionId("IPP_RELEASE")
+        return runCatching {
+            ippReleaseJobCall(rustEndpoint, ippJobId, pin, 5000, traceId)
+        }.getOrNull()
     }
 
     /** 15.1 Open Printer Web Interface: the address to open, or null when the printer has no web interface to open. */

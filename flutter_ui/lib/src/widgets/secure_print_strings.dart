@@ -48,6 +48,10 @@ const Map<String, Map<String, String>> _sp = {
     'ar': 'تعذّر تجهيز الطباعة السرّية. لم تُرسَل أي طباعة.',
     'en': 'Could not prepare secure print. Nothing was sent.',
   },
+  'errNoHold': {
+    'ar': 'الطابعة لا تحتجز المهمة حتى تُفرج عنها، فلن تنتظر إدخال الرقم. يمكنك الطباعة بدون رقم PIN. لم تُرسَل أي طباعة سرّية.',
+    'en': 'This printer does not hold a job until you release it, so the job would not wait for the PIN. You can still print without a PIN. Nothing was sent as a secure job.',
+  },
 };
 
 String securePrintText(String lang, String key) => _sp[key]?[lang] ?? _sp[key]?['ar'] ?? key;

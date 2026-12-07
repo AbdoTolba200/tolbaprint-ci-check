@@ -15,7 +15,11 @@ class Row43_4ReleaseModelTest {
         assertEquals(listOf(ReleaseModel.Field.PIN), o.missing); assertFalse(o.waitsForRelease)
     }
     @Test fun Row43_4HeldJobWithPinWaits() {
-        assertTrue(ReleaseModel.describe(true, true, false, false, true, false, false).waitsForRelease)
+        assertTrue(
+            ReleaseModel.describe(
+                true, true, false, false, true, false, false, holdValues = listOf("indefinite")
+            ).waitsForRelease
+        )
     }
     @Test fun Row43_4UndeclaredReleaseIsNeverAssumed() {
         val o = ReleaseModel.describe(true, false, false, false, true, false, false)

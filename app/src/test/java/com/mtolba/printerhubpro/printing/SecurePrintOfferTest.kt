@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,6 +65,26 @@ class SecurePrintOfferTest {
         assertEquals(true, parsed.passwordSupported)
         assertEquals(6, parsed.maxPasswordLength)
         assertEquals(true, parsed.holdSupported)
+    }
+
+    @Test
+    fun `hold support is the printer's answer and not the value the caller asked about`() {
+        // securePrintOffer asks with holdUntil = "", so the old rule ("does the announced list
+        // contain the value we asked for") reported false for every printer that announces a hold.
+        val parsed = SecurePrintGuard.capabilitiesFrom(
+            listOf(
+                "job-hold-until-supported" to "no-hold",
+                "job-hold-until-supported" to "indefinite"
+            ),
+            holdUntil = ""
+        )
+        assertEquals(true, parsed.holdSupported)
+        assertFalse(parsed.requestedHoldAnnounced)
+        // and the keyword question is still answerable on its own
+        val named = SecurePrintGuard.capabilitiesFrom(
+            listOf("job-hold-until-supported" to "indefinite"), holdUntil = "indefinite"
+        )
+        assertTrue(named.requestedHoldAnnounced)
     }
 
     @Test
