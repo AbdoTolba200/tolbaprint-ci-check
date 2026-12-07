@@ -95,14 +95,29 @@ SemanticsBinding.instance.ensureSemantics() behind a debug flag."
 
 dismiss_onboarding() {
   # First run shows onboarding between the launcher and every screen below.
+  #
+  # Skip first, then Next. Run 40 measured why the order matters: the loop used to try Next
+  # before Skip, so it spent every one of its six taps paging forward and ended on the first
+  # onboarding screen it started on - and the step after it then matched "Printers" as a
+  # substring of that screen's "Discover printers" heading and recorded a PASS on a screen the
+  # app had never left. Skip is one tap and Next is one page per tap, so Skip goes first, and
+  # the loop now ends by checking that onboarding is gone instead of assuming it.
   local i
-  for i in 1 2 3 4 5 6; do
-    if has_text "التالي" > /dev/null 2>&1; then tap_any "التالي"; sleep 1; continue; fi
-    if has_text "Next" > /dev/null 2>&1; then tap_any "Next"; sleep 1; continue; fi
+  for i in 1 2 3 4 5 6 7 8; do
     if has_text "تخطي" > /dev/null 2>&1; then tap_any "تخطي"; sleep 1; continue; fi
     if has_text "Skip" > /dev/null 2>&1; then tap_any "Skip"; sleep 1; continue; fi
+    if has_text "التالي" > /dev/null 2>&1; then tap_any "التالي"; sleep 1; continue; fi
+    if has_text "Next" > /dev/null 2>&1; then tap_any "Next"; sleep 1; continue; fi
     return 0
   done
+  # Still here after eight taps: the first screen the app shows is not the one the steps below
+  # start from, so nothing after this point would be measuring the app. Say that, with the
+  # screen, rather than letting the next step fail for a reason that is not the real one.
+  if has_text "تخطي" > /dev/null 2>&1 || has_text "Skip" > /dev/null 2>&1 ||
+     has_text "التالي" > /dev/null 2>&1 || has_text "Next" > /dev/null 2>&1; then
+    fail preflight "onboarding is still on screen after eight taps; the steps below start from a \
+screen the app has not reached, so nothing after this would be measuring the app"
+  fi
 }
 
 require_text() {
@@ -124,6 +139,15 @@ tap_label() {
 open_printers() {
   tap_label open-printers "الطابعات" "Printers" "the Printers section"
   sleep 1
+  # A tap that matched a word on the wrong screen is not a tap that opened the section. Run 40 hit
+  # exactly that: "Printers" matched the onboarding screen's "Discover printers" heading, the tap
+  # did nothing, and the step recorded a PASS. Onboarding is the one screen that can say so, and it
+  # has to be gone by now - preflight dismissed it and failed if it could not.
+  if has_text "تخطي" > /dev/null 2>&1 || has_text "Skip" > /dev/null 2>&1; then
+    fail open-printers "the app is still on onboarding after tapping the Printers section: the tap \
+matched a word on the onboarding screen rather than a destination, so nothing below it started from \
+the Printers screen"
+  fi
 }
 
 open_manual_add() {
