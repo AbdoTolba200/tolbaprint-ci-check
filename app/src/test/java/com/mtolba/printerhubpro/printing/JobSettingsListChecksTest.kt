@@ -53,7 +53,12 @@ class JobSettingsListChecksTest {
         val l = limits(sources = "tray-1,manual")
         assertEquals(listOf("paperSource"), fields(req(paperSource = PaperSource.TRAY2), l))
         assertTrue(fields(req(paperSource = PaperSource.TRAY1), l).isEmpty())
-        assertTrue(fields(req(paperSource = PaperSource.MP), l).isEmpty())
+        // 6.16: a manual feed is its own source and no longer answers for the multipurpose tray, so a
+        // list that names only "manual" does not support MP. A list that names the multipurpose feed
+        // does, and MANUAL is supported by the list above.
+        assertEquals(listOf("paperSource"), fields(req(paperSource = PaperSource.MP), l))
+        assertTrue(fields(req(paperSource = PaperSource.MP), limits(sources = "tray-1,bypass")).isEmpty())
+        assertTrue(fields(req(paperSource = PaperSource.MANUAL), l).isEmpty())
         assertTrue(fields(req(paperSource = PaperSource.AUTO), l).isEmpty())
     }
 

@@ -260,6 +260,10 @@ object PaperSourceCatalog {
                 val source = PaperSource.entries.firstOrNull { it.name.equals(token, ignoreCase = true) }
                     ?: return@mapNotNull null
                 if (source == PaperSource.AUTO) return@mapNotNull null
-                PaperChoice(wire(source), source.label, source.name.lowercase(Locale.US))
+                // The kind is the catalog's own vocabulary, the same one a reported tray gets, so the
+                // same tray is not "tray-1" when the printer reported it and "tray1" when it came from
+                // the stored list.
+                val keyword = wire(source)
+                PaperChoice(keyword, source.label, kindOfKeyword(keyword))
             }
 }

@@ -87,16 +87,15 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   int _presetEpoch = 0;
 
   int _copies = 1;
-  // Row 7.3: pages per sheet has no option list of its own. Null means nothing
-  // set it (no preset, no draft), and the host is asked about it only then.
-  // Collation has no field here any more: it is not sent to the printer at all
-  // (see _applySavedPreset), so there is nothing here to hold for it.
+  // Row 7.3: pages per sheet has no option list of its own. Null means nothing set it (no preset, no
+  // draft), and the host is asked about it only then.
   int? _pagesPerSheet;
-  /// The collation answer the draft carries, if any. It is validated against the printer and it is
-  /// never put on the wire by this app, so the screen says so in words rather than dropping it
-  /// silently: a value the user set that vanishes without a word is the substitution this app
-  /// refuses everywhere else.
-  bool? _collate;
+  /// 6.27: the collation answer for this job. A real setting with a real default, not a value that is
+  /// validated and dropped: collated is what a person means by "two copies", and it is what the
+  /// transports that send each copy as its own job already produce. On IPP it travels as
+  /// multiple-document-handling when the printer reported the collated keyword, and when it did not the
+  /// screen says so below instead of leaving the person to find out at the printer.
+  bool _collate = true;
   // Empty means "this printer did not report it". These fields must never
   // hold a default: absence is shown as not reported and is omitted from the
   // payload, never replaced with A4 / NORMAL / AUTO.
@@ -318,8 +317,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   void _applySavedPreset(PrintSetupVm setup, Map<String, dynamic> preset) {
     final locale = AppLocalizations.of(context).localeName;
     final skipped = <String>[];
-    // Set when a preset asked for collation. Not an error and not a skip: the app cannot send it, so it
-    // says so once, with the reason, instead of applying a value that would never leave the phone.
+    // Set when a preset asked for collation and the printer cannot do it. Not an error and not a skip:
+    // the value is applied like every other setting, and the person is told what will happen to it.
     var collateNotSent = false;
     String? pick(String key, List<OptionItemVm> options) {
       final raw = preset[key]?.toString() ?? '';
@@ -381,12 +380,15 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
         _pagesPerSheet = presetPagesPerSheet;
         widget.bridge.updatePrintDraftValue('pagesPerSheet', presetPagesPerSheet);
       }
-      // A preset's collation is not applied and not written into the draft: this app sends no collation
-      // request at all. Every framing transport (RAW 9100, LPD, USB, Bluetooth) emits one copy at a time,
-      // so the copies come out collated anyway, and an IPP job leaves collation to the printer. Writing it
-      // into the draft would leave a setting that looks applied and never travels, which is what this block
-      // used to do. The user is told below, in words that are true: not sent, and why it does not need to be.
-      if (preset['collate'] is bool) collateNotSent = true;
+      // 6.27: a preset's collation is applied like every other setting. It is a real value now - it
+      // reaches the wire as multiple-document-handling when the printer reported that it can collate -
+      // so writing it into the draft is a setting that travels, not one that looks applied and never
+      // leaves the phone.
+      if (preset['collate'] is bool) {
+        _collate = preset['collate'] as bool;
+        widget.bridge.updatePrintDraftValue('collate', _collate);
+        collateNotSent = !_collate || setup.collationSupported != true;
+      }
       _activePreset = null;
       _presetEpoch++;
     });
@@ -396,11 +398,15 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             : 'This printer does not offer some options of that preset. The rest was applied.')
         : '';
     if (collateNotSent) {
-      final collateText = locale == 'ar'
-          ? 'ترتيب النسخ لا يُرسل إلى الطابعة، لذلك لم يُطبَّق إعداد الترتيب من الإعداد المحفوظ. النسخ تُخرج مرتبة على الاتصالات التي يرسلها التطبيق بنفسه، وعلى IPP القرار للطابعة.'
-          : 'Collation is not sent to the printer, so the preset\'s collation setting was not '
-              'applied. Copies come out collated on the connections the app sends itself; on IPP '
-              'the printer decides.';
+      final collateText = setup.collationSupported == true
+          ? (locale == 'ar'
+              ? 'الترتيب من الإعداد المحفوظ مُطبق، لكنه مُطفأ لهذا الطلب فلن تُطبع النسخ مرتبة.'
+              : 'The preset\'s collation is applied, but it is off for this job, so the copies will not '
+                  'come out collated.')
+          : (locale == 'ar'
+              ? 'هذه الطابعة لم تُعلن أنها ترتّب النسخ، فلن تُطبع النسخ مرتبة. الطلب سيُطبع كما هو.'
+              : 'This printer did not report collation, so the copies will not come out collated. The '
+                  'job still prints.');
       text = text.isEmpty ? collateText : '$text\n$collateText';
     }
     if (text.isNotEmpty) {
@@ -538,9 +544,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     if (unlistedPagesPerSheet) {
       widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
     }
-    // A draft that carries 'collate' keeps it: it is validated with the rest and the screen says in
-    // words that this app does not put collation on the wire.
-    _collate = draft['collate'] is bool ? draft['collate'] as bool : null;
+    // 6.27: the draft's collation answer, or collated when nothing has set one yet. It is validated with
+    // the rest and it is put on the wire as multiple-document-handling when the printer reported that it
+    // can collate; when it cannot, the screen says so before the person sends.
+    _collate = (draft['collate'] as bool?) ?? true;
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
@@ -982,6 +989,50 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 icon: const Icon(Icons.add_rounded),
                               ),
                             ],
+                          ),
+                        ),
+                      // 6.27: collation is a real control, not a preset-only value. It is off by
+                      // nothing and on by default, and it only means something once there is more than
+                      // one copy to put in order.
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: _collate,
+                        onChanged: _copies > 1
+                            ? (v) {
+                                setState(() => _collate = v);
+                                widget.bridge.updatePrintDraftValue('collate', v);
+                              }
+                            : null,
+                        title: Text(
+                          l10n.localeName == 'ar' ? 'ترتيب النسخ' : 'Collate copies',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        subtitle: Text(
+                          l10n.localeName == 'ar'
+                              ? 'كل نسخة بترتيب صفحاتها: 1،2،3 ثم 1،2،3.'
+                              : 'Each copy in page order: 1,2,3 then 1,2,3.',
+                        ),
+                      ),
+                      // The one thing the person needs before sending, not after: when the copies will
+                      // not come out collated - because they turned it off, or because the printer never
+                      // reported that it can - the job still prints and this says so.
+                      if (_copies > 1 && (!_collate || setup.collationSupported != true))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            setup.collationSupported == true
+                                ? (l10n.localeName == 'ar'
+                                    ? 'لن تُطبع النسخ مرتبة: الترتيب مُطفأ لهذا الطلب.'
+                                    : 'The copies will not come out collated: collation is off for this job.')
+                                : (l10n.localeName == 'ar'
+                                    ? 'هذه الطابعة لم تُعلن أنها ترتّب النسخ، فلن تُطبع النسخ مرتبة. الطلب سيُطبع كما هو.'
+                                    : 'This printer did not report collation, so the copies will not come out collated. The job still prints.'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
                           ),
                         ),
                       ],

@@ -8832,6 +8832,8 @@ class PrinterRepository(
             marginMm = marginMm,
             // 6.19: only a value the printer advertised, and never for one page per side.
             pagesPerSheet = pagesPerSheet,
+            // 6.27: the collation word, or none when it could not mean anything on this printer.
+            collate = collateWordFor(printer),
             jobPassword = secureEntry?.pin.orEmpty(),
             jobHoldUntil = secureEntry?.holdUntil.orEmpty(),
             // The engine refuses a job that says "secure" and carries no PIN, so the intent has to
@@ -8839,6 +8841,25 @@ class PrinterRepository(
             securePrintRequested = secureEntry != null
         )
         return IppJobOptionsWithRecord(options, plan.recordFor(this, reportedScalings))
+    }
+
+    /**
+     * 6.27: the collation word this job sends, or "" for none.
+     *
+     * One copy has nothing to collate, so it sends no attribute whatever the setting says. With more
+     * than one copy the user's choice travels only when the printer itself reported
+     * multiple-document-handling with the collated keyword - a printer that stayed silent gets nothing,
+     * because the wrong word here changes how the copies come out and a guess is how the person ends up
+     * with 1,1,1,2,2,2. A printer that listed the attribute without that keyword gets no word either,
+     * for the same reason: the job still prints, in whatever order the device produces, and the setup
+     * screen says so before the person sends it.
+     */
+    private fun PrintPayload.collateWordFor(printer: PrinterDevice): String {
+        if (copies <= 1) return ""
+        val advertised = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+            .storedCollationSupported(printer.capabilitiesJson) == true
+        if (!advertised) return ""
+        return if (collate) "collated" else "uncollated"
     }
 
     private fun isLiteralIpAddress(raw: String): Boolean {

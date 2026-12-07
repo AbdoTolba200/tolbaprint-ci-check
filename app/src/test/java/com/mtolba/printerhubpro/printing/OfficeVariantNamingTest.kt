@@ -68,7 +68,8 @@ class OfficeVariantNamingTest {
         cases.forEach { (name, bytes, marker) ->
             val route = OfficePrintPlan.route(name, PrinterProtocol.IPP, true, emptyList())
             assertTrue("$name must be a text route, was $route", route is OfficePrintPlan.Route.Text)
-            val plan = OfficePrintPlan.prepare(name, bytes, PrinterProtocol.IPP, true, emptyList())
+            // 38.21: the text route prints only once the answer exists; the send path always has one.
+            val plan = OfficePrintPlan.prepare(name, bytes, PrinterProtocol.IPP, true, emptyList(), textApproved = true)
             assertTrue("$name must reach a job as text, was $plan", plan is OfficePrintPlan.Plan.Text)
             val text = (plan as OfficePrintPlan.Plan.Text).text
             assertTrue("$name text must carry its own content, was: $text", text.contains(marker))

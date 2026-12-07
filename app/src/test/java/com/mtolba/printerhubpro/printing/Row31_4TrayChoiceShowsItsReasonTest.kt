@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,8 +90,17 @@ class Row31_4TrayChoiceShowsItsReasonTest {
             listOf(printer(listOf(tray("t1", "Tray 1", "A4", "plain", 60))))
         )
         assertNull(decision.tray.trayId)
-        val reason = decision.tray.reasons.first { it.code == "NO_MATCHING_TRAY" }
+        // Nothing was chosen, so there is no chosen-tray reason to carry it: the engine puts this one in
+        // the decision's warning, and the explanation renders that warning under "لم يُحدَّد درج". The
+        // reason is still the one the user reads, which is what the row is about.
+        val reason = decision.tray.warning
+        assertNotNull("no tray was chosen, so the reason must be the warning", reason)
+        assertEquals("NO_MATCHING_TRAY", reason!!.code)
         assertTrue(reason.textAr, reason.textAr.contains("Tray 1: A4"))
+        assertTrue(
+            decision.explanation.toString(),
+            decision.explanation.any { it.contains("لم يُحدَّد درج") && it.contains(reason.textAr) }
+        )
         assertTrue(decision.snapshotFacts.any { it == "chosenTray=none" })
     }
 }

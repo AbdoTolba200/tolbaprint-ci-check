@@ -163,7 +163,7 @@ Scan reasons (patches 16a, 16a4), in the `reason` of `scanOnePage` / `useScanned
 `PAPER_SIZE_EXCEEDS_SCANNER`, `COLOR_MODE_NOT_SUPPORTED`, `FORMAT_NOT_SUPPORTED`, `NO_JOB_LOCATION`,
 `NO_PAGES_RECEIVED`, `MULTIPAGE_NEEDS_JPEG`, `PDF_ASSEMBLY_FAILED`, `HOST_NOT_ON_PRIVATE_NETWORK`,
 `SCAN_FAILED`, `DPI_NOT_OFFERED_FOR_REGION`, `REGION_TOO_LARGE`, `SCAN_TOO_LARGE`, `SCAN_TIMEOUT`,
-`SCAN_CANCELLED`.
+`SCAN_CANCELLED`, `SCAN_DEVICE_STILL_WORKING`.
 
 Scan refusals and stops, in a table because the UI has to act on them:
 
@@ -173,6 +173,7 @@ Scan refusals and stops, in a table because the UI has to act on them:
 | `REGION_TOO_LARGE` | the region is larger than the pixel budget at every dpi the scanner offers, so no scan of it can be decoded | ask for a smaller paper size; the scanner is not the problem |
 | `SCAN_TOO_LARGE` | the scanner sent more bytes than one page may hold, about a byte per planned pixel and never under 32 MB (A4 at 300 dpi allows 32 MB, at 600 dpi about 35 MB, hard ceiling 64 MB), or more than one job (256 MB) may hold | tell the user the scanner sent too much data; do not retry the same settings |
 | `SCAN_TIMEOUT` | the job ran past its budget (60 s plus 20 s a page, 15 min at most) | say the scanner stopped answering; offer to scan again |
+| `SCAN_DEVICE_STILL_WORKING` | the scanner kept answering 409 (still working on the page) until the job's budget ran out, so it never handed the page over | say the scanner never finished the page; offer to scan again |
 | `SCAN_CANCELLED` | the platform interrupted or cancelled the scan call; there is no cancel control in the UI yet, so this arrives when the app itself is stopping the work | nothing to show if the app is going away; otherwise offer to scan again |
 
 Other results: `SETUP_STATE_UNAVAILABLE` (the print setup state could not be built),

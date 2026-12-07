@@ -142,8 +142,15 @@ class PrintOptionsGuideTest {
     @Test
     fun entriesAreOnlyValuesTheAppCanSet() {
         val guide = PrintOptionsGuide.explain(facts(sizes = "iso_a4_210x297mm,na_letter", sources = "tray-1,bypass", colors = "monochrome"))
-        assertEquals(setOf("A4", "LETTER", "LEGAL", "A5"), family(guide, "paperSize").keys)
-        assertEquals(setOf("AUTO", "TRAY1", "TRAY2", "MP"), family(guide, "paperSource").keys)
+        // The expected sets are written out rather than derived, so they pin the list - but they were
+        // stale: PaperSize gained A3, A6, B5, JIS_B5, LEDGER and TABLOID, and PaperSource gained MANUAL,
+        // after this test was written. The guide lists every value the app can set, which is the whole
+        // point of the test, so the expectation follows the enums and not the other way round.
+        assertEquals(
+            setOf("A4", "A3", "A5", "A6", "B5", "JIS_B5", "LETTER", "LEGAL", "LEDGER", "TABLOID"),
+            family(guide, "paperSize").keys
+        )
+        assertEquals(setOf("AUTO", "TRAY1", "TRAY2", "MP", "MANUAL"), family(guide, "paperSource").keys)
         assertEquals(setOf("AUTO", "MONO", "COLOR"), family(guide, "colorMode").keys)
         assertEquals(setOf("AUTO", "SIMPLEX", "DUPLEX_LONG", "DUPLEX_SHORT"), family(guide, "duplexMode").keys)
     }

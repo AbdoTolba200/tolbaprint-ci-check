@@ -1,7 +1,16 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.flutter.PrintPresetsPayload
+import com.mtolba.printerhubpro.model.ColorMode
+import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.PageOrientation
+import com.mtolba.printerhubpro.model.PaperSize
+import com.mtolba.printerhubpro.model.PaperSource
+import com.mtolba.printerhubpro.model.PrintPayload
+import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.model.PrinterProtocol
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,34 +66,58 @@ class Row6_27CollationReachesTheLimitsTest {
     }
 
     @Test
-    fun `the limits carry the stored answer into the job settings rule`() {
+    fun `the limits carry the stored answer into the job settings rule without refusing`() {
         val limits = JobSettingLimits.fromCapabilities("""{"ippCollationSupported":false}""")
         assertEquals(false, limits.collationSupported)
-        val collateJob = JobSettingsRequest(copies = 1, pagesPerSheet = 1, collate = true)
-        val fields = JobSettingsValidator.validate(collateJob, limits).map { it.field }
-        assertEquals(listOf("collate"), fields)
+        // 6.27: the answer is carried, not enforced. A printer that listed the attribute without the
+        // collated keyword still prints - PrinterRepository.collateWordFor then sends no word, the copies
+        // come out in whatever order the device produces, and the setup screen says so before the person
+        // sends it. A refusal here would leave a job unprinted over an ordering, which is the trade this
+        // app does not make.
+        val collateJob = JobSettingsRequest(copies = 3, pagesPerSheet = 1, collate = true)
+        assertTrue(JobSettingsValidator.validate(collateJob, limits).isEmpty())
 
-        // A printer that never listed it refuses nothing, and an ordinary job is never refused.
+        // A printer that never listed it refuses nothing either, and an ordinary job is never refused.
         val silent = JobSettingLimits.fromCapabilities("{}")
         assertNull(silent.collationSupported)
         assertTrue(JobSettingsValidator.validate(collateJob, silent).isEmpty())
-        assertTrue(JobSettingsValidator.validate(JobSettingsRequest(copies = 1, pagesPerSheet = 1, collate = false), limits).isEmpty())
+        assertTrue(JobSettingsValidator.validate(JobSettingsRequest(copies = 3, pagesPerSheet = 1, collate = false), limits).isEmpty())
     }
 
     @Test
-    fun `the presets payload carries the answer into the settings rule`() {
+    fun `the presets payload carries the answer into the settings rule without refusing`() {
         fun support(collation: Boolean?) = PrintPresetsPayload.supportFrom(
             paperSizes = "", qualities = "", colorModes = "", duplexModes = "",
             resolutions = "", mediaTypes = "", paperSources = "",
             copiesMin = null, copiesMax = null, collationSupported = collation
         )
 
+        // The answer reaches the rule in all three states, and in none of them does it refuse a print.
         assertEquals(false, support(false).collationSupported)
-        val refused = PrintSettingsValidator.validate(PrintSettingsRequest(collate = true), support(false)).map { it.field }
-        assertTrue("expected a collate violation, got $refused", "collate" in refused)
-
-        assertTrue(PrintSettingsValidator.validate(PrintSettingsRequest(collate = true), support(true)).isEmpty())
+        assertTrue(PrintSettingsValidator.validate(PrintSettingsRequest(copies = 3, collate = true), support(false)).isEmpty())
+        assertTrue(PrintSettingsValidator.validate(PrintSettingsRequest(copies = 3, collate = true), support(true)).isEmpty())
         assertNull("a caller that says nothing leaves the rule silent", support(null).collationSupported)
-        assertTrue(PrintSettingsValidator.validate(PrintSettingsRequest(collate = true), support(null)).isEmpty())
+        assertTrue(PrintSettingsValidator.validate(PrintSettingsRequest(copies = 3, collate = true), support(null)).isEmpty())
+    }
+
+    @Test
+    fun `the payload's collate setting is what reaches the settings request`() {
+        // The hop that used to be a constant: toJobSettingsRequest hardcoded collate = false, so the
+        // validator never saw a collate request and the wire never carried one. This pins the payload's
+        // own answer travelling into the request; RustNetBridgeJobOptionsJsonTest pins the word leaving
+        // the app, and ipp.rs pins it becoming multiple-document-handling on the wire.
+        val payload = PrintPayload(
+            protocol = PrinterProtocol.IPP,
+            paperSource = PaperSource.AUTO,
+            copies = 3,
+            orientation = PageOrientation.PORTRAIT,
+            paperSize = PaperSize.A4,
+            quality = PrintQuality.NORMAL,
+            colorMode = ColorMode.AUTO,
+            duplexMode = DuplexMode.AUTO,
+            margins = "Default"
+        )
+        assertTrue(payload.toJobSettingsRequest().collate)
+        assertFalse(payload.copy(collate = false).toJobSettingsRequest().collate)
     }
 }

@@ -159,6 +159,9 @@ class PrintJobSession(
                     options = DocumentPlanOptions(
                         copies = options.copies,
                         duplex = if (duplexInstructionSent) options.duplex else null,
+                        // 8.52: and it says so, so "we never told the printer which sides" stops
+                        // looking like "this job prints on one side" further down.
+                        duplexKnown = duplexInstructionSent,
                         pagesPerSheet = options.pagesPerSheet,
                         selectedPages = selectedPagesOf(options.pageRange, document.pageCount)
                     )

@@ -63,7 +63,9 @@ class OfficeRouteAttemptsTest {
         assertEquals("TEXT", o.promised)
         assertEquals("TEXT", o.actual)
         assertFalse(o.changed)
-        assertEquals(OfficePrintPlan.TEXT_NOTE, o.note)
+        // 38.21: the route decision defaults to ASK, and noteFor is the one place the sentence is built,
+        // so the loss sentence arrives with the question after it. Both are the note this outcome carries.
+        assertEquals("${OfficePrintPlan.TEXT_NOTE} ${OfficePrintPlan.TEXT_ASK_NOTE}", o.note)
     }
 
     @Test

@@ -762,7 +762,17 @@ data class PrintPayload(
      * printer, read from its stored margins, and JobSettingsValidator refuses the job when that
      * fact says no. Nothing here decides it.
      */
-    val borderless: Boolean = false
+    val borderless: Boolean = false,
+    /**
+     * 6.27: whether the copies come out collated (1,2,3,1,2,3) or not (1,1,1,2,2,2).
+     *
+     * It is a real setting with a real default, not a constant: collated is what a person means by
+     * "two copies", and it is what the framing transports already produce, because they emit each
+     * copy as its own job. On IPP the value travels as multiple-document-handling, and only when the
+     * printer reported that it can do it (see PrinterRepository.collateWordFor). A single copy has
+     * nothing to collate and sends nothing either way.
+     */
+    val collate: Boolean = true
 )
 
 data class PrinterPreset(

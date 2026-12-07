@@ -252,12 +252,12 @@ object PrintSettingsValidator {
             }
         }
 
-        // 16. Collation: deliberately not checked. The app never sends a collation request -
-        // PrintFlowModels.toJobSettingsRequest hardcodes collate = false, and no collation word reaches the
-        // wire - so refusing a preset over it would be a refusal the app has no business making. The setup
-        // screen tells the user instead, in words that are true: not sent, and why the copies are collated
-        // anyway. This is where the check belongs back if a collation word is ever threaded through;
-        // ipp.rs already accepts one.
+        // 16. Collation is deliberately not a refusal. The word now reaches the wire - the payload
+        // carries the setting and an IPP job sends multiple-document-handling when the printer reported
+        // the collated keyword - but a printer that reported the attribute without it, or never
+        // reported it at all, still prints. Three uncollated copies are worth more to the person than a
+        // preset that refuses to run, so the fact is carried and the setup screen says so before the
+        // person sends it. See JobSettingsValidator for the job-side half of the same rule.
 
         // 17. Borderless
         if (request.borderless && support.borderlessSupported == false) {

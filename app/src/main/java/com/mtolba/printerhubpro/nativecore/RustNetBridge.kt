@@ -183,7 +183,14 @@ object RustNetBridge {
          */
         val marginMm: Int? = null,
         /** Spec 6.19: pages per side, or null for none. Null and 1 send no number-up attribute. */
-        val pagesPerSheet: Int? = null
+        val pagesPerSheet: Int? = null,
+        /**
+         * 6.27: collation, as the RFC 8011 5.2.4 multiple-document-handling keyword the engine maps -
+         * "collated" or "uncollated". Empty sends no attribute at all, which is what a single copy and
+         * a printer that never reported the capability both get. The engine drops a word it cannot map
+         * and says so in collate_note; it never guesses one.
+         */
+        val collate: String = ""
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -1563,6 +1570,8 @@ object RustNetBridge {
             jobOptions.marginMm?.let { put("marginMm", it) }
             // 6.19: sent only when the user asked for more than one page per side.
             jobOptions.pagesPerSheet?.takeIf { it > 1 }?.let { put("pagesPerSheet", it) }
+            // 6.27: sent only when this job has a collation word to send.
+            if (jobOptions.collate.isNotEmpty()) put("collate", jobOptions.collate)
         }.toString()
 
     fun ippPrintJob(

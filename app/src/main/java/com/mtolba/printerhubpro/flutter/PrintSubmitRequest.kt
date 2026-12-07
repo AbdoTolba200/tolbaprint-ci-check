@@ -39,9 +39,14 @@ object PrintSubmitRequest {
         val sent = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
         val usable = TraceIdRules.accept(sent)
         val requestTraceId = usable ?: sent.ifBlank { freshTraceId() }
-        if (usable != null) {
+        // The line goes under the id the journey will actually be looked up by, including one this
+        // call minted: a print the UI did not name still has a METHOD_CHANNEL step, and it was missing
+        // for every such print, because the minted id was never the one the branch tested. An id the
+        // journey cannot use is still passed through untouched and writes no line - that is what the
+        // rule in the KDoc is about, and it is why the test is on the id and not on `usable`.
+        TraceIdRules.accept(requestTraceId)?.let { key ->
             PrintJourney.record(
-                correlationId = usable,
+                correlationId = key,
                 step = JourneyLog.Step.METHOD_CHANNEL,
                 outcome = call.method,
                 printerId = printerId

@@ -226,6 +226,13 @@ data class JobDocument(
 data class DocumentPlanOptions(
     val copies: Int? = null,
     val duplex: Boolean? = null,
+    /**
+     * 8.52: whether the job actually said which sides to print on. Null means "this caller has no
+     * opinion" and leaves the file's own answer alone. False is the case that used to be lost: the
+     * job asked for duplex and the instruction was never sent, so [duplex] is null and the sheet
+     * count cannot be known - counting it as single-sided is the guess this field stops.
+     */
+    val duplexKnown: Boolean? = null,
     val pagesPerSheet: Int? = null,
     /** The pages this document really prints, 1-based; null means the whole document. */
     val selectedPages: List<Int>? = null
@@ -237,7 +244,7 @@ fun JobDocument.effectiveFacts(): DocumentFacts {
     return facts.copy(
         copies = o.copies ?: facts.copies,
         duplex = o.duplex ?: facts.duplex,
-        duplexKnown = if (o.duplex != null) true else facts.duplexKnown,
+        duplexKnown = o.duplexKnown ?: if (o.duplex != null) true else facts.duplexKnown,
         pagesPerSheet = o.pagesPerSheet ?: facts.pagesPerSheet,
         selectedPages = o.selectedPages ?: facts.selectedPages
     )

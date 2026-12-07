@@ -247,16 +247,17 @@ data class CanonicalPrintPlan(
  *
  * pagesPerSheet is the n-up the user actually picked, or 1 when nobody picked, because 1 is this
  * vocabulary's "no n-up". It used to be hardcoded to 1, so the validator never saw a 4-up.
- * collate is false for the same kind of reason, and the sentence has two halves that both matter to the
- * next reader: collation is not a payload field, and nothing in this app sends one. The framing transports
- * emit each copy as its own COPIES=1 segment, so their output is collated by construction; an IPP job could
- * carry the word in multiple-document-handling, and ipp.rs accepts one, but no caller ever supplies it. So
- * there is nothing here to check, and nothing here is sent either.
+ * collate follows the payload's own setting. It used to be hardcoded to false here, on the reasoning that
+ * collation was not a payload field and nothing sent one - which was true, and was the defect: an app that
+ * takes copies and cannot collate hands the person 1,1,1,2,2,2. The framing transports still collate by
+ * construction (each copy is its own COPIES=1 segment); an IPP job now carries the word in
+ * multiple-document-handling when the printer reported that it can, so the validator has something real
+ * to check and the job has something real to send.
  */
 internal fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
     copies = copies,
     pagesPerSheet = pagesPerSheet ?: 1,
-    collate = false,
+    collate = collate,
     paperSize = paperSize,
     paperSource = paperSource,
     colorMode = colorMode,
@@ -619,12 +620,15 @@ private fun resolvedPaperSources(printer: PrinterDevice): List<PaperSource> {
             // feed as a multipurpose tray; bypass and multipurpose are one feed under two vendor
             // names, and that folding is Rust's decision (ipp_extractor.rs:466-482).
             "manual" -> PaperSource.MANUAL
-            "mp", "bypass", "multi-purpose" -> PaperSource.MP
+            // "multipurpose" is the token vendors actually send, and the catalog already reads it as
+            // the multipurpose tray (PaperSourceCatalog.kindOfKeyword); dropping it here left a printer
+            // that reported it with no MP in its state at all.
+            "mp", "bypass", "multi-purpose", "multipurpose" -> PaperSource.MP
             else -> when {
                 t.contains("tray1") || t.contains("tray-1") || t.contains("main") || t.contains("upper") -> PaperSource.TRAY1
                 t.contains("tray2") || t.contains("tray-2") || t.contains("lower") || t.contains("secondary") -> PaperSource.TRAY2
                 t.contains("manual") -> PaperSource.MANUAL
-                t.contains("bypass") || t.contains("multi-purpose") -> PaperSource.MP
+                t.contains("bypass") || t.contains("multi-purpose") || t.contains("multipurpose") -> PaperSource.MP
                 else -> null
             }
         }

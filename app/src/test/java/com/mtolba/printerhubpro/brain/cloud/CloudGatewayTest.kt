@@ -339,12 +339,19 @@ class CloudGatewayTest {
     @Test fun parser_acceptsExactAnswersOnly() {
         assertTrue(CloudAnswerParser.parse(suggest, goodSettings) is BrainResult.Settings)
         for (bad in listOf(
-            goodSettings.replace("A4", "a4"), goodSettings.replace("A4", "TABLOID"),
+            // TABLOID used to stand here for "a name the app cannot set". It is a PaperSize now, so an
+            // exact answer naming it is accepted on purpose; the witness at the end holds that, and
+            // FOOLSCAP takes its place as a name the parser must refuse.
+            goodSettings.replace("A4", "a4"), goodSettings.replace("A4", "FOOLSCAP"),
             goodSettings.replace("}", ",\"copies\":\"9\"}"), goodSettings.replace("\"quality\":\"NORMAL\",", ""),
             goodSettings.replace("\"AUTO\"}", "\"AUTO\"}x"), "[]", "{}", "not json",
             goodSettings.replace("\"A4\"", "{\"x\":1}"), goodSettings.replace("\"A4\"", "4"),
             goodSettings.replace("\"colorMode\":\"COLOR\"", "\"colorMode\":\"COLOR\",\"colorMode\":\"MONO\"")
         )) assertNull(bad, CloudAnswerParser.parse(suggest, bad))
+        assertTrue(
+            "TABLOID is a PaperSize now, so an exact answer naming it is an answer the app can carry",
+            CloudAnswerParser.parse(suggest, goodSettings.replace("A4", "TABLOID")) is BrainResult.Settings
+        )
     }
 
     @Test fun parser_faultActionsBoundsAndEchoFromRequest() {

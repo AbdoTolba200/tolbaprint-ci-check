@@ -5,10 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Spec 7.3: each of the 18 settings is validated before a job is sent. One setting at a time is
- * set to a value the printer lacks or that is malformed, and exactly that field is refused.
+ * Spec 7.3: each of the settings that can be refused is validated before a job is sent. One setting at
+ * a time is set to a value the printer lacks or that is malformed, and exactly that field is refused.
+ *
+ * Collation is not among them any more, and that is a decision rather than a gap: the payload carries a
+ * collation setting and an IPP job sends multiple-document-handling, but a printer that did not report
+ * the collated keyword still prints - three uncollated copies are worth more than a job that never runs -
+ * so the fact is carried and the setup screen says so. A setting that can never refuse does not belong in
+ * a list of settings that refuse.
  */
-class Row7_3AllEighteenSettingsTest {
+class Row7_3EveryRefusableSettingTest {
 
     private val support = PrintSettingsSupport(
         paperSizes = setOf("A4"), colorModes = setOf("MONOCHROME"), duplexModes = setOf("NONE"),
@@ -39,11 +45,10 @@ class Row7_3AllEighteenSettingsTest {
             "scaling" to PrintSettingsRequest(scaling = "fill"),
             "margins" to PrintSettingsRequest(marginMm = 80.0),
             "pagesPerSheet" to PrintSettingsRequest(pagesPerSheet = 4),
-            "collate" to PrintSettingsRequest(collate = true),
             "borderless" to PrintSettingsRequest(borderless = true),
             "finishing" to PrintSettingsRequest(finishing = "Staple")
         )
-        assertEquals(18, cases.size)
+        assertEquals(17, cases.size)
         for ((field, request) in cases) {
             assertEquals(field, listOf(field), refused(request))
         }

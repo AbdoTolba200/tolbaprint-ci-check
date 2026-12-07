@@ -40,6 +40,18 @@ class RustNetBridgeJobOptionsJsonTest {
         assertFalse(json(RustNetBridge.IppJobOptions(idempotencyKey = "k", resendUncertain = false)).has("resendUncertain"))
     }
 
+    /**
+     * 6.27: the collation word travels under the name the engine's reader uses, and a job with no word
+     * sends no attribute at all - an empty string is "the app said nothing", which is a different fact
+     * from "uncollated" and must not be sent as one.
+     */
+    @Test
+    fun `a collation word travels and an absent one is not sent`() {
+        assertEquals("collated", json(RustNetBridge.IppJobOptions(collate = "collated")).getString("collate"))
+        assertEquals("uncollated", json(RustNetBridge.IppJobOptions(collate = "uncollated")).getString("collate"))
+        assertFalse(json(RustNetBridge.IppJobOptions()).has("collate"))
+    }
+
     @Test
     fun `existing fields are unchanged when a key is added`() {
         val o = json(RustNetBridge.IppJobOptions(media = "iso_a4_210x297mm", sides = "two-sided-long-edge", idempotencyKey = "k"))

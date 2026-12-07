@@ -4482,6 +4482,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 .fromCapabilities(printer.capabilitiesJson).copiesMin,
             "copiesMax" to com.mtolba.printerhubpro.printing.JobSettingLimits
                 .fromCapabilities(printer.capabilitiesJson).copiesMax,
+            // 6.27: what the printer said about collation - true, false, or null when it never listed
+            // the attribute. The screen needs the three states to say, before the person sends, that the
+            // copies will not come out collated: with the answer absent, collateWordFor sends no word
+            // and the device decides the order, so a silent screen would be the app not saying what it
+            // knows it did not do.
+            "collationSupported" to com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                .storedCollationSupported(printer.capabilitiesJson),
             "support" to mapOf(
                 "copies" to optionAvailability(capabilityState.support.copies),
                 "paperSize" to optionAvailability(capabilityState.support.paperSize),

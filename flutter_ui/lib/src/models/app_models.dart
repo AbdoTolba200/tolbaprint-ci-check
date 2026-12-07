@@ -1040,6 +1040,12 @@ class PrintSetupVm {
     this.pagesPerSheetAvailability = '',
     this.copiesMin,
     this.copiesMax,
+    /// 6.27: what the printer said about collation - true when it listed the collated keyword,
+    /// false when it listed the attribute without it, null when it never reported the attribute at
+    /// all. Null and false both mean the copies will not come out collated on this printer, and the
+    /// setup screen says so; they are kept apart here because they are different facts about the
+    /// device, the same way every other unreported capability is kept apart from a reported no.
+    this.collationSupported,
     required this.support,
     required this.defaults,
     required this.warnings,
@@ -1081,6 +1087,10 @@ class PrintSetupVm {
   final int? copiesMin;
   final int? copiesMax;
   final Map<String, String> support;
+
+  /// 6.27: the printer's collation answer, or null when it never listed the attribute. Never a
+  /// default: absence is shown as not reported and is never replaced with a yes.
+  final bool? collationSupported;
   final Map<String, dynamic> defaults;
   final List<String> warnings;
   final bool canSubmit;
@@ -1135,6 +1145,7 @@ class PrintSetupVm {
       copiesMin: _copiesBound(map['copiesMin']),
       copiesMax: _copiesBound(map['copiesMax']),
       support: supportRaw.map((key, value) => MapEntry(key.toString(), value.toString())),
+      collationSupported: map['collationSupported'] == null ? null : map['collationSupported'] == true,
       defaults: defaultsRaw.map((key, value) => MapEntry(key.toString(), value)),
       warnings: ((map['warnings'] as List?) ?? const [])
           .map((e) => e.toString())

@@ -458,10 +458,14 @@ object JobSettingsValidator {
             add(JobSettingViolation("pagesPerSheet", "هذه الطابعة لا تدعم ${request.pagesPerSheet} صفحات في الورقة الواحدة."))
         }
 
-        // Collation is not checked here on purpose. Nothing in this app sends a collation request -
-        // PrintFlowModels.toJobSettingsRequest hardcodes collate = false - so a violation would block a
-        // job over a value that never travels, which is worse than dropping the value. See
-        // PrintSettingsValidation.kt for the preset-side half of the same decision.
+        // 6.27: collation is deliberately not a refusal. The payload carries the setting and an IPP
+        // job sends multiple-document-handling when the printer reported the collated keyword, but a
+        // printer that reported the attribute without that keyword - or never reported it at all -
+        // still prints: three uncollated copies are worth more to the person than a job that never
+        // runs. So the fact is carried rather than enforced: PrinterRepository.collateWordFor sends
+        // no word, the job prints in whatever order the device produces, and the setup screen says so
+        // before the person sends it. Refusing here would be the app deciding against a print it
+        // could have made. See PrintSettingsValidation.kt for the preset-side half of the same rule.
 
         // 6.20: a job that asks for borderless on a printer whose own margins rule it out is refused
         // here, before it is queued. null is "nobody read the margins" and refuses nothing.

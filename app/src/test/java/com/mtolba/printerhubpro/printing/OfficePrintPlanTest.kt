@@ -40,7 +40,16 @@ class OfficePrintPlanTest {
 
     @Test
     fun `a sheet reaches a job as text and is not refused`() {
-        val plan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"))
+        // 38.21: the text route asks before it replaces the file, so a plan is text only when the answer
+        // exists. The send path always has one (the plan's own confirmation), which is what textApproved
+        // stands for here. The witness below is the other half: with no answer the same file is refused.
+        assertTrue(
+            OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"))
+                is OfficePrintPlan.Plan.Refused
+        )
+        val plan = OfficePrintPlan.prepare(
+            "q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"), textApproved = true
+        )
         plan as OfficePrintPlan.Plan.Text
         assertTrue(plan.text.contains("Totals"))
         assertTrue(plan.text.contains("Item\tTotal"))
@@ -51,7 +60,7 @@ class OfficePrintPlanTest {
 
     @Test
     fun `a slide deck reaches a job as text in slide order`() {
-        val plan = OfficePrintPlan.prepare("deck.pptx", pptx, PrinterProtocol.RAW, true, emptyList())
+        val plan = OfficePrintPlan.prepare("deck.pptx", pptx, PrinterProtocol.RAW, true, emptyList(), textApproved = true)
         plan as OfficePrintPlan.Plan.Text
         assertTrue(plan.text.indexOf("Quarterly review") in 0 until plan.text.indexOf("Next steps"))
     }
@@ -71,19 +80,25 @@ class OfficePrintPlanTest {
 
     @Test
     fun `a printer advertising a different office mime falls back to text`() {
-        val plan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf(pptxMime))
+        val plan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf(pptxMime), textApproved = true)
         assertTrue(plan is OfficePrintPlan.Plan.Text)
     }
 
     @Test
     fun `native is only for ipp on the network`() {
-        assertTrue(OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf(xlsxMime)) is OfficePrintPlan.Plan.Text)
-        assertTrue(OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, false, listOf(xlsxMime)) is OfficePrintPlan.Plan.Text)
+        assertTrue(
+            OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf(xlsxMime), textApproved = true)
+                is OfficePrintPlan.Plan.Text
+        )
+        assertTrue(
+            OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, false, listOf(xlsxMime), textApproved = true)
+                is OfficePrintPlan.Plan.Text
+        )
     }
 
     @Test
     fun `docx still prints as text and non office files are untouched`() {
-        val plan = OfficePrintPlan.prepare("a.docx", docx, PrinterProtocol.IPP, true, emptyList())
+        val plan = OfficePrintPlan.prepare("a.docx", docx, PrinterProtocol.IPP, true, emptyList(), textApproved = true)
         assertTrue((plan as OfficePrintPlan.Plan.Text).text.contains("Hello letter"))
         assertTrue(OfficePrintPlan.prepare("a.pdf", ByteArray(4), PrinterProtocol.IPP, true, emptyList()) is OfficePrintPlan.Plan.NotOffice)
     }
@@ -137,10 +152,22 @@ class OfficePrintPlanTest {
         assertEquals(OfficePrintPlan.noteFor(nativeRoute), nativePlan.jobMessage)
 
         // Text: the printer did not advertise it, so the note and the job both say text only.
-        val textRoute = OfficePrintPlan.route("q3.xlsx", PrinterProtocol.RAW, true, listOf("application/pdf"))
+        // 38.21: under the ask policy the note carries the question as well, so the pair that has one
+        // sentence and no question is the policy that already says print the text.
+        val textRoute = OfficePrintPlan.route(
+            "q3.xlsx", PrinterProtocol.RAW, true, listOf("application/pdf"), OfficePrintPlan.FallbackPolicy.SEND_TEXT
+        )
         assertTrue(textRoute is OfficePrintPlan.Route.Text)
         assertEquals(OfficePrintPlan.TEXT_NOTE, OfficePrintPlan.noteFor(textRoute))
-        val textPlan = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf("application/pdf"))
+        // The ask policy says the same thing and then asks, which is the one place the two differ.
+        assertEquals(
+            "${OfficePrintPlan.TEXT_NOTE} ${OfficePrintPlan.TEXT_ASK_NOTE}",
+            OfficePrintPlan.noteFor(OfficePrintPlan.route("q3.xlsx", PrinterProtocol.RAW, true, listOf("application/pdf")))
+        )
+        val textPlan = OfficePrintPlan.prepare(
+            "q3.xlsx", xlsx, PrinterProtocol.RAW, true, listOf("application/pdf"),
+            OfficePrintPlan.FallbackPolicy.SEND_TEXT
+        )
         textPlan as OfficePrintPlan.Plan.Text
         // 38.21: the screen keeps the generic sentence - it decides before the bytes are read - and the job
         // carries the extractor's own note, which says what this kind actually gave up.

@@ -138,8 +138,10 @@ class PrintSettingsValidatorTest {
 
     @Test
     fun aSwitchThePrinterSaidNoToIsRefused() {
-        // A collation request never reaches the printer, so this validator does not refuse one either;
-        // the setup screen tells the user in words instead. The borderless switch is still refused.
+        // Collation reaches the printer now, but it is not a refusal: a preset that asks to collate on
+        // a printer whose report listed no collated keyword is printed uncollated and the setup screen
+        // says so. Borderless is still refused, because there the app cannot produce the page the
+        // person asked for at all.
         assertTrue(fields(PrintSettingsRequest(collate = true)).isEmpty())
         assertEquals(listOf("borderless"), fields(PrintSettingsRequest(borderless = true)))
         // Unknown is not a no.
