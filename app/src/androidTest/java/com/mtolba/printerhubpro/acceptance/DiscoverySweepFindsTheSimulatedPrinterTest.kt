@@ -52,7 +52,7 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
     private val harnessHost = "10.0.2.2"
 
     @Test
-    fun theAppFindsTheSimulatedPrinterOnTheNetworkAndSaysWhatItSaw() = runBlocking {
+    fun theAppFindsTheSimulatedPrinterOnTheNetworkAndSaysWhatItSaw(): Unit = runBlocking {
         // The sweep's own view of the network, printed before any count. If the range is wrong, or there
         // is no usable interface, this line says so and nothing below it can be read as "the app failed".
         val interfaces = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
