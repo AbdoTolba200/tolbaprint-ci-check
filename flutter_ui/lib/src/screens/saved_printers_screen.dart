@@ -10,6 +10,7 @@ import '../navigation/app_destinations.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
+import '../widgets/printer_location_widgets.dart';
 import '../widgets/section_header.dart';
 import '../widgets/empty_hints.dart';
 
@@ -164,6 +165,19 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
     return list;
   }
 
+  /// Spec 50.29: the note the user wrote for the printer the job will use — the selected printer,
+  /// else the default one, which is what the print flow falls back to. Null when there is neither,
+  /// so the screen renders no note line rather than an empty one.
+  PrinterSummaryVm? _notePrinter(List<PrinterSummaryVm> printers) {
+    final selected =
+        widget.bridge.printerById(widget.bridge.selectedPrinterId ?? '');
+    if (selected != null) return selected;
+    for (final p in printers) {
+      if (p.isDefault) return p;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -171,6 +185,7 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
         .map((p) => applyPrinterFlags(p, isFavorite: _favoriteOverrides[p.id]))
         .toList(growable: false);
     final filtered = _applyFilters(printers);
+    final notePrinter = _notePrinter(printers);
     final isEmptyLibrary = widget.bridge.printers.isEmpty;
 
     // Lazy card list: the header block is fixed, the card tail grows with the
@@ -266,12 +281,27 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
         case 7:
           return const SizedBox(height: 16);
         case 8:
-          return Text(
-            l10n.discoveredCount(filtered.length, printers.length),
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.discoveredCount(filtered.length, printers.length),
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.5,
+                    ),
+              ),
+              // Spec 50.29: where the printer is, on the screen where it gets picked and before
+              // the job is confirmed. Same widget and same note the card reads, so the two can
+              // never disagree; a printer with no note renders nothing here.
+              if (notePrinter != null)
+                PrinterNoteLine(
+                  key: const Key('saved-printers-selected-note'),
+                  note: notePrinter.notes,
+                  localeName: l10n.localeName,
+                  emphasis: true,
                 ),
+            ],
           );
         case 9:
           return const SizedBox(height: 16);

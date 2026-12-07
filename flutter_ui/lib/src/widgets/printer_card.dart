@@ -95,15 +95,22 @@ PrinterSummaryVm applyPrinterFlags(
     recommendedAction: p.recommendedAction,
     isFavorite: isFavorite ?? p.isFavorite,
     isDefault: isDefault ?? p.isDefault,
+    authRequired: p.authRequired,
+    hasSavedCredentials: p.hasSavedCredentials,
+    authUser: p.authUser,
     inkLevelsJson: p.inkLevelsJson,
     trayStatusJson: p.trayStatusJson,
+    printerCategory: p.printerCategory,
     tonerStatus: p.tonerStatus,
     paperStatus: p.paperStatus,
     serialHint: p.serialHint,
     macHint: p.macHint,
     hostName: p.hostName,
     lastStatusDetails: p.lastStatusDetails,
+    capabilitiesJson: p.capabilitiesJson,
+    documentFormats: p.documentFormats,
     hotspots: p.hotspots,
+    notes: p.notes,
   );
 }
 

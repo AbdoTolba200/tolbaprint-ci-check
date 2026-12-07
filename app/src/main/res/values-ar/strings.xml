@@ -10,6 +10,19 @@
     <string name="shortcut_quick_print_short">طباعة سريعة</string>
     <string name="shortcut_quick_print_long">TolbaPrint طباعة سريعة</string>
 
+    <!-- 50.54: what the Quick Settings tile says about the default printer. The tile's label is the
+         printer's own name; these are the facts it can report under it. -->
+    <string name="tile_state_online">متصلة</string>
+    <string name="tile_state_busy">مشغولة</string>
+    <string name="tile_state_degraded">أداء منخفض</string>
+    <string name="tile_state_offline">غير متصلة</string>
+    <string name="tile_state_not_reported">الحالة غير مُبلّغة</string>
+    <string name="tile_state_unsupported">لا تُبلّغ عن حالتها</string>
+    <string name="tile_state_unknown">الحالة غير معروفة</string>
+    <string name="tile_no_default_printer">لم تُحدد طابعة افتراضية</string>
+    <string name="tile_no_printers">لا توجد طابعات محفوظة</string>
+    <string name="tile_state_unreadable">تعذر قراءة حالة الطابعات</string>
+
     <string name="nav_home">الرئيسية</string>
     <string name="nav_discover">اكتشاف</string>
     <string name="nav_print">طباعة</string>

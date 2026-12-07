@@ -2,6 +2,17 @@
 <resources>
     <!-- Phase 60a: English variants for the Android-layer strings. Keys missing here fall back to the default (Arabic) values. -->
     <string name="shortcut_quick_print_short_label">Quick Print</string>
+    <!-- 50.54: what the Quick Settings tile says about the default printer. -->
+    <string name="tile_state_online">Connected</string>
+    <string name="tile_state_busy">Busy</string>
+    <string name="tile_state_degraded">Reduced performance</string>
+    <string name="tile_state_offline">Not reachable</string>
+    <string name="tile_state_not_reported">State not reported</string>
+    <string name="tile_state_unsupported">Does not report its state</string>
+    <string name="tile_state_unknown">State unknown</string>
+    <string name="tile_no_default_printer">No default printer</string>
+    <string name="tile_no_printers">No saved printers</string>
+    <string name="tile_state_unreadable">Could not read printer state</string>
     <string name="a60_notif_channel_jobs_name">Print job results</string>
     <string name="a60_notif_channel_jobs_desc">Notifications when printing starts, finishes or fails</string>
     <string name="a60_notif_channel_alerts_name">Printer alerts</string>

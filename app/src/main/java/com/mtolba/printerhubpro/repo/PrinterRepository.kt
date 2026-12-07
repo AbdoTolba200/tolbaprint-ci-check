@@ -98,6 +98,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
 import com.mtolba.printerhubpro.security.CredentialVault
 import com.mtolba.printerhubpro.service.PrintTaskService
+import com.mtolba.printerhubpro.tile.QuickPrintTileService
 import com.mtolba.printerhubpro.service.PrinterEventNotifications
 import com.mtolba.printerhubpro.network.PrinterNetworkTools
 import com.mtolba.printerhubpro.network.readFully
@@ -2370,6 +2371,9 @@ class PrinterRepository(
         printerDao.clearDefault()
         printerDao.upsert(item.copy(isDefault = true))
         settingsStore.update { it.copy(lastPrinterId = id) }
+        // 50.54: the Quick Settings tile speaks for the default printer, so a change of subject is
+        // pushed to it instead of waiting for the panel to be opened again.
+        QuickPrintTileService.requestRefresh(context)
     }
 
     /**
