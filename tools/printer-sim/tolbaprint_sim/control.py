@@ -95,7 +95,11 @@ class ControlServer:
         server.set_state = self.set_state
         self._httpd = server
         self.port = server.server_address[1]
-        self._thread = threading.Thread(target=server.serve_forever, daemon=True)
+        # Not exercised by the self-test, which never starts this listener: the
+        # change is the same one line as the IPP server's, and a green CI run is
+        # no evidence about this file.
+        self._thread = threading.Thread(target=server.serve_forever,
+                                       kwargs={"poll_interval": 0.02}, daemon=True)
         self._thread.start()
         return self
 

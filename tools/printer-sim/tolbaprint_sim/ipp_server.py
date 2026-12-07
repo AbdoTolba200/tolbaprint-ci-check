@@ -396,7 +396,14 @@ class IppServer:
             "log": self.log,
             "capture": self.capture,
         }
+        # poll_interval is how often serve_forever looks up to see whether it has
+        # been asked to stop, and shutdown() blocks for up to one interval. The
+        # default is 0.5s, which a client never notices and the self-test pays 43
+        # times: 36 scenarios plus the TLS fixtures, each starting one or two of
+        # these. At 0.02s a shutdown costs a scheduler tick instead of half a
+        # second, and nothing about the protocol changes.
         self._thread = threading.Thread(target=self._httpd.serve_forever,
+                                        kwargs={"poll_interval": 0.02},
                                         name="ipp-http", daemon=True)
         self._thread.start()
         self.log(protocol, "listening on tcp/%d paths=%s mode=%s%s%s" % (

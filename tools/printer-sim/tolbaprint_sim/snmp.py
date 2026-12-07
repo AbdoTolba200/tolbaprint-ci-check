@@ -224,7 +224,7 @@ class SnmpAgent:
         # The port the socket actually holds: with port 0 the kernel picks it, and the log line below
         # is how a caller learns which one it got. Same rule as the IPP, LPD and RAW listeners.
         self.port = sock.getsockname()[1]
-        sock.settimeout(0.3)
+        sock.settimeout(0.05)
         self._sock = sock
         self._thread = threading.Thread(target=self._serve, name="snmp-agent", daemon=True)
         self._thread.start()

@@ -226,7 +226,7 @@ class MdnsResponder:
             self.multicast_joined = True
         except OSError as exc:
             self.log("mdns", "multicast join failed (%s); answering direct queries only" % exc)
-        sock.settimeout(0.3)
+        sock.settimeout(0.05)
         self._socket = sock
         self._thread = threading.Thread(target=self._loop, name="mdns", daemon=True)
         self._thread.start()

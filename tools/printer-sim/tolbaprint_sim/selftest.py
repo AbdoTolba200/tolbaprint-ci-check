@@ -13,7 +13,10 @@ import socket
 import struct
 import sys
 import json
+import threading
 import time
+import traceback
+from concurrent import futures
 
 from . import clients, ipp, mdns as mdns_mod, scenarios
 from .aes import AES128, cfb128_encrypt
@@ -22,6 +25,24 @@ from .harness import Harness
 # Ports above 1024 so the self-test never needs root.
 TEST_PORTS = {"ipp": 20631, "ipps": 20636, "snmp": 20161, "lpd": 20515,
               "raw": 29100, "mdns": 20536}
+
+# Scenarios whose checks watch a state that only exists for a moment: a job that is
+# processing right now, a device that has just stopped answering, a job-state read
+# at 2.0s and again at 5.5s. They run one at a time, alone, because a pool would
+# make that timing depend on what else happens to be running, and a flake there
+# would be a defect in the instrument rather than in the device it measures.
+SERIAL_KEYS = frozenset({
+    "printing-state",
+    "disappears-mid-job",
+    "power-cut-mid-job",
+    "modern-ipps",
+    "modern-ipps-print",
+})
+
+# How many scenarios run at once. Each one owns its own ports and its own harness,
+# and the whole suite is a second of CPU against a minute of waiting, so this is
+# about waiting in parallel rather than about cores.
+DEFAULT_JOBS = 6
 
 GREEN = "\033[32m"
 RED = "\033[31m"
@@ -1118,7 +1139,6 @@ def _tls_fixture_checks(checker, only=None):
         run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
         try:
             run_harness.start()
-            time.sleep(0.2)
             refused, reason = False, ""
             try:
                 client = clients.IppClient("127.0.0.1", run_harness.ports["ipps"],
@@ -1146,11 +1166,104 @@ def _tls_fixture_checks(checker, only=None):
             checker.check(key, "fixture scenario ran without raising", False, str(exc))
         finally:
             run_harness.stop()
-            time.sleep(0.15)
     return ran
 
 
-def run(verbose=True, only=None):
+def _print_scenario(key, results, trace=""):
+    print("\n%s  (%s)" % (scenarios.SCENARIOS[key]["title"], key), flush=True)
+    if trace:
+        print(trace, flush=True)
+    for _key, name, ok, detail in results:
+        mark = (GREEN + "PASS" + RESET) if ok else (RED + "FAIL" + RESET)
+        print("  %s  %-58s %s" % (mark, name, "" if ok else detail), flush=True)
+
+
+def _run_scenario(key, index):
+    """One scenario, end to end, with a Checker of its own.
+
+    A private checker keeps a worker thread away from the one the report is built
+    from, and lets a scenario's lines be printed as one block.
+    """
+    local = Checker(verbose=False)
+    # Every scenario gets its own ports so a socket held open by one scenario can
+    # never make another fail to bind, whether they run one after another or at the
+    # same time.
+    ports = {name: port + index * 10 for name, port in TEST_PORTS.items()}
+    run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
+    trace = ""
+    try:
+        # No settle time. Every listener binds its socket inside start(), before it
+        # returns, so a connection that arrives now waits in the backlog and a
+        # datagram waits in the receive buffer. The 0.2s that used to sit here cost
+        # 7.2s across the suite and could only ever be either wasted on an idle
+        # machine or too short on a loaded one.
+        run_harness.start()
+        _scenario_checks(local, run_harness)
+        _tls_checks(local, run_harness)
+        _mdns_checks(local, run_harness)
+        _web_checks(local, run_harness)
+        _modern_checks(local, run_harness)
+    except Exception as exc:
+        local.check(key, "scenario ran without raising", False, str(exc))
+        trace = traceback.format_exc()
+    finally:
+        # stop() joins every server thread and closes every socket, and each
+        # scenario owns its own ports, so there is nothing for a sleep to wait for.
+        run_harness.stop()
+    return local.results, trace
+
+
+def _walk_scenarios(keys, checker, jobs=DEFAULT_JOBS, verbose=True):
+    """Run the scenario walk, pooled except for the timing-sensitive ones.
+
+    Results are printed in the canonical order after the walk, not as they arrive,
+    so a pooled run reads line for line like a serial one and two logs can be
+    compared directly. Progress goes to stderr, one line per scenario, so a run that
+    stalls is visible while it is stalling.
+    """
+    if not keys:
+        return []
+    index_of = {key: position for position, key in enumerate(keys)}
+    results = {}
+    done = [0]
+    lock = threading.Lock()
+
+    def collect(key):
+        try:
+            results[key] = _run_scenario(key, index_of[key])
+        except Exception as exc:  # a harness that cannot even be built
+            results[key] = ([(key, "scenario ran without raising", False, repr(exc))],
+                            traceback.format_exc())
+        with lock:
+            done[0] += 1
+            print("[%d/%d] %s" % (done[0], len(keys), key), file=sys.stderr, flush=True)
+
+    serial = [key for key in keys if key in SERIAL_KEYS]
+    pooled = [key for key in keys if key not in SERIAL_KEYS]
+    workers = max(1, min(int(jobs or 1), len(pooled) or 1))
+    if workers > 1:
+        with futures.ThreadPoolExecutor(max_workers=workers,
+                                        thread_name_prefix="scenario") as pool:
+            for _ in pool.map(collect, pooled):
+                pass
+    else:
+        for key in pooled:
+            collect(key)
+    # Alone, after the pool has drained: these assert on a state that exists for a
+    # second or less, and contention would make them flake for a reason that has
+    # nothing to do with the device they are measuring.
+    for key in serial:
+        collect(key)
+
+    for key in keys:
+        scenario_results, trace = results[key]
+        if verbose:
+            _print_scenario(key, scenario_results, trace)
+        checker.results.extend(scenario_results)
+    return keys
+
+
+def run(verbose=True, only=None, jobs=DEFAULT_JOBS):
     # A subset that names nothing is a run that tests nothing, and it used to
     # finish green and say every scenario was fine. Refuse before a single check
     # runs: an --only typo in CI must not be able to look like a full pass.
@@ -1175,30 +1288,7 @@ def run(verbose=True, only=None):
     fixture_ran = _tls_fixture_checks(checker, only=only)
     keys = [k for k in sorted(scenarios.SCENARIOS)
             if (not only or k in only) and not scenarios.SCENARIOS[k].get("selftest_skip")]
-    walked = []
-    for index, key in enumerate(keys):
-        scenario = scenarios.SCENARIOS[key]
-        walked.append(key)
-        print("\n%s  (%s)" % (scenario["title"], key), flush=True)
-        # Every scenario gets its own ports so a socket held open by one
-        # scenario can never make the next one fail to bind.
-        ports = {name: port + index * 10 for name, port in TEST_PORTS.items()}
-        run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
-        try:
-            run_harness.start()
-            time.sleep(0.2)
-            _scenario_checks(checker, run_harness)
-            _tls_checks(checker, run_harness)
-            _mdns_checks(checker, run_harness)
-            _web_checks(checker, run_harness)
-            _modern_checks(checker, run_harness)
-        except Exception as exc:
-            import traceback
-            traceback.print_exc()
-            checker.check(key, "scenario ran without raising", False, str(exc))
-        finally:
-            run_harness.stop()
-            time.sleep(0.15)
+    walked = _walk_scenarios(keys, checker, jobs=jobs, verbose=verbose)
 
     checks = len(checker.results)
     failures = checker.failed()
@@ -1242,6 +1332,9 @@ if __name__ == "__main__":
                         help="print the summary only, not every check")
     parser.add_argument("--only", metavar="KEY[,KEY]",
                         help="run only these scenarios; an unknown key is refused")
+    parser.add_argument("--jobs", type=int, default=6,
+                        help="scenarios to run at once (default 6); the "
+                             "timing-sensitive ones always run alone")
     args = parser.parse_args()
     only = [key.strip() for key in args.only.split(",")] if args.only else None
-    sys.exit(run(verbose=not args.quiet, only=only))
+    sys.exit(run(verbose=not args.quiet, only=only, jobs=args.jobs))

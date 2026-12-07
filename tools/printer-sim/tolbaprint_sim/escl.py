@@ -281,7 +281,11 @@ class EsclServer:
         # read back after the bind, not from the port we were asked for.
         self.port = httpd.server_address[1]
         httpd.port = self.port
-        self._thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        # Not exercised by the self-test, which never starts this listener: the
+        # change is the same one line as the IPP server's, and a green CI run is
+        # no evidence about this file.
+        self._thread = threading.Thread(target=httpd.serve_forever,
+                                       kwargs={"poll_interval": 0.02}, daemon=True)
         self._thread.start()
         return self
 

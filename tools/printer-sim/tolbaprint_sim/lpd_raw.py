@@ -75,7 +75,7 @@ class LpdServer:
                 "The app's LPD client connects to 515 only, so run the harness "
                 "elevated, or use a scenario without LPD." % self.port)
         sock.listen(8)
-        sock.settimeout(0.3)
+        sock.settimeout(0.05)
         # The port the socket actually holds, not the one we were asked for: with port 0 the kernel
         # picks it for the process that owns the socket, and the log line below is how a caller learns
         # which one it got. Same rule as the IPP server, and the reason a caller never has to find a
@@ -270,7 +270,7 @@ class RawServer:
         # has to guess a free number.
         self.port = sock.getsockname()[1]
         sock.listen(8)
-        sock.settimeout(0.3)
+        sock.settimeout(0.05)
         self._sock = sock
         self._thread = threading.Thread(target=self._accept_loop, name="raw9100", daemon=True)
         self._thread.start()
