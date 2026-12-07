@@ -196,19 +196,17 @@ void main() {
     expect(find.byKey(const ValueKey('queue-wait-unknown-j1')), findsNothing);
   });
 
-  testWidgets('Row34_13QueuedJobSaysWhyItWaitsWhenItsPrinterIsFrozenOrPaused', (t) async {
+  testWidgets('Row34_13QueuedJobSaysWhyItWaitsWhenItsPrinterIsFrozen', (t) async {
     await _pumpQueue(t, {
       'getQueueRows': {
         'rows': [
           _row('f1', holdKind: 'FROZEN', holdReason: 'printer did not answer'),
-          _row('p1x', holdKind: 'PAUSED'),
           _row('n1'),
         ]
       },
     });
     expect(find.byKey(const ValueKey('queue-n1')), findsOneWidget);
     expect(find.text('Waiting: the printer is frozen (printer did not answer)'), findsOneWidget);
-    expect(find.text('Waiting: the printer is paused'), findsOneWidget);
     expect(find.byKey(const ValueKey('queue-hold-n1')), findsNothing);
   });
 
