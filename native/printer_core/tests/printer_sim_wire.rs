@@ -37,6 +37,11 @@ pub mod perf_budget;
 pub mod label;
 #[path = "../src/capabilities/mod.rs"]
 pub mod capabilities;
+// The discovery tree imports the probe allow-list through crate:: so this binary declares it too
+// (spec 51.4, row 51.18).
+#[path = "../src/probe_guard.rs"]
+pub mod probe_guard;
+
 #[path = "../src/discovery/mod.rs"]
 pub mod discovery;
 #[path = "../src/duplicate_suppression.rs"]
