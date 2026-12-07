@@ -1,3 +1,4 @@
+import '../../l10n/app_localizations.dart';
 import '../models/app_models.dart';
 
 /// Phase 2 (part 2): plain-Dart helpers for the confirm step.
@@ -98,6 +99,86 @@ class PrintReadiness {
         return '';
     }
   }
+
+  /// Which sentence a failed job's line carries. The decision lives here; the screen only speaks it.
+  static LiveFailureLine failureLine(String reason, String explanation) {
+    if (explanation.isNotEmpty) return LiveFailureLine.explanation;
+    final r = reason.toLowerCase();
+    if (r.isEmpty) return LiveFailureLine.unexpected;
+    if (r.contains('refused') || r.contains('unreachable')) {
+      return LiveFailureLine.unreachable;
+    }
+    if (r.contains('paper') && r.contains('jam')) return LiveFailureLine.paperJam;
+    if (r.contains('out of paper') || r.contains('no paper')) {
+      return LiveFailureLine.paperOut;
+    }
+    if (r.contains('toner') || r.contains('ink')) return LiveFailureLine.lowInk;
+    if (r.contains('format') || r.contains('postscript')) {
+      return LiveFailureLine.format;
+    }
+    // No timeout translation, on purpose. "Connection timed out. The printer
+    // isn't responding right now." is true only while nothing has been written;
+    // once bytes may have gone out the pages can already be moving, and this
+    // layer cannot tell the two apart - the host's own message is the only thing
+    // here that knows. A confusing truth beats a confident reassurance that
+    // invites a second copy of the document.
+    if (r.contains('timed out') || r.contains('timeout')) {
+      return LiveFailureLine.transportWords;
+    }
+    // Nothing we can name. The raw text on the IPP path is a diagnostic dump
+    // ("IPP Print-Job failed: ... [class=..., http=..., ipp=...]"), which is
+    // machine output on an Arabic screen. The neutral sentence claims nothing
+    // about what happened to the pages, so it does not break the timeout rule
+    // above; the machine text stays in the stored diagnostic where support can
+    // read it.
+    return LiveFailureLine.unexpected;
+  }
+
+  /// The sentence itself, so the fallback is a total switch rather than a
+  /// string that leaks through when nothing matches.
+  static String failureLineText(
+    AppLocalizations l10n,
+    String reason,
+    String explanation,
+  ) {
+    switch (failureLine(reason, explanation)) {
+      case LiveFailureLine.explanation:
+        return explanation;
+      case LiveFailureLine.transportWords:
+        return reason;
+      case LiveFailureLine.unreachable:
+        return l10n.liveErrUnreachable;
+      case LiveFailureLine.paperJam:
+        return l10n.liveErrPaperJam;
+      case LiveFailureLine.paperOut:
+        return l10n.liveErrPaperOut;
+      case LiveFailureLine.lowInk:
+        return l10n.liveErrLowInk;
+      case LiveFailureLine.format:
+        return l10n.liveErrFormat;
+      case LiveFailureLine.unexpected:
+        return l10n.liveErrUnexpected;
+    }
+  }
+}
+
+/// The sentence a failed job's line carries, decided before any text is chosen.
+enum LiveFailureLine {
+  /// The host already wrote a line for this row: show it as it came.
+  explanation,
+
+  /// A timeout: the transport's own words, never a translation.
+  transportWords,
+
+  /// Nothing opened, so the network advice is sound.
+  unreachable,
+  paperJam,
+  paperOut,
+  lowInk,
+  format,
+
+  /// Nothing we can name: the neutral sentence, never the raw machine text.
+  unexpected,
 }
 
 /// Phase 3: how well the app can print a picked document, decided from its name
