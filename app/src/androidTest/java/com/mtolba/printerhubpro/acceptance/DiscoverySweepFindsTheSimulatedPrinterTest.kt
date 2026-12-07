@@ -4,13 +4,19 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.model.AppSettings
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import com.mtolba.printerhubpro.network.ActiveNetworkInfo
 import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
 import com.mtolba.printerhubpro.network.NetworkInterfaceFacts
 import com.mtolba.printerhubpro.repo.PrinterRepository
+import com.mtolba.printerhubpro.security.ScanNoticeStore
+import com.mtolba.printerhubpro.security.TrustedNetworks
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -51,12 +57,46 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
     /** The emulator's alias for the machine running it, which is where the rig's harness listens. */
     private val harnessHost = "10.0.2.2"
 
+    /**
+     * The gate the app enforces before any sweep, opened the way the app opens it.
+     *
+     * Spec 42.3/42.4: `authorize_sweep` refuses a network that needs confirmation until the user confirms
+     * it, and refuses again until the pre-scan notice is acknowledged. Both are recorded here through the
+     * same stores the UI writes - `TrustedNetworks.confirm` with the id the engine itself computed, and
+     * `ScanNoticeStore.acknowledge` - so the sweep below runs through the production path rather than
+     * around it. Nothing is faked: if the engine cannot read this network, this throws instead.
+     */
+    private fun confirmThisNetworkAndAcknowledgeNotice(): String {
+        TrustedNetworks.attach(context)
+        ScanNoticeStore.attach(context)
+        val facts = ActiveNetworkInfo.read(context)
+        val trust = RustNetBridge.evaluateNetworkTrust(
+            hasIpv4Lan = facts.hasIpv4Lan,
+            localAddress = facts.localAddress,
+            prefixLength = facts.prefixLength,
+            gateway = facts.gateway,
+            confirmedNetworkIds = TrustedNetworks.confirmed()
+        )
+        check(trust.evaluated) { "the engine could not read this network: ${trust.decision}" }
+        check(TrustedNetworks.confirm(trust.networkId)) { "could not confirm network ${trust.networkId}" }
+        check(ScanNoticeStore.acknowledge()) { "could not record the pre-scan notice" }
+        Log.i(
+            TAG,
+            "SWEEP consent: networkId=${trust.networkId} kind=${trust.sweepNetworkKind} " +
+                "decision=${trust.decision} confirmed=true noticeAcknowledged=true"
+        )
+        return trust.sweepNetworkKind
+    }
+
     @Test
     fun theAppFindsTheSimulatedPrinterOnTheNetworkAndSaysWhatItSaw(): Unit = runBlocking {
         // The sweep's own view of the network, printed before any count. If the range is wrong, or there
         // is no usable interface, this line says so and nothing below it can be read as "the app failed".
         val interfaces = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
         Log.i(TAG, "SWEEP interfaces: $interfaces")
+
+        // Before anything dials: open the two gates the app itself enforces, through its own stores.
+        confirmThisNetworkAndAcknowledgeNotice()
 
         val result = AndroidDiscoveryTools.discoverAll(context = context, settings = AppSettings())
         val sweep = result.lanSweep
@@ -121,6 +161,41 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
         } else {
             Log.i(TAG, "PICTURE candidates=${icons.size}: ${icons.joinToString(" ")}")
         }
+    }
+
+    /**
+     * The other half of the gate, so nobody can delete it and keep a green suite.
+     *
+     * Same device, same settings, no confirmation: the engine has to refuse before it touches a host, and
+     * the refusal has to be the consent one rather than a generic failure. On a network the engine calls
+     * private there is nothing to confirm, so the case is skipped with the reason printed - a skip that
+     * says why is honest; a pass that proves nothing is not.
+     */
+    @Test
+    fun anUnconfirmedNetworkIsRefusedBeforeAnyScan(): Unit = runBlocking {
+        TrustedNetworks.attach(context)
+        ScanNoticeStore.attach(context)
+        val facts = ActiveNetworkInfo.read(context)
+        val trust = RustNetBridge.evaluateNetworkTrust(
+            hasIpv4Lan = facts.hasIpv4Lan,
+            localAddress = facts.localAddress,
+            prefixLength = facts.prefixLength,
+            gateway = facts.gateway,
+            confirmedNetworkIds = TrustedNetworks.confirmed()
+        )
+        TrustedNetworks.confirmed().forEach { TrustedNetworks.forget(it) }
+        Log.i(TAG, "SWEEP guard: kind=${trust.sweepNetworkKind} evaluated=${trust.evaluated} confirmed=cleared")
+        assumeTrue(
+            "this network is ${trust.sweepNetworkKind}, which the engine does not gate on confirmation",
+            trust.evaluated && trust.sweepNetworkKind != "private"
+        )
+
+        val result = AndroidDiscoveryTools.discoverAll(context = context, settings = AppSettings())
+        val sweep = result.lanSweep
+        Log.i(TAG, "SWEEP guard: refused=${sweep?.refused} code='${sweep?.refusalCode}'")
+        assertNotNull("no sweep ran at all, so the guard could not be read", sweep)
+        assertTrue("the sweep ran on a network that was never confirmed", sweep!!.refused)
+        assertEquals("NETWORK_NEEDS_CONFIRMATION", sweep.refusalCode)
     }
 
     private companion object {

@@ -316,26 +316,11 @@ class PrintRecoveryPlannerTest {
     }
 
     @Test
-    fun `afterRestart turns in-flight units into unknown`() {
-        val stored = listOf(
-            unit(0, 0, 0, PrintRecoveryPlanner.UnitState.SUBMITTED),
-            unit(0, 1, 1, PrintRecoveryPlanner.UnitState.ACCEPTED),
-            unit(0, 2, 2, PrintRecoveryPlanner.UnitState.CONFIRMED)
-        )
-        val resumed = PrintRecoveryPlanner.afterRestart(stored)
-        assertEquals(PrintRecoveryPlanner.UnitState.UNKNOWN, resumed[0].state)
-        assertEquals(PrintRecoveryPlanner.UnitState.UNKNOWN, resumed[1].state)
-        assertEquals(PrintRecoveryPlanner.UnitState.CONFIRMED, resumed[2].state)
-        assertTrue(resumed[0].evidence.contains("app-restart"))
-    }
-
-    @Test
     fun `a restarted job never resends what was in flight`() {
-        val stored = PrintRecoveryPlanner.afterRestart(
-            listOf(
-                unit(0, 0, 0, PrintRecoveryPlanner.UnitState.ACCEPTED),
-                unit(0, 1, 1, PrintRecoveryPlanner.UnitState.NOT_STARTED)
-            )
+        // What the journal leaves after a restart: the unit that was in flight is unknown, not a fact.
+        val stored = listOf(
+            unit(0, 0, 0, PrintRecoveryPlanner.UnitState.UNKNOWN),
+            unit(0, 1, 1, PrintRecoveryPlanner.UnitState.NOT_STARTED)
         )
         val plan = PrintRecoveryPlanner.plan(
             jobId = "job-14",

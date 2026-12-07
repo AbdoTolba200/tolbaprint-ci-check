@@ -233,13 +233,13 @@ class AreaCRecoveryRowsTest {
 
     @Test
     fun `row 34-13 after a restart in flight units are unknown and nothing is continued automatically while the original may still run`() {
-        val inFlight = listOf(
+        // 34.13: after a restart the units that were in flight are unknown, which is what
+        // fromJournalUnits writes and what the plan below is given.
+        val after = listOf(
             UnitProgress(UnitKey(0, 0, 0), UnitState.CONFIRMED, "ipp", originJobId = job),
-            UnitProgress(UnitKey(0, 1, 1), UnitState.SUBMITTED, "app", originJobId = job),
-            UnitProgress(UnitKey(0, 2, 2), UnitState.ACCEPTED, "app", originJobId = job)
+            UnitProgress(UnitKey(0, 1, 1), UnitState.UNKNOWN, "app->app-restart", originJobId = job),
+            UnitProgress(UnitKey(0, 2, 2), UnitState.UNKNOWN, "app->app-restart", originJobId = job)
         )
-        val after = PrintRecoveryPlanner.afterRestart(inFlight)
-        assertEquals(listOf(UnitState.CONFIRMED, UnitState.UNKNOWN, UnitState.UNKNOWN), after.map { it.state })
         val p = plan(JobNeeds(pages = 3, copies = 1), after, listOf(printer("orig"), printer("alt")), mayRun = true)
         assertTrue(p.reasons.any { it.code == "ORIGINAL_UNCONFIRMED" })
         assertTrue(p.needsUserApproval)

@@ -542,23 +542,6 @@ object PrintRecoveryPlanner {
     }
 
     /**
-     * 34.2 / 34.13 / 34.24: what the recorded units mean after the app was closed, the phone
-     * restarted, or the connection dropped mid-job.
-     *
-     * Nothing that was in flight becomes a fact. A unit that was submitted or accepted when the app
-     * stopped is moved to [UnitState.UNKNOWN]: the printer may have finished it. A unit already
-     * confirmed stays confirmed, because that confirmation was evidence at the time it was written.
-     */
-    fun afterRestart(progress: List<UnitProgress>, evidence: String = "app-restart"): List<UnitProgress> =
-        progress.map { unit ->
-            when (unit.state) {
-                UnitState.SUBMITTED, UnitState.ACCEPTED ->
-                    unit.copy(state = UnitState.UNKNOWN, evidence = "${unit.evidence}->$evidence")
-                else -> unit
-            }
-        }
-
-    /**
      * 34.4: why a plan with uncertain units is shaped the way it is, with the count written out.
      *
      * Arabic does not take a bare "وحدة" with a number: the counted noun, the verb that agrees with it and
