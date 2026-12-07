@@ -111,7 +111,12 @@ class PhraseLearning(
                 if (applied.isEmpty()) emptyList() else hint!!.rowIds, now()
             )
             if (applied.isEmpty()) return routed
-            return BrainResult.Settings(cand, BrainMeta(maxOf(routed.meta.confidence, 0.6f), routed.meta.source, ReasonKey.FROM_REQUEST))
+            return BrainResult.Settings(
+                cand,
+                BrainMeta(maxOf(routed.meta.confidence, 0.6f), routed.meta.source, ReasonKey.FROM_REQUEST),
+                refused = routed.refused,
+                refusalCode = routed.refusalCode
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

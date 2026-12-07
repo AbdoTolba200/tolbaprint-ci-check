@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/brain_models.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/brain_strings.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/print_request_field.dart';
 
 // A question about the printer gets the app's own sentence on screen. The widget tests drive the
@@ -161,6 +162,50 @@ void main() {
     await tester.tap(find.byKey(const Key('request-go')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('request-answer')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    b.dispose();
+  });
+
+  // The sentence a person reads when the app understood them and the printer cannot do it. It names the
+  // setting and says the setting stayed as it was; it never blames their wording.
+  test('the refusal sentence names the setting in both languages', () {
+    expect(
+      refusalText('en', 'NOT_SUPPORTED', 'colorMode'),
+      'This printer cannot do color that way, so the setting stayed as it was.',
+    );
+    expect(
+      refusalText('ar', 'NOT_SUPPORTED', 'colorMode'),
+      'الطابعة دي مش بتدعم الألوان بالشكل اللي طلبته، والإعداد فضل زي ما هو.',
+    );
+    expect(
+      refusalText('ar', 'GATE_REJECTED', 'colorMode'),
+      'الطابعة رفضت الألوان قبل ما نرسل، والإعداد فضل زي ما هو.',
+    );
+  });
+
+  // The reading the printer cannot carry: the screen keeps what it shows, the print still goes out with
+  // those settings, and the line says which setting stayed as it was instead of "could not match that to
+  // a setting".
+  testWidgets('a refused setting shows its own line and applies nothing', (tester) async {
+    final applied = <Map<String, String>>[];
+    final b = await _bridge({
+      'ok': false,
+      'refusals': [
+        {'key': 'colorMode', 'requested': 'COLOR', 'code': 'NOT_SUPPORTED'},
+      ],
+    });
+    await tester.pumpWidget(_field(b, {'colorMode': 'MONO'}, applied.add));
+    await tester.enterText(find.byType(TextField), 'please make the report look nicer on the page');
+    await tester.tap(find.byKey(const Key('request-go')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refusal')), findsOneWidget);
+    expect(
+      find.text('This printer cannot do color that way, so the setting stayed as it was.'),
+      findsOneWidget,
+    );
+    expect(applied, isEmpty, reason: 'nothing is applied, so the job prints with the settings the screen shows');
+    expect(find.byKey(const Key('request-result')), findsNothing,
+        reason: 'the app no longer says it could not match the words');
     await tester.pumpWidget(const SizedBox());
     b.dispose();
   });

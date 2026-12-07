@@ -154,7 +154,21 @@ sealed interface BrainResult {
     val meta: BrainMeta
     val task: TaskType
 
-    data class Settings(val suggestion: SettingsChoice, override val meta: BrainMeta) : BrainResult {
+    data class Settings(
+        val suggestion: SettingsChoice,
+        override val meta: BrainMeta,
+        /**
+         * The settings this reading named that the print flow would not carry, with the value that was
+         * asked for, and [refusalCode] naming why (the codes the screen turns into its own sentence per
+         * setting). Empty when nothing was refused.
+         *
+         * The gate is the only writer. A reading the printer cannot take is reported here instead of
+         * being dropped: a dropped reading reaches the person as "could not match that to a setting",
+         * which blames their wording for the printer's limit.
+         */
+        val refused: Map<String, String> = emptyMap(),
+        val refusalCode: String = ""
+    ) : BrainResult {
         override val task: TaskType get() = TaskType.SUGGEST_SETTINGS
     }
 

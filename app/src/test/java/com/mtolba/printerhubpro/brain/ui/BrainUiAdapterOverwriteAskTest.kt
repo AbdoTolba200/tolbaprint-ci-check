@@ -128,11 +128,23 @@ class BrainUiAdapterOverwriteAskTest {
         capabilityTruth = CapabilityAvailability.AVAILABLE.name
     )
 
-    private suspend fun newAdapter(answer: (LocalTextRequest) -> BrainResult?): Pair<BrainUiAdapter, FakeText> {
+    /**
+     * The same printer before its capabilities were read. Nothing is confirmed, so the print flow cannot carry
+     * a setting the reading names: it keeps the value the screen already shows and the screen says so. A real
+     * printer reaches this state before it is probed; it is the state the refusal is for.
+     */
+    private fun printerWithoutConfirmedCapabilities() = printer().copy(
+        capabilityTruth = CapabilityAvailability.NOT_REPORTED.name
+    )
+
+    private suspend fun newAdapter(
+        device: PrinterDevice = printer(),
+        answer: (LocalTextRequest) -> BrainResult?
+    ): Pair<BrainUiAdapter, FakeText> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repo = PrinterRepository(context)
         lastRepo = repo
-        repo.upsertPrinterRaw(printer())
+        repo.upsertPrinterRaw(device)
         assertNotNull(
             "test precondition: the printer the adapter will look up",
             repo.printers.first().firstOrNull { it.id == printerId }
@@ -282,6 +294,42 @@ class BrainUiAdapterOverwriteAskTest {
 
         assertEquals(mapOf("colorMode" to "COLOR"), v.values)
         assertNull("a reading that asked nothing carries no mark", v.overwriteAsk)
+        assertTrue("nothing was refused, so nothing is reported as refused", v.refused.isEmpty())
         assertNull(v.answer)
+    }
+
+    /**
+     * The reading the print flow cannot carry. This is the case that used to answer null: the request was
+     * understood - colour - and the printer cannot do it, so the adapter answered nothing at all and the
+     * screen told the person its words could not be matched to a setting. Nothing is applied here either: the
+     * screen keeps the settings it shows and the print goes out with them, with one line saying which setting
+     * stayed as it was.
+     */
+    @Test
+    fun aReadingThePrinterCannotCarryReachesTheScreenAsARefusalNamingTheSetting() = runBlocking {
+        val (adapter, model) = newAdapter(device = printerWithoutConfirmedCapabilities()) { request ->
+            BrainResult.Settings(
+                request.current.copy(colorMode = ColorMode.COLOR),
+                BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
+            )
+        }
+
+        val v = adapter.interpretRequest(printerId, text, draft(), null, null, null)
+        assertEquals("the model was read once", 1, model.calls)
+        assertNotNull("a refused reading is a view, not a null", v)
+        val view = v!!
+        assertTrue("nothing is applied: the screen keeps what it shows", view.values.isEmpty())
+        assertNull("a refusal is not an ask", view.overwriteAsk)
+        assertEquals(
+            "the setting that stayed as it was, with the value that was asked for",
+            mapOf("colorMode" to "COLOR"),
+            view.refused
+        )
+        assertEquals(
+            "the reason the screen turns into its own sentence",
+            "NOT_SUPPORTED",
+            view.refusalCode
+        )
+        assertNull(view.answer)
     }
 }

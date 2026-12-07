@@ -379,10 +379,23 @@ class BrainUiAdapter private constructor(
             // Learned phrases (local, opt-out, kill switch): fill only fields the reading left alone, each through the same gate.
             val merged = phrases.overlay(printerId, request, settings, gate)
             val changed = TextRequestReader.changedValues(draft, merged.suggestion)
-            if (changed.isEmpty()) return@withContext null
+            if (changed.isEmpty()) {
+                // Nothing to carry, and the print flow refused a setting the request named: say which one stayed
+                // as it was. Answering null here reaches the person as "could not match that to a setting", which
+                // is false - the request was understood, and the printer cannot do it that way.
+                if (merged.refused.isEmpty()) return@withContext null
+                return@withContext TextInterpretationView(
+                    values = emptyMap(),
+                    reason = "printer",
+                    refused = merged.refused,
+                    refusalCode = merged.refusalCode
+                )
+            }
             TextInterpretationView(
                 values = changed,
-                reason = if (settings.meta.reason == ReasonKey.FROM_REQUEST) "request" else "printer"
+                reason = if (settings.meta.reason == ReasonKey.FROM_REQUEST) "request" else "printer",
+                refused = merged.refused,
+                refusalCode = merged.refusalCode
             )
         }
     }

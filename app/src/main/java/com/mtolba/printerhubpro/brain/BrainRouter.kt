@@ -161,7 +161,11 @@ class BrainRouter(
         // Copies come only from the user's typed request, never from the model's guess.
         val typedCopies = RulesTextInterpreter.interpret(request).suggestion.copies
         val guarded = gated.copy(suggestion = gated.suggestion.copy(copies = typedCopies))
-        if (guarded.meta.confidence > best.meta.confidence) best = guarded
+        // A gate that refused something says so on the result, and that verdict outranks a higher-scoring rule
+        // reading: a rule that read nothing must not hide the printer refusing what the model did read.
+        if (guarded.meta.confidence > best.meta.confidence ||
+            (guarded.refused.isNotEmpty() && best.refused.isEmpty())
+        ) best = guarded
         return best
     }
 

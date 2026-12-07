@@ -70,6 +70,60 @@ class BrainUiBridgeQuestionAnswerTest {
     }
 
     /**
+     * The setting the print flow refused reaches the screen as a refusal, not as nothing. Without this the
+     * reply was `{ok: false, error: NONE}` and the screen said it could not match the words to a setting - a
+     * sentence that blames the person for the printer's limit.
+     */
+    @Test fun aRefusedSettingTravelsAsARefusalWithItsCodeAndIsNotOk() {
+        val r = interpret(
+            TextInterpretationView(
+                emptyMap(),
+                "printer",
+                refused = mapOf("colorMode" to "COLOR"),
+                refusalCode = "NOT_SUPPORTED"
+            )
+        )
+        assertEquals(false, r["ok"])
+        assertFalse("a refusal is not the not-understood code", r.containsKey("error"))
+        assertEquals(emptyMap<String, String>(), r["values"])
+        val refusals = r["refusals"] as List<*>
+        assertEquals(1, refusals.size)
+        val only = refusals.first() as Map<*, *>
+        assertEquals("colorMode", only["key"])
+        assertEquals("COLOR", only["requested"])
+        assertEquals("NOT_SUPPORTED", only["code"])
+    }
+
+    /** A gate that rejected the suggestion outright names its own code, and the screen has a sentence for it. */
+    @Test fun aGateRejectionCarriesItsOwnCode() {
+        val r = interpret(
+            TextInterpretationView(
+                emptyMap(),
+                "printer",
+                refused = mapOf("colorMode" to "COLOR"),
+                refusalCode = "GATE_REJECTED"
+            )
+        )
+        val only = (r["refusals"] as List<*>).first() as Map<*, *>
+        assertEquals("GATE_REJECTED", only["code"])
+    }
+
+    /** A reading that carried one value and refused another still applies the value it carried. */
+    @Test fun aPartialReadingAppliesWhatItCarriedAndStillNamesTheRefusal() {
+        val r = interpret(
+            TextInterpretationView(
+                mapOf("quality" to "HIGH"),
+                "request",
+                refused = mapOf("colorMode" to "COLOR"),
+                refusalCode = "NOT_SUPPORTED"
+            )
+        )
+        assertEquals("the value it carried is applied, so the reply stays ok", true, r["ok"])
+        assertEquals(mapOf("quality" to "HIGH"), r["values"])
+        assertEquals(1, (r["refusals"] as List<*>).size)
+    }
+
+    /**
      * The ask the adapter builds has to survive the bridge. The sheet applies nothing without
      * `overwriteAsk`, and the Flutter tests feed that map themselves, so a dropped or renamed key
      * here would be silent on both sides: the screen would apply the model's proposal unasked.

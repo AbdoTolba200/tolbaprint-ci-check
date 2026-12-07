@@ -204,8 +204,21 @@ object BrainUiBridge {
         // A reply to a question (PrinterAnswer) is an answer too: values are empty and there is no ask, but the
         // user asked something and must be told. Blank counts as no answer.
         val answer = view.answer?.takeIf { it.isNotBlank() }
-        if (values.isEmpty() && ask == null && answer == null) return fail("NONE")
-        return mapOf(
+        // A setting the print flow refused travels as a refusal, not as a value: the screen keeps what it had
+        // and says, per setting, that this printer cannot do it that way. Without this the reading reached the
+        // screen as "nothing to say" and the person was told their words could not be matched to a setting.
+        val refusals = view.refused
+            .filterKeys { it in TEXT_KEYS }
+            .filterValues { it.isNotBlank() && it.length <= 32 }
+            .map { (key, requested) ->
+                mapOf(
+                    "key" to key,
+                    "requested" to requested,
+                    "code" to view.refusalCode.ifBlank { "NOT_SUPPORTED" }
+                )
+            }
+        if (values.isEmpty() && ask == null && answer == null && refusals.isEmpty()) return fail("NONE")
+        val reply = mapOf(
             "ok" to true,
             "values" to values,
             "reason" to (if (view.reason == "request") "request" else "printer"),
@@ -217,6 +230,14 @@ object BrainUiBridge {
                 else -> mapOf("ask" to true, "keys" to ask)
             }
         ) + (if (answer != null) mapOf("answer" to answer) else emptyMap())
+        // A refusal is not ok when nothing else came with it: the screen keeps its values and shows the
+        // per-setting line. When a reading carried some values and refused others, the carried values are
+        // still applied, so the reply stays ok and the refusals travel beside them.
+        return when {
+            refusals.isEmpty() -> reply
+            values.isEmpty() -> reply + mapOf("ok" to false, "refusals" to refusals)
+            else -> reply + mapOf("refusals" to refusals)
+        }
     }
 
     /**
@@ -495,7 +516,14 @@ data class TextInterpretationView(
      * Non-null when the typed text was a question. A rule-authored reply built from the printer's own
      * states (PrinterAnswer): no model, no number, nothing applied. [values] is empty then.
      */
-    val answer: String? = null
+    val answer: String? = null,
+    /**
+     * The settings the reading named that the print flow would not carry, with the value that was asked
+     * for, and [refusalCode] naming why. Empty when nothing was refused. Nothing in here is applied: the
+     * screen keeps its own value and says, per setting, that the printer cannot do it that way.
+     */
+    val refused: Map<String, String> = emptyMap(),
+    val refusalCode: String = ""
 )
 
 data class FaultView(val faultKey: String, val actionKeys: List<String>)
