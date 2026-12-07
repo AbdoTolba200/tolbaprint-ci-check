@@ -4774,6 +4774,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         val planNeedsConfirmation =
             call.argument<Boolean>(FlutterUiBridgeContract.ARG_PLAN_NEEDS_CONFIRMATION) == true
 
+        // 38.21: the answer the screen recorded to the office text-route question. Null when Dart did not send
+        // it, which is not false: the repository's OfficePrintPlan.textAnswerFrom falls back to the plan's own
+        // confirmation, because today the only consent that exists is the person pressing print. The ask row
+        // (38.21's screen half) replaces that with a real answer, and then the argument is always present.
+        val officeTextApproved =
+            call.argument<Boolean>(FlutterUiBridgeContract.ARG_OFFICE_TEXT_APPROVED)
+
         val review = documentPlanReview(printer, session, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
         if (review["compatible"] == false) {
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
@@ -4902,7 +4909,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                 },
                 dispatch = {
                     try {
-                        repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
+                        repo.submitCanonicalPrintPlan(
+                            printer, plan, decisionId = decisionId, needs = jobNeeds,
+                            officeTextApproved = officeTextApproved
+                        ).getOrThrow()
                         persistThumbnail()
                         // The file that was really submitted, so history records its kind (not the last suggestion's).
                         com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(
@@ -4967,7 +4977,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Same rule as the held path: the temp copy survives whenever the send may have happened.
         var sendMayHaveHappened = false
         try {
-            repo.submitCanonicalPrintPlan(printer, plan, decisionId = decisionId, needs = jobNeeds).getOrThrow()
+            repo.submitCanonicalPrintPlan(
+                printer, plan, decisionId = decisionId, needs = jobNeeds,
+                officeTextApproved = officeTextApproved
+            ).getOrThrow()
             persistThumbnail()
             // The file that was really submitted, so history records its kind (not the last suggestion's).
             com.mtolba.printerhubpro.brain.ui.BrainUiAdapter.notifyPrintSucceeded(

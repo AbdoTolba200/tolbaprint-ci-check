@@ -147,10 +147,36 @@ object OfficePrintPlan {
     const val TEXT_NOTE =
         "الطابعة لم تعلن أنها تقبل هذا النوع، فاستخرجنا النص وطبعناه؛ التنسيق والجداول والصور والألوان لا تُطبع."
     /** 38.21: shown beside [TEXT_NOTE] while the policy is ASK - the text print is not the file. */
+    /** 38.21: the refusal when a text route that asked for the user's answer reaches the send with no answer. */
+    const val TEXT_NOT_APPROVED_MESSAGE =
+        "لم يوافق المستخدم على طباعة نص الملف بدلًا من الملف نفسه، فلن يُطبع شيء. افتح شاشة التأكيد واختر طباعة النص أو احفظ الملف بصيغة PDF."
     const val TEXT_ASK_NOTE =
         "طباعة النص ليست طباعة الملف؛ لن أطبعها بدلًا منه قبل موافقتك: اطبع النص، أو احفظ الملف بصيغة PDF."
 
     fun mimeFor(fileName: String): String? = FORMATS[extOf(fileName)]?.mime
+
+    /**
+     * 38.21: the answer a text route needs, from the two things that have to agree.
+     *
+     * [officeTextApproved] is the answer the submit carried; [planConfirmed] is the second condition, so a
+     * plan nobody confirmed prints nothing. There is no origin exemption: the framework print dialog hands
+     * over its own rendered PDF, so it never reaches this decision.
+     */
+    fun textRouteApproved(officeTextApproved: Boolean, planConfirmed: Boolean): Boolean =
+        officeTextApproved && planConfirmed
+
+    /**
+     * 38.21: the answer a submit carries when its argument is absent.
+     *
+     * DELIBERATE AND TEMPORARY. Today the only consent that exists is pressing print on the plan, so an
+     * absent argument falls back to [planConfirmed] and the gate is behaviourally "the plan was confirmed".
+     * The ask row (text-route ask on the confirm screen, with a recorded answer the send reads) replaces
+     * this with a real answer; when it lands the argument is always present and this fallback never fires.
+     * What the fallback buys today is the seam and the refusal, tested, so that landing the ask is one line
+     * at the source rather than a new gate.
+     */
+    fun textAnswerFrom(officeTextApproved: Boolean?, planConfirmed: Boolean): Boolean =
+        officeTextApproved ?: planConfirmed
 
     /** document-format-supported values stored from a real answer; empty when the printer never said. */
     fun advertisedFormats(capabilitiesJson: String): List<String> {
@@ -165,7 +191,12 @@ object OfficePrintPlan {
         protocol: PrinterProtocol,
         isNetwork: Boolean,
         advertised: List<String>,
-        policy: FallbackPolicy = FallbackPolicy.ASK
+        policy: FallbackPolicy = FallbackPolicy.ASK,
+        /**
+         * 38.21: the answer this job carries for the text route, from [textAnswerFrom] and
+         * [textRouteApproved]. False means nobody answered, and a text route that asked is refused.
+         */
+        textApproved: Boolean = false
     ): Plan {
         val fmt = FORMATS[extOf(name)] ?: return Plan.NotOffice
         // One decision: the route the screen's note comes from is the route the job takes. A policy that refuses
@@ -174,6 +205,14 @@ object OfficePrintPlan {
         if (decided is Route.Native) return Plan.Native(decided.mime, NATIVE_NOTE)
         if (decided is Route.Refused) return Plan.Refused(decided.reason, decided.message)
         if (decided !is Route.Text) return Plan.NotOffice
+        // 38.21 hard gate: a text route that asked for the user's answer prints nothing until that answer
+        // exists. Before this, a caller that never showed the question printed the extracted text anyway.
+        if (decided.needsUserApproval && !textApproved) {
+            return Plan.Refused(
+                "TEXT_ROUTE_NOT_APPROVED_" + extOf(name).uppercase(Locale.US),
+                TEXT_NOT_APPROVED_MESSAGE
+            )
+        }
         val result = if (extOf(name) == "docx") {
             val d = DocxTextExtractor.extractText(bytes)
             if (d.success) DocumentTextExtractor.TextResult(true, d.text, d.paragraphs) else

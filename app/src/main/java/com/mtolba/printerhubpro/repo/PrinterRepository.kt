@@ -644,7 +644,10 @@ class PrinterRepository(
             groupKey = go.groupKey,
             partIndex = go.partIndex,
             allowUncertainResend = allowUncertainResend,
-            pageRangeFor = pageRangeFor
+            pageRangeFor = pageRangeFor,
+            // 38.21: a recovery part cannot start without an approval, and the person already saw this
+            // document print once as text, so the text route carries their answer.
+            officeTextApproved = true
         )
     }
 
@@ -4580,7 +4583,11 @@ class PrinterRepository(
             allowUncertainResend = allowUncertainResend,
             // 30.2 stage B: the plan's own answer travels with it to the guard.
             planNeededConfirmation = plan.neededConfirmation,
-            planConfirmed = plan.confirmed
+            planConfirmed = plan.confirmed,
+            // 38.21: absent means "no answer of its own", and the plan's confirmation stands in for it.
+            officeTextApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
+                officeTextApproved, plan.confirmed
+            )
         )
     }
 
@@ -4629,6 +4636,12 @@ class PrinterRepository(
         recordDecisionSubmission: Boolean = false,
         /** 7f9: the exact decision the caller approved, when it knows it. Null falls back to the guess. */
         decisionId: String? = null,
+        /**
+         * 38.21: the answer this submit carries for the office text route. Null means the caller has no
+         * answer of its own, and [OfficePrintPlan.textAnswerFrom] falls back to the plan's confirmation -
+         * see the reason on that function before changing either default.
+         */
+        officeTextApproved: Boolean? = null,
         /**
          * Spec 32/34: what this job needs (pages, size, colour, duplex...), written to the journal
          * between begin and markSending so a recovery can plan from it. Null means the caller did
@@ -4753,7 +4766,11 @@ class PrinterRepository(
                             )
                             sendFileByProtocol(
                                 printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
-                                unitsAreWholeSubmission = files.size == 1
+                                unitsAreWholeSubmission = files.size == 1,
+                                // 38.21: the answer this submit carries, and the plan's confirmation as a second condition.
+                                textApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textRouteApproved(
+                                    officeTextApproved, planConfirmed
+                                )
                             )
                             used = candidate
                             // 8.30-8.32: the promise was made from the first candidate, but a fallback can
@@ -4950,7 +4967,10 @@ class PrinterRepository(
                             )
                             sendFileByProtocol(
                                 printer, candidate, bytes, trackedPayload, name, submissionId, submissionKey,
-                                unitsAreWholeSubmission = uris.size == 1
+                                unitsAreWholeSubmission = uris.size == 1,
+                                // 38.21: nothing calls this path today and it carries no answer of its own, so an
+                                // office text route stays refused here rather than printing text nobody approved.
+                                textApproved = false
                             )
                             used = candidate
                             logPipeline(submissionId, "protocol completed file=$name protocol=${candidate.name} success=true")
@@ -5298,7 +5318,14 @@ class PrinterRepository(
                         )
                     )
                     // 30.2 stage B: a reprint starts at a tap on reprint, and that tap is the answer.
-                    submitCanonicalPrintPlan(printer, plan.copy(confirmed = true), currentSettings = settings).getOrThrow()
+                    submitCanonicalPrintPlan(
+                        printer,
+                        plan.copy(confirmed = true),
+                        currentSettings = settings,
+                        // 38.21: a reprint starts at a tap, and the person already saw this document print
+                        // once as text, so the text route carries their answer.
+                        officeTextApproved = true
+                    ).getOrThrow()
                 }.also { result ->
                     result.onFailure {
                         // A refusal because the original may have printed is a decision, not a new failed job.
@@ -5754,7 +5781,9 @@ class PrinterRepository(
                 submitCanonicalPrintPlan(
                     printer = printer,
                     plan = plan,
-                    currentSettings = null
+                    currentSettings = null,
+                    // 38.21: this submit starts at a tap on the web/legacy action, which is the answer.
+                    officeTextApproved = true
                 ).getOrThrow()
                 val latest = jobDao.getLastJob()
                 latest?.id ?: UUID.randomUUID().toString()
@@ -7322,7 +7351,9 @@ class PrinterRepository(
         submissionId: String,
         submissionKey: String = "",
         /** 34.2: see [sendTextByProtocol]; true only when this document is the whole submission. */
-        unitsAreWholeSubmission: Boolean
+        unitsAreWholeSubmission: Boolean,
+        /** 38.21: the answer the text route needs, already combined by [OfficePrintPlan.textRouteApproved]. */
+        textApproved: Boolean = false
     ) {
         // Office files: one decision (printing/OfficePrintPlan), from the file and from the
         // document-format-supported list the printer itself reported. Native bytes when the printer
@@ -7334,7 +7365,8 @@ class PrinterRepository(
             bytes = bytes,
             protocol = protocol,
             isNetwork = printer.jobTransport() == JobTransport.NETWORK,
-            advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson)
+            advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan.advertisedFormats(printer.capabilitiesJson),
+            textApproved = textApproved
         )) {
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.NotOffice -> Unit
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Native -> {

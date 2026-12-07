@@ -429,6 +429,12 @@ object FlutterUiBridgeContract {
      */
     const val ARG_PLAN_CONFIRMED = "planConfirmed"
     const val ARG_PLAN_NEEDS_CONFIRMATION = "planNeedsConfirmation"
+    /**
+     * 38.21: the answer the screen recorded to the office text-route question. Null when the argument is
+     * absent, which is not the same as false: absent means the app has no answer to send yet, and the submit
+     * falls back to the plan's confirmed flag (OfficePrintPlan.textAnswerFrom).
+     */
+    const val ARG_OFFICE_TEXT_APPROVED = "officeTextApproved"
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"
