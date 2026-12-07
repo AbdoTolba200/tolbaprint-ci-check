@@ -4727,6 +4727,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             paperSourceWire = chosenPaperSource?.wire.orEmpty(),
             copies = copies,
             orientation = safeOrientation(call.argument<String>("orientation")),
+            // Blank when the sheet never asked: an absent argument is not a portrait choice, and
+            // safeOrientation's PORTRAIT fallback is the setup default, not a decision.
+            orientationWire = PageOrientation.entries
+                .firstOrNull { it.name == call.argument<String>("orientation") }?.name.orEmpty(),
             paperSize = safePaperSize(call.argument<String>("paperSize")),
             quality = safeQuality(call.argument<String>("quality")),
             colorMode = safeColorMode(call.argument<String>("colorMode")),

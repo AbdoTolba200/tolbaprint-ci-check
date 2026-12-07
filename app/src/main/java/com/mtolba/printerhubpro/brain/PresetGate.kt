@@ -74,6 +74,8 @@ class PresetGate(private val enforce: (PrintPayload) -> PrintPayload) : Suggesti
                 paperSource = validated.paperSource,
                 copies = validated.copies,
                 orientation = PageOrientation.PORTRAIT,
+                // The preset says portrait, so portrait is what it sends.
+                orientationWire = PageOrientation.PORTRAIT.name,
                 paperSize = validated.paperSize,
                 quality = validated.quality,
                 colorMode = validated.colorMode,

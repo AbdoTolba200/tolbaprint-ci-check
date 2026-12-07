@@ -669,6 +669,18 @@ data class PrintPayload(
     val paperSourceWire: String = "",
     val copies: Int,
     val orientation: PageOrientation,
+    /**
+     * The orientation the user actually chose, exactly as it goes on the wire ("PORTRAIT",
+     * "LANDSCAPE"), or blank when they chose nothing at all.
+     *
+     * This follows [paperSourceWire] for the same reason that field exists: the enum cannot say
+     * "nobody chose", and PORTRAIT is the setup default rather than a decision. A job that sends
+     * portrait over a landscape document tells a compliant device to turn the page sideways, so
+     * blank means send no orientation-requested attribute and let the page's own geometry decide.
+     * Blank is NOT a fallback to the enum - unlike paperSourceWire, there is nothing to fall back
+     * to that is not a decision nobody made.
+     */
+    val orientationWire: String = "",
     val paperSize: PaperSize,
     val quality: PrintQuality,
     val colorMode: ColorMode,

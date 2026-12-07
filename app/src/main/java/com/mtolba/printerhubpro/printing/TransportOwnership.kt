@@ -193,7 +193,7 @@ fun buildIppJobAttributePlan(
         .put("duplexMode", payload.duplexMode.name)
         .put("colorMode", payload.colorMode.name)
         .put("quality", payload.quality.name)
-        .put("orientation", payload.orientation.name)
+        .put("orientation", payload.orientationWire)
         .put("mediaType", payload.mediaType)
         .put("scalingMode", payload.scalingMode)
         .put("pageRange", payload.pageRange)

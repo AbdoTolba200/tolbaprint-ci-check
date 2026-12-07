@@ -301,6 +301,8 @@ data class PrintSetupState(
             paperSource = paperSource,
             copies = copies.coerceIn(1, 999),
             orientation = orientation,
+            // A flow that got this far carries a choice, including a deliberate portrait.
+            orientationWire = orientation.name,
             paperSize = paperSize,
             quality = quality,
             colorMode = colorMode,

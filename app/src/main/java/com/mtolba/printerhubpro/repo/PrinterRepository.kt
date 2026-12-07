@@ -5174,6 +5174,8 @@ class PrinterRepository(
         paperSourceWire = o.optString("paperSourceWire"),
         copies = o.getInt("copies"),
         orientation = PageOrientation.valueOf(o.getString("orientation")),
+        // The record's own orientation is what that send chose; a reprint replays the choice.
+        orientationWire = o.optString("orientation"),
         paperSize = PaperSize.valueOf(o.getString("paperSize")),
         quality = PrintQuality.valueOf(o.getString("quality")),
         colorMode = ColorMode.valueOf(o.getString("colorMode")),
@@ -8989,6 +8991,8 @@ class PrinterRepository(
             paperSource = safePaperSource(defaultPaperSource),
             copies = copies.coerceAtLeast(1),
             orientation = safeOrientation(defaultOrientation),
+            // The device's stored default is a setting the user made, so it travels as one.
+            orientationWire = safeOrientation(defaultOrientation).name,
             paperSize = safePaperSize(defaultPaperSize),
             quality = safeQuality(defaultQuality),
             colorMode = safeColorMode(defaultColorMode),
