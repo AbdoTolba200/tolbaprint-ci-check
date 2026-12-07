@@ -368,7 +368,8 @@ data class JobSettingLimits(
          * with a default, and silence never refuses a choice. 6.27: collation is read from the stored
          * keyword answer; it is null only when the printer never listed it, which refuses nothing. It
          * used to be hardcoded null on the reasoning that RAW and USB collate by construction - true
-         * for those transports, false for an IPP job, which is the one that carries the attribute.
+         * for those transports, false for an IPP job, which is the one that could carry the attribute -
+         * ipp.rs accepts a collation word, though no caller supplies one today.
          */
         fun fromCapabilities(capabilitiesJson: String): JobSettingLimits {
             val obj = runCatching { org.json.JSONObject(capabilitiesJson) }.getOrNull()
@@ -445,9 +446,10 @@ object JobSettingsValidator {
             add(JobSettingViolation("pagesPerSheet", "هذه الطابعة لا تدعم ${request.pagesPerSheet} صفحات في الورقة الواحدة."))
         }
 
-        if (request.collate && limits.collationSupported == false) {
-            add(JobSettingViolation("collate", "هذه الطابعة لا تُبلّغ عن دعم ترتيب النسخ."))
-        }
+        // Collation is not checked here on purpose. Nothing in this app sends a collation request -
+        // PrintFlowModels.toJobSettingsRequest hardcodes collate = false - so a violation would block a
+        // job over a value that never travels, which is worse than dropping the value. See
+        // PrintSettingsValidation.kt for the preset-side half of the same decision.
 
         // 6.20: a job that asks for borderless on a printer whose own margins rule it out is refused
         // here, before it is queued. null is "nobody read the margins" and refuses nothing.

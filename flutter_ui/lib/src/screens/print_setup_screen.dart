@@ -86,11 +86,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   int _presetEpoch = 0;
 
   int _copies = 1;
-  // Row 7.3: pages per sheet and collation have no option list of their own.
-  // Null means nothing set them (no preset, no draft), and the host is asked
-  // about them only when they are set.
+  // Row 7.3: pages per sheet has no option list of its own. Null means nothing
+  // set it (no preset, no draft), and the host is asked about it only then.
+  // Collation has no field here any more: it is not sent to the printer at all
+  // (see _applySavedPreset), so there is nothing here to hold for it.
   int? _pagesPerSheet;
-  bool? _collate;
   // Empty means "this printer did not report it". These fields must never
   // hold a default: absence is shown as not reported and is omitted from the
   // payload, never replaced with A4 / NORMAL / AUTO.
@@ -229,7 +229,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       printerId,
       copies: _copies,
       pagesPerSheet: _pagesPerSheet,
-      collate: _collate,
+      // No collate: nothing is sent to the printer for it, so there is nothing to validate. The bridge
+      // still takes the argument for the day a collation word reaches the wire.
     );
     if (!mounted) return;
     setState(() => _validating = false);
@@ -309,6 +310,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   void _applySavedPreset(PrintSetupVm setup, Map<String, dynamic> preset) {
     final locale = AppLocalizations.of(context).localeName;
     final skipped = <String>[];
+    // Set when a preset asked for collation. Not an error and not a skip: the app cannot send it, so it
+    // says so once, with the reason, instead of applying a value that would never leave the phone.
+    var collateNotSent = false;
     String? pick(String key, List<OptionItemVm> options) {
       final raw = preset[key]?.toString() ?? '';
       final wanted = key == 'paperSource' ? paperSourceId(raw) : raw;
@@ -369,18 +373,29 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
         _pagesPerSheet = presetPagesPerSheet;
         widget.bridge.updatePrintDraftValue('pagesPerSheet', presetPagesPerSheet);
       }
-      final presetCollate = preset['collate'];
-      if (presetCollate is bool) {
-        _collate = presetCollate;
-        widget.bridge.updatePrintDraftValue('collate', presetCollate);
-      }
+      // A preset's collation is not applied and not written into the draft: this app sends no collation
+      // request at all. Every framing transport (RAW 9100, LPD, USB, Bluetooth) emits one copy at a time,
+      // so the copies come out collated anyway, and an IPP job leaves collation to the printer. Writing it
+      // into the draft would leave a setting that looks applied and never travels, which is what this block
+      // used to do. The user is told below, in words that are true: not sent, and why it does not need to be.
+      if (preset['collate'] is bool) collateNotSent = true;
       _activePreset = null;
       _presetEpoch++;
     });
-    if (skipped.isNotEmpty) {
-      final text = locale == 'ar'
-          ? 'الطابعة لا تدعم بعض خيارات هذا الإعداد، تم تطبيق الباقي.'
-          : 'This printer does not offer some options of that preset. The rest was applied.';
+    var text = skipped.isNotEmpty
+        ? (locale == 'ar'
+            ? 'الطابعة لا تدعم بعض خيارات هذا الإعداد، تم تطبيق الباقي.'
+            : 'This printer does not offer some options of that preset. The rest was applied.')
+        : '';
+    if (collateNotSent) {
+      final collateText = locale == 'ar'
+          ? 'ترتيب النسخ لا يُرسل إلى الطابعة، لذلك لم يُطبَّق إعداد الترتيب من الإعداد المحفوظ. النسخ تُخرج مرتبة على الاتصالات التي يرسلها التطبيق بنفسه، وعلى IPP القرار للطابعة.'
+          : 'Collation is not sent to the printer, so the preset\'s collation setting was not '
+              'applied. Copies come out collated on the connections the app sends itself; on IPP '
+              'the printer decides.';
+      text = text.isEmpty ? collateText : '$text\n$collateText';
+    }
+    if (text.isNotEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(text)));
@@ -515,8 +530,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     if (unlistedPagesPerSheet) {
       widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
     }
-    final draftCollate = draft['collate'];
-    _collate = draftCollate is bool ? draftCollate : null;
+    // A draft that still carries 'collate' from an older build is ignored on purpose: nothing sends it,
+    // so there is nothing to seed from it and nothing that could show it as applied.
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');

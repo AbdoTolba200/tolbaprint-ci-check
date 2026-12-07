@@ -73,10 +73,13 @@ class JobSettingsValidatorTest {
     }
 
     @Test
-    fun `collate requested on a printer that reports no collation is rejected`() {
+    fun `collate is never refused, because no collation request is ever sent`() {
+        // PrintFlowModels.toJobSettingsRequest hardcodes collate = false and no collation word reaches the
+        // wire, so a refusal here would block a job over a value the app never sends. Pinning the absence:
+        // if a collation request is ever threaded through, this is the test that says the refusal has to
+        // come back with it, and the user has to be told which transports can honour it.
         val limits = JobSettingLimits(null, null, null, collationSupported = false)
-        val r = JobSettingsValidator.validate(JobSettingsRequest(2, 1, true), limits)
-        assertEquals(listOf("collate"), r.map { it.field })
+        assertTrue(JobSettingsValidator.validate(JobSettingsRequest(2, 1, true), limits).isEmpty())
     }
 
     @Test
@@ -94,7 +97,8 @@ class JobSettingsValidatorTest {
     fun `several violations are all reported with one reason each`() {
         val limits = JobSettingLimits(1, 5, listOf(1, 2), false)
         val r = JobSettingsValidator.validate(JobSettingsRequest(9, 4, true), limits)
-        assertEquals(listOf("copies", "pagesPerSheet", "collate"), r.map { it.field })
+        // collate is no longer among them: nothing sends a collation request.
+        assertEquals(listOf("copies", "pagesPerSheet"), r.map { it.field })
         assertTrue(r.all { it.reason.isNotBlank() })
     }
 

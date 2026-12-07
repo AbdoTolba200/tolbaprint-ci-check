@@ -247,8 +247,11 @@ data class CanonicalPrintPlan(
  *
  * pagesPerSheet is the n-up the user actually picked, or 1 when nobody picked, because 1 is this
  * vocabulary's "no n-up". It used to be hardcoded to 1, so the validator never saw a 4-up.
- * collate is false for the same kind of reason: collation is not a payload field - the transport
- * sends each segment as its own COPIES=1 job - so there is nothing here to check.
+ * collate is false for the same kind of reason, and the sentence has two halves that both matter to the
+ * next reader: collation is not a payload field, and nothing in this app sends one. The framing transports
+ * emit each copy as its own COPIES=1 segment, so their output is collated by construction; an IPP job could
+ * carry the word in multiple-document-handling, and ipp.rs accepts one, but no caller ever supplies it. So
+ * there is nothing here to check, and nothing here is sent either.
  */
 internal fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
     copies = copies,

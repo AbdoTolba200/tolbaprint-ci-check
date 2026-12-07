@@ -252,10 +252,12 @@ object PrintSettingsValidator {
             }
         }
 
-        // 16. Collation
-        if (request.collate && support.collationSupported == false) {
-            add(PrintSettingViolation("collate", "هذه الطابعة لا تُبلّغ عن دعم ترتيب النسخ."))
-        }
+        // 16. Collation: deliberately not checked. The app never sends a collation request -
+        // PrintFlowModels.toJobSettingsRequest hardcodes collate = false, and no collation word reaches the
+        // wire - so refusing a preset over it would be a refusal the app has no business making. The setup
+        // screen tells the user instead, in words that are true: not sent, and why the copies are collated
+        // anyway. This is where the check belongs back if a collation word is ever threaded through;
+        // ipp.rs already accepts one.
 
         // 17. Borderless
         if (request.borderless && support.borderlessSupported == false) {
