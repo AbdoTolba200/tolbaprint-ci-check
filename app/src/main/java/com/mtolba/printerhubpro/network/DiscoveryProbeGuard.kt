@@ -1,6 +1,6 @@
 package com.mtolba.printerhubpro.network
 
-enum class ProbeKind { IPP_GET_PRINTER_ATTRIBUTES, SNMP_READ, HTTP_READ, TLS_CERT_READ, PJL_READ }
+enum class ProbeKind { HTTP_READ, TLS_CERT_READ, PJL_READ }
 
 /** What the probe wants to send. [method] is the HTTP method for HTTP_READ. */
 class ProbeRequest(val kind: ProbeKind, val payload: ByteArray = ByteArray(0), val method: String? = null)
@@ -14,10 +14,17 @@ sealed class ProbeVerdict {
  * Spec 51.4 (rows 51.18, 51.19): during discovery verification only reads are allowed, and nothing may
  * carry a document or a print command, or change the device's state. This is a pure allow-list over the
  * bytes a probe is about to send. Anything it cannot recognise as a read is refused; it never guesses.
+ *
+ * IPP and SNMP are not in this enum. Kotlin never builds either probe: both are built and written by the
+ * engine, where native/printer_core/src/probe_guard.rs refuses everything but Get-Printer-Attributes and a
+ * Get/GetNext/GetBulk PDU, with stricter rules than this class ever had. A Kotlin branch for them could only
+ * be reached by sending engine-built bytes back across the bridge for a Kotlin decision about protocol
+ * bytes, which the boundary ruling forbids. So the two kinds were dead code with a plausible story, and they
+ * are deleted rather than kept as a mirror of the engine's vocabulary: a mirror with no sender is how a
+ * reader concludes the app sends SNMP probes.
  */
 object DiscoveryProbeGuard {
     const val MAX_PAYLOAD_BYTES = 2048
-    private const val IPP_GET_PRINTER_ATTRIBUTES = 0x000B
 
     private val HTTP_READ_METHODS = setOf("GET", "HEAD")
     private val UEL = byteArrayOf(0x1B, 0x25, 0x2D, 0x31, 0x32, 0x33, 0x34, 0x35, 0x58) // ESC%-12345X
@@ -40,50 +47,7 @@ object DiscoveryProbeGuard {
                     else -> ProbeVerdict.Allowed
                 }
             }
-            ProbeKind.IPP_GET_PRINTER_ATTRIBUTES -> checkIpp(request.payload)
-            ProbeKind.SNMP_READ -> checkSnmp(request.payload)
             ProbeKind.PJL_READ -> checkPjl(request.payload)
-        }
-    }
-
-    /** IPP header is version(2) + operation-id(2). Only Get-Printer-Attributes is a read of printer properties. */
-    private fun checkIpp(p: ByteArray): ProbeVerdict {
-        if (p.size < 8) return ProbeVerdict.Refused("IPP_TOO_SHORT")
-        val op = ((p[2].toInt() and 0xFF) shl 8) or (p[3].toInt() and 0xFF)
-        if (op != IPP_GET_PRINTER_ATTRIBUTES) return ProbeVerdict.Refused("IPP_OPERATION_NOT_READ")
-        // The request ends with the end-of-attributes tag (0x03). A document would follow it.
-        if ((p[p.size - 1].toInt() and 0xFF) != 0x03) return ProbeVerdict.Refused("IPP_TRAILING_DATA")
-        return ProbeVerdict.Allowed
-    }
-
-    /** SNMPv1/v2c: SEQUENCE { INTEGER version, OCTET STRING community, PDU }. Only Get, GetNext and GetBulk. v3 is refused here. */
-    private fun checkSnmp(p: ByteArray): ProbeVerdict {
-        var i = 0
-        fun readLen(): Int? {
-            if (i >= p.size) return null
-            val b = p[i++].toInt() and 0xFF
-            if (b < 0x80) return b
-            val n = b and 0x7F
-            if (n == 0 || n > 2 || i + n > p.size) return null
-            var len = 0
-            repeat(n) { len = (len shl 8) or (p[i++].toInt() and 0xFF) }
-            return len
-        }
-        if (p.isEmpty() || (p[i++].toInt() and 0xFF) != 0x30) return ProbeVerdict.Refused("SNMP_NOT_SEQUENCE")
-        readLen() ?: return ProbeVerdict.Refused("SNMP_BAD_LENGTH")
-        if (i >= p.size || (p[i++].toInt() and 0xFF) != 0x02) return ProbeVerdict.Refused("SNMP_NO_VERSION")
-        val vLen = readLen() ?: return ProbeVerdict.Refused("SNMP_BAD_LENGTH")
-        if (vLen != 1 || i >= p.size) return ProbeVerdict.Refused("SNMP_BAD_VERSION")
-        val version = p[i++].toInt() and 0xFF
-        if (version != 0 && version != 1) return ProbeVerdict.Refused("SNMP_VERSION_NOT_INSPECTABLE")
-        if (i >= p.size || (p[i++].toInt() and 0xFF) != 0x04) return ProbeVerdict.Refused("SNMP_NO_COMMUNITY")
-        val cLen = readLen() ?: return ProbeVerdict.Refused("SNMP_BAD_LENGTH")
-        i += cLen
-        if (i >= p.size) return ProbeVerdict.Refused("SNMP_NO_PDU")
-        return when (p[i].toInt() and 0xFF) {
-            0xA0, 0xA1, 0xA5 -> ProbeVerdict.Allowed
-            0xA3 -> ProbeVerdict.Refused("SNMP_SET_REFUSED")
-            else -> ProbeVerdict.Refused("SNMP_PDU_NOT_READ")
         }
     }
 

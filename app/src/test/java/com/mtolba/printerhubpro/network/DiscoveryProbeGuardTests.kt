@@ -9,32 +9,12 @@ private fun bytes(vararg i: Int) = ByteArray(i.size) { i[it].toByte() }
 private fun refused(v: ProbeVerdict) = (v as ProbeVerdict.Refused).code
 private val UEL_BYTES = bytes(0x1B, 0x25, 0x2D, 0x31, 0x32, 0x33, 0x34, 0x35, 0x58)
 
-private fun ipp(op: Int, trailing: ByteArray = ByteArray(0)) =
-    bytes(0x01, 0x01, op shr 8, op and 0xFF, 0, 0, 0, 1, 0x01, 0x47, 0, 0, 0, 0x03) + trailing
-
-private fun snmp(version: Int, pdu: Int) = bytes(0x30, 0x1A, 0x02, 0x01, version, 0x04, 0x06, 0x70, 0x75, 0x62, 0x6C, 0x69, 0x63, pdu, 0x0D)
-
 class Row51_18ReadOnlyProbesOnlyTest {
     @Test
-    fun readsOfIppSnmpHttpAndTlsAreAllowed() {
-        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ipp(0x000B))))
-        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.SNMP_READ, snmp(0, 0xA0))))
+    fun readsOfHttpAndTlsAreAllowed() {
         assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, method = "GET")))
         assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, method = "head")))
         assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.TLS_CERT_READ)))
-    }
-
-    @Test
-    fun printingIppOperationsAreRefused() {
-        for (op in listOf(0x0002, 0x0003, 0x0005, 0x0006)) {
-            assertEquals("IPP_OPERATION_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ipp(op)))))
-        }
-    }
-
-    @Test
-    fun snmpSetAndWritesAreRefused() {
-        assertEquals("SNMP_SET_REFUSED", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.SNMP_READ, snmp(0, 0xA3)))))
-        assertEquals("SNMP_VERSION_NOT_INSPECTABLE", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.SNMP_READ, snmp(3, 0xA0)))))
     }
 
     @Test
@@ -42,6 +22,7 @@ class Row51_18ReadOnlyProbesOnlyTest {
         assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, method = "POST"))))
         assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ))))
         assertEquals("HTTP_BODY_NOT_ALLOWED", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, ascii("x"), "GET"))))
+        assertEquals("PAYLOAD_TOO_LARGE", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, ByteArray(5000), "GET"))))
     }
 }
 
@@ -73,12 +54,6 @@ class Row51_19NoDocumentOrStateChangingCommandsTest {
         assertEquals("PJL_NON_TEXT_BYTES", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.PJL_READ, ascii("@PJL INFO ID\n") + bytes(0x00, 0xFF)))))
     }
 
-    @Test
-    fun ippCarryingADocumentAfterTheAttributesIsRefused() {
-        val withDoc = ipp(0x000B, ascii("%PDF-1.4 document bytes"))
-        assertEquals("IPP_TRAILING_DATA", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, withDoc))))
-        assertEquals("PAYLOAD_TOO_LARGE", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ByteArray(5000)))))
-    }
 }
 
 class Row51_20ProbeTimeoutAttemptsAndRecordTest {

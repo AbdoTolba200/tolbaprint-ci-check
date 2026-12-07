@@ -56,9 +56,9 @@ class Row51_20ProbeRecordsPersistedTests {
 
     @Test fun noProbeMeansJsonUnchangedAndNeverAddedTwice() {
         assertEquals("{\"a\":1}", DiscoveryFingerprint.withProbeRecords("{\"a\":1}", emptyList()))
-        val once = DiscoveryFingerprint.withProbeRecords("{\"a\":1}", listOf(ProbeRecord("h", ProbeKind.SNMP_READ, 1, "OK", 1)))
+        val once = DiscoveryFingerprint.withProbeRecords("{\"a\":1}", listOf(ProbeRecord("h", ProbeKind.PJL_READ, 1, "OK", 1)))
         assertTrue(once.contains("\"probes\":"))
-        assertEquals(once, DiscoveryFingerprint.withProbeRecords(once, listOf(ProbeRecord("h", ProbeKind.SNMP_READ, 1, "OK", 1))))
-        assertFalse(DiscoveryFingerprint.withProbeRecords("not json", listOf(ProbeRecord("h", ProbeKind.SNMP_READ, 1, "OK", 1))).contains("probes"))
+        assertEquals(once, DiscoveryFingerprint.withProbeRecords(once, listOf(ProbeRecord("h", ProbeKind.PJL_READ, 1, "OK", 1))))
+        assertFalse(DiscoveryFingerprint.withProbeRecords("not json", listOf(ProbeRecord("h", ProbeKind.PJL_READ, 1, "OK", 1))).contains("probes"))
     }
 }

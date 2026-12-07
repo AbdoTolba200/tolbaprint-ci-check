@@ -10,9 +10,12 @@ import java.io.File
  * للقراءة، وقراءة الشهادة.» - only queries that produce no printing are allowed: IPP property reads,
  * SNMP reads, HTTP read requests and certificate reads.
  *
- * Row51_18ReadOnlyProbesOnlyTest proves the allow-list says yes to those four kinds and no to printing
- * ones. What it cannot show is that the probes go through it: a guard that is correct and never called
- * refuses nothing. This test is that half, for the Kotlin send sites.
+ * Row51_18ReadOnlyProbesOnlyTest proves the allow-list says yes to the three kinds Kotlin sends - HTTP
+ * reads, TLS certificate reads and PJL reads - and no to printing ones. The other two kinds the row names,
+ * IPP property reads and SNMP reads, are built and written by the engine, and their allow-list lives in
+ * native/printer_core/src/probe_guard.rs. What this test cannot show is that the Kotlin probes go through
+ * the guard: a guard that is correct and never called refuses nothing. This test is that half, for the
+ * Kotlin send sites.
  *
  * Which test covers which of the four kinds:
  *  - IPP property reads and SNMP reads are sent from the engine, not from Kotlin

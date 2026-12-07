@@ -69,17 +69,12 @@ class Row3_3ProtocolPortsTest {
     // The mDNS service-type to protocol mapping is the engine's now (discovery/mdns.rs); its tests are
     // native/printer_core/tests/mdns_wire.rs (protocol_guess_follows_type_priority).
 
-    private fun ippBytes(operation: Int) = byteArrayOf(
-        1, 1, (operation shr 8).toByte(), operation.toByte(), 0, 0, 0, 1, 3,
-    )
-
-    @Test fun theIppProbeIsAReadAndNeverAPrintJob() {
-        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ippBytes(0x000B))))
-        val printJob = DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ippBytes(0x0002)))
-        assertTrue(printJob is ProbeVerdict.Refused)
-        val sendDocument = DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.IPP_GET_PRINTER_ATTRIBUTES, ippBytes(0x0006)))
-        assertTrue(sendDocument is ProbeVerdict.Refused)
-    }
+    // The IPP probe's own read-only check moved to the engine with the probe itself: the Kotlin guard no
+    // longer has an IPP kind, because Kotlin never builds an IPP probe. native/printer_core/src/probe_guard.rs
+    // refuses anything but Get-Printer-Attributes, and its tests an_ipp_print_job_is_refused_and_the_refusal_
+    // names_the_probe and an_ipp_document_behind_the_attributes_is_refused carry the 0x0002 and trailing-data
+    // assertions this test used to make. Send-Document (0x0006) is refused by the same rule and has no test of
+    // its own there.
 
     @Test fun rawAndLpdProbesCarryNoPrintData() {
         // A PJL probe may only read; entering a language or starting a job is refused.
