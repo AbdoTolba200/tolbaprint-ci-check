@@ -146,10 +146,10 @@ object OfficePrintPlan {
         "أُرسل الملف الأصلي كما هو، والطابعة تتولى معالجته. الطابعة أعلنت أنها تقبل هذا النوع، لكننا لا نستطيع ضمان شكل الطباعة."
     const val TEXT_NOTE =
         "الطابعة لم تعلن أنها تقبل هذا النوع، فاستخرجنا النص وطبعناه؛ التنسيق والجداول والصور والألوان لا تُطبع."
-    /** 38.21: shown beside [TEXT_NOTE] while the policy is ASK - the text print is not the file. */
     /** 38.21: the refusal when a text route that asked for the user's answer reaches the send with no answer. */
     const val TEXT_NOT_APPROVED_MESSAGE =
         "لم يوافق المستخدم على طباعة نص الملف بدلًا من الملف نفسه، فلن يُطبع شيء. افتح شاشة التأكيد واختر طباعة النص أو احفظ الملف بصيغة PDF."
+    /** 38.21: shown beside [TEXT_NOTE] while the policy is ASK - the text print is not the file. */
     const val TEXT_ASK_NOTE =
         "طباعة النص ليست طباعة الملف؛ لن أطبعها بدلًا منه قبل موافقتك: اطبع النص، أو احفظ الملف بصيغة PDF."
 
