@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
@@ -1123,16 +1122,23 @@ void main() {
       ));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      // The one-second pump fires StaggeredEntrance's delayed start, but a single frame does not advance
+      // the animation it starts: the sections are still at their start offset, painted below where they
+      // will settle, and the next section overlaps the one before it. Four frames let every entrance
+      // finish, which is the state a user taps in - not a mid-animation one.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
       return (bridge, calls, host);
     }
 
     Finder tile(String label) =>
         find.ancestor(of: find.text(label), matching: find.byType(SwitchListTile));
 
-    // The three host runtime settings sit at the bottom of the settings list, below the fold of the
-    // test viewport. A tap by finder there derives an offset off-screen and only warns: the control
-    // never receives it, nothing is saved, and the assertion then reads null instead of the value it
-    // expected. Scroll it in first, every time.
+    // Scroll the control into view before every tap, so a control that drifts below the fold can
+    // never turn a missed tap into a false "the host refused it". This is not what was failing when
+    // these tests were red - bootHost's settle is (see there) - but a tap that lands nowhere should
+    // stay impossible to mistake for an answer.
     Future<void> tapTile(WidgetTester tester, String label) async {
       final f = tile(label);
       await tester.ensureVisible(f);
@@ -1163,57 +1169,6 @@ void main() {
 
     String portField(WidgetTester tester) =>
         tester.widget<TextField>(find.byKey(const Key('web-port-field'))).controller!.text;
-
-    testWidgets('DIAG: where the host tiles actually are, and which node owns them', (tester) async {
-      final handle = tester.ensureSemantics();
-      final (bridge, calls, host) = await bootHost(tester);
-      print('DIAG view=${tester.view.physicalSize}');
-      final all = find.byType(SwitchListTile).evaluate().toList();
-      print('DIAG tiles=${all.length} '
-          'MergeSemanticsInTree=${find.byType(MergeSemantics).evaluate().length}');
-      for (var i = 0; i < all.length; i++) {
-        final e = all[i];
-        final box = e.renderObject as RenderBox;
-        final tl = box.localToGlobal(Offset.zero);
-        final texts = find
-            .descendant(of: find.byWidget(e.widget), matching: find.byType(Text))
-            .evaluate()
-            .map((x) => (x.widget as Text).data)
-            .take(1)
-            .join();
-        final above = find
-            .ancestor(of: find.byWidget(e.widget), matching: find.byType(MergeSemantics))
-            .evaluate()
-            .length;
-        final node = tester.getSemantics(find.byWidget(e.widget));
-        final data = node.getSemanticsData();
-        print('DIAG tile[$i] top=${tl.dy.toStringAsFixed(1)} x=${tl.dx.toStringAsFixed(1)} '
-            'h=${box.size.height.toStringAsFixed(1)} mergeAbove=$above nodeId=${node.id} '
-            'nodeRect=${node.rect} nodeLabel="${data.label.replaceAll('\n', ' | ')}" text=$texts');
-      }
-      for (final label in ['بصمة متقدمة', 'طلب الاقتران/الجلسة']) {
-        final els = tile(label).evaluate().toList();
-        print('DIAG finder "$label" matches=${els.length}');
-        for (final e in els) {
-          final box = e.renderObject as RenderBox;
-          final tl = box.localToGlobal(Offset.zero);
-          final node = tester.getSemantics(find.byWidget(e.widget));
-          print('DIAG   top=${tl.dy.toStringAsFixed(1)} h=${box.size.height.toStringAsFixed(1)} '
-              'nodeId=${node.id} nodeRect=${node.rect}');
-        }
-      }
-      await tester.tap(find.text('بصمة متقدمة'));
-      await settle(tester);
-      print('DIAG after TEXT tap: save=${calls['saveAppSettings']} '
-          'host=${host['advancedWebFingerprint']}');
-      calls.clear();
-      await tester.tap(tile('بصمة متقدمة'), warnIfMissed: false);
-      await settle(tester);
-      print('DIAG after TILE tap: save=${calls['saveAppSettings']} '
-          'host=${host['advancedWebFingerprint']}');
-      bridge.dispose();
-      handle.dispose();
-    });
 
     testWidgets('بصمة متقدمة: tap sends advancedWebFingerprint and the switch follows the host',
         (tester) async {
