@@ -158,6 +158,13 @@ class _Handler(BaseHTTPRequestHandler):
             request.operation_name, request.request_id, self.client_address[0]))
 
         status, groups, http_status = self._dispatch(request)
+        capture = self.config.get("capture")
+        if capture is not None:
+            try:
+                capture.ipp(request.operation_name, body, request, status,
+                            self.client_address[0])
+            except Exception as exc:  # capture must never change the answer
+                self._log("capture failed: %s" % exc)
 
         self._log("%s -> %s (0x%04x)" % (
             request.operation_name, ipp.STATUS.get(status, "status-0x%04x" % status), status))
@@ -325,7 +332,7 @@ class IppServer:
                  response_delay=0.0, http_error_on_ipp_error=False, stop_event=None,
                  realm="printer", silent_hold_seconds=60,
                  unsupported_attributes_status=None, tls=False, web_ui=True,
-                 cert=None, key=None):
+                 cert=None, key=None, capture=None):
         self.host = host
         self.port = port
         self.paths = list(paths)
@@ -348,6 +355,9 @@ class IppServer:
         self.web_ui = web_ui
         self.cert = cert
         self.key = key
+        # When set, every request body and its parsed attributes are written to disk.
+        # None means no capture, which is the behaviour every existing caller gets.
+        self.capture = capture
         self._httpd = None
         self._thread = None
 
@@ -384,6 +394,7 @@ class IppServer:
             "unsupported_attributes_status": self.unsupported_attributes_status,
             "paths": self.paths,
             "log": self.log,
+            "capture": self.capture,
         }
         self._thread = threading.Thread(target=self._httpd.serve_forever,
                                         name="ipp-http", daemon=True)
