@@ -2667,7 +2667,7 @@ object RustNetBridge {
 
     /** Doc 12 step 3: opens the scan whose probe answers the classification may read. */
     fun fingerprintAnswersBegin(): Long =
-        fingerprintCall { nativeFingerprintAnswersBegin().trim().toLong() }
+        fingerprintCall { nativeFingerprintAnswersBegin() }.trim().toLong()
 
     /** Closes the scan and drops what it noted. */
     fun fingerprintAnswersEnd() {
