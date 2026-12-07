@@ -201,7 +201,13 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
           if (p.onlineState.toUpperCase() != 'ONLINE') return false;
           break;
         case 'offline':
-          if (p.onlineState.toUpperCase() == 'ONLINE') return false;
+          // Only a state the app was actually told is offline. A printer the host never described
+          // falls back to 'unknown' (app_models.dart:158), and unknown is not offline: the filter
+          // used to mean "anything that is not ONLINE", which claimed a state nobody sent. This is
+          // the same rule computeDashboardStats uses (dashboard_screen.dart:69-72).
+          if (!const ['OFFLINE', 'UNREACHABLE'].contains(p.onlineState.toUpperCase())) {
+            return false;
+          }
           break;
         case 'favorites':
           // REAL favorite flag from the V2 bridge (previously dead).

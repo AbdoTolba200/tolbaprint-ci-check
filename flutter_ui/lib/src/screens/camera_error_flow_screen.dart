@@ -155,14 +155,7 @@ class _CameraErrorFlowScreenState extends State<CameraErrorFlowScreen> {
     }
   }
 
-  String _failureText() => switch (_failCode) {
-        'camera_permission_denied' => _t('failPermission'),
-        'camera_permission_denied_permanently' => _t('failPermissionForever'),
-        'camera_unavailable' => _t('failNoCamera'),
-        'camera_in_progress' => _t('failBusy'),
-        'crop_failed' => _t('cropFailed'),
-        _ => _t('failGeneric'),
-      };
+  String _failureText() => cameraFailureText(widget.lang, _failCode);
 
   Widget _frame(Widget body) => Directionality(
         textDirection: widget.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,

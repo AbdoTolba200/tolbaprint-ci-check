@@ -75,7 +75,8 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
       case StillPhotoStatus.cancelled:
         return;
       case StillPhotoStatus.failed:
-        setState(() => _error = '${_t('copyCaptureFailed')} ${photo.code}');
+        setState(() =>
+            _error = '${_t('copyCaptureFailed')} ${cameraFailureText(widget.lang, photo.code)}');
         return;
       case StillPhotoStatus.saved:
         setState(() {
@@ -115,7 +116,9 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
       if (result.ok) {
         _sent = '${_t('copySent')} ${result.pageCount} ${_t('copyPagesWord')} · ${result.paperSizeUsed}';
       } else {
-        _error = '${_t('copyFailed')} ${result.error}';
+        // The host's refusal code has no sentence anywhere in the app yet, and a code is not copy.
+        // Say the true thing and nothing more; the code is reported as a gap, not invented over.
+        _error = _t('copyRefused');
       }
     });
   }

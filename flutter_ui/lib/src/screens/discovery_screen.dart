@@ -197,12 +197,24 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     return null;
   }
 
-  /// Banner text: the keyed line plus the failure's own text when the host gave one.
+  /// Banner text: the keyed sentence and nothing else. The host's failure text is never pasted
+  /// after it, because that text is a `PlatformException(...)` string, not a sentence. See
+  /// [_timelineItems] for where it goes.
   String _bannerText(AppLocalizations l10n, DiscoveryProgressVm p) {
     final keyed = _keyedMessage(l10n, p);
+    if (keyed != null) return keyed;
     final detail = p.messageDetail;
-    if (keyed != null) return detail == null ? keyed : '$keyed $detail';
     return _showsHostMessage(l10n, p.message) ? p.message : (detail ?? '');
+  }
+
+  /// The timeline card's items: the host's own progress timeline, plus the raw failure text when a
+  /// keyed line took its place in the banner. Nothing is deleted; it moves to the surface built for
+  /// it, where the user reads it only if they open the timeline.
+  List<String> _timelineItems(AppLocalizations l10n, DiscoveryProgressVm p) {
+    final detail = p.messageDetail;
+    if (_keyedMessage(l10n, p) == null) return p.timeline;
+    if (detail == null || detail.trim().isEmpty) return p.timeline;
+    return [...p.timeline, detail];
   }
 
   String _stageStateLabel(AppLocalizations l10n, String state) => switch (state) {
@@ -221,6 +233,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     final failedStages = stages?.where((s) => s.state == 'failed').toList(growable: false);
     final failedStage = (failedStages == null || failedStages.isEmpty) ? null : failedStages.first;
     final scanSettled = _scanRequestedHere && !_scanning;
+    final timelineItems = _timelineItems(l10n, progress);
 
     return SafeArea(
       child: ListView(
@@ -358,7 +371,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Honest failure banners — the real bridge message, verbatim.
+          // Honest failure banners: the localized sentence for the host's messageKey, and nothing
+          // else. The host's own failure text (a bridge exception, a Kotlin class name) is not a
+          // sentence for a person to read; it goes to the timeline card below instead.
           if (_phaseFailed)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -423,9 +438,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
 
           TimelineCard(
             title: l10n.discTimelineTitle,
-            items: progress.timeline.isEmpty
+            items: timelineItems.isEmpty
                 ? const ['No discovery timeline events yet.']
-                : progress.timeline,
+                : timelineItems,
           ),
           const SizedBox(height: 24),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
@@ -64,12 +65,17 @@ void main() {
         await done(t, b);
       });
     }
-    testWidgets('MessageKey_scan_failed_ShowsLineAndTheFailureText_$lang', (t) async {
+    testWidgets('MessageKey_scan_failed_ShowsTheLineOnly_AndTheHostTextGoesToTheTimeline_$lang', (t) async {
       final b = await pump(t, lang, {'phase': 'failed', 'messageKey': 'scan_failed', 'messageDetail': 'SocketException: boom'});
       final l10n = await AppLocalizations.delegate.load(Locale(lang));
-      expect(find.text(l10n.discMsgScanFailed), findsOneWidget); // hero
-      expect(find.textContaining('SocketException: boom'), findsOneWidget); // banner: line plus the failure's own text
-      expect(find.text(isolateBidiRuns('${l10n.discMsgScanFailed} SocketException: boom')), findsOneWidget);
+      // The banner is the localized sentence, whole and alone: the host's exception is not copy.
+      final banner = t.widgetList<InlineBanner>(find.byType(InlineBanner)).firstWhere((w) => w.variant == InlineBannerVariant.critical);
+      expect(banner.message, l10n.discMsgScanFailed);
+      expect(banner.message, isNot(contains('SocketException')));
+      expect(find.text(isolateBidiRuns('${l10n.discMsgScanFailed} SocketException: boom')), findsNothing);
+      // The raw text is not deleted: it is in the diagnostics timeline card, one item.
+      expect(find.textContaining('SocketException: boom'), findsOneWidget);
+      expect(t.takeException(), isNull);
       await done(t, b);
     });
     testWidgets('UnknownOrAbsentMessageKey_ShowsNoLocalizedLine_$lang', (t) async {

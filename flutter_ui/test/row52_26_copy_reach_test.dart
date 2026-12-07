@@ -139,7 +139,7 @@ void main() {
     bridge.dispose();
   });
 
-  testWidgets('a refused job shows its code on the screen', (tester) async {
+  testWidgets('a refused job says so in words, not in the host code', (tester) async {
     final (bridge, _) = await pumpScanCenter(
       tester,
       captureAnswer: savedPhoto,
@@ -149,7 +149,22 @@ void main() {
     await capturePage(tester);
     await tester.tap(find.byKey(const Key('cameraPages.print')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('PAPER_NOT_REPORTED'), findsOneWidget);
+    expect(find.byKey(const Key('copy-banner')), findsOneWidget);
+    expect(find.textContaining('PAPER_NOT_REPORTED'), findsNothing); // a code is not a sentence
+    expect(find.textContaining(cameraText('en', 'copyRefused')), findsOneWidget);
+    bridge.dispose();
+  });
+
+  testWidgets('a failed capture shows the sentence for its code, never the code', (tester) async {
+    final (bridge, _) = await pumpScanCenter(
+      tester,
+      captureAnswer: {'ok': false, 'errorCode': 'camera_in_progress'},
+    );
+    await openCopy(tester);
+    await capturePage(tester);
+    expect(find.byKey(const Key('copy-banner')), findsOneWidget);
+    expect(find.textContaining('camera_in_progress'), findsNothing);
+    expect(find.textContaining(cameraText('en', 'failBusy')), findsOneWidget);
     bridge.dispose();
   });
 

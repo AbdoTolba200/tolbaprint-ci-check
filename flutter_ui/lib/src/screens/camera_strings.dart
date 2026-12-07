@@ -165,7 +165,7 @@ const Map<String, Map<String, String>> _camera = {
   'copyPagesWord': {'ar': 'صفحة', 'en': 'page(s)'},
   'copyCaptureFailed': {'ar': 'لم تُحفظ الصورة:', 'en': 'The photo was not saved:'},
   'copySent': {'ar': 'أُرسلت المهمة، الصفحات:', 'en': 'Sent, pages:'},
-  'copyFailed': {'ar': 'لم تُرسل المهمة:', 'en': 'The job was not sent:'},
+  'copyRefused': {'ar': 'لم تُرسل المهمة، ولم تُطبع.', 'en': 'The job was not sent, so nothing was printed.'},
   'copyMediaType': {'ar': 'نوع الورق', 'en': 'Paper type'},
   'copyQuality': {'ar': 'الجودة', 'en': 'Quality'},
   // Row 52.26, the delete half. The scan card asks before anything is rebuilt, and the review screen says what
@@ -204,3 +204,17 @@ String cameraText(String lang, String key) {
   if (entry == null) return key;
   return entry[lang] ?? entry['en'] ?? key;
 }
+
+/// The one sentence for a camera failure code. Shared by every screen that shows a camera failure,
+/// so a host code never reaches the user and no screen invents its own wording for the same code.
+///
+/// A code with no sentence here gets the generic line, which is true of any failed capture: no photo
+/// was taken. The code itself is not shown, because `camera_in_progress` is not a sentence.
+String cameraFailureText(String lang, String code) => switch (code) {
+      'camera_permission_denied' => cameraText(lang, 'failPermission'),
+      'camera_permission_denied_permanently' => cameraText(lang, 'failPermissionForever'),
+      'camera_unavailable' => cameraText(lang, 'failNoCamera'),
+      'camera_in_progress' => cameraText(lang, 'failBusy'),
+      'crop_failed' => cameraText(lang, 'cropFailed'),
+      _ => cameraText(lang, 'failGeneric'),
+    };
