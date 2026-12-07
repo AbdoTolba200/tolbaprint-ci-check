@@ -1217,6 +1217,20 @@ class PrinterRepository(
             )
         }
 
+    // Seam only, no behaviour change: the Get-Job-Attributes poll goes through this, and production keeps
+    // the native call. A test replaces it to answer the poll with a printer state of its choosing, which is
+    // what makes the journal's PRINTING and COMPLETED-CONFIRMED reachable without a printer on the wire.
+    internal var ippGetJobAttributesCall:
+        (RustNetBridge.IppEndpoint, Int, Int, String) -> RustNetBridge.IppOperationResult =
+        { endpoint, jobId, timeoutMs, requestTraceId ->
+            RustNetBridge.ippGetJobAttributes(
+                endpoint = endpoint,
+                jobId = jobId,
+                timeoutMs = timeoutMs,
+                requestTraceId = requestTraceId
+            )
+        }
+
     private val ippJobTrackingLock = Any()
     private val ippJobTrackingByTrace = linkedMapOf<String, IppJobTrackingInfo>()
     private val ippJobTrackingMaxEntries = 64
@@ -3726,8 +3740,8 @@ class PrinterRepository(
         }
         val expectedImpressions = tracking.pageCount.coerceAtLeast(1) * tracking.copies.coerceAtLeast(1)
         val result = runCatching {
-            RustNetBridge.ippGetJobAttributes(
-                endpoint = RustNetBridge.IppEndpoint(
+            ippGetJobAttributesCall(
+                RustNetBridge.IppEndpoint(
                     host = tracking.host,
                     port = tracking.port,
                     path = tracking.path,
@@ -3735,9 +3749,9 @@ class PrinterRepository(
                     protocolHint = tracking.protocolHint,
                     allowSelfSignedTls = tracking.allowSelfSignedTls
                 ),
-                jobId = tracking.jobId,
-                timeoutMs = 4000,
-                requestTraceId = "IPP_POLL_${job.traceId}"
+                tracking.jobId,
+                4000,
+                "IPP_POLL_${job.traceId}"
             )
         }.onFailure { error ->
             logPipeline(
@@ -3818,9 +3832,15 @@ class PrinterRepository(
         if (mapped.terminal) {
             removeIppJobTracking(job.traceId)
         }
+        // The state's RFC 8011 name is for the log line and the journal's evidence string, nothing else.
+        // It is read from the native engine, so it is resolved once and safely: a name that cannot be read
+        // must not abort a poll that already holds the printer's answer. The fallback is the raw number,
+        // which is still truthful and never a name this app made up.
+        val stateName = runCatching { IppJobStateMapper.jobStateName(result.jobState) }
+            .getOrDefault("state-${result.jobState}")
         logPipeline(
             job.traceId,
-            "ipp poll jobId=${tracking.jobId} state=${IppJobStateMapper.jobStateName(result.jobState)} progress=${mapped.progressPercent} terminal=${mapped.terminal} http=${result.httpStatus} ipp=${result.ippStatusCode}:${result.ippStatusText}"
+            "ipp poll jobId=${tracking.jobId} state=$stateName progress=${mapped.progressPercent} terminal=${mapped.terminal} http=${result.httpStatus} ipp=${result.ippStatusCode}:${result.ippStatusText}"
         )
         val applied = JobTrackingEngine.apply(
             job,
@@ -3843,7 +3863,7 @@ class PrinterRepository(
             ?.value?.trim()?.toIntOrNull()
         val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
             (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
-        recordJournalFromPrinter(job, tracking, mapped, result.jobState, printerConfirmedComplete, impressions)
+        recordJournalFromPrinter(job, tracking, mapped, stateName, printerConfirmedComplete, impressions)
         return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
             applied.copy(confirmedPages = sheets)
         } else applied
@@ -3876,7 +3896,7 @@ class PrinterRepository(
         job: PrintJob,
         tracking: IppJobTrackingInfo,
         mapped: com.mtolba.printerhubpro.core.IppJobStateMapper.MappedJobState,
-        ippJobState: Int,
+        stateName: String,
         confirmedComplete: Boolean,
         impressionsCompleted: Int? = null
     ) {
@@ -3889,7 +3909,7 @@ class PrinterRepository(
                     submissionKey = tracking.submissionKey,
                     state = mapped.state,
                     confirmedComplete = confirmedComplete,
-                    evidence = "IPP Get-Job-Attributes jobId=${tracking.jobId} state=${com.mtolba.printerhubpro.core.IppJobStateMapper.jobStateName(ippJobState)}",
+                    evidence = "IPP Get-Job-Attributes jobId=${tracking.jobId} state=$stateName",
                     impressionsCompleted = impressionsCompleted
                 )
             }

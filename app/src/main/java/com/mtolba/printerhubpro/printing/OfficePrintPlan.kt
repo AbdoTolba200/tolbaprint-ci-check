@@ -79,14 +79,22 @@ object OfficePrintPlan {
     private val FORMATS: Map<String, Fmt> = mapOf(
         "docx" to Fmt("application/vnd.openxmlformats-officedocument.wordprocessingml.document", DocumentTypeRouter.Kind.WORD, true, "مستند Word"),
         "doc" to Fmt("application/msword", DocumentTypeRouter.Kind.WORD, false, "مستند Word قديم (DOC)"),
+        "docm" to Fmt("application/vnd.ms-word.document.macroEnabled.12", DocumentTypeRouter.Kind.WORD, true, "مستند Word (DOCM)"),
+        "dotx" to Fmt("application/vnd.openxmlformats-officedocument.wordprocessingml.template", DocumentTypeRouter.Kind.WORD, true, "قالب مستند Word (DOTX)"),
         "xlsx" to Fmt("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSX)"),
         "xlsm" to Fmt("application/vnd.ms-excel.sheet.macroEnabled.12", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSM)"),
         "xls" to Fmt("application/vnd.ms-excel", DocumentTypeRouter.Kind.SHEET, false, "ملف جداول Excel القديم (XLS)"),
+        "xltx" to Fmt("application/vnd.openxmlformats-officedocument.spreadsheetml.template", DocumentTypeRouter.Kind.SHEET, true, "قالب جداول Excel (XLTX)"),
         "pptx" to Fmt("application/vnd.openxmlformats-officedocument.presentationml.presentation", DocumentTypeRouter.Kind.SLIDES, true, "ملف عرض تقديمي (PPTX)"),
         "ppt" to Fmt("application/vnd.ms-powerpoint", DocumentTypeRouter.Kind.SLIDES, false, "ملف عرض تقديمي قديم (PPT)"),
+        "pptm" to Fmt("application/vnd.ms-powerpoint.presentation.macroEnabled.12", DocumentTypeRouter.Kind.SLIDES, true, "ملف عرض تقديمي (PPTM)"),
+        "potx" to Fmt("application/vnd.openxmlformats-officedocument.presentationml.template", DocumentTypeRouter.Kind.SLIDES, true, "قالب عرض تقديمي (POTX)"),
         "odt" to Fmt("application/vnd.oasis.opendocument.text", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "مستند OpenDocument (ODT)"),
         "ods" to Fmt("application/vnd.oasis.opendocument.spreadsheet", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "جدول OpenDocument (ODS)"),
         "odp" to Fmt("application/vnd.oasis.opendocument.presentation", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "عرض OpenDocument (ODP)"),
+        "ott" to Fmt("application/vnd.oasis.opendocument.text-template", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "قالب OpenDocument (OTT)"),
+        "ots" to Fmt("application/vnd.oasis.opendocument.spreadsheet-template", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "قالب جدول OpenDocument (OTS)"),
+        "otp" to Fmt("application/vnd.oasis.opendocument.presentation-template", DocumentTypeRouter.Kind.OPEN_DOCUMENT, true, "قالب عرض OpenDocument (OTP)"),
         "rtf" to Fmt("application/rtf", DocumentTypeRouter.Kind.RTF, true, "مستند نصي منسق (RTF)")
     )
 
