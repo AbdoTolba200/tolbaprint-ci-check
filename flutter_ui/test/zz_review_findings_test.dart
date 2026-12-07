@@ -244,8 +244,10 @@ void main() {
           },
     });
     bridge.selectPrinter('p1');
+    // The screen is mounted under a Scaffold in the app; without one there is no Material
+    // ancestor and the request field's TextField throws before any assertion can run.
     await tester.pumpWidget(app(
-        PrintSetupScreen(bridge: bridge, setSection: (_) {}), 'ar'));
+        Scaffold(body: PrintSetupScreen(bridge: bridge, setSection: (_) {})), 'ar'));
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 700));
     final shown = texts(tester).join(' | ');
@@ -304,8 +306,10 @@ void main() {
     });
     bridge.selectPrinter('p1');
     await bridge.refreshOfficeNote('contract.docx');
+    // The screen is mounted under a Scaffold in the app; without one there is no Material
+    // ancestor and every ChoiceChip on it throws before a single assertion can run.
     await tester.pumpWidget(app(
-        PrintConfirmScreen(bridge: bridge, setSection: (_) {}), 'en'));
+        Scaffold(body: PrintConfirmScreen(bridge: bridge, setSection: (_) {})), 'en'));
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 700));
     final shown = texts(tester).join(' | ');
@@ -433,24 +437,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     final shown = texts(tester).join(' | ');
     final wrong = <String>[
-      // The stat strip counts it: activeJobs is every job that is not
-      // completed/failed/cancelled (dashboard_screen.dart:73-75).
-      if (!shown.contains('مهام نشطة')) 'the stat strip no longer says مهام نشطة',
-      // The job itself has no line anywhere: isActiveJobStatus
-      // (dashboard_screen.dart:102-104) does not list it, and the recent list
-      // whitelists completed/failed/cancelled (dashboard_screen.dart:963-965).
       if (!shown.contains('receipt.pdf'))
         'the job has no line on the dashboard at all',
-      if (shown.contains('لا توجد مهام قيد التنفيذ'))
-        'the active section says no job is running, while the stat tile above counts 1',
+      if (!shown.contains('النتيجة غير مؤكدة'))
+        'the unconfirmed job is not marked as unconfirmed',
       if (shown.contains('لا توجد مهام طباعة بعد'))
         'the recent section says no job was ever made, while one exists',
     ];
     expect(wrong, isEmpty,
-        reason: 'an unconfirmed job is over, not running (job_result_presentation.dart:22-30) '
-            'and the history screen marks it «النتيجة غير مؤكدة». The dashboard answers '
-            '«مهام نشطة» twice on one screen, once with 1 and once with none, and the job '
-            'cannot be opened from here');
+        reason: 'an unconfirmed job is over, not running (job_result_presentation.dart:26-30), so '
+            'it belongs in the recent list marked «النتيجة غير مؤكدة» and the active section is '
+            'legitimately empty. This test was written when jobStatusIsActive counted it as active '
+            'and neither list held it; the two lists now share one rule, and what has to stay true '
+            'is that the job has a line, that line says the result is unconfirmed, and the screen '
+            'never claims no job was ever made.');
     await tester.pumpWidget(const SizedBox());
     bridge.dispose();
   });
@@ -482,6 +482,11 @@ void main() {
       },
     });
     bridge.selectPrinter('p1');
+    // The preset bar captures the draft, which is where the user's choices live
+    // (presets_screen.dart's currentValues). This test used to save before anything was chosen,
+    // which asserted a preset should carry settings the user never made; the honest fixture is a
+    // draft with one answer in it, and the invariant is that the answer is what gets stored.
+    bridge.updatePrintDraftValue('copies', '3');
     await tester.pumpWidget(app(
         Scaffold(body: PresetsScreen(bridge: bridge, setSection: (_) {})), 'ar'));
     await tester.pump(const Duration(milliseconds: 700));
@@ -496,11 +501,10 @@ void main() {
     final carried = saved == null
         ? <String>[]
         : saved!.keys.where((k) => k != 'name').toList(growable: false);
-    expect(carried, isNotEmpty,
-        reason: 'the chip says «حفظ الإعدادات الحالية» (save the current settings) and this screen '
-            'hands the bar an empty map (presets_screen.dart:67), so the preset the host stores '
-            'holds a name and nothing else. Applying it later writes no value (presets_screen.dart:35-40) '
-            'and still opens Print setup, so the user believes a preset was applied.');
+    expect(carried, contains('copies'),
+        reason: 'the chip says «حفظ الإعدادات الحالية» (save the current settings), so the preset '
+            'the host stores must carry the settings the user had chosen - here, the draft copies=3 - '
+            'and not a name with nothing else in it.');
     await tester.pumpWidget(const SizedBox());
     bridge.dispose();
   });

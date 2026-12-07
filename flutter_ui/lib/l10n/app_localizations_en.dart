@@ -1177,11 +1177,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previewChooseFile => 'Choose a file';
 
   @override
+  String get previewNotRenderedTitle => 'Couldn\'t prepare the preview';
+
+  @override
+  String get previewNotRenderedBody =>
+      'This file type is supported, but the app supplied no pages to show. You can continue to printing.';
+
+  @override
   String get previewUnavailableTitle => 'Preview unavailable';
 
   @override
   String get previewUnavailableBody =>
       'This file type doesn\'t support direct rendering. You can continue to printing right away.';
+
+  @override
+  String get setupUnavailableWarning =>
+      'Couldn\'t load the print settings from the app. Try again.';
 
   @override
   String get previewContinueToPrint => 'Continue to print';

@@ -10,6 +10,7 @@ import '../models/failure_reroute.dart';
 import '../models/recovery_plan.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/arrival_hold_section.dart';
 import '../widgets/bidi_text.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
@@ -470,6 +471,40 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 const SizedBox(height: 32),
 
                 // Action row.
+                // 50.32-50.37: hold this job until a condition the user states. Only for a job
+                // that is not over: a finished job cannot be held, and offering the control would
+                // promise something the engine cannot do. The host decides whether the hold is
+                // taken; the answer is reported as it came, never assumed.
+                if (!isTerminal) ...[
+                  HoldUntilSection(
+                    localeName: l10n.localeName,
+                    pickTime: () async {
+                      final now = TimeOfDay.now();
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay(hour: now.hour, minute: now.minute),
+                      );
+                      if (picked == null) return null;
+                      final d = DateTime.now();
+                      return DateTime(d.year, d.month, d.day, picked.hour, picked.minute);
+                    },
+                    onHold: (condition) async {
+                      final id = await widget.bridge
+                          .holdJobUntilCondition(jobId: active.id, condition: condition);
+                      if (!mounted) return;
+                      final taken = id != null;
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        SnackBar(
+                          content: Text(holdText(
+                              l10n.localeName, taken ? 'holdTaken' : 'holdNotTaken')),
+                        ),
+                      );
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
                 _buildActions(context, l10n, active, isTerminal),
 
                 if (!simpleMode) ...[

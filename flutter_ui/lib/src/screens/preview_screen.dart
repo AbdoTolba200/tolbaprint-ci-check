@@ -212,6 +212,12 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final supportsRotation = preview.rotationSupported;
     final quarterTurns = preview.rotationDegrees ~/ 90;
     final canRenderPages = preview.previewAvailable && preview.totalPages > 0;
+    // A PDF or an image is a type this app says it shows directly (print_source_screen.dart's
+    // supported-types card). When the host supplies no pages for one of those, the file is not
+    // "a type that cannot be shown" - the preview simply was not produced, and the two states
+    // must not wear the same sentence.
+    final rendersDirectly = preview.mimeType.toLowerCase() == 'application/pdf' ||
+        preview.mimeType.toLowerCase().startsWith('image/');
     final pageCountForList = preview.totalPages.clamp(0, 120);
     final crossAxisCount =
         (MediaQuery.sizeOf(context).width ~/ 180).clamp(2, 5);
@@ -291,9 +297,15 @@ class _PreviewScreenState extends State<PreviewScreen> {
               else if (!canRenderPages)
                 FadeSlideIn(
                   child: EmptyState(
-                    icon: Icons.hide_image_rounded,
-                    title: l10n.previewUnavailableTitle,
-                    message: l10n.previewUnavailableBody,
+                    icon: rendersDirectly
+                        ? Icons.hourglass_empty_rounded
+                        : Icons.hide_image_rounded,
+                    title: rendersDirectly
+                        ? l10n.previewNotRenderedTitle
+                        : l10n.previewUnavailableTitle,
+                    message: rendersDirectly
+                        ? l10n.previewNotRenderedBody
+                        : l10n.previewUnavailableBody,
                     actionLabel: preview.canSubmit ? l10n.previewContinueToPrint : null,
                     onAction:
                         preview.canSubmit ? () => widget.setSection(AppSection.discoveryResults) : null,

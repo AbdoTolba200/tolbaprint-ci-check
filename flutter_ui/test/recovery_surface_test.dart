@@ -141,7 +141,11 @@ void main() {
         find.text('Print the rest'),
         findsOneWidget,
       );
-      expect(find.text('• الطابعة لم تبلّغ عن تقدم'), findsOneWidget);
+      // The sheet is English (this MaterialApp sets no locale), so the reason is the English
+      // sentence for the engine's code. It used to print the host's Arabic verbatim, which is the
+      // defect the review-findings test in zz_review_findings_test.dart pins on this same surface;
+      // the Arabic sentence is still what an Arabic sheet shows.
+      expect(find.text('• The printer reported no progress.'), findsOneWidget);
       // The one thing the surface must never offer.
       expect(find.textContaining('Resend the job'), findsNothing);
     });

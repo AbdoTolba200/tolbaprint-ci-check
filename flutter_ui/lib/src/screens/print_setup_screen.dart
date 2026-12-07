@@ -1257,7 +1257,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                         padding: const EdgeInsets.only(bottom: 10),
                         child: InlineBanner(
                           variant: InlineBannerVariant.warning,
-                          message: warning,
+                          // 'setup_unavailable' is the bridge's own token for "the host did not
+                          // answer this question": it has no sentence of its own, so the screen
+                          // supplies the localized one. Every other warning is the host's words
+                          // and is printed as it came.
+                          message: warning == 'setup_unavailable'
+                              ? l10n.setupUnavailableWarning
+                              : warning,
                           dense: true,
                         ),
                       ),

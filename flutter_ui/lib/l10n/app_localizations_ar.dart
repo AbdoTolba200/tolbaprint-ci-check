@@ -1163,11 +1163,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get previewChooseFile => 'اختيار ملف';
 
   @override
+  String get previewNotRenderedTitle => 'تعذر تجهيز المعاينة';
+
+  @override
+  String get previewNotRenderedBody =>
+      'هذا النوع من الملفات مدعوم، لكن التطبيق لم يرسل صفحات قابلة للعرض. يمكنك المتابعة للطباعة.';
+
+  @override
   String get previewUnavailableTitle => 'المعاينة غير متاحة';
 
   @override
   String get previewUnavailableBody =>
       'هذا النوع من الملفات لا يدعم العرض المباشر. يمكنك المتابعة للطباعة فوراً.';
+
+  @override
+  String get setupUnavailableWarning =>
+      'تعذر تحميل إعدادات الطباعة من التطبيق. أعد المحاولة.';
 
   @override
   String get previewContinueToPrint => 'المتابعة للطباعة';

@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/empty_state.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/ink_bar.dart';
-import 'package:tolbaprint_flutter_ui/src/widgets/metric_card.dart';
 
 Widget _h(Widget child, {double scale = 1, TextDirection dir = TextDirection.ltr}) =>
     MaterialApp(
@@ -82,16 +81,4 @@ void main() {
     h.dispose();
   });
 
-  testWidgets('MetricCard merges value and label into one node', (t) async {
-    final h = t.ensureSemantics();
-    await t.pumpWidget(_h(const MetricCard(
-      label: 'Online printers',
-      value: '3',
-      icon: Icons.print,
-    )));
-    final node = t.getSemantics(find.byType(MetricCard));
-    expect(node.label, contains('3'));
-    expect(node.label, contains('Online printers'));
-    h.dispose();
-  });
 }

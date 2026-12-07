@@ -34,7 +34,12 @@ void main() {
       // The dark scheme takes the dark error token; errorOnDark exists for exactly this, and this
       // assertion predates it.
       expect(dark.colorScheme.error, TolbaColors.errorOnDark);
-      expect(light.colorScheme.error, TolbaColors.error);
+      // The light scheme's error is errorStrong, not the brand red. The brand red reads at 3.60
+      // on the app background and 3.76 on white, under the 4.5 AA floor, and ColorScheme.error is
+      // what InputDecoration error text and every other error sentence take; icons and borders
+      // keep the brand red (app_theme.dart:51-57, spec row 50.75). This assertion predates that
+      // token. The row it guards is that the theme reads the tokens, and it still does.
+      expect(light.colorScheme.error, TolbaColors.errorStrong);
       expect(light.colorScheme.brightness, Brightness.light);
       expect(dark.colorScheme.brightness, Brightness.dark);
       // The extra scheme travels with the theme, so a widget can read it from context.

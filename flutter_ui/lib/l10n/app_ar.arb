@@ -498,8 +498,11 @@
   "previewNoFileTitle": "لم يتم اختيار ملف",
   "previewNoFileBody": "يرجى العودة واختيار ملف لكي نتمكن من عرضه لك.",
   "previewChooseFile": "اختيار ملف",
+  "previewNotRenderedTitle": "تعذر تجهيز المعاينة",
+  "previewNotRenderedBody": "هذا النوع من الملفات مدعوم، لكن التطبيق لم يرسل صفحات قابلة للعرض. يمكنك المتابعة للطباعة.",
   "previewUnavailableTitle": "المعاينة غير متاحة",
   "previewUnavailableBody": "هذا النوع من الملفات لا يدعم العرض المباشر. يمكنك المتابعة للطباعة فوراً.",
+  "setupUnavailableWarning": "تعذر تحميل إعدادات الطباعة من التطبيق. أعد المحاولة.",
   "previewContinueToPrint": "المتابعة للطباعة",
   "previewPageOf": "صفحة {current} من {total}",
   "@previewPageOf": {

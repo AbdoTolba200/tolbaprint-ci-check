@@ -61,7 +61,7 @@ class ColdStartShareIntakeTest {
     }
 
     @Test
-    fun aSendIntentIntoAFreshShellReachesThePreview() {
+    fun aSendIntentIntoAFreshShellReachesTheShareCard() {
         val uri = aPdfTheAppCanRead()
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
@@ -76,11 +76,24 @@ class ColdStartShareIntakeTest {
                     "test cannot say whether the preview appeared",
                 sawRoot
             )
-            val marker = awaitAnyOf(PREVIEW_MARKERS, timeoutMs = 45_000)
+            // Two things, because either alone can be a coincidence: the shared document's own name
+            // proves the app has the file in hand, and the card's own control proves this is the card
+            // and not, say, the Files list. Run 19 is why the assertion is the card and not the
+            // preview: the share landed on "Back to Home | Jobs | tolba-test.pdf | Page count not
+            // known yet | No default printer, pick one first | Add a printer | Print | Edit | Cancel",
+            // which is the right screen and the step before the preview. Asserting the preview header
+            // there asserted a screen the user has not asked for yet.
+            val sawFile = awaitAnyOf(listOf(SHARED_FILE_NAME), timeoutMs = 45_000)
+            val sawCard = awaitAnyOf(CARD_MARKERS, timeoutMs = 15_000)
             assertTrue(
-                "a SEND intent into a fresh shell did not reach the preview. The screen was: " +
+                "the shared document's name never appeared: the app does not have the file. The " +
+                    "screen was: " + describeScreen(),
+                sawFile != null
+            )
+            assertTrue(
+                "the shared document is held but the share card is not on screen. The screen was: " +
                     describeScreen(),
-                marker != null
+                sawCard != null
             )
         }
     }
@@ -148,7 +161,14 @@ class ColdStartShareIntakeTest {
     }
 
     private companion object {
-        /** The preview screen's own header, in both languages the app ships. */
-        val PREVIEW_MARKERS = listOf("Document preview", "معاينة المستند")
+        /** The fixture's name, as the card shows it. */
+        const val SHARED_FILE_NAME = "tolba-test.pdf"
+
+        /**
+         * The share card's own control, in both languages the app ships. "Back to Home" is on the card
+         * and nowhere else; the card's other controls ("Print", "Add a printer") also appear in the
+         * settings list, so they cannot carry this on their own.
+         */
+        val CARD_MARKERS = listOf("Back to Home", "عودة للرئيسية")
     }
 }

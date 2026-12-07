@@ -442,7 +442,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
           for (final reason in plan.reasons)
             Padding(
               padding: const EdgeInsets.only(top: TolbaSpacing.xs),
-              child: _line('• ${reason.textAr}', textSecondary),
+              child: _line('• ${_reasonText(arabic, reason)}', textSecondary),
             ),
         ],
         if (plan.evidenceStale) ...[
@@ -489,6 +489,34 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
         ],
       ],
     );
+  }
+
+  /// The host writes its reasons in Arabic only (RecoveryReasonVm.textAr is the model's only text
+  /// field), so an English screen used to print an Arabic sentence under an English heading. The
+  /// engine's reason codes are stable, so the screen carries the sentence for the ones it knows and
+  /// names the code for any other, instead of showing a language the reader may not have.
+  String _reasonText(bool arabic, RecoveryReasonVm reason) {
+    if (arabic && reason.textAr.trim().isNotEmpty) return reason.textAr;
+    switch (reason.code) {
+      case 'ORIGINAL_UNCONFIRMED':
+        return arabic ? 'نتيجة المهمة الأصلية لم تتأكد.' : "The original job's outcome was never confirmed.";
+      case 'ORIGINAL_UNAVAILABLE':
+        return arabic ? 'الطابعة الأصلية غير متاحة.' : 'The original printer is not available.';
+      case 'NO_ALTERNATIVE':
+        return arabic ? 'لا توجد طابعة بديلة مؤهلة.' : 'No replacement printer was eligible.';
+      case 'ALTERNATIVE_CHOSEN':
+        return arabic ? 'تم اختيار طابعة بديلة.' : 'A replacement printer was chosen.';
+      case 'JOB_STATE':
+        return arabic ? 'الطابعة لم تبلّغ عن تقدم' : 'The printer reported no progress.';
+      case 'PAPER':
+      case 'NO_PAPER':
+      case 'PAPER_OUT':
+        return arabic
+            ? 'الطابعة البديلة لا تحتوي الورق الذي تحتاجه المهمة.'
+            : 'The replacement printer does not have the paper this job needs.';
+      default:
+        return arabic ? 'سبب من المحرك: ${reason.code}' : 'Engine reason: ${reason.code}';
+    }
   }
 
   Widget _line(String text, Color color) => Text(

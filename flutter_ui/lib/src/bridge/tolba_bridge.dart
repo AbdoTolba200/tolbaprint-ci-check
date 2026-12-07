@@ -146,6 +146,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> get printJob => _printJob;
   String _appVersion = '';
   String bootstrapMessage = 'Connecting to the core.';
+
+  /// The last exception the bridge caught, kept for diagnostics only. It is never rendered: an
+  /// exception's toString() is a class name and a channel name, not a sentence a person can read,
+  /// and the screens show their own keyed line instead (see bootstrapMessage and the
+  /// 'setup_unavailable' warning in print_setup_screen.dart).
+  String lastBridgeError = '';
   DiscoveryProgressVm _progress = const DiscoveryProgressVm(
     phase: 'bootstrap',
     scannedCount: 0,
@@ -355,7 +361,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (hydrated) {
       bootstrapMessage = 'Loaded real data from the core.';
     } else {
-      bootstrapMessage = bootstrapError?.toString() ?? '';
+      // The banner carries the app's own keyed sentence; the host's exception text is a
+      // PlatformException dump, so it goes to diagnostics and not into anything drawn.
+      bootstrapMessage = '';
+      if (bootstrapError != null) lastBridgeError = bootstrapError.toString();
       _progress = DiscoveryProgressVm(
         phase: 'disconnected',
         scannedCount: _printers.length,
@@ -2308,7 +2317,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
       return setup;
     } catch (e) {
-      return _emptySetup('Failed to load print setup state: $e');
+      lastBridgeError = e.toString();
+      return _emptySetup('setup_unavailable');
     }
   }
 

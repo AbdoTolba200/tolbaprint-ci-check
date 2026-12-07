@@ -27,6 +27,14 @@ const Map<String, Map<String, String>> _hs = {
     'en': 'Held until you arrive at {v}',
   },
   'heldTime': {'ar': 'معلّقة حتى الساعة {v}', 'en': 'Held until {v}'},
+  'holdTaken': {
+    'ar': 'تم تعليق المهمة حتى يتحقق الشرط.',
+    'en': 'The job is held until the condition is met.',
+  },
+  'holdNotTaken': {
+    'ar': 'لم يقبل المحرك التعليق. المهمة غير معلقة.',
+    'en': 'The host did not take the hold. The job is not held.',
+  },
   'notSent': {
     'ar': 'لم تُرسل بعد. لا شيء على الطابعة.',
     'en': 'Not sent yet. Nothing is on the printer.',

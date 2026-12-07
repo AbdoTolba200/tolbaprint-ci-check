@@ -341,7 +341,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiSubtitle.
   ///
   /// In ar, this message translates to:
-  /// **'شرح حالة الطابعة والأعطال بناءً على بيانات التشخيص الحقيقية فقط'**
+  /// **'يشرح حالة الطابعة والأعطال بناءً على ما أبلغت به الطابعة فعلًا'**
   String get aiSubtitle;
 
   /// No description provided for @aiHealthCheckFailed.
@@ -485,7 +485,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiChatEmpty.
   ///
   /// In ar, this message translates to:
-  /// **'اسأل عن أي مشكلة طباعة أو خيار. تتم مشاركة حالة الطابعة والمهام الأخيرة فقط.'**
+  /// **'اسأل عن أي مشكلة طباعة أو خيار. يُرسَل سؤالك مع طراز الطابعة وحالتها وتشخيصها، وآخر محاولات الطباعة، والرسائل السابقة في هذه المحادثة. وتُزال عناوين الشبكة قبل الإرسال.'**
   String get aiChatEmpty;
 
   /// No description provided for @aiChatHint.
@@ -2234,6 +2234,18 @@ abstract class AppLocalizations {
   /// **'اختيار ملف'**
   String get previewChooseFile;
 
+  /// No description provided for @previewNotRenderedTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذر تجهيز المعاينة'**
+  String get previewNotRenderedTitle;
+
+  /// No description provided for @previewNotRenderedBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا النوع من الملفات مدعوم، لكن التطبيق لم يرسل صفحات قابلة للعرض. يمكنك المتابعة للطباعة.'**
+  String get previewNotRenderedBody;
+
   /// No description provided for @previewUnavailableTitle.
   ///
   /// In ar, this message translates to:
@@ -2245,6 +2257,12 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'هذا النوع من الملفات لا يدعم العرض المباشر. يمكنك المتابعة للطباعة فوراً.'**
   String get previewUnavailableBody;
+
+  /// No description provided for @setupUnavailableWarning.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذر تحميل إعدادات الطباعة من التطبيق. أعد المحاولة.'**
+  String get setupUnavailableWarning;
 
   /// No description provided for @previewContinueToPrint.
   ///
@@ -2927,7 +2945,7 @@ abstract class AppLocalizations {
   /// No description provided for @helpFaqAiA.
   ///
   /// In ar, this message translates to:
-  /// **'بعد أن تضيف مفتاحك السحابي من الإعدادات، تقدر تسأل عن حالة الطابعة والأعطال. يعتمد على بيانات التشخيص الحقيقية فقط، ويفرّق بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.'**
+  /// **'بعد أن تضيف مفتاحك السحابي من الإعدادات، تقدر تسأل عن حالة الطابعة والأعطال. بيتبعت مع سؤالك طراز الطابعة وحالتها وتشخيصها، وآخر محاولات الطباعة، والرسائل السابقة في المحادثة، وعناوين الشبكة بتتشال قبل الإرسال. ويفرّق بين الحقائق المؤكدة والاحتمالات، ويقترح خطوات عملية.'**
   String get helpFaqAiA;
 
   /// No description provided for @savedTitle.
