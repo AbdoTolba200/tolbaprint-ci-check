@@ -11,6 +11,10 @@ const Map<String, Map<String, String>> _as = {
     'ar': 'عند إيقافها لا يظهر أي اقتراح لنقل مهمة إلى طابعة أخرى.',
     'en': 'When off, no suggestion to move a job to another printer is shown.',
   },
+  'notReported': {
+    'ar': 'هذا الإصدار لا يُبلِغ عن هذا الإعداد، فلا يمكن تغييره هنا.',
+    'en': 'This build does not report this setting, so it cannot be changed here.',
+  },
   'saveFailed': {
     'ar': 'تعذّر حفظ الاختيار، فأُعيد المفتاح إلى حالته السابقة.',
     'en': 'The choice could not be saved, so the switch went back to what is stored.',
@@ -63,7 +67,10 @@ class AccessibilitySection extends StatefulWidget {
   });
 
   final String lang;
-  final bool suggestionsEnabled;
+
+  /// Null when the host did not report the setting at all: the switch then says so and is
+  /// locked, because neither on nor off would be true.
+  final bool? suggestionsEnabled;
 
   /// Saves through the host. A throw means the save failed.
   final Future<void> Function(bool value) onSuggestionsChanged;
@@ -82,7 +89,7 @@ class _AccessibilitySectionState extends State<AccessibilitySection> {
     super.initState();
     _prefs = SuggestionsPreference(
       save: widget.onSuggestionsChanged,
-      enabled: widget.suggestionsEnabled,
+      enabled: widget.suggestionsEnabled ?? false,
     );
   }
 
@@ -117,9 +124,12 @@ class _AccessibilitySectionState extends State<AccessibilitySection> {
             child: SwitchListTile.adaptive(
               key: const Key('settings.suggestions'),
               value: _prefs.enabled,
-              onChanged: _busy ? null : _toggle,
+              onChanged:
+                  widget.suggestionsEnabled == null || _busy ? null : _toggle,
               title: Text(_t('suggestions'), style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text(_t('suggestionsSub'), style: const TextStyle(fontSize: 12)),
+              subtitle: Text(
+                  widget.suggestionsEnabled == null ? _t('notReported') : _t('suggestionsSub'),
+                  style: const TextStyle(fontSize: 12)),
             ),
           ),
           if (_saveFailed)

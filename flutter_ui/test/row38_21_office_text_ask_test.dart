@@ -36,6 +36,9 @@ void main() {
 
   // The engine's route for the file on screen, changed between pumps.
   var route = 'TEXT';
+  // The host's own answer to "does this still need the user's yes". Null is the
+  // host that does not say, which is what the screen has to fall back on.
+  bool? needsApproval;
   // The document the pick answers with: a different name is a different file.
   var fileName = 'report.docx';
   // Every submit the screen sent, and the arguments the last one carried.
@@ -45,6 +48,7 @@ void main() {
 
   setUp(() {
     route = 'TEXT';
+    needsApproval = null;
     fileName = 'report.docx';
     submits = 0;
     lastSubmit = <String, dynamic>{};
@@ -136,6 +140,9 @@ void main() {
             'ok': true,
             'note': route == 'TEXT' ? _engineTextNote : '',
             'route': route,
+            // Absent when the host does not say, which is a real host answer: the
+            // recorded-outcome path and an older host both leave it out.
+            if (needsApproval != null) 'needsUserApproval': needsApproval,
           };
         case 'submitPrintPlan':
           submits++;
@@ -239,6 +246,42 @@ void main() {
         reason: 'the question is still open, so Print stays off');
     expect(textOf(tester, 'office-text-hint'), _hintEn);
     expect(find.byKey(const ValueKey('office-text-ask')), findsOneWidget);
+  });
+
+  testWidgets('38.21: a TEXT route the host already approves asks nothing', (tester) async {
+    // The host's own policy (SEND_TEXT, or a printer it trusts for this file) has
+    // already decided the text print: the screen says what will be lost and asks
+    // nothing, and the submit still carries an explicit true.
+    needsApproval = false;
+    await pumpScreen(tester);
+
+    expect(find.byKey(const ValueKey('office-text-ask')), findsOneWidget,
+        reason: 'the loss is still stated: the file is still printed as its text');
+    expect(textOf(tester, 'office-text-statement'), _statementEn);
+    expect(find.byKey(const ValueKey('office-text-print')), findsNothing,
+        reason: 'the host did not ask, so the screen must not');
+    expect(find.byKey(const ValueKey('office-text-choose-another')), findsNothing);
+    expect(find.byKey(const ValueKey('office-text-hint')), findsNothing);
+    expect(printButton(tester).onPressed, isNotNull,
+        reason: 'nothing is being asked, so nothing holds Print back');
+
+    await tester.tap(find.byKey(const Key('confirm-submit')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(submits, 1);
+    expect(lastSubmit['officeTextApproved'], isTrue,
+        reason: 'the host approved the text print; a false here would make the engine refuse it');
+  });
+
+  testWidgets('38.21: an explicit needsUserApproval true still asks', (tester) async {
+    needsApproval = true;
+    await pumpScreen(tester);
+
+    expect(find.byKey(const ValueKey('office-text-print')), findsOneWidget);
+    expect(find.byKey(const ValueKey('office-text-hint')), findsOneWidget);
+    expect(printButton(tester).onPressed, isNull,
+        reason: 'the host asked, so Print waits for the answer');
   });
 
   testWidgets('38.21: a file that is not on the text route is not asked about', (tester) async {

@@ -223,8 +223,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// not answer - the screen then keeps its own message and this class invents nothing.
   String _officeNote = '';
   String _officeRoute = '';
+  /// 38.21: whether the host's own policy still wants the user's answer before the file is replaced
+  /// by its text. Null when the host did not say - an older host, or the recorded-outcome answer for
+  /// a job that already ran - and then the screen falls back to asking on any TEXT route, which is
+  /// the side that cannot print something the user did not agree to.
+  bool? _officeNeedsApproval;
   String get officeNote => _officeNote;
   String get officeRoute => _officeRoute;
+  bool? get officeNeedsApproval => _officeNeedsApproval;
 
   /// 8.30: ask the host for the Office route note of [fileName] on the selected printer. The host
   /// makes the decision (the same one the send makes); this class never derives a sentence from an
@@ -233,6 +239,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final printerId = _selectedPrinterId ?? '';
     var note = '';
     var route = '';
+    bool? needsApproval;
     if (fileName.isNotEmpty && printerId.isNotEmpty && !kIsWeb) {
       try {
         final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -242,15 +249,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         if (raw != null && raw['ok'] == true) {
           note = (raw['note'] as String?) ?? '';
           route = (raw['route'] as String?) ?? '';
+          // 38.21: the host's own answer to "does this still need the user's yes", sent beside the
+          // route and the note so the screen asks the question that decision produced. Absent stays
+          // absent: this class never turns "the host did not say" into a policy of its own.
+          needsApproval = raw['needsUserApproval'] as bool?;
         }
       } catch (_) {
         note = '';
         route = '';
+        needsApproval = null;
       }
     }
-    if (note == _officeNote && route == _officeRoute) return;
+    if (note == _officeNote && route == _officeRoute && needsApproval == _officeNeedsApproval) {
+      return;
+    }
     _officeNote = note;
     _officeRoute = route;
+    _officeNeedsApproval = needsApproval;
     _scheduleNotify();
   }
 

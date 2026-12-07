@@ -162,6 +162,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // the document it was given for ([_officeTextKey]), so a yes given for one file
   // can never approve another.
   bool _officeTextRoute = false;
+  // Whether this text route still needs the user's yes, from the host. A TEXT route
+  // the host's policy already approves (needsUserApproval false) prints without a
+  // question; where the host does not say, the screen asks.
+  bool _officeTextAsks = false;
   bool? _officeTextAnswer;
   String _officeTextKey = '';
 
@@ -1123,7 +1127,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         printer != null &&
         !_submitting &&
         _holdId == null &&
-        (!_officeTextRoute || _officeTextAnswer != null))) {
+        (!_officeTextAsks || _officeTextAnswer != null))) {
       return;
     }
     await _submitWithAck(setup);
@@ -1138,6 +1142,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       c.busy.value = _submitting;
     });
   }
+
+  /// 38.21: the answer this submit carries. Always explicit - absent is the defect
+  /// this screen removes:
+  ///  - not a TEXT route: false, there is nothing to approve;
+  ///  - TEXT route the host's policy already approves (needsUserApproval false): true,
+  ///    because the host decided the text print, and a false would make the engine
+  ///    refuse a job the host was willing to make;
+  ///  - TEXT route that asked: the user's own yes, and the gate keeps Print off until
+  ///    it exists.
+  bool get _officeTextApproved =>
+      _officeTextRoute && (!_officeTextAsks || _officeTextAnswer == true);
 
   /// 38.21: the user's answer to the text-route question. Only a yes is recorded
   /// as an answer, and it is keyed to the document on screen: the send then
@@ -1286,7 +1301,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   pagesPerSheet: (draft['pagesPerSheet'] as num?)?.toInt(),
                   planConfirmed: true,
                   planNeedsConfirmation: planNeedsConfirmation,
-                  officeTextApproved: _officeTextAnswer == true,
+                  officeTextApproved: _officeTextApproved,
                 ))
                 .timeout(const Duration(seconds: 20)) ??
             const <String, dynamic>{};
@@ -1314,7 +1329,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           planNeedsConfirmation: planNeedsConfirmation,
           // 38.21: the second submit path, and the same explicit answer. Missing
           // it here would reproduce the defect on the single-document path.
-          officeTextApproved: _officeTextAnswer == true,
+          officeTextApproved: _officeTextApproved,
         ).timeout(const Duration(seconds: 20));
       }
       if (!mounted) return;
@@ -1539,7 +1554,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     // stale. An answer belongs to one document: the moment this is another one,
     // it is dropped, because a yes given for one file must never approve another.
     _officeTextRoute = widget.bridge.officeRoute == 'TEXT';
-    final officeTextKey = _officeTextRoute ? (identity ?? '') : '';
+    // 38.21: the ask is the host's decision, not the screen's. needsUserApproval is
+    // the host's own answer for this file and printer; where it is not sent (an
+    // older host, or the recorded-outcome answer for a job that already ran) the
+    // screen asks on any TEXT route, which is the side that cannot print something
+    // the user did not agree to.
+    _officeTextAsks = _officeTextRoute && (widget.bridge.officeNeedsApproval ?? true);
+    final officeTextKey = _officeTextAsks ? (identity ?? '') : '';
     if (officeTextKey != _officeTextKey) {
       _officeTextKey = officeTextKey;
       _officeTextAnswer = null;
@@ -1599,7 +1620,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
               printer != null &&
               !_submitting &&
               _holdId == null &&
-              (!_officeTextRoute || _officeTextAnswer != null);
+              (!_officeTextAsks || _officeTextAnswer != null);
           _publish(canSubmitNow);
 
           return Stack(
@@ -2152,27 +2173,32 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                             key: const ValueKey('office-text-body'),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton(
-                                  key: const ValueKey('office-text-print'),
-                                  onPressed: _submitting ? null : _approveOfficeText,
-                                  child: Text(pfs(l10n.localeName, 'officeTextPrint')),
+                          // 38.21: the two answers only where the host still wants
+                          // one. A TEXT route its policy already approves still says
+                          // what will be lost, and asks nothing.
+                          if (_officeTextAsks) ...[
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton(
+                                    key: const ValueKey('office-text-print'),
+                                    onPressed: _submitting ? null : _approveOfficeText,
+                                    child: Text(pfs(l10n.localeName, 'officeTextPrint')),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: OutlinedButton(
-                                  key: const ValueKey('office-text-choose-another'),
-                                  onPressed:
-                                      _submitting ? null : _chooseAnotherFileForOfficeText,
-                                  child: Text(pfs(l10n.localeName, 'officeTextChooseAnother')),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    key: const ValueKey('office-text-choose-another'),
+                                    onPressed:
+                                        _submitting ? null : _chooseAnotherFileForOfficeText,
+                                    child: Text(pfs(l10n.localeName, 'officeTextChooseAnother')),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -2217,7 +2243,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   ),
                   // 38.21: why Print is off, said where the button is, only
                   // while the question is really the reason it is off.
-                  if (!widget.embedded && _officeTextRoute && _officeTextAnswer == null)
+                  if (!widget.embedded && _officeTextAsks && _officeTextAnswer == null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(

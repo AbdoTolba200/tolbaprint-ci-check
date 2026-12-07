@@ -650,6 +650,11 @@ void main() {
     testWidgets('discovery toggle resets when saveAppSettings hangs', (tester) async {
       useTallViewport(tester);
       final (bridge, calls) = bootBridge(
+        bootstrapPayload: const {
+          'printers': <Map<String, dynamic>>[],
+          'jobs': <Map<String, dynamic>>[],
+          'settings': <String, dynamic>{'lanDiscoveryEnabled': true},
+        },
         respond: (method, args) => switch (method) {
           'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
           'getWebServiceState' => {
@@ -1267,6 +1272,149 @@ void main() {
       expect(tester.widget<FilledButton>(find.byKey(const Key('web-port-apply'))).onPressed, isNull);
       expect(find.textContaining('لا يُبلِغ عن هذا الإعداد'), findsNWidgets(2));
       expect(calls.containsKey('saveAppSettings'), isFalse);
+      bridge.dispose();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // A switch the host never reported must not read as ON. These ten were
+  // parsed as `map['x'] != false`, so a snapshot without them produced ten
+  // switches reading ON: the user was told discovery includes mDNS, Bluetooth,
+  // NFC and USB on the strength of a key that was never sent. Absence is now a
+  // third state, shown in words, and the switch is locked.
+  // -------------------------------------------------------------------------
+  group('settings: a switch the host never reported must not read as ON', () {
+    const hostSwitches = [
+      'lanDiscoveryEnabled',
+      'mdnsEnabled',
+      'wifiDirectEnabled',
+      'bluetoothDiscoveryEnabled',
+      'nfcDiscoveryEnabled',
+      'usbDiscoveryEnabled',
+      'vendorFallbackEnabled',
+      'suggestionsEnabled',
+      'saveRecentFiles',
+      'privacyLogEnabled',
+    ];
+    const notReported = 'لا يُبلِغ عن هذا الإعداد';
+
+    /// The suggestions switch lives in the accessibility card and keeps its own key.
+    Finder switchOf(String key) => find.byKey(
+        ValueKey(key == 'suggestionsEnabled' ? 'settings.suggestions' : 'settings.$key'));
+
+    Future<(TolbaBridge, Map<String, Map<Object?, Object?>>, Map<String, dynamic>)> bootHost(
+      WidgetTester tester, {
+      required Map<String, dynamic> settings,
+    }) async {
+      // Taller than the screen: the ten switches span the whole page, and a ListView only mounts
+      // what is near the viewport, so a short one would silently test fewer than ten rows.
+      tester.view.physicalSize = const Size(900, 12000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final host = <String, dynamic>{...settings};
+      Map<String, dynamic> webOf() => {
+            'enabled': false,
+            'running': false,
+            'url': 'http://127.0.0.1:18737',
+          };
+      final (bridge, calls) = bootBridge(
+        bootstrapPayload: {
+          'printers': <Map<String, dynamic>>[],
+          'jobs': <Map<String, dynamic>>[],
+          'settings': {...host, 'webService': webOf()},
+        },
+        respond: (method, args) => switch (method) {
+          'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+          'getWebServiceState' => {'ok': true, 'webService': webOf()},
+          'saveAppSettings' => () {
+              // A host stores what it knows and ignores what it does not.
+              for (final k in hostSwitches) {
+                if (args.containsKey(k)) host[k] = args[k];
+              }
+              return {...host, 'webService': webOf()};
+            }(),
+          _ => null,
+        },
+      );
+      await bridge.bootstrap();
+      await tester.pumpWidget(harness(
+        bridge,
+        (context) => SettingsScreen(
+          bridge: bridge,
+          onSimpleModeChanged: (_) async {},
+          onReplayOnboarding: () {},
+          setSection: (_) {},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return (bridge, calls, host);
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    testWidgets('a host that answers nothing: no switch reads ON, each says it was not reported',
+        (tester) async {
+      final (bridge, calls, _) = await bootHost(tester, settings: const {});
+
+      for (final key in hostSwitches) {
+        final tile = tester.widget<SwitchListTile>(switchOf(key));
+        expect(tile.value, isFalse,
+            reason: '$key read ON although the host never sent it');
+        expect(tile.onChanged, isNull,
+            reason: '$key must be locked while the host has not reported it');
+        final subtitle = tile.subtitle;
+        expect(subtitle is Text && (subtitle.data ?? '').contains(notReported), isTrue,
+            reason: '$key must say it was not reported');
+      }
+
+      // Nothing can be sent from a control that does not know its own state.
+      await tester.tap(switchOf('mdnsEnabled'), warnIfMissed: false);
+      await settle(tester);
+      expect(calls.containsKey('saveAppSettings'), isFalse);
+      bridge.dispose();
+    });
+
+    testWidgets('explicit true and false are still honoured per key', (tester) async {
+      const explicit = <String, bool>{
+        'lanDiscoveryEnabled': true,
+        'mdnsEnabled': false,
+        'wifiDirectEnabled': true,
+        'bluetoothDiscoveryEnabled': false,
+        'nfcDiscoveryEnabled': true,
+        'usbDiscoveryEnabled': false,
+        'vendorFallbackEnabled': true,
+        'suggestionsEnabled': false,
+        'saveRecentFiles': true,
+        'privacyLogEnabled': false,
+      };
+      final (bridge, calls, _) = await bootHost(tester, settings: explicit);
+
+      for (final entry in explicit.entries) {
+        final tile = tester.widget<SwitchListTile>(switchOf(entry.key));
+        expect(tile.value, entry.value, reason: '${entry.key} did not read what the host sent');
+        expect(tile.onChanged, isNotNull, reason: '${entry.key} must stay usable');
+        final subtitle = tile.subtitle;
+        expect(subtitle is Text && (subtitle.data ?? '').contains(notReported), isFalse,
+            reason: '${entry.key} was reported, so it must not say it was not');
+      }
+      expect(calls.containsKey('saveAppSettings'), isFalse);
+      bridge.dispose();
+    });
+
+    testWidgets('a reported switch still saves through the same path', (tester) async {
+      final (bridge, calls, host) =
+          await bootHost(tester, settings: const {'lanDiscoveryEnabled': true});
+
+      await tester.tap(switchOf('lanDiscoveryEnabled'));
+      await settle(tester);
+      expect(calls['saveAppSettings']!['lanDiscoveryEnabled'], false);
+      expect(host['lanDiscoveryEnabled'], false);
+      expect(tester.widget<SwitchListTile>(switchOf('lanDiscoveryEnabled')).value, isFalse);
       bridge.dispose();
     });
   });

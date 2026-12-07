@@ -339,11 +339,13 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         subtitle: subtitle,
         value: value,
         onChanged: onChanged,
+        rowKey: 'settings.$busyKey',
       );
     }
     return Material(
       type: MaterialType.transparency,
       child: SwitchListTile.adaptive(
+        key: ValueKey('settings.$busyKey'),
         value: false,
         onChanged: null,
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -942,6 +944,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
+    String? rowKey,
   }) {
     final busy = _busyKeys.contains(busyKey);
     // ListTiles need a Material between them and SectionCard's decorated
@@ -949,6 +952,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     return Material(
       type: MaterialType.transparency,
       child: SwitchListTile.adaptive(
+        key: rowKey == null ? null : ValueKey(rowKey),
         value: value,
         // Keeps the row tappable-but-busy: the switch locks while the real
         // save round-trip is in flight.
@@ -976,7 +980,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         title: l10n.settingsGroupDiscovery,
         child: Column(
           children: [
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'lanDiscoveryEnabled',
               title: l10n.settingsLanDiscovery,
               subtitle: l10n.settingsLanDiscoverySub,
@@ -984,7 +988,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('lanDiscoveryEnabled', {'lanDiscoveryEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'mdnsEnabled',
               title: l10n.settingsMdnsTitle,
               subtitle: l10n.settingsMdnsSub,
@@ -1029,7 +1033,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onSave: widget.bridge.saveScanSettings,
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'wifiDirectEnabled',
               title: sc(lang, 'wifiDirectTitle'),
               subtitle: sc(lang, 'wifiDirectSub'),
@@ -1037,7 +1041,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('wifiDirectEnabled', {'wifiDirectEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'bluetoothDiscoveryEnabled',
               title: sc(lang, 'btDiscoveryTitle'),
               subtitle: sc(lang, 'btDiscoverySub'),
@@ -1045,7 +1049,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('bluetoothDiscoveryEnabled', {'bluetoothDiscoveryEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'usbDiscoveryEnabled',
               title: sc(lang, 'usbDiscoveryTitle'),
               subtitle: sc(lang, 'usbDiscoverySub'),
@@ -1053,7 +1057,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('usbDiscoveryEnabled', {'usbDiscoveryEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'nfcDiscoveryEnabled',
               title: sc(lang, 'nfcDiscoveryTitle'),
               subtitle: sc(lang, 'nfcDiscoverySub'),
@@ -1061,7 +1065,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('nfcDiscoveryEnabled', {'nfcDiscoveryEnabled': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'vendorFallbackEnabled',
               title: l10n.settingsVendorFallback,
               subtitle: l10n.settingsVendorFallbackSub,
@@ -1298,7 +1302,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               onChanged: (v) => _saveSetting('useLastSettings', {'useLastSettings': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'saveRecentFiles',
               title: l10n.settingsSaveRecentFiles,
               subtitle: l10n.settingsSaveRecentFilesSub,
@@ -1315,7 +1319,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                   _saveSetting('foregroundFriendlyTasks', {'foregroundFriendlyTasks': v}),
             ),
             _divider(),
-            _toggleRow(
+            _hostToggleRow(
               busyKey: 'privacyLogEnabled',
               title: l10n.settingsPrivacyLog,
               subtitle: l10n.settingsPrivacyLogSub,

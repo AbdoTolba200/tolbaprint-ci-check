@@ -1187,6 +1187,14 @@ class WebServiceVm {
       );
 }
 
+/// A host switch that may not have been sent at all. Absent (or a value of the wrong type) is
+/// null, meaning "not reported" - never an assumed on or off. [previous] keeps the last value the
+/// host did report, so a later snapshot that omits the key cannot flip a switch the user saw.
+bool? _hostSwitch(Map<dynamic, dynamic> map, String key, bool? previous) {
+  final raw = map[key];
+  return raw is bool ? raw : previous;
+}
+
 class AppSettingsVm {
   const AppSettingsVm({
     required this.themeMode,
@@ -1202,18 +1210,18 @@ class AppSettingsVm {
     this.ippAllowSelfSignedTls = false,
     this.snmpEnabled = false,
     this.snmpCommunity = 'public',
-    this.lanDiscoveryEnabled = true,
-    this.mdnsEnabled = true,
-    this.wifiDirectEnabled = true,
-    this.bluetoothDiscoveryEnabled = true,
-    this.nfcDiscoveryEnabled = true,
-    this.usbDiscoveryEnabled = true,
-    this.vendorFallbackEnabled = true,
+    this.lanDiscoveryEnabled,
+    this.mdnsEnabled,
+    this.wifiDirectEnabled,
+    this.bluetoothDiscoveryEnabled,
+    this.nfcDiscoveryEnabled,
+    this.usbDiscoveryEnabled,
+    this.vendorFallbackEnabled,
     this.askBeforePrinting = false,
-    this.suggestionsEnabled = true,
+    this.suggestionsEnabled,
     this.useLastSettings = true,
-    this.saveRecentFiles = true,
-    this.privacyLogEnabled = true,
+    this.saveRecentFiles,
+    this.privacyLogEnabled,
     this.securityLockEnabled = false,
     this.foregroundFriendlyTasks = true,
     this.quickTextTemplate = 'اختبار طباعة TolbaPrint',
@@ -1252,23 +1260,26 @@ class AppSettingsVm {
   final bool ippAllowSelfSignedTls;
   final bool snmpEnabled;
   final String snmpCommunity;
-  final bool lanDiscoveryEnabled;
-  final bool mdnsEnabled;
+  /// The ten switches below are tri-state: true, false, or null for "the host did not report this
+  /// setting at all" - an older build, or a snapshot that omits it. Null is never turned into an on
+  /// or an off the user did not choose; the settings screen says it was not reported.
+  final bool? lanDiscoveryEnabled;
+  final bool? mdnsEnabled;
   /// Optional discovery channels (rescue fix: were invisible to the UI and
   /// disabled in the core by default — the app silently never scanned them).
-  final bool wifiDirectEnabled;
-  final bool bluetoothDiscoveryEnabled;
-  final bool nfcDiscoveryEnabled;
-  final bool usbDiscoveryEnabled;
-  final bool vendorFallbackEnabled;
+  final bool? wifiDirectEnabled;
+  final bool? bluetoothDiscoveryEnabled;
+  final bool? nfcDiscoveryEnabled;
+  final bool? usbDiscoveryEnabled;
+  final bool? vendorFallbackEnabled;
   final bool askBeforePrinting;
 
   /// Row 42: whether the app may show its own suggestions. Off means the queue
   /// panel says nothing about moving a job, and the choice is the host's.
-  final bool suggestionsEnabled;
+  final bool? suggestionsEnabled;
   final bool useLastSettings;
-  final bool saveRecentFiles;
-  final bool privacyLogEnabled;
+  final bool? saveRecentFiles;
+  final bool? privacyLogEnabled;
   final bool securityLockEnabled;
   final bool foregroundFriendlyTasks;
   final String quickTextTemplate;
@@ -1340,18 +1351,18 @@ class AppSettingsVm {
       snmpCommunity: map['snmpCommunity']?.toString().isNotEmpty == true
           ? map['snmpCommunity'].toString()
           : 'public',
-      lanDiscoveryEnabled: map['lanDiscoveryEnabled'] != false,
-      mdnsEnabled: map['mdnsEnabled'] != false,
-      wifiDirectEnabled: map['wifiDirectEnabled'] != false,
-      bluetoothDiscoveryEnabled: map['bluetoothDiscoveryEnabled'] != false,
-      nfcDiscoveryEnabled: map['nfcDiscoveryEnabled'] != false,
-      usbDiscoveryEnabled: map['usbDiscoveryEnabled'] != false,
-      vendorFallbackEnabled: map['vendorFallbackEnabled'] != false,
+      lanDiscoveryEnabled: _hostSwitch(map, 'lanDiscoveryEnabled', previous?.lanDiscoveryEnabled),
+      mdnsEnabled: _hostSwitch(map, 'mdnsEnabled', previous?.mdnsEnabled),
+      wifiDirectEnabled: _hostSwitch(map, 'wifiDirectEnabled', previous?.wifiDirectEnabled),
+      bluetoothDiscoveryEnabled: _hostSwitch(map, 'bluetoothDiscoveryEnabled', previous?.bluetoothDiscoveryEnabled),
+      nfcDiscoveryEnabled: _hostSwitch(map, 'nfcDiscoveryEnabled', previous?.nfcDiscoveryEnabled),
+      usbDiscoveryEnabled: _hostSwitch(map, 'usbDiscoveryEnabled', previous?.usbDiscoveryEnabled),
+      vendorFallbackEnabled: _hostSwitch(map, 'vendorFallbackEnabled', previous?.vendorFallbackEnabled),
       askBeforePrinting: map['askBeforePrinting'] == true,
-      suggestionsEnabled: map['suggestionsEnabled'] != false,
+      suggestionsEnabled: _hostSwitch(map, 'suggestionsEnabled', previous?.suggestionsEnabled),
       useLastSettings: map['useLastSettings'] != false,
-      saveRecentFiles: map['saveRecentFiles'] != false,
-      privacyLogEnabled: map['privacyLogEnabled'] != false,
+      saveRecentFiles: _hostSwitch(map, 'saveRecentFiles', previous?.saveRecentFiles),
+      privacyLogEnabled: _hostSwitch(map, 'privacyLogEnabled', previous?.privacyLogEnabled),
       securityLockEnabled: map['securityLockEnabled'] == true,
       foregroundFriendlyTasks: map['foregroundFriendlyTasks'] != false,
       quickTextTemplate: map['quickTextTemplate']?.toString() ?? 'اختبار طباعة TolbaPrint',
