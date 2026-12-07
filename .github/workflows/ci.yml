@@ -21,6 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # LPD's port is 515, which is below 1024, and native/printer_core/tests/support/mod.rs binds
+      # it with `.expect("bind")` - a bind failure PANICS, it does not skip. Without this line the
+      # seven tests in native/printer_core/tests/lpd_wire.rs that talk to the fake LPD server go
+      # red, not quiet: lpd_happy_path_delivers_job, lpd_non_zero_final_ack_is_uncertain,
+      # lpd_connection_closed_mid_body_is_uncertain, lpd_lost_final_ack_is_uncertain,
+      # lpd_rejected_receive_job_is_a_definitive_failure,
+      # lpd_rejected_control_file_is_a_definitive_failure and
+      # row10_4_lpd_confirmation_level_is_transport_only_and_never_completion.
+      # That is the only grant involved: the tests themselves run unprivileged. Do not remove this
+      # step without moving those tests to a high port in the same change.
       - name: Allow unprivileged low ports (LPD tests bind 515)
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
       - name: Compile Rust engine tests (no run)
@@ -258,9 +268,37 @@ jobs:
       # One retry, and only for the artifact-fetch signature. A real test failure exits on the first
       # attempt, so this cannot turn a red suite green: it only stops a Maven flake from costing a run.
       # The "0 tests executed" step below is unchanged and still speaks for itself.
+      # Route C: the Kotlin unit tests run the real engine instead of skipping where it is absent.
+      # printer_core is a plain Rust crate with a cdylib target, so it builds for the runner itself;
+      # the test JVM finds it because RustNetBridge calls System.loadLibrary("printer_core").
+      # Built from this checkout on every run and never restored from a cache: a stale library that
+      # answered differently from the sources beside it would pass tests this commit does not hold.
+      - name: Build the engine for the host JVM
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path native/printer_core/Cargo.toml
+          LIB="$PWD/native/printer_core/target/release/libprinter_core.so"
+          if [ ! -f "$LIB" ]; then
+            echo "::error title=Host engine missing::cargo produced no $LIB, so the JVM tests would skip every engine-backed class"
+            exit 1
+          fi
+          # A library that loads but exports nothing would still load; check the entry points the
+          # tests actually call, so a link failure cannot read as "the engine is absent".
+          for sym in nativeFingerprintSignalsFromProbe nativeFingerprintEvaluate nativeFingerprintStoredVerdict \
+                     nativeMdnsBegin nativeMdnsNextToResolve nativeSsdpIdentity; do
+            if ! nm -D --defined-only "$LIB" | grep -q "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_${sym}$"; then
+              echo "::error title=Host engine incomplete::$sym is not exported by $LIB"
+              exit 1
+            fi
+          done
+          echo "HOST_ENGINE_LIB=$(dirname "$LIB")" >> "$GITHUB_ENV"
+          echo "host engine: $LIB ($(stat -c%s "$LIB") bytes)"
       - name: Kotlin unit tests
         id: kotlin-tests
         shell: bash
+        env:
+          # The library the step above built; System.loadLibrary resolves it through this.
+          LD_LIBRARY_PATH: ${{ env.HOST_ENGINE_LIB }}
         run: |
           set +e
           attempt=1
@@ -300,6 +338,51 @@ jobs:
               print('::error title=No Kotlin test executed::0 tests executed - the Kotlin unit-test run '
                     'produced no results, so this job proves nothing about the app. This is NOT a pass '
                     'and NOT a test failure. Check the Gradle step for a build/dependency failure.')
+              sys.exit(1)
+          PYEOF
+      # The skip rule turns a missing engine into a skip, which is honest triage but proves nothing.
+      # With the engine built above there is no honest reason for an engine-backed class to skip:
+      # if one does, the library did not load or did not answer, and this job must say so instead of
+      # reporting a green run with the same hole as before.
+      - name: The engine-backed tests must have run
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import glob, sys, xml.etree.ElementTree as ET
+          engine = {
+              'DiscoveryFingerprintSignalsTest', 'NonPrinterMarkerBoundaryTest', 'TokenEvidenceTest',
+              'FingerprintBridgeShapesTest', 'StoredVerdictTest', 'DiscoveryIdentityMergeTest',
+              'MdnsMappingTest', 'SsdpMappingTest', 'NfcTagRowTest', 'Row51_20ProbeRecordsPersistedTests',
+              'Row51_24DeviceOverridesTests', 'PrinterStateEditsTest', 'ExportRedactionTest',
+              'Row3_2DiscoveryFeaturesTest', 'Row51_24CorrectionSurvivesReloadTest',
+              'PrinterRepositoryOpsTest', 'FailedJobPrinterStateTest', 'SavePrinterClaimsClearTest',
+              'PrinterPresetMarginsTest', 'MdnsOwnershipTest', 'SsdpOwnershipTest',
+          }
+          ran = skipped = 0
+          missed = []
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  name = (case.get('classname') or '').rsplit('.', 1)[-1]
+                  if name not in engine:
+                      continue
+                  if case.find('skipped') is not None:
+                      skipped += 1
+                      missed.append(name + '.' + (case.get('name') or '?'))
+                  else:
+                      ran += 1
+          print(f'engine-backed tests that ran: {ran}')
+          print(f'engine-backed tests that skipped: {skipped}')
+          if skipped:
+              print('::error title=The engine did not answer::the host engine was built, so these must run:')
+              for m in sorted(missed):
+                  print(f'  {m}')
+              sys.exit(1)
+          if ran == 0:
+              print('::error title=No engine-backed test ran::the suite reported none of the classes that use the engine')
               sys.exit(1)
           PYEOF
       - name: Upload Arabic render pixel-review sample

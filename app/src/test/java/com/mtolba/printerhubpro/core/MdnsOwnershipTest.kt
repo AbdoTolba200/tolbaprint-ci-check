@@ -52,8 +52,21 @@ class MdnsOwnershipTest {
     fun theNsdBridgeAsksTheEngineAboutEveryAnnouncementAndResolve() {
         val text = source("core/MdnsDiscovery.kt")
         listOf("RustNetBridge.mdnsPlan(", "RustNetBridge.mdnsBegin()", "RustNetBridge.mdnsOffer(",
-            "RustNetBridge.mdnsNextToResolve(", "RustNetBridge.mdnsResolved(", "RustNetBridge.mdnsFinish(")
+            "RustNetBridge.mdnsResolved(")
             .forEach { call -> assertTrue("MdnsDiscovery must call $call", text.contains(call)) }
+        // The runId mdnsBegin hands back must be the one the resolve and the finish are given: a
+        // resolve asked of one run and services read from another would be a silent mismatch.
+        val runId = Regex("""val\s+(\w+)\s*=\s*RustNetBridge\.mdnsBegin\(\)""")
+            .find(text)?.groupValues?.get(1)
+        assertNotNull("MdnsDiscovery must keep the runId mdnsBegin returned", runId)
+        assertTrue(
+            "the resolve must be given that same runId",
+            text.contains("RustNetBridge.mdnsNextToResolve($runId)")
+        )
+        assertTrue(
+            "the finish must be given that same runId",
+            text.contains("RustNetBridge.mdnsFinish($runId)")
+        )
     }
 
     /** Catches the empty-stub mDNS path (and the hint pipeline behind it) coming back. */
