@@ -793,13 +793,35 @@ fn row_41_5_discovery_to_send_to_status_runs_without_a_printer() {
     assert!(sent.ok, "send failed: reason={} error={}", sent.reason, sent.error);
     assert!(sent.job_id > 0);
 
-    // 4. Status, for the id the send returned.
-    let status = ipp::get_job_attributes(ipp_endpoint(sim.ipp_port, 3000), sent.job_id, TRACE);
-    assert!(status.ok, "status failed: reason={} error={}", status.reason, status.error);
-    assert!(
-        (3..=9).contains(&status.job_state),
-        "job-state must be one of the RFC 8011 states, got {}",
-        status.job_state
+    // 4. Status, for the id the send returned, until the DEVICE says the job completed.
+    //
+    // One read that accepts any RFC 8011 state passes on a job still sitting at PENDING (3), which is
+    // the app's optimism rather than the device's answer - and a journey that ends at "pending" is not
+    // a journey. The only state that means the device finished with this job is 9, and it comes from
+    // the device's own Get-Job-Attributes reply.
+    //
+    // The link to unplug, to prove this test fails without it: delete this loop and assert the state
+    // straight after the send. The job is then still pending, the assertion below is red, and nothing
+    // else in the test can produce a 9.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut last_state = -1;
+    let mut last_text = String::new();
+    while Instant::now() < deadline {
+        let status = ipp::get_job_attributes(ipp_endpoint(sim.ipp_port, 3000), sent.job_id, TRACE);
+        assert!(status.ok, "status failed: reason={} error={}", status.reason, status.error);
+        last_state = status.job_state;
+        last_text = status.ipp_status_text.clone();
+        if last_state == 9 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        9,
+        last_state,
+        "the journey stopped at job state {last_state} ({last_text}) for job {}: the device never \
+         reported completed, so nothing printed",
+        sent.job_id
     );
     let wire = sim.wire_log_dump();
     for needle in ["Get-Printer-Attributes request-id=", "Print-Job request-id=", "Get-Job-Attributes request-id="] {
