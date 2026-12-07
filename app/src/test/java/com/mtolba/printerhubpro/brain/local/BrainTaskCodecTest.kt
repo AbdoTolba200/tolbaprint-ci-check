@@ -223,6 +223,25 @@ class BrainTaskCodecTest {
         assertFalse(BrainTaskCodec.SETTINGS_GRAMMAR.contains("[1-9]"))
     }
 
+    /**
+     * The ask field is what lets the model ask at all. The decode tests below feed the map directly,
+     * so a grammar that silently lost the field would still pass every one of them while the model
+     * could never emit ask. The asymmetry is deliberate - only the text job's grammar carries it, the
+     * structured settings job was not trained to ask - so it is pinned here rather than left to the
+     * comment above the constant, where the next person would read it as an oversight and "fix" it.
+     */
+    @Test fun onlyTheTextGrammarCarriesTheAskField() {
+        val text = BrainTaskCodec.SETTINGS_WITH_COPIES_ASK_GRAMMAR
+        assertTrue("the text grammar must let the model ask", text.contains("ask"))
+        assertTrue("the ask field is optional and always true", text.contains(":true"))
+        listOf(
+            BrainTaskCodec.SETTINGS_GRAMMAR,
+            BrainTaskCodec.SETTINGS_WITH_COPIES_GRAMMAR,
+            BrainTaskCodec.FAULT_GRAMMAR,
+            BrainTaskCodec.CLASSIFY_GRAMMAR
+        ).forEach { assertFalse("only the text grammar carries ask", it.contains("ask")) }
+    }
+
     @Test fun redactedToStringsHidePromptsAndText() {
         val task = codec.encode(suggestRequest(), emptyList())!!
         assertFalse(task.toString().contains("printer:"))

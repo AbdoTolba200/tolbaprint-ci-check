@@ -300,4 +300,94 @@ void main() {
     // The model's own default priority is drawn too, not omitted.
     expect(t.widget<Text>(find.byKey(const ValueKey('queue-priority-j2'))).data, 'Priority: Normal');
   });
+  // 33.1: the hold and the release reach the host, and what the row shows afterwards is the host's
+  // answer rather than what the button asked for. The refusal case is the one that matters: a host
+  // saying no must leave the job looking exactly as it did.
+  Map<String, Object?> heldRow({required bool held}) => {
+        'jobId': 'j1',
+        'printerId': 'p1',
+        'printerName': 'Office',
+        'state': held ? 'PAUSED' : 'QUEUED',
+        'estimateConfidence': 'UNKNOWN',
+        'heldByUser': held,
+        if (held) 'heldReason': 'Held by you',
+      };
+
+  Future<void> pumpTall(WidgetTester t) async {
+    t.view.physicalSize = const Size(800, 2400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: QueuePanel(bridge: TolbaBridge(), lang: 'en'))),
+    ));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Row33_1HoldSendsTheReasonAndTheRowComesBackHeldByTheHost', (t) async {
+    final calls = <MethodCall>[];
+    var held = false;
+    _host((c) async {
+      calls.add(c);
+      switch (c.method) {
+        case 'getQueueRows':
+          return {'rows': [heldRow(held: held)]};
+        case 'holdPrintJob':
+          final args = c.arguments as Map? ?? const {};
+          held = args['jobId'] == 'j1' && args['holdReason'] == 'Held by you';
+          return {'ok': held};
+        case 'releasePrintJob':
+          held = false;
+          return {'ok': true};
+      }
+      return null;
+    });
+    await pumpTall(t);
+    final hold = find.byKey(const ValueKey('queue-hold-action-j1'));
+    expect(hold, findsOneWidget);
+    await t.ensureVisible(hold);
+    await t.tap(hold);
+    // The state immediately after the tap: the host was asked, with the row's own id and a reason.
+    final holdCalls = calls.where((c) => c.method == 'holdPrintJob').toList();
+    expect(holdCalls.length, 1);
+    expect((holdCalls.single.arguments as Map)['jobId'], 'j1');
+    expect((holdCalls.single.arguments as Map)['holdReason'], 'Held by you');
+    await t.pumpAndSettle();
+    // The row shows the host's answer: held, with its reason, and the release where the hold was.
+    expect(find.byKey(const ValueKey('queue-hold-action-j1')), findsNothing);
+    expect(find.byKey(const ValueKey('queue-release-action-j1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-held-j1')), findsOneWidget);
+    // And the release goes the same way.
+    final release = find.byKey(const ValueKey('queue-release-action-j1'));
+    await t.ensureVisible(release);
+    await t.tap(release);
+    expect(calls.where((c) => c.method == 'releasePrintJob').length, 1);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('queue-hold-action-j1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-held-j1')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Row33_1ARefusedHoldShowsTheRefusalAndLeavesTheRowAsItWas', (t) async {
+    final calls = <MethodCall>[];
+    _host((c) async {
+      calls.add(c);
+      if (c.method == 'getQueueRows') return {'rows': [heldRow(held: false)]};
+      if (c.method == 'holdPrintJob') return {'ok': false};
+      return null;
+    });
+    await pumpTall(t);
+    final hold = find.byKey(const ValueKey('queue-hold-action-j1'));
+    await t.ensureVisible(hold);
+    await t.tap(hold);
+    expect(calls.where((c) => c.method == 'holdPrintJob').length, 1);
+    await t.pumpAndSettle();
+    expect(find.text('The job could not be held.'), findsOneWidget);
+    // Nothing was held: no release, no reason line, and the hold is still the only action on the row.
+    expect(find.byKey(const ValueKey('queue-release-action-j1')), findsNothing);
+    expect(find.byKey(const ValueKey('queue-held-j1')), findsNothing);
+    expect(find.byKey(const ValueKey('queue-hold-action-j1')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    expect(t.takeException(), isNull);
+  });
 }

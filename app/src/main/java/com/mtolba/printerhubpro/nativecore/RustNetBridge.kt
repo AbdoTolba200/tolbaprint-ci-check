@@ -626,7 +626,15 @@ object RustNetBridge {
         payload: ByteArray
     ): String
 
-    fun isRuntimeLoaded(): Boolean = loadState.loaded
+    /**
+     * Test-only override of [isRuntimeLoaded]. Null in production, so every production read is the real
+     * load result and nothing but a test can make the engine look absent. A test that asserts the
+     * engine-absent behaviour sets it false and restores null; it never defaults to false.
+     */
+    @Volatile
+    internal var runtimeLoadedOverrideForTest: Boolean? = null
+
+    fun isRuntimeLoaded(): Boolean = runtimeLoadedOverrideForTest ?: loadState.loaded
 
     fun runtimeStatus(): String = if (loadState.loaded) "RUST_ACTIVE" else "RUST_INACTIVE:${loadState.reason}"
 

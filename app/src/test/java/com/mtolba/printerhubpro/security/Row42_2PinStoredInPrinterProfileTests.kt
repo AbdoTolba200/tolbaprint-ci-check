@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.security
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,8 +46,15 @@ class Row42_2PinStoredInPrinterProfileTests {
     @Test fun trustReportsNotInForceWhenTheEngineDidNotTakeThePin() {
         // Fail closed (TlsPinStore.kt:268-273): the pin is stored, but the caller is not told it is in force
         // unless the engine accepted it. No engine here, so the answer is false - and the row still exists.
-        assertFalse(TlsPinStore.trust("Printer.local.", 631, fp1, printerId = "p1"))
-        assertEquals(mapOf(("p1" to "printer.local:631") to fp1), sink.rows)
+        // The engine is present in this lane now, so the absence is set rather than assumed; the row
+        // must still be written while the caller is told the pin is not in force.
+        RustNetBridge.runtimeLoadedOverrideForTest = false
+        try {
+            assertFalse(TlsPinStore.trust("Printer.local.", 631, fp1, printerId = "p1"))
+            assertEquals(mapOf(("p1" to "printer.local:631") to fp1), sink.rows)
+        } finally {
+            RustNetBridge.runtimeLoadedOverrideForTest = null
+        }
     }
 
     @Test fun pinIsComparablePerHostAndPort() {

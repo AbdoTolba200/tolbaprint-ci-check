@@ -69,6 +69,32 @@ class BrainUiBridgeQuestionAnswerTest {
         assertFalse(r.containsKey("answer"))
     }
 
+    /**
+     * The ask the adapter builds has to survive the bridge. The sheet applies nothing without
+     * `overwriteAsk`, and the Flutter tests feed that map themselves, so a dropped or renamed key
+     * here would be silent on both sides: the screen would apply the model's proposal unasked.
+     */
+    @Test fun anAskNamesTheKeysItWouldOverwrite() {
+        val r = interpret(
+            TextInterpretationView(
+                mapOf("colorMode" to "MONO"),
+                "request",
+                overwriteAsk = listOf("colorMode")
+            )
+        )
+        assertEquals(true, r["ok"])
+        assertEquals(mapOf("ask" to true, "keys" to listOf("colorMode")), r["overwriteAsk"])
+        assertEquals(mapOf("colorMode" to "MONO"), r["values"])
+        assertFalse("an ask is not an answer", r.containsKey("answer"))
+    }
+
+    /** An ask that kept every setting still asks: true, not an empty map and not false. */
+    @Test fun anAskThatChangesNothingIsStillAnAsk() {
+        val r = interpret(TextInterpretationView(emptyMap(), "request", overwriteAsk = emptyList()))
+        assertEquals(true, r["ok"])
+        assertEquals(true, r["overwriteAsk"])
+    }
+
     @Test fun aBlankAnswerBesideRealValuesIsDroppedNotSent() {
         val r = interpret(TextInterpretationView(mapOf("colorMode" to "MONO"), "request", answer = ""))
         assertEquals(true, r["ok"])

@@ -16,11 +16,17 @@ class SsdpSearchLoudnessTest {
     /** Catches the empty-list return coming back: a JVM unit test has no Rust library, so the engine is unavailable. */
     @Test
     fun ssdpSearchThrowsWhenTheEngineIsNotLoaded() {
+        // The engine is present in this lane now, so the absence is set rather than assumed.
+        RustNetBridge.runtimeLoadedOverrideForTest = false
         try {
-            RustNetBridge.ssdpSearch(500)
-            fail("an unavailable engine must throw, not return an empty list")
-        } catch (expected: DiscoveryChannelUnavailable) {
-            assertTrue(expected.message.orEmpty().contains("did not run"))
+            try {
+                RustNetBridge.ssdpSearch(500)
+                fail("an unavailable engine must throw, not return an empty list")
+            } catch (expected: DiscoveryChannelUnavailable) {
+                assertTrue(expected.message.orEmpty().contains("did not run"))
+            }
+        } finally {
+            RustNetBridge.runtimeLoadedOverrideForTest = null
         }
     }
 

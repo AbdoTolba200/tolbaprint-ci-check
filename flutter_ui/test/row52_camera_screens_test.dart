@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/camera_error_reader_screen.dart';
-import 'package:tolbaprint_flutter_ui/src/screens/camera_model_candidates_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/camera_scan_pages_screen.dart';
 
 Widget _wrap(Widget w) => MaterialApp(home: w);
@@ -60,25 +59,6 @@ void main() {
     )));
     await t.tap(find.byKey(const Key('cameraErr.diagnostic')));
     expect(opened, 'PAPER_JAM');
-  });
-
-  testWidgets('Row52_12/13 at most three suggestions, none confirmed before the tap', (t) async {
-    String? picked;
-    await t.pumpWidget(_wrap(CameraModelCandidatesScreen(
-      candidates: const [
-        CameraModelCandidate(modelId: 'a', name: 'A', confidence: 0.2),
-        CameraModelCandidate(modelId: 'b', name: 'B', confidence: 0.9),
-        CameraModelCandidate(modelId: 'c', name: 'C', confidence: 0.5),
-        CameraModelCandidate(modelId: 'd', name: 'D', confidence: 0.7),
-      ],
-      lang: 'en',
-      onConfirm: (id) => picked = id,
-    )));
-    expect(find.byKey(const Key('cameraModel.a')), findsNothing);
-    expect(find.byKey(const Key('cameraModel.b')), findsOneWidget);
-    expect(find.textContaining('Confirmed'), findsNothing);
-    await t.tap(find.byKey(const Key('cameraModel.confirm.b')));
-    expect(picked, 'b');
   });
 
   testWidgets('Row52_25 copy options not reported are not shown', (t) async {

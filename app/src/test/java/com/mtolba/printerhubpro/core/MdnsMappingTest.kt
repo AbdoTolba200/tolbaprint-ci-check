@@ -138,17 +138,23 @@ class MdnsMappingTest {
      */
     @Test
     fun anUnloadedEngineMakesTheChannelFailLoudly() {
-        listOf<() -> Unit>(
-            { RustNetBridge.requireEngine("mDNS") },
-            { RustNetBridge.mdnsBegin() },
-            { RustNetBridge.mdnsPlan(4000) }
-        ).forEach { call ->
-            try {
-                call()
-                fail("an unloaded engine must throw DiscoveryChannelUnavailable")
-            } catch (expected: DiscoveryChannelUnavailable) {
-                assertTrue(expected.message.orEmpty().contains("did not run"))
+        // The engine is present in this lane now, so the absence is set rather than assumed.
+        RustNetBridge.runtimeLoadedOverrideForTest = false
+        try {
+            listOf<() -> Unit>(
+                { RustNetBridge.requireEngine("mDNS") },
+                { RustNetBridge.mdnsBegin() },
+                { RustNetBridge.mdnsPlan(4000) }
+            ).forEach { call ->
+                try {
+                    call()
+                    fail("an unloaded engine must throw DiscoveryChannelUnavailable")
+                } catch (expected: DiscoveryChannelUnavailable) {
+                    assertTrue(expected.message.orEmpty().contains("did not run"))
+                }
             }
+        } finally {
+            RustNetBridge.runtimeLoadedOverrideForTest = null
         }
     }
 }
