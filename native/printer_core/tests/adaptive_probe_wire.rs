@@ -1285,3 +1285,92 @@ fn pjl_is_still_asked_after_the_get_stage_spends_its_half_of_the_budget() {
         started.elapsed()
     );
 }
+
+// ---------------------------------------------------------------------------
+// §51.18: verification may send only queries that produce no printing
+// ---------------------------------------------------------------------------
+
+/// The kind of a write the engine is allowed to make during verification, named.
+///
+/// The row's sentence is «يُسمح فقط بالاستعلامات التي لا تُنتج طباعة» - only queries that produce
+/// no printing are allowed - and its colon list names four: IPP property reads, SNMP reads, HTTP
+/// read requests, certificate reads. The ladder sends three more writes that produce no printing
+/// and are not named there: the LPD queue-state probe (RFC 1179 op 03), the read-only PJL INFO ID
+/// query, and the SLPv2 service request. The rule is the heading, the list is illustrative, and
+/// they are therefore allowed - but each is labelled as outside the list so a later reader can see
+/// the difference instead of assuming the four are exhaustive. Trimming the ladder to exactly four
+/// would be a change to the ladder and its own row, not a change here.
+///
+/// A certificate read is not a write: it is the bounded TLS handshake in stage 2, which happens only
+/// when the server spoke first.
+fn probe_write_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"GET /") {
+        return Some("http read");
+    }
+    if bytes.starts_with(b"POST ") {
+        let position = find_sub(bytes, b"\r\n\r\n")?;
+        let body = &bytes[position + 4..];
+        if body.len() >= 4 && body[0] == 0x01 && body[1] == 0x01 {
+            if u16::from_be_bytes([body[2], body[3]]) == 0x000B {
+                return Some("ipp property read");
+            }
+        }
+        return None;
+    }
+    if is_lpd_probe(bytes) {
+        return Some("lpd queue state (read-only, outside the enumerated list)");
+    }
+    if is_pjl_info_id_probe(bytes) {
+        return Some("pjl info id (read-only, outside the enumerated list)");
+    }
+    None
+}
+
+/// Catches: any write during verification that is not a read, and any read whose kind is not one
+/// the row allows. Every captured byte is classified; an unclassified write fails with its bytes.
+/// The PJL INFO ID write is captured by the PJL scenarios (its own test asserts the UEL/INFO ID
+/// shape), the SLPv2 request by `slp_service_request_is_a_well_formed_read_only_service_request`,
+/// and the SNMP read is `snmp.rs`'s GetRequest (op 0xA0) - none of the three travels over the TCP
+/// port this test captures.
+#[test]
+fn s51_18_every_write_during_verification_is_a_read_and_its_kind_is_named() {
+    let cups = spawn_scripted(12, Mode::Cups);
+    let _ = adaptive_probe("127.0.0.1", cups.port as i32, 4000);
+    let lpd = spawn_scripted(8, Mode::LpdQueueState);
+    let _ = adaptive_probe("127.0.0.1", lpd.port as i32, 1500);
+
+    let mut kinds: Vec<&'static str> = Vec::new();
+    for server in [&cups, &lpd] {
+        for write in server.received() {
+            if write.is_empty() {
+                continue;
+            }
+            let kind = probe_write_kind(&write);
+            assert!(
+                kind.is_some(),
+                "a write that is not one of the permitted reads: {:?}",
+                sanitize_for_assert(&write)
+            );
+            kinds.push(kind.expect("checked"));
+        }
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+
+    assert!(
+        kinds.contains(&"http read"),
+        "the HTTP read stage must be exercised: {kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"ipp property read"),
+        "the IPP property read must be exercised: {kinds:?}"
+    );
+    assert!(
+        kinds.iter().any(|kind| kind.starts_with("lpd queue state")),
+        "the LPD queue-state read must be exercised: {kinds:?}"
+    );
+    assert!(
+        !kinds.iter().any(|kind| kind.contains("print")),
+        "no kind may be a print: {kinds:?}"
+    );
+}

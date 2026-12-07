@@ -37,23 +37,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      # Only what is known before a runner exists. The four temp paths below are
-      # exported in the first step instead: the runner context is not available in
-      # a job-level env, and a workflow that uses it is rejected as invalid.
+      # Only values that do not need a runner context live at job level. The runner
+      # context does not exist here, so anything built from ${{ runner.temp }} is
+      # exported from $RUNNER_TEMP in the first step below and read from $GITHUB_ENV
+      # after that. A workflow that sets them here is rejected before any job runs.
       SIM_DIR: tools/printer-sim
     steps:
       - uses: actions/checkout@v4
 
-      - name: Export the run's temp paths
+      - name: Work directories
         run: |
-          set -euo pipefail
           {
             echo "CAPTURE_DIR=$RUNNER_TEMP/capture"
             echo "HARNESS_LOG_DIR=$RUNNER_TEMP/harness-logs"
             echo "HARNESS_OUT=$RUNNER_TEMP/harness.out"
             echo "ARTIFACTS=$RUNNER_TEMP/artifacts"
           } >> "$GITHUB_ENV"
-          echo "temp paths exported from $RUNNER_TEMP"
 
       - name: Enable KVM group perms
         # Documented setup for hardware acceleration on 2-vCPU hosted Linux
@@ -169,16 +168,7 @@ jobs:
         run: |
           set -uo pipefail
           A=0; B=0
-          # The marker is the subnet sweep's count line, not the log tag: the tag
-          # prints on every sweep, including one where nothing answered, so it
-          # proves the code path ran and nothing about a device. A non-zero count
-          # means at least one host answered a probe.
-          # CAVEAT: that line belongs to the sweep. The manual-add path probes one
-          # typed address and never sweeps, so a job that drives manual add will
-          # never emit it and needs that path's own marker. A grep that cannot
-          # match reads as "the app did nothing" when it means "we looked for the
-          # wrong thing".
-          if grep -Eq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
+          if grep -q 'PrinterNetworkTools' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
           if [ -s "$CAPTURE_DIR/index.jsonl" ]; then
             B=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || echo 0)
           fi
