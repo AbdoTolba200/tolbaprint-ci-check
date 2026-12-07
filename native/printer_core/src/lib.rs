@@ -1110,6 +1110,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// §51.6: the identity read, one UEL and one `@PJL INFO ID`, nothing else written on the channel.
+/// Returns "" when the device says nothing or names no model; "" is "no identity", never a name.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlIdentityId(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let host_value = to_rust_string(env, host);
+        let model = pjl::probe_identity_id(&host_value, port, timeout_ms);
+        env.new_string(model).unwrap().into_raw()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlProbe(
     mut env: JNIEnv,

@@ -615,6 +615,11 @@ object RustNetBridge {
         evidencePorts: String,
         band: String
     ): String
+    private external fun nativePjlIdentityId(
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): String
     private external fun nativePjlProbe(
         host: String,
         port: Int,
@@ -903,10 +908,10 @@ object RustNetBridge {
     /**
      * §51.9 SNMP v3 identity read, through the engine.
      *
-     * The result is the same shape [com.mtolba.printerhubpro.network.SnmpV3Client.probe] returns,
-     * because for one release both paths exist and the caller must not have to know which one
-     * answered. This one throws when the engine is not loaded, like every other bridged reader: a
-     * v3 probe that cannot run must not read as "the printer has no identity".
+     * The result shape is `SnmpV3Result`, the same one the settings screen already carries. This
+     * throws when the engine is not loaded, like every other bridged reader: a v3 probe that cannot
+     * run must not read as "the printer has no identity". The credential only goes to a host the
+     * engine has accepted as a private-LAN printer.
      */
     fun snmpV3Probe(
         host: String,
@@ -946,6 +951,15 @@ object RustNetBridge {
             values = values,
             reason = obj.optString("reason", "")
         )
+    }
+
+    /**
+     * §51.6: the identity read through the engine - one UEL, one `@PJL INFO ID`, one UEL. Returns ""
+     * when the device says nothing or names no model, and "" is "no identity", never a name.
+     */
+    fun pjlIdentityId(host: String, port: Int, timeoutMs: Int): String {
+        requireRuntimeActive()
+        return nativePjlIdentityId(host = host, port = port, timeoutMs = timeoutMs)
     }
 
     fun pjlProbe(

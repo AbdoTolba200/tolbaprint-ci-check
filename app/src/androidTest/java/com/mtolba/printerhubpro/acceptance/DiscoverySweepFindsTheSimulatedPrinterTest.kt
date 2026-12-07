@@ -16,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -175,6 +174,10 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
     fun anUnconfirmedNetworkIsRefusedBeforeAnyScan(): Unit = runBlocking {
         TrustedNetworks.attach(context)
         ScanNoticeStore.attach(context)
+        // Clear first, then evaluate. Evaluating before the clear reads the network the OTHER test
+        // confirmed, which makes its kind come back private and skips this case silently - a guard that
+        // skips itself is not a guard.
+        TrustedNetworks.confirmed().forEach { TrustedNetworks.forget(it) }
         val facts = ActiveNetworkInfo.read(context)
         val trust = RustNetBridge.evaluateNetworkTrust(
             hasIpv4Lan = facts.hasIpv4Lan,
@@ -183,10 +186,14 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
             gateway = facts.gateway,
             confirmedNetworkIds = TrustedNetworks.confirmed()
         )
-        TrustedNetworks.confirmed().forEach { TrustedNetworks.forget(it) }
         Log.i(TAG, "SWEEP guard: kind=${trust.sweepNetworkKind} evaluated=${trust.evaluated} confirmed=cleared")
-        assumeTrue(
-            "this network is ${trust.sweepNetworkKind}, which the engine does not gate on confirmation",
+        // No assume-skip here on purpose: a guard that skips itself reads green and guards nothing. If the
+        // engine cannot read this network, or calls it private so that confirmation is not required, this
+        // test says so as a failure with the reason, and the case has to be widened deliberately.
+        assertTrue(
+            "the guard could not run: the engine read this network as '${trust.sweepNetworkKind}' " +
+                "(evaluated=${trust.evaluated}). A network that needs no confirmation cannot prove the " +
+                "refusal, so this case needs a device that needs one.",
             trust.evaluated && trust.sweepNetworkKind != "private"
         )
 

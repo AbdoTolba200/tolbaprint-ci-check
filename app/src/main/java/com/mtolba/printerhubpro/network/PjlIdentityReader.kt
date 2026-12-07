@@ -1,9 +1,6 @@
 package com.mtolba.printerhubpro.network
 
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
-import java.io.InputStream
-import java.net.InetSocketAddress
-import java.net.Socket
 
 /**
  * 51.6: the read-only half of the PJL identity check - `@PJL INFO ID` on the raw channel,
@@ -52,27 +49,15 @@ object PjlIdentityReader {
         return (outcome as? ProbeOutcome.Ok)?.value.orEmpty()
     }
 
+    /**
+     * The socket is the engine's now (`pjl::probe_identity_id`), and it writes exactly [requestBytes]:
+     * the guard below checks the same bytes that are sent, which is the only version of this check
+     * worth having. "" means the port is closed, the device stayed silent, or it named no model.
+     */
     fun readInfoId(host: String, port: Int = 9100, timeoutMs: Int = 800): String {
         if (host.isBlank()) return ""
         // Even a direct caller cannot send anything the guard would refuse.
         if (DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.PJL_READ, requestBytes())) is ProbeVerdict.Refused) return ""
-        return runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), timeoutMs)
-                socket.soTimeout = timeoutMs
-                socket.getOutputStream().apply {
-                    write(requestBytes())
-                    flush()
-                }
-                parseInfoId(readBounded(socket.getInputStream()))
-            }
-        }.getOrDefault("")
-    }
-
-    private fun readBounded(stream: InputStream): String {
-        val buffer = ByteArray(MAX_RESPONSE_BYTES)
-        val read = runCatching { stream.read(buffer) }.getOrDefault(-1)
-        if (read <= 0) return ""
-        return String(buffer, 0, read, Charsets.US_ASCII)
+        return runCatching { RustNetBridge.pjlIdentityId(host, port, timeoutMs) }.getOrDefault("")
     }
 }

@@ -381,7 +381,13 @@ object PrinterNetworkTools {
                 else -> ""
             }
             val web = if (webUrl.isNotBlank()) runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity()) else WebIdentity()
-            val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs, snmpV3) }.getOrNull() else null
+            val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
+            // §51.9: a health read never sends a v3 credential - it has no band to earn one with.
+            // The engine refuses and names the condition, and that reason is what the card shows
+            // instead of a silence that reads as "this printer has no identity".
+            val v3Refusal = if (snmpEnabled && snmpV3.isUsable) {
+                runCatching { RustNetBridge.snmpV3Probe(ip, snmpV3, band = "") }.getOrNull()?.reason.orEmpty()
+            } else ""
             val reverseHost = reverseDns(ip)
             // §51.4: SNMP is not always reachable, but the kernel's ARP table already
             // holds this host's MAC, so the OUI stays readable without SNMP.
@@ -413,6 +419,10 @@ object PrinterNetworkTools {
                 else -> "متصلة: ${openPorts.joinToString()}"
             }
             val details = buildList {
+                // §51.9: the v3 read was refused, and this is why. A card that says nothing about
+                // identity and a card that says identity needs a discovery probe are different
+                // things to a person, and only one of them is true.
+                if (v3Refusal.isNotBlank()) add(v3Refusal)
                 if (engineFailure.isNotBlank()) add("تعذر السؤال عن الجهاز: $engineFailure")
                 add(
                     if (pingOk) "اختبار الوصول: ناجح"
@@ -716,7 +726,7 @@ object PrinterNetworkTools {
         val webMs = System.currentTimeMillis() - webStarted
         val webAnswered = page.title.isNotBlank() || page.server.isNotBlank() || page.body.isNotBlank()
         val snmpStarted = System.currentTimeMillis()
-        val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs, snmpV3) }.getOrNull() else null
+        val snmp = if (snmpEnabled) runCatching { querySnmpMetadata(ip, snmpCommunity, timeoutMs) }.getOrNull() else null
         val snmpMs = System.currentTimeMillis() - snmpStarted
 
         val reverseHost = runCatching { reverseDns(ip) }.getOrDefault("")
@@ -827,7 +837,16 @@ object PrinterNetworkTools {
             hasSignOfLife = pingOk || openPorts.isNotEmpty() || engineCouldNotAsk
         )
         if (listing == DeviceListing.HIDDEN) return null
+        // §51.9: the credentialed read happens here, after the band, never before it. A device that
+        // reached a printer band gets its v3 identity read; anything else is refused by the engine
+        // before a datagram is sent.
+        val v3Identity = if (snmpEnabled && snmpV3.isUsable) {
+            querySnmpV3Identity(ip, snmpV3, timeoutMs, verdict.band)
+        } else null
+        val identityName = v3Identity?.printerName?.takeIf { it.isNotBlank() }
+        val identityModel = v3Identity?.model?.takeIf { it.isNotBlank() } ?: model
         val name = when {
+            identityName != null -> identityName
             snmp?.printerName?.isNotBlank() == true -> snmp.printerName
             model.isNotBlank() -> model
             brand.isNotBlank() -> "$brand Printer"
@@ -969,7 +988,7 @@ object PrinterNetworkTools {
             name = name,
             ip = ip,
             brandHint = brandObserved,
-            modelHint = model,
+            modelHint = identityModel,
             modelHintInferred = modelInferred,
             rawSupported = raw,
             ippSupported = ipp,
@@ -1807,31 +1826,10 @@ object PrinterNetworkTools {
     private fun querySnmpMetadata(
         host: String,
         community: String,
-        timeoutMs: Int,
-        v3: SnmpV3Credentials = SnmpV3Credentials()
+        timeoutMs: Int
     ): SnmpMetadata? {
-        // 51.9: a printer with SNMP v3 enabled ignores community requests, so v3 goes first
-        // when the user configured it. v1/v2c stays the path for everything else.
-        if (v3.isUsable) {
-            val v3Result = SnmpV3Client.probe(host, v3, timeoutMs)
-            if (v3Result.ok) {
-                val sysDescr = v3Result.values["sysDescr"].orEmpty()
-                val deviceDescr = v3Result.values["hrDeviceDescr"].orEmpty()
-                val printerName = v3Result.values["prtGeneralPrinterName"].orEmpty()
-                val combined = listOf(sysDescr, deviceDescr, printerName).joinToString(" ")
-                return SnmpMetadata(
-                    sysDescr = sysDescr,
-                    hrDeviceDescr = deviceDescr,
-                    sysName = "",
-                    location = "",
-                    printerName = printerName,
-                    serial = "",
-                    model = deviceDescr.ifBlank { sysDescr },
-                    mac = "",
-                    capabilities = snmpCapabilities(combined)
-                )
-            }
-        }
+        // 51.9: v1/v2c only. The credentialed v3 read is querySnmpV3Identity, which runs after the
+        // band has earned it; this read stays as broad as it was because it is identification.
         return runCatching {
             if (!RustNetBridge.isRuntimeLoaded()) {
                 return@runCatching null
@@ -1869,6 +1867,52 @@ object PrinterNetworkTools {
                 capabilities = caps
             )
         }.getOrNull()
+    }
+
+    /**
+     * §51.9: the credentialed v3 identity read, and only after the band has earned it.
+     *
+     * v3 goes last because authNoPriv is not encrypted: the user name travels in the clear and the
+     * auth parameter is an HMAC keyed by the localized key. The engine refuses the read unless the
+     * host is on the private LAN and has already shown it is a printer, and it says which condition
+     * failed. Nothing is sent on a refusal.
+     */
+    private fun querySnmpV3Identity(
+        host: String,
+        credentials: SnmpV3Credentials,
+        timeoutMs: Int,
+        band: DeviceBand
+    ): SnmpMetadata? {
+        if (!credentials.isUsable || !RustNetBridge.isRuntimeLoaded()) return null
+        val bandName = when (band) {
+            DeviceBand.CONFIRMED_PRINTER -> "ConfirmedPrinter"
+            DeviceBand.PRINTER_CANDIDATE -> "PrinterCandidate"
+            DeviceBand.UNKNOWN_DEVICE -> ""
+        }
+        val result = runCatching {
+            RustNetBridge.snmpV3Probe(
+                host = host,
+                credentials = credentials,
+                band = bandName,
+                timeoutMs = timeoutMs
+            )
+        }.getOrNull() ?: return null
+        if (!result.ok) return null
+        val sysDescr = result.values["sysDescr"].orEmpty()
+        val deviceDescr = result.values["hrDeviceDescr"].orEmpty()
+        val printerName = result.values["prtGeneralPrinterName"].orEmpty()
+        val combined = listOf(sysDescr, deviceDescr, printerName).joinToString(" ")
+        return SnmpMetadata(
+            sysDescr = sysDescr,
+            hrDeviceDescr = deviceDescr,
+            sysName = "",
+            location = "",
+            printerName = printerName,
+            serial = "",
+            model = deviceDescr.ifBlank { sysDescr },
+            mac = "",
+            capabilities = snmpCapabilities(combined)
+        )
     }
 
     /** 51.9: the capability words the identity text itself supports, nothing inferred. */

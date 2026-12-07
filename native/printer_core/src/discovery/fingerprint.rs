@@ -1087,12 +1087,28 @@ pub fn evaluate(signals: &Signals) -> Verdict {
         score = MAX_SCORE_WITHOUT_CROSS_LAYER as i32;
     }
 
+    // §51.8: a certificate subject is a claim by a party that has not proven who it is - the
+    // handshake accepts any certificate, because printers present self-signed ones. So it can move a
+    // device toward a candidate and never past one: the confirmed band needs the score WITHOUT the
+    // TLS line to reach the threshold on its own.
+    let tls_weight: i32 = evidence
+        .iter()
+        .filter(|item| item.layer == Layer::Tls)
+        .map(|item| item.weight as i32)
+        .sum();
+    let score_without_tls = score - tls_weight;
+    let capped_by_unverified_certificate = score >= CONFIRMED_THRESHOLD as i32
+        && score_without_tls < CONFIRMED_THRESHOLD as i32;
+
     let score = score.clamp(0, 100) as u8;
 
     // §51.28: identified as something else, with nothing strong saying printer.
     let looks_like_non_printer = !contradictions.is_empty() && !strong_printer_evidence;
 
-    let band = if score >= CONFIRMED_THRESHOLD && !looks_like_non_printer {
+    let band = if score >= CONFIRMED_THRESHOLD
+        && !capped_by_unverified_certificate
+        && !looks_like_non_printer
+    {
         Band::ConfirmedPrinter
     } else if score >= CANDIDATE_THRESHOLD && !looks_like_non_printer {
         Band::PrinterCandidate
@@ -3201,6 +3217,58 @@ mod tests {
         assert_eq!(read.band, Band::UnknownDevice);
         assert!(read.looks_like_non_printer);
         assert_eq!(read.primary_action(), DeviceAction::Ignore);
+    }
+
+    /// Catches: an unverified certificate subject confirming a printer. The handshake accepts any
+    /// certificate because printers present self-signed ones, so the subject is a claim by a party
+    /// that has not proven who it is: it may move a device toward a candidate and never past one.
+    #[test]
+    fn a_certificate_subject_never_confirms_a_printer() {
+        // 55 of IPP evidence plus 18 of HTTP model evidence is 73 - short of the 85 threshold - and
+        // the certificate's 15 carries it over. That is exactly the case the ceiling is for.
+        let mut carried_by_the_certificate = signals(&[]);
+        carried_by_the_certificate.ipp_attributes_answered = true;
+        carried_by_the_certificate.http_title = "HP LaserJet M404dn".to_string();
+        carried_by_the_certificate.tls_common_name = "HP LaserJet M404dn".to_string();
+        carried_by_the_certificate.tls_organization = "HP".to_string();
+        let verdict = evaluate(&carried_by_the_certificate);
+        assert!(
+            verdict.confidence >= CONFIRMED_THRESHOLD,
+            "the fixture must reach the confirmed score, or this test asserts nothing: {}",
+            verdict.confidence
+        );
+        assert_eq!(
+            verdict.band,
+            Band::PrinterCandidate,
+            "a certificate subject confirmed a printer at confidence {}",
+            verdict.confidence
+        );
+        assert!(verdict.needs_active_verification());
+
+        // The same device without the certificate is a candidate too: the ceiling removes nothing.
+        let mut without_certificate = signals(&[]);
+        without_certificate.ipp_attributes_answered = true;
+        without_certificate.http_title = "HP LaserJet M404dn".to_string();
+        assert_eq!(evaluate(&without_certificate).band, Band::PrinterCandidate);
+
+        // A device that reaches confirmed on its own evidence stays confirmed with a certificate added.
+        let mut confirmed_alone = signals(&[]);
+        confirmed_alone.ipp_attributes_answered = true;
+        confirmed_alone.mac_vendor = "HP".to_string();
+        confirmed_alone.mac_address = "3C:52:82:11:22:33".to_string();
+        confirmed_alone.tls_common_name = "HP LaserJet M404dn".to_string();
+        confirmed_alone.tls_organization = "HP".to_string();
+        let verdict = evaluate(&confirmed_alone);
+        assert!(
+            verdict.confidence - 15 >= CONFIRMED_THRESHOLD,
+            "the fixture must reach confirmed without the certificate: {}",
+            verdict.confidence
+        );
+        assert_eq!(
+            verdict.band,
+            Band::ConfirmedPrinter,
+            "a device confirmed by its own evidence must not be demoted by a certificate"
+        );
     }
 
     #[test]

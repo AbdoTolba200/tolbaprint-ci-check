@@ -832,8 +832,22 @@ mod tests {
         );
         // A vendor enterprise number above 127, and the 2.x arc that needs a second byte.
         assert_eq!(hex_of(&oid("1.3.6.1.4.1.2435")), "06072b060104019303");
+        // 9999 = 78 * 128 + 15, the two-byte varint shape a large enterprise number takes.
+        assert_eq!(hex_of(&oid("1.3.6.1.4.1.9999")), "06072b06010401ce0f");
         assert_eq!(hex_of(&oid("2.100.3")), "0603813403");
         assert_eq!(hex_of(&oid("2.48.51")), "0603810033");
+    }
+
+    /// Catches: an encoder and a decoder that disagree on any identity OID, which would send a
+    /// request for a value and then fail to find the answer under the name it asked for.
+    #[test]
+    fn every_identity_oid_survives_an_encode_decode_round_trip() {
+        for (name, dotted) in IDENTITY_OIDS {
+            let encoded = oid(dotted);
+            let decoded = read(&encoded, 0);
+            assert_eq!(decoded.as_ref().map(|element| element.tag), Some(0x06), "{name}");
+            assert_eq!(oid_value(decoded.as_ref()), dotted, "{name}");
+        }
     }
 
     /// Catches: a decoder that splits the first subidentifier on the first byte, which reads 0.39,

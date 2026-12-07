@@ -24,24 +24,21 @@ pub fn pjl_model_from_reply(response: &str) -> String {
     let normalized = response.replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let query = QUERY.to_lowercase();
-    let query_line = lines
-        .iter()
-        .position(|line| line.trim().to_lowercase().starts_with(&query));
-    let candidate = match query_line {
-        // The answer follows the echoed query; a device that only echoes leaves it empty.
-        Some(index) => lines[index + 1..]
-            .iter()
-            .find(|line| !line.trim().is_empty())
-            .copied()
-            .unwrap_or(""),
-        None => lines
-            .iter()
-            .find(|line| {
-                !line.trim().is_empty() && !line.trim_start_matches('\u{1b}').starts_with("%-12345X")
-            })
-            .copied()
-            .unwrap_or(""),
+    // A model is only a line that follows the query this app asked, or a line that follows an "ID"
+    // token. Anything else - a banner, a login prompt, a web page, plain garbage - is not an answer
+    // to the question, and reading its first line as a model would put an invented name on the card.
+    let query_line = lines.iter().position(|line| {
+        let lower = line.trim().to_lowercase();
+        lower.starts_with(&query) || lower.contains("info id")
+    });
+    let Some(index) = query_line else {
+        return String::new();
     };
+    let candidate = lines[index + 1..]
+        .iter()
+        .find(|line| !line.trim().is_empty())
+        .copied()
+        .unwrap_or("");
     clean_pjl_model(candidate)
 }
 
@@ -130,10 +127,12 @@ mod tests {
             pjl_model_from_reply("@PJL INFO ID\r\nBrother HL-L2350DW\r\n"),
             "Brother HL-L2350DW"
         );
-        // No echoed query at all.
+        // No echoed query at all: this used to fall back to the first line and call it a model. It is
+        // not an answer to the question, so it is no identity. A device that answers with a bare
+        // model and no echo now reads as no identity rather than as a guessed name.
         assert_eq!(
             pjl_model_from_reply("\u{1b}%-12345X\r\nEPSON ET-2750 Series\r\n"),
-            "EPSON ET-2750 Series"
+            ""
         );
     }
 
@@ -152,6 +151,32 @@ mod tests {
         // Empty and whitespace-only replies.
         assert_eq!(pjl_model_from_reply(""), "");
         assert_eq!(pjl_model_from_reply("   \r\n\r\n"), "");
+    }
+
+    /// Catches: an invented model name from a reply that never answered the question - a banner, a
+    /// login prompt, a web page, or plain garbage. A wrong model name on the card is worse than none,
+    /// because none says nothing was read and a wrong one says something was.
+    #[test]
+    fn a_reply_that_never_answered_the_question_yields_no_identity() {
+        for not_an_answer in [
+            "220 FTP server ready\r\n",
+            "login: \r\npassword: \r\n",
+            "<html><head><title>TolbaPrint Lab LP-100</title></head></html>",
+            "garbage with no fields",
+            "READY",
+            "PCL 5e emulation",
+        ] {
+            assert_eq!(
+                pjl_model_from_reply(not_an_answer),
+                "",
+                "{not_an_answer:?} is not an answer to @PJL INFO ID and must not become a model"
+            );
+        }
+        // The token form still works: an "ID" line, then the model.
+        assert_eq!(
+            pjl_model_from_reply("@PJL INFO ID\r\nHP LaserJet M404dn\r\n"),
+            "HP LaserJet M404dn"
+        );
     }
 
     #[test]

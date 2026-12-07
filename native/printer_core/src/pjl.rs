@@ -1,3 +1,4 @@
+use crate::protocol_readers::pjl_model_from_reply;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -16,6 +17,51 @@ pub struct PjlProbeResult {
     pub status_lines: Vec<String>,
     pub raw_response: String,
     pub error: String,
+}
+
+/// §51.6: the exact bytes the identity read writes - one UEL, one `@PJL INFO ID`, one UEL.
+///
+/// These are the bytes `PjlIdentityReader.requestBytes()` has always written and the bytes the probe
+/// guard checks, so the guard is checking what is actually sent. The three-query probe below
+/// (`INFO ID`, `INFO STATUS`, `INFO CONFIG`) is a different read with a different cost.
+pub fn identity_id_request() -> &'static [u8] {
+    b"\x1B%-12345X@PJL INFO ID\r\n\x1B%-12345X"
+}
+
+/// The model the device reports, or "" when it says nothing, refuses, or names no model.
+///
+/// Empty is "no identity", not an identity: a caller that gets "" must not show a model name. What a
+/// reply means is `pjl_model_from_reply`'s decision, so this function adds no second rule.
+pub fn probe_identity_id(host: &str, port: i32, timeout_ms: i32) -> String {
+    let host_clean = host.trim();
+    if host_clean.is_empty() {
+        return String::new();
+    }
+    let timeout = Duration::from_millis(timeout_ms.clamp(200, 10_000) as u64);
+    let Ok(mut socket) = TcpStream::connect_timeout(
+        &match (host_clean, port as u16).to_socket_addrs() {
+            Ok(mut addresses) => match addresses.next() {
+                Some(address) => address,
+                None => return String::new(),
+            },
+            Err(_) => return String::new(),
+        },
+        timeout,
+    ) else {
+        return String::new();
+    };
+    let _ = socket.set_read_timeout(Some(timeout));
+    let _ = socket.set_write_timeout(Some(timeout));
+    if socket.write_all(identity_id_request()).is_err() {
+        return String::new();
+    }
+    let mut buffer = [0u8; 4096];
+    let read = match socket.read(&mut buffer) {
+        Ok(read) if read > 0 => read,
+        _ => return String::new(),
+    };
+    let reply = String::from_utf8_lossy(&buffer[..read]).to_string();
+    pjl_model_from_reply(&reply)
 }
 
 pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbeResult {
@@ -188,5 +234,63 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
         status_lines: lines,
         raw_response: raw,
         error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::thread;
+
+    /// Catches: the identity read writing anything other than one UEL and one read-only INFO ID -
+    /// the whole safety claim of the probe, and the bytes the Kotlin probe guard checks.
+    #[test]
+    fn the_identity_request_is_one_uel_and_one_info_id() {
+        let request = String::from_utf8_lossy(identity_id_request()).to_string();
+        assert_eq!(request, "\u{1B}%-12345X@PJL INFO ID\r\n\u{1B}%-12345X");
+        assert_eq!(request.matches("@PJL").count(), 1, "{request:?}");
+        assert!(request.contains("@PJL INFO ID"));
+        for forbidden in [
+            "SET ", "RESET", "FSAPPEND", "FSDOWNLOAD", "FSQUERY", "USTATUS", "RDYMSG", "OPMSG",
+            "DINQUIRE", "EOJ", "JOB ",
+        ] {
+            assert!(!request.contains(forbidden), "must not write {forbidden}");
+        }
+        assert!(identity_id_request().len() <= 64, "a probe, not a payload");
+    }
+
+    /// Catches: a device that answers nothing reading as a model name. Silence must be "", and "" is
+    /// the only thing that means "no identity".
+    #[test]
+    fn a_silent_device_yields_no_identity() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((_stream, _)) = listener.accept() {
+                // accepted and never answered
+            }
+        });
+        let model = probe_identity_id("127.0.0.1", port as i32, 300);
+        assert_eq!(model, "", "a silent device must yield no identity");
+        drop(handle);
+    }
+
+    /// Catches: silence, an empty reply or a closed port turning into a model name, and a real reply
+    /// failing to yield the model it names.
+    ///
+    /// Not asserted: a reply that is not PJL at all. `pjl_model_from_reply` falls back to the first
+    /// non-empty line, so garbage comes back as a "model". That is the landed parser's rule, unchanged
+    /// here, and it is named in the patch message rather than tested as if it were intended.
+    #[test]
+    fn a_reply_without_a_model_and_a_closed_port_both_yield_no_identity() {
+        assert_eq!(pjl_model_from_reply(""), "");
+        assert_eq!(pjl_model_from_reply("   \r\n  "), "");
+        assert_eq!(
+            pjl_model_from_reply("@PJL INFO ID\r\nHP LaserJet M404dn\r\n"),
+            "HP LaserJet M404dn"
+        );
+        assert_eq!(probe_identity_id("127.0.0.1", 1, 200), "");
+        assert_eq!(probe_identity_id("", 9100, 200), "");
     }
 }

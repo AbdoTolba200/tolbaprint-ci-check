@@ -58,7 +58,6 @@ class SsdpOwnershipTest {
 
     /** Sockets and parsers that belong to phases this patch does not close, with the reason. */
     private val stillOwed = mapOf(
-        "SnmpV3Client.kt" to "SNMP v3 is phase 4; the socket moves with the reader",
         "DiscoveryProbeGuard.kt" to "the probe guard's policy moves with the probing, phase 4"
     )
 
