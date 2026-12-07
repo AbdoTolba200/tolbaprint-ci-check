@@ -406,7 +406,9 @@ object RustNetBridge {
         val host: String,
         val port: Int,
         val identity: String,
-        val statusLines: List<String>,
+        /** The answer text from one write carrying INFO ID, INFO STATUS and INFO CONFIG: three
+         *  answers on one read, not a status and not a configuration. */
+        val answerLines: List<String>,
         val rawResponse: String,
         val error: String
     )
@@ -491,6 +493,7 @@ object RustNetBridge {
     private external fun nativeDisplayBrand(identityText: String): String
     private external fun nativePjlModelFromReply(response: String): String
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
+    private external fun nativeTlsIdentityOf(host: String, port: Int, timeoutMs: Int): String
     private external fun nativeAnalyzeIdentity(input: String): String
     private external fun nativeDeviceKindKey(inputJson: String): String
     private external fun nativeLegacyKindKey(inputJson: String): String
@@ -840,6 +843,22 @@ object RustNetBridge {
         }
     }
 
+    /**
+     * 51.8: the CN and O of the certificate [host] presents on [port]. The handshake and the subject
+     * walk both run in the engine; a device that presents no usable subject answers two empty strings,
+     * never a name assembled from something else.
+     */
+    fun tlsIdentityOf(host: String, port: Int = 443, timeoutMs: Int = 1200): Pair<String, String> {
+        requireRuntimeActive()
+        val raw = nativeTlsIdentityOf(host, port, timeoutMs)
+        return try {
+            val json = JSONObject(raw)
+            json.optString("commonName").orEmpty() to json.optString("organization").orEmpty()
+        } catch (error: Exception) {
+            throw IllegalStateException("Rust TLS identity read failed: ${error.message}", error)
+        }
+    }
+
     fun classifyEndpoint(
         host: String,
         port: Int,
@@ -986,7 +1005,7 @@ object RustNetBridge {
                 host = host,
                 port = port,
                 identity = "",
-                statusLines = emptyList(),
+                answerLines = emptyList(),
                 rawResponse = "",
                 error = "Malformed JSON"
             )
@@ -999,7 +1018,7 @@ object RustNetBridge {
             host = obj.optString("host", host),
             port = obj.optInt("port", port),
             identity = obj.optString("identity"),
-            statusLines = obj.optJSONArray("statusLines").jsonStringList(),
+            answerLines = obj.optJSONArray("answerLines").jsonStringList(),
             rawResponse = obj.optString("rawResponse"),
             error = obj.optString("error")
         )

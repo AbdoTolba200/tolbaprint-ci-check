@@ -169,6 +169,37 @@ data class LanSweep(
     val coverage: SweepCoverage? = null
 )
 
+/**
+ * A notice row is the app explaining a channel it could not run - a permission it did not have, a
+ * search that failed. It is not a device, and it is not something the network answered.
+ */
+fun isNoticeRow(device: PrinterDevice): Boolean = device.category.trim() == "Notice"
+
+/**
+ * The sentence the scan toast carries.
+ *
+ * Notices are not counted as devices: "discovered 2 devices" when both rows are permission notices is a
+ * statement about our own permissions dressed as a finding about the network. A sweep that stopped at
+ * its deadline must not read as a finished answer either, so the empty case says which addresses were
+ * checked rather than claiming the network is empty, and the truncation sentence follows it.
+ */
+fun scanResultSentence(devices: List<PrinterDevice>, report: LanSweep?): String {
+    val realDevices = devices.count { !isNoticeRow(it) }
+    val notices = devices.size - realDevices
+    val truncated = report?.truncated == true
+    val base = when {
+        realDevices > 0 -> "تم اكتشاف $realDevices جهاز/طابعة."
+        truncated -> "لم يُعثر على أجهزة في العناوين التي فُحصت."
+        else -> "لم يُعثر على أجهزة."
+    }
+    val noticeLine = if (notices > 0) {
+        " توجد $notices ملاحظة تشرح ما لم يستطع الاكتشاف تشغيله."
+    } else {
+        ""
+    }
+    return base + noticeLine + sweepSentenceSuffix(report)
+}
+
 /** The Compose screen's sentence for a sweep that did not run or did not cover the whole network (Arabic UI). */
 fun sweepSentenceSuffix(report: LanSweep?): String {
     if (report == null) return ""

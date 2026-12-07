@@ -103,6 +103,7 @@ import com.mtolba.printerhubpro.ai.AiExplainResponse
 import com.mtolba.printerhubpro.model.AppScreen
 import com.mtolba.printerhubpro.model.AppSettings
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.network.scanResultSentence
 import com.mtolba.printerhubpro.network.sweepSentenceSuffix
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import com.mtolba.printerhubpro.ui.screens.HealthScreen
@@ -622,7 +623,9 @@ class MainActivity : ComponentActivity() {
                                 withContext(Dispatchers.IO) { repo.scanNow(queued) }
                             }.onSuccess {
                                 scanResults = it
-                                toast("تم اكتشاف ${it.size} جهاز/طابعة." + sweepSentenceSuffix(repo.lastSweepReport))
+                                // Notices are not devices, and a truncated sweep is not a finished
+                                // answer: the sentence says both, and carries no number for notices.
+                                toast(scanResultSentence(it, repo.lastSweepReport))
                             }.onFailure {
                                 scanError = it.message ?: "خطأ غير معروف"
                             }

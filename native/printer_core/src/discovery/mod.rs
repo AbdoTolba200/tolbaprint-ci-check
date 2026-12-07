@@ -36,6 +36,7 @@ pub mod protocol_detector;
 pub mod scan_policy;
 pub mod ssdp;
 pub mod subnet_choice;
+pub mod tls_identity;
 
 // Doc 08: the probe's decoded answer content, re-exported here so the
 // verification path reads the evidence from one place instead of the protocol

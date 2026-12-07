@@ -14,7 +14,12 @@ pub struct PjlProbeResult {
     pub host: String,
     pub port: i32,
     pub identity: String,
-    pub status_lines: Vec<String>,
+    /// Every non-empty line the device answered with, from one write that carries three queries
+    /// (`INFO ID`, `INFO STATUS`, `INFO CONFIG`). The three answers arrive as one read and are not
+    /// separated here: this field is the answer text, not a status and not a configuration. Nothing
+    /// in this file parses it as either, and the name says so rather than claiming the STATUS query
+    /// owns lines the CONFIG query also wrote.
+    pub answer_lines: Vec<String>,
     pub raw_response: String,
     pub error: String,
 }
@@ -75,7 +80,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
             host: host_clean,
             port,
             identity: String::new(),
-            status_lines: vec![],
+            answer_lines: vec![],
             raw_response: String::new(),
             error: "missing_host".to_string(),
         };
@@ -96,7 +101,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
                 host: host_clean,
                 port: p as i32,
                 identity: String::new(),
-                status_lines: vec![],
+                answer_lines: vec![],
                 raw_response: String::new(),
                 error: err.to_string(),
             }
@@ -111,7 +116,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
             host: host_clean,
             port: p as i32,
             identity: String::new(),
-            status_lines: vec![],
+            answer_lines: vec![],
             raw_response: String::new(),
             error: "no_address".to_string(),
         };
@@ -141,7 +146,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
                 host: host_clean,
                 port: p as i32,
                 identity: String::new(),
-                status_lines: vec![],
+                answer_lines: vec![],
                 raw_response: String::new(),
                 error: last_error,
             };
@@ -161,7 +166,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
             host: host_clean,
             port: p as i32,
             identity: String::new(),
-            status_lines: vec![],
+            answer_lines: vec![],
             raw_response: String::new(),
             error: err.to_string(),
         };
@@ -180,7 +185,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
                 host: host_clean,
                 port: p as i32,
                 identity: String::new(),
-                status_lines: vec![],
+                answer_lines: vec![],
                 raw_response: String::new(),
                 error: err.to_string(),
             };
@@ -231,7 +236,7 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
         host: host_clean,
         port: p as i32,
         identity,
-        status_lines: lines,
+        answer_lines: lines,
         raw_response: raw,
         error,
     }
@@ -242,6 +247,32 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
     use std::thread;
+
+    /// Catches: the answer field crossing to Kotlin under a name that says it is a status. The
+    /// bridge reads "answerLines" out of this JSON; if the field goes back to a status-only name, or
+    /// the key drifts, the Kotlin side silently receives no lines at all - an absent read that would
+    /// look like a device that answered nothing.
+    #[test]
+    fn the_answer_lines_cross_to_kotlin_under_the_name_that_describes_them() {
+        let result = PjlProbeResult {
+            ok: true,
+            classification: "Reachable".to_string(),
+            reason: "PJL identity/status query succeeded.".to_string(),
+            trace_request_id: "t".to_string(),
+            host: "10.0.0.5".to_string(),
+            port: 9100,
+            identity: "HP LaserJet M404dn".to_string(),
+            answer_lines: vec!["@PJL INFO STATUS".to_string(), "CODE=10001".to_string()],
+            raw_response: "@PJL INFO STATUS\nCODE=10001\n".to_string(),
+            error: String::new(),
+        };
+        let json = serde_json::to_string(&result).expect("the probe result serializes");
+        assert!(json.contains("\"answerLines\""), "the answer field is missing from {json}");
+        assert!(
+            !json.contains("statusLines"),
+            "a status-only name is still on the wire, so the CONFIG answer is being called a status: {json}"
+        );
+    }
 
     /// Catches: the identity read writing anything other than one UEL and one read-only INFO ID -
     /// the whole safety claim of the probe, and the bytes the Kotlin probe guard checks.

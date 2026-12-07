@@ -61,6 +61,11 @@ mod pjl;
 mod snmp;
 mod snmp_keys;
 mod snmp_v3;
+// eSCL capability read (16/51): the HTTP GET and the XML parse. Unreachable until the Kotlin
+// ScannerCapabilityProbe calls it: no FFI entry is registered yet, so nothing can reach it by
+// accident. Delete this attribute in the commit that registers the entry point.
+#[allow(dead_code)]
+mod escl;
 
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
@@ -80,6 +85,7 @@ use device_identity::{
 use discovery::discovery_result::DiscoveredDevice;
 use merge::MergedCapabilityStatusResult;
 use protocol_readers::{pjl_model_from_reply, tls_subject_identity};
+use discovery::tls_identity;
 use snmp_v3::{from_hex, get_request, parse_response_json};
 pub use snmp_keys::AuthProtocol;
 use identity::{
@@ -534,6 +540,32 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let json = safe_json_string(json!({
             "commonName": common_name,
             "organization": organization
+        }));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// 51.8: the CN and O of the certificate the device on `port` presents. The handshake, the socket
+/// read and the subject walk are the engine's; Kotlin calls this instead of opening its own TLS
+/// socket. Answers JSON so both fields cross in one call: {"commonName": "...", "organization": "..."},
+/// and answers empty fields rather than an error when the device presented no usable subject.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsIdentityOf(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host = to_rust_string(env, host);
+        let port = if port <= 0 || port > 65535 { 443 } else { port as u16 };
+        let timeout = std::time::Duration::from_millis(if timeout_ms <= 0 { 1200 } else { timeout_ms as u64 });
+        let identity = tls_identity::read_tls_identity(&host, port, timeout)
+            .unwrap_or_default();
+        let json = safe_json_string(json!({
+            "commonName": identity.common_name,
+            "organization": identity.organization
         }));
         env.new_string(json).unwrap().into_raw()
     })

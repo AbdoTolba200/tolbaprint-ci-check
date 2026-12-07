@@ -1,11 +1,6 @@
 package com.mtolba.printerhubpro.network
 
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
-import java.net.InetSocketAddress
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509TrustManager
 
 /**
  * 51.8: the CN and O of the certificate a device presents. A printer's certificate is almost
@@ -57,26 +52,15 @@ object TlsIdentityReader {
         return (outcome as? ProbeOutcome.Ok)?.value ?: TlsIdentity()
     }
 
+    /**
+     * Reads the certificate the device on [port] presents. The socket, the handshake and the subject
+     * walk are the engine's (discovery::tls_identity); this is the bridge and nothing else. A closed
+     * port, a failed handshake or a certificate with no usable subject all answer an empty identity -
+     * never a default name, and never a partial one.
+     */
     fun read(host: String, port: Int = 443, timeoutMs: Int = 1200): TlsIdentity {
         if (host.isBlank()) return TlsIdentity()
-        return runCatching {
-            val context = SSLContext.getInstance("TLS")
-            context.init(null, arrayOf<X509TrustManager>(AcceptAnyCertificate), null)
-            (context.socketFactory.createSocket() as SSLSocket).use { socket ->
-                socket.connect(InetSocketAddress(host, port), timeoutMs)
-                socket.soTimeout = timeoutMs
-                socket.startHandshake()
-                val certificate = socket.session.peerCertificates.firstOrNull() as? X509Certificate
-                    ?: return@use TlsIdentity()
-                parseSubject(certificate.subjectDN.name)
-            }
-        }.getOrDefault(TlsIdentity())
-    }
-
-    /** Accepts any certificate: this reads identity, it does not establish trust. */
-    private object AcceptAnyCertificate : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        val (commonName, organization) = RustNetBridge.tlsIdentityOf(host, port, timeoutMs)
+        return TlsIdentity(commonName = commonName, organization = organization)
     }
 }

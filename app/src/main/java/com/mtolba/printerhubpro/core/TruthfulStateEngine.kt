@@ -422,7 +422,10 @@ object TruthfulStateEngine {
             put("reason", reason)
             put("traceRequestId", traceRequestId)
             put("identity", identity)
-            put("statusLines", JSONArray(statusLines))
+            // The payload key stays "statusLines": it is a stored shape, and renaming it would make
+            // rows written before this change read as no lines instead of the lines they hold. The
+            // field it carries is the answer text to three queries, and is named for that upstream.
+            put("statusLines", JSONArray(answerLines))
         }
     }
 }
