@@ -877,6 +877,69 @@ mod tests {
         assert_eq!(derive_online_truth("", &reasons, "", "true"), "OFFLINE");
     }
 
+    fn reasons(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    /// Catches: derive_error_truth losing an input, or answering NOT_REPORTED when the device did
+    /// say something. Each of the three inputs alone, including the case-only forms the function
+    /// relies on (it lowercases IPP reasons and uppercases the SNMP word).
+    #[test]
+    fn error_truth_reads_each_input_alone() {
+        assert_eq!(derive_error_truth(&reasons(&["media-jam"]), ""), "ERROR");
+        assert_eq!(derive_error_truth(&reasons(&["cover-door-open"]), ""), "ERROR");
+        assert_eq!(derive_error_truth(&reasons(&["JAM"]), ""), "ERROR");
+        assert_eq!(derive_error_truth(&[], "ERROR"), "ERROR");
+        assert_eq!(derive_error_truth(&[], "WARNING"), "WARNING");
+        assert_eq!(derive_error_truth(&[], "NONE"), "NONE");
+        assert_eq!(derive_error_truth(&reasons(&["toner-low-warning"]), ""), "WARNING");
+        assert_eq!(derive_error_truth(&[], ""), "NOT_REPORTED");
+        assert_eq!(derive_error_truth(&reasons(&["idle"]), ""), "NOT_REPORTED");
+    }
+
+    /// Catches: the precedence between the two protocols changing silently. IPP and SNMP arrive in
+    /// the same merge call from different sources, so they can disagree, and which one wins is the
+    /// whole content of this function.
+    ///
+    /// The order the tree implements, and why each step is defensible:
+    ///   1. An IPP reason naming a fault (error, jam, door-open) beats everything, including an SNMP
+    ///      NONE: the printer is telling us about a jam while the other protocol says nothing is
+    ///      wrong, and a jam is a thing that happened, not a claim to average out.
+    ///   2. SNMP ERROR, then SNMP WARNING, then SNMP NONE: SNMP states its error status outright,
+    ///      so its word outranks an IPP reason that only matched "warning" as a token.
+    ///   3. An IPP warning token, only when SNMP said nothing usable.
+    /// The third line is the surprising one and it is pinned here on purpose: an IPP "warning" reason
+    /// with SNMP NONE answers NONE, because SNMP's explicit NONE is a device statement and the IPP
+    /// token is a weaker signal. If that is ever judged wrong, this test is where it changes.
+    #[test]
+    fn error_truth_precedence_when_the_two_protocols_disagree() {
+        // IPP fault outranks every SNMP word.
+        for snmp in ["ERROR", "WARNING", "NONE", ""] {
+            assert_eq!(
+                derive_error_truth(&reasons(&["media-jam"]), snmp),
+                "ERROR",
+                "an IPP jam must survive an SNMP word of {snmp:?}"
+            );
+        }
+        // SNMP's own error outranks an IPP warning token.
+        assert_eq!(
+            derive_error_truth(&reasons(&["toner-low-warning"]), "ERROR"),
+            "ERROR"
+        );
+        // SNMP WARNING outranks an IPP warning token.
+        assert_eq!(
+            derive_error_truth(&reasons(&["toner-low-warning"]), "WARNING"),
+            "WARNING"
+        );
+        // And SNMP NONE outranks an IPP warning token - the pinned surprise.
+        assert_eq!(
+            derive_error_truth(&reasons(&["toner-low-warning"]), "NONE"),
+            "NONE"
+        );
+        // With no IPP reason at all, the SNMP word is the answer.
+        assert_eq!(derive_error_truth(&[], "WARNING"), "WARNING");
+    }
+
     #[test]
     fn media_type_support_alone_counts_as_capability_available() {
         // A printer that only reported media-type-supported still described
