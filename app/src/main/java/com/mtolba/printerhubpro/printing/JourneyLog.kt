@@ -3,7 +3,7 @@ package com.mtolba.printerhubpro.printing
 import java.util.UUID
 
 /**
- * 37.4: one correlation id for a print journey and one structured log line per transition, with
+ * 37.5: one correlation id for a print journey and one structured log line per transition, with
  * credentials and other sensitive values removed before the line exists.
  *
  * The journey is the chain the spec names: the Flutter selection, the MethodChannel call into

@@ -608,6 +608,16 @@ jobs:
       # The unit tests above are five timestamp tests. The simulator's own walk - 36 scenarios, 439 checks -
       # was not run by anything in this pipeline, so a rig nothing exercised reported green through a job
       # that looked like it covered it. Exit 0 only when every check passed.
+      # A dropped flag is the defect this whole pipeline kept reporting as green: `--only` on the module
+      # entry was silently ignored, so a subset run became a full run and a typo looked like a pass. This
+      # costs 75 milliseconds and is the only thing that stops that class coming back.
+      - name: The self-test refuses an unknown --only key
+        working-directory: tools/printer-sim
+        run: |
+          if python3 -m tolbaprint_sim.selftest --only nosuchkey; then
+            echo "an unknown --only key exited 0; it must refuse" >&2
+            exit 1
+          fi
       - name: The simulator's self-test
         working-directory: tools/printer-sim
         run: python3 -m tolbaprint_sim.selftest

@@ -309,6 +309,14 @@ class PrintFlowController(
     }
 
     fun markSubmissionStarted(requestId: String) {
+        // 37.5: the journey begins here, at the one moment that carries the request id every later step is
+        // looked up by. The line says which printer the user's submit was aimed at.
+        PrintJourney.record(
+            correlationId = requestId,
+            step = JourneyLog.Step.UI_SELECTION,
+            outcome = "submit",
+            printerId = state.printer?.id
+        )
         state = state.copy(
             submission = SubmissionState(
                 busy = true,
@@ -319,6 +327,14 @@ class PrintFlowController(
     }
 
     fun markSubmissionCompleted(requestId: String, error: String?) {
+        // 37.5: the journey's last line - what the screen was told, and nothing the flow does not know.
+        PrintJourney.record(
+            correlationId = requestId,
+            step = JourneyLog.Step.UI_RESPONSE,
+            outcome = if (error.isNullOrBlank()) "ok" else "failed",
+            printerId = state.printer?.id,
+            detail = error
+        )
         state = state.copy(
             submission = SubmissionState(
                 busy = false,

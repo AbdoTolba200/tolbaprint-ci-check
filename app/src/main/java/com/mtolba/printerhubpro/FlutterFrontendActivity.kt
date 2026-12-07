@@ -4641,8 +4641,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         source: PrintSourceSession? = printSourceSession,
         pageRangeOverride: String? = null
     ): Map<String, Any?> {
-        val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
-            ?: error("printerId is required")
+        // 37.2: the tap is parsed by the handler object, which is the code a JVM test calls. The rules did
+        // not move, they left this function.
+        val submitRequest = com.mtolba.printerhubpro.flutter.PrintSubmitRequest.parse(call)
+        val printerId = submitRequest.printerId
         val printer = repo.printers.first().firstOrNull { it.id == printerId }
             ?: error("Printer not found")
         ensureUsbReady(printer)
@@ -4737,9 +4739,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
             // Secure print: the UI registers a PIN under a requestTraceId and must send the SAME
             // id here, or the PIN never attaches to this job. Every other print keeps a fresh id.
-            requestTraceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID)
-                .orEmpty()
-                .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" },
+            // 37.2: the id the handler parsed is the id the plan carries, so the journey logged at the
+            // channel is the journey the repository and the transport write under.
+            requestTraceId = submitRequest.requestTraceId,
             // Spec 9.1: the rotation the preview showed travels with the job, so the pages that
             // looked turned on screen are the pages that come out turned.
             rotationDegrees = session.rotationDegrees,
@@ -4748,8 +4750,9 @@ class FlutterFrontendActivity : FlutterActivity() {
 
         // 6l0: a UI-supplied trace id is a lookup key (secure-print PINs are registered under it),
         // so an unusable one is refused, never rewritten or truncated: rewriting it would orphan
-        // the PIN silently. Blank means "generate one", which the line above already did.
-        val suppliedTraceId = call.argument<String>(FlutterUiBridgeContract.ARG_REQUEST_TRACE_ID).orEmpty()
+        // the PIN silently. Blank means "generate one", which the handler already did - and this is the
+        // same value the plan carries, so the two can no longer disagree when the UI sent none.
+        val suppliedTraceId = submitRequest.requestTraceId
         if (suppliedTraceId.isNotBlank() && !TraceIdRules.isValid(suppliedTraceId)) {
             return mapOf(
                 "submitted" to false,

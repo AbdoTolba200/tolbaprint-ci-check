@@ -4674,7 +4674,8 @@ class PrinterRepository(
         val trackedPayload = safePayload.copy(requestTraceId = submissionId)
         logPipeline(
             submissionId,
-            "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}"
+            "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}",
+            step = com.mtolba.printerhubpro.printing.JourneyLog.Step.REPOSITORY
         )
         logPipeline(submissionId, "submission request created key=$submissionKey")
         rememberAttempt(submissionKey, printer.id, files.lastOrNull()?.displayName.orEmpty(), documentHash, safePayload)
@@ -4747,7 +4748,8 @@ class PrinterRepository(
                             JobTrackingEngine.markSubmitted(submissionId, "Submitting ${file.displayName} via ${candidate.name}")
                             logPipeline(
                                 submissionId,
-                                "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
+                                "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}",
+                                step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
                             )
                             sendFileByProtocol(
                                 printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
@@ -4799,7 +4801,11 @@ class PrinterRepository(
                     )
                     rememberLastFileJob(printer.id, finalProtocol, file.displayName, bytes, submissionKey, documentHash, trackedPayload)
                 }
-                logPipeline(submissionId, "submission finished status=SUCCESS protocol=${protocols.firstOrNull()?.name ?: protocol.name} durationMs=${System.currentTimeMillis() - started}")
+                logPipeline(
+                    submissionId,
+                    "submission finished status=SUCCESS protocol=${protocols.firstOrNull()?.name ?: protocol.name} durationMs=${System.currentTimeMillis() - started}",
+                    step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
+                )
             }.onFailure { cause ->
                 when (cause) {
                     is PrintJobCanceledSignal -> {
@@ -4816,7 +4822,11 @@ class PrinterRepository(
                         )
                     }
                     is PrintOutcomeUncertainException -> {
-                        logPipeline(submissionId, "submission finished status=UNCERTAIN error=${cause.message ?: "uncertain"}")
+                        logPipeline(
+                            submissionId,
+                            "submission finished status=UNCERTAIN error=${cause.message ?: "uncertain"}",
+                            step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
+                        )
                         registerUncertainOutcome(
                             submissionKey = submissionKey,
                             printer = printer,
@@ -4830,7 +4840,11 @@ class PrinterRepository(
                         )
                     }
                     else -> {
-                        logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
+                        logPipeline(
+                            submissionId,
+                            "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}",
+                            step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
+                        )
                         registerFailure(
                             printer,
                             "Prepared files",
@@ -6909,9 +6923,22 @@ class PrinterRepository(
         return "${prefix.take(24)}-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}"
     }
 
-    private fun logPipeline(submissionId: String, message: String) {
+    /**
+     * 37.5: one line per transition. [step] names the journey transition this message is; the same text is
+     * written as a structured journey line under the submission id, which is the journey's correlation id.
+     * A null step means the message is not a journey transition and nothing extra is written, so a caller
+     * that does not know which step it is cannot invent one.
+     */
+    private fun logPipeline(
+        submissionId: String,
+        message: String,
+        step: com.mtolba.printerhubpro.printing.JourneyLog.Step? = null
+    ) {
         android.util.Log.i(pipelineLogTag, "[$submissionId] $message")
         DiagnosticsEngine.log(submissionId, "pipeline", message)
+        if (step != null) {
+            com.mtolba.printerhubpro.printing.PrintJourney.record(submissionId, step, message)
+        }
     }
 
     private fun shouldAttemptProtocolFallback(

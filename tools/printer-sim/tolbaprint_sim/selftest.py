@@ -1228,4 +1228,20 @@ def run(verbose=True, only=None):
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    # `python3 -m tolbaprint_sim.selftest` used to call run() with no arguments and
+    # silently ignore anything on the command line, so `--only nosuchkey` ran the
+    # whole suite instead of refusing: a flag that is quietly dropped reads as a
+    # hang, and a dropped --only reads as a full pass. Parse the same two flags the
+    # CLI takes, and let anything else be an argument error.
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="python3 -m tolbaprint_sim.selftest",
+        description="Prove the simulator itself works, without the app.")
+    parser.add_argument("--quiet", action="store_true",
+                        help="print the summary only, not every check")
+    parser.add_argument("--only", metavar="KEY[,KEY]",
+                        help="run only these scenarios; an unknown key is refused")
+    args = parser.parse_args()
+    only = [key.strip() for key in args.only.split(",")] if args.only else None
+    sys.exit(run(verbose=not args.quiet, only=only))
