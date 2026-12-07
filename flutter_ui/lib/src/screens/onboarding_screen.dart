@@ -308,7 +308,93 @@ class _OnboardingPageContent extends StatelessWidget {
         final texts = textHeight(title, titleStyle) + textHeight(body, bodyStyle);
         const fullArt = 220.0;
         const minArt = 48.0;
-        // Natural layout first: art 220 and the roomy gaps.
+
+        Widget artBox(double art) => Container(
+              key: const Key('onb-art'),
+              width: art * 260 / 220,
+              height: art,
+              decoration: BoxDecoration(
+                gradient: TolbaGradients.brand,
+                borderRadius: BorderRadius.circular(TolbaRadius.xl + 10),
+                boxShadow: TolbaShadows.md,
+              ),
+              padding: const EdgeInsets.all(2),
+              child: Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(TolbaRadius.xl + 8),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: 260,
+                    height: 220,
+                    child: CustomPaint(
+                      size: const Size(260, 220),
+                      painter: switch (page.id) {
+                        'discover' => _DiscoverPainter(inkColor: inkColor),
+                        'understand' => _UnderstandPainter(inkColor: inkColor),
+                        'supplies' => _SuppliesPainter(inkColor: inkColor),
+                        'settings' => _SettingsPainter(inkColor: inkColor),
+                        _ => _JobsPainter(inkColor: inkColor),
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+        Widget titleBox() => StaggeredEntrance(
+              index: 0,
+              child: Text(
+                title,
+                key: const Key('onb-title'),
+                textAlign: TextAlign.center,
+                style: titleStyle,
+              ),
+            );
+
+        Widget bodyBox() => StaggeredEntrance(
+              index: 1,
+              child: Text(
+                body,
+                key: const Key('onb-body'),
+                textAlign: TextAlign.center,
+                style: bodyStyle,
+              ),
+            );
+
+        // Wide and short - a tablet in landscape, or a phone on its side. Art beside the words,
+        // not above them: stacked, the illustration took the little height there was and pushed
+        // both text blocks out of the frame, so the page became a small island with no words in
+        // it. The emulator showed exactly that at 640x320. Side by side, the art is sized from
+        // the height the frame actually has and the words keep the width they need.
+        if (maxWidth > maxHeight * 1.2) {
+          final art = math.min(fullArt, math.max(minArt, maxHeight * 0.62));
+          return [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                artBox(art),
+                const SizedBox(width: 32),
+                Flexible(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      titleBox(),
+                      const SizedBox(height: 12),
+                      bodyBox(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ];
+        }
+
         var art = fullArt;
         var gapAfterArt = 40.0;
         var gapAfterTitle = 20.0;
@@ -319,64 +405,11 @@ class _OnboardingPageContent extends StatelessWidget {
           art = (maxHeight - gapAfterArt - gapAfterTitle - texts).clamp(minArt, fullArt).toDouble();
         }
         return [
-          // Composed-shape illustration — brand palette, no image assets,
-          // wrapped in a thin brand-gradient border.
-          Container(
-            key: const Key('onb-art'),
-            width: art * 260 / 220,
-            height: art,
-            decoration: BoxDecoration(
-              gradient: TolbaGradients.brand,
-              borderRadius: BorderRadius.circular(TolbaRadius.xl + 10),
-              boxShadow: TolbaShadows.md,
-            ),
-            padding: const EdgeInsets.all(2),
-            child: Container(
-              width: double.infinity,
-              height: double.infinity,
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(TolbaRadius.xl + 8),
-              ),
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: SizedBox(
-                  width: 260,
-                  height: 220,
-                  child: CustomPaint(
-                    size: const Size(260, 220),
-                    painter: switch (page.id) {
-                      'discover' => _DiscoverPainter(inkColor: inkColor),
-                      'understand' => _UnderstandPainter(inkColor: inkColor),
-                      'supplies' => _SuppliesPainter(inkColor: inkColor),
-                      'settings' => _SettingsPainter(inkColor: inkColor),
-                      _ => _JobsPainter(inkColor: inkColor),
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
+          artBox(art),
           SizedBox(height: gapAfterArt),
-          StaggeredEntrance(
-            index: 0,
-            child: Text(
-              title,
-              key: const Key('onb-title'),
-              textAlign: TextAlign.center,
-              style: titleStyle,
-            ),
-          ),
+          titleBox(),
           SizedBox(height: gapAfterTitle),
-          StaggeredEntrance(
-            index: 1,
-            child: Text(
-              body,
-              key: const Key('onb-body'),
-              textAlign: TextAlign.center,
-              style: bodyStyle,
-            ),
-          ),
+          bodyBox(),
         ];
       },
     );
@@ -406,9 +439,17 @@ class _CenteredPage extends StatelessWidget {
           padding: _pad,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minHeight),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: builder(context, usableWidth, usableHeight),
+            // A wide frame centres one column of a readable width instead of stretching the
+            // page across the whole tablet, which is what made the content look like an island
+            // in a field of background.
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: builder(context, usableWidth, usableHeight),
+                ),
+              ),
             ),
           ),
         );
